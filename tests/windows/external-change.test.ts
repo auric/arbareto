@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
@@ -15,6 +15,17 @@ import { useWslFolder, wslTest } from "../wsl/wsl-host";
 const HELPER = printOrigin("./external-change.ts", import.meta.dir);
 const TEST_BRANCH = "refs/heads/arbareto-external-change";
 const TIMEOUT_MS = 60_000;
+const HOLD_WAIT_MS = 10_000;
+
+// Opens HOLD_PATH with GENERIC_READ (0x80000000) and the HOLD_SHARE share modes, prints READY, and holds the handle until stdin closes.
+const HOLDER = `
+import { dlopen, FFIType, ptr } from "bun:ffi";
+const k = dlopen("kernel32.dll", { CreateFileW: { args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr], returns: FFIType.i64 } }).symbols;
+const h = k.CreateFileW(ptr(Buffer.from(process.env.HOLD_PATH + "\\0", "utf16le")), 0x80000000, Number(process.env.HOLD_SHARE), null, 3, 0, null);
+if (BigInt(h) === -1n) process.exit(9);
+console.log("READY");
+await Bun.stdin.text();
+`;
 
 function run(args: string[]): { exitCode: number; out: string } {
   const proc = Bun.spawnSync([process.execPath, HELPER, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: TIMEOUT_MS });
@@ -160,6 +171,56 @@ describeGit("T244 external-change helper", (git) => {
     expect(readFileSync(lock, "utf8")).toBe("held by another process");
     unlinkSync(lock);
   });
+
+  // T420: `git status` opens `.git/index` with GENERIC_READ and all three share modes (Git for Windows `mingw_open_existing`).
+  // Share 7 is that state. Share 3 lacks FILE_SHARE_DELETE, so the POSIX-semantics rename fails with error 32.
+  for (const [share, name] of [
+    [7, "--restore-state replaces an index that another process holds open with all share modes"],
+    [3, "--restore-state refuses with the Windows error code when the index holder denies delete sharing"],
+  ] as const) {
+    test(
+      name,
+      async () => {
+        const repo = makeRepo(git, `held-${share}`);
+        const index = join(repo, ".git", "index");
+        expect(helper(git, ["--snapshot", repo]).exitCode).toBe(0);
+        const saved = readFileSync(index);
+        fixtureGit(git, repo, ["add", "b.txt"]);
+        const staged = readFileSync(index);
+        expect(staged.equals(saved)).toBe(false);
+        const holder = Bun.spawn([process.execPath, "-e", HOLDER], { env: { ...process.env, HOLD_PATH: index, HOLD_SHARE: String(share) }, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+        try {
+          const first = await Promise.race([holder.stdout.getReader().read(), Bun.sleep(HOLD_WAIT_MS).then(() => null)]);
+          expect(new TextDecoder().decode(first?.value)).toStartWith("READY");
+          // Proves the hold: Bun `renameSync` fails over the held index.
+          writeFileSync(`${index}.probe`, staged);
+          let code: string | undefined;
+          try {
+            renameSync(`${index}.probe`, index);
+          } catch (error) {
+            code = (error as NodeJS.ErrnoException).code;
+          }
+          expect(code).toBe("EPERM");
+          unlinkSync(`${index}.probe`);
+          const { exitCode, out } = helper(git, ["--restore-state", repo]);
+          if (share === 7) {
+            expect(exitCode).toBe(0);
+            expect(readFileSync(index).equals(saved)).toBe(true);
+          } else {
+            expect(exitCode).toBe(4);
+            expect(out).toContain("Windows error 32");
+            expect(readFileSync(index).equals(staged)).toBe(true);
+          }
+          expect(existsSync(`${index}.lock`)).toBe(false);
+          holder.stdin.end();
+          expect(await Promise.race([holder.exited, Bun.sleep(HOLD_WAIT_MS).then(() => "timeout")])).toBe(0);
+        } finally {
+          holder.kill();
+        }
+      },
+      TIMEOUT_MS,
+    );
+  }
 
   test("--snapshot refuses a listed path that is a link or a reparse point", () => {
     const repo = makeRepo(git, "linked");

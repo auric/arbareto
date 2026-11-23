@@ -2521,6 +2521,27 @@ Fixes: T389.
 - The test files that changed after `e2fa367a` do not include `status-area.test.tsx`. They are `tests/git/fixture-root.ts` and two `tests/windows` files.
 - Four `tests/windows` steps of f015 were red. The user decisions of 2026-11-17 and 2026-11-18 accept f015 plus the reruns (007 R7).
 
+**T420 `restoreState` index rename, 2026-11-23.** The f015 restore failure (010 research.md R7 "v0.1.3 test fixes") came from `CopyFileW` over a mapped `.git/index`. T420 checks the T244 rename. The probe is in local scratch `t420-probe` (Windows 26300.9974, NTFS, Bun 1.4.4).
+
+- Probe: a holder process put a file T into one state, and another process replaced T. The table gives the Windows error code (0 = success).
+
+| State of T | `MoveFileExW(REPLACE_EXISTING)` | Bun `renameSync` | `FileRenameInfoEx`, REPLACE_IF_EXISTS and POSIX_SEMANTICS | `CopyFileW` |
+|---|---|---|---|---|
+| H0, no holder (control) | 0 | 0 | 0 | 0 |
+| H1, handle open with all three share modes | 5 | EPERM | 0 | 0 |
+| H2, handle open and mapped view | 5 | EPERM | 0 | 1224 |
+| H3, mapped view only | 0 | 0 | 0 | 1224 |
+| N, handle open without `FILE_SHARE_DELETE` | 5 | EPERM | 32 | 0 |
+
+- Git for Windows reads the index with `CreateFileW(GENERIC_READ)` and all three share modes, maps it, and then closes the handle (`read-cache.c` `do_read_index`, `compat/mingw.c` `mingw_open_existing`). So a `git status` from the 1 s poll or from Git Extensions puts the index into H1, then H2, then H3 after the handle closes.
+- Git replaces files with `SetFileInformationByHandle(FileRenameInfoEx)` and POSIX semantics (`compat/mingw.c` `mingw_rename`).
+- Result: the T244 `renameSync(index.lock, index)` failed with EPERM in H1 and H2. At that point the helper had already rewritten the working files.
+- Fix: `restoreState` now renames with Git's call. It opens `index.lock` with DELETE and SYNCHRONIZE, all three share modes, and BACKUP_SEMANTICS and OPEN_REPARSE_POINT. Then it calls `SetFileInformationByHandle` with class 22 and flags 0x3. It adds no retry. A failure gives exit 4 (STATE) with the Windows error code.
+- Layout source: Windows SDK 10.0.19041.0 `WinBase.h` `FILE_RENAME_INFO` (Flags union, RootDirectory, FileNameLength, FileName) and flags 0x1 and 0x2. `minwinbase.h` `FILE_INFO_BY_HANDLE_CLASS` gives `FileRenameInfoEx` = 22. The x64 offsets are 0, 8, 16, and 20, from HANDLE alignment.
+- Test: `tests/windows/external-change.test.ts` holds the index from a child process. Share 7 (H1) must restore the snapshot bytes. Share 3 (N) must give exit 4 with "Windows error 32" and leave no `index.lock`. Each case first proves the hold: `renameSync` over the held index gives EPERM.
+- Red, before the fix: 9 pass, 2 fail (both T420 cases, EPERM). Green: 11 pass, 0 fail. Control, `renameSync` put back: 9 pass, 2 fail. Every run printed the `ORIGIN` line of the checkout under test.
+- Limit: the helper gives `CreateFileW` the plain Win32 path without a `\\?\` prefix. No test covers an index path over MAX_PATH (260).
+
 **v0.1.4 full run f016, 2026-11-22.** Build: code `26c75a01` on branch `v0.1.4-rc`. Installer SHA-256 `7d788ec1…`, installed exe `0c201258…`. The full record is in 007 research.md R7 "v0.1.4 records". The logs are in local scratch `f016-full`.
 
 - 47 steps: 45 green, 2 red, 0 invalid. Every `ORIGIN` line named the checkout under test (`bad` count 0 in each step).

@@ -762,6 +762,8 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
         onFileEnded={(response) => staging.onEnded("applyFile", response)}
         onStatus={onStatus}
         onOpenSettings={() => workbench.setView(state.repository?.worktreeKey ?? "", "settings", { page: "Editor and tools" })}
+        // The Mark resolved item states the file-action decision visibly. The file part stays hidden, as the description of the stage bar button.
+        reasonLine={<ReasonLine parts={staging.reasons.map((p) => (p.id === staging.fileReasonId ? { ...p, quiet: true } : p))} />}
       />
     ) : (
       diff

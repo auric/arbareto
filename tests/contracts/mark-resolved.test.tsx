@@ -18,12 +18,14 @@ printOrigin("../../src/frontend/changes/FileControls.tsx", import.meta.dir);
 printOrigin("../../src/frontend/changes/ChangesPane.tsx", import.meta.dir);
 printOrigin("../../src/frontend/status/OperationStatus.tsx", import.meta.dir);
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/resolve/ResolveView.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const { createRoot } = await import("react-dom/client");
 const { FileControls, runFileAction } = await import("../../src/frontend/changes/FileControls");
 const { STALE_TEXT } = await import("../../src/frontend/changes/HunkControls");
+const { BUSY_REASON } = await import("../../src/frontend/changes/ChangesPane");
 const workbench = await import("../../src/frontend/app/Workbench");
 
 let restoreLayout: () => void = () => {};
@@ -168,5 +170,38 @@ describe("Mark resolved in the workbench (FR-053)", () => {
     expect(option()).toBeNull();
     expect(document.querySelector(`[role="treeitem"][data-entry-id="${staged.entryId}"]`)).not.toBeNull();
     expect(button("Continue", row()).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  // tasks.md T179 (feature 004), outcome 2. Spec FR-104, FR-105, SC-017. Case 1 is in stage-key.test.tsx.
+  test("T179: a Space on a Conflicted row while a file action runs shows the busy reason as visible text in the resolve view", async () => {
+    const a = entry("conflicted", "a.txt");
+    const b = entry("conflicted", "b.txt");
+    const world = createWorld({ operationState: "merging", entries: [a, b] });
+    world.answers.readComparison = (args) => {
+      const payload = args[1] as { snapshotId: string; entryId: string };
+      return { ...succeeded(comparison("resolve", payload.entryId, payload.snapshotId)), entryId: payload.entryId };
+    };
+    world.answers.applyFile = undefined;
+    const d = await mountWorkbench(workbench, world);
+    await click(button("Commit", document.querySelector('header nav[aria-label="Views"]')!));
+    const option = (file: ChangeEntry) => document.querySelector<HTMLElement>(`[role="tree"][aria-label="Conflicted"] [role="treeitem"][data-entry-id="${file.entryId}"]`)!;
+    await click(option(a));
+    await settle();
+    await press(option(a), " ");
+    expect(d.count("applyFile")).toBe(1);
+    expect(d.pending("applyFile")).toBeDefined();
+    const busy = BUSY_REASON.replace(/\.$/, "");
+    const region = document.querySelector('[data-section="comparison"] [data-slot="resolve-view"]')!;
+    // Each reason part is a span with an ID. A hidden part stays the description of its control.
+    const shown = () => [...region.querySelectorAll("span[id]")].filter((s) => text(s) === busy && s.closest("[hidden], .sr-only") === null);
+    // Plan D15 running rule: without a press, the running action shows no visible reason line text.
+    expect(shown()).toHaveLength(0);
+    // Spec FR-105: the stage bar button keeps the decision reason as its accessible description.
+    const described = document.getElementById(button("Mark resolved (Space)").getAttribute("aria-describedby") ?? "");
+    expect(described === null ? null : text(described)).toBe(busy);
+    await act(async () => option(b).focus());
+    await press(option(b), " ");
+    expect(d.count("applyFile")).toBe(1);
+    expect(shown()).toHaveLength(1);
   });
 });

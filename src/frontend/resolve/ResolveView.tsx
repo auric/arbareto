@@ -43,6 +43,8 @@ export type ResolveViewProps = {
   onStatus(text: string | null): void;
   /** Opens the Settings view (spec FR-093: the page Editor and tools). */
   onOpenSettings(): void;
+  /** The Commit view reason line of the Changes pane, for example the busy reason of a Space (spec FR-105). */
+  reasonLine?: ReactNode;
 };
 
 type Reviewed = Extract<z.infer<typeof ReviewWorkbenchResult>, { workbenchToken: string }>;
@@ -279,6 +281,7 @@ export function ResolveView(props: ResolveViewProps) {
         ) : null}
         <ItemRow label={TEXTS.markResolved} reason={markReason} quiet={quiet} onRun={() => void markResolved()} />
       </div>
+      {props.reasonLine === undefined ? null : <div className="flex shrink-0">{props.reasonLine}</div>}
       <p role="status">{shownLine}</p>
       {confirm === null ? null : <ChooseConfirm path={entry.path} side={confirm.side} name={confirm.name} onCancel={() => setConfirm(null)} onConfirm={() => void run(confirm.side, confirm.token, confirm.name)} />}
     </section>

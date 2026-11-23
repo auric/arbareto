@@ -1423,10 +1423,10 @@ T422 packaged result (2026-11-21, reference host): the fix removes the double sc
 - Host: Windows Text size 225% (registry `TextScaleFactor` 225, set by the user), display DPI 120, OS 10.0.26300, WebView2 `Edg/157.0.4341.60`.
 - Control, red: the released v0.1.3 (installed exe sha256 `9ed79992f96240b6e6dd5b530e251017b5661090fdab7168eafebdbd12ec5d49`) has no rasterization call. The case printed `RECORD T422: … dpr=2.8125 inner=569x356 --text-scale=2.25`. The assertion expected 1.25 and received 2.8125.
 - Fix, green: the T422 package (commit `019bfbbc`, installer sha256 `E3F3A6D6C27B708F8E83A222D42007B8C2F884A9EE24A4BE45A5FAAA21CAEF67`, exe sha256 `CF553E58A319032C46BFC1305F7D86156D37AF51573C04FF3D8F793736B118EF`) printed `dpr=1.25 inner=1280x800 --text-scale=2.25`. The case gave 1 pass and 0 fail. The ORIGIN lines point into the T422 worktree.
+- Build of the 225% green record: `019bfbbc`. `git --no-optional-locks diff --stat 019bfbbc 26c75a01 -- src-tauri/src/lib.rs src-tauri/src/webview.rs tests/windows/text-scale-packaged.test.ts` prints nothing. So the fix and the test are equal in the v0.1.4 candidate.
 - This settles an open T422 question. With detection off, `devicePixelRatio` equals the window DPI / 96 exactly (225% text, 120 DPI).
 - Unverified: a live Text size change, a display-scale change, and a second monitor (T157). Nobody ran them. The 100% case and its ×2 control ran on 2026-11-22 (records below).
 - Evidence: local scratch v014-t422/run.
-- Build of the 225% green record: `019bfbbc`. `git --no-optional-locks diff --stat 019bfbbc 26c75a01 -- src-tauri/src/lib.rs src-tauri/src/webview.rs tests/windows/text-scale-packaged.test.ts` prints nothing. So the fix and the test are equal in the v0.1.4 candidate.
 
 T422 result in the v0.1.4 full run f016 (2026-11-22, reference host): the 100% case is green.
 

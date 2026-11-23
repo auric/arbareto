@@ -762,6 +762,13 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - The fail: `TIMEOUT: no element named "Delete…" in process 6308 after 10000 ms`. The wait for the "Delete…" menu item timed out after `showContextMenu` (about :444).
 - No cause is on record. The case calls `showContextMenu` once with no retry (`workbench-packaged.test.ts` about :443). The helper `openRowMenu` (about :323-333) retries when a render replaces the row.
 - T180 first keeps evidence on this fail and finds the cause. It adds the retry only if the record shows a replaced row.
+- T179 record (2026-11-23): a full-Workbench DOM test of the case 1 order passed on the unfixed code. React rendered the end of Mark resolved before `run()` moved the focus. The status already showed "File marked resolved" when the Space arrived.
+- So case 1 uses the ChangesPane harness (`tests/contracts/stage-key.test.tsx`). Case 2 uses the full Workbench (`tests/contracts/mark-resolved.test.tsx`).
+- Not proven: which update caused that early render, and whether WebView2 behaves the same way. This weakens the f016 mechanism more.
+- Red on the unfixed code: 32 pass, 2 fail (case 1: 1 of 2 actions; case 2: 0 of 1 visible busy reason). Control with the T179 fix removed: 32 pass, 2 fail, both cases. Evidence: local scratch.
+- Review fixes F1 and N2: the resolve view keeps the file-action reason as a hidden part, so the stage bar button keeps its accessible description (FR-105). After a failed action, a Space on the same row waits for the render that ends the action, so the stale decision does not refuse it. N2 red without its change: 33 pass, 2 fail. F1 control with the old filter: 5 pass, 1 fail. Green: 36 pass, 0 fail (both files and the groups test). `tests/contracts`: 7094 pass, 37 skip, 0 fail.
+- Known cost: a Space in that window starts a second comparison read. `requests.ts` drops the first answer.
+- The resolve view now has a reason line. Nobody checked its layout visually. The next candidate full run covers it.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 

@@ -15914,6 +15914,40 @@ pub(crate) mod tests {
         index_unchanged(&git, &lock);
     }
 
+    /// Contract §6 "Walks": a service exit during the lock check stops the walk, so the finish never renames.
+    /// Only the generation moves here: the `Stop` of `service_exited` cancels the open, so the check would not pass.
+    #[test]
+    fn a_service_exit_before_the_index_publish_rename_renames_nothing() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::HunkStaging, &workspace);
+        let (git, lock) = index_and_lock(&workspace);
+        let Some(oplock) = Oplock::request(&git.join("index.lock")) else {
+            println!("{SKIP_OPLOCK}");
+            return;
+        };
+        let call = uuid();
+        harness.send(index_publish_body(
+            &call,
+            &operation,
+            &workspace.repository,
+            &lock,
+        ));
+        assert!(
+            oplock.broken(WAIT),
+            "the lock open with DELETE waits on the oplock break"
+        );
+        harness.requests.generation.fetch_add(1, Ordering::SeqCst);
+        drop(oplock);
+        assert!(harness.settled(), "every thread of the shell side ended");
+        assert!(
+            harness.replies_for(&call).is_empty(),
+            "a stopped walk gets no reply"
+        );
+        index_unchanged(&git, &lock);
+    }
+
     /// Contract Δ6 `fileFacts`: `detail` adds the replace facts, and `stream` digests a 40 MiB file without the 1 MiB bound.
     /// A review asks for `stream` with `detail`, and a run under its revert marker (orchestrator decision 2026-10-31).
     #[test]

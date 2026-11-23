@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, settings, settle, sizeSwitcherList, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, refList, settings, settle, sizeSwitcherList, succeeded, text, unmountAll, type World } from "./sync-fake";
 import { fixtureId } from "./bridge-contract";
 
 // tasks.md T040 (feature 004, WP12). Stories US1 and US2. Spec FR-007 to FR-020, SC-003, SC-014. Plan D3, D4, D15, D16. Data-model §1, §3, §4. Contract Δ3, Δ9, Δ14.
@@ -1141,6 +1141,27 @@ describe("branch row inputs before the readBranches answer (T176, plan D15 Branc
     for (const call of double.calls.filter((c) => c.operation === "readBranches" && !c.done)) await answer(call, succeeded({ entries: ENTRIES }));
     await pressDelete("login-form");
     expect(reviews(double)).toEqual([{ action: "delete-branch", ref: "refs/heads/login-form" }]);
+  });
+
+  // T180 (research.md R30): the store drops an older `readBranches` answer (src/frontend/state/workbench.ts `readBranches`).
+  test("an older readBranches answer after a new refs digest keeps the entries unloaded; the row menu waits for the newest answer", async () => {
+    const world = branchWorld();
+    world.answers.readBranches = undefined;
+    world.answers.readRefs = undefined;
+    const double = await mountWorkbench(workbench, world);
+    const branchReads = () => double.calls.filter((c) => c.operation === "readBranches");
+    expect(branchReads().length).toBe(1);
+    for (const call of double.calls.filter((c) => c.operation === "readRefs" && !c.done)) await answer(call, succeeded(refList(world)));
+    expect(branchReads().map((c) => c.done)).toEqual([false, false]);
+    await answer(branchReads()[0], succeeded({ entries: ENTRIES }));
+    expect((await sidebarRow("login-form")).getAttribute("aria-haspopup")).toBeNull();
+    await contextMenu(await sidebarRow("login-form"));
+    expect(footerText()).toContain("The branches are still loading.");
+    expect(openMenuItems()).toEqual([]);
+    await answer(branchReads()[1], succeeded({ entries: ENTRIES }));
+    expect((await sidebarRow("login-form")).getAttribute("aria-haspopup")).toBe("menu");
+    await contextMenu(await sidebarRow("login-form"));
+    expect(openMenuItems().map(itemLabel)).toContain("Delete…");
   });
 
   test("after a failed readBranches, Delete states the failure text", async () => {

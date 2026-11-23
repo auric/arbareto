@@ -732,12 +732,12 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   const RESOLVE_BUTTON = "Resolve conflicts";
   const OPERATION_REASON = "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band.";
   // The Chromium accessibility description is the UIA FullDescription of the control.
-  async function description(c: Cdp, expression: string): Promise<string | null> {
+  async function description(c: Cdp, expression: string, field: "description" | "name" = "description"): Promise<string | null> {
     await c.send("Accessibility.enable");
     const handle = (await c.send("Runtime.evaluate", { expression, returnByValue: false })) as { result: { objectId?: string } };
     if (handle.result.objectId === undefined) throw new Error(`no element for ${expression}`);
-    const { nodes } = (await c.send("Accessibility.getPartialAXTree", { objectId: handle.result.objectId, fetchRelatives: false })) as { nodes: { description?: { value?: string } }[] };
-    return nodes[0]?.description?.value ?? null;
+    const { nodes } = (await c.send("Accessibility.getPartialAXTree", { objectId: handle.result.objectId, fetchRelatives: false })) as { nodes: { description?: { value?: string }; name?: { value?: string } }[] };
+    return nodes[0]?.[field]?.value ?? null;
   }
   const buttonNamed = (name: string, scope = "document") => `[...${scope}.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${js(name)})`;
   type Scheme = "dark" | "light" | "forced";
@@ -764,6 +764,23 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       console.log(`CONTRAST T135: ${formatMeasurement(m)}`);
       expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
     }
+  }
+  // `BUSY_REASON` in src/frontend/changes/ChangesPane.tsx. T179 shows it on a Conflicted row.
+  const BUSY_REASON = "A file action is running. Wait for its result.";
+  // The page facts of the T135 evidence. ChangesPane.tsx sets `aria-selected` on a file row. OperationStatus.tsx renders the only `footer`, the status bar.
+  const MARK_PAGE = `(() => { const v = document.querySelector('[data-view="commit"]'); const r = document.querySelector('[data-slot="resolve-view"]'); return { selected: [...document.querySelectorAll('[data-file-tree] [aria-selected="true"]')].map((e) => e.getAttribute('aria-label')), status: document.querySelector('footer')?.textContent ?? null, busyInnerText: v?.innerText.includes(${js(BUSY_REASON)}) ?? null, resolveView: r === null ? null : r.getAttribute('aria-label') }; })()`;
+  // T135 (research.md R30): the state when Mark resolved of `path` does not reach the index. Each UIA search has a zero bound and reads the tree once.
+  // uia.ts exports no focused-element read, so the UIA focus is `hasKeyboardFocus` of each named row and of the CDP focused element.
+  async function markEvidence(pid: number, c: Cdp, paths: readonly string[], path: string): Promise<void> {
+    const page = await fact(() => active(c));
+    const activeName = await fact(() => description(c, "document.activeElement", "name"));
+    const pageFacts = await fact(() => c.evaluate<Record<string, unknown>>(MARK_PAGE));
+    const names = [...new Set([...paths.map((p) => `${p}, conflicted, both added`), ...(typeof page === "string" || page.label === null ? [] : [page.label])])];
+    const rows = [];
+    for (const name of names) rows.push({ name, uia: await fact(() => use(find(pid, name, 0), (e) => ({ runtimeId: runtimeId(e), selected: isSelected(e), focused: hasKeyboardFocus(e) }))) });
+    const busyUia = await fact(() => present(pid, BUSY_REASON));
+    const resolveUia = await fact(() => present(pid, `Resolve ${path}`));
+    console.log(`EVIDENCE T135: ${js({ path, active: page, activeName, page: pageFacts, rows, busyUia, resolveUia, foreground: foregroundSkip(pid) ?? "app" })}`);
   }
 
   test.skipIf(reason !== null)(
@@ -823,7 +840,16 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
           for (const path of paths) {
             await until<Active>(c, `the focus on ${path}`, ACTIVE, (v) => v.label === `${path}, conflicted, both added`);
             await press(c, "Space");
-            await waitGit(`Mark resolved of ${path}`, () => git(f, ["ls-files", "-u", "-z", "--", path]) === "");
+            try {
+              await waitGit(`Mark resolved of ${path}`, () => git(f, ["ls-files", "-u", "-z", "--", path]) === "");
+            } catch (error) {
+              try {
+                await markEvidence(app.pid, c, paths, path);
+              } finally {
+                // A failed evidence read must not replace the wait error.
+                throw error;
+              }
+            }
           }
           const band = await until<string[]>(c, "Continue in the band", `[...document.querySelectorAll('[data-slot="conflict-row"] button')].map((b) => b.textContent.trim())`, (v) => v.includes("Continue"));
           expect(band.includes(RESOLVE_BUTTON)).toBe(false);

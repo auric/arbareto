@@ -5,10 +5,10 @@
 
 import { dlopen, FFIType, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { TRUST_DIGEST_FILE_BYTES, TRUST_DIGEST_TOTAL_BYTES } from "../../src/contracts/limits";
-import type { FileFact, FileFactsRequest } from "../../src/git-service/git-runner";
+import type { FileFact, FileFactsRequest, IndexPublishReply } from "../../src/git-service/git-runner";
 
 const { ptr: P, u32, i32 } = FFIType;
 const open = () =>
@@ -19,6 +19,7 @@ const open = () =>
     CloseHandle: { args: [P], returns: i32 },
     CreateFileW: { args: [P, u32, u32, P, u32, u32, P], returns: P },
     GetFileInformationByHandleEx: { args: [P, i32, P, u32], returns: i32 },
+    SetFileInformationByHandle: { args: [P, i32, P, u32], returns: i32 },
     OpenProcess: { args: [u32, i32, u32], returns: P },
     GetProcessTimes: { args: [P, P, P, P, P], returns: i32 },
     TerminateProcess: { args: [P, u32], returns: i32 },
@@ -125,6 +126,65 @@ export function readIdentity(path: string, fileIdOverride?: Uint8Array): FileIde
   }
 }
 
+// Microsoft Learn `CreateFileW`, `FILE_INFO_BY_HANDLE_CLASS`, "File Attribute Constants", and "System Error Codes".
+const DELETE = 0x1_0000;
+const FILE_FLAG_OPEN_REPARSE_POINT = 0x20_0000;
+const FILE_ATTRIBUTE_TAG_INFO_CLASS = 9;
+const FILE_ATTRIBUTE_DIRECTORY = 0x10;
+const FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+const FILE_RENAME_INFO_CLASS = 3;
+const FILE_RENAME_INFO_EX_CLASS = 22;
+const FILE_RENAME_FLAG_REPLACE_IF_EXISTS = 0x1;
+const FILE_RENAME_FLAG_POSIX_SEMANTICS = 0x2;
+const ERROR_WRITE_PROTECT = 19;
+const ERROR_DISK_FULL = 112;
+// Git for Windows `mingw_rename` (compat/mingw.c): these errors of the POSIX rename mean "not supported", so the classic replace runs once.
+// ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, and ERROR_INVALID_FUNCTION.
+const RENAME_EX_UNSUPPORTED = [87, 50, 1];
+
+// Feature 008 contract Δ6: the reply code of a Win32 error, as `src-tauri/src/file_replace.rs` `win32_reply_code` maps it.
+function replaceCode(error: number): Extract<IndexPublishReply, { result: "error" }> {
+  const code = error === ERROR_ACCESS_DENIED ? "access-denied" : error === ERROR_SHARING_VIOLATION ? "sharing-violation" : error === ERROR_IO_DEVICE ? "io-error" : error === ERROR_DISK_FULL ? "disk-full" : error === ERROR_WRITE_PROTECT ? "read-only-volume" : "other-error";
+  return { result: "error", code };
+}
+
+// `FILE_RENAME_INFO` on x64: Flags (or ReplaceIfExists) DWORD at 0, RootDirectory HANDLE at 8, FileNameLength DWORD at 16, FileName at 20.
+// Returns 0 or the Windows error. `GetLastError` must be the next FFI call after the failed call.
+function renameHandle(handle: Pointer, target: string, infoClass: number, flags: number): number {
+  const name = Buffer.from(target, "utf16le");
+  const info = Buffer.alloc(20 + name.length + 2);
+  info.writeUInt32LE(flags, 0);
+  info.writeUInt32LE(name.length, 16);
+  name.copy(info, 20);
+  return kernel32().SetFileInformationByHandle(handle, infoClass, ptr(info), info.length) ? 0 : kernel32().GetLastError();
+}
+
+// 001 contract §6 "Index publication" (T424), as the shell does it: open `index.lock` without following a reparse point, check its `FILE_ID_INFO`
+// against `lock`, and rename that handle over `index` with POSIX semantics, once. Only a "not supported" error gives one classic replace.
+export function publishIndexLock(gitDir: string, lock: { volumeSerial: string; fileId: string }): IndexPublishReply {
+  const notOwned = { result: "notOwned" } as const;
+  const handle = kernel32().CreateFileW(wide(join(gitDir, "index.lock")), DELETE | SYNCHRONIZE | FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null);
+  if (!valid(handle)) {
+    const error = kernel32().GetLastError();
+    return error === ERROR_FILE_NOT_FOUND || error === ERROR_PATH_NOT_FOUND ? notOwned : replaceCode(error);
+  }
+  try {
+    const tag = new Uint8Array(8);
+    if (!kernel32().GetFileInformationByHandleEx(handle, FILE_ATTRIBUTE_TAG_INFO_CLASS, ptr(tag), tag.length)) return replaceCode(kernel32().GetLastError());
+    if ((new DataView(tag.buffer).getUint32(0, true) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !== 0) return notOwned;
+    const info = new Uint8Array(FILE_ID_INFO_BYTES);
+    if (!kernel32().GetFileInformationByHandleEx(handle, FILE_ID_INFO_CLASS, ptr(info), FILE_ID_INFO_BYTES)) return replaceCode(kernel32().GetLastError());
+    const volumeSerial = new DataView(info.buffer).getBigUint64(0, true).toString(16).padStart(16, "0");
+    if (volumeSerial !== lock.volumeSerial || info.subarray(8).toHex() !== lock.fileId) return notOwned;
+    const target = join(gitDir, "index");
+    let error = renameHandle(handle, target, FILE_RENAME_INFO_EX_CLASS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS);
+    if (RENAME_EX_UNSUPPORTED.includes(error)) error = renameHandle(handle, target, FILE_RENAME_INFO_CLASS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS);
+    return error === 0 ? { result: "published" } : replaceCode(error);
+  } finally {
+    kernel32().CloseHandle(handle);
+  }
+}
+
 // `FILETIME` counts 100 ns intervals from 1601-01-01 UTC.
 const FILETIME_UNIX_OFFSET_SECONDS = 11_644_473_600n;
 
@@ -138,6 +198,38 @@ export function setFileTimes(path: string, unixSeconds: number): void {
   } finally {
     kernel32().CloseHandle(handle);
   }
+}
+
+const GENERIC_READ = 0x8000_0000;
+
+export interface HeldFile {
+  // The `code` of a Bun `renameSync` of a byte-identical copy over the held file, or `replaced`. 001 T424: `EPERM` proves the hold.
+  probe: string;
+  close(): void;
+}
+
+// 001 T424: a reader that holds `path` open with `share` (`FileShare` bits), as another program can. Sharing rules apply to each handle, also in this process.
+export function holdFile(path: string, share: number): HeldFile {
+  const handle = kernel32().CreateFileW(wide(path), GENERIC_READ, share, null, OPEN_EXISTING, 0, null);
+  if (!valid(handle)) throw new Error(`CreateFileW failed for ${path} with ${kernel32().GetLastError()}`);
+  const copy = `${path}.probe`;
+  let probe = "replaced";
+  try {
+    writeFileSync(copy, readFileSync(path), { flag: "wx" });
+    renameSync(copy, path);
+  } catch (error) {
+    probe = (error as NodeJS.ErrnoException).code ?? "unknown";
+  } finally {
+    rmSync(copy, { force: true });
+  }
+  let open = true;
+  return {
+    probe,
+    close() {
+      if (open) kernel32().CloseHandle(handle);
+      open = false;
+    },
+  };
 }
 
 function openProcess(pid: number, access: number): Pointer | null {

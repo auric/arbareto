@@ -129,6 +129,11 @@ export function readIdentity(path: string, fileIdOverride?: Uint8Array): FileIde
   return { volumeSerial: stat.dev.toString(16).padStart(16, "0"), fileId: fileId.toHex() };
 }
 
+// 001 contract §6 "Index publication" exists only for a Windows Git. The double refuses the request before this call on Linux.
+export function publishIndexLock(): never {
+  throw new Error("tests/git/linux.ts has no indexPublish");
+}
+
 // proc(5) fields 4 and 22: the parent PID and the start time in clock ticks after boot. A zombie or a missing process gives null.
 function procStat(pid: number): { parent: number; created: bigint } | null {
   linux();

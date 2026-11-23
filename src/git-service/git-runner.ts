@@ -204,6 +204,9 @@ const SIZE_RULE_MS = 1000;
 export const sizeDeadlineMs = (bytes: number): number => GIT_PROCESS_DEADLINE_MS + Math.ceil(bytes / SIZE_RULE_BYTES) * SIZE_RULE_MS;
 export type ShadowRequest = FrameOf<"shadow">;
 export type ShadowReply = { shadowId: string } | { result: "error"; code: FileFactError };
+// 001 contract §6 "Index publication" (T424). Only `published` renamed the lock over the index.
+export type IndexPublishRequest = FrameOf<"indexPublish">;
+export type IndexPublishReply = { result: "published" | "notOwned" } | { result: "error"; code: ReplaceError };
 
 // Contract §6 "File facts": the `FileFacts` frame without `type` and `callId`. `index` goes through `indexedFileFacts`.
 export type FileFactsRequest = Omit<Extract<z.infer<typeof ProcessRequest>, { type: "fileFacts" }>, "type" | "callId" | "index">;
@@ -214,7 +217,7 @@ export type { WslFileResult, WslFilesCall, WslIndexResult };
 // Contract §6 "Walks": an `identity` or `fileFacts` call without its value.
 // `deadline`: the walk passed its §5 deadline. `canceled`: the signal aborted the call, and the service sent `cancel`.
 export type WalkStop = { stop: "canceled" | "deadline" };
-// Contract §6 "Walks" (T314): a `lingeringCount`, `register`, `resolveGit`, `started`, or `revoke` call past its deadline.
+// Contract §6 "Walks" (T314): a `lingeringCount`, `register`, `resolveGit`, `started`, `revoke`, or `indexPublish` call past its deadline.
 // The service sends no `cancel` for these calls, so only the deadline stops them.
 export type WalkDeadline = { stop: "deadline" };
 
@@ -244,6 +247,8 @@ export interface GitRunner {
   fileReplaceWorking(request: WorkingReplaceRequest, signal: AbortSignal): Promise<WorkingReplaceReply | WalkStop>;
   tempRemove(request: TempRemoveRequest, signal: AbortSignal): Promise<TempRemoveReply | WalkStop>;
   shadow(request: ShadowRequest): Promise<ShadowReply>;
+  // 001 contract §6 "Index publication": `cancel` and `closeJob` never stop it, so only the walk deadline does.
+  indexPublish(request: IndexPublishRequest): Promise<IndexPublishReply | WalkDeadline>;
 }
 
 // Contract §6 "Channel frames" `wslProbe`: the frame fields and the output collectors of the streamed probe.
@@ -607,7 +612,7 @@ export function checkTrust(request: TrustRequest): void {
 }
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
-export function checkSyncRequest(type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow", request: object): void {
+export function checkSyncRequest(type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish", request: object): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);
   if (!valid || !fits(ProcessRequest, { type, callId: crypto.randomUUID(), ...request })) refuse(type);
 }

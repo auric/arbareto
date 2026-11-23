@@ -5,7 +5,7 @@
 // Every refusal leaves the index byte-identical (tests/git/git-oracle.ts).
 
 import { describe, expect, spyOn } from "bun:test";
-import { existsSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { createIndexLock, fileIdSeam, LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import { printOrigin } from "../origin";
@@ -175,6 +175,90 @@ describe("index lock (T107)", () => {
     },
     TIMEOUT_MS,
   );
+
+  // 001 T424, contract §4 "Windows lock ownership": a replace step stands in for the shell `indexPublish` request. The step runs once, after the owned check.
+  describe("a replace step (T424)", () => {
+    // Each case gives the step reply and the expected publication result, lock, and release.
+    const STEP_CASES = [
+      { reply: { result: "notOwned" }, result: { published: false, reason: "notOwned" }, lock: true, release: "notOwned" },
+      { reply: { result: "error", code: "sharing-violation" }, result: { published: false, reason: "replace-failed", errno: "sharing-violation" }, lock: true, release: "removed" },
+      { reply: { stop: "deadline" }, result: { stop: "deadline" }, lock: true, release: "removed" },
+    ] as const;
+    for (const c of STEP_CASES) {
+      caseTest(
+        "T424",
+        `the step reply ${JSON.stringify(c.reply)} gives ${JSON.stringify(c.result)}, renames nothing, and release gives ${c.release}`,
+        [],
+        async () => {
+          const { repo, index, lockPath, candidate, mtimeNs, before } = setup(`t424-step-${"stop" in c.reply ? "deadline" : c.reply.result}`);
+          const lock = await owned(index);
+          let calls = 0;
+          expect(await lock.publish(candidate, mtimeNs, async () => (calls++, c.reply))).toEqual(c.result);
+          expect({ calls, lock: existsSync(lockPath) }).toEqual({ calls: 1, lock: c.lock });
+          expect(await lock.release()).toBe(c.release);
+          // `notOwned` closes the handle, so the lock that stays is removed here.
+          if (c.release === "notOwned") unlinkSync(lockPath);
+          expect(repoState(repo)).toEqual(before);
+        },
+        TIMEOUT_MS,
+      );
+    }
+
+    caseTest(
+      "T424",
+      "the step reply published closes the handle, and release gives notOwned",
+      [],
+      async () => {
+        const { index, lockPath, candidate, mtimeNs } = setup("t424-step-published");
+        const lock = await owned(index);
+        let calls = 0;
+        // The fake shell renames the written lock over the index, as `indexPublish` does.
+        const step = async () => {
+          calls++;
+          renameSync(lockPath, index);
+          return { result: "published" } as const;
+        };
+        expect(await lock.publish(candidate, mtimeNs, step)).toEqual({ published: true });
+        expect({ calls, lock: existsSync(lockPath), index: new Uint8Array(readFileSync(index)) }).toEqual({ calls: 1, lock: false, index: candidate });
+        expect(await lock.release()).toBe("notOwned");
+      },
+      TIMEOUT_MS,
+    );
+
+    caseTest(
+      "T424",
+      "a throw of the step propagates, renames nothing, and release removes the owned lock",
+      [],
+      async () => {
+        const { repo, index, lockPath, candidate, mtimeNs, before } = setup("t424-step-throw");
+        const lock = await owned(index);
+        const thrown = new Error("refused");
+        expect(await lock.publish(candidate, mtimeNs, () => Promise.reject(thrown)).catch((error: unknown) => error)).toBe(thrown);
+        expect(existsSync(lockPath)).toBe(true);
+        expect(await lock.release()).toBe("removed");
+        expect(repoState(repo)).toEqual(before);
+      },
+      TIMEOUT_MS,
+    );
+
+    caseTest(
+      "T424",
+      "a lock that another writer replaced is not owned, and the step never runs",
+      [],
+      async () => {
+        const { repo, index, lockPath, candidate, mtimeNs, before } = setup("t424-step-swapped");
+        const lock = await owned(index);
+        unlinkSync(lockPath);
+        writeFileSync(lockPath, "foreign");
+        let calls = 0;
+        expect(await lock.publish(candidate, mtimeNs, async () => (calls++, { result: "published" } as const))).toEqual({ published: false, reason: "notOwned" });
+        expect({ calls, foreign: readFileSync(lockPath, "utf8") }).toEqual({ calls: 0, foreign: "foreign" });
+        unlinkSync(lockPath);
+        expect(repoState(repo)).toEqual(before);
+      },
+      TIMEOUT_MS,
+    );
+  });
 
   // MS-FSCC 2.1.9: 0 and all ones are no unique file ID. Bun can show all ones as -1.
   for (const [name, id] of [["0", 0n], ["-1", -1n], ["all ones", 0xffff_ffff_ffff_ffffn]] as const) {

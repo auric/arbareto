@@ -7,7 +7,7 @@
 // Each partial patch comes from the hunk text here, never from `src/git-service/`.
 
 import { describe, expect } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RunWorkbenchResult } from "../../src/contracts/envelope";
 import { PROFILE_TEXTS } from "../../src/git-service/hunk-publish";
@@ -19,6 +19,7 @@ import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { workingFileDigests } from "./git-oracle";
 import { compare, copyRepo, gitPath, gitPathOf, hunksOf, outcome, patchOf, readOk, resultOf, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import { holdFile, readIdentity, type HeldFile } from "./win32";
 
 for (const module of ["revert", "workbench-review", "hunk-publish", "hunk-candidate"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -354,5 +355,40 @@ describe("revert staged lines: the index part stays when the working part does n
         }
       },
     );
+  }, TIMEOUT_MS);
+});
+
+// 001 T424, contract §6 "Index publication": the revert index part publishes through `indexPublish` while another reader holds the index with delete sharing.
+describe("revert staged lines while another reader holds the index (T424)", () => {
+  caseTest("T424", "a holder with FileShare 7 from the before-index checkpoint: the run succeeds, and the index is the lock that indexPublish named", [...SHELL, "windows-path-rules"], async () => {
+    let repo = "";
+    let held: HeldFile | undefined;
+    try {
+      await withService(
+        {
+          name: "t424-revert",
+          revertCheckpoint: (c: RevertCheckpoint) => {
+            if (c.step === "before-index") held = holdFile(gitPathOf(repo, "index"), 7);
+          },
+        },
+        async (service) => {
+          repo = build("held", FILE, STAGED);
+          const r = await service.register(repo);
+          const read = await readOk(service, r.repositoryId);
+          const { c, hunks, header } = await comparisonOf(service, r, read, "f.txt");
+          const expected = oracle(repo, "f.txt", partialPatch(header, hunks[0]!, null), false);
+          const done = await run(service, r, (await reviewOk(service, r, read, { comparisonId: c.comparisonId, hunkId: c.hunkIds[0]! })).workbenchToken);
+          // Bun's rename is MoveFileExW. It fails while any handle holds the target open (MS-FSCC 2.4.42).
+          expect(held?.probe).toBe("EPERM");
+          const sent = service.runner.indexPublishes;
+          console.log(`T424 revert share 7: ${JSON.stringify({ ...outcome(done), index: done.result?.index, replies: sent.map((p) => p.reply) })}`);
+          expect({ ...outcome(done), index: done.result?.index }).toEqual({ ...SUCCEEDED, index: "published" });
+          expect({ sent: sent.length, index: indexOf(repo), identity: readIdentity(gitPathOf(repo, "index")) }).toEqual({ sent: 1, index: expected.index, identity: sent[0]?.request.lock as ReturnType<typeof readIdentity> });
+          expect(existsSync(`${gitPathOf(repo, "index")}.lock`)).toBe(false);
+        },
+      );
+    } finally {
+      held?.close();
+    }
   }, TIMEOUT_MS);
 });

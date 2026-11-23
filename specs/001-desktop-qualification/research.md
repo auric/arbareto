@@ -2530,7 +2530,7 @@ Fixes: T389.
 - Two `tests/windows` steps of f016 were red: `s5-spelling-perf` and `s5-workbench-packaged`. The user decisions of 2026-11-22 accept f016 (007 R7).
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the tick tree equals `26c75a01` in `src src-tauri tests scripts package.json bun.lock`.
 
-**T421 contract test timeouts, 2026-11-23.** Source: the 2026-11-18 same-tree run (004 research.md R34 "Same-tree record"). The fix and its checks ran at `fd50a601`. The logs are in local scratch `t421`.
+**T421 contract test timeouts, 2026-11-23.** Source: the 2026-11-18 same-tree run (004 research.md R34 "Same-tree record"). The first fix and its checks ran at base `fd50a601` with the test changes uncommitted. That fix is commit `081bb666`. The `network-sites` change below replaces its per-test timeouts and ran at base `292604a6` with the test changes uncommitted. The logs are in local scratch `t421` and `t423`.
 
 - Three `bun run test:fast` runs with 8 workers gave 0 fail.
 - Maximum case time under the group load (3 new runs and 15 older reports) and alone, per file:
@@ -2542,34 +2542,41 @@ Fixes: T389.
 | `tests/contracts/inspection-ignore.test.tsx` | 2.48 s | 1.47 s |
 
 - The 2026-11-18 run had a stall of about 10 s from outside the group. The stall hit file and module loads.
-- In that run, case time rose 13%, and load time outside the cases rose 76%. The slowest file-scan case was `private-paths` at 15.81 s.
+- In that run, case time rose 13%, and load time outside the cases rose 76%.
 - `hunk-controls` loaded its modules inside each case (19 loads). So the stalled load of about 9.6 s counted against the 5 s Bun default.
 - `network-sites` reads and transpiles the 88 `src/git-service` files inside its case. That case ran 7.65 s in the stall.
 - Fix 1: `hunk-controls` loads its two modules once at the top level, outside the per-test timeout.
-- Fix 2: the two file-scan cases of `network-sites` get a per-test timeout of 32,000 ms (2 × 15.81 s). No retry.
+- Fix 2: `network-sites` runs its two file scans once at the top level, outside the per-test timeout. The two cases hold only their asserts. No case gets a longer timeout. No retry.
 - `inspection-ignore` keeps the Bun default. Its slowest measured case stays below 5 s.
 - Control: the old in-test load form, alone, gave 0.52 s for the first `hunk-controls` case. The fix gave 0.005 s.
-- Check after the fix: the two files alone gave 26 pass, 0 fail. `bun run typecheck` exited 0.
-- `bun run test:fast` after the fix: parallel group 7,154 pass, 37 skip, 0 fail; serial group 109 pass, 0 fail. All 455 `ORIGIN` lines named the checkout under test.
+- Check of commit `081bb666`: the two files alone gave 26 pass, 0 fail. `bun run typecheck` exited 0.
+- `bun run test:fast` at commit `081bb666`: parallel group 7,154 pass, 37 skip, 0 fail; serial group 109 pass, 0 fail. All 455 `ORIGIN` lines named the checkout under test.
 - Maximum case time in that run: `hunk-controls` 0.31 s, `network-sites` 0.43 s, `inspection-ignore` 1.80 s.
+- Check of the top-level scans: the three files alone gave 89 pass, 0 fail (`network-sites` 7, `hunk-controls` 19, `inspection-ignore` 63). `bun run typecheck` exited 0. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail.
+- `bun run test:fast` with the top-level scans: parallel group 7,155 pass, 37 skip, 0 fail; serial group 109 pass, 0 fail. All 455 `ORIGIN` lines named the checkout under test.
+- Maximum case time in that run: `hunk-controls` 0.27 s, `network-sites` 0.04 s, `inspection-ignore` 1.80 s.
 - Unproven: the source of the 2026-11-18 stall.
-- Unproven: the 2026-11-16 `inspection-ignore` timeout. No report of that run survives.
-- New finding: run `95fed170` of 2026-11-16 holds an `AssertionError` at `tests/contracts/inspection-ignore.test.tsx:613` ("Expected: 0, Received: 1") under the group load. This is not a timeout. T423 holds it.
+- Unproven: the 2026-11-16 `inspection-ignore` timeout that the T421 row names. No report of that run survives.
+- Test-run report `95fed170…` of 2026-11-16 holds an `AssertionError` at `tests/contracts/inspection-ignore.test.tsx:613` ("Expected: 0, Received: 1") under the group load. This is an assert failure, not that timeout. T423 holds it.
+- T421 closes on this evidence: after the fix, the slowest case of each named file stays below 5 s under the group load.
 
-**T423 inspection-ignore assert under load, 2026-11-23.** Source: run `95fed170` of 2026-11-16. The fix and its checks ran at `081bb666`. The logs are in local scratch `t423`.
+**T423 inspection-ignore assert under load, 2026-11-23.** Source: test-run report `95fed170…` of 2026-11-16. The first fix and its checks ran at base `081bb666` with the test changes uncommitted. That fix is commit `292604a6`. The merged case below ran at base `292604a6` with the test changes uncommitted. The logs are in local scratch `t423`.
 
 - Cause: the case "an edit without a status snapshot shows the no-snapshot text and sends no preview" opens the editor through "Add to .gitignore…". The added line is an edit (`src/frontend/state/workbench.ts` `edit`). It arms the 400 ms preview pause (`PREVIEW_PAUSE_MS`, contract 005 Δ5).
 - The status snapshot clears only after the `chooseRepository` answer (`Workbench.tsx` `registered`, then the `open` reset in `src/frontend/state/requests.ts`).
 - Before that answer, the case runs the menubar, the click, and Discard. Each `settle()` waits a real 30 ms (`tests/contracts/sync-fake.tsx`). Under the group load, these steps can take more than 400 ms. No timing of the 2026-11-16 run survives.
 - So the pause ended while the old snapshot existed, `runPreview` sent one `previewIgnore`, and the assert `toBe(0)` saw 1. The product behaved to its rules. The assert counted from the wrong point.
 - Repro: hold only the 400 ms timers through a swap of `globalThis.setTimeout` and `clearTimeout`. Fire the held timer after Discard and before the `chooseRepository` answer. Result: "Expected: 0, Received: 1", on every run.
-- Fix 1: the case reads `previewIgnore` count after the `chooseRepository` answer, and the assert compares with that count. The case is about requests after the snapshot is gone.
-- Fix 2: a new case "a preview pause that ends before the new read sends no preview after the snapshot is gone (T423)" holds the preview timer, identified by the exported `PREVIEW_PAUSE_MS`. It fires the timer after Discard, then answers and types. It asserts exactly 1 request before the answer, no new request after it, and the no-snapshot text. It restores `setTimeout` and `clearTimeout` in `finally`.
+- Fix: one case with two rows replaces the old case. It holds the preview timer, identified by the exported `PREVIEW_PAUSE_MS`, and restores `setTimeout` and `clearTimeout` in `finally`. No real pause decides a result.
+- Row "after": the held pause does not fire before the `chooseRepository` answer. The case asserts 0 requests at the answer.
+- Row "before": the case fires the held pause after Discard and before the answer. It asserts exactly 1 request at the answer.
+- Both rows then type, assert that exactly one pause is held, fire it, and assert no new request and the no-snapshot text.
 - `src/frontend/state/workbench.ts` exports `PREVIEW_PAUSE_MS`. No other code change.
-- Control A: the new case with the old `toBe(0)` assert failed with "Expected: 0, Received: 1".
-- Control B: a mutation of `runPreview` that sends with the last known snapshot when the snapshot is null failed the new case with "Expected: 1, Received: 2".
+- Control A: row "before" with the old final assert `toBe(0)` failed with "Expected: 0, Received: 1".
+- Control B: a mutation of `runPreview` that sends with the last known snapshot when the snapshot is null failed row "before" with "Expected: 1, Received: 2".
 - A first form of control B sent `snapshotId: null`. The bridge double refused that request with `INVALID_REQUEST` before the count assert, so that form did not test the count.
-- Checks: the file alone gave 63 pass, 0 fail. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail. `bun run typecheck` exited 0. `bun run test:contracts` gave 7,097 pass, 37 skip, 0 fail. All 436 `ORIGIN` lines named the checkout under test.
+- Checks of commit `292604a6`: the file alone gave 63 pass, 0 fail. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail. `bun run typecheck` exited 0. `bun run test:contracts` gave 7,097 pass, 37 skip, 0 fail. All 436 `ORIGIN` lines named the checkout under test.
+- Checks of the merged case: controls A and B above gave the same results on the merged case. The file alone gave 63 pass, 0 fail. The `bun run test:fast` run of the T421 block above includes it.
 - Open product question, not changed: `discard()` in `workbench.ts` does not stop a pending preview. A preview of the discarded text can still go out after Discard.
 - Spec check: 005 FR-041 requires a preview after the pause of the last edit, and a new update cancels the running preview. FR-044 and plan D8 define the Discard modal. Plan D9 "Trigger" names only a new edit as the cancel event. No rule names Discard as a stop of the pending preview. So no task row follows. The user decides if Discard must stop it.
 

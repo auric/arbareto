@@ -598,26 +598,11 @@ describe("the preview states before a preview (T094, FR-041)", () => {
     expect(text(preview())).toBe("Change the text to see its effect on ignored files.");
   });
 
-  test("an edit without a status snapshot shows the no-snapshot text and sends no preview", async () => {
-    const { world, double } = await setup();
-    await openFrom(double, "notes.txt");
-    // Registration reuse (contract §6) gives the same repositoryId, so the editor stays open while the new full read runs.
-    world.answers.readWorkspace = undefined;
-    await openMenubar("Repository");
-    await click(menuItem("Open folder…"));
-    // The added line is unsaved text. Discard keeps the editor open with the loaded text.
-    await click(button("Discard", dialog()!));
-    await answer(double.pending("chooseRepository"), succeeded(REGISTRATION));
-    // T423: the pause of the added line can end before this answer, while the old snapshot exists.
-    const sent = double.count("previewIgnore");
-    expect(editor()).not.toBeNull();
-    await typeInto(field(), "*.log\n");
-    await pause(450);
-    expect(double.count("previewIgnore")).toBe(sent);
-    expect(text(preview())).toBe("The preview needs a file status read. Press F5, then change the text.");
-  });
-
-  test("a preview pause that ends before the new read sends no preview after the snapshot is gone (T423)", async () => {
+  // T423: the pause of the added line can end before the chooseRepository answer, while the old snapshot exists.
+  test.each([
+    ["after", false, 0],
+    ["before", true, 1],
+  ] as const)("an edit without a status snapshot shows the no-snapshot text and sends no preview (the open's pause ends %s the new read)", async (_, early, before) => {
     const realSet = globalThis.setTimeout;
     const realClear = globalThis.clearTimeout;
     const held = new Map<object, () => void>();
@@ -638,17 +623,20 @@ describe("the preview states before a preview (T094, FR-041)", () => {
     try {
       const { world, double } = await setup();
       await openFrom(double, "notes.txt");
+      // Registration reuse (contract §6) gives the same repositoryId, so the editor stays open while the new full read runs.
       world.answers.readWorkspace = undefined;
       await openMenubar("Repository");
       await click(menuItem("Open folder…"));
+      // The added line is unsaved text. Discard keeps the editor open with the loaded text.
       await click(button("Discard", dialog()!));
-      await fireHeld();
+      if (early) await fireHeld();
       await answer(double.pending("chooseRepository"), succeeded(REGISTRATION));
-      const sent = double.count("previewIgnore");
-      expect(sent).toBe(1);
+      expect(double.count("previewIgnore")).toBe(before);
+      expect(editor()).not.toBeNull();
       await typeInto(field(), "*.log\n");
+      expect(held.size).toBe(1);
       await fireHeld();
-      expect(double.count("previewIgnore")).toBe(sent);
+      expect(double.count("previewIgnore")).toBe(before);
       expect(text(preview())).toBe("The preview needs a file status read. Press F5, then change the text.");
     } finally {
       globalThis.setTimeout = realSet;

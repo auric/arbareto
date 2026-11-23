@@ -5,6 +5,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, isValidElement, type ReactElement, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
+import type { Comparison } from "../../src/contracts/envelope";
+import type { HunkControlsProps } from "../../src/frontend/changes/HunkControls";
 import { contractChecked } from "./bridge-contract";
 
 registerDom();
@@ -15,14 +17,8 @@ const { createRoot } = await import("react-dom/client");
 printOrigin("../../src/frontend/changes/ComparisonView.tsx", import.meta.dir);
 const { ComparisonHeading, fitComparisonHeading } = await import("../../src/frontend/changes/ComparisonView");
 
-type Props = Record<string, unknown>;
-type HunkModule = {
-  HunkControls: (props: Props) => ReactNode;
-  /** Each width includes the gap after its control. `heading` is the heading width less 120 DIPs of path text and Copy path. */
-  wrapHunkToolbar: (widths: Record<string, number>, room: { heading: number; row: number }) => { heading: string[]; rows: string[][] };
-};
 printOrigin("../../src/frontend/changes/HunkControls.tsx", import.meta.dir);
-const { HunkControls, wrapHunkToolbar } = (await import("../../src/frontend/changes/HunkControls")) as unknown as HunkModule;
+const { HunkControls, wrapHunkToolbar } = await import("../../src/frontend/changes/HunkControls");
 
 // plan.md "Task flow and command placement" ("Select a hunk"), "Hunk toolbar layout", and "Long text".
 
@@ -33,7 +29,7 @@ function bridgeDouble() {
 }
 
 // The T331 comparison value: the shipped `src/git-service/comparison.ts` value plus `digest` on each hunk (data-model §5 Hunk).
-function comparison(count: number, support = "supported") {
+function comparison(count: number, support: Comparison["support"] = "supported"): Comparison {
   return {
     comparisonId: crypto.randomUUID(),
     snapshotId: crypto.randomUUID(),
@@ -49,11 +45,11 @@ function comparison(count: number, support = "supported") {
   };
 }
 
-function setup(fields: Partial<Props> = {}, count = 3) {
+function setup(fields: Partial<HunkControlsProps> = {}, count = 3) {
   const value = comparison(count);
   const selected: string[] = [];
   const double = bridgeDouble();
-  const props = { bridge: double.bridge, comparison: value, category: "unstaged", selectedHunk: null, anchoredHunk: null, onSelectHunk: (id: string) => void selected.push(id), ...fields } as Props;
+  const props = { bridge: double.bridge, comparison: value, category: "unstaged", selectedHunk: null, anchoredHunk: null, onSelectHunk: (id: string) => void selected.push(id), ...fields } satisfies HunkControlsProps;
   const id = (n: number) => value.hunks[n - 1]!.hunkId;
   return { value, selected, double, props, id };
 }
@@ -224,14 +220,14 @@ describe("toolbar layout", () => {
   });
 
   test(`Staged shows Unstage selected hunk`, async () => {
-    const s = setup({ category: "staged" } as Partial<Props>);
+    const s = setup({ category: "staged" });
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     button(html, "Unstage selected hunk");
     expect(tags(html, "button").some((b) => b.text.includes("Stage selected hunk") && !b.text.includes("Unstage"))).toBe(false);
   });
 
   test(`the controls own one reason line after their buttons, on one line with an end ellipsis, and each disabled control takes only its own part as its description`, async () => {
-    const s = setup({ comparison: comparison(0, "binary") } as Partial<Props>);
+    const s = setup({ comparison: comparison(0, "binary") });
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     const action = button(html, "Stage selected hunk");
     expect(attr(action, "aria-disabled")).toBe("true");
@@ -252,7 +248,7 @@ describe("toolbar layout", () => {
   });
 
   test(`a part with the text of an earlier part stays hidden and keeps the description of its control`, async () => {
-    const s = setup({ blocked: "busy", reasons: [{ id: "file-reason", text: "A file action is running. Wait for its result." }] } as Partial<Props>);
+    const s = setup({ blocked: "busy", reasons: [{ id: "file-reason", text: "A file action is running. Wait for its result." }] });
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     const visible = /<p[^>]*data-slot="reason-line"[^>]*>([\s\S]*?)<\/p>/.exec(html)![1]!.replace(/<span[^>]*hidden[^>]*>[^<]*<\/span>/g, "").replace(/<[^>]+>/g, "");
     expect(visible).toBe("A file action is running. Wait for its result.");

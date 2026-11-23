@@ -818,6 +818,22 @@ This pass changed: the `PreDeleteItem` compare of `psiItem` (D7, N9); the WSL fo
   - T127 (ticked, 2026-11-22): the green `s4-test-all` step of f016 holds the T127 case.
   - The tick commit changes only `specs/` and `CHANGELOG.md`. So the older-build rule (tasks.md:43) holds with `26c75a01`.
   - Two `tests/windows` steps of f016 were red. The user decisions of 2026-11-22 accept f016 (007 R7).
+- T126 record, 2026-11-23 (local scratch `t126`). Base `ffa548dd` with the uncommitted T126 change in the l9 worktree.
+  - Cause: `locatedFact` gave `false` for a capped check 5 output, because `lineOf` gives a null line. So `readSubmoduleChange` gave `not-initialized` or `not-located`, and `submoduleHead` gave `submodule-not-located`.
+  - Fix: `locatedFact` gives `OUTPUT_LIMIT` for a capped check 5 output. `readSubmoduleWork` (Windows route) now uses the same function. So all three reads share one rule.
+  - Basis: contract Δ3 "WSL route" (check 5 above 64 KiB gives `OUTPUT_LIMIT`), 001 contract §5 "Diagnostic bytes retained", and the constitution "no heuristics".
+  - Tests: two stub-runner cases in `tests/git/submodule-change.test.ts`, one for `readSubmoduleChange` (moved and not moved) and one for `submoduleHead`. Each case runs the Windows and the WSL workspace route. A check 5 output of 64 KiB + 2 bytes forces the cap.
+  - Red on the base code: 0 pass, 2 fail. `readSubmoduleChange` gave `succeeded` with `not-initialized`. `submoduleHead` gave `{refused: "submodule-not-located"}`.
+  - Control (fix removed, tests kept): 17 pass, 3 fail in the filtered T115 and T126 stub cases. The fails are both T126 cases and the T115 Windows-route case, which now uses the same function.
+  - Green, Windows route: `tests/git/submodule-change.test.ts` 54 pass, 0 fail.
+  - Green, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`: the same file gave 54 pass, 0 fail. The file reads no WSL distro. Its WSL route is the stub WSL workspace, so this run equals the Windows run.
+  - Other `tests/git/submodule*` files on the Windows route: lifecycle 13 pass, 3 skip (T224, capability `ssh-server`); notice 7; open 6; outcome 36; plan 4; reconcile 18; remote 24; review 128; scope 24; update 97. No file failed.
+  - `bun run typecheck` and `bun run export:schemas --check` exited 0. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail.
+  - Every `ORIGIN` line named the l9 worktree, for example `ORIGIN <l9>\src\git-service\submodule-change.ts`.
+  - Contract: `operations.md` `readSubmoduleChange` "Location" and "Errors", the moved-gitlink "Facts", and plan.md D20 rule 2 now state that a check 5 output above 64 KiB gives `OUTPUT_LIMIT`.
+  - Capped `rev-parse --verify -q HEAD` output: no change. Contract `readSubmoduleChange` and plan.md D20 rule 2 step 5 map every other result to `GIT_FAILED`. The code gives `GIT_FAILED`. An `OUTPUT_LIMIT` there needs a contract change first.
+  - Real distro: `tests/wsl/inspection-wsl.test.ts` on `Ubuntu-26.04` ran alone: 46 pass, 1 skip, 0 fail. The skip is F15, class `windows-path-rules`. Every `ORIGIN` line named the l9 worktree.
+  - Rerun after the contract edits: `tests/git/submodule-change.test.ts` gave 54 pass, 0 fail on both routes. `tests/contracts/groups.test.ts` gave 1 pass. `bun run typecheck` and `bun run export:schemas --check` exited 0.
 
 **v0.1.2 records (T114, T123), 2026-11-16**
 

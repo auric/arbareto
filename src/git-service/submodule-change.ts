@@ -141,9 +141,11 @@ async function lineOf(runner: GitRunner, t: ReadTarget, args: string[]): Promise
 // Plan.md D11 check 5: the worktree root that Git prints for `--git-dir=.git` is the folder.
 const locatedFrom = (exitCode: number | null, line: string | null, worktree: string): boolean => exitCode === 0 && line === worktree;
 
+// Contract Δ3 "WSL route": a check 5 output above the bound is no location fact. It gives OUTPUT_LIMIT on both routes.
 async function locatedFact(runner: GitRunner, t: ReadTarget, location: { worktree: string }): Promise<boolean | ReadFailure> {
   const top = await lineOf(runner, t, submoduleToplevelArgs(location));
-  return "exit" in top ? locatedFrom(top.exit.exitCode, top.line, location.worktree) : top;
+  if (!("exit" in top)) return top;
+  return top.limited ? { code: "OUTPUT_LIMIT" } : locatedFrom(top.exit.exitCode, top.line, location.worktree);
 }
 
 // Contract Δ3 `readSubmoduleWork` step 2: the entries of the status program keys. `limited`: the output passed TRUST_INPUT_BYTES.
@@ -515,14 +517,8 @@ export function createSubmoduleReads({ runner, trust, environment, readDeadlineM
   // Contract Δ3 `readSubmoduleWork` step 1 check 5 and steps 2 and 3 for one target. Null: the target is not initialized.
   async function workOf(t: InspectionTarget, location: { worktree: string }): Promise<WorkFacts | "programs" | null> {
     const config = createCollector({ maxBytes: TRUST_INPUT_BYTES });
-    // Contract Δ3 "WSL route": a check 5 output above the bound gives OUTPUT_LIMIT on both routes.
-    const checkFive = async () => {
-      const top = orThrow(await lineOf(runner, t, submoduleToplevelArgs(location)));
-      if (top.limited) throw fail("OUTPUT_LIMIT");
-      return locatedFrom(top.exit.exitCode, top.line, location.worktree);
-    };
     // Both commands load no index and run no program, so the listing runs beside the location check.
-    const [here, listedExit] = await both(checkFive(), step(t, submoduleConfigListArgs(location), config));
+    const [here, listedExit] = await both(located(t, location), step(t, submoduleConfigListArgs(location), config));
     if (!here) return null;
     const entries = configFrom(config.limited, listedExit.exitCode, config.take());
     if (typeof entries === "string") throw fail(entries);

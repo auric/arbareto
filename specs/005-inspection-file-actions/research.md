@@ -833,6 +833,7 @@ This pass changed: the `PreDeleteItem` compare of `psiItem` (D7, N9); the WSL fo
   - Contract: `operations.md` `readSubmoduleChange` "Location" and "Errors", the moved-gitlink "Facts", and plan.md D20 rule 2 now state that a check 5 output above 64 KiB gives `OUTPUT_LIMIT`.
   - Capped `rev-parse --verify -q HEAD` output: no change. Contract `readSubmoduleChange` and plan.md D20 rule 2 step 5 map every other result to `GIT_FAILED`. The code gives `GIT_FAILED`. An `OUTPUT_LIMIT` there needs a contract change first.
   - Real distro: `tests/wsl/inspection-wsl.test.ts` on `Ubuntu-26.04` ran alone: 46 pass, 1 skip, 0 fail. The skip is F15, class `windows-path-rules`. Every `ORIGIN` line named the l9 worktree.
+  - Limit: the T126 proof uses a stub runner only. A real `--show-toplevel` output above 64 KiB cannot be made. So the capped case is unverified on real Git. The real-distro `inspection-wsl` regression run was green.
   - Rerun after the contract edits: `tests/git/submodule-change.test.ts` gave 54 pass, 0 fail on both routes. `tests/contracts/groups.test.ts` gave 1 pass. `bun run typecheck` and `bun run export:schemas --check` exited 0.
 
 **v0.1.2 records (T114, T123), 2026-11-16**

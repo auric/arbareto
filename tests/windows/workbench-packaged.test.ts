@@ -8,10 +8,11 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { CFunction, dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { KEYS } from "../../src/frontend/keyboard/shortcuts";
+import { REPO } from "../groups";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -652,6 +653,9 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   // ---- T135: conflict guidance (spec FR-102 to FR-106, SC-017) ----
   // The keys go through CDP `Input.dispatchKeyEvent`, as tests/windows/inspection-packaged.test.ts does. They send no OS input.
   // Dark and Light are the System theme under the CDP `prefers-color-scheme` emulation. Forced colors is the CDP `forced-colors` emulation.
+  // With ARBARETO_WORKBENCH_SHOTS_DIR set, the case also copies its PNG files there. The fixture root is deleted after the file.
+  const shotsDir = process.env.ARBARETO_WORKBENCH_SHOTS_DIR || null;
+  if (shotsDir !== null && (!isAbsolute(shotsDir) || !relative(REPO, shotsDir).startsWith(".."))) throw new Error(`ARBARETO_WORKBENCH_SHOTS_DIR must be an absolute folder outside the repository: ${JSON.stringify(shotsDir)}`);
 
   // One real stop: both sides add `a.txt` and `b.txt` with other bytes, so each path is a porcelain v2 `u AA` record.
   function conflictFixture(variant: "merge" | "rebase", folder: string): { f: WbFixture; paths: string[] } {
@@ -753,6 +757,11 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     const file = join(fixtureDir("evidence"), `t135-${scheme}-${crypto.randomUUID()}.png`);
     writeFileSync(file, png);
     console.log(`CAPTURE_PNG T135: ${file}`);
+    if (shotsDir !== null) {
+      mkdirSync(shotsDir, { recursive: true });
+      copyFileSync(file, join(shotsDir, basename(file)));
+      console.log(`CAPTURE_PNG T135: ${join(shotsDir, basename(file))}`);
+    }
     const image = decodePng(new Uint8Array(png));
     for (const [pair, expression] of targets) {
       const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);

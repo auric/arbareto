@@ -382,7 +382,9 @@ async function rowMenuEvidence(pid: number, row: string, before: number[] | stri
     }
   };
   const menuItems = await fact(() => mapWindows(pid, (window) => ({ runtimeId: runtimeId(window), name: sync(() => window.name), items: sync(() => descendantNames(window, ControlType.MenuItem)) })));
-  console.log(`EVIDENCE T180: ${JSON.stringify({ row, before, now, sameRuntimeId, menuItems, foreground: foregroundSkip(pid) ?? "app" })}`);
+  // src/frontend/branches/texts.ts `branchesLoading`: the notice of a row menu request before the `readBranches` entries load.
+  const notice = await fact(() => present(pid, "The branches are still loading."));
+  console.log(`EVIDENCE T180: ${JSON.stringify({ row, before, now, sameRuntimeId, menuItems, notice, foreground: foregroundSkip(pid) ?? "app" })}`);
 }
 
 // The index entry of `file` holds the working bytes of `file`.
@@ -454,8 +456,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const changed = fixture("amend-no-upstream", "menu-file-repo");
       writeFileSync(join(changed.repo, "m.txt"), "3\n");
       const menus = [
-        { menu: "merged", f: branches, open: (pid: number) => found(pid, localRow("merged"), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("merged", "main", false) },
-        { menu: "main", f: branches, open: (pid: number) => found(pid, localRow("main", true), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("main", "main", true) },
+        { menu: "merged", f: branches, cdp: true, open: (pid: number) => found(pid, localRow("merged"), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("merged", "main", false) },
+        { menu: "main", f: branches, cdp: true, open: (pid: number) => found(pid, localRow("main", true), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("main", "main", true) },
         {
           menu: "m.txt",
           f: changed,
@@ -468,9 +470,10 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         { menu: REPOSITORY, f: branches, open: (pid: number) => found(pid, REPOSITORY, ControlType.MenuItem, expand), items: REPOSITORY_MENU },
       ];
       // A Base UI menu is modal, and its close needs input, so each menu gets its own session.
-      for (const [i, { menu, f, open, items }] of menus.entries()) {
-        const app = await start(f, `menu-${i}`);
+      for (const [i, { menu, f, cdp, open, items }] of menus.entries()) {
+        const { app, c } = cdp ? await cdpStart(f, `menu-${i}`) : { app: await start(f, `menu-${i}`), c: null };
         try {
+          if (c !== null) await branchActions(c);
           await open(app.pid);
           for (const [label, key] of items) {
             const got = await found(app.pid, label, ControlType.MenuItem, acceleratorKey);
@@ -478,11 +481,15 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
             expect({ menu, name: label, acceleratorKey: got }).toEqual({ menu, name: label, acceleratorKey: key });
           }
         } finally {
+          if (c !== null) {
+            c.close();
+            sockets.delete(c);
+          }
           await stop(app);
         }
       }
     },
-    caseTimeout(4 * 18),
+    caseTimeout(4 * 18 + 2 * 2),
   );
 
   test.skipIf(reason !== null)(
@@ -490,9 +497,10 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     async () => {
       const f = fixture("branches", "danger-repo");
       const before = branchOid(f, "merged");
-      const app = await start(f, "danger");
+      const { app, c } = await cdpStart(f, "danger");
       keepDisplayOn();
       try {
+        await branchActions(c);
         let rowId: number[] | string = "not read";
         expect(await found(app.pid, localRow("merged"), undefined, async (row) => {
           const result = showContextMenu(row);
@@ -554,10 +562,12 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         expect(branchOid(f, "merged")).toBe(before);
       } finally {
         releaseDisplay();
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
-    caseTimeout(20),
+    caseTimeout(22),
   );
 
   test.skipIf(reason !== null)(
@@ -689,6 +699,12 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     const value = await c.poll<T>(expression, done, MAX_WAIT_MS);
     if (!done(value)) throw new Error(`${what} did not happen within ${MAX_WAIT_MS} ms: ${js(value)}`);
     return value;
+  }
+  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the `readBranches` entries are loaded. A current row has it also without them.
+  // Without the entries, a row menu request shows "The branches are still loading." and opens no menu (BranchActions.tsx `onRef`).
+  const MERGED_ROW_ACTIONS = `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow("merged"))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
+  function branchActions(c: Cdp): Promise<string | null> {
+    return until<string | null>(c, "the branch actions of the merged row", MERGED_ROW_ACTIONS, (v) => v === "menu");
   }
   // cdp.ts has no Space key. These are the CDP parameters of one typed Space press.
   async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {

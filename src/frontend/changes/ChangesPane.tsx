@@ -340,7 +340,19 @@ export function ChangesPane(props: ChangesPaneProps) {
     else void run(entry, p.selection.comparisonId);
   }
 
-  // A pending Space runs when its comparison arrives. Another selection cancels it.
+  // A pending Space on the selected entry runs when its comparison is shown.
+  // While `ended` is true, the `onFileAction` closure still refuses, so the press waits for the render that ends the action.
+  function runPending() {
+    const p = live.current;
+    const entry = p.entries.find((e) => e.entryId === p.selection?.entryId);
+    const comparisonId = p.selection?.comparisonId ?? null;
+    if (pending.current === null || entry === undefined || markKey(entry) !== pending.current || comparisonId === null) return;
+    if (p.fileActionRunning && ended.current) return;
+    pending.current = null;
+    void run(entry, comparisonId);
+  }
+
+  // Another selection cancels a pending Space.
   useEffect(() => {
     reason(null);
     status(null);
@@ -348,22 +360,13 @@ export function ChangesPane(props: ChangesPaneProps) {
     if (key === null) return;
     const entry = live.current.entries.find((e) => e.entryId === selection?.entryId);
     if (entry === undefined || markKey(entry) !== key) return void (pending.current = null);
-    const comparisonId = selection?.comparisonId ?? null;
-    if (comparisonId === null) return;
-    pending.current = null;
-    void run(entry, comparisonId);
+    runPending();
   }, [selection?.entryId, selection?.comparisonId]);
 
   useEffect(() => {
     if (fileActionRunning) return;
     if (!running.current && reasonShown.current === BUSY_REASON) reason(null);
-    // A press that `ended` held on the selected entry runs at the render that ends the action. The selection effect does not run again for it.
-    const key = pending.current;
-    const entry = live.current.entries.find((e) => e.entryId === selection?.entryId);
-    const comparisonId = selection?.comparisonId ?? null;
-    if (key === null || entry === undefined || markKey(entry) !== key || comparisonId === null) return;
-    pending.current = null;
-    void run(entry, comparisonId);
+    runPending();
   }, [fileActionRunning]);
   useEffect(() => {
     if (operationRunning) status(null);

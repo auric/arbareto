@@ -367,14 +367,16 @@ describe("Stage key", () => {
     const comparisonId = id();
     const pane = await mount({ entryId: conflicted.entryId, comparisonId });
     let finish!: () => void;
+    let failed!: Promise<FileActionResult>;
     pane.respond(() => {
       pane.queueFlag({ fileActionRunning: true });
-      return new Promise<FileActionResult>((done) => {
+      failed = new Promise<FileActionResult>((done) => {
         finish = () => {
           pane.queueFlag({ fileActionRunning: false });
           done({ state: "failed" });
         };
       });
+      return failed;
     });
     await focus(option(conflicted));
     await space(option(conflicted));
@@ -384,7 +386,9 @@ describe("Stage key", () => {
     let busyAtKey: boolean | undefined;
     await act(async () => {
       finish();
-      for (let i = 0; i < 20; i++) await Promise.resolve();
+      // `run()` awaits the same promise and registered its reaction first, so it has ended when this await returns.
+      await failed;
+      await Promise.resolve();
       busyAtKey = pane.rendered.at(-1);
       const row = option(conflicted);
       row.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
@@ -395,6 +399,40 @@ describe("Stage key", () => {
     expect(pane.rendered.at(-1)).toBe(false);
     expect(pane.actions).toHaveLength(2);
     expect(pane.actions[1]).toMatchObject({ direction: "resolve", entryId: conflicted.entryId, comparisonId });
+    expect(pane.reasons.filter((text) => text?.includes("unavailable"))).toEqual([]);
+  });
+
+  test("T179: a known comparison of the next row that renders before the end of the action waits for that end, with no refusal", async () => {
+    const second = entry("conflicted", "src/1.ts");
+    const pane = await mount({ entryId: conflicted.entryId, comparisonId: id() }, [conflicted, second, ...entries]);
+    let finish!: () => void;
+    let resolved!: Promise<FileActionResult>;
+    pane.respond(() => {
+      pane.queueFlag({ fileActionRunning: true });
+      resolved = new Promise<FileActionResult>((done) => (finish = () => done({ state: "succeeded" })));
+      return resolved;
+    });
+    await focus(option(conflicted));
+    await space(option(conflicted));
+    // Workbench.tsx `onFileAction` decides with the props of its last render, so it refuses while that render shows busy.
+    pane.respond(() => (pane.rendered.at(-1) ? Promise.resolve({ state: "refused", text: `Mark resolved is unavailable: ${BUSY}` }) : never()));
+    const next = option(second);
+    next.addEventListener("focus", () => {
+      next.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+      next.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+    }, { once: true });
+    await act(async () => {
+      finish();
+      await resolved;
+      await Promise.resolve();
+    });
+    // The selection and its comparison render while the last render still shows busy.
+    await pane.arrive(second.entryId, id());
+    expect(pane.rendered.at(-1)).toBe(true);
+    expect(pane.actions).toHaveLength(1);
+    await pane.flag({ fileActionRunning: false });
+    expect(pane.actions).toHaveLength(2);
+    expect(pane.actions[1]).toMatchObject({ direction: "resolve", entryId: second.entryId });
     expect(pane.reasons.filter((text) => text?.includes("unavailable"))).toEqual([]);
   });
 

@@ -771,6 +771,8 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - Review fixes F1 and N2: the resolve view keeps the file-action reason as a hidden part, so the stage bar button keeps its accessible description (FR-105). After a failed action, a Space on the same row waits for the render that ends the action, so the stale decision does not refuse it. N2 red without its change: 33 pass, 2 fail. F1 control with the old filter: 5 pass, 1 fail. Green: 36 pass, 0 fail (both files and the groups test). `tests/contracts`: 7094 pass, 37 skip, 0 fail.
 - Known cost: a Space in that window starts a second comparison read. `requests.ts` drops the first answer.
 - The resolve view now has a reason line. Nobody checked its layout visually. The next candidate full run covers it.
+- Product behavior: a Space on the same row before the render of a failed action end runs that action again once. It runs on the comparison that the render after the action end shows.
+- Review follow-up: one `runPending()` now runs a pending Space for the selection effect and for the end-of-action effect. It waits while the last render shows busy and `ended` is true. A harness case builds this order: the next row and its comparison render while the last render still shows busy. Red before the change: 36 pass, 1 fail (the refused action ran at once). Green: 37 pass, 0 fail (both files and the groups test). `tests/contracts`: 7095 pass, 37 skip, 0 fail.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 

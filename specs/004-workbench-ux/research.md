@@ -1284,6 +1284,21 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - T145 and T164 stay open. Their 225% parts wait for 001 T422 and T178.
 - User decision 2026-11-20: v0.1.3 ships without these parts. Log: local scratch v013-225/tree.log.
 
+**T178 code and 100% controls (2026-11-23)**
+
+- Code: branch `v0.1.5` at `9fc1938e` with the uncommitted T178 change. Installed exe `0abe197d…`, build identity `0.1.4 62502c15…`. Windows Text size 100%.
+- Every `ORIGIN` line named the l5 worktree and the installed exe `0abe197d…`. Logs: local scratch v015-t178-t068.
+- Fix: `ready()` reads the root `data-profile` after the repository opens. When it is `constrained`, `ready()` sets a 1280×1300 viewport with `Emulation.setDeviceMetricsOverride` and waits for the `wide` profile. A `RECORD` line names both profiles.
+- `session()` and `restart()` both return through `ready()`. So `hintsSession` and the SC-018 cold runs also get the step before their first wait.
+- The step runs only in the constrained profile. So the 100% runs keep the real window and the SC-018, SC-019, and SC-020 conditions.
+- `chooseProfile` gives `wide` for 1280×1300 at text scale 2.25 in both densities. The wide floors are 1,129.5 (compact) and 1,281 (comfortable).
+- File run at 100%: 15 pass, 1 skip, 0 fail, 3,642.99 s. The skip is "T164 (10) at 225%" (`text-scale-225`). Each `RECORD` line read `profile wide, then wide`.
+- Control green (temporary edit, reverted): a 960×640 viewport before the step gives the constrained profile at 100%. Q30 and T164 (7) passed, and each read `profile constrained, then wide`.
+- Control red (temporary edit, reverted): the same viewport without the step. Q30 failed at "the board rows did not happen within 600000 ms: 0". This is the failure of the 225% session.
+- No `arbareto.exe` process stayed after any run.
+- Not run: the 225% file run and the 225% control without the step. They need Windows Text size 225%, which only the user sets. They run after 001 T422.
+- Still unverified: whether the Keys panel shows at 1280×1300 and 225% with fixture (a). The R31 probe showed a 0-height slot on its own repository.
+
 ## R32 Review finding M1: Blame focus after a skipped click (2026-11-13)
 
 - Source: the review of the v0.1.2 code (T174), 2026-11-13. Code read, not run.

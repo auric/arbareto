@@ -199,6 +199,15 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     await until<string | null>(c, what, switcher, (v) => v === switcherLabel(repo), LIST_WAIT_MS);
+    // T178: the constrained profile collapses References and has no Keys slot. At 225% text, 1280x800 DIPs is constrained, and 1280x1300 is wide in both densities (profiles.ts `chooseProfile`, research.md R31).
+    const profile = `document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`;
+    const before = await until<string | null>(c, "the workbench profile", profile, (v) => v !== null);
+    if (before === "constrained") {
+      await c.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1300, deviceScaleFactor: 0, mobile: false });
+      await until<number[]>(c, "the 1280x1300 viewport", "[innerWidth, innerHeight]", (v) => v[0] === 1280 && v[1] === 1300);
+      await until<string | null>(c, "the wide profile at 1280x1300", profile, (v) => v === "wide");
+    }
+    console.log(`RECORD ${TASK}: ${label} profile ${before}, then ${await c.evaluate<string | null>(profile)}`);
     // A hidden page runs no animation frame, so page timing needs the visible window.
     expect(await c.evaluate<string>("document.visibilityState")).toBe("visible");
     // T145: the WebView2 processes below the app root (PID and creation time) and the Job membership of each msedgewebview2.exe process.

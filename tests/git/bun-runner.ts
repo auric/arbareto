@@ -673,6 +673,8 @@ export function createBunRunner(options: BunRunnerOptions) {
     trustStoreFails: false,
     // Identity replies by path. They take precedence over the `FileIdInfo` call.
     identities: new Map<string, IdentityReply>(),
+    // Rejections by path. An identity call with one of these paths rejects with the error.
+    identityErrors: new Map<string, Error>(),
     // File IDs by path, such as all zeros or all ones, that replace the `FileIdInfo` result.
     fileIds: new Map<string, Uint8Array>(),
     // WSL seams (T207, T209): a probe result, a running list, identity probe results by UNC path, and the WSL Git confirmation result.
@@ -1948,6 +1950,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       identityCalls.push(recorded);
       if (!isIdentifier(operationId) || !checkContext(context)) throw new RunnerRefusal("INVALID_REQUEST", "identity context");
       checkIdentityPaths(paths);
+      const rejection = paths.map((p) => inject.identityErrors.get(p)).find((e) => e !== undefined);
+      if (rejection !== undefined) throw rejection;
       const target = resolveTarget(operationId, context);
       return walk(
         signal,

@@ -19,7 +19,7 @@ import type { ComparisonReader, RetainedComparison } from "./comparison";
 import { parsePatch, type PatchHunk } from "./diff-parser";
 import { hunkEligibility, IndexFormatError, rawIndexEntries, type HunkRefusalReason, type ObjectFormat } from "./eligibility";
 import type { Entered, Exclusion, NotEntered } from "./exclusion";
-import { createCollector, isChannelPath, type Collector, type GitExit, type GitRunner, type WslRunner } from "./git-runner";
+import { createCollector, isChannelPath, RunnerRefusal, type Collector, type GitExit, type GitRunner, type WslRunner } from "./git-runner";
 import { captureHead } from "./history";
 import { prepareCandidate, type Candidate, type CandidateFailure } from "./hunk-candidate";
 import { requestIdentities } from "./identity";
@@ -872,7 +872,11 @@ export async function publishIndex(
     run.lock = lock;
     if (isWindows) {
       // Contract §4 "Windows lock ownership": the shell renames only the file with this identity. A refused or broken read gives no identity.
-      const id = await requestIdentities(o.runner, operationId, contextOf(w), [lock.path], signal).catch(() => null);
+      // The native runner rejects a refused or a malformed reply with `RunnerRefusal`.
+      const id = await requestIdentities(o.runner, operationId, contextOf(w), [lock.path], signal).catch((error: unknown) => {
+        if (error instanceof RunnerRefusal) return null;
+        throw error;
+      });
       if (id === null || "code" in id) return stepFailed("lock-create");
       if (!id.ok) return { stop: id.stop };
       const request = { operationId, repositoryId: w.repositoryId, lock: id.identities[0]! };

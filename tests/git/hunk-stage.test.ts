@@ -32,6 +32,7 @@ import {
 } from "./hunk-harness";
 import { caseTest, type Capability, type HunkCheckpoint, type Service } from "./service-harness";
 import { HOST_SCRIPT } from "./bun-runner";
+import { RunnerRefusal } from "../../src/git-service/git-runner";
 import type { HeldFile } from "./win32";
 
 // 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
@@ -280,4 +281,28 @@ describe("stage one hunk while another reader holds the index (T424)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  // Contract §4 types only a refused or malformed reply as `lock-create`. Another thrown error takes the unexpected-step path, which has no cause.
+  for (const [name, kind, error, cause] of [
+    ["t424-identity-refusal", "a RunnerRefusal", new RunnerRefusal("PROCESS_OWNERSHIP_FAILED"), "lock-create"],
+    ["t424-identity-error", "a plain Error", new Error("t424 injected"), undefined],
+  ] as const) {
+    caseTest("T424", `F02: an identity read of index.lock that rejects with ${kind} gives failed with GIT_FAILED and cause ${cause ?? "none"}, the index byte-identical, no index.lock, and no indexPublish`, [...SHELL, "windows-path-rules"], () =>
+      withService({ name }, async (service) => {
+        const repo = repoOf(buildF02(gitPath(), name));
+        const index = gitPathOf(repo, "index");
+        await underTest("hunk-publish");
+        expect(outcome(await stageFirst(service, repo, "multi.txt"))).toEqual(SUCCEEDED);
+        const lockPath = service.runner.identityCalls.flatMap((c) => c.paths).find((p) => p.endsWith("index.lock"));
+        expect(lockPath).toBeDefined();
+        service.runner.inject.identityErrors.set(lockPath!, error);
+        const before = readFileSync(index);
+        const response = await stageFirst(service, repo, "multi.txt");
+        const logged = (service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined)?.cause;
+        expect({ ...outcome(response), cause: logged, publishes: service.runner.indexPublishes.length }).toEqual({ state: "failed", code: "GIT_FAILED", cause, publishes: 1 });
+        expect({ same: Buffer.compare(readFileSync(index), before), lock: existsSync(`${index}.lock`), candidates: candidateFiles(repo) }).toEqual({ same: 0, lock: false, candidates: [] });
+      }),
+      TIMEOUT_MS,
+    );
+  }
 });

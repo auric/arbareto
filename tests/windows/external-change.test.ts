@@ -216,6 +216,7 @@ describeGit("T244 external-change helper", (git) => {
           expect(await Promise.race([holder.exited, Bun.sleep(HOLD_WAIT_MS).then(() => "timeout")])).toBe(0);
         } finally {
           holder.kill();
+          await holder.exited;
         }
       },
       TIMEOUT_MS,

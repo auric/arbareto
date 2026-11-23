@@ -2533,14 +2533,15 @@ Fixes: T389.
 | H3, mapped view only | 0 | 0 | 0 | 1224 |
 | N, handle open without `FILE_SHARE_DELETE` | 5 | EPERM | 32 | 0 |
 
-- Git for Windows reads the index with `CreateFileW(GENERIC_READ)` and all three share modes, maps it, and then closes the handle (`read-cache.c` `do_read_index`, `compat/mingw.c` `mingw_open_existing`). So a `git status` from the 1 s poll or from Git Extensions puts the index into H1, then H2, then H3 after the handle closes.
-- Git replaces files with `SetFileInformationByHandle(FileRenameInfoEx)` and POSIX semantics (`compat/mingw.c` `mingw_rename`).
+- Git for Windows reads the index with `CreateFileW(GENERIC_READ)` and all three share modes, maps it, and then closes the handle (`read-cache.c` `do_read_index`, `compat/mingw.c` `mingw_open_existing`). From the Git for Windows source (v2.56.0.windows.2), not probed: a `git status` from the 1 s poll or from Git Extensions puts the index into H1, then H2, then H3 after the handle closes.
+- Git replaces files with `SetFileInformationByHandle(FileRenameInfoEx)` and POSIX semantics (`compat/mingw.c` `mingw_rename`). `mingw_rename` falls back to `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)` only on `ERROR_INVALID_PARAMETER`, `ERROR_NOT_SUPPORTED` or `ERROR_INVALID_FUNCTION`. The helper has no fallback. It refuses with exit 4 on these errors, which is a typed refusal.
 - Result: the T244 `renameSync(index.lock, index)` failed with EPERM in H1 and H2. At that point the helper had already rewritten the working files.
 - Fix: `restoreState` now renames with Git's call. It opens `index.lock` with DELETE and SYNCHRONIZE, all three share modes, and BACKUP_SEMANTICS and OPEN_REPARSE_POINT. Then it calls `SetFileInformationByHandle` with class 22 and flags 0x3. It adds no retry. A failure gives exit 4 (STATE) with the Windows error code.
 - Layout source: Windows SDK 10.0.19041.0 `WinBase.h` `FILE_RENAME_INFO` (Flags union, RootDirectory, FileNameLength, FileName) and flags 0x1 and 0x2. `minwinbase.h` `FILE_INFO_BY_HANDLE_CLASS` gives `FileRenameInfoEx` = 22. The x64 offsets are 0, 8, 16, and 20, from HANDLE alignment.
 - Test: `tests/windows/external-change.test.ts` holds the index from a child process. Share 7 (H1) must restore the snapshot bytes. Share 3 (N) must give exit 4 with "Windows error 32" and leave no `index.lock`. Each case first proves the hold: `renameSync` over the held index gives EPERM.
 - Red, before the fix: 9 pass, 2 fail (both T420 cases, EPERM). Green: 11 pass, 0 fail. Control, `renameSync` put back: 9 pass, 2 fail. Every run printed the `ORIGIN` line of the checkout under test.
 - Limit: the helper gives `CreateFileW` the plain Win32 path without a `\\?\` prefix. No test covers an index path over MAX_PATH (260).
+- Unverified: the probe and the tests ran on one Windows build (26300.9974), on NTFS only, and on x64 only. They used a synthetic holder process, not a real `git status`. Other Windows builds, ReFS, FAT and exFAT, network paths, WSL paths, and ARM64 are not tested. The `mingw_rename` and `do_read_index` facts come from Git for Windows tag `v2.56.0.windows.2`.
 
 **v0.1.4 full run f016, 2026-11-22.** Build: code `26c75a01` on branch `v0.1.4-rc`. Installer SHA-256 `7d788ec1…`, installed exe `0c201258…`. The full record is in 007 research.md R7 "v0.1.4 records". The logs are in local scratch `f016-full`.
 

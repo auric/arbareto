@@ -7,7 +7,7 @@
 // Injected input reaches the foreground window, so each send first checks that the app owns the foreground.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { CFunction, dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { basename, join } from "node:path";
@@ -29,14 +29,17 @@ import {
   close,
   expand,
   ControlType,
+  descendantNames,
   find,
   focus,
   foregroundPid,
   foregroundSkip,
+  hasKeyboardFocus,
   inputDesktopSkip,
   invoke,
   isEnabled,
   isSelected,
+  mapWindows,
   MAX_CALL_MS,
   MAX_WAIT_MS,
   readValue,
@@ -148,6 +151,27 @@ let user32: ReturnType<typeof open> | undefined;
 function win(): ReturnType<typeof open> {
   if (process.platform !== "win32") throw new Error("the packaged workbench test needs Windows");
   return (user32 ??= open());
+}
+
+const openOleaut32 = () => dlopen("oleaut32.dll", { SafeArrayDestroy: { args: [P], returns: i32 } }).symbols;
+let oleaut32: ReturnType<typeof openOleaut32> | undefined;
+
+// Windows SDK 10.0.19041.0 `UIAutomationClient.h`: IUIAutomationElement::GetRuntimeId is vtable slot 4. It gives a SAFEARRAY of VT_I4.
+// x64 SAFEARRAY: `pvData` at 16, `rgsabound[0].cElements` at 24. A failed call gives its HRESULT text.
+function runtimeId(element: Element): number[] | string {
+  const self = element.self;
+  const out = new BigUint64Array(1);
+  const call = CFunction({ ptr: read.ptr(read.ptr(self, 0) as Pointer, 4 * 8) as Pointer, args: [P, P], returns: i32 });
+  const result = call(self, ptr(out)) as number;
+  if (result < 0) return `GetRuntimeId 0x${(result >>> 0).toString(16)}`;
+  if (out[0] === 0n) return [];
+  const array = Number(out[0]) as Pointer;
+  try {
+    const data = read.ptr(array, 16) as Pointer;
+    return Array.from({ length: read.u32(array, 24) }, (_, i) => read.i32(data, i * 4));
+  } finally {
+    (oleaut32 ??= openOleaut32()).SafeArrayDestroy(array);
+  }
 }
 
 // Microsoft Learn `GetAncestor`: GA_ROOT. `WindowFromPoint` takes a POINT by value, which x64 passes as one 64-bit register.
@@ -332,6 +356,35 @@ async function openRowMenu(pid: number, row: string, item: string): Promise<void
   }
 }
 
+// A failed read gives its error text, so the other facts stay.
+async function fact<T>(get: () => T | Promise<T>): Promise<T | string> {
+  try {
+    return await get();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+// T180 (research.md R30): the UIA state when the row menu item does not show. Microsoft Learn `GetRuntimeId`: two different runtime IDs are two different elements.
+// Each search has a zero bound and reads the tree once. `before` is the row runtime ID after `showContextMenu`.
+// `menuItems` covers every top-level window of the process, the scope of `find`.
+async function rowMenuEvidence(pid: number, row: string, before: number[] | string): Promise<void> {
+  const now = await fact(() =>
+    use(find(pid, row, 0), async (element) => ({ runtimeId: await fact(() => runtimeId(element)), name: await fact(() => element.name), selected: await fact(() => isSelected(element)), focused: await fact(() => hasKeyboardFocus(element)) })),
+  );
+  const after = typeof now === "string" ? null : now.runtimeId;
+  const sameRuntimeId = Array.isArray(before) && Array.isArray(after) ? before.join(".") === after.join(".") : null;
+  const sync = <T,>(get: () => T): T | string => {
+    try {
+      return get();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+  const menuItems = await fact(() => mapWindows(pid, (window) => ({ runtimeId: runtimeId(window), name: sync(() => window.name), items: sync(() => descendantNames(window, ControlType.MenuItem)) })));
+  console.log(`EVIDENCE T180: ${JSON.stringify({ row, before, now, sameRuntimeId, menuItems, foreground: foregroundSkip(pid) ?? "app" })}`);
+}
+
 // The index entry of `file` holds the working bytes of `file`.
 const staged = (f: WbFixture, file: string) => git(f, ["ls-files", "-s", "-z", "--", file]).startsWith(`100644 ${git(f, ["hash-object", "--", file])} 0\t`);
 
@@ -440,8 +493,22 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const app = await start(f, "danger");
       keepDisplayOn();
       try {
-        expect(await found(app.pid, localRow("merged"), undefined, showContextMenu)).toBe(0);
-        await found(app.pid, "Delete…", ControlType.MenuItem, invoke);
+        let rowId: number[] | string = "not read";
+        expect(await found(app.pid, localRow("merged"), undefined, async (row) => {
+          const result = showContextMenu(row);
+          rowId = await fact(() => runtimeId(row));
+          return result;
+        })).toBe(0);
+        try {
+          await found(app.pid, "Delete…", ControlType.MenuItem, invoke);
+        } catch (error) {
+          try {
+            if (error instanceof UiaError && error.code === "TIMEOUT") await rowMenuEvidence(app.pid, localRow("merged"), rowId);
+          } finally {
+            // A failed evidence read must not replace the TIMEOUT.
+            throw error;
+          }
+        }
         await found(app.pid, DELETE_BUTTON, ControlType.Button);
         await focusedOrSkip(app.pid, "Cancel", "Delete confirmation focus");
         const display = (await displayState()) === DISPLAY_OFF ? "display-off" : null;

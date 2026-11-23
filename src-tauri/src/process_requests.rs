@@ -950,6 +950,8 @@ impl ProcessRequests {
             Some("shadow") => self.shadow(&typed(request).ok_or(INVALID)?, call()?),
             // Feature 008 contract Δ6.
             Some("tempRemove") => self.temp_remove(&typed(request).ok_or(INVALID)?, call()?),
+            // 001 contract §6 "Index publication" (T424).
+            Some("indexPublish") => self.index_publish(&typed(request).ok_or(INVALID)?, call()?),
             _ => Err(INVALID),
         }
     }
@@ -1870,6 +1872,58 @@ impl ProcessRequests {
                     &call,
                     wsl::temp_remove_reply(ended.output),
                 ))
+            },
+            || {},
+        )
+    }
+
+    /// 001 contract §6 "Index publication" (T424): a Windows Git repository outside WSL, under a marker of an index action.
+    fn index_publish(&self, request: &frame::IndexPublish, call_id: &str) -> Result<(), Code> {
+        let read_at = Instant::now();
+        let operation_id = request.operation_id.as_str();
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if !publishing(&state, operation_id) {
+            return Err(INVALID);
+        }
+        let repository = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let roots = [
+            &repository.worktree_root,
+            &repository.git_directory,
+            &repository.common_directory,
+        ];
+        match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. } if !roots.iter().any(|r| file_facts::is_wsl_path(r)) => {}
+            _ => return Err(INVALID),
+        }
+        let git_directory = repository.git_directory.clone();
+        let owned = (
+            request.lock.volume_serial.to_string(),
+            request.lock.file_id.to_string(),
+        );
+        let call = call_id.to_string();
+        // The check runs in the walk and the rename in the finish, so a deadline or a service exit renames nothing.
+        self.spawn_walk(
+            &mut state,
+            Reply::Frame("process", reply::index_publish_deadline),
+            call_id,
+            operation_id,
+            read_at,
+            move |stop| {
+                let checked =
+                    file_replace::check_index(&git_directory, (&owned.0, &owned.1), &stop.flag);
+                Box::new(move || {
+                    let result =
+                        checked.map_or_else(|result| result, file_replace::IndexChecked::publish);
+                    Some(reply::index_publish(&call, result))
+                })
             },
             || {},
         )
@@ -4607,6 +4661,15 @@ fn reverting(state: &State, operation_id: &str) -> bool {
         state.started.get(operation_id),
         Some(Mutation::RevertLines | Mutation::RevertFiles | Mutation::RevertUnstaged)
     )
+}
+
+/// 001 contract §6 "Index publication": a `started` marker of `applyHunk`, `applyFile`, `applyFiles`, or a revert action.
+fn publishing(state: &State, operation_id: &str) -> bool {
+    use StartedKind::{ApplyFile, ApplyFiles, ApplyHunk};
+    reverting(state, operation_id)
+        || state.started.get(operation_id).is_some_and(|mutation| {
+            matches!(mutation.kind(), Some(ApplyHunk | ApplyFile | ApplyFiles))
+        })
 }
 
 /// Feature 003 contract Δ6 `destinationFacts`: the destination state from OS facts.
@@ -15645,6 +15708,244 @@ pub(crate) mod tests {
         assert!(!temp.exists());
         let (call, reply) = send(&operation, ".merge_file_t012rm", &sha);
         assert_eq!(reply, result(&call, "absent"));
+    }
+
+    // ---- 001 T424: `indexPublish` (contract §6 "Index publication") ----
+
+    fn index_publish_body(
+        call: &str,
+        operation: &str,
+        repository: &str,
+        lock: &(String, String),
+    ) -> Value {
+        json!({ "type": "indexPublish", "callId": call, "operationId": operation, "repositoryId": repository, "lock": { "volumeSerial": lock.0, "fileId": lock.1 } })
+    }
+
+    /// Writes `index` and the owned `index.lock` in the Git directory of `workspace`. Returns the folder and the lock identity.
+    fn index_and_lock(workspace: &Workspace) -> (PathBuf, (String, String)) {
+        let git = workspace.worktree.join(".git");
+        std::fs::write(git.join("index"), b"old\n").expect("index");
+        std::fs::write(git.join("index.lock"), b"new\n").expect("lock");
+        let lock = read_identity(&git.join("index.lock"))
+            .expect("lock identity")
+            .hex();
+        (git, lock)
+    }
+
+    fn index_unchanged(git: &Path, lock: &(String, String)) {
+        assert_eq!(std::fs::read(git.join("index")).expect("index"), b"old\n");
+        assert_eq!(
+            read_identity(&git.join("index.lock"))
+                .expect("lock identity")
+                .hex(),
+            *lock
+        );
+    }
+
+    /// Contract §6 "Index publication": each index action and each revert action publishes, so none of their flows gets a refusal.
+    /// The index then has the file ID of the former lock.
+    #[test]
+    fn an_index_publish_under_each_index_marker_replaces_the_index_with_the_lock() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        for mutation in [
+            Mutation::HunkStaging,
+            Mutation::HunkUnstaging,
+            Mutation::FileStaging,
+            Mutation::FileUnstaging,
+            Mutation::MarkResolved,
+            Mutation::StageFiles,
+            Mutation::UnstageFiles,
+            Mutation::RevertLines,
+            Mutation::RevertFiles,
+            Mutation::RevertUnstaged,
+        ] {
+            let (git, lock) = index_and_lock(&workspace);
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let call = uuid();
+            harness.send(index_publish_body(
+                &call,
+                &operation,
+                &workspace.repository,
+                &lock,
+            ));
+            assert_eq!(
+                harness.reply(&call),
+                json!({ "type": "indexPublish", "callId": call, "result": "published" }),
+                "{mutation:?}"
+            );
+            assert_eq!(
+                read_identity(&git.join("index"))
+                    .expect("index identity")
+                    .hex(),
+                lock,
+                "{mutation:?}"
+            );
+            assert_eq!(std::fs::read(git.join("index")).expect("index"), b"new\n");
+            assert!(!git.join("index.lock").exists(), "{mutation:?}");
+        }
+    }
+
+    /// Contract §6 "Index publication": another marker or none, an unbound repository, a WSL root, or an inactive operation
+    /// gets a refusal, and the index and the lock stay.
+    #[test]
+    fn an_index_publish_refuses_another_marker_an_unbound_repository_a_wsl_root_and_an_inactive_operation()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (git, lock) = index_and_lock(&workspace);
+        let send = |operation: &str, repository: &str| {
+            let call = uuid();
+            harness.send(index_publish_body(&call, operation, repository, &lock));
+            (call.clone(), harness.reply(&call))
+        };
+        let (call, reply) = send(&uuid(), &workspace.repository);
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "no marker");
+        for mutation in [
+            Mutation::Commit,
+            Mutation::SaveGitignore,
+            Mutation::DeleteFiles,
+            Mutation::Reset,
+            Mutation::Switch,
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let (call, reply) = send(&operation, &workspace.repository);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{mutation:?}");
+        }
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::HunkStaging, &workspace);
+        let (call, reply) = send(&operation, &uuid());
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unbound repository"
+        );
+        let root = r"\\wsl.localhost\Arbareto-No-Distro\home\u\repo";
+        let git_directory = format!(r"{root}\.git");
+        let wsl_roots = register_roots(&harness, [root, &git_directory, &git_directory]);
+        let (call, reply) = send(&operation, &wsl_roots.repository);
+        assert_eq!(
+            reply,
+            refused(&call, "INVALID_REQUEST"),
+            "a Windows Git with WSL roots"
+        );
+        let inactive = uuid();
+        harness.started_as(&inactive, Mutation::HunkStaging, &workspace);
+        harness.send(json!({ "type": "closeJob", "operationId": inactive }));
+        let (call, reply) = send(&inactive, &workspace.repository);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an inactive operation"
+        );
+        harness.send(json!({ "type": "release", "repositoryId": workspace.repository }));
+        let (call, reply) = send(&operation, &workspace.repository);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "a released repository"
+        );
+        index_unchanged(&git, &lock);
+    }
+
+    /// Contract §6 "Index publication": a WSL Git gets `INVALID_REQUEST` under an index marker, and no WSL process starts.
+    #[test]
+    fn an_index_publish_refuses_a_wsl_git() {
+        let wsl = wsl_harness(true);
+        let (_, repository) = wsl_repository(&wsl);
+        let operation = uuid();
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::HunkStaging,
+            crate::bootstrap::PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4243".to_string(),
+            }),
+        );
+        let before = wsl.host.commands().len();
+        let call = uuid();
+        let lock = ("0".repeat(15) + "1", "0".repeat(31) + "1");
+        wsl.harness
+            .send(index_publish_body(&call, &operation, &repository, &lock));
+        assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        assert_eq!(wsl.host.commands().len(), before, "no WSL process");
+    }
+
+    /// Contract §6 "Walks": the lock check runs in the walk and the rename in the finish.
+    /// A deadline during the check replies `deadline`, and nothing is renamed.
+    #[test]
+    fn a_deadline_before_the_index_publish_rename_replies_deadline_and_renames_nothing() {
+        let harness = Harness::new(
+            Fixture::new(),
+            CHILD_PREFIX.iter().map(|s| s.to_string()).collect(),
+            std::env::vars_os().collect(),
+            Duration::from_secs(2),
+        );
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::HunkStaging, &workspace);
+        let (git, lock) = index_and_lock(&workspace);
+        let Some(oplock) = Oplock::request(&git.join("index.lock")) else {
+            println!("{SKIP_OPLOCK}");
+            return;
+        };
+        let call = uuid();
+        harness.send(index_publish_body(
+            &call,
+            &operation,
+            &workspace.repository,
+            &lock,
+        ));
+        assert!(
+            oplock.broken(WAIT),
+            "the lock open with DELETE waits on the oplock break"
+        );
+        let reply = harness.wait_reply(WAIT, |v| v["callId"] == call.as_str());
+        drop(oplock);
+        assert_eq!(
+            reply.map(|(_, reply)| reply),
+            Some(json!({ "type": "indexPublish", "callId": call, "deadline": "deadline" }))
+        );
+        assert!(eventually(CLOSE_WAIT, || harness.requests.active_walks() == 0));
+        assert_eq!(harness.replies_for(&call).len(), 1, "one reply");
+        index_unchanged(&git, &lock);
+    }
+
+    /// Contract §6 "Walks": a service exit during the lock check stops the walk, so the finish never renames.
+    /// Only the generation moves here: the `Stop` of `service_exited` cancels the open, so the check would not pass.
+    #[test]
+    fn a_service_exit_before_the_index_publish_rename_renames_nothing() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::HunkStaging, &workspace);
+        let (git, lock) = index_and_lock(&workspace);
+        let Some(oplock) = Oplock::request(&git.join("index.lock")) else {
+            println!("{SKIP_OPLOCK}");
+            return;
+        };
+        let call = uuid();
+        harness.send(index_publish_body(
+            &call,
+            &operation,
+            &workspace.repository,
+            &lock,
+        ));
+        assert!(
+            oplock.broken(WAIT),
+            "the lock open with DELETE waits on the oplock break"
+        );
+        harness.requests.generation.fetch_add(1, Ordering::SeqCst);
+        drop(oplock);
+        assert!(harness.settled(), "every thread of the shell side ended");
+        assert!(
+            harness.replies_for(&call).is_empty(),
+            "a stopped walk gets no reply"
+        );
+        index_unchanged(&git, &lock);
     }
 
     /// Contract Δ6 `fileFacts`: `detail` adds the replace facts, and `stream` digests a 40 MiB file without the 1 MiB bound.

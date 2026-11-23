@@ -6,6 +6,7 @@
 
 import { randomBytes } from "node:crypto";
 import { lstat, open, rename, unlink, type FileHandle } from "node:fs/promises";
+import type { IndexPublishReply, WalkDeadline } from "./git-runner";
 import { readHandleBounded } from "./read-steps";
 
 // Contract §9.
@@ -30,10 +31,14 @@ export type PublishResult =
   | { published: false; reason: "publish-time"; errno: string }
   | { published: false; reason: "replace-failed"; errno: string };
 
+// 001 contract §6 "Index publication" (T424): the shell renames the checked lock over the index. Without a step, Bun renames it.
+export type ReplaceStep = () => Promise<IndexPublishReply | WalkDeadline>;
+
 export interface IndexLock {
   path: string;
   // Writes `bytes` into the owned lock, sets its time to `mtimeNs` or earlier, and renames it over the index once. Every result but `published` leaves the index unchanged.
-  publish(bytes: Uint8Array, mtimeNs: bigint): Promise<PublishResult>;
+  // A deadline of `replace` renamed nothing, and the lock stays owned.
+  publish(bytes: Uint8Array, mtimeNs: bigint, replace?: ReplaceStep): Promise<PublishResult | WalkDeadline>;
   // Removes the lock only while the path still names the owned file. `remove-failed`: the owned lock stays.
   release(): Promise<"removed" | "notOwned" | "remove-failed">;
 }
@@ -111,7 +116,7 @@ export async function createIndexLock(indexPath: string): Promise<LockResult> {
     ok: true,
     lock: {
       path,
-      async publish(bytes, mtimeNs) {
+      async publish(bytes, mtimeNs, replace) {
         if (!live) return { published: false, reason: "notOwned" };
         try {
           await handle.truncate(0);
@@ -130,9 +135,20 @@ export async function createIndexLock(indexPath: string): Promise<LockResult> {
           return { published: false, reason: "publish-time", errno: errnoOf(error) };
         }
         // A window stays between this check and the rename. Git's `commit_lock_file` renames by path as well.
+        // With `replace`, the shell checks the identity again through the handle that renames.
         if (!(await owned())) {
           await close();
           return { published: false, reason: "notOwned" };
+        }
+        if (replace !== undefined) {
+          // A throw is no typed result, so it propagates. The handle stays open for `release`.
+          const reply = await replace();
+          if ("stop" in reply) return reply;
+          if (reply.result === "error") return { published: false, reason: "replace-failed", errno: reply.code };
+          // The shell and `lstat` disagree. The handle stays open, so `release` removes the owned lock.
+          if (reply.result === "notOwned" && (await owned())) return { published: false, reason: "replace-failed", errno: "other-error" };
+          await close();
+          return reply.result === "published" ? { published: true } : { published: false, reason: "notOwned" };
         }
         try {
           await rename(path, indexPath);

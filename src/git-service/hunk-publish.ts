@@ -11,6 +11,7 @@ import { basename } from "node:path";
 import { RECOVERY_FOREIGN_CAP, type Response, type ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { ApprovalKey, Approvals, ComparisonBinding, HunkApproval } from "./approvals";
 import { attributeArgs, isRefName, objectCheckArgs, refPathArgs } from "./commands";
@@ -21,6 +22,7 @@ import type { Entered, Exclusion, NotEntered } from "./exclusion";
 import { createCollector, isChannelPath, type Collector, type GitExit, type GitRunner, type WslRunner } from "./git-runner";
 import { captureHead } from "./history";
 import { prepareCandidate, type Candidate, type CandidateFailure } from "./hunk-candidate";
+import { requestIdentities } from "./identity";
 import { createIndexLock, type LockResult, type PublishResult } from "./index-lock";
 import { subHunk } from "./line-patch";
 import { STEP_CAUSES, type DiagnosticCause } from "./log";
@@ -868,7 +870,14 @@ export async function publishIndex(
     if (!locked.ok) return refuse(locked);
     const lock = locked.lock;
     run.lock = lock;
-    publishVia = (c) => lock.publish(c.bytes, c.mtimeNs);
+    if (isWindows) {
+      // Contract §4 "Windows lock ownership": the shell renames only the file with this identity. A refused or broken read gives no identity.
+      const id = await requestIdentities(o.runner, operationId, contextOf(w), [lock.path], signal).catch(() => null);
+      if (id === null || "code" in id) return stepFailed("lock-create");
+      if (!id.ok) return { stop: id.stop };
+      const request = { operationId, repositoryId: w.repositoryId, lock: id.identities[0]! };
+      publishVia = (c) => lock.publish(c.bytes, c.mtimeNs, () => o.runner.indexPublish(request));
+    } else publishVia = (c) => lock.publish(c.bytes, c.mtimeNs);
   }
   const lockPath = run.lock.path;
   const refused = await steps.prepare(s);

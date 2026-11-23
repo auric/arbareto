@@ -13,6 +13,7 @@ import {
   FileFactsReply,
   FileReplaceReply as FileReplaceReplySchema,
   IdentityListReply,
+  IndexPublishReply as IndexPublishReplySchema,
   InputWrittenReply,
   LingeringCountReply,
   OutputReply,
@@ -56,6 +57,7 @@ import {
   type DestinationFactsReply,
   type FileDeleteReply,
   type FileReplaceReply,
+  type IndexPublishReply,
   type ShadowReply,
   sizeDeadlineMs,
   type TempRemoveReply,
@@ -543,6 +545,18 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       return ask<ShadowReply>("process", { type: "shadow", ...request }, (r) => {
         const reply = ShadowReplySchema.safeParse(r);
         if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // 001 contract §6 "Index publication": the rename runs after the walk, so the call has no cancel.
+    async indexPublish(request) {
+      checkSyncRequest("indexPublish", request);
+      return ask<IndexPublishReply | WalkDeadline>("process", { type: "indexPublish", ...structuredClone(request) }, (r) => {
+        const reply = IndexPublishReplySchema.safeParse(r);
+        if (!reply.success) return undefined;
+        if ("deadline" in reply.data) return DEADLINE;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;
       });

@@ -1339,3 +1339,45 @@ describe("native runner feature 004 requests", () => {
     expect(await relative).toMatchObject({ code: "INVALID_REQUEST" });
   });
 });
+
+// 001 T424, contract §6 "Index publication".
+describe("native runner indexPublish (T424)", () => {
+  const request = () => ({ operationId: id(), repositoryId: id(), lock: IDENTITY });
+
+  test("indexPublish sends its frame and returns each reply form without type and callId; the call has no cancel", async () => {
+    const channel = createChannelDouble();
+    const replies: [Body, unknown][] = [
+      [{ result: "published" }, { result: "published" }],
+      [{ result: "notOwned" }, { result: "notOwned" }],
+      [{ result: "error", code: "sharing-violation" }, { result: "error", code: "sharing-violation" }],
+      [{ deadline: "deadline" }, { stop: "deadline" }],
+    ];
+    for (const [reply, expected] of replies) {
+      const sent = request();
+      const result = channel.runner.indexPublish(sent);
+      const body = channel.last("indexPublish");
+      expect(body).toEqual({ type: "indexPublish", callId: body.callId, ...sent });
+      expect(channel.reply("process", { type: "indexPublish", callId: body.callId, ...reply })).toBe(true);
+      expect<unknown>(await result).toEqual(expected);
+    }
+    expect(channel.bodies("cancel")).toEqual([]);
+  });
+
+  test("a malformed reply fails with PROCESS_OWNERSHIP_FAILED, a refused reply keeps its code, and an invalid request sends nothing", async () => {
+    const channel = createChannelDouble();
+    for (const reply of [{ result: "replaced" }, { result: "error", code: "busy" }, { result: "published", code: "other-error" }, { deadline: "deadline", result: "published" }]) {
+      const result = channel.runner.indexPublish(request());
+      expect(channel.reply("process", { type: "indexPublish", callId: channel.last("indexPublish").callId, ...reply })).toBe(false);
+      await expect(result).rejects.toMatchObject({ code: "PROCESS_OWNERSHIP_FAILED" });
+    }
+    const refused = channel.runner.indexPublish(request());
+    channel.reply("process", { type: "refused", callId: channel.last("indexPublish").callId, code: "INVALID_REQUEST" });
+    const error = await refused.catch((e: unknown) => e);
+    expect({ refusal: error instanceof RunnerRefusal, code: (error as RunnerRefusal).code }).toEqual({ refusal: true, code: "INVALID_REQUEST" });
+    const before = channel.sent.length;
+    for (const bad of [{ ...request(), lock: { ...IDENTITY, fileId: "0".repeat(30) } }, { ...request(), path: GIT_DIR }]) {
+      await expect(channel.runner.indexPublish(bad as ReturnType<typeof request>)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    expect(channel.sent.length).toBe(before);
+  });
+});

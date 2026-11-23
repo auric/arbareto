@@ -2556,6 +2556,23 @@ Fixes: T389.
 - Unproven: the 2026-11-16 `inspection-ignore` timeout. No report of that run survives.
 - New finding: run `95fed170` of 2026-11-16 holds an `AssertionError` at `tests/contracts/inspection-ignore.test.tsx:613` ("Expected: 0, Received: 1") under the group load. This is not a timeout. T423 holds it.
 
+**T423 inspection-ignore assert under load, 2026-11-23.** Source: run `95fed170` of 2026-11-16. The fix and its checks ran at `081bb666`. The logs are in local scratch `t423`.
+
+- Cause: the case "an edit without a status snapshot shows the no-snapshot text and sends no preview" opens the editor through "Add to .gitignore…". The added line is an edit (`src/frontend/state/workbench.ts` `edit`). It arms the 400 ms preview pause (`PREVIEW_PAUSE_MS`, contract 005 Δ5).
+- The status snapshot clears only after the `chooseRepository` answer (`Workbench.tsx` `registered`, then the `open` reset in `src/frontend/state/requests.ts`).
+- Before that answer, the case runs the menubar, the click, and Discard. Each `settle()` waits a real 30 ms (`tests/contracts/sync-fake.tsx`). Under the group load, these steps can take more than 400 ms. No timing of the 2026-11-16 run survives.
+- So the pause ended while the old snapshot existed, `runPreview` sent one `previewIgnore`, and the assert `toBe(0)` saw 1. The product behaved to its rules. The assert counted from the wrong point.
+- Repro: hold only the 400 ms timers through a swap of `globalThis.setTimeout` and `clearTimeout`. Fire the held timer after Discard and before the `chooseRepository` answer. Result: "Expected: 0, Received: 1", on every run.
+- Fix 1: the case reads `previewIgnore` count after the `chooseRepository` answer, and the assert compares with that count. The case is about requests after the snapshot is gone.
+- Fix 2: a new case "a preview pause that ends before the new read sends no preview after the snapshot is gone (T423)" holds the preview timer, identified by the exported `PREVIEW_PAUSE_MS`. It fires the timer after Discard, then answers and types. It asserts exactly 1 request before the answer, no new request after it, and the no-snapshot text. It restores `setTimeout` and `clearTimeout` in `finally`.
+- `src/frontend/state/workbench.ts` exports `PREVIEW_PAUSE_MS`. No other code change.
+- Control A: the new case with the old `toBe(0)` assert failed with "Expected: 0, Received: 1".
+- Control B: a mutation of `runPreview` that sends with the last known snapshot when the snapshot is null failed the new case with "Expected: 1, Received: 2".
+- A first form of control B sent `snapshotId: null`. The bridge double refused that request with `INVALID_REQUEST` before the count assert, so that form did not test the count.
+- Checks: the file alone gave 63 pass, 0 fail. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail. `bun run typecheck` exited 0. `bun run test:contracts` gave 7,097 pass, 37 skip, 0 fail. All 436 `ORIGIN` lines named the checkout under test.
+- Open product question, not changed: `discard()` in `workbench.ts` does not stop a pending preview. A preview of the discarded text can still go out after Discard.
+- Spec check: 005 FR-041 requires a preview after the pause of the last edit, and a new update cancels the running preview. FR-044 and plan D8 define the Discard modal. Plan D9 "Trigger" names only a new edit as the cancel event. No rule names Discard as a stop of the pending preview. So no task row follows. The user decides if Discard must stop it.
+
 ### Dependency reviews
 
 After T003 and T006, each dependency change gets one record here (plan.md, Tool and runtime boundaries). A record names the task and each added, removed, or changed package. It gives the old and new resolved versions, the licence, the reason, the reviewer, and the findings. It also lists the qualification checks that ran again.

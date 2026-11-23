@@ -9,7 +9,7 @@
 //   bun tests/windows/external-change.ts --restore-state <fixture path> [--git <exe>]
 // Git runs without the global and system configuration, so no user hook or setting applies to a change.
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
@@ -55,11 +55,50 @@ function spawn(argv: string[], env: Record<string, string> | undefined, cwd: str
 // `winnt.h` FILE_ATTRIBUTE_REPARSE_POINT covers symbolic links, junctions, and every other reparse tag. `GetFileAttributesW` does not follow the reparse point.
 const FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
 const INVALID_FILE_ATTRIBUTES = 0xffff_ffff;
-let kernel32: { GetFileAttributesW: (path: unknown) => number } | undefined;
+let kernel32:
+  | {
+      GetFileAttributesW: (path: unknown) => number;
+      CreateFileW: (path: unknown, access: number, share: number, security: null, disposition: number, flags: number, template: null) => bigint;
+      SetFileInformationByHandle: (handle: bigint, infoClass: number, info: unknown, size: number) => number;
+      GetLastError: () => number;
+      CloseHandle: (handle: bigint) => number;
+    }
+  | undefined;
+
+function k32() {
+  kernel32 ??= dlopen("kernel32.dll", {
+    GetFileAttributesW: { args: [FFIType.ptr], returns: FFIType.u32 },
+    CreateFileW: { args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr], returns: FFIType.i64 },
+    SetFileInformationByHandle: { args: [FFIType.i64, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
+    GetLastError: { args: [], returns: FFIType.u32 },
+    CloseHandle: { args: [FFIType.i64], returns: FFIType.i32 },
+  }).symbols as never;
+  return kernel32!;
+}
 
 function attributes(path: string): number {
-  kernel32 ??= dlopen("kernel32.dll", { GetFileAttributesW: { args: [FFIType.ptr], returns: FFIType.u32 } }).symbols as never;
-  return kernel32!.GetFileAttributesW(ptr(Buffer.from(`${path}\0`, "utf16le")));
+  return k32().GetFileAttributesW(ptr(Buffer.from(`${path}\0`, "utf16le")));
+}
+
+// Git for Windows `mingw_rename` (compat/mingw.c) replaces files this way. A POSIX-semantics rename succeeds while another process holds the target open with FILE_SHARE_DELETE. MoveFileExW fails there with error 5.
+// FILE_RENAME_INFO (Windows SDK `WinBase.h`) on x64: Flags DWORD at 0, RootDirectory HANDLE at 8, FileNameLength DWORD at 16, FileName at 20.
+// Returns 0 or the Windows error code. GetLastError must be the next FFI call after the failed call.
+function posixRename(from: string, to: string): number {
+  const DELETE = 0x10000, SYNCHRONIZE = 0x100000, SHARE_ALL = 7, OPEN_EXISTING = 3, BACKUP_SEMANTICS = 0x2000000, OPEN_REPARSE_POINT = 0x200000;
+  const FILE_RENAME_INFO_EX = 22, REPLACE_IF_EXISTS_POSIX = 0x3;
+  const k = k32();
+  const handle = k.CreateFileW(ptr(Buffer.from(`${from}\0`, "utf16le")), DELETE | SYNCHRONIZE, SHARE_ALL, null, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, null);
+  if (handle === -1n) return k.GetLastError();
+  try {
+    const name = Buffer.from(to, "utf16le");
+    const info = Buffer.alloc(20 + name.length + 2);
+    info.writeUInt32LE(REPLACE_IF_EXISTS_POSIX, 0);
+    info.writeUInt32LE(name.length, 16);
+    name.copy(info, 20);
+    return k.SetFileInformationByHandle(handle, FILE_RENAME_INFO_EX, ptr(info), info.length) !== 0 ? 0 : k.GetLastError();
+  } finally {
+    k.CloseHandle(handle);
+  }
 }
 
 function windowsHost(git: string, path: string): Host {
@@ -296,12 +335,9 @@ export function restoreState(host: Host): void {
       mkdirSync(dirname(file), { recursive: true });
       host.write(file, Buffer.from(content, "base64"));
     }
-    try {
-      renameSync(lock, index);
-      renamed = true;
-    } catch (error) {
-      throw new ChangeError("STATE", `cannot rename ${lock}: ${(error as Error).message}`);
-    }
+    const code = posixRename(lock, index);
+    if (code !== 0) throw new ChangeError("STATE", `cannot rename ${lock}: Windows error ${code}`);
+    renamed = true;
   } finally {
     if (!renamed) unlinkSync(lock);
   }

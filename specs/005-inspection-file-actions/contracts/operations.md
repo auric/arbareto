@@ -113,7 +113,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Target: a workspace source needs a current snapshot and an entry with a gitlink mode (160000) in `mH`, `mI`, or `mW`. A commit source needs the retained listing of that view, `oid`, and `parent` (Δ3 `readCommitChanges`) and a record with mode 160000 on either side. Otherwise `UNKNOWN_TARGET` or `INVALID_REQUEST`.
 - Read gate: the parent 001 §7 `reads` gate, before the first Git process.
 - IDs (plan D19): unstaged `hI` and the submodule HEAD; staged `hH` and `hI`; commit the two raw record IDs. An all-zero ID gives null.
-- Location: plan D11 checks 3 to 5 at the record path. A failed check 4 or 5 gives the state `not-initialized`. A failed check 3 for a commit source also gives `not-initialized`. A workspace source of a moved gitlink (plan D20 rule 2) is different. There, a failed check 3, 4, or 5 gives `not-located`. Check 3 maps to `not-located` on purpose (orchestrator decision 2026-11-04). Then the status and the index of one snapshot disagree. Such a snapshot refuses the same way, and the next refresh reads again.
+- Location: plan D11 checks 3 to 5 at the record path. A failed check 4 or 5 gives the state `not-initialized`. A check 5 output above 64 KiB gives `OUTPUT_LIMIT`. A failed check 3 for a commit source also gives `not-initialized`. A workspace source of a moved gitlink (plan D20 rule 2) is different. There, a failed check 3, 4, or 5 gives `not-located`. Check 3 maps to `not-located` on purpose (orchestrator decision 2026-11-04). Then the status and the index of one snapshot disagree. Such a snapshot refuses the same way, and the next refresh reads again.
 - Kind: the first `.gitmodules` source of 001 §12 "Review reads", with `--null --list`. No `submodule.<name>.path` equal to the path gives `nested`.
 - Commands inside the submodule, each as `--no-lazy-fetch --no-optional-locks -C <worktree> --git-dir=.git <args>`:
   - `rev-parse --verify -q HEAD` (unstaged only). Exit 0 with one object ID gives `new`. Another result gives `GIT_FAILED`.
@@ -125,7 +125,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Bounds: 50 commits per side (`SUBMODULE_CHANGE_COMMITS`), 256 KiB of `log` output per side (`SUBMODULE_CHANGE_OUTPUT_BYTES`), `READ_DEADLINE_MS`. The output bound gives `limited: true` with the whole records before it.
 - Index cut (2026-10-31 review): a workspace source whose snapshot index listing reached a §5 status bound gives `OUTPUT_LIMIT` before any Git process. That snapshot names no index entry.
 - Path (2026-10-31 review): a state other than `single` needs the path as an argv item and as `fileFacts` components. A path that is no valid UTF-8 or breaks the 001 §6 component rule gives `SUBMODULE_UNAVAILABLE` reason `path`, as `openSubmodule` does. A `single` change needs no path item.
-- Errors: `TRUST_REQUIRED`, `TRUST_CHANGED` (parent gate); `UNKNOWN_TARGET`; `INVALID_REQUEST`; `OUTPUT_LIMIT` (index cut); `SUBMODULE_UNAVAILABLE` (`path`); `MALFORMED_GIT_OUTPUT`; `GIT_FAILED`; `DEADLINE`; `CANCELED`. A missing object is a result state, not an error. No command fetches.
+- Errors: `TRUST_REQUIRED`, `TRUST_CHANGED` (parent gate); `UNKNOWN_TARGET`; `INVALID_REQUEST`; `OUTPUT_LIMIT` (index cut, or a check 5 output above 64 KiB); `SUBMODULE_UNAVAILABLE` (`path`); `MALFORMED_GIT_OUTPUT`; `GIT_FAILED`; `DEADLINE`; `CANCELED`. A missing object is a result state, not an error. No command fetches.
 - Result: data-model §15.
 
 ### `readSubmoduleWork` (2026-10-31, pages T114)
@@ -201,7 +201,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Delete and Save never touch the index.
 - Moved gitlink (2026-11-03, spec FR-077 to FR-081, plan D20). The 001 reason `submodule` no longer covers an Unstaged `1` record with `C` as the second `<sub>` character and `mI` and `mW` `160000`. `stage` accepts it.
   - Candidate change: the index entry gets mode `160000` and the submodule HEAD commit at stage 0, as `git add -- <path>` does. Step 5 is `update-index -z --index-info` with `160000 SP <head> TAB <path> NUL`. No `hash-object` runs.
-  - Facts: plan D20 rule 2 steps 1 to 5 inside the submodule, in the 001 §12 "Review reads" form. Steps 3 and 7 run them again. Another HEAD commit gives `STALE_SELECTION`.
+  - Facts: plan D20 rule 2 steps 1 to 5 inside the submodule, in the 001 §12 "Review reads" form. Steps 3 and 7 run them again. Another HEAD commit gives `STALE_SELECTION`. A check 5 output above 64 KiB gives `OUTPUT_LIMIT`.
   - Step 6: exactly one stage-0 entry at the path with mode `160000`, the bound commit, and clean flags. No parent object check and no blob proof run for a `160000` line.
   - `readComparison` adds `gitlink: {oid}` to a succeeded or limited result of such an entry.
 - `unstage` accepts a Staged `1` record with `mI` `160000` and `X` `M` or `A`. The `--index-info` line restores `mH` and `hH`, or mode 0 removes an added gitlink.

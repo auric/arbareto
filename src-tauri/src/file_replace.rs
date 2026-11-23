@@ -438,8 +438,9 @@ impl IndexChecked {
     }
 }
 
-/// Git for Windows `mingw_rename` (`compat/mingw.c`): these Win32 codes of the POSIX rename mean "not supported".
-/// Only they give one classic replace on the same handle (contract §6 "Index publication").
+/// Git for Windows `mingw_rename` (`compat/mingw.c`) falls back to the classic replace when the POSIX rename gives Win32 87, 50, or 1.
+/// The SMB probe gave 87 for the POSIX rename (research R3 "T424 record").
+/// Only these codes give one classic replace on the same handle (contract §6 "Index publication").
 fn classic_fallback(error: u32) -> bool {
     [
         ERROR_INVALID_PARAMETER,

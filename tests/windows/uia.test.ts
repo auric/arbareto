@@ -10,6 +10,7 @@ import { srcImportHits } from "./src-imports";
 import { withProbe } from "./probe-window";
 import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { holdFile, type HeldFile } from "../git/win32";
 import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { autoSetFocus, close, collapse, ControlType, descendantNames, expand, find, findLiveRegions, findWindow, focus, foregroundSkip, inputDesktopSkip, invoke, isEnabled, isSelected, MAX_CALL_MS, MAX_WAIT_MS, readText, readValue, select, setValue, UiaError, waitFocus, type Element } from "./uia";
 
@@ -324,6 +325,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
             invoked = true;
           });
         };
+        let held: HeldFile | null = null;
         try {
           await found("Select Git", ControlType.Button, invoke);
           await found("Use this Git", undefined, invoke);
@@ -344,6 +346,9 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
           await actUntil("a.txt", ControlType.TreeItem, isSelected, select);
           await found("Stage file (Space)", ControlType.Button);
           await invokeEnabled("Next hunk");
+          // T424: a reader with GENERIC_READ and all three share modes, as Git for Windows opens the index. Staging must publish past it.
+          held = holdFile(join(repo, ".git", "index"), 7);
+          expect(held.probe).toBe("EPERM");
           await invokeEnabled("Stage selected hunk");
           console.log(`STATUS_TEXT ${JSON.stringify(await waitStatus(app.pid, "Hunk staged"))}`);
           await found(HISTORY_VIEW, ControlType.Button, invoke);
@@ -365,6 +370,7 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
             if (performance.now() >= end) throw new Error(`the Repository menu stays open ${MAX_WAIT_MS} ms after collapse`);
           }
         } finally {
+          held?.close();
           app.stop();
           silent.stop(true);
           expect(await waitExit(app)).not.toBeNull();

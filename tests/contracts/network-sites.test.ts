@@ -42,8 +42,10 @@ test.each([
 
 test("T020: src/frontend holds no fetch call", () => {
   expect(sites("frontend")).toEqual({});
-});
+  // 001 T421: 2 × 15.81 s, the slowest file-scan case (private-paths) of the 2026-11-18 stall run.
+}, 32_000);
 
 test("T020: src/git-service holds exactly one fetch call, in dictionaries.ts", () => {
   expect(sites("git-service")).toEqual({ "dictionaries.ts": 1 });
-});
+  // 001 T421: 2 × 15.81 s, the slowest file-scan case (private-paths) of the 2026-11-18 stall run.
+}, 32_000);

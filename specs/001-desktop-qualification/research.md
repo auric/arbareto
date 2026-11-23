@@ -2530,6 +2530,32 @@ Fixes: T389.
 - Two `tests/windows` steps of f016 were red: `s5-spelling-perf` and `s5-workbench-packaged`. The user decisions of 2026-11-22 accept f016 (007 R7).
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the tick tree equals `26c75a01` in `src src-tauri tests scripts package.json bun.lock`.
 
+**T421 contract test timeouts, 2026-11-23.** Source: the 2026-11-18 same-tree run (004 research.md R34 "Same-tree record"). The fix and its checks ran at `fd50a601`. The logs are in local scratch `t421`.
+
+- Three `bun run test:fast` runs with 8 workers gave 0 fail.
+- Maximum case time under the group load (3 new runs and 15 older reports) and alone, per file:
+
+| File | Under load | Alone |
+| --- | --- | --- |
+| `tests/contracts/hunk-controls.test.tsx` | 2.29 s | 0.57 s |
+| `tests/contracts/network-sites.test.ts` | 1.62 s | 0.07 s |
+| `tests/contracts/inspection-ignore.test.tsx` | 2.48 s | 1.47 s |
+
+- The 2026-11-18 run had a stall of about 10 s from outside the group. The stall hit file and module loads.
+- In that run, case time rose 13%, and load time outside the cases rose 76%. The slowest file-scan case was `private-paths` at 15.81 s.
+- `hunk-controls` loaded its modules inside each case (19 loads). So the stalled load of about 9.6 s counted against the 5 s Bun default.
+- `network-sites` reads and transpiles the 88 `src/git-service` files inside its case. That case ran 7.65 s in the stall.
+- Fix 1: `hunk-controls` loads its two modules once at the top level, outside the per-test timeout.
+- Fix 2: the two file-scan cases of `network-sites` get a per-test timeout of 32,000 ms (2 × 15.81 s). No retry.
+- `inspection-ignore` keeps the Bun default. Its slowest measured case stays below 5 s.
+- Control: the old in-test load form, alone, gave 0.52 s for the first `hunk-controls` case. The fix gave 0.005 s.
+- Check after the fix: the two files alone gave 26 pass, 0 fail. `bun run typecheck` exited 0.
+- `bun run test:fast` after the fix: parallel group 7,154 pass, 37 skip, 0 fail; serial group 109 pass, 0 fail. All 455 `ORIGIN` lines named the checkout under test.
+- Maximum case time in that run: `hunk-controls` 0.31 s, `network-sites` 0.43 s, `inspection-ignore` 1.80 s.
+- Unproven: the source of the 2026-11-18 stall.
+- Unproven: the 2026-11-16 `inspection-ignore` timeout. No report of that run survives.
+- New finding: run `95fed170` of 2026-11-16 holds an `AssertionError` at `tests/contracts/inspection-ignore.test.tsx:613` ("Expected: 0, Received: 1") under the group load. This is not a timeout. T423 holds it.
+
 ### Dependency reviews
 
 After T003 and T006, each dependency change gets one record here (plan.md, Tool and runtime boundaries). A record names the task and each added, removed, or changed package. It gives the old and new resolved versions, the licence, the reason, the reviewer, and the findings. It also lists the qualification checks that ran again.

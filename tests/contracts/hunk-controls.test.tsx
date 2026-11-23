@@ -11,23 +11,18 @@ registerDom();
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createRoot } = await import("react-dom/client");
 
-async function comparisonView() {
-  printOrigin("../../src/frontend/changes/ComparisonView.tsx", import.meta.dir);
-  return await import("../../src/frontend/changes/ComparisonView");
-}
+// The modules load once here, outside the per-test timeout (001 T421).
+printOrigin("../../src/frontend/changes/ComparisonView.tsx", import.meta.dir);
+const { ComparisonHeading, fitComparisonHeading } = await import("../../src/frontend/changes/ComparisonView");
 
-// T145 waits for T117. A template path keeps `tsc` from resolving the module before it exists.
 type Props = Record<string, unknown>;
 type HunkModule = {
   HunkControls: (props: Props) => ReactNode;
   /** Each width includes the gap after its control. `heading` is the heading width less 120 DIPs of path text and Copy path. */
   wrapHunkToolbar: (widths: Record<string, number>, room: { heading: number; row: number }) => { heading: string[]; rows: string[][] };
 };
-async function hunkControls(): Promise<HunkModule> {
-  const module = "HunkControls";
-  printOrigin(`../../src/frontend/changes/${module}.tsx`, import.meta.dir);
-  return (await import(`../../src/frontend/changes/${module}.tsx`)) as HunkModule;
-}
+printOrigin("../../src/frontend/changes/HunkControls.tsx", import.meta.dir);
+const { HunkControls, wrapHunkToolbar } = (await import("../../src/frontend/changes/HunkControls")) as unknown as HunkModule;
 
 // plan.md "Task flow and command placement" ("Select a hunk"), "Hunk toolbar layout", and "Long text".
 
@@ -135,7 +130,6 @@ const expectEnabled = (html: string, label: string) => {
 
 describe("hunk selection", () => {
   test(`without a selection, Next hunk selects hunk 1 and Previous hunk selects hunk 3`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const root = tree(() => HunkControls(s.props));
     click(root, "Next hunk");
@@ -145,7 +139,6 @@ describe("hunk selection", () => {
   });
 
   test(`with hunk 2 anchored after a hunk action, each of them selects hunk 2`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const root = tree(() => HunkControls({ ...s.props, anchoredHunk: s.id(2) }));
     click(root, "Next hunk");
@@ -154,7 +147,6 @@ describe("hunk selection", () => {
   });
 
   test(`with hunk 2 selected, Next hunk selects hunk 3 and Previous hunk selects hunk 1`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const props = { ...s.props, selectedHunk: s.id(2) };
     const html = renderToStaticMarkup(<HunkControls {...props} />);
@@ -168,7 +160,6 @@ describe("hunk selection", () => {
   });
 
   test(`at hunk 3, Next hunk is disabled with the visible reason and stays focusable`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const html = renderToStaticMarkup(<HunkControls {...s.props} selectedHunk={s.id(3)} />);
     expectFocusableDisabled(html, "Next hunk", "No next hunk");
@@ -176,7 +167,6 @@ describe("hunk selection", () => {
   });
 
   test(`at hunk 1, Previous hunk is disabled with the visible reason and stays focusable`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const html = renderToStaticMarkup(<HunkControls {...s.props} selectedHunk={s.id(1)} />);
     expectFocusableDisabled(html, "Previous hunk", "No previous hunk");
@@ -184,7 +174,6 @@ describe("hunk selection", () => {
   });
 
   test(`in a one-hunk comparison with that hunk selected, both are disabled`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup({}, 1);
     const html = renderToStaticMarkup(<HunkControls {...s.props} selectedHunk={s.id(1)} />);
     expectFocusableDisabled(html, "Next hunk", "No next hunk");
@@ -194,7 +183,6 @@ describe("hunk selection", () => {
 
 describe("toolbar layout", () => {
   test(`the controls are Previous hunk, Next hunk, and the hunk action, in that order, with no file-action slot`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     const order = ["Previous hunk", "Next hunk", "Stage selected hunk"].map((label) => button(html, label).index);
@@ -203,7 +191,6 @@ describe("toolbar layout", () => {
   });
 
   test(`Previous hunk and Next hunk are icon buttons with names, aria-keyshortcuts, and the key in the tooltip`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const html = renderToStaticMarkup(<HunkControls {...s.props} selectedHunk={s.id(2)} />);
     for (const [label, keys] of [
@@ -237,7 +224,6 @@ describe("toolbar layout", () => {
   });
 
   test(`Staged shows Unstage selected hunk`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup({ category: "staged" } as Partial<Props>);
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     button(html, "Unstage selected hunk");
@@ -245,7 +231,6 @@ describe("toolbar layout", () => {
   });
 
   test(`the controls own one reason line after their buttons, on one line with an end ellipsis, and each disabled control takes only its own part as its description`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup({ comparison: comparison(0, "binary") } as Partial<Props>);
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     const action = button(html, "Stage selected hunk");
@@ -267,7 +252,6 @@ describe("toolbar layout", () => {
   });
 
   test(`a part with the text of an earlier part stays hidden and keeps the description of its control`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup({ blocked: "busy", reasons: [{ id: "file-reason", text: "A file action is running. Wait for its result." }] } as Partial<Props>);
     const html = renderToStaticMarkup(<HunkControls {...s.props} />);
     const visible = /<p[^>]*data-slot="reason-line"[^>]*>([\s\S]*?)<\/p>/.exec(html)![1]!.replace(/<span[^>]*hidden[^>]*>[^<]*<\/span>/g, "").replace(/<[^>]+>/g, "");
@@ -278,7 +262,6 @@ describe("toolbar layout", () => {
 
   // plan.md "Hunk toolbar layout": the controls stay in the heading beside 120 DIPs of path text, else move to a row below it, else the hunk action moves to a second row.
   test(`the wrap function keeps the controls in the heading, then moves them to one row, then moves the hunk action to a second row`, async () => {
-    const { wrapHunkToolbar } = await hunkControls();
     const widths = { previous: 24, next: 24, hunkAction: 152 };
     expect(wrapHunkToolbar(widths, { heading: 200, row: 400 })).toEqual({ heading: ["previous", "next", "hunkAction"], rows: [] });
     expect(wrapHunkToolbar(widths, { heading: 199, row: 400 })).toEqual({ heading: [], rows: [["previous", "next", "hunkAction"]] });
@@ -296,7 +279,6 @@ describe("comparison heading", () => {
   });
 
   test("its accessible name holds the full path, scope, and sides, and it keeps the pane heading height", async () => {
-    const { ComparisonHeading } = await comparisonView();
     const html = renderToStaticMarkup(<ComparisonHeading {...heading} />);
     const named = [...html.matchAll(/<(\w+)\b([^>]*)\saria-label="([^"]*)"/g)].find((m) => m[3]!.includes(path));
     expect(named).toBeDefined();
@@ -307,7 +289,6 @@ describe("comparison heading", () => {
   });
 
   test("Copy path is an icon button with its name, a Tab stop, and no visible text, and it copies the full path", async () => {
-    const { ComparisonHeading } = await comparisonView();
     const html = renderToStaticMarkup(<ComparisonHeading {...heading} />);
     const copy = button(html, "Copy path");
     expect(attr(copy, "aria-label")).toBe("Copy path");
@@ -332,7 +313,6 @@ describe("comparison heading", () => {
   });
 
   test("the Copy path tooltip reads Copy path without the path, opens on keyboard focus, and closes on Escape", async () => {
-    const { ComparisonHeading } = await comparisonView();
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
     try {
@@ -351,13 +331,11 @@ describe("comparison heading", () => {
   });
 
   test("the heading holds the hunk controls after Copy path, so Tab reaches Copy path first", async () => {
-    const { ComparisonHeading } = await comparisonView();
     const html = renderToStaticMarkup(<ComparisonHeading {...heading} controls={<button type="button">hunk controls double</button>} />);
     expect(button(html, "Copy path").index).toBeLessThan(button(html, "hunk controls double").index);
   });
 
   test("the fit function shrinks the folder, then the file name, then the sides, then the scope, and never Copy path", async () => {
-    const { fitComparisonHeading } = await comparisonView();
     const parts = { copyPath: 80, folder: { full: 300, min: 20 }, file: { full: 100, min: 30 }, sides: { full: 120, min: 20 }, scope: { full: 100, min: 20 } };
     expect(fitComparisonHeading({ ...parts, width: 700 })).toEqual({ folder: 300, file: 100, sides: 120, scope: 100 });
     expect(fitComparisonHeading({ ...parts, width: 600 })).toEqual({ folder: 200, file: 100, sides: 120, scope: 100 });
@@ -369,7 +347,6 @@ describe("comparison heading", () => {
 
   // T397: a text width is fractional. Chromium rounds `scrollWidth` and `clientWidth` to whole pixels (the README screenshot run: a 23 px box for 23.48 px of text).
   test("T397: parts with fractional text widths keep their full width when the sum fits, and shrink in order when it does not", async () => {
-    const { ComparisonHeading } = await comparisonView();
     const textWidth: Record<string, number> = { folder: 300.4, file: 100.3, scope: 60.2, sides: 120.1 };
     const partOf = (node: Node) => (node instanceof Element ? node.getAttribute("data-part") : null);
     const rect = (width: number) => ({ x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, width, height: 0, toJSON: () => ({}) }) as DOMRect;
@@ -428,7 +405,6 @@ describe("comparison heading", () => {
 
   // Alt+Up and Alt+Down reach the selection through the comparison pane and the T127 handler. The test mounts the controls in a pane with that handler.
   test(`at hunk 3, Alt+Down selects nothing, and at hunk 1, Alt+Up selects nothing`, async () => {
-    const { HunkControls } = await hunkControls();
     const s = setup();
     const { createShortcutHandler } = await import("../../src/frontend/keyboard/shortcuts");
     const host = document.body.appendChild(document.createElement("div"));

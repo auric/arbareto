@@ -31,7 +31,11 @@ import {
   withService,
 } from "./hunk-harness";
 import { caseTest, type Capability, type HunkCheckpoint, type Service } from "./service-harness";
-import { holdFile, readIdentity, type HeldFile } from "./win32";
+import { HOST_SCRIPT } from "./bun-runner";
+import type { HeldFile } from "./win32";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 const TASK = "T094";
 const SHELL: Capability[] = ["shell-double"];

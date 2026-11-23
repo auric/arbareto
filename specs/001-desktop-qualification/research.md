@@ -317,7 +317,23 @@ Sources: [lock protocol](https://github.com/git-for-windows/git/blob/52ca1113d65
 
 - So SMB rejects the POSIX rename with 87, a "not supported" code. Without the fallback, each staging action in an SMB repository fails. With the fallback, a held index over SMB still fails with 5, which is the behavior before T424.
 - Unverified: the SMB result holds only for a loopback admin share on this host. ReFS and FAT stay unverified.
-- WP1 tests (`tests/git` double, 2026-11-23): the holder is a handle in the test process, opened at the step 11 checkpoint or the revert `before-index` checkpoint. Sharing rules apply to each handle. A Bun `renameSync` of a copy over the held index gives `EPERM` in each case, so the hold is in force. At the base commit, the share-7 holder cases of `applyHunk`, `applyFile`, and a staged `revert-lines` ended `failed` with `GIT_FAILED` and cause `replace`. After WP1, they succeed, and the index carries the file ID that `indexPublish` named. The share-3 cases end `failed` with `GIT_FAILED`, cause `replace`, and the reply `sharing-violation`. A control without the replace step turns the five cases red. The shell request (WP2) and the packaged case (WP3) are open.
+- Not measured: the cost of the identity walk and the publish walk of each mutation. A packaged perf run on the T424 package comes first (constitution VI).
+- WP2 rename-form probe (2026-11-23, local scratch, the loopback admin share): `NtSetInformationFile` on a source handle with `DELETE` and all three share modes. The target name was relative to a parent handle (`RootDirectory`), or a full NT path (`\??\UNC\...` or `\Device\Mup\...`) with no `RootDirectory`. MS-FSCC 2.4.42 lets a network rename refuse a nonzero `RootDirectory`.
+
+| Holder | Name form | `FileRenameInformationEx`, flags 0x3 | `FileRenameInformation`, `ReplaceIfExists` |
+| --- | --- | --- | --- |
+| None | Relative | `0xC000000D` (87), target unchanged | 0, replaced |
+| None | Full NT path, both forms | `0xC000000D` (87), target unchanged | 0, replaced |
+| A handle with all three share modes | Relative | `0xC000000D` (87), target unchanged | `0xC0000022` (5), target unchanged |
+| A handle with all three share modes | Full NT path, both forms | `0xC000000D` (87), target unchanged | `0xC0000022` (5), target unchanged |
+
+- On the local NTFS path, the POSIX rename replaced the target in each form, also with the holder. The classic replace gave `0xC0000022` (5) with the holder.
+- The probe also ran the shell sequence over SMB, on one handle in the relative form. With no holder, the POSIX rename gave 87, and the classic replace then replaced the target. With the holder, it gave 87, then 5, and the target and the source stayed. The Rust `indexPublish` code did not run over SMB.
+- Decision: `indexPublish` keeps the relative form for both calls. The name form does not change any result over SMB.
+- Limit: the probe opened the source by its full path with `CreateFileW`. The shell opens `index.lock` relative to the Git directory with `OBJ_DONT_REPARSE`.
+- Separate finding: over SMB, the 005 and 008 `fileReplace` rename gets `0xC000000D`. By the code of `failed`, that reply is `error` with `other-error` (not run).
+- WP1 tests (`tests/git` double, 2026-11-23): the holder is a handle in the test process, opened at the step 11 checkpoint or the revert `before-index` checkpoint. Sharing rules apply to each handle. A Bun `renameSync` of a copy over the held index gives `EPERM` in each case, so the hold is in force. At the base commit, the share-7 holder cases of `applyHunk`, `applyFile`, and a staged `revert-lines` ended `failed` with `GIT_FAILED` and cause `replace`. After WP1, they succeed, and the index carries the file ID that `indexPublish` named. The share-3 cases end `failed` with `GIT_FAILED`, cause `replace`, and the reply `sharing-violation`. A control without the replace step turns the five cases red.
+- WP2 tests (shell, 2026-11-23, a temporary NTFS folder): a holder with all three share modes and a mapped view did not stop the publish. The holder still read the old bytes, and the index took the file ID of the lock. A holder without delete sharing gave `sharing-violation` after one rename. Another identity gave `notOwned` with no rename. A second write handle with full sharing on the lock did not stop the publish. A control without `FILE_RENAME_POSIX_SEMANTICS` gave `access-denied` in both holder cases. A control without the identity compare published the other identity. The packaged case (WP3) is open.
 
 ### Whole-file staging
 

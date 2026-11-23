@@ -166,7 +166,8 @@ export function publishIndexLock(gitDir: string, lock: { volumeSerial: string; f
   const handle = kernel32().CreateFileW(wide(join(gitDir, "index.lock")), DELETE | SYNCHRONIZE | FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null);
   if (!valid(handle)) {
     const error = kernel32().GetLastError();
-    return error === ERROR_FILE_NOT_FOUND || error === ERROR_PATH_NOT_FOUND ? notOwned : replaceCode(error);
+    // Contract §6 "Index publication": only a missing name gives `notOwned`. A missing Git directory is an open failure.
+    return error === ERROR_FILE_NOT_FOUND ? notOwned : replaceCode(error);
   }
   try {
     const tag = new Uint8Array(8);

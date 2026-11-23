@@ -12,7 +12,11 @@ import { buildF01, buildF02, buildF04, buildF04Stage, buildF06, buildF07, buildF
 import { indexEntries, rawIndexDigest } from "./git-oracle";
 import { approve, candidateFiles, compare, copyRepo, git, gitDirOf, gitPath, gitText, mutationFrames, outcome, repoOf, repoState, subcommand, SUCCEEDED, TIMEOUT_MS, until, valuesOf, withService, type Comparison, type Direction } from "./hunk-harness";
 import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, type Capability, type ChangeEntry, type Envelope, type HunkCheckpoint, type Service, type ServiceResponse } from "./service-harness";
-import { holdFile, readIdentity, type HeldFile } from "./win32";
+import { HOST_SCRIPT } from "./bun-runner";
+import type { HeldFile } from "./win32";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 const TASK = "T196";
 const SHELL: Capability[] = ["shell-double"];

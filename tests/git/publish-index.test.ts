@@ -56,6 +56,8 @@ async function sessionOf(name: string, consume = true, signal = new AbortControl
   const repo = repoOf(buildF02(gitPath(), name));
   const { runner, installation, workspace } = await registered(name, repo);
   const operationId = crypto.randomUUID();
+  // 001 contract §6 "Index publication": the shell publishes only under a marker of an index action. The marker map sends no frame.
+  runner.markers.set(crypto.randomUUID(), { operationId, repositoryId: workspace.repositoryId, kind: "applyHunk", direction: "stage", worktreeRoot: workspace.worktreeRoot, commonDirectory: workspace.commonDirectory });
   // `publishIndex` reads only `currentTrustId` of the trust, and only for a lock refusal.
   const trust = { currentTrustId: () => undefined } as unknown as Trust;
   const ctx: PublishContext = { runner, trust, reader: { operationState: async () => "normal" }, operationId, signal, workspace, installation: { ...installation, selectedPath: installation.selectedPath } as PublishContext["installation"] };

@@ -9,14 +9,18 @@ import { mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MULTI_FILE_ACTION_FILES, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
-import type { RecordedCall } from "./bun-runner";
+import { HOST_SCRIPT, type RecordedCall } from "./bun-runner";
 import { cachedF16Status } from "../windows/fixture-cache";
 import { useFixtureRoot } from "./fixture-root";
 import { buildF04Stage, put } from "./fixtures";
 import { indexEntries, rawIndexDigest, workingFileDigests } from "./git-oracle";
-import { candidateFiles, copyRepo, git, gitPath, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
+import { candidateFiles, copyRepo, git, gitPath, gitPathOf, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
 import { CANCELED_BEFORE_MARKER, caseTest, heldFacts, keepConfigs, once, siblingDeadline, type Capability, type ChangeEntry, type HunkCheckpoint, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import type { HeldFile } from "./win32";
 import { buildWorkbench } from "./workbench-fixtures";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 // SC-009 (T096): each case keeps the bytes of every configuration file of the repositories that it registers.
 const withService = (options: Parameters<typeof hunkService>[0], body: (service: Service) => Promise<void>) => hunkService(options, (service) => keepConfigs(service, body));
@@ -171,6 +175,29 @@ describe("file sets stage and unstage as Git's own commands (spec FR-034 to FR-0
     }),
     TIMEOUT_MS,
   );
+});
+
+// 001 T424, contract §6 "Index publication": another reader holds the index with all three share modes from the step 11 recheck to the end.
+describe("Stage selected files while another reader holds the index (T424)", () => {
+  caseTest("T424", "a holder with FileShare 7 gives succeeded as git add, and the index is the lock that indexPublish named", [...SHELL, "windows-path-rules"], async () => {
+    const repo = tree();
+    const index = gitPathOf(repo, "index");
+    let held: HeldFile | undefined;
+    const hunkCheckpoint = ({ step }: HunkCheckpoint) => {
+      if (step === 11) held = holdFile(index, 7);
+    };
+    try {
+      await withService({ name: "t424-files-held", hunkCheckpoint }, async (service) => {
+        await accepted(service, repo, "stage", "selected", (all) => [...pick(all, "unstaged", "src/a.txt", "docs/d.txt"), ...pick(all, "untracked", "top-new.txt")], ["add", "--", "src/a.txt", "docs/d.txt", "top-new.txt"]);
+        // Bun's rename is MoveFileExW. It fails while any handle holds the target open (MS-FSCC 2.4.42).
+        expect(held?.probe).toBe("EPERM");
+        const sent = service.runner.indexPublishes;
+        expect({ sent: sent.length, reply: sent[0]?.reply, identity: readIdentity(index) }).toEqual({ sent: 1, reply: { result: "published" }, identity: sent[0]?.request.lock as ReturnType<typeof readIdentity> });
+      });
+    } finally {
+      held?.close();
+    }
+  }, TIMEOUT_MS);
 });
 
 describe("refusals stage nothing (spec FR-038 to FR-040)", () => {

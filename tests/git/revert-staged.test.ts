@@ -19,7 +19,11 @@ import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { workingFileDigests } from "./git-oracle";
 import { compare, copyRepo, gitPath, gitPathOf, hunksOf, outcome, patchOf, readOk, resultOf, SUCCEEDED, TIMEOUT_MS, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
-import { holdFile, readIdentity, type HeldFile } from "./win32";
+import { HOST_SCRIPT } from "./bun-runner";
+import type { HeldFile } from "./win32";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 for (const module of ["revert", "workbench-review", "hunk-publish", "hunk-candidate"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();

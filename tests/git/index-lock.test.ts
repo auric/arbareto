@@ -180,7 +180,8 @@ describe("index lock (T107)", () => {
   describe("a replace step (T424)", () => {
     // Each case gives the step reply and the expected publication result, lock, and release.
     const STEP_CASES = [
-      { reply: { result: "notOwned" }, result: { published: false, reason: "notOwned" }, lock: true, release: "notOwned" },
+      // `lstat` still shows the owned lock, so the disagreement keeps the handle, and `release` removes the lock.
+      { reply: { result: "notOwned" }, result: { published: false, reason: "replace-failed", errno: "other-error" }, lock: true, release: "removed" },
       { reply: { result: "error", code: "sharing-violation" }, result: { published: false, reason: "replace-failed", errno: "sharing-violation" }, lock: true, release: "removed" },
       { reply: { stop: "deadline" }, result: { stop: "deadline" }, lock: true, release: "removed" },
     ] as const;
@@ -196,13 +197,33 @@ describe("index lock (T107)", () => {
           expect(await lock.publish(candidate, mtimeNs, async () => (calls++, c.reply))).toEqual(c.result);
           expect({ calls, lock: existsSync(lockPath) }).toEqual({ calls: 1, lock: c.lock });
           expect(await lock.release()).toBe(c.release);
-          // `notOwned` closes the handle, so the lock that stays is removed here.
-          if (c.release === "notOwned") unlinkSync(lockPath);
           expect(repoState(repo)).toEqual(before);
         },
         TIMEOUT_MS,
       );
     }
+
+    caseTest(
+      "T424",
+      "the step reply notOwned for a lock that another writer replaced closes the handle, and release gives notOwned",
+      [],
+      async () => {
+        const { repo, index, lockPath, candidate, mtimeNs, before } = setup("t424-step-not-owned-swapped");
+        const lock = await owned(index);
+        // The fake shell sees another file at the name, as `lstat` does after the swap.
+        const step = async () => {
+          unlinkSync(lockPath);
+          writeFileSync(lockPath, "foreign");
+          return { result: "notOwned" } as const;
+        };
+        expect(await lock.publish(candidate, mtimeNs, step)).toEqual({ published: false, reason: "notOwned" });
+        expect(await lock.release()).toBe("notOwned");
+        expect(readFileSync(lockPath, "utf8")).toBe("foreign");
+        unlinkSync(lockPath);
+        expect(repoState(repo)).toEqual(before);
+      },
+      TIMEOUT_MS,
+    );
 
     caseTest(
       "T424",

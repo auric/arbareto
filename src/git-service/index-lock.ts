@@ -145,6 +145,8 @@ export async function createIndexLock(indexPath: string): Promise<LockResult> {
           const reply = await replace();
           if ("stop" in reply) return reply;
           if (reply.result === "error") return { published: false, reason: "replace-failed", errno: reply.code };
+          // The shell and `lstat` disagree. The handle stays open, so `release` removes the owned lock.
+          if (reply.result === "notOwned" && (await owned())) return { published: false, reason: "replace-failed", errno: "other-error" };
           await close();
           return reply.result === "published" ? { published: true } : { published: false, reason: "notOwned" };
         }

@@ -1073,7 +1073,12 @@ pub(crate) fn security(handle: &OwnedHandle) -> windows::core::Result<Vec<u8>> {
             &raw mut needed,
         )
     }?;
-    buffer.truncate(needed as usize);
+    // SMB can write back 0 after success. A self-relative descriptor stays valid with spare bytes, so the length stays unread.
+    #[cfg(test)]
+    #[allow(unused_assignments)]
+    if let Some(length) = tests::WRITTEN_LENGTH.take() {
+        needed = length;
+    }
     Ok(buffer)
 }
 
@@ -1434,6 +1439,27 @@ pub(crate) mod tests {
     thread_local! {
         /// A status in place of the first route of `exact` on this thread.
         pub(super) static FIRST_ROUTE: std::cell::Cell<Option<NTSTATUS>> = const { std::cell::Cell::new(None) };
+        /// The length that the next successful second `GetKernelObjectSecurity` of this thread writes back, as an SMB share gave it.
+        pub(super) static WRITTEN_LENGTH: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// 008 T090: an SMB server wrote back 0 after a successful second call (008 research.md R15 "SMB descriptor read").
+    /// The descriptor keeps the first-call size and gives the SDDL of a normal read.
+    #[test]
+    fn a_written_back_length_of_0_keeps_the_descriptor() {
+        let fixture = Fixture::new();
+        let path = fixture.path("file");
+        std::fs::write(&path, "abc").expect("file");
+        // `GENERIC_READ` of `File::open` includes `READ_CONTROL`.
+        let handle = OwnedHandle::from(std::fs::File::open(&path).expect("open"));
+        let normal = security(&handle).expect("normal read");
+        WRITTEN_LENGTH.set(Some(0));
+        let read = security(&handle).expect("read with a written-back 0");
+        assert_eq!(read.len(), normal.len(), "the first-call size");
+        assert_eq!(
+            sddl(&read).expect("sddl"),
+            sddl(&normal).expect("normal sddl")
+        );
     }
 
     /// A worktree with `.git/hooks/pre-commit` ("abc"), and a folder outside the roots with its own `pre-commit`.

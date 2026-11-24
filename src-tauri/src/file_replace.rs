@@ -1456,7 +1456,7 @@ mod tests {
         use super::super::{
             ErrorCode, IndexChecked, ReplaceResult, check_index, classic_fallback, rename_as,
         };
-        use super::{RENAMES, RUN};
+        use super::{POSIX_STATUS, RENAMES, RUN, SMB_POSIX};
         use crate::jobs::tests::Fixture;
 
         /// `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, as Git for Windows reads the index.
@@ -1587,6 +1587,26 @@ mod tests {
             holder.read_to_end(&mut read).expect("holder read");
             assert_eq!(read, OLD, "the holder reads the old file");
             assert_eq!(view.bytes(OLD.len()), OLD, "the view shows the old file");
+        }
+
+        /// 005 T128: an SMB POSIX rename status (Win32 87) gives one classic replace of an unheld index.
+        #[test]
+        fn an_smb_posix_status_gives_one_classic_replace_of_the_index() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(publish(&git, &lock), ReplaceResult::Replaced);
+            assert_eq!(
+                RENAMES.with(|c| c.get()),
+                2,
+                "the POSIX rename and one classic replace"
+            );
+            assert_eq!(
+                identity(&git.join("index")),
+                lock,
+                "the index is the former lock"
+            );
         }
 
         /// A reader without delete sharing stops the rename with `sharing-violation`. Win32 32 gives no classic replace.

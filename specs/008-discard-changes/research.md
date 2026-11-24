@@ -921,7 +921,7 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Fault: `STATUS_ACCESS_VIOLATION` ends `arbareto.exe`. The cdb stack is `ntdll!RtlGetOwnerSecurityDescriptor` ← `advapi32!ConvertSecurityDescriptorToStringSecurityDescriptorW` ← `file_facts::sddl`.
 - Cause: `security()` in `src-tauri/src/file_facts.rs` calls `GetKernelObjectSecurity` twice. Over SMB, the first call gave 164 bytes. The second call succeeded and wrote back 0. A local read wrote back 164.
 - `buffer.truncate(needed)` then emptied the descriptor. `sddl()` passed the placeholder pointer (0x1) of the empty buffer, and the call faulted.
-- Doc: the `GetKernelObjectSecurity` page promises no written-back length after success. A self-relative descriptor stays valid with spare bytes at the end.
+- Doc (Microsoft Learn `GetKernelObjectSecurity`, read 2026-11-24): `nLength` "Specifies the size, in bytes, of the buffer pointed to by the *pSecurityDescriptor* parameter." `lpnLengthNeeded` "receives the number of bytes required for the buffer". If that value is greater than `nLength` on return, the call copies none of the descriptor. The page gives no other rule for the written-back value after success.
 - Reach: Discard in a repository on an SMB share, through a UNC path or a mapped drive. `revert.ts:312` and `:599` ask `fileFacts` with `detail: true`.
 - The `working` replace also reads the descriptor in `held()` and `copy_facts()` of `src-tauri/src/file_replace.rs`.
 - Age: since `ff8b243d` (batch 1). So v0.1.4 has the fault.

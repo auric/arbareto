@@ -108,9 +108,18 @@
 - Rationale: `FileRenameInfoEx` with `FILE_RENAME_FLAG_REPLACE_IF_EXISTS|FILE_RENAME_FLAG_POSIX_SEMANTICS` replaces the target name in one call, also while a reader holds it with `FILE_SHARE_DELETE` (doc; experiment N7). Without `FILE_RENAME_FLAG_REPLACE_IF_EXISTS`, the rename fails when the name exists, so an absent target stays absent until Save. POSIX `rename(2)` is atomic on one file system (doc, POSIX.1-2024). `link(2)` fails with `EEXIST` on an existing name (doc).
 - The stale check compares size and SHA-256 with the loaded state. Git Extensions overwrites a changed file (spec Research inputs); this check fixes that.
 - Alternatives considered: the 004 `fileAppend` (appends one line only); an in-place rewrite (a crash leaves a cut file); `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING` (takes paths, so the walk identity is lost).
-- T128 decision (user, 2026-11-24): the rename takes the 001 contract §6 fallback rule (plan D10 "Fallback"). This reverses plan O-4 for the rename only. Source: 001 research.md R3 "T424 record", whose loopback SMB probe gave Win32 87 for the POSIX rename and 5 for a classic replace over a held target.
-- T128 SMB probe (2026-11-24, local scratch, the loopback admin share, the Rust `check` and `write` of the ignore target). Without the fallback: an absent and an existing target both gave `error` `other-error` after one rename. With the fallback: an absent target gave `replaced` after two renames, with the new bytes. An existing target gave two renames, then `access-denied`, and kept its bytes. The probe printed no POSIX status; 001 R3 measured 87. Each failed replace left one `.arbareto-<hex>.tmp` beside the target, without and with the fallback. The handle that the check holds on the target fails the classic replace (MS-FSCC 2.4.42). Open: an existing ignore target over SMB still fails. A release of the held handle before the classic replace needs a decision, because another writer could then change the target.
-- T128 SMB probe, 008 `working` replace (same date and share): an absent target gave `error` `other-error` with no rename. The clear of the delete disposition (`FileDispositionInfoEx`) gave Win32 87 before the rename. So the fallback does not reach Discard over SMB. The test process then stopped with `STATUS_ACCESS_VIOLATION` in the facts read of the test helper (`bound`) on the UNC path. The fault is not localized. Both stay open.
+- T128 decision (user, 2026-11-24): the rename takes the 001 contract §6 fallback rule (plan D10 "Fallback"). This reverses plan O-4 for the rename only. Source: 001 research.md R3 "T424 record". Its loopback SMB probe gave Win32 87 for the POSIX rename. It gave 5 for a classic replace over a held target.
+- T128 SMB probe (2026-11-24, local scratch, the loopback admin share, the Rust `check` and `write` of the ignore target). Without the fallback: an absent and an existing target both gave `error` `other-error` after one rename. With the fallback: an absent target gave `replaced` after two renames, with the new bytes. An existing target gave two renames, then `access-denied`, and kept its bytes. The probe printed no POSIX status; 001 R3 measured 87. Each failed replace left one `.arbareto-<hex>.tmp` beside the target, without and with the fallback. The handle that the check holds on the target fails the classic replace (MS-FSCC 2.4.42). Open: an existing ignore target over SMB still fails. A release of the held handle before the classic replace needs a decision. Another writer could then change the target. Decision 2026-11-24: keep the handle.
+- T128 SMB probe, 008 `working` replace (same date and share): an absent target gave `error` `other-error` with no rename. The clear of the delete disposition (`FileDispositionInfoEx`) gave Win32 87 before the rename. So the fallback does not reach Discard over SMB. The test process then stopped with `STATUS_ACCESS_VIOLATION` in the facts read of the test helper (`bound`) on the UNC path. 008 T090 holds the cause and the fix of that fault (008 research.md R15 "SMB descriptor read"). 008 T091 holds the Discard design without `FileDispositionInfoEx` (a later version).
+- T128 disposition results over SMB: each failed replace leaves its `.arbareto-<hex>.tmp`, because `Request::write` ignores the error of `set_disposition` (T129).
+
+| Disposition call on the SMB share | Result |
+|---|---|
+| `FileDispositionInfoEx` with POSIX semantics | Win32 87 |
+| `FileDispositionInfoEx` with `DO_NOT_DELETE \| ON_CLOSE` | Win32 87 |
+| Plain `FileDispositionInfo` | the file is deleted |
+
+- Probe evidence: code `c95b4d85`, Windows 10.0.26300, x64 build target, loopback admin share `\\localhost\C$` only.
 - SMB path verified only for the loopback admin share on this host. ReFS and FAT stay unverified.
 
 ## R10 Open submodule
@@ -216,7 +225,7 @@ Unverified points (they stay unverified until their test runs):
 - The `FOF_WANTNUKEWARNING` dialog together with `FOF_NOCONFIRMATION`, and the `hrDelete` value after No (N2).
 - `SHCreateItemFromParsingName` and `DeleteItem` on a junction recycle the link, not the target (N3). The Shell permanent delete of a link after the warning keeps the target (N3b).
 - The Shell parse of names that end in a dot or a space (N9), of long paths (N10), and the Shell move beside the held target handle (N11).
-- `FileDispositionInfoEx` on a volume without POSIX delete support (N5, plan O-4).
+- `FileDispositionInfoEx` on a volume without POSIX delete support (N5, plan O-4). Over SMB it gave Win32 87 (R9, 2026-11-24). ReFS and FAT stay unverified.
 - The `ls-files --directory` collapse rule of F10. The report used `--directory` only for display. The probe of 2026-10-21 covered only a repository without tracked entries.
 - `-c core.longpaths=true` for long shadow paths (F15, report "Not verified").
 - `core.ignorecase` and `core.excludesFile` as the only matching keys. The self-check guards it (report).

@@ -914,3 +914,23 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the tick tree equals `26c75a01` in `src src-tauri tests scripts package.json bun.lock`.
 - The green `test:windows` clause holds only through the user decisions of 2026-11-22 (007 R7).
 - The red steps are `s5-spelling-perf` and `s5-workbench-packaged`.
+
+### SMB descriptor read (T090), 2026-11-24
+
+- Source: the 005 T128 SMB probe (005 research.md R9). An investigator proved the cause in a scratch copy.
+- Fault: `STATUS_ACCESS_VIOLATION` ends `arbareto.exe`. The cdb stack is `ntdll!RtlGetOwnerSecurityDescriptor` ← `advapi32!ConvertSecurityDescriptorToStringSecurityDescriptorW` ← `file_facts::sddl`.
+- Cause: `security()` in `src-tauri/src/file_facts.rs` calls `GetKernelObjectSecurity` twice. Over SMB, the first call gave 164 bytes. The second call succeeded and wrote back 0. A local read wrote back 164.
+- `buffer.truncate(needed)` then emptied the descriptor. `sddl()` passed the placeholder pointer (0x1) of the empty buffer, and the call faulted.
+- Doc: the `GetKernelObjectSecurity` page promises no written-back length after success. A self-relative descriptor stays valid with spare bytes at the end.
+- Reach: Discard in a repository on an SMB share, through a UNC path or a mapped drive. `revert.ts:312` and `:599` ask `fileFacts` with `detail: true`.
+- The `working` replace also reads the descriptor in `held()` and `copy_facts()` of `src-tauri/src/file_replace.rs`.
+- Age: since `ff8b243d` (batch 1). So v0.1.4 has the fault.
+- Fix: remove the truncate. The test `a_written_back_length_of_0_keeps_the_descriptor` uses the test seam `WRITTEN_LENGTH` and needs no share.
+- UNC proof (scratch copy, after the fix): the UNC read gave exit 0. Owner, group, DACL, and digest equal those of the local read.
+- Environment: Windows 10.0.26300, x64 build target, the loopback admin share only. Other SMB servers stay unverified.
+
+### Discard on an SMB share (T091), 2026-11-24
+
+- Discard on an SMB share refuses before the rename. `clear_disposition` (`FileDispositionInfoEx`) gives Win32 87, and the code returns a typed error.
+- Supporting SMB needs a design without `FileDispositionInfoEx` (T091, a later version).
+- Source: the 005 T128 SMB probe (005 research.md R9).

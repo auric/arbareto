@@ -300,18 +300,14 @@ fn write_and_rename(
     rename(parent, temp, name, replace_existing)
 }
 
-/// Renames the temporary handle over `name` in `parent`. A failed rename is not tried again (feature 008 spec FR-037).
+/// Renames the temporary handle over `name` in `parent` with Git's fallback rule. A failed rename is not tried again (feature 008 spec FR-037).
 fn rename(
     parent: &OwnedHandle,
     temp: &OwnedHandle,
     name: &str,
     replace_existing: bool,
 ) -> ReplaceResult {
-    let mut flags = FILE_RENAME_POSIX_SEMANTICS;
-    if replace_existing {
-        flags |= FILE_RENAME_REPLACE_IF_EXISTS;
-    }
-    match rename_as(parent, temp, name, FileRenameInformationEx, flags) {
+    match posix_rename(parent, temp, name, replace_existing) {
         status if status.is_ok() => ReplaceResult::Replaced,
         // A name that appeared since the check, or an existing name without the replace flag, collides (N7).
         STATUS_OBJECT_NAME_COLLISION => ReplaceResult::Stale,
@@ -329,6 +325,12 @@ fn rename_as(
 ) -> NTSTATUS {
     #[cfg(test)]
     tests::RENAMES.with(|count| count.set(count.get() + 1));
+    #[cfg(test)]
+    if class == FileRenameInformationEx
+        && let Some(status) = tests::POSIX_STATUS.with(std::cell::Cell::take)
+    {
+        return status;
+    }
     // The Win32 `SetFileInformationByHandle` rejects a relative `FileName` with a `RootDirectory` (ERROR_INVALID_PARAMETER),
     // so the rename uses `NtSetInformationFile`, which resolves the name under the held parent.
     let units: Vec<u16> = name.encode_utf16().collect();
@@ -412,24 +414,7 @@ impl IndexChecked {
     /// Renames the checked lock over `index` with POSIX semantics, once, then applies Git's fallback rule. It does not stop.
     /// A failed rename keeps the lock, so each failure gives `Error` and never `Stale`.
     pub(crate) fn publish(self) -> ReplaceResult {
-        let posix = FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS;
-        let mut status = rename_as(
-            &self.parent,
-            &self.lock,
-            "index",
-            FileRenameInformationEx,
-            posix,
-        );
-        // SAFETY: `RtlNtStatusToDosError` reads only its argument.
-        if status.is_err() && classic_fallback(unsafe { RtlNtStatusToDosError(status) }) {
-            status = rename_as(
-                &self.parent,
-                &self.lock,
-                "index",
-                FileRenameInformation,
-                FILE_RENAME_REPLACE_IF_EXISTS,
-            );
-        }
+        let status = posix_rename(&self.parent, &self.lock, "index", true);
         if status.is_ok() {
             ReplaceResult::Replaced
         } else {
@@ -440,7 +425,7 @@ impl IndexChecked {
 
 /// Git for Windows `mingw_rename` (`compat/mingw.c`) falls back to the classic replace when the POSIX rename gives Win32 87, 50, or 1.
 /// The SMB probe gave 87 for the POSIX rename (research R3 "T424 record").
-/// Only these codes give one classic replace on the same handle (contract §6 "Index publication").
+/// Only these codes give one classic replace on the same handle (contract §6 "Index publication", 005 T128).
 fn classic_fallback(error: u32) -> bool {
     [
         ERROR_INVALID_PARAMETER,
@@ -448,6 +433,32 @@ fn classic_fallback(error: u32) -> bool {
         ERROR_INVALID_FUNCTION,
     ]
     .contains(&WIN32_ERROR(error))
+}
+
+/// One POSIX rename of `handle` to `name` in `parent`, then one classic replace when `classic_fallback` allows it.
+fn posix_rename(
+    parent: &OwnedHandle,
+    handle: &OwnedHandle,
+    name: &str,
+    replace_existing: bool,
+) -> NTSTATUS {
+    let replace = if replace_existing {
+        FILE_RENAME_REPLACE_IF_EXISTS
+    } else {
+        0
+    };
+    let status = rename_as(
+        parent,
+        handle,
+        name,
+        FileRenameInformationEx,
+        FILE_RENAME_POSIX_SEMANTICS | replace,
+    );
+    // SAFETY: `RtlNtStatusToDosError` reads only its argument.
+    if status.is_err() && classic_fallback(unsafe { RtlNtStatusToDosError(status) }) {
+        return rename_as(parent, handle, name, FileRenameInformation, replace);
+    }
+    status
 }
 
 // ---- Feature 008 contract Δ6 `fileReplace` `working` and `tempRemove` (plan.md D5a, D8) ----
@@ -1142,6 +1153,87 @@ mod tests {
     thread_local! {
         /// The rename calls of this thread (feature 008 spec FR-037).
         pub(super) static RENAMES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The status of the next POSIX rename of this thread instead of the call, as an SMB share gives it (001 research.md R3).
+        pub(super) static POSIX_STATUS: std::cell::Cell<Option<NTSTATUS>> = const { std::cell::Cell::new(None) };
+    }
+
+    const SMB_POSIX: NTSTATUS = NTSTATUS(0xC000_000Du32 as i32);
+
+    /// Spec FR-042 and 005 T128: an SMB POSIX rename status (Win32 87) gives one classic replace. It creates an absent
+    /// target. The held handle of an existing target fails it with `access-denied` (MS-FSCC 2.4.42).
+    #[test]
+    fn an_smb_posix_status_gives_one_classic_replace() {
+        let (_fixture, root) = repository();
+        let file = root.join(".gitignore");
+        POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+        RENAMES.with(|c| c.set(0));
+        assert_eq!(
+            do_replace(&root, &[".gitignore"], None, b"/a\n"),
+            ReplaceResult::Replaced,
+            "an absent target"
+        );
+        assert_eq!(
+            RENAMES.with(|c| c.get()),
+            2,
+            "the POSIX rename and one classic replace"
+        );
+        assert_eq!(std::fs::read(&file).expect("read"), b"/a\n");
+        POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+        RENAMES.with(|c| c.set(0));
+        assert_eq!(
+            do_replace(&root, &[".gitignore"], Some(b"/a\n"), b"/b\n"),
+            ReplaceResult::Error(ErrorCode::AccessDenied),
+            "an existing target"
+        );
+        assert_eq!(RENAMES.with(|c| c.get()), 2);
+        assert_eq!(std::fs::read(&file).expect("read"), b"/a\n");
+        let temps = std::fs::read_dir(&root)
+            .expect("dir")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".arbareto-"))
+            .count();
+        assert_eq!(temps, 0, "no temporary file remains");
+        // The classic replace of an absent target takes no `ReplaceIfExists`, so a name that appeared since the check collides.
+        POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+        RENAMES.with(|c| c.set(0));
+        let checked = check(&root, &names(&[".gitignore"]), None, &RUN)
+            .unwrap_or_else(|r| panic!("check: {r:?}"));
+        assert_eq!(checked.write(b"/c\n"), ReplaceResult::Stale, "a late name");
+        assert_eq!(RENAMES.with(|c| c.get()), 2);
+        assert_eq!(std::fs::read(&file).expect("read"), b"/a\n");
+    }
+
+    /// 005 T128: a POSIX rename status outside Win32 87, 50, and 1 gives today's reply and no classic replace.
+    #[test]
+    fn another_posix_status_gives_no_classic_replace() {
+        let (_fixture, root) = repository();
+        let file = root.join(".gitignore");
+        std::fs::write(&file, b"/old\n").expect("gitignore");
+        for (status, reply) in [
+            (
+                NTSTATUS(0xC000_0022u32 as i32),
+                ReplaceResult::Error(ErrorCode::AccessDenied),
+            ),
+            (
+                NTSTATUS(0xC000_0043u32 as i32),
+                ReplaceResult::Error(ErrorCode::SharingViolation),
+            ),
+            (STATUS_OBJECT_NAME_COLLISION, ReplaceResult::Stale),
+        ] {
+            POSIX_STATUS.with(|c| c.set(Some(status)));
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(
+                do_replace(&root, &[".gitignore"], Some(b"/old\n"), b"/new\n"),
+                reply,
+                "{status:?}"
+            );
+            assert_eq!(
+                RENAMES.with(|c| c.get()),
+                1,
+                "{status:?}: no classic replace"
+            );
+            assert_eq!(std::fs::read(&file).expect("read"), b"/old\n");
+        }
     }
 
     fn digest(bytes: &[u8]) -> String {
@@ -1654,13 +1746,14 @@ mod tests {
         use super::revert_facts::{
             OLD_CREATION, attributes, descriptor_at, security, set_attributes, set_basic,
         };
-        use super::{RENAMES, RUN, digest, names};
+        use super::{POSIX_STATUS, RENAMES, RUN, digest, names};
         use crate::file_facts::tests::set_private_tag;
         use crate::file_facts::{Read, raw, sddl, walk_read};
         use crate::jobs::tests::Fixture;
         use crate::process_requests::tests::junction;
         use crate::schema::process_reply::FileFactsReplyFactsItem as Fact;
         use crate::schema::typed;
+        use windows::Win32::Foundation::NTSTATUS;
 
         const MIB: usize = 1 << 20;
         static STOPPED: AtomicBool = AtomicBool::new(true);
@@ -2183,6 +2276,36 @@ mod tests {
                 ReplaceResult::Invalid,
                 "the root itself"
             );
+        }
+
+        /// 005 T128 and spec FR-037: an SMB POSIX rename status (Win32 87) gives one classic replace for a `working` replace.
+        /// It creates an absent target. The held handle of an existing target fails it with `access-denied`.
+        /// Another status gives one rename and today's reply.
+        #[test]
+        fn an_smb_posix_status_gives_one_classic_working_replace() {
+            let repo = repo();
+            let path = repo.root.join("a.txt");
+            POSIX_STATUS.with(|c| c.set(Some(NTSTATUS(0xC000_000Du32 as i32))));
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(
+                replace(&repo, &["a.txt"], None, &bytes(b"old\n")),
+                ReplaceResult::Replaced,
+                "an absent target"
+            );
+            assert_eq!(RENAMES.with(|c| c.get()), 2);
+            for (status, renames) in [(0xC000_000Du32, 2), (0xC000_0022, 1)] {
+                let facts = bound(&repo.root, &["a.txt"]);
+                POSIX_STATUS.with(|c| c.set(Some(NTSTATUS(status as i32))));
+                RENAMES.with(|c| c.set(0));
+                assert_eq!(
+                    replace(&repo, &["a.txt"], Some(&facts), &bytes(b"new\n")),
+                    ReplaceResult::Error(ErrorCode::AccessDenied),
+                    "{status:#x}"
+                );
+                assert_eq!(RENAMES.with(|c| c.get()), renames, "{status:#x}");
+                assert_eq!(std::fs::read(&path).expect("read"), b"old\n");
+                assert!(temps(&repo.root).is_empty());
+            }
         }
 
         /// Research.md R8 (probes W5 and W8) and spec FR-037: a held target gives `sharing-violation`, and a read-only attribute

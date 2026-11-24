@@ -41,6 +41,7 @@ use windows::Win32::Security::Cryptography::{
 use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetKernelObjectSecurity,
     OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    SECURITY_DESCRIPTOR_RELATIVE,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_ACCESS_RIGHTS, FILE_ATTRIBUTE_NORMAL, FILE_DISPOSITION_FLAG_DELETE,
@@ -1072,18 +1073,22 @@ pub(crate) fn security(handle: &OwnedHandle) -> windows::core::Result<Vec<u8>> {
             needed,
             &raw mut needed,
         )
-    }?;
-    // SMB can write back 0 after success. A self-relative descriptor stays valid with spare bytes, so the length stays unread.
-    #[cfg(test)]
-    #[allow(unused_assignments)]
-    if let Some(length) = tests::WRITTEN_LENGTH.take() {
-        needed = length;
     }
+    // SMB can write back 0 after success. A self-relative descriptor stays valid with spare bytes, so the code ignores the written-back length.
+    .inspect(|()| {
+        #[cfg(test)]
+        if let Some(length) = tests::WRITTEN_LENGTH.take() {
+            needed = length;
+        }
+    })?;
     Ok(buffer)
 }
 
 /// The SDDL texts of the owner, the group, and the DACL of a self-relative descriptor, in this order.
 pub(crate) fn sddl(descriptor: &[u8]) -> windows::core::Result<[String; 3]> {
+    if descriptor.len() < size_of::<SECURITY_DESCRIPTOR_RELATIVE>() {
+        return Err(ERROR_INVALID_DATA.to_hresult().into());
+    }
     let part = |info: OBJECT_SECURITY_INFORMATION| {
         let mut text = PWSTR::null();
         let mut descriptor = descriptor.to_vec();
@@ -1460,6 +1465,20 @@ pub(crate) mod tests {
             sddl(&read).expect("sddl"),
             sddl(&normal).expect("normal sddl")
         );
+    }
+
+    /// 008 T090: a descriptor shorter than the self-relative header gives `ERROR_INVALID_DATA` before the conversion.
+    #[test]
+    fn a_descriptor_shorter_than_its_header_gives_invalid_data() {
+        let invalid = windows::core::Error::from(ERROR_INVALID_DATA.to_hresult());
+        for descriptor in [&[][..], &[0u8; 19][..]] {
+            assert_eq!(
+                sddl(descriptor).expect_err("short descriptor").code(),
+                invalid.code(),
+                "length {}",
+                descriptor.len()
+            );
+        }
     }
 
     /// A worktree with `.git/hooks/pre-commit` ("abc"), and a folder outside the roots with its own `pre-commit`.

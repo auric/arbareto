@@ -17,6 +17,7 @@ import { fixtureDir, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { sha256 } from "../git/git-oracle";
 import type { GitHost } from "../git/remote-fixtures";
+import { holdFile, type HeldFile } from "../git/win32";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslCapability, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
@@ -523,13 +524,13 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
     }
     return out;
   }
-  async function linesConfirm(s: Session, ms = ACTION_WAIT_MS): Promise<void> {
+  async function linesConfirm(s: Session, ms = ACTION_WAIT_MS, title = linesTitle(SELECTED, PATH)): Promise<void> {
     const counts = Object.fromEntries(["read_workspace", "read_comparison", "review_workbench"].map((c) => [c, s.ipc.finished(c).length]));
     await s.c.evaluate(ARM_DIALOGS);
     await diagnose(s, async () => {
       try {
         await press(s.c, "r");
-        await until<string | null>(s.c, "the Revert lines confirmation", dialogTitle, (v) => v === linesTitle(SELECTED, PATH), ms);
+        await until<string | null>(s.c, "the Revert lines confirmation", dialogTitle, (v) => v === title, ms);
         await until<Active>(s.c, "the first focus on Cancel", ACTIVE, (a) => a.dialog && a.text === "Cancel");
       } catch (error) {
         console.log(`DIALOG_MOUNTS ${TASK}: ${js(await s.c.evaluate<unknown>("window.__t047Dialogs").catch((e) => String(e)))}`);
@@ -608,6 +609,49 @@ ConvertTo-Json -Compress -Depth 4 -InputObject $out`);
       }
     },
     caseTimeout(60),
+  );
+
+  // ---- 001 T424 class D: a staged Revert lines while another reader holds the index ----
+
+  // revert-text.ts `revertConfirmTexts`: the title of a staged lines plan.
+  const stagedLinesTitle = (n: number, file: string) => `Revert ${n} staged lines in ${file}?`;
+
+  test.skipIf(reason !== null)(
+    "T424 held index: Revert lines on a Staged row publishes the index while another reader holds it; the index and the file equal git apply --cached -R and apply -R on a copy",
+    async () => {
+      const repo = build("t424-staged");
+      // The working file has no unstaged change, as in tests/git/revert-staged.test.ts.
+      g(repo, ["add", "--", PATH]);
+      // Plan.md D13: the reverse of the first staged hunk on a copy, in the index and in the working file.
+      const copy = join(fixtureDir(`oracle-${++builds}`), "repo");
+      cpSync(repo, copy, { recursive: true });
+      const patch = firstHunk(g(copy, ["diff", "--cached", ...DIFF_ARGS.slice(1)]).toString("latin1"));
+      g(copy, ["apply", "--cached", "-R", "-"], patch);
+      g(copy, ["apply", "-R", "-"], patch);
+      const oracle = { digest: fileDigest(copy, PATH), index: indexOf(copy) };
+      expect(oracle.index).not.toBe(indexOf(repo));
+      const s = await windowsSession("t424-staged", repo);
+      let held: HeldFile | null = null;
+      try {
+        await rowByKeyboard(s, PATH, ACTION_WAIT_MS, "staged");
+        await linesSelection(s);
+        // A reader with GENERIC_READ and all three share modes, as Git for Windows opens the index (uia.test.ts T241).
+        held = holdFile(join(repo, ".git", "index"), 7);
+        expect(held.probe).toBe("EPERM");
+        console.log(`T424_HELD ${TASK}: the index holder is open`);
+        await linesConfirm(s, ACTION_WAIT_MS, stagedLinesTitle(SELECTED, PATH));
+        await keyTo(s.c, "Tab", "the Revert lines button", (a) => a.dialog && a.text === LINES_BUTTON);
+        await press(s.c, "Enter");
+        const reply = await runReply(s.ipc, 1, ACTION_WAIT_MS);
+        expect({ state: reply.state, counts: reply.result?.counts, files: outcomes(reply), index: reply.result?.index }).toEqual({ state: "succeeded", counts: oneFile("reverted"), files: [], index: "published" });
+        expect({ digest: fileDigest(repo, PATH), index: indexOf(repo) }).toEqual(oracle);
+        console.log(`STATUS ${TASK}: ${js(await waitStatus(s.app.pid, linesDone(SELECTED, PATH)))}`);
+      } finally {
+        held?.close();
+        await end(s);
+      }
+    },
+    caseTimeout(40),
   );
 
   // ---- SC-009: US2 to US4 by keyboard ----

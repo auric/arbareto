@@ -1074,7 +1074,7 @@ pub(crate) fn security(handle: &OwnedHandle) -> windows::core::Result<Vec<u8>> {
             &raw mut needed,
         )
     }
-    // SMB can write back 0 after success. A self-relative descriptor stays valid with spare bytes, so the code ignores the written-back length.
+    // SMB can write back 0 after success. The code ignores the written-back length. MS-DTYP 2.4.6 finds each part by an offset from the start.
     .inspect(|()| {
         #[cfg(test)]
         if let Some(length) = tests::WRITTEN_LENGTH.take() {
@@ -1463,6 +1463,22 @@ pub(crate) mod tests {
         assert_eq!(read.len(), normal.len(), "the first-call size");
         assert_eq!(
             sddl(&read).expect("sddl"),
+            sddl(&normal).expect("normal sddl")
+        );
+    }
+
+    /// 008 T090: 16 spare zero bytes after a real descriptor give the same SDDL.
+    #[test]
+    fn spare_bytes_after_the_descriptor_keep_the_sddl() {
+        let fixture = Fixture::new();
+        let path = fixture.path("file");
+        std::fs::write(&path, "abc").expect("file");
+        let handle = OwnedHandle::from(std::fs::File::open(&path).expect("open"));
+        let normal = security(&handle).expect("normal read");
+        let mut longer = normal.clone();
+        longer.extend([0u8; 16]);
+        assert_eq!(
+            sddl(&longer).expect("sddl with spare bytes"),
             sddl(&normal).expect("normal sddl")
         );
     }

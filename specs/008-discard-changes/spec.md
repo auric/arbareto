@@ -181,7 +181,7 @@ A developer uses the same actions in a WSL repository. The write runs inside the
 - A deleted file that Revert file restores lies in a folder that no longer exists. The run creates the missing folders, as Git's own restore does. A folder that the run created stays after a later stop, and the result names it.
 - The working file is a folder now. The review refuses with the `type` reason.
 - The path differs from the file name on disk only in letter case. The review refuses with the `path` reason.
-- On an SMB share, Discard refuses with a typed error before the rename (T091).
+- On an SMB share, Discard stops with a typed error before the rename (T091).
 - WSL: another program writes the file inside the distro between the check and the rename. The rename replaces that write. This is a known limit, because Linux offers no mandatory lock (FR-043).
 
 ## Requirements *(mandatory)*

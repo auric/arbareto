@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: pending (task T003). Every text of D12 and the keys of D11 wait for the user's mockup review.
+**Mockup**: boards 10 to 15 on the 012 mockup canvas, published 2026-11-25. The user has not approved them yet (task T003 stays open). Every text of D12 and the keys of D11 wait for the user's mockup review, except the texts that the user decided on 2026-11-25 (spec Clarifications).
 
 ## Summary
 
@@ -14,7 +14,7 @@ The History commit file list gets the remaining Git Extensions file-menu items t
 
 Three core choices drive the design (research R6):
 - `git difftool` always gets `--tool=<name>`, so Git never guesses a tool (R3 B2, B3).
-- Open and Edit use `ShellExecuteExW` or `SHOpenWithDialog` only after a reveal-style path walk and an `AssocIsDangerous` check (R2 A1).
+- Open and Edit use `ShellExecuteExW` or `SHOpenWithDialog` only after the trust action `open`, a reveal-style path walk, and an `AssocIsDangerous` check (R2 A1).
 - Rename and Stop tracking reuse the 008/012 index candidate publication. Git never rewrites a working file.
 
 ## Technical Context
@@ -31,7 +31,7 @@ Three core choices drive the design (research R6):
 
 **Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
 
-**Performance Goals**: The budgets in "Budgets" below. They are proposals. Fix them before measuring (constitution VII, task T065).
+**Performance Goals**: The budgets in "Budgets" below. They are proposals. The user fixes them in WP0, before WP1 starts (constitution VII, task T065).
 
 **Constraints**: The renderer sends IDs only, never a path, a tool name, or a command (spec FR-002). No log holds file content (spec FR-004). Every outcome comes from an exit code that the Git documentation defines, a machine-readable Git output, an OS fact, or a fresh read. Windows code stays in `src-tauri/src/` and `tests/windows/`; shared TypeScript holds no Win32 FFI.
 
@@ -45,20 +45,20 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 
 | Principle | How the design meets it | Status |
 |---|---|---|
-| I. Preserve user data | Rename binds the source entry, the working-file identity, and its digest. It publishes the index atomically and moves the file with a non-replacing rename on the verified handle (D8). Stop tracking needs an index entry equal to HEAD, so no staged content gets lost (D9). Save as writes beside the target and replaces it only after a complete write (D7). A fresh read decides each outcome. Index publications keep the 008 `index-change-hook` refusal (note N-1). | Pass, notes N-1, N-3 |
+| I. Preserve user data | Rename binds the source entry, the working-file identity, and its digest. It publishes the index atomically and moves the file with a non-replacing rename on the verified handle (D8). Stop tracking needs an index entry equal to HEAD, so no staged content gets lost (D9). Save as refuses every target inside the repository, writes beside the target, and replaces it only after a complete write (D7). A fresh read decides each outcome. Index publications keep the 008 `index-change-hook` refusal (note N-1). | Pass, notes N-1, N-3 |
 | II. TypeScript/Bun | Tool resolution, arguments, trust, revision streaming, save layout, and the rename and stop-tracking reviews are TypeScript. Rust holds only the Win32 calls (open, Open with, save dialog), the path walk, the handle rename, and the cleanup (D5, D7, D8). | Pass |
 | III. Validated boundaries | Three new public operations and two workbench actions with zod schemas (contract Δ1 to Δ3). The renderer sends a listing ID, file IDs, a variant, a version, and a verb. The service resolves every path. The save target comes from the shell's own dialog. Each process has a bound and Cancel. | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository with a stub diff tool or Git's own commands as the oracle (D14). Refusal fixtures assert an unchanged index digest and unchanged working bytes. | Pass |
-| V. Untrusted repositories | Two new trust classes: `difftool` and `revision` (D4). A repository-set tool, filter, or `core.fsmonitor` asks first. The `difftool` environment policy strips `GIT_DIFFTOOL_EXTCMD` and the other overrides. Unsafe file types never open through the default verb (D5). File names and paths show as plain text. | Pass, note N-2 |
+| V. Untrusted repositories | Two new trust classes, `difftool` and `revision`, and the new trust action `open` (D4). A repository-set tool, filter, `diff.<x>.command`, or `core.fsmonitor` asks first. Open, Open with…, Edit, and the version items ask once per untrusted repository. The `difftool` environment policy strips `GIT_DIFFTOOL_EXTCMD` and the other overrides. Unsafe file types never open through the default verb (D5). File names and paths show as plain text. | Pass, note N-2 |
 | VI. Platform evidence | Packaged Windows tests for the keys, menus, dialogs, process ends, and budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R7 has a probe task. | Pass |
-| VII. Accessible and measured | Every new item has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. Submenus work with the keyboard (D11). The budgets below are proposals. Task T065 fixes them with the user before the perf test runs. | Pass, after T065 |
+| VII. Accessible and measured | Every new item has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. Submenus work with the keyboard (D11). The budgets below are proposals. The user fixes them in WP0 task T065, before WP1 starts. | Pass, after T065 |
 | VIII. Locked dependencies | No new package and no new crate are planned. A `windows` crate feature change regenerates `Cargo.lock` in the same change (T036). | Pass, after T036 |
 | IX. One planning process | All artifacts stay in `specs/013-file-menu-tools`. The contract lists only deltas. The earlier specs get short "Superseded in part by 013" notes (D15). | Pass |
 
 Notes from the second check:
 - **N-1 (I, hooks)**: Rename and Stop tracking run `update-index` on a candidate index. Only `update-index` has a hook (`post-index-change`). The 008 eligibility refuses when that hook exists (`index-change-hook`), so no hook is skipped. `git difftool`, `git diff --quiet`, and `cat-file --filters` run no hook.
-- **N-2 (V, edit verb)**: Edit stays available for types that Windows marks as unsafe, because their edit verb opens an editor (for example `.bat`, `.cmd`, `.js` in R2 A2). Probe P5 (T008) checks this. When an edit verb of an unsafe type runs the file, Edit refuses that type too.
-- **N-3 (I, Save as)**: Save as can replace a file of the working tree after the Windows overwrite prompt. It does not run the 008 identity checks. Spec "Defaults chosen" states this. It stays an open user decision.
+- **N-2 (V, edit verb)**: Edit stays available for types that Windows marks as unsafe, because their edit verb opens an editor. Probe P5 (T008, research.md R8) showed this on the reference PC: `.bat`, `.cmd`, `.js`, and `.vbs` open Notepad, and `.ps1` opens PowerShell ISE. `.exe`, `.lnk`, `.url`, `.hta`, and `.msi` have no edit verb. Edit can still start any program that a type registers as its edit verb, so Edit is in the trust action `open` (D4, spec M6).
+- **N-3 (I, Save as)**: Save as refuses every target inside the worktree root, the Git directory, or the common directory with `in-repository` (user answer of 2026-11-25). So Save as never replaces a working file or a Git file, and it needs no 008 identity checks.
 - **N-4 (Delivery Gates)**: safety tests (SC-002 to SC-008), trust boundaries (SC-003), accessibility (SC-012), budgets (SC-010), and platform qualification (WP6, WP7) are defined here. Task T074 is the independent review.
 
 No violation, so Complexity Tracking stays empty.
@@ -98,7 +98,7 @@ tests/wsl/            file-tools-wsl.test.ts
 
 ### Steps (riskiest proof first)
 
-1. WP0 runs the Git and Windows probes (P1 to P6, P8 to P10) before any code depends on them.
+1. WP0 runs the Git and Windows probes before any code depends on them. P1 to P5 and P8 to P10 ran on Windows on 2026-11-25 (research.md R8). P6, the WSL runs of the Git probes, and P7 on the current packaged build stay in WP0. The user fixes the budgets in WP0 (T065).
 2. WP2 proves the difftool arguments and the "no tool, no process" rule with the stub tool.
 3. WP3 proves the rename and stop-tracking publications against Git's index bytes.
 4. WP4a and WP4b prove the Win32 guards with fakes before the packaged tests.
@@ -111,7 +111,7 @@ tests/wsl/            file-tools-wsl.test.ts
 - New workbench actions `rename-file` and `stop-tracking` (`MutationKind` `workbench`, trust null).
 - New private frames `shellOpen` and `fileMove`, plus a WSL move script.
 - `EnvironmentPolicy` gains `difftool` (`channel.ts:250`, `git-environment.json`, `wsl-process.json`, the Rust `policy_fits`).
-- Trust classes `difftool` and `revision`: `ProgramKey`, `approvalRequired`, `TRUST_ACTIONS`, `trust/ask.ts`, and the `dialogs.rs` text.
+- Trust classes `difftool` and `revision`, and the trust action `open`: `ProgramKey`, `approvalRequired`, `TRUST_ACTIONS`, `trust/ask.ts`, and the `dialogs.rs` text.
 - Limits (proposals): `DIFFTOOL_FILES_PER_ACTION` 10, `REVISION_FILE_BYTES` 512 MiB, `SAVE_FILES_PER_ACTION` 1,000, `SAVE_TOTAL_BYTES` 2 GiB.
 - The refusal reasons of data-model §8.
 
@@ -131,7 +131,7 @@ A name is usable when it matches one of Git's `setup_tool` branches (lib:245-257
 
 This matches the 004 presets (`presets.ts:6-31`; 004 R21 F24). The exec path comes from the installation probe (`git-installation.ts:189`). WSL runs `test -f` in the distro.
 
-The real safety comes from `--tool`: with `GIT_DIFF_TOOL` set, the helper skips the guess (helper:69-76) and exits before a launch when `initialize_merge_tool` fails (helper:88). Probe P2 (T005) confirms this. A Git exit other than 0 shows its stderr tail as text and is never classified.
+The real safety comes from `--tool`: with `GIT_DIFF_TOOL` set, the helper skips the guess (helper:69-76) and exits before a launch when `initialize_merge_tool` fails (helper:88). Probe P2 (T005, research.md R8) confirmed this: `--tool=nosuch` and `--tool=tortoisemerge` started nothing, and Git exited 128. `tortoisemerge` passes the exec-path check, because its `mergetools` file exists, but Git refuses it as a diff tool. Arbareto shows that error as text (`GIT_FAILED`). A Git exit other than 0 shows its stderr tail as text and is never classified.
 
 ### D3 Difftool arguments and launch
 
@@ -140,22 +140,24 @@ Every argument array starts with the prefix `--no-lazy-fetch --no-optional-locks
 | Variant | Arguments after the prefix | Refusals |
 |---|---|---|
 | Parent → this commit (F3) | `difftool --tool=<n> --no-prompt -M -l1000 <base> <oid> -- <path> [<oldPath>]` | shallow, submodule, link, type-changed |
-| This commit → working file (Shift+Alt+F3) | `difftool --tool=<n> --no-prompt -M -l1000 <oid> -- <path>` | deleted |
-| Parent → working file (Alt+F3) | `difftool --tool=<n> --no-prompt -M -l1000 <base> -- <path> [<oldPath>]` | added. Rename pairing unverified (P4, T007). |
-| Commit view, unstaged row | `difftool --tool=<n> --no-prompt -- <path>` | untracked, conflicted, submodule |
-| Commit view, staged row | `difftool --tool=<n> --no-prompt --cached -M -- <path> [<origPath>]` | conflicted, submodule |
+| This commit → working file (Shift+Alt+F3) | `difftool --tool=<n> --no-prompt -M -l1000 <oid> -- <path>` | deleted, submodule, link, type-changed |
+| Parent → working file (Alt+F3) | `difftool --tool=<n> --no-prompt -M -l1000 <base> -- <path> [<oldPath>]` | added, shallow, submodule, link, type-changed. Probe P4 (T007) confirmed the rename pairing: one call, LOCAL = the old blob, REMOTE = the working file. |
+| Commit view, unstaged row | `difftool --tool=<n> --no-prompt -- <path>` | untracked, conflicted, submodule, link, type-changed |
+| Commit view, staged row | `difftool --tool=<n> --no-prompt --cached -M -- <path> [<origPath>]` | conflicted, submodule, link, type-changed |
 
 More rules:
 - Added and deleted sides pass Git's literal `/dev/null` side (R3 B5). They stay enabled.
-- The two working variants first run `diff --quiet --no-ext-diff --no-textconv -M -l1000 <rev> -- <paths>`. Exit 0 refuses `no-difference`. Exit 1 launches. Any other exit gives `GIT_FAILED` (`git-diff(1)` `--exit-code`/`--quiet`). Probe P3 (T006) checks a clean filter.
+- The two working variants first run `diff --quiet --no-ext-diff --no-textconv -M -l1000 <rev> -- <paths>`. Exit 0 refuses `no-difference`. Exit 1 launches. Any other exit gives `GIT_FAILED` (`git-diff(1)` `--exit-code`/`--quiet`). Probe P3 (T006) confirmed that Git runs the clean filter here and exits 0 when the cleaned working file equals the blob. So the clean filter is in the trust class `difftool`.
+- A type-changed row gives one helper call with the link target text as one side (probe P9, T011). The variants refuse it.
+- Git exits 0 when the tool exits 1. Arbareto does not pass `--trust-exit-code` (probe P10, T012), so a tool exit is not a Git failure.
 - MERGED, and REMOTE in the working variants, is the real working file (R3 B6). A tool save edits the working tree, and the watcher refreshes the view.
 
 Process lane:
 - `openDifftool` is a registered operation outside the read scheduler (like `revealPath`, `session.ts:683-710`) and outside the workbench lock.
 - One `git difftool` process per file, all in the operation's single Job. Cap: `DIFFTOOL_FILES_PER_ACTION` = 10.
-- stdin is a closed pipe (`git-runner.ts:483-487`). `CeilingLimits` apply (4 h).
+- stdin is a closed pipe (`git-runner.ts:483-487`). `CeilingLimits` apply (4 h). At the ceiling, the Job ends, and the status region shows the 4-hour text of D12 (spec FR-018).
 - The operation ends when all children exit. The status region shows "<n> diff tools open" with Close, which cancels the Job.
-- At app close, `close_all` kills the Job (`jobs.rs:786-790`; 001 SC-008). The close prompt names the open diff tools (main-session decision M2).
+- At app close, `close_all` kills the Job (`jobs.rs:786-790`; 001 SC-008). The close prompt names the open diff tools (main-session decision M2). Its buttons are "Close tools and exit" and "Stay open", and "Stay open" is the default (user answer of 2026-11-25).
 
 ### D4 Trust classes and environment policy
 
@@ -165,30 +167,33 @@ Trust class `difftool` (a new `ProgramKey` flag, `trust.ts:346-358`) covers:
 - `mergetool.<x>.cmd` and `mergetool.<x>.path` (the lib falls back to them, lib:283-292, :487-490);
 - `filter.<x>.clean`, `process`, and `smudge` (smudge runs, R3 B4; clean runs on working sides);
 - `core.fsmonitor`;
-- `diff.<x>.command` (P1 unverified, T004; included anyway).
+- `diff.<x>.command`. Probe P1 (T004) confirmed that Git runs it in place of the named tool when a `diff=<x>` attribute applies.
 
 Trust class `revision` covers `filter.<x>.smudge` and `filter.<x>.process` only, for "Open this version" and Save as.
 
-Also: extend `valueShown` (`trust.ts:283-297`); add `TrustAction` `difftool` and `revision` and `approvalRequired.difftool`/`revision`. Dialog text: "Git runs them when you open a diff tool." for `difftool`, and "Git runs them when it writes a file version." for `revision`. Approval is repository-wide in trust v2 (`trust.ts:1759-1769`; 004 plan.md:318-319), so no policy-version bump is needed.
+Trust action `open` (spec FR-059, user answer of 2026-11-25) covers Open working file, Open working file with…, Edit working file (main-session decision M6), Open this version, and Open this version with…. It depends on no configuration key: in a repository without the trust v2 approval, the service asks before it sends `shellOpen`. After the approval, it does not ask again. The `dangerous` check of D5 still runs. Dialog line: "Arbareto opens files of this repository with their Windows programs." (pending the user's review). For a version item, the service asks `revision` and `open` in one prompt when both apply.
+
+Also: extend `valueShown` (`trust.ts:283-297`); add `TrustAction` `difftool`, `revision`, and `open`, and `approvalRequired.difftool`/`revision`/`open`. Dialog text: "Git runs them when you open a diff tool." for `difftool`, and "Git runs them when it writes a file version." for `revision`. Approval is repository-wide in trust v2 (`trust.ts:1759-1769`; 004 plan.md:318-319), so no policy-version bump is needed.
 
 Environment policy `difftool` (`contracts/git-environment.json`):
-- It equals `mergetool` (`GIT_EDITOR=:`, `GIT_TERMINAL_PROMPT=0`), plus `removePrefixes` `GIT_DIFFTOOL_` and `remove` `GIT_DIFF_TOOL`, `GIT_MERGETOOL_GUI`, and `GIT_EXTERNAL_DIFF`. `GIT_DIFFTOOL_EXTCMD` would replace the tool (helper:25; probe P8, T010).
+- It equals `mergetool` (`GIT_EDITOR=:`, `GIT_TERMINAL_PROMPT=0`), plus `removePrefixes` `GIT_DIFFTOOL_` and `remove` `GIT_DIFF_TOOL`, `GIT_MERGETOOL_GUI`, and `GIT_EXTERNAL_DIFF`. `GIT_DIFFTOOL_EXTCMD` replaces the tool (helper:25). Probe P8 (T010) confirmed this: Git ran the `EXTCMD` program with two arguments, and the named tool did not run.
 - Admit the policy in `CONTEXT_POLICIES.registeredOperation` (`git-runner.ts:389-398`) and in the Rust `policy_fits`.
 
 ### D5 Open, Open with…, and Edit
 
 Guards:
+- The service applies the trust action `open` (D4) before it sends `shellOpen`.
 - The shell walks the path as reveal does (`process_requests.rs:1215-1260`, `file_facts::below`, the no-reparse walk). It refuses a link in the final component (reveal accepts one), a folder, and an absent path. On WSL, a Linux name without an exact UNC form refuses `path` (`wslIdentityPath`, `wsl-route.ts:69-74`).
-- Open and Open with…: `AssocIsDangerous(PathFindExtensionW(name))` TRUE refuses `dangerous` before any launch. Open with… gets the same check, because its dialog preselects the default handler.
+- Open and Open with…, for the working file and for the version copy: `AssocIsDangerous(PathFindExtensionW(name))` TRUE refuses `dangerous` before any launch. Open with… gets the same check, because its dialog preselects the default handler. The reason code is `dangerous` in both cases. The renderer picks the D12 text by the `version` of the request (spec FR-024).
 - `ShellExecuteExW` runs with `lpVerb` NULL (the default verb), `SEE_MASK_NOASYNC`, the main-window HWND, and `lpDirectory` NULL. It never passes the repository folder and never sets `SEE_MASK_NOZONECHECKS`. It runs on a new STA thread (the `links.rs:52-59` pattern).
 - Open with…: `SHOpenWithDialog(hwnd, {file, OAIF_EXEC})`.
-- Edit (F4): `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")`. `S_OK` launches with the verb "edit". Any other HRESULT refuses `no-edit-verb`, and the reason names "Open with…". There is no automatic fallback. The check runs at activation. Edit is allowed for dangerous types, because the edit verb opens an editor (P5, T008; note N-2).
+- Edit (F4): `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")`. `S_OK` launches with the verb "edit". Any other HRESULT refuses `no-edit-verb`, and the reason names "Open with…". Probe P5 recorded `0x80070483` for a missing verb on the reference PC (U3); the rule needs only `S_OK`. There is no automatic fallback. The check runs at activation. Edit is allowed for dangerous types, because the edit verb opens an editor (P5, T008; note N-2).
 - No Mark of the Web and no `IAttachmentExecute` (research R6.5).
 - A canceled dialog or zone prompt answers `canceled` (P6, T009).
 
 Contract:
 - Public `openFile {repositoryId, source: {changesId, fileId} | {entryId}, version: "working" | "revision", verb: "open" | "openWith" | "edit"}`. Edit only on `working`. The service resolves the path. The renderer never sends one.
-- Private `shellOpen {operationId, repositoryId?, path, verb}` with the root at the worktree or at the revisions folder. Replies: `opened`, `canceled`, `absent`, `refused{reason}`, `failed{win32}`.
+- Private `shellOpen {operationId, repositoryId?, path, verb}` with the root at the worktree or at the revisions folder. Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{win32}`.
 - Win32 lives in a new `src-tauri/src/open_file.rs` behind an injectable trait (as `RevealShow`, `process_requests.rs:168`, and `dialogs::Native`, `dialogs.rs:120-137`).
 
 ### D6 Revision copies ("Open this version")
@@ -203,11 +208,12 @@ Contract:
 ### D7 Save as… (Ctrl+S)
 
 - Native-first operation `saveFiles {repositoryId, changesId, fileIds}`. The shell's prepare step shows the dialog itself (the `service.rs:661-697` pattern), so the renderer never sends a path.
+- Repository check (user answer of 2026-11-25, spec FR-032): before any write, the shell opens the chosen target folder from its volume root with the no-reparse walk (`file_facts::below`). It compares the file identity (volume serial number and file ID) of each folder in that chain with the identities of the worktree root, the Git directory, and the common directory, which the service sends with the request. A match refuses `in-repository`. A reparse point in the chain refuses `path` with the Save as text of D12, because the walk cannot prove the identity below it (spec FR-032, a default the user has not seen). This replaces the earlier default "Save as may replace a working file" (note N-3).
   - One file: a new `Native::pick_save_file(name)`, an `IFileSaveDialog` with `FOS_OVERWRITEPROMPT|FOS_NOREADONLYRETURN|FOS_FORCEFILESYSTEM`, the name preset, and "All files".
   - Several files: the existing `pick_titled_folder`.
   - Cancel answers `canceled` and forwards nothing.
 - One file: stream to a sibling `.<name>.<uuid>.arbareto-save` with `wx`, then rename it over the target (the dialog prompt was the consent). Cancel or a failure removes the temp file, and the target stays unchanged.
-- Several files: the layout is the paths below the longest common folder, by component. Any existing target refuses the whole action with `exists` and lists the targets before any write. Writes use `wx` and create folders. Cancel removes every file and empty folder that this action created.
+- Several files: the layout is the paths below the longest common folder, by component. Every component of each target passes `isComponent`, else the action refuses `name` before any write. Any existing target refuses the whole action with `exists` and lists the targets before any write. Writes go through the no-reparse walk below the chosen folder, use `wx`, and create folders. Cancel, or a failure to create a file or a folder, removes every file and empty folder that this action created.
 - Bytes and trust as in D6: class `revision`, the component rule, and refusals for submodule, link, deleted, and folder rows.
 - Limits: `SAVE_FILES_PER_ACTION` 1,000; `REVISION_FILE_BYTES` 512 MiB per file; `SAVE_TOTAL_BYTES` 2 GiB.
 - WSL: the bytes stream through the distro Git pipe.
@@ -222,7 +228,7 @@ Review refusals:
 - no intent-to-add, assume-unchanged, or skip-worktree flag (`index-flag`, `revert.ts:264`);
 - no unmerged entry and no unfinished operation;
 - the working source is a regular file, with its identity and digest bound (`factsOf`, `revert.ts:123`), else `absent` or `link`;
-- the target is strict UTF-8, every component passes `isComponent`, and the target differs from the source;
+- the target is strict UTF-8 (`path`), every component passes `isComponent` (`target-name`), and the target differs from the source (`same-path`);
 - `ls-files --stage -z -- <to>` lists no entry at the target or below it (`target-tracked`);
 - the target's parent chain holds only directories (`target-folder`), and the target does not exist (`target-exists`);
 - on Windows, a target that opens to the source's file ID refuses `case-only`.
@@ -231,14 +237,14 @@ Staged and unstaged changes move with the file, and the dialog says so.
 
 Run:
 1. `lockRefusal` (`revert.ts:247`).
-2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`. Git's path check refuses `.git` and protectNTFS names. Exit other than 0 refuses `path` with nothing published.
+2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`. Git's path check refuses `.git` and protectNTFS names. An exit other than 0 gives `GIT_FAILED` with the stderr tail (spec FR-020, main-session decision M7). Nothing is published, and the exit is never classified as `path`.
 3. `publishPart` (`revert.ts:776`).
-4. The shell `fileMove` = `rename_as(parent, handle, name, …, replace=false)` (`file_replace.rs:318-345`, `:459`) on the verified source handle. A failure gives "The index moved. The file did not move: <reason>."
+4. The shell `fileMove` = `rename_as(parent, handle, name, …, replace=false)` (`file_replace.rs:318-345`, `:459`) on the verified source handle. A failure gives "The index moved. The file did not move: <reason>." The `<reason>` is the D12 text of the reply `target-exists`, `identity`, or `case-only`, or the Win32 code of `failed`.
 5. A fresh read decides the outcome.
 
 Dialog: a house dialog with the field "New path", prefilled. The inline checks only help; the service decides. Enter = Rename (not destructive). Esc cancels.
 
-WSL: `ln -- old new`, then `rm -- old` (`link()` fails with `EEXIST`).
+WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device, inode, and size that the review bound, and exits with `identity` on a difference. Then it runs `ln -- old new` (`link()` fails with `EEXIST`, so nothing moves) and `rm -- old`. When `rm` fails, both names exist with the same inode, and the reply is `both-names` (spec FR-057). A fresh read decides the outcome.
 
 `git mv` is rejected (research R6.6).
 
@@ -246,8 +252,8 @@ WSL: `ln -- old new`, then `rm -- old` (`link()` fails with `EEXIST`).
 
 - Workbench action `stop-tracking {snapshotId, changesId, fileId}`.
 - The index entry must equal HEAD: no porcelain v2 record for the path, or X == `.`. Otherwise it refuses `staged` ("Unstage the file first."). This is stricter than `git rm --cached`.
-- Other refusals: gitlink (`submodule`), index flags, unborn HEAD, unmerged.
-- Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. The working file is never touched.
+- Other refusals: no stage-0 entry (`untracked`), gitlink (`submodule`), index flags, unborn HEAD, unmerged, an unfinished operation, the index lock, and the 008 `index-change-hook` (spec FR-048).
+- Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. An `update-index` exit other than 0 gives `GIT_FAILED` with the stderr tail, and nothing is published (as D8). The working file is never touched.
 - No confirmation.
 
 ### D10 Reused items
@@ -278,13 +284,15 @@ F3 in the page handler:
 - The page handler's F3/Shift+F3 line (`shortcuts.ts:117`) returns null when `target.closest(FILE_TOOL_SCOPE)` matches. Precedents: `HISTORY_FILES_SCOPE` and `comparisonPane` (`:127`, `:141`).
 - `FILE_TOOL_SCOPE` = the changed-files tree, the History diff body, the Commit-view `[data-file-tree]` lists, and the comparison body. It is not the whole region, so F3 in the Filter files input keeps the 002 meaning.
 - Shift+F3 does nothing in these scopes. The region handlers map the keys through `scopedAction`.
+- In an editable field (an `input`, a `textarea`, or a `contenteditable` element), even inside `FILE_TOOL_SCOPE`, the page handler keeps the 002 F3 meaning, and no region handler starts a diff tool (spec FR-021, FR-052).
+- Every region handler returns at once when `event.repeat` is true or `event.isComposing` is true. So a held key starts at most one action.
 
 Conflicts:
 - `BY_KEY` allows one action per scope and key (`shortcuts.ts:199`).
 - F2 `rename` is only in `localBranchRow`, and Ctrl+S `save` only in `settingsView` and `ignoreEditor`, so there is no conflict.
 - The `KEYS` aria order is "Shift+Alt+F3" (`shortcuts.ts:209`).
 - A non-Alt keydown clears the lone-Alt state (`:101`).
-- Browser accelerators are off (`webview.rs:187`). Probe P7 (T066) checks WebView2 key delivery on the packaged build.
+- Browser accelerators are off (`webview.rs:187`). Probe P7 (T066) checks WebView2 key delivery on the current packaged build in WP0, through a CDP `keydown` listener, before the key tests of WP5a (T050).
 - `CommitChanges.tsx:394` returns early on any modifier; handle the modifier keys before it.
 
 `components/action-menu.tsx` gains submenus and radio items with keyboard open and close (ArrowRight, ArrowLeft, Escape).
@@ -295,7 +303,7 @@ All texts are proposals, pending the user's mockup review (T003). The spec texts
 
 Menu items: as D11. "Save <n> files…" for several rows. "Parent <i> → this commit" for a merge commit.
 
-Status: "<n> diff tools open" (one: "1 diff tool open") with the button "Close". Close prompt line: "<n> diff tools are open. Save your changes in them first."
+Status: "<n> diff tools open" (one: "1 diff tool open") with the button "Close". At the 4-hour ceiling: "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost." Close prompt line: "<n> diff tools are open. Save your changes in them first." Close prompt buttons: "Close tools and exit" and "Stay open"; "Stay open" is the default (user answer of 2026-11-25, final).
 
 Refusals:
 - `no-difftool`: "Set a diff tool in Settings."
@@ -308,15 +316,19 @@ Refusals:
 - `added`: "This commit added the file. Its parent has no version."
 - `deleted`: "This commit deleted the file."
 - `submodule`, `link`, `type-changed`, `untracked`, `conflicted`: the 005 and 008 support texts.
-- `dangerous`: "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer."
+- `dangerous`, working file: "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." `dangerous`, version copy: "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
 - `no-edit-verb`: "Windows has no edit program for this file type. Use Open with…."
-- `absent`: "The working file does not exist." `folder`: "This is a folder." `path`: "Windows cannot open this path."
+- `absent`: "The working file does not exist." `folder`: "This is a folder." `path`: "Windows cannot open this path." `path` for Save as: "Arbareto cannot check this folder, because a link or a junction is in its path. Pick another folder."
+- `link` (reply of `shellOpen`): "This is a symbolic link or a junction. Arbareto does not open it."
 - `name`: "Windows cannot use this file name."
 - `limit`: "This version is larger than 512 MiB." / "Arbareto saves at most 1,000 files and 2 GiB at a time."
 - `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.").
-- `target-exists`: "<path> exists already." `target-tracked`: "Git tracks <path> already." `target-folder`: "A part of <path> is not a folder." `case-only`: "Arbareto does not rename by letter case only." `same-path`: "The new path equals the old path."
+- `in-repository`: "Save as does not write into this repository. Use Reset file to the version in this commit." (user answer of 2026-11-25; the label must match the 012 item).
+- `target-exists`: "<path> exists already." `target-tracked`: "Git tracks <path> already." `target-folder`: "A part of <path> is not a folder." `target-name`: "A part of <path> is not a valid file name." `case-only`: "Arbareto does not rename by letter case only." `same-path`: "The new path equals the old path."
+- `identity` (reply of `fileMove`): "The file changed after the check."
 - `index-flag`: the 001 text. `staged`: "Unstage the file first."
 - Rename partial: "The index moved. The file did not move: <reason>."
+- WSL `both-names`: "The index moved. The file now has two names: <old> and <new>. Remove <old> yourself."
 
 Results:
 - Rename: "Arbareto renamed <old> to <new>."
@@ -326,14 +338,14 @@ Results:
 
 Rename dialog: title "Rename / move", field "New path", line "Staged and unstaged changes move with the file.", buttons "Rename" and "Cancel".
 
-Trust dialog lines: "Git runs them when you open a diff tool." and "Git runs them when it writes a file version."
+Trust dialog lines: "Git runs them when you open a diff tool." and "Git runs them when it writes a file version." For the trust action `open`: "Arbareto opens files of this repository with their Windows programs." (main-session decision M6, pending the user's review).
 
 ### D13 WSL
 
-- Run the distro `git difftool`, as 004 does for `mergetool`: `Mode::Difftool` (`wsl.rs:389`) and `difftool) export GIT_EDITOR=: ;;` (`wsl-process.json:14`). The tool then needs WSLg or interop (unverified, T071).
+- Run the distro `git difftool`, as 004 does for `mergetool`: a new `Mode::Difftool` beside `Mode::Mergetool` (`wsl.rs:376`, name map at `:389`) and `difftool) export GIT_EDITOR=: ;;` beside the `mergetool` line (`wsl-process.json:14`). The tool then needs WSLg or interop (unverified, T071).
 - The exec-path check uses `test -f` in the distro.
-- Rename: `ln -- old new`, then `rm -- old`.
-- Revision copies and Save as: bytes through the distro Git pipe.
+- Rename: the `stat` identity check, `ln -- old new`, then `rm -- old`, with the `both-names` result (D8).
+- Revision copies and Save as: bytes through the distro Git pipe. The `in-repository` check of D7 uses the file identities of the UNC forms of the worktree root, the Git directory, and the common directory (unverified for the WSL file system; T070 tests it).
 - Windows open items: the exact UNC form of the path, else `path`.
 - "Copy WSL path(s)": `linuxPathOf`.
 
@@ -345,10 +357,10 @@ Service tests (`tests/git`): `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an e
 - no tool set: zero processes start;
 - `--quiet` exits 0 and 1;
 - the smudged bytes;
-- trust: a local cmd or smudge filter asks, a global one does not;
+- trust: a local cmd, smudge filter, or `diff.<x>.command` asks, a global one does not; the trust action `open` asks once per untrusted repository for each open item;
 - revision streaming: `OUTPUT_LIMIT`, the `name` refusal for `CON.txt`, no partial file left;
-- save: the target is replaced only after a complete write; `exists` refuses before any write; Cancel removes the created files;
-- rename and stop tracking: each refusal; the working-byte SHA-256 unchanged; the index entry's mode and oid moved; Git refuses a `.git/x` target; publish fault injection.
+- save: the target is replaced only after a complete write; `in-repository` refuses a target in the worktree, the Git directory, or the common directory before any write; `exists` and `name` refuse before any write; Cancel and a create failure remove the created files;
+- rename and stop tracking: each refusal; the working-byte SHA-256 unchanged; the index entry's mode and oid moved; a `.git/x` target and the protectNTFS target `sub/git~1` (the fixture creates `sub/`, so the review passes and Git runs) give `GIT_FAILED` with nothing published; a reserved name gives `target-name`; publish fault injection.
 
 Oracles: Git's own `cat-file --filters --path=<p> <blob>` output for copies and saves; `ls-files --stage -z` before and after for the index; `git mv` on a copy for the index result of a rename (index bytes only); `git rm --cached` on a copy for Stop tracking.
 
@@ -358,17 +370,20 @@ Rust tests (fakes):
 - the mask never holds `NOZONECHECKS`, and `lpDirectory` is null;
 - link and absent paths refuse;
 - the save dialog returns `Some`, `None`, or `Err`;
+- the save target check refuses `in-repository` by file identity and `path` at a reparse point;
 - `fileMove`: an existing target, an identity mismatch, case-only;
 - the revisions cleanup keeps a folder whose mutex is held;
 - the `difftool` environment strips `GIT_DIFFTOOL_EXTCMD`.
 
-Frontend tests: `shortcuts-013` (every key in every scope; F3 superseded only inside `FILE_TOOL_SCOPE`; IME; editable fields), the menu groups, order, reasons, and keyboard submenus, the copy-path texts, sort and group, and the rename dialog.
+Frontend tests: `shortcuts-013` (every key in every scope; F3 superseded only inside `FILE_TOOL_SCOPE`; IME; editable fields; a held F3 with `repeat` events starts one action), the menu groups, order, reasons, and keyboard submenus, the copy-path texts, sort and group with a profile reload, and the rename dialog.
 
 Packaged tests (app-folder copy, UIA/CDP):
 - F3 starts the GUI stub from `merge-tool-fixture.ts` in the operation Job; the stub is gone 5 s after close (SC-008).
-- Open and Edit go to the stub through a test-only HKCU association, removed in `finally` (unverified without a restart, T067).
+- A stub save to the working file shows in the Commit view after its refresh (spec FR-015).
+- Open and Edit go to the stub through a test-only HKCU association, removed in `finally` (unverified without a restart, T067). Ctrl+F3 on a `.bat` file starts nothing.
 - UIA drives the native Save dialog.
-- Keys P7 (T066).
+- F3, F2, and B during an IME composition do nothing.
+- Keys P7 (T066, WP0) on the current build; the packaged test repeats the key delivery on the 013 build.
 
 WSL (`Ubuntu-26.04`): the difftool stub, the `ln`/`rm` rename, the distro `cat-file`, and the Copy WSL path text.
 
@@ -399,10 +414,12 @@ Task T002 adds short "Superseded in part by 013 (2026-11-25): …" notes at the 
 5. A repository program runs only after trust approval (classes `difftool`, `revision`).
 6. No open request sets `SEE_MASK_NOZONECHECKS` or passes the repository folder as the working folder.
 7. The renderer never sends a path, a tool name, or a save target.
+8. Save as never writes inside the worktree root, the Git directory, or the common directory.
+9. A non-zero exit of `update-index` gives `GIT_FAILED` and publishes nothing.
 
 ## Budgets
 
-Proposals: fix before measuring. The user fixes them in task T065 (constitution VII). They become SC-010 values only after T065.
+Proposals: fix before measuring. The user fixes them in WP0 task T065, before WP1 starts (constitution VII, spec M8). They become SC-010 values only after T065.
 
 | ID | Budget | Proposal |
 | --- | --- | --- |
@@ -417,10 +434,10 @@ Proposals: fix before measuring. The user fixes them in task T065 (constitution 
 
 ## Open items and reviewer defaults
 
-- The keys and all texts wait for the user's mockup review (T003).
-- Edit on unsafe types stays allowed unless P5 (T008) shows that an edit verb runs the file (note N-2).
-- Save as over a working file stays allowed after the Windows prompt (note N-3), pending the user's answer.
-- Additions beyond the binding design (proposals; the reviewer and T015 confirm or drop each): the refusal names `unknown-difftool`, `difftool-limit`, `same-path`, and `target-tracked`; new `started` marker actions `rename-file` and `stop-tracking` with the `fileMove` gate (012 reused the 008 markers instead); the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the stderr tail bound (20 lines, 4 KiB); budgets B2 to B8; `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
+- The keys and all texts wait for the user's mockup review (T003), except the user answers of 2026-11-25 (spec Clarifications).
+- Edit on unsafe types stays allowed: P5 (T008) showed editors only (note N-2). The trust line of the action `open` waits for the user's review (spec M6).
+- The `in-repository` text names "Reset file to the version in this commit". The 012 documents on this branch do not have that label yet. The 012 scope update or the mockup review (T003) must give the final label.
+- Additions beyond the binding design (proposals; the reviewer and T015 confirm or drop each): the refusal names `unknown-difftool`, `difftool-limit`, `same-path`, `target-tracked`, `target-name`, and `both-names`; new `started` marker actions `rename-file` and `stop-tracking` with the `fileMove` gate (012 reused the 008 markers instead); the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the stderr tail bound (20 lines, 4 KiB); budgets B2 to B8; `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
 - Sequencing: `tests/contracts/history-contract.test.ts:265` asserts the exact `EnvironmentPolicy` list, so WP1 updates it (T015). `src-tauri/src/git_env.rs` reads `git-environment.json` at compile time. A cargo test that goes red after WP1 and before WP4b is a sequencing gap, not a WP1 failure.
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.
 
@@ -430,13 +447,13 @@ Proposals: fix before measuring. The user fixes them in task T065 (constitution 
 
 | WP | Scope | Depends on | Agent |
 | --- | --- | --- | --- |
-| WP0 | 013 spec, plan, tasks, and menu mockup; probes P1 to P6 and P8 to P10; the D15 notes | — | implementer; mockup frontend-implementer; probes scout |
-| WP1 | contracts `{operations, envelope, channel, limits, errors}.ts`, `git-environment.json`, schemas, vectors, `tests/contracts` | WP0; 012 WP1 (T008) | implementer |
+| WP0 | 013 spec, plan, tasks, and menu mockup; probes P1 to P10 (P1 to P5 and P8 to P10 done on Windows); the user's budget decision (T065); the D15 notes | — | implementer; mockup frontend-implementer; probes scout |
+| WP1 | contracts `{operations, envelope, channel, limits, errors}.ts`, `git-environment.json`, schemas, vectors, `tests/contracts` | WP0, including T065; 012 WP1 (T008) | implementer |
 | WP2 | git-service: new `file-tools.ts`, `trust.ts`, `commands.ts`, `git-runner.ts`, `session.ts`, `native-runner.ts`, `wsl-route.ts`; `tests/git/file-tools*.test.ts` | WP1; 012 WP2 and WP3 (T015, T026) | implementer-xhigh |
 | WP3 | new `file-move.ts` (`rename-file`, `stop-tracking`) + small `revert.ts` exports; `tests/git/file-move.test.ts` | WP2 | implementer-xhigh |
 | WP4a | Rust: new `open_file.rs`, `dialogs.rs`, `service.rs`, `ipc.rs`, `lib.rs`, `close.rs`, `Cargo.toml` features | WP1 | implementer |
 | WP4b | Rust: `process_requests.rs` (`shellOpen`, `fileMove`, policy, revisions cleanup), `file_replace.rs`, `git_env.rs` tests | WP1, WP4a | implementer-xhigh |
-| WP5a | `keyboard/shortcuts.ts`, `components/action-menu.tsx` (submenus, radio items), new `history/file-menu.ts` + tests | WP1, T003; 012 T037 (scope `commitFileList`) | frontend-implementer |
+| WP5a | `keyboard/shortcuts.ts`, `components/action-menu.tsx` (submenus, radio items), new `history/file-menu.ts` + tests | WP1, T003, T066 (P7); 012 T037 (scope `commitFileList`) | frontend-implementer |
 | WP5b | `history/CommitChanges.tsx`, `changes/ChangesPane.tsx`, `app/Workbench.tsx`, `trust/ask.ts`, new `history/RenameDialog.tsx`, new `history/file-tools-text.ts` + tests | WP5a, WP2, WP3; 012 WP5 (T040) | frontend-implementer |
 | WP6 | `tests/windows/file-tools-{packaged,perf}.test.ts` | WP2 to WP5b; 012 T044 (`readAppFolder`) | implementer writes; scout runs |
 | WP7 | WSL: `wsl.rs`, `wsl-process.json`, the WSL branches, `tests/wsl` | WP3, WP4b | implementer-xhigh |
@@ -448,8 +465,8 @@ Main risks:
 - WP4b: the path walk and the handle rename.
 - WP3: the index publication order.
 - WP5b starts only after 012 WP5 merges.
-- Edit opens a dangerous type through its own edit verb (note N-2).
-- Save as can overwrite a working file after the dialog prompt, without the 008 identity checks (note N-3).
+- Edit opens a dangerous type through its own edit verb (note N-2). The trust action `open` limits this to trusted repositories.
+- The `in-repository` check of Save as needs file identities along the target chain (D7); a reparse point there refuses `path`.
 
 ## Agent context
 

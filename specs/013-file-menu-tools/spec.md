@@ -20,6 +20,15 @@ The user gave these requests and answers on 2026-11-25.
 - The user asked: "please add possibility to open the diff app view for the file with F3 button, do research on Git Extensions first" → F3 opens the configured diff tool for the selected files (User Story 1, FR-005 to FR-021). The Git Extensions research of 2026-11-25 is in research.md R4.
 - Q: Which menu items come next? → A: Build "File history + Filter file in grid (H, F)", "Edit working file (F4)" and "Show in File tree (T)" next. Edit (F4) is in 013. It uses the Windows "edit" verb (FR-025). File history, Filter file in grid and Show in File tree go to feature 014. "Find in commit files with git-grep" comes later. Run script and Open in Visual Studio are skipped (Scope Boundaries).
 
+### Session 2026-11-25 (user answers after the analysis)
+
+The user gave these answers on 2026-11-25. The quoted questions and answers are verbatim.
+
+- Q: "Open in a repository you have not trusted yet?" → A: "Ask trust once per repo". In an untrusted repository, the first Open, Open with…, Open this version, or Open this version with… shows the existing "Do you trust this repository?" prompt. After the user trusts the repository, Open works directly and still refuses the types that Windows marks as unsafe. This is a new trust action `open`, which follows the existing trust design (FR-059).
+- Q: "Save as… to a target inside the repository?" → A: "Refuse inside the repository". Save as refuses a target inside the working folder (worktree root), the Git directory, or the common directory. Arbareto decides this by file identity, through the no-reparse walk. The new reason is `in-repository`. Its text points to "Reset file to the version in this commit". Arbareto always refuses a write into `.git` (FR-032, FR-033).
+- Q: "Close prompt labels with open diff tools?" → A: "Close tools and exit" / "Stay open". "Stay open" stays the default button (FR-019).
+- Mockup: the 013 boards 10 to 15 are published on the same canvas as 012. The user has not approved them yet, so tasks.md T003 stays open.
+
 ### Main-session decisions of 2026-11-25
 
 The main session made these decisions. They are not user answers. "Defaults chosen" lists each one, so the user can see it.
@@ -29,6 +38,9 @@ The main session made these decisions. They are not user answers. "Defaults chos
 - M3: The Commit view also gets Edit (F4), Open (Shift+F4) and Open with… (Ctrl+Shift+F4), besides F3 (FR-054).
 - M4: 013 has its own feature directory, `specs/013-file-menu-tools`. Its branch starts from the 012 branch. Its work that touches 012 files waits for the 012 work that it names (tasks.md).
 - M5: A menu mockup goes to the user for an OK before the frontend work (tasks.md T003).
+- M6: Edit (F4) is in the trust action `open` too, because the edit verb can start any program. The trust dialog text for `open` is "Arbareto opens files of this repository with their Windows programs." This text waits for the user's review (FR-059).
+- M7: A non-zero exit of `git update-index --index-info` in Rename or Stop tracking gives `GIT_FAILED` with the tail of Git's error output (FR-020). Nothing is published. Arbareto never classifies this exit as `path` (FR-038).
+- M8: The user fixes the budgets B1 to B8 of plan.md before work package WP1 starts (tasks.md T065).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -54,11 +66,11 @@ A developer selects files in the History commit file list and presses F3. Arbare
 6. **Given** a renamed file. **When** I press F3. **Then** the tool compares the old path in the parent with the new path in the commit.
 7. **Given** a file that the commit added. **When** I press F3. **Then** the tool opens with an empty left side. **And** Alt+F3 is unavailable with its reason.
 8. **Given** a file that the commit deleted. **When** I press F3. **Then** the tool opens with an empty right side. **And** Shift+Alt+F3 is unavailable with its reason.
-9. **Given** a submodule, a symbolic link, or a type change row. **When** I open the menu. **Then** "Open with difftool" is unavailable with its reason.
+9. **Given** a submodule, a symbolic link, or a type change row, in the History file list or in a Commit-view list. **When** I open the menu. **Then** "Open with difftool" and each of its variants are unavailable with their reason.
 10. **Given** three marked files. **When** I press F3. **Then** one tool opens for each file. **And** the status region shows "3 diff tools open" with Close.
 11. **Given** open diff tools. **When** I select Close in the status region, or I close Arbareto and confirm. **Then** every tool process ends. **And** the close prompt names the open diff tools before Arbareto closes.
 12. **Given** the Commit view with a file in the unstaged list. **When** I press F3 on it. **Then** the tool compares the index version with the working file. **Given** a file in the staged list. **When** I press F3. **Then** the tool compares the HEAD version with the index version.
-13. **Given** the Filter files field or the History filter has focus. **When** I press F3. **Then** F3 moves to the next match, as feature 002 defines.
+13. **Given** the Filter files field, the History filter, or another editable field has focus. **When** I press F3. **Then** F3 keeps its feature 002 meaning, and no diff tool starts.
 14. **Given** a diff tool that writes to the working file. **When** I save in the tool. **Then** the working file changes, and the Commit view shows the change after its refresh.
 15. **Given** the History diff body of a file has focus. **When** I press F3. **Then** the tool opens "Parent → this commit" for the file that the diff shows. **When** I press Alt+F3 there. **Then** nothing happens.
 
@@ -78,13 +90,14 @@ A developer opens the working file of a selected row in its Windows program (Shi
 2. **Given** the same row. **When** I press Ctrl+Shift+F4. **Then** the Windows "Open with" dialog opens for the working file.
 3. **Given** a file type with a Windows edit action. **When** I press F4. **Then** Windows starts the edit action of that type for the working file.
 4. **Given** a file type without a Windows edit action. **When** I press F4. **Then** nothing starts, and the reason states that the type has no edit program and names "Open with…".
-5. **Given** a file type that Windows marks as unsafe, for example a batch file. **When** I select Open or Open with…. **Then** nothing starts, and the reason states "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer."
+5. **Given** a file type that Windows marks as unsafe, for example a batch file. **When** I select Open working file or Open working file with…. **Then** nothing starts, and the reason states "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." **When** I press Ctrl+F3 or Ctrl+Shift+F3 on the same file. **Then** nothing starts, and the reason states "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
 6. **Given** a row whose working file is absent, a folder, or a symbolic link. **When** I open the menu. **Then** the working-file items are unavailable with their reasons.
 7. **Given** a modified file in the commit. **When** I press Ctrl+F3. **Then** Windows opens a private copy of this commit's version, with the file's own name, in the default program.
 8. **Given** a file with a filter driver from the repository configuration in an untrusted repository. **When** I press Ctrl+F3. **Then** the trust prompt asks first, because Git runs the filter to make the copy.
 9. **Given** a file that the commit deleted, a submodule, or a symbolic link. **When** I open the menu. **Then** "Open this version" is unavailable with its reason.
 10. **Given** a commit version above the size limit. **When** I press Ctrl+F3. **Then** nothing opens, the reason states the limit, and no partial copy stays.
 11. **Given** the Commit view. **When** I press F4, Shift+F4, or Ctrl+Shift+F4 on a row. **Then** the action runs on the working file of that row.
+12. **Given** a repository that I do not trust yet. **When** I select Open working file, Open working file with…, Edit working file, Open this version, or Open this version with… for the first time. **Then** the "Do you trust this repository?" prompt opens, and nothing starts until I approve. **Given** that I approved. **When** I select the item again. **Then** it acts without the prompt, and it still refuses the types that Windows marks as unsafe.
 
 ---
 
@@ -105,6 +118,7 @@ A developer selects files in the commit file list and presses Ctrl+S. For one fi
 5. **Given** a save of several files in progress. **When** I select Cancel. **Then** every file and every empty folder that this save created goes away.
 6. **Given** a selection with a submodule, a symbolic link, a deleted file, or a folder row. **When** I open the menu. **Then** Save as is unavailable with its reason.
 7. **Given** a selection above the file count or size limits. **When** I press Ctrl+S. **Then** nothing is written, and the reason states the limit.
+8. **Given** one file or several files. **When** I pick a target file or folder inside the working folder, the Git directory, or the common directory. **Then** nothing is written, and the reason states "Save as does not write into this repository. Use Reset file to the version in this commit."
 
 ---
 
@@ -123,7 +137,7 @@ A developer selects one tracked file and presses F2. A dialog asks for the new p
 3. **Given** a file with staged and unstaged changes. **When** I rename it. **Then** both kinds of changes stay with the file, as the dialog states.
 4. **Given** a target path that exists, or a target that Git tracks. **When** I confirm. **Then** nothing changes, and the reason names the target.
 5. **Given** a target that differs from the source only in letter case, on Windows. **When** I confirm. **Then** nothing changes, and the reason states that Arbareto does not rename by letter case only.
-6. **Given** a target with a `.git` component or a name that Windows reserves. **When** I confirm. **Then** nothing changes, and the reason states that Git refuses the path.
+6. **Given** a target with a component that is not a valid file name, for example a name that Windows reserves. **When** I confirm. **Then** nothing changes, and the reason `target-name` names the target. **Given** a target with a `.git` component or a name that Git protects on NTFS. **When** I confirm. **Then** nothing changes, nothing is published, and the status region shows the last lines of Git's error output as plain text (`GIT_FAILED`, FR-020).
 7. **Given** an untracked file, a symbolic link, a submodule, or a file with an index flag. **When** I open the menu. **Then** Rename / move is unavailable with its reason.
 8. **Given** the index part succeeded and the file move fails. **When** the run ends. **Then** the result states "The index moved. The file did not move: <reason>."
 
@@ -176,7 +190,7 @@ A developer uses the same items in a repository inside a WSL distro.
 **Acceptance Scenarios**:
 
 1. **Given** a WSL repository with a diff tool in the distro configuration. **When** I press F3. **Then** the distro's Git starts the tool for the file.
-2. **Given** a WSL file. **When** I rename it. **Then** the file moves, an existing target stays, and the mode bits and the owner stay unchanged.
+2. **Given** a WSL file. **When** I rename it. **Then** the file moves, an existing target stays, and the mode bits and the owner stay unchanged. **Given** that the old name cannot be removed after the new name exists. **When** the run ends. **Then** the result states that the file has both names (FR-057).
 3. **Given** a WSL file whose Linux name has no exact Windows form. **When** I open the menu. **Then** the Windows open items are unavailable with the reason `path`.
 4. **Given** a WSL repository. **When** I save a commit version. **Then** the bytes equal the distro Git's working form.
 
@@ -189,8 +203,9 @@ A developer uses the same items in a repository inside a WSL distro.
 - Git exits with an error code. The status region shows the last lines of Git's error output as plain text. Arbareto does not classify them (FR-020).
 - The diff tool exits with an error. Git reports success in this case. Arbareto states only that the tool ended.
 - More files are marked than the diff tool limit. The item is unavailable with the limit stated (FR-017).
-- The user holds F3. The key repeat starts at most one action.
-- The user presses F3 during an IME composition or in an editable field other than the filter fields. Nothing happens.
+- The user holds F3. The key repeat starts at most one action. The region handlers ignore repeated key events (FR-052).
+- The user presses F3 during an IME composition. Nothing happens. The user presses F3 in an editable field. F3 keeps its 002 meaning there, and no diff tool starts (FR-021, FR-052).
+- A diff tool is still open after 4 hours. Arbareto ends it at the 001 process time limit. The status region states "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost." (FR-018).
 - The commit is a root commit. The parent side is empty for F3 and Alt+F3.
 - The clone is shallow and lacks the parent. F3 and Alt+F3 are unavailable with the reason `shallow`.
 - A merge commit. The parent is the parent that "Compare with" selects, and the menu names it "Parent <i> → this commit".
@@ -200,8 +215,11 @@ A developer uses the same items in a repository inside a WSL distro.
 - A commit version's name is a Windows reserved name, such as `CON.txt`. "Open this version" refuses with the reason `name`.
 - The temporary copies of an ended session stay on disk. The next start removes them.
 - The Windows "Open with" dialog or a Windows security prompt is canceled. Nothing opens, and Arbareto reports no error.
-- Save as targets a file of this working tree. The Windows overwrite prompt asks. Arbareto then replaces the file (Defaults chosen).
+- Save as targets a file or a folder inside the working folder, the Git directory, or the common directory. Arbareto refuses with the reason `in-repository` and writes nothing (FR-032, FR-033).
+- The repository is not trusted yet, and the user selects an open item. The trust prompt asks first (FR-059).
 - A rename target folder does not exist. Arbareto refuses with the reason `target-folder`. It does not create folders.
+- A rename target has a component that fails the component rule. Arbareto refuses with the reason `target-name`. A target that Git refuses, such as `.git/x`, gives `GIT_FAILED` with Git's error output as text (FR-038).
+- A WSL rename made the new name, but the old name stays. The result states that the file has both names (FR-057).
 - A rename target exists only in another letter case on Windows, or opens to the same file. Arbareto refuses with the reason `case-only`.
 - The index lock exists, or an unfinished operation runs. Rename and Stop tracking are unavailable with the 001 reason.
 - A WSL distro has no Linux GUI support. The distro diff tool cannot open a window. Git's error output shows as text.
@@ -237,7 +255,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **005 FR-018** (spec.md:401): Show in Explorer also works for History rows (FR-043).
 - **005 FR-053** (spec.md:448): Blame also opens with B and from the row menu of the History file list (FR-044).
 - **002 FR-040** (spec.md:202) and **002 plan.md:232**: F3 and Shift+F3 keep their match meaning, except while the History file list, the History diff, the comparison body, or a Commit-view file list has focus. There, F3 opens the diff tool, and Shift+F3 does nothing (FR-021).
-- **004 FR-069, FR-070, and FR-097** (spec.md:537, :538, :469): The trust prompt also covers the diff tool keys and the filters that the diff tool and the version copies run, with the text "Git runs them when you open a diff tool."
+- **004 FR-069, FR-070, and FR-097** (spec.md:537, :538, :469): The trust prompt also covers the diff tool keys and the filters that the diff tool and the version copies run, with the text "Git runs them when you open a diff tool." It also covers the open items through the trust action `open` (FR-059).
 - **004 FR-062** (spec.md:527): The diff tool presets also serve "Open with difftool".
 - **004 FR-087** (spec.md:580): B acts only while the History file list has focus. FR-087 stays unchanged and covers B.
 - **001 contracts/operations.md** §5 (finite bounds), §6 (private native process requests), and §7 (the value display allowlist at :1045 and the repository-controlled resolution at :1097) gain the 013 limits, requests, and keys.
@@ -249,7 +267,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-001**: Every outcome MUST come from a documented Git exit code, Git's machine-readable output, an OS fact, or a fresh read. Arbareto MUST NOT classify a result by Git's message text.
 - **FR-002**: The renderer MUST send only identifiers of rows and listings. Arbareto MUST resolve every path and every object from its own retained reads. The renderer MUST NOT send a file path, a tool name, or a command.
-- **FR-003**: An action that can run a repository program MUST follow the 004 trust rules (FR-069 to FR-075). This covers the diff tool, its filters, and the version copies.
+- **FR-003**: An action that can run a repository program MUST follow the 004 trust rules (FR-069 to FR-075). This covers the diff tool, its filters, and the version copies (FR-016, FR-022, FR-031). The open items follow FR-059.
 - **FR-004**: Logs and diagnostics MUST NOT hold file content. They MAY hold the action, the commit ID, the paths, the tool name, the outcomes, and the codes.
 
 #### Open with difftool
@@ -261,24 +279,24 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-009**: The History file list MUST offer "Open with difftool" with three variants. A click on the item itself MUST run the first variant.
 - **FR-010**: The variants and keys MUST be: F3 "Parent → this commit" (for a merge commit: "Parent <i> → this commit"); Alt+F3 "Parent → working file"; Shift+Alt+F3 "This commit → working file". The parent MUST be the parent that "Compare with" shows. A root commit MUST use the empty tree.
 - **FR-011**: A renamed file MUST pair the old path and the new path in each variant that compares the parent. An added side or a deleted side MUST reach the tool as Git's empty side, and the variant MUST stay available.
-- **FR-012**: "Parent → this commit" MUST be unavailable for a shallow listing, a submodule, a symbolic link, and a type change. "This commit → working file" MUST be unavailable for a file that the commit deleted. "Parent → working file" MUST be unavailable for a file that the commit added.
+- **FR-012**: All three variants MUST be unavailable for a submodule, a symbolic link, and a type change. "Parent → this commit" and "Parent → working file" MUST be unavailable for a shallow listing that lacks the parent (`shallow`). "This commit → working file" MUST be unavailable for a file that the commit deleted. "Parent → working file" MUST be unavailable for a file that the commit added.
 - **FR-013**: Before a working variant starts, Arbareto MUST ask Git whether the two sides differ. Git's documented exit code 0 MUST refuse with `no-difference` and the text "The versions are equal. Git opens no diff tool." Exit code 1 MUST start the tool. Any other exit code MUST give `GIT_FAILED`.
-- **FR-014**: In the Commit view, F3 on an unstaged row MUST compare the index with the working file. F3 on a staged row MUST compare HEAD with the index, with rename pairing. Untracked rows, conflicted rows, and submodule rows MUST refuse.
+- **FR-014**: In the Commit view, F3 on an unstaged row MUST compare the index with the working file. F3 on a staged row MUST compare HEAD with the index, with rename pairing. Untracked rows, conflicted rows, submodule rows, symbolic-link rows, and type-change rows MUST refuse.
 - **FR-015**: The working-file side MUST be the real working file. A save in the tool MUST change the working file. The Commit view MUST show such a change after its refresh.
-- **FR-016**: A diff tool from repository configuration, and a filter or `core.fsmonitor` command that Git runs for the sides, MUST ask for trust first. A tool from the global or system configuration MUST NOT ask.
+- **FR-016**: A diff tool from repository configuration, and a filter, a `diff.<driver>.command`, or a `core.fsmonitor` command that Git runs for the sides, MUST ask for trust first. Probe P1 showed that Git runs a `diff.<driver>.command` in place of the named tool (research.md R8). A tool from the global or system configuration MUST NOT ask.
 - **FR-017**: One action MUST start one diff tool per selected file, up to the plan's file limit. Above the limit, the action MUST be unavailable with the limit stated.
-- **FR-018**: While diff tools run, the status region MUST show "<n> diff tools open" with a Close control. Close MUST end every tool of the action.
-- **FR-019**: When Arbareto closes, every diff tool process MUST end (001 SC-008). The close prompt MUST name the open diff tools before Arbareto closes.
+- **FR-018**: While diff tools run, the status region MUST show "<n> diff tools open" with a Close control. Close MUST end every tool of the action. A tool that reaches the 001 process time limit of 4 hours MUST end, and the status region MUST state "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost."
+- **FR-019**: When Arbareto closes, every diff tool process MUST end (001 SC-008). The close prompt MUST name the open diff tools before Arbareto closes. Its buttons MUST be "Close tools and exit" and "Stay open". "Stay open" MUST be the default button.
 - **FR-020**: When Git exits with an error, the status region MUST show the last lines of Git's error output as plain text. Arbareto MUST NOT classify that text.
-- **FR-021**: F3 MUST open the diff tool only while the History file list, the History diff body, the comparison body, or a Commit-view file list has focus. In the History diff body and the comparison body, F3 MUST run the variant of the file that the body shows: "Parent → this commit" for a History diff, and the staged or unstaged Commit-view variant for a Commit-view comparison. Alt+F3 and Shift+Alt+F3 MUST act only in the History file list. In these four places, Shift+F3 MUST do nothing. In the Filter files field, the History filter, and every other place, F3 and Shift+F3 MUST keep their 002 meaning.
+- **FR-021**: F3 MUST open the diff tool only while the History file list, the History diff body, the comparison body, or a Commit-view file list has focus. In the History diff body and the comparison body, F3 MUST run the variant of the file that the body shows: "Parent → this commit" for a History diff, and the staged or unstaged Commit-view variant for a Commit-view comparison. Alt+F3 and Shift+Alt+F3 MUST act only in the History file list. In these four places, Shift+F3 MUST do nothing. In the Filter files field, the History filter, every other editable field, and every other place, F3 and Shift+F3 MUST keep their 002 meaning, and F3 MUST NOT start a diff tool. FR-052 gives the IME and key-repeat rules.
 
 #### Open, Open with…, and Edit
 
 - **FR-022**: "Open this version" (Ctrl+F3) and "Open this version with…" (Ctrl+Shift+F3) MUST write this commit's version of the file in its working form into a private folder of the current Arbareto session. The copy MUST have the file's own name. Then Windows MUST open it. The working form needs the repository's smudge filters, so FR-016 trust applies.
 - **FR-023**: "Open working file" (Shift+F4) MUST open the working file in the default Windows program of its type. "Open working file with…" (Ctrl+Shift+F4) MUST show the Windows "Open with" dialog for the working file.
-- **FR-024**: Open and Open with… MUST refuse with `dangerous` when Windows marks the file type as unsafe. The text MUST be "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." Nothing MUST start.
-- **FR-025**: "Edit working file" (F4) MUST start the Windows edit action of the file type. When the type has no edit action, it MUST refuse with `no-edit-verb`, and the reason MUST name "Open with…". Arbareto MUST NOT fall back to another action.
-- **FR-026**: Each open item MUST refuse an absent path, a folder, and a symbolic link or junction in the final path component. A WSL path whose Linux name has no exact Windows form MUST refuse with `path`.
+- **FR-024**: "Open working file", "Open working file with…", "Open this version", and "Open this version with…" MUST refuse with `dangerous` when Windows marks the file type as unsafe. Nothing MUST start. For the two working-file items, the text MUST be "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." For the two version items, the text MUST be "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
+- **FR-025**: "Edit working file" (F4) MUST start the Windows edit action of the file type. When the type has no edit action, it MUST refuse with `no-edit-verb`, and the reason MUST name "Open with…". Arbareto MUST NOT fall back to another action. Edit stays available for types that Windows marks as unsafe. Probe P5 showed that their edit actions start an editor on the reference PC (research.md R8).
+- **FR-026**: Each open item MUST refuse an absent path, a folder, and a symbolic link or junction in the final path component. A WSL path whose Linux name has no exact Windows form MUST refuse with `path`. FR-028 adds the rules for the version items.
 - **FR-027**: Arbareto MUST keep the Windows security zone checks on. It MUST NOT start the file with the repository folder as the working folder.
 - **FR-028**: "Open this version" MUST refuse a deleted file, a submodule, and a symbolic link. A name that is not valid strict UTF-8 or not a valid Windows file name MUST refuse with `name`. A version above the plan's size limit MUST refuse with the limit, and no partial copy MUST stay.
 - **FR-029**: Arbareto MUST remove the private folders of ended sessions at the next start. It MUST NOT remove the folder of a running session.
@@ -287,23 +305,23 @@ This feature changes these texts for builds that include it. Each earlier line g
 #### Save as…
 
 - **FR-031**: "Save as…" (Ctrl+S) MUST write this commit's version of each selected file in its working form. FR-016 trust applies. Arbareto MUST show the Windows dialog itself. The renderer MUST NOT send a target path.
-- **FR-032**: For one file, Arbareto MUST show the Windows save dialog with the file name preset and an overwrite prompt. It MUST write the complete version beside the target first and then replace the target. A Cancel or a failure MUST leave the target unchanged and remove the partial file.
-- **FR-033**: For several files, Arbareto MUST show the Windows folder dialog. Each file MUST keep its folder layout below the deepest folder that all paths share. When any target exists, the action MUST refuse with `exists` and list the targets before any write. Cancel MUST remove every file and every empty folder that this action created.
-- **FR-034**: Save as MUST refuse submodule rows, symbolic links, deleted files, and folder rows. It MUST keep within the plan's limits for the file count, the size of one file, and the total size.
+- **FR-032**: Save as MUST refuse with `in-repository` a target inside the working folder (worktree root), the Git directory, or the common directory. The text MUST be "Save as does not write into this repository. Use Reset file to the version in this commit." Arbareto MUST decide this by file identity through the no-reparse walk, not by path text. When the target chain holds a link or a junction, the walk cannot prove the identity, so Save as MUST refuse with `path` and the text "Arbareto cannot check this folder, because a link or a junction is in its path. Pick another folder." Nothing MUST be written. For one file, Arbareto MUST show the Windows save dialog with the file name preset and an overwrite prompt. It MUST write the complete version beside the target first and then replace the target. A Cancel or a failure MUST leave the target unchanged and remove the partial file.
+- **FR-033**: For several files, Arbareto MUST show the Windows folder dialog. FR-032 `in-repository` applies to the folder. Each file MUST keep its folder layout below the deepest folder that all paths share. Every component of each target MUST pass the component rule, else the action MUST refuse with `name` before any write. When any target exists, the action MUST refuse with `exists` and list the targets before any write. The writes MUST use the no-reparse walk. Cancel, or a failure to create a file or a folder, MUST remove every file and every empty folder that this action created.
+- **FR-034**: Save as MUST refuse submodule rows, symbolic links, deleted files, and folder rows, as FR-028 does for "Open this version". It MUST keep within the plan's limits for the file count, the size of one file, and the total size.
 
 #### Rename / move
 
 - **FR-035**: "Rename / move…" (F2) MUST be offered for one selected file of the History file list. It MUST move the file of the current working tree and its index entry.
 - **FR-036**: The dialog MUST have the field "New path", filled with the current path. Enter MUST run the rename, and Escape MUST cancel. The dialog MUST state that staged and unstaged changes move with the file. The checks in the dialog only help: the service decides.
-- **FR-037**: The rename MUST refuse when the path has no single tracked entry, when the entry is a symbolic link or a submodule, when the entry has an index flag, when unmerged entries or an unfinished operation exist, or when the working file is absent or not a regular file.
-- **FR-038**: The rename MUST refuse a target that is not valid strict UTF-8, that has an invalid component, that equals the source, that Git tracks at the target or below it, that exists on disk, or whose parent chain holds anything but folders. On Windows, a target that opens to the source file MUST refuse with `case-only`. A path that Git refuses MUST refuse with `path`, and nothing MUST change.
+- **FR-037**: The rename MUST refuse when the path has no single tracked entry, when the entry is a symbolic link or a submodule, when the entry has an index flag, when unmerged entries or an unfinished operation exist (FR-048), or when the working file is absent or not a regular file.
+- **FR-038**: The rename MUST refuse a target that is not valid strict UTF-8, that equals the source (`same-path`), that Git tracks at the target or below it, that exists on disk, or whose parent chain holds anything but folders. A target with a component that fails the component rule MUST refuse with `target-name`. On Windows, a target that opens to the source file MUST refuse with `case-only`. When Git's index update exits with a code other than 0, for example for a `.git` component or a name that Git protects on NTFS, the rename MUST give `GIT_FAILED` with the tail of Git's error output (FR-020). Nothing MUST be published, and Arbareto MUST NOT classify that exit.
 - **FR-039**: The rename MUST update the index first and move the working file second. The move MUST NOT replace an existing file. When the move fails after the index part, the result MUST state "The index moved. The file did not move: <reason>." A fresh read MUST decide the outcome.
 - **FR-040**: The working file MUST keep its bytes. Git MUST NOT rewrite the working file.
 
 #### Stop tracking
 
 - **FR-041**: "Stop tracking" MUST remove the index entry of one selected file. The working file MUST stay unchanged. No confirmation MUST open.
-- **FR-042**: Stop tracking MUST refuse with `staged` and the text "Unstage the file first." when the index entry differs from HEAD. It MUST also refuse a submodule, an index flag, an unborn branch, and unmerged entries. The result text MUST be "Git no longer tracks <path>. The file stays on disk. Commit to remove it from the repository."
+- **FR-042**: Stop tracking MUST refuse with `staged` and the text "Unstage the file first." when the index entry differs from HEAD. It MUST also refuse a submodule, an index flag, an unborn branch, and unmerged entries (FR-048). A non-zero exit of Git's index update MUST give `GIT_FAILED` as FR-038 states, with nothing published. The result text MUST be "Git no longer tracks <path>. The file stays on disk. Commit to remove it from the repository."
 
 #### Reused items
 
@@ -315,14 +333,14 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 #### Mutations
 
-- **FR-048**: Rename and Stop tracking MUST count as mutations for 001 FR-015, FR-016, FR-023, and FR-024. During an unfinished operation, with unmerged entries, or with the index lock, they MUST be unavailable with the 001 reason. The 008 index-change hook refusal MUST apply.
+- **FR-048**: Rename and Stop tracking MUST count as mutations for 001 FR-015, FR-016, FR-023, and FR-024. During an unfinished operation, with unmerged entries, or with the index lock, they MUST be unavailable with the 001 reason. The 008 index-change hook refusal MUST apply. FR-037 and FR-042 list the other refusals.
 
 #### Menus and keys
 
 - **FR-049**: The History row menu MUST hold these groups, in this order: (1) Open with difftool ▸, Edit working file, Open working file, Open working file with…, Open this version, Open this version with…, Save as…; (2) Show in Explorer, Copy path(s) ▸, Blame, Find file…; (3) Rename / move…, Stop tracking; (4) Sort and group by ▸; (5) the 012 destructive group, unchanged.
 - **FR-050**: The History file list MUST map these keys: F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, and B. The History diff MUST map F3. The keys H, F, T, and Ctrl+Shift+F MUST stay reserved and do nothing in 013.
 - **FR-051**: Every new item MUST follow 004 FR-085 and FR-087. It MUST have a label, a tooltip with its key, an accessible name, and visible focus. An unavailable item MUST state its reason. Submenus MUST open and close with the keyboard.
-- **FR-052**: The keys MUST NOT act during an IME composition or in an editable field, except as FR-021 states for F3. A held key MUST start at most one action.
+- **FR-052**: The keys MUST NOT act during an IME composition or in an editable field. In an editable field, F3 keeps its 002 meaning (FR-021). A held key MUST start at most one action: the region handlers MUST ignore a key event that the browser marks as a repeat.
 - **FR-053**: The row menu MUST open with a right click, Shift+F10, and the context menu key.
 - **FR-054**: The Commit view row menu MUST add "Open with difftool" (F3), "Edit file" (F4), "Open file" (Shift+F4), and "Open file with…" (Ctrl+Shift+F4) to its first group.
 
@@ -330,11 +348,15 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-055**: In a WSL repository, the distro's Git MUST start the diff tool, with the same tool rules. The usable-tool check MUST run inside the distro.
 - **FR-056**: In a WSL repository, the Windows open items MUST use the exact Windows form of the WSL path. The version copies and Save as MUST take their bytes from the distro's Git.
-- **FR-057**: A WSL rename MUST NOT replace an existing target. The mode bits and the owner of the file MUST stay unchanged.
+- **FR-057**: A WSL rename MUST NOT replace an existing target. The mode bits and the owner of the file MUST stay unchanged. The move MUST bind the inode and the size of the reviewed file and refuse when either differs. When the new name exists and the old name cannot be removed, the result MUST be `both-names` with the text "The index moved. The file now has two names: <old> and <new>. Remove <old> yourself." A fresh read MUST decide the outcome.
 
 #### Response
 
 - **FR-058**: The window MUST keep the 001 SC-005 response targets during every action.
+
+#### Trust for open items
+
+- **FR-059**: "Open working file", "Open working file with…", "Edit working file", "Open this version", and "Open this version with…" in the History file list, and "Edit file", "Open file", and "Open file with…" in the Commit view (FR-054), MUST follow the trust action `open`. In a repository that the user has not trusted, the first such item MUST show the existing 004 trust prompt, with the line "Arbareto opens files of this repository with their Windows programs.", before anything starts. After the approval, the items MUST act without the prompt. FR-024 still applies after the approval. A denied prompt MUST start nothing.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -352,14 +374,14 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **SC-001**: In every diff tool fixture, the stub tool gets the expected sides for each variant. The fixtures cover modified, added, deleted, renamed, binary, root-commit, merge-parent, staged, and unstaged rows.
 - **SC-002**: In every fixture with no tool, an invalid tool name, or an unknown tool, no process starts.
-- **SC-003**: A diff tool, a filter, or a `core.fsmonitor` command from the repository configuration asks for trust in every fixture. The same keys from the global configuration do not ask. A denied prompt starts no process.
+- **SC-003**: A diff tool, a filter, or a `core.fsmonitor` command from the repository configuration asks for trust in every fixture. The same keys from the global configuration do not ask. In an untrusted repository, every open item of FR-059 asks once. A denied prompt starts no process.
 - **SC-004**: After Close, and after the application closes, no diff tool process of the action stays after 5 s (001 SC-008).
-- **SC-005**: For each type that Windows marks as unsafe, Open and Open with… start nothing. No open request turns off the Windows zone check. Absent, folder, and link paths start nothing.
+- **SC-005**: For each type that Windows marks as unsafe, the four open items of FR-024 start nothing. No open request turns off the Windows zone check. Absent, folder, and link paths start nothing.
 - **SC-006**: Every version copy and every saved file equals Git's own working-form output of that version, byte for byte. Above a limit, no partial file stays.
-- **SC-007**: In every save fixture, the target changes only after a complete write. An existing target in a multi-file save refuses before any write. Cancel removes every file and empty folder that the save created.
+- **SC-007**: In every save fixture, the target changes only after a complete write. An existing target in a multi-file save refuses before any write. A target inside the repository refuses before any write. Cancel and a create failure remove every file and empty folder that the save created.
 - **SC-008**: In every rename and stop-tracking fixture, the working file keeps its SHA-256. A rename moves the index entry with the same mode and object. A refusal keeps the index digest and every working byte unchanged. No rename replaces an existing file.
 - **SC-009**: Every key of FR-050 and FR-054 acts in its scope and nowhere else. F3 and Shift+F3 keep the 002 meaning outside the FR-021 scopes.
-- **SC-010**: On the packaged build, each key shows a busy state within 100 ms. The other times and the memory rise MUST meet plan.md "Budgets" B1 to B8. These budgets are PENDING plan measurement. The user fixes them before the measurement (tasks.md T065). During every action, the window keeps the 001 SC-005 targets.
+- **SC-010**: On the packaged build, each key shows a busy state within 100 ms. The other times and the memory rise MUST meet plan.md "Budgets" B1 to B8. These budgets are PENDING. The user fixes them before work package WP1 starts (tasks.md T065). During every action, the window keeps the 001 SC-005 targets.
 - **SC-011**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands in the distro. A rename keeps the mode bits and the owner.
 - **SC-012**: Keyboard-only users complete User Stories 1 to 6. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The menus and the rename dialog stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
 - **SC-013**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
@@ -368,7 +390,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - The user knows the Git terms index, parent, HEAD, and diff tool. The texts use them, as features 005 and 012 do.
 - Windows' list of unsafe file types is a risk signal. It is not a complete list of types that can run code. Arbareto uses it as the one consistent guard (research.md R2).
-- A Windows edit action of an unsafe type opens an editor. Probe P5 checks this before the build relies on it.
+- A Windows edit action of an unsafe type opens an editor. Probe P5 showed this on the reference PC on 2026-11-25: `.bat`, `.cmd`, `.js`, and `.vbs` open Notepad, and `.ps1` opens PowerShell ISE (research.md R8). This is a machine fact, not a Windows contract.
 - Diff tools in a WSL distro need Linux GUI support in that distro. Arbareto does not check for it.
 - The texts are proposals. The plan records them, and the mockup shows them to the user (tasks.md T003).
 - Working files carry no Windows download mark, so Arbareto adds none to its version copies.
@@ -378,7 +400,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 These defaults close gaps that the user decisions do not cover. The user has not reviewed them.
 
 - The keys follow Git Extensions: F3 = parent → this commit, Alt+F3 = parent → working file, Shift+Alt+F3 = this commit → working file. This swaps Alt+F3 and Shift+Alt+F3 against the earlier message to the user (main-session decision M1).
-- Diff tools end when Arbareto closes. The close prompt names them first (M2).
+- Diff tools end when Arbareto closes. The close prompt names them first (M2). The user chose its button labels (Clarifications).
 - The Commit view gets Edit (F4), Open (Shift+F4), and Open with… (Ctrl+Shift+F4) besides F3 (M3).
 - Shift+F3 does nothing in the file lists and the diff bodies. F3 in the filter fields keeps the 002 match meaning (FR-021).
 - A click on "Open with difftool" runs "Parent → this commit" (FR-009).
@@ -386,13 +408,20 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - The working variants refuse when the two sides are equal (FR-013).
 - Added and deleted sides stay available for F3. The tool gets an empty side (FR-011).
 - One action opens at most 10 diff tools (FR-017, plan proposal).
-- Open and Open with… refuse types that Windows marks as unsafe. Edit stays available for them (FR-024, FR-025).
+- The four open items refuse types that Windows marks as unsafe. Edit stays available for them (FR-024, FR-025).
+- Edit (F4) is in the trust action `open`, like the other open items. The trust dialog line "Arbareto opens files of this repository with their Windows programs." waits for the user's review (M6, FR-059).
+- The version items give their own `dangerous` text, which names Save as… (FR-024).
 - Edit refuses a type without an edit action and names Open with…. It does not fall back to Open (FR-025).
 - "Open this version" copies live in a private folder per session. The next start removes the folders of ended sessions. Arbareto removes nothing at exit (FR-029).
 - "Open this version" refuses copies above 512 MiB (FR-028, plan proposal).
 - Save as writes the working form, with filters and line-ending conversion (FR-031).
-- Save as for one file replaces an existing target after the Windows overwrite prompt. This also applies to a file of the working tree, without the 008 identity checks (FR-032).
+- Save as for one file replaces an existing target outside the repository after the Windows overwrite prompt (FR-032). A target inside the repository refuses, as the user decided (Clarifications).
+- Save as refuses a target folder whose path holds a link or a junction, because the walk cannot prove its identity. This can block a save into a junction or a cloud-synced folder (FR-032).
 - Save as for several files refuses the whole action when any target exists. Git Extensions has no check here (FR-033).
+- A rename target with a component that fails the component rule refuses with `target-name`. A target that Git's index update refuses gives `GIT_FAILED` (M7, FR-038).
+- A WSL rename that leaves both names gives `both-names` (FR-057).
+- A diff tool that reaches the 4-hour process limit ends with a stated text (FR-018).
+- The user fixes the budgets before WP1 starts (M8, SC-010).
 - Save as keeps within 1,000 files, 512 MiB per file, and 2 GiB in total (FR-034, plan proposals).
 - Rename moves staged and unstaged changes with the file (FR-036).
 - Rename refuses a target folder that does not exist. It creates no folder (FR-038).
@@ -404,5 +433,5 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - Find file… focuses the Filter files field. It opens no search window (FR-046).
 - The sort and group choice stays like the pane layout (FR-047).
 - The 014 items are not shown in 013. Their keys do nothing (FR-050).
-- The trust prompt for diff tools also covers filters and `core.fsmonitor`, with the text "Git runs them when you open a diff tool." (FR-016).
+- The trust prompt for diff tools also covers filters, `diff.<driver>.command`, and `core.fsmonitor`, with the text "Git runs them when you open a diff tool." (FR-016).
 - A Git error shows the last lines of Git's error output as plain text (FR-020).

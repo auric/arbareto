@@ -13,9 +13,9 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 - `openDifftool`, `openFile`, and `saveFiles` are registered operations with Cancel. They are not mutations. `openDifftool` runs outside the read scheduler and outside the workbench lock.
 - `rename-file` and `stop-tracking` are workbench mutations (`MutationKind` `workbench`, trust null). Proposal beyond the design: they hold new `started` marker actions `rename-file` and `stop-tracking`, and `fileMove` passes only under `rename-file`. The close prompt shows "Rename file" or "Stop tracking". The alternative is a reuse of a 008 marker, as 012 did. Task T015 decides (plan.md "Open items").
-- The close prompt also lists an `openDifftool` operation with "<n> diff tools are open".
+- The close prompt also lists an `openDifftool` operation with "<n> diff tools are open". With such an operation, its buttons are "Close tools and exit" and "Stay open", and "Stay open" is the default.
 - `EnvironmentPolicy` gains `difftool`.
-- `TrustAction` gains `difftool` and `revision`.
+- `TrustAction` gains `difftool`, `revision`, and `open` (plan D4). `open` depends on no configuration key. It asks once in a repository without the trust v2 approval.
 
 ## Δ3 Public operations (001 §3)
 
@@ -32,13 +32,15 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 ### `openFile`
 
 - Payload: dm §1. Result: dm §9.
+- Every verb and version first passes the trust action `open` (spec FR-059).
 - `revision`: the service writes the copy (dm §5) with `cat-file --filters --path=<p> <oid>` under policy `read` and trust class `revision`, then sends `shellOpen` with root = the revisions folder.
 - `working`: the service sends `shellOpen` with root = the worktree.
 
 ### `saveFiles`
 
 - Payload: dm §1. The shell adds `{target}` (one file) or `{folder}` (several files) from its dialog. Cancel answers `canceled` and forwards nothing.
-- Bytes and trust as `openFile` `revision`. Writes: dm §6.
+- Bytes and trust class as `openFile` `revision`. Writes and checks: dm §6.
+- The service adds the file identities of the worktree root, the Git directory, and the common directory. The shell refuses `in-repository` when a folder of the target chain has one of them (plan D7). The renderer sends none of these values.
 
 ### `revealPath` (005)
 
@@ -49,12 +51,14 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 - `rename-file`: review dm §7; run `update-index -z --index-info` on the candidate, publication, `fileMove`, fresh read.
 - `stop-tracking`: review dm §7; run `update-index -z --index-info` on the candidate, publication, fresh read.
 - Both keep the 008 eligibility, including `index-change-hook`.
+- An `update-index` exit other than 0 gives `GIT_FAILED` with the stderr tail. Nothing is published. The exit is never classified as a reason.
 
 ## Δ4 Private native requests (001 §6)
 
 - `shellOpen {operationId, repositoryId?, path, verb: "open" | "openWith" | "edit"}`. Replies: `opened`, `canceled`, `absent`, `refused{reason: "link" | "folder" | "dangerous" | "no-edit-verb" | "path"}`, `failed{win32}`. Checks: dm §4. Never `SEE_MASK_NOZONECHECKS`; `lpDirectory` NULL; default verb for `open`; `OAIF_EXEC` for `openWith`.
+- `saveFiles` prepare: the shell checks the target chain against the repository identities (plan D7) before any write. Replies add `refused{reason: "in-repository" | "path" | "name" | "exists"}`.
 - `fileMove {operationId, repositoryId, from, to, identity}` under a `started` `rename-file` marker. Rename on the verified handle with `replace = false`. Replies: `moved`, `refused{reason: "target-exists" | "identity" | "case-only"}`, `failed{win32}`.
-- WSL move script: `ln -- <old> <new>` then `rm -- <old>`. `ln` exit other than 0 refuses with nothing moved.
+- WSL move script: `stat -c '%d %i %s' -- <old>` must equal the bound device, inode, and size, else `identity`. Then `ln -- <old> <new>`, then `rm -- <old>`. `ln` exit other than 0 refuses with nothing moved. `rm` exit other than 0 after a good `ln` replies `both-names`.
 - Policy frames accept `difftool` (Rust `policy_fits`).
 - Shell start: remove `<service cwd>/revisions/<sessionId>` for each `sessionId` whose named mutex the shell can take.
 
@@ -87,7 +91,7 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 Invalid vectors:
 - `openDifftool` with 0 or 11 file IDs, duplicate IDs, a `variant` on a Commit-view source, or a missing `variant` on a History source.
 - `openFile` with `edit` and `revision`, or `revision` with `{entryId}`.
-- `saveFiles` with 0 or 1,001 file IDs, or any path field.
+- `saveFiles` with 0 or 1,001 file IDs, any path field, or any repository identity field from the renderer.
 - `revealPath` with both `entryId` and `source`.
 - `rename-file` with an empty `to`, a `to` above 4,096 bytes, or invalid UTF-8.
 - `shellOpen` with an unknown verb.

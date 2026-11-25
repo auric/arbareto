@@ -7,7 +7,7 @@ Inputs: the Windows API facts and the `git difftool` probes of 2026-11-25, the G
 ## R1 Versions
 
 - Windows: `git version 2.56.0.windows.2` (Git for Windows, ucrt64 build, reference PC). Every probe of R3 ran on this version only.
-- WSL: `Ubuntu-26.04` with `git version 2.55.0`. No 013 probe ran in WSL yet. Task T013 runs the Git probes of T004 to T007 and T010 to T012 on both versions.
+- WSL: `Ubuntu-26.04` with `git version 2.55.0`. No 013 probe ran in WSL yet. The Git probes P1 to P4 and P8 to P10 ran on Windows only (R8). Task T013 runs them in `Ubuntu-26.04`.
 - The Git floor stays 2.55.0.
 - Microsoft Learn pages: read on 2026-11-25. R2 gives each URL.
 - Git Extensions: source `master` at `063b76ce32344b15f38190bbefe0c0d5d26c6bee`, read only. Git Extensions is GPL-3.0. Arbareto copies no code. R4 describes behavior only.
@@ -95,7 +95,7 @@ Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, rep
 - `diff.guitool=nosuch` without `difftool.nosuch.cmd`: Git printed "set to unknown tool: nosuch / Resetting to default..." and fell back to `vimdiff`. Exit 0.
 - `difftool.nosuch.path` alone does not define a tool. The same fallback happened.
 - `diff.guitool=vimdiff` with `difftool.vimdiff.cmd=stub`: the command wins over the built-in tool.
-- Not probed: `--tool=<unknown>` (probe P2), and a user tool whose command names a missing program.
+- `--tool=<unknown>`: probe P2 (R8) showed exit 128 and no launch. Not probed: a user tool whose command names a missing program.
 
 ### B4 Filters
 
@@ -213,23 +213,66 @@ Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, rep
 
 ## R7 Unverified items and their probes
 
-| ID | Item | Task |
-|---|---|---|
-| P1 | A `diff.<x>.command` from attributes overrides the helper. The design includes the key in the `difftool` trust class anyway. | T004 |
-| P2 | `--tool=nosuch` and `--tool=tortoisemerge` start nothing; record the exit code. | T005 |
-| P3 | `diff --quiet` exits with a clean filter in the working variant. | T006 |
-| P4 | "Parent → working file" on a rename pairs the old and the new path. | T007 |
-| P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 |
-| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 |
-| P7 | WebView2 key delivery of Alt+F3, Ctrl+F3, the F4 family, Ctrl+S, and F2. | T066 (packaged phase) |
-| P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010 |
-| P9 | A type-changed row gives 1 or 2 helper calls. | T011 |
-| P10 | The `git difftool` exit when the helper exits 1. | T012 |
-| U1 | The WSL distro diff tool opens a window through WSLg or interop. | T071 |
-| U2 | A test-only HKCU file association works without a restart. | T067 |
-| U3 | The missing-verb HRESULT of `AssocQueryStringW` (not documented). The plan needs only `S_OK`. | T008 |
-| U4 | The `windows` crate features for `IFileSaveDialog`, `SHOpenWithDialog`, `AssocIsDangerous`, and `AssocQueryStringW`, and whether the lock file changes. | T036 |
+| ID | Item | Task | Status (2026-11-25) |
+|---|---|---|---|
+| P1 | A `diff.<x>.command` from attributes overrides the helper. The design includes the key in the `difftool` trust class anyway. | T004 | Confirmed on Windows (R8). WSL open (T013). |
+| P2 | `--tool=nosuch` and `--tool=tortoisemerge` start nothing; record the exit code. | T005 | Confirmed on Windows: exit 128, no launch (R8). WSL open. |
+| P3 | `diff --quiet` exits with a clean filter in the working variant. | T006 | Confirmed on Windows (R8). WSL open. |
+| P4 | "Parent → working file" on a rename pairs the old and the new path. | T007 | Confirmed on Windows (R8). WSL open. |
+| P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 | Done on the reference PC (R8). Every edit verb of an unsafe type opens an editor. |
+| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 | Open. |
+| P7 | WebView2 key delivery of F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, the F4 family, Ctrl+S, F2, and B. | T066 (WP0, current packaged build, before T050) | Open. |
+| P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010 | Confirmed on Windows (R8). WSL open. |
+| P9 | A type-changed row gives 1 or 2 helper calls. | T011 | One call on Windows (R8). WSL open. |
+| P10 | The `git difftool` exit when the helper exits 1. | T012 | Exit 0 without `--trust-exit-code` on Windows (R8). WSL open. |
+| U1 | The WSL distro diff tool opens a window through WSLg or interop. | T071 | Open. |
+| U2 | A test-only HKCU file association works without a restart. | T067 | Open. |
+| U3 | The missing-verb HRESULT of `AssocQueryStringW` (not documented). The plan needs only `S_OK`. | T008 | `0x80070483` on the reference PC (R8). A machine fact, not a contract. |
+| U4 | The `windows` crate features for `IFileSaveDialog`, `SHOpenWithDialog`, `AssocIsDangerous`, and `AssocQueryStringW`, and whether the lock file changes. | T036 | Open. |
 
 ## R8 Evidence log
 
-Tasks append `OBSERVATION` lines here with the date and the versions. Empty on 2026-11-25.
+Tasks append `OBSERVATION` lines here with the date and the versions.
+
+### 2026-11-25: probes P1 to P5 and P8 to P10 on Windows (T004 to T008, T010 to T012)
+
+Setup: `git version 2.56.0.windows.2` on the Windows 11 reference PC. `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, repository-local configuration only, stub tools only, a timeout of 20 s per command. The scripts ran in local scratch and added no tracked file. The full log stays in local scratch. No probe ran in WSL.
+
+- OBSERVATION T004: P1 With `a.txt diff=x` and `diff.x.command` set, `git difftool --tool=stub --no-prompt` ran `diff.x.command` with the 7 `GIT_EXTERNAL_DIFF` arguments. The stub did not run. Exit 0. Without the attribute, the stub ran. Plain `git diff` also ran the `diff.x.command` program.
+- OBSERVATION T005: P2 `--tool=nosuch`: nothing launched; exit 128; stderr "error: difftool.nosuch.cmd not set for tool 'nosuch'" and "fatal: external diff died, stopping at a.txt".
+- OBSERVATION T005: P2 `--tool=tortoisemerge` (not installed): nothing launched; exit 128; stderr "error: 'tortoisemerge' can only be used to resolve merges" and "fatal: external diff died, stopping at a.txt". Git refuses this tool as a diff tool before any install check.
+- OBSERVATION T006: P3 `git diff --quiet --no-ext-diff --no-textconv -M -l1000 HEAD -- a.txt` runs the clean filter once per run. A working file "HELLO" that the filter cleans to the HEAD blob "hello": exit 0. A working file "HELLO2": exit 1. A clean unchanged file: exit 0.
+- OBSERVATION T007: P4 `difftool -M -l1000 <parent> -- new.txt big.txt` after a rename of `big.txt` to `new.txt`: one stub call; LOCAL = a temp blob of `big.txt` (parent), REMOTE = `new.txt` (working file), MERGED = `big.txt`. Rename pairing kept.
+- OBSERVATION T007: P4 with only `-- new.txt`: one call; LOCAL = `/dev/null`, REMOTE = `new.txt`. Git shows an add and detects no rename.
+- OBSERVATION T008: P5 `AssocIsDangerous` and `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` on the reference PC:
+
+| Extension | `AssocIsDangerous` | Edit HRESULT | Edit command |
+|---|---|---|---|
+| `.bat` | 1 | `0x00000000` | Notepad |
+| `.cmd` | 1 | `0x00000000` | Notepad |
+| `.exe` | 1 | `0x80070483` | none |
+| `.lnk` | 1 | `0x80070483` | none |
+| `.url` | 1 | `0x80070483` | none |
+| `.js` | 1 | `0x00000000` | Notepad |
+| `.ps1` | 1 | `0x00000000` | PowerShell ISE |
+| `.hta` | 1 | `0x80070483` | none |
+| `.txt` | 0 | `0x00000000` | Notepad |
+| `.docm` | 0 | `0x80070483` | none |
+| `.vbs` | 1 | `0x00000000` | Notepad |
+| `.msi` | 1 | `0x80070483` | none |
+
+- Conclusion T008: every unsafe type with an edit verb opens an editor (Notepad or PowerShell ISE). Spec FR-025 and plan.md note N-2 stay: Edit is allowed for unsafe types. U3: a missing edit verb gives `0x80070483` here. The plan still needs only `S_OK`. `.docm` is not marked unsafe, so `AssocIsDangerous` is a risk signal, not a complete list (spec Assumptions). These are machine facts, not a Windows contract.
+- OBSERVATION T010: P8 With `GIT_DIFFTOOL_EXTCMD` set, Git ran the `EXTCMD` program with 2 arguments (LOCAL, REMOTE). The stub did not run. Exit 0. The helper environment also held `BASE`.
+- OBSERVATION T011: P9 A file changed to a symbolic link (`100644` to `120000`, name-status `T`): one stub call. Argument 1 = the old blob (9 bytes), argument 2 = a temp file with the link target text (7 bytes), argument 3 = the path. Git does not split it into a delete and an add (no `-B`).
+- OBSERVATION T012: P10 A stub that exits 1, without `--trust-exit-code`: `git difftool` exit 0, no stderr. With `--trust-exit-code`: exit 128, stderr "fatal: external diff died, stopping at a.txt".
+- OBSERVATION env: the helper sees `GIT_DIFFTOOL_NO_PROMPT`, `GIT_DIFFTOOL_TRUST_EXIT_CODE`, `GIT_DIFF_PATH_COUNTER`, `GIT_DIFF_PATH_TOTAL`, `GIT_DIFF_TOOL`, `GIT_DIR`, `GIT_EXTERNAL_DIFF`, `GIT_PAGER`, `GIT_PREFIX`, `GIT_WORK_TREE`, `GIT_EXEC_PATH`, and `GIT_EDITOR`. LOCAL, REMOTE, and MERGED are not exported; the sides come from the positional arguments (as R3 B1).
+- Note: the first P9 run was not valid, because `ln -s` made a plain file. The valid run used `update-index` with mode `120000`.
+
+Consequences for the plan:
+- P1: `diff.<x>.command` stays in the trust class `difftool` (plan D4, spec FR-016).
+- P2: `--tool` stops the guess. `tortoisemerge` passes the exec-path check but fails in Git; Arbareto shows Git's error as text (plan D2).
+- P3: the clean filter runs in the equality check, so it needs trust (plan D3, D4).
+- P4: "Parent → working file" pairs a rename when both paths are in the pathspec (plan D3).
+- P8: the `difftool` environment policy must strip `GIT_DIFFTOOL_EXTCMD` (plan D4).
+- P9: type-changed rows refuse in every variant (plan D3).
+- P10: a tool exit is not a Git failure (plan D3).

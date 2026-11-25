@@ -34,8 +34,9 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 - Resolved path: the worktree path of the entry (`working`), or the revision copy path (`revision`, §5).
 - Private `shellOpen {operationId, repositoryId?, path, verb}`. Root: the worktree or the revisions folder.
+- Service check first: the trust action `open` (plan D4). In an untrusted repository, the service asks once before it sends `shellOpen`.
 - Shell checks in order: the no-reparse walk below the root; final component not a link; not a folder; present; for `open` and `openWith`, `AssocIsDangerous` FALSE; for `edit`, `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` = `S_OK`.
-- Replies: `opened`, `canceled`, `absent`, `refused{reason}`, `failed{win32}`.
+- Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{win32}`.
 
 ## 5. Revision copy
 
@@ -47,25 +48,27 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 ## 6. Save plan
 
+- Repository identities: `{worktreeRoot, gitDir, commonDir}` as file identities (volume serial number and file ID). The service sends them with the request.
 - One file: `{target, temp: ".<name>.<uuid>.arbareto-save"}`. Write temp with `wx`, then rename over the target.
-- Several files: `{folder, items: [{fileId, relative}]}`. `relative` = the path below the longest common folder, by component. `created: [paths and folders]` for the Cancel cleanup.
-- Checks before any write: no target exists (else `exists` with the list), count at most `SAVE_FILES_PER_ACTION`, each size at most `REVISION_FILE_BYTES`, total at most `SAVE_TOTAL_BYTES`.
+- Several files: `{folder, items: [{fileId, relative}]}`. `relative` = the path below the longest common folder, by component. `created: [paths and folders]` for the Cancel and create-failure cleanup.
+- Checks before any write: no folder of the target chain has a repository identity (else `in-repository`; a reparse point in the chain gives `path`), every component of `relative` passes `isComponent` (else `name`), no target exists (else `exists` with the list), count at most `SAVE_FILES_PER_ACTION`, each size at most `REVISION_FILE_BYTES`, total at most `SAVE_TOTAL_BYTES`.
+- Writes: through the no-reparse walk below the chosen folder.
 
 ## 7. Rename review and stop-tracking review
 
 Rename review (bound until the run):
 - source: `{path, mode: 100644 | 100755, oid}` from `ls-files --stage -z`;
-- working: `{identity, sha256, size}` from the shell facts;
+- working: `{identity, sha256, size}` from the shell facts; on WSL, `identity` is the device and inode from `stat`;
 - target: `{path, parentChainFolders: true, exists: false, tracked: false}`;
 - HEAD, operation state, index digest.
 
-Run plan: candidate lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`; then `fileMove {parent, handle, name, replace: false}`.
+Run plan: candidate lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`; an `update-index` exit other than 0 gives `GIT_FAILED{stderrTail}` and publishes nothing; then `fileMove {parent, handle, name, replace: false}`.
 
 Stop-tracking review:
 - entry: `{path, mode, oid}` with "equals HEAD" from porcelain v2 (no record, or X = `.`);
 - HEAD, operation state, index digest.
 
-Run plan: candidate line `0 <zero-oid>\t<path>`.
+Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other than 0 gives `GIT_FAILED{stderrTail}` and publishes nothing.
 
 ## 8. Refusal reasons
 
@@ -74,25 +77,31 @@ Run plan: candidate line `0 <zero-oid>\t<path>`.
 | `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable`, `difftool-limit` | `openDifftool` |
 | `no-difference` | `openDifftool` working variants |
 | `shallow`, `added`, `deleted`, `submodule`, `link`, `type-changed`, `untracked`, `conflicted` | `openDifftool`, `openFile` (`revision`), `saveFiles` as listed in plan D3, D6, D7 |
-| `dangerous` | `openFile` `open`, `openWith` |
+| `dangerous` | `openFile` `open`, `openWith`, for `working` and `revision` (two texts, plan D12) |
 | `no-edit-verb` | `openFile` `edit` |
 | `absent`, `folder`, `path` | `openFile`, `revealPath` |
+| `link` | `shellOpen` reply: a link or junction in the final component |
 | `name` | `openFile` `revision`, `saveFiles` |
 | `limit` (`OUTPUT_LIMIT`) | `openFile` `revision`, `saveFiles` |
 | `exists` | `saveFiles` (several files) |
-| `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` |
-| `staged`, `submodule`, `index-flag`, `unborn` | `stop-tracking` |
+| `in-repository` | `saveFiles` (one file and several files) |
+| trust denied (004 trust result) | `openDifftool`, `openFile`, `saveFiles` |
+| `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path` (not strict UTF-8 only), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review |
+| `target-exists`, `identity`, `case-only` | `fileMove` reply; `rename-file` result `index-only{reason}` |
+| `identity`, `both-names` | WSL move script reply; `both-names` is a `rename-file` result |
+| `untracked`, `staged`, `submodule`, `index-flag`, `unborn` | `stop-tracking` |
 | 001 codes `OPERATION_IN_PROGRESS`, `CONFLICTED`, `LOCKED`; 008 `index-change-hook` | `rename-file`, `stop-tracking` |
+| `GIT_FAILED{stderrTail}` (not a reason; never classified) | `openDifftool`; `update-index` exit other than 0 in `rename-file` and `stop-tracking` |
 
-Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `difftool-limit`, `same-path`, and `target-tracked` are additions beyond the design (plan.md "Open items").
+Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `difftool-limit`, `same-path`, `target-tracked`, `target-name`, and `both-names` are additions beyond the design (plan.md "Open items"). `in-repository` comes from the user answer of 2026-11-25.
 
 ## 9. Results
 
-- `openDifftool`: `{opened: n}` at start; `ended` or `GIT_FAILED{stderrTail}` at the end.
+- `openDifftool`: `{opened: n}` at start; `ended`, `ended{ceiling}` at the 4-hour limit, or `GIT_FAILED{stderrTail}` at the end.
 - `openFile`: `opened` \| `canceled` \| refusal \| `failed{win32}`.
 - `saveFiles`: `{saved: n}` \| `canceled` \| refusal. Cancel during the write: `{canceled, removed: n}`.
-- `rename-file`: from a fresh read: `renamed` \| `index-only{reason}` \| unchanged.
-- `stop-tracking`: from a fresh read: `untracked` \| unchanged.
+- `rename-file`: from a fresh read: `renamed` \| `index-only{reason}` \| `both-names` (WSL) \| unchanged \| `GIT_FAILED{stderrTail}`.
+- `stop-tracking`: from a fresh read: `untracked` \| unchanged \| `GIT_FAILED{stderrTail}`.
 
 ## 10. View state (renderer)
 

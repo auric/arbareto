@@ -113,7 +113,26 @@ export const SYNC_OUTPUT_LIMIT_REASONS = ["SYNC_REMOTES"] as const;
 export const PUTTY_PROGRAMS = ["plink", "pageant", "puttygen"] as const;
 
 // Feature 008 contract Δ9: the `WORKBENCH_UNAVAILABLE` reasons of one file of a revert review.
-export const REVERT_FILE_REASONS = ["untracked", "in-the-way", "attributes", "ident", "unstaged-changes", "not-regular", "hard-link", "read-only", "encrypted", "owner", "security", "file-attributes", "xattr"] as const;
+export const REVERT_FILE_REASONS = [
+  "untracked",
+  "in-the-way",
+  "attributes",
+  "ident",
+  "unstaged-changes",
+  "not-regular",
+  "hard-link",
+  "read-only",
+  "encrypted",
+  "owner",
+  "security",
+  "file-attributes",
+  "xattr",
+  // Feature 012 contract Δ9.
+  "overlap",
+  "cannot-merge",
+  "not-tracked",
+  "merge-attribute",
+] as const;
 
 // Feature 004 contract Δ9: the reasons of the new codes.
 export const WORKBENCH_UNAVAILABLE_REASONS = [
@@ -177,6 +196,9 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "already-on-branch",
   "mainline-needed",
   "not-merge",
+  // Feature 012 contract Δ9. The file reasons come through REVERT_FILE_REASONS.
+  "shallow",
+  "merge-renormalize",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

@@ -88,6 +88,7 @@
     "tests/contracts/history-highlight.test.tsx",
     "tests/contracts/history-list.test.tsx",
     "tests/contracts/history-notices.test.tsx",
+    "tests/contracts/history-revert-contract.test.ts",
     "tests/contracts/history-view.test.tsx",
     "tests/contracts/hunk-controls.test.tsx",
     "tests/contracts/identity.test.ts",

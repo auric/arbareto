@@ -67,6 +67,10 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "create-tag": "tag",
   "cherry-pick": "cherry-pick",
   "revert-commit": "revert",
+  // Feature 012 contract Δ7.
+  "history-revert-files": null,
+  "history-reset-files": null,
+  "history-revert-lines": null,
 };
 
 /**

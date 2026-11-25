@@ -50,7 +50,7 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 
 const NEW_RENDERER = ["readBranches", "readWorktrees", "readGitSettings", "reviewWorkbench", "runWorkbench", "applyFiles", "openWorktree", "revealPath"];
 const NEW_SHELL = ["setSwitchChoice", "chooseWorktreeFolder"];
-// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions.
+// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions.
 const WORKBENCH_ACTIONS = [
   "switch",
   "create-branch",
@@ -73,6 +73,9 @@ const WORKBENCH_ACTIONS = [
   "create-tag",
   "cherry-pick",
   "revert-commit",
+  "history-revert-files",
+  "history-reset-files",
+  "history-revert-lines",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -222,12 +225,20 @@ describe("contract Δ9 codes", () => {
       "security",
       "file-attributes",
       "xattr",
+      // Feature 012 contract Δ9: the file reasons.
+      "overlap",
+      "cannot-merge",
+      "not-tracked",
+      "merge-attribute",
       "nothing-to-revert",
       // Feature 010 contract Δ9.
       "tag-signing",
       "already-on-branch",
       "mainline-needed",
       "not-merge",
+      // Feature 012 contract Δ9.
+      "shallow",
+      "merge-renormalize",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -365,6 +376,10 @@ describe("contract Δ3 payloads", () => {
     { action: "create-tag", name: "v1.0", target: OID, message: null },
     { action: "cherry-pick", commit: OID, mainline: null },
     { action: "revert-commit", commit: OID, mainline: 1 },
+    // Feature 012 contract Δ3.
+    { action: "history-revert-files", snapshotId: id(), changesId: id(), fileIds: [0, 3] },
+    { action: "history-reset-files", snapshotId: id(), changesId: id(), fileIds: [1] },
+    { action: "history-revert-lines", snapshotId: id(), changesId: id(), fileId: 2, patchId: id(), hunk: 0, lines: [1, 2] },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

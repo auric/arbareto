@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"history-reset-files\",\"plan\":{\"commit\":\"1111111111111111111111111111111111111111\",\"base\":\"2222222222222222222222222222222222222222\",\"parent\":2,\"outside\":true,\"count\":2,\"paths\":[\"c3JjL2YwLnR4dA==\",\"c3JjL2YxLnR4dA==\"],\"added\":1,\"renamed\":0,\"local\":{\"count\":1,\"paths\":[\"c3JjL2YwLnR4dA==\"]},\"later\":{\"count\":0,\"paths\":[]}},\"workbenchToken\":\"0f0f0f0f-0000-4000-8000-00000000000e\"}"
+}

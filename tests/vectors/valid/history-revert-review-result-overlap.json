@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"overlap\",\"files\":[{\"path\":\"c3JjL2EudHh0\",\"reason\":\"overlap\"},{\"path\":\"c3JjL2IuYmlu\",\"reason\":\"cannot-merge\"}],\"more\":0}"
+}

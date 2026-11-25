@@ -182,6 +182,8 @@ const LineOrdinals = z
   .min(1)
   .max(CANONICAL_DIFF_LINES)
   .refine((lines) => lines.every((line, i) => i === 0 || line > lines[i - 1]!));
+// Feature 005 data-model §1: the 0-based record ordinal of a retained commit listing.
+const ListingFileId = z.int().min(0).max(STATUS_LISTING_RECORDS - 1);
 const ApplyHunk = op(
   "applyHunk",
   snapshot,
@@ -323,6 +325,7 @@ const SaveLineEnding = z.enum(["lf", "crlf"]);
 const IgnoreExpected = z.union([z.literal("absent"), z.strictObject({ size: Count.max(IGNORE_TARGET_BYTES), sha256: Fingerprint }).meta({ title: "IgnoreDigest" })]);
 const DeleteMode = z.enum(["recycle", "permanent"]);
 const uniqueIds = (ids: unknown) => Array.isArray(ids) && new Set(ids).size === ids.length;
+const HistoryFileIds = z.array(ListingFileId).min(1).max(MULTI_FILE_ACTION_FILES);
 
 // ---- Feature 010 payload parts (contract Δ3, data-model §3) ----
 
@@ -374,6 +377,18 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("create-tag"), name: TagName.nullable(), target: ObjectId, message: MergeMessage.nullable() }).meta({ title: "ReviewCreateTag" }),
     z.strictObject({ action: z.literal("cherry-pick"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewCherryPick" }),
     z.strictObject({ action: z.literal("revert-commit"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewRevertCommit" }),
+    // Feature 012 data-model §1. `hunk` is the 0-based hunk ordinal of the patch that `patchId` names.
+    z
+      .strictObject({ action: z.literal("history-revert-files"), snapshotId: Identifier, changesId: Identifier, fileIds: HistoryFileIds })
+      .refine((p) => uniqueIds(p.fileIds))
+      .meta({ title: "ReviewHistoryRevertFiles" }),
+    z
+      .strictObject({ action: z.literal("history-reset-files"), snapshotId: Identifier, changesId: Identifier, fileIds: HistoryFileIds })
+      .refine((p) => uniqueIds(p.fileIds))
+      .meta({ title: "ReviewHistoryResetFiles" }),
+    z
+      .strictObject({ action: z.literal("history-revert-lines"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId, patchId: Identifier, hunk: z.int().min(0), lines: LineOrdinals.optional() })
+      .meta({ title: "ReviewHistoryRevertLines" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -414,7 +429,7 @@ const ChooseWorktreeFolder = op("chooseWorktreeFolder", {}, z.strictObject({ rep
 // ---- Feature 005 operations (contract Δ1 to Δ3) ----
 
 // `fileId` is the 0-based record ordinal of the retained listing (data-model §1).
-const changesFile = { changesId: Identifier, fileId: z.int().min(0).max(STATUS_LISTING_RECORDS - 1) };
+const changesFile = { changesId: Identifier, fileId: ListingFileId };
 const ReadCommitChanges = op("readCommitChanges", snapshot, z.strictObject({ viewId: Identifier, oid: ObjectId, parent: z.int().min(0).max(HISTORY_PARENTS_PER_COMMIT - 1) }));
 const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject(changesFile));
 const BlameSource = z.union([
@@ -1757,6 +1772,24 @@ const RevertUnstagedPlan = z
   .strictObject({ ...confirmationPaths, submodules: Count })
   .refine(firstPaths)
   .meta({ title: "RevertUnstagedPlan" });
+// Feature 012 data-model §7. `base` is P or the empty tree. `parent` is the 1-based parent number of a merge commit, else null.
+const historyPlan = { commit: ObjectId, base: ObjectId, parent: Mainline, outside: z.boolean() };
+// Each file has one status, so the status counts never pass `count`. A set with no change refuses `nothing-to-revert`.
+const HistoryRevertFilesPlan = z
+  .strictObject({ ...historyPlan, ...confirmationPaths, added: Count, deleted: Count, renamed: Count, unchanged: Count })
+  .refine((p) => firstPaths(p) && p.added + p.deleted + p.renamed <= p.count && p.unchanged < p.count)
+  .meta({ title: "HistoryRevertFilesPlan" });
+const HistoryResetPaths = z
+  .strictObject({ count: Count, paths: z.array(z.base64().min(1)).max(DELETE_CONFIRMATION_PATHS) })
+  .refine(firstPaths)
+  .meta({ title: "HistoryResetPaths" });
+const HistoryResetFilesPlan = z
+  .strictObject({ ...historyPlan, ...confirmationPaths, added: Count, renamed: Count, local: HistoryResetPaths, later: HistoryResetPaths })
+  .refine((p) => firstPaths(p) && p.added + p.renamed <= p.count)
+  .meta({ title: "HistoryResetFilesPlan" });
+const HistoryRevertLinesPlan = z
+  .strictObject({ ...historyPlan, fileBytes: z.base64().min(1), lines: z.int().min(1).max(CANONICAL_DIFF_LINES).nullable() })
+  .meta({ title: "HistoryRevertLinesPlan" });
 // Feature 010 data-model §3. The counts come from `rev-list --count`. `reflogOnly` counts commits that leave, and only a commit that leaves gives a force note.
 // Git replaces ignored files in the way only on Hard (research.md R2 P4c).
 const ResetPlan = z
@@ -1836,6 +1869,9 @@ export const ReviewWorkbenchResult = z
         .meta({ title: "CreateTagReviewed" }),
       reviewed("cherry-pick", pickPlan("CherryPickPlan"), "CherryPickReviewed"),
       reviewed("revert-commit", pickPlan("RevertCommitPlan"), "RevertCommitReviewed"),
+      reviewed("history-revert-files", HistoryRevertFilesPlan, "HistoryRevertFilesReviewed"),
+      reviewed("history-reset-files", HistoryResetFilesPlan, "HistoryResetFilesReviewed"),
+      reviewed("history-revert-lines", HistoryRevertLinesPlan, "HistoryRevertLinesReviewed"),
     ]),
     z
       .strictObject({
@@ -2014,8 +2050,24 @@ const BRANCH_ACTIONS = ["create-branch", "rename-branch", "delete-branch"] as co
 const WORKTREE_ACTIONS = ["worktree-add", "worktree-remove", "worktree-prune"] as const;
 const RESOLVE_ACTIONS = ["choose-side", "mergetool"] as const;
 const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged"] as const;
+const HISTORY_REVERT_ACTIONS = ["history-revert-files", "history-reset-files", "history-revert-lines"] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
-const RUN_ACTIONS = ["switch", ...BRANCH_ACTIONS, "merge", "rebase", ...WORKTREE_ACTIONS, ...RESOLVE_ACTIONS, "config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "reset", "create-tag", ...PICK_ACTIONS] as const;
+const RUN_ACTIONS = [
+  "switch",
+  ...BRANCH_ACTIONS,
+  "merge",
+  "rebase",
+  ...WORKTREE_ACTIONS,
+  ...RESOLVE_ACTIONS,
+  "config-save",
+  "delete",
+  "ignore-save",
+  ...REVERT_ACTIONS,
+  "reset",
+  "create-tag",
+  ...PICK_ACTIONS,
+  ...HISTORY_REVERT_ACTIONS,
+] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
   .strictObject({
@@ -2035,53 +2087,68 @@ const IGNORE_SAVE_OUTCOMES = ["replaced", "stale", "not-regular", "stopped", "in
 const STALE_ACTIONS: Readonly<Record<string, string>> = {
   delete: "files-changed",
   "ignore-save": "ignore-changed",
-  ...Object.fromEntries(REVERT_ACTIONS.map((action) => [action, "revert-changed"])),
+  ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
 const REVERT_OUTCOMES = ["reverted", "unstaged-only", "not-changed", "changed-outside", "not-started"] as const;
 const RevertCount = Count.max(MULTI_FILE_ACTION_FILES);
+const outcomeFields = {
+  outcome: z.enum(REVERT_OUTCOMES),
+  code: z.enum(["stale", "refused", "error"]).optional(),
+  reason: z.enum([...REPLACE_REFUSALS, ...REPLACE_ERRORS]).optional(),
+};
+const outcomeRule = (o: { outcome: string; code?: string; reason?: string }) =>
+  (o.code === undefined || o.outcome === "not-changed" || o.outcome === "unstaged-only") &&
+  (o.reason === undefined ? o.code === undefined || !Object.hasOwn(REVERT_REASONS, o.code) : o.code !== undefined && Object.hasOwn(REVERT_REASONS, o.code) && REVERT_REASONS[o.code]!.includes(o.reason));
 const RevertFileOutcome = z
-  .strictObject({
-    entryId: Identifier,
-    outcome: z.enum(REVERT_OUTCOMES),
-    code: z.enum(["stale", "refused", "error"]).optional(),
-    reason: z.enum([...REPLACE_REFUSALS, ...REPLACE_ERRORS]).optional(),
-  })
-  .refine((o) => (o.code === undefined || o.outcome === "not-changed" || o.outcome === "unstaged-only") && (o.reason === undefined ? o.code === undefined || !Object.hasOwn(REVERT_REASONS, o.code) : o.code !== undefined && Object.hasOwn(REVERT_REASONS, o.code) && REVERT_REASONS[o.code]!.includes(o.reason)))
+  .strictObject({ entryId: Identifier, ...outcomeFields })
+  .refine(outcomeRule)
   .meta({ title: "RevertFileOutcome" });
 export type RevertFileOutcome = z.infer<typeof RevertFileOutcome>;
+// Feature 012 data-model §9: the outcome folded per `fileId` of the retained listing.
+const HistoryRevertFileOutcome = z
+  .strictObject({ fileId: ListingFileId, ...outcomeFields })
+  .refine(outcomeRule)
+  .meta({ title: "HistoryRevertFileOutcome" });
+const RevertCounts = z
+  .strictObject({ reverted: RevertCount, "unstaged-only": RevertCount, "not-changed": RevertCount, "changed-outside": RevertCount, "not-started": RevertCount })
+  .meta({ title: "RevertCounts" });
+const LINE_RUNS: readonly string[] = ["revert-lines", "history-revert-lines"];
 // Contract Δ6: each `fileReplace` creates at most FILE_FACT_ENTRIES folders.
 // T059 (contract "Contract gaps"): `reason` is `revert-changed` of a STALE_REVIEW result before any index change, or the eligibility reason of a refused index part.
 // An eligibility reason carries its remedy, as the review refusal does (plan.md D11: the renderer holds no text for these reasons).
 // T085 (data-model §9): `counts` holds each outcome. `files` holds the first 20 files that did not revert, in tree order.
-const RevertRun = z
-  .strictObject({
-    action: z.enum(REVERT_ACTIONS),
-    counts: z
-      .strictObject({ reverted: RevertCount, "unstaged-only": RevertCount, "not-changed": RevertCount, "changed-outside": RevertCount, "not-started": RevertCount })
-      .meta({ title: "RevertCounts" }),
-    files: z.array(RevertFileOutcome).max(DELETE_CONFIRMATION_PATHS),
-    foldersCreated: z.array(z.base64().min(1)).max(MULTI_FILE_ACTION_FILES * FILE_FACT_ENTRIES),
-    index: z.enum(["published", "none", "refused"]),
-    reason: z.enum(["revert-changed", ...INELIGIBLE_REASONS]).optional(),
-    remedy: WorkbenchRemedy.optional(),
-  })
-  .refine((r) => {
-    if (!Array.isArray(r.files) || typeof r.counts !== "object") return false;
-    const sum = REVERT_OUTCOMES.reduce((total, outcome) => total + r.counts[outcome], 0);
-    return (
-      sum >= 1 &&
-      sum <= MULTI_FILE_ACTION_FILES &&
-      (r.action !== "revert-lines" || sum === 1) &&
-      r.files.length === Math.min(sum - r.counts.reverted, DELETE_CONFIRMATION_PATHS) &&
-      r.files.every((f) => f.outcome !== "reverted") &&
-      REVERT_OUTCOMES.every((outcome) => r.files.filter((f) => f.outcome === outcome).length <= r.counts[outcome]) &&
-      (r.reason === undefined || (r.reason === "revert-changed" ? r.index !== "published" : r.index === "refused")) &&
-      (r.remedy !== undefined) === (r.reason !== undefined && r.reason !== "revert-changed")
-    );
-  })
-  .meta({ title: "RevertRun" });
+const revertRun = <A extends readonly [string, ...string[]], F extends typeof RevertFileOutcome | typeof HistoryRevertFileOutcome>(actions: A, file: F, title: string) =>
+  z
+    .strictObject({
+      action: z.enum(actions),
+      counts: RevertCounts,
+      files: z.array(file).max(DELETE_CONFIRMATION_PATHS),
+      foldersCreated: z.array(z.base64().min(1)).max(MULTI_FILE_ACTION_FILES * FILE_FACT_ENTRIES),
+      index: z.enum(["published", "none", "refused"]),
+      reason: z.enum(["revert-changed", ...INELIGIBLE_REASONS]).optional(),
+      remedy: WorkbenchRemedy.optional(),
+    })
+    .refine((r) => {
+      if (!Array.isArray(r.files) || typeof r.counts !== "object") return false;
+      const files = r.files as { outcome: string }[];
+      const sum = REVERT_OUTCOMES.reduce((total, outcome) => total + r.counts[outcome], 0);
+      return (
+        sum >= 1 &&
+        sum <= MULTI_FILE_ACTION_FILES &&
+        (!LINE_RUNS.includes(r.action) || sum === 1) &&
+        files.length === Math.min(sum - r.counts.reverted, DELETE_CONFIRMATION_PATHS) &&
+        files.every((f) => f.outcome !== "reverted") &&
+        REVERT_OUTCOMES.every((outcome) => files.filter((f) => f.outcome === outcome).length <= r.counts[outcome]) &&
+        (r.reason === undefined || (r.reason === "revert-changed" ? r.index !== "published" : r.index === "refused")) &&
+        (r.remedy !== undefined) === (r.reason !== undefined && r.reason !== "revert-changed")
+      );
+    })
+    .meta({ title });
+const RevertRun = revertRun(REVERT_ACTIONS, RevertFileOutcome, "RevertRun");
+// Feature 012 data-model §9: the 008 run result with `fileId` items.
+const HistoryRevertRun = revertRun(HISTORY_REVERT_ACTIONS, HistoryRevertFileOutcome, "HistoryRevertRun");
 // Contract Δ3 `runWorkbench` "Results": the observed effects. A failed step adds its `outputTail`. An unknown outcome names the action only.
 // A refusal before any step can carry the CONFLICTED count. A repeated request gets the `getOperation` result of its operation (contract §2).
 export const RunWorkbenchResult = z
@@ -2135,6 +2202,7 @@ export const RunWorkbenchResult = z
       .refine((r) => (r.code !== undefined) === (r.outcome === "error"))
       .meta({ title: "IgnoreSaveRun" }),
     RevertRun,
+    HistoryRevertRun,
     // Feature 010 data-model §4. `tag` is null when the fresh read finds no `refs/tags/<name>`.
     z
       .strictObject({ action: z.literal("reset"), mode: z.enum(RESET_MODES), head: Head, refs: RefChanges, trackedChanges: Count, outputTail: OutputTail.optional() })
@@ -2153,7 +2221,7 @@ export const RunWorkbenchResult = z
       .meta({ title: "PickRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),
@@ -2224,6 +2292,8 @@ export const CommitFile = z
   .strictObject({
     changesId: Identifier,
     fileId: Count,
+    // Feature 012 contract Δ3: the service retains the patch section of this read under `patchId`. Each read gives a new ID.
+    patchId: Identifier,
     facts: z
       .strictObject({
         rename: z.strictObject({ oldPath: PathBytes, score: z.int().min(0).max(100) }).meta({ title: "RenameFact" }).optional(),

@@ -220,7 +220,7 @@ Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, rep
 | P3 | `diff --quiet` exits with a clean filter in the working variant. | T006, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
 | P4 | "Parent → working file" on a rename pairs the old and the new path. | T007, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
 | P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 | Scratch run on the reference PC (R8): every edit verb of an unsafe type opens an editor. Tracked test in `tests/windows/file-tools-facts.test.ts` open. |
-| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 | Open. Tracked test in `tests/windows/file-tools-facts.test.ts`. |
+| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 (Open with only) | Open with: open, only if the case can run without opening a file. Zone prompt: unverified and not probed, because `ShellExecuteExW` opens the file when no prompt shows. The shell handles it through fakes (T037, T040). |
 | P7 | WebView2 key delivery of F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, the F4 family, Ctrl+S, F2, and B. | T066 (WP0, an app-folder copy built from this branch, before T050) | Open. |
 | P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
 | P9 | A type-changed row gives 1 or 2 helper calls. | T011, case of T013 | Scratch run on Windows: one call (R8). Tracked test and WSL run open (T013). |

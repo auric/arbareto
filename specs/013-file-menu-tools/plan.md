@@ -183,13 +183,13 @@ Environment policy `difftool` (`contracts/git-environment.json`):
 
 Guards:
 - The service applies the trust action `open` (D4) before it sends `shellOpen`.
-- The shell walks the path as reveal does (`process_requests.rs:1215-1260`, `file_facts::below`, the no-reparse walk). It refuses a link in the final component (reveal accepts one), a folder, and an absent path. On WSL, a Linux name without an exact UNC form refuses `path` (`wslIdentityPath`, `wsl-route.ts:69-74`).
+- The shell walks the path as reveal does (`process_requests.rs:1215-1260`, `file_facts::below`, the no-reparse walk). It refuses a link in the final component with `link` (reveal accepts one), a reparse point at a folder component with `path` (the walk opens each folder without following a reparse point, `process_requests.rs:1239`), a folder, and an absent path (spec FR-026). On WSL, a Linux name without an exact UNC form refuses `path` (`wslIdentityPath`, `wsl-route.ts:69-74`).
 - Open and Open with…, for the working file and for the version copy: `AssocIsDangerous(PathFindExtensionW(name))` TRUE refuses `dangerous` before any launch. Open with… gets the same check, because its dialog preselects the default handler. The reason code is `dangerous` in both cases. The renderer picks the D12 text by the `version` of the request (spec FR-024).
 - `ShellExecuteExW` runs with `lpVerb` NULL (the default verb), `SEE_MASK_NOASYNC`, the main-window HWND, and `lpDirectory` NULL. It never passes the repository folder and never sets `SEE_MASK_NOZONECHECKS`. It runs on a new STA thread (the `links.rs:52-59` pattern).
 - Open with…: `SHOpenWithDialog(hwnd, {file, OAIF_EXEC})`.
 - Edit (F4): `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")`. `S_OK` launches with the verb "edit". Any other HRESULT refuses `no-edit-verb`, and the reason names "Open with…". Probe P5 recorded `0x80070483` for a missing verb on the reference PC (U3); the rule needs only `S_OK`. There is no automatic fallback. The check runs at activation. Edit is allowed for dangerous types, because the edit verb opens an editor (P5, T008; note N-2).
 - No Mark of the Web and no `IAttachmentExecute` (research R6.5).
-- A canceled dialog or zone prompt answers `canceled` (P6, T009).
+- A canceled dialog or zone prompt answers `canceled`. P6 (T009) probes only the Open with Cancel code. The zone-prompt Cancel code stays unverified (research R7), and T037 and T040 test it through fakes.
 
 Contract:
 - Public `openFile {repositoryId, source: {changesId, fileId} | {entryId}, version: "working" | "revision", verb: "open" | "openWith" | "edit"}`. Edit only on `working`. The service resolves the path. The renderer never sends one.
@@ -234,7 +234,7 @@ Review refusals:
 - no intent-to-add, assume-unchanged, or skip-worktree flag (`index-flag`, `revert.ts:264`);
 - no unmerged entry and no unfinished operation;
 - the working source is a regular file, with its identity and digest bound (`factsOf`, `revert.ts:123`), else `absent` or `link`;
-- the target is strict UTF-8 (`path`), every component passes `isComponent` (`target-name`), and the target differs from the source (`same-path`);
+- the target is strict UTF-8 (`path`), every component passes `isComponent` (`target-name`), and the target differs from the source (`same-path`). The `isComponent` rule also applies to WSL renames, because Windows reaches the WSL files through UNC paths (main-session decision of 2026-11-25);
 - `ls-files --stage -z -- <to>` lists no entry at the target or below it (`target-tracked`);
 - the target's parent chain holds only directories (`target-folder`), and the target does not exist (`target-exists`);
 - on Windows, a target that opens to the source's file ID refuses `case-only`.
@@ -419,7 +419,7 @@ Task T002 adds short "Superseded in part by 013 (2026-11-25): …" notes at the 
 2. Git never chooses a diff tool. Every `git difftool` call has `--tool=<name>` and `--no-prompt`.
 3. Git never writes a working file for Rename or Stop tracking. The shell moves the file on the verified handle and never replaces a target.
 4. The index publication is atomic and verified (`multi-publish.ts`, `file-publish.ts`).
-5. A repository program runs only after trust approval (classes `difftool`, `revision`).
+5. A repository program runs only after trust approval (classes `difftool`, `revision`). A Windows program for a repository file starts only after the trust action `open` passes.
 6. No open request sets `SEE_MASK_NOZONECHECKS` or passes the repository folder as the working folder.
 7. The renderer never sends a path, a tool name, or a save target.
 8. Save as never writes inside the worktree root, the Git directory, or the common directory.

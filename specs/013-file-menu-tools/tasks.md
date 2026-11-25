@@ -43,7 +43,7 @@ description: "Task list for the File menu: tools and OS actions feature"
 
 ## Phase 1: WP0 — plan documents, doc notes, mockup, and probes
 
-**Agent**: implementer (T001, T002); frontend-implementer with the `arbareto-ux` skill, no code (T003); implementer writes and scout runs the probes (T004 to T013, T066, T079); the main session presents the budgets to the user (T065).
+**Agent**: implementer (T001, T002, T080, and the doc fixes of T014); frontend-implementer with the `arbareto-ux` skill, no code (T003); implementer writes and scout runs the probes (T004 to T013, T066, T079); the main session presents the budgets to the user (T065).
 
 ### Documents and mockup
 
@@ -59,7 +59,7 @@ description: "Task list for the File menu: tools and OS actions feature"
 - [ ] T006 Probe P3, a case of T013 in `tests/git/file-tools-facts.test.ts`: `git diff --quiet --no-ext-diff --no-textconv -M -l1000 <rev> -- <p>` on a file with a clean filter and an equal working file; record the exit code. Depends on T005. Scratch run 2026-11-25 (research.md R8); tick after the tracked test runs green with ORIGIN lines.
 - [ ] T007 Probe P4, a case of T013 in `tests/git/file-tools-facts.test.ts`: `git difftool --tool=stub --no-prompt -M -l1000 <base> -- <new> <old>` on a renamed file; record whether one call pairs the old and the new path. Depends on T006. Scratch run 2026-11-25 (research.md R8); tick after the tracked test runs green with ORIGIN lines.
 - [ ] T008 Probe P5 and U3 in `tests/windows/file-tools-facts.test.ts` (new; FFI, skip off Windows): `AssocIsDangerous` and `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` with the HRESULT for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`; also `.vbs` and `.msi`. For each type with an edit verb that `AssocIsDangerous` marks, print the edit command string from `AssocQueryStringW` only. The test never starts the command and never opens a file. Record the OS build and the architecture. `Local: Windows`. Depends on T001. Scratch run 2026-11-25 (research.md R8); tick after the tracked test runs green with ORIGIN lines. The scratch run showed an editor for every unsafe type with an edit verb, so FR-025 and note N-2 stay.
-- [ ] T009 Probe P6: add cases to `tests/windows/file-tools-facts.test.ts`: the HRESULT of `SHOpenWithDialog` with `OAIF_EXEC` after Cancel, driven by UIA, and of `ShellExecuteExW` after Cancel of a zone prompt on a test file with `Zone.Identifier` ZoneId=3. The fixture file holds only inert text. UIA cancels each dialog within a timeout, and the Job process records must show that no process starts. Open gap: when no zone prompt shows, `ShellExecuteExW` opens the file. The test must prove the prompt before the call or skip that case with a reason, and the agent reports it to the main session. `Local: Windows`. Depends on T008.
+- [ ] T009 Probe P6: add a case to `tests/windows/file-tools-facts.test.ts`: the HRESULT of `SHOpenWithDialog` with `OAIF_EXEC` after Cancel, driven by UIA within a timeout, on a fixture file with inert text. The Job process records must show that no process starts. The case runs only when the implementer shows that it cannot open the file; otherwise T009 drops it and records P6 as unverified in research.md R7. The zone-prompt Cancel probe is dropped: `ShellExecuteExW` opens the file when no prompt shows. Its HRESULT stays unverified, and T037 and T040 handle it through fakes. `Local: Windows`. Depends on T008.
 - [ ] T010 Probe P8, a case of T013 in `tests/git/file-tools-facts.test.ts`: with `GIT_DIFFTOOL_EXTCMD` set in the environment, record whether `git difftool --tool=stub` runs the stub or the `EXTCMD` program. Depends on T007. Scratch run 2026-11-25 (research.md R8); tick after the tracked test runs green with ORIGIN lines.
 - [ ] T011 Probe P9, a case of T013 in `tests/git/file-tools-facts.test.ts`: a type-changed row (file to symbolic link); record the number of helper calls and the sides. Depends on T010. Scratch run 2026-11-25 (research.md R8); tick after the tracked test runs green with ORIGIN lines.
 - [ ] T012 Probe P10, a case of T013 in `tests/git/file-tools-facts.test.ts`: a stub that exits 1; record the `git difftool` exit code with and without `--trust-exit-code`. Depends on T011. Scratch run 2026-11-25 (research.md R8); tick after the tracked test runs green with ORIGIN lines.
@@ -159,7 +159,7 @@ description: "Task list for the File menu: tools and OS actions feature"
 
 ## Phase 7: WP5a — frontend: keys, submenus, menu model
 
-**Agent**: frontend-implementer (preloads `vercel-react-best-practices` and `web-design-guidelines`). Depends on T017, the mockup T003, and 012 T037 (scope `commitFileList`).
+**Agent**: frontend-implementer (preloads `vercel-react-best-practices` and `web-design-guidelines`). Depends on T017, the mockup T003, probe P7 (T066, in WP0), and 012 T037 (scope `commitFileList`).
 
 ### Tests (write first; do not edit `tests/groups.json`)
 
@@ -249,13 +249,13 @@ T065 (budgets) and T066 (probe P7) moved to Phase 1; their IDs stay.
 | --- | --- |
 | FR-001, SC-013 (authoritative facts only) | T004 to T013, T079, T018, T019, T074 |
 | FR-002 (IDs only) | T015, T058, T064 |
-| FR-003, FR-016, FR-059, SC-003 (trust) | T004, T006, T020, T026, T038, T041, T058 |
+| FR-003, FR-016, FR-059, SC-003 (trust) | T004, T006, T020, T026, T027, T038, T041, T058, T063 |
 | FR-004 (logs) | T021 |
 | FR-005 to FR-008, SC-002 (tool resolution) | T005, T019, T025 |
 | FR-009 to FR-015, SC-001 (variants, sides, equality) | T004, T006, T007, T011, T018, T025 |
 | FR-017 to FR-020, SC-004 (processes, status, close) | T012, T018, T039, T042, T058, T068 |
 | FR-021, FR-050, FR-052, SC-009 (keys) | T050, T054, T057, T066 |
-| FR-022, FR-028 to FR-030, SC-006 (revision copies) | T009, T021, T027, T044, T048 |
+| FR-022, FR-028 to FR-030, SC-006 (revision copies) | T009, T021, T027, T037, T044, T048 |
 | FR-023 to FR-027, SC-005 (open guards) | T008, T009, T037, T040, T043, T044, T068 |
 | FR-031 to FR-034, SC-007 (Save as, `in-repository`) | T079, T022, T027, T038, T041, T068, T070 |
 | FR-035 to FR-040, FR-048, SC-008 (rename) | T030, T033, T046, T047, T049, T059, T062 |

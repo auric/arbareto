@@ -50,7 +50,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | Three new public operations and two workbench actions with zod schemas (contract Δ1 to Δ3). The renderer sends a listing ID, file IDs, a variant, a version, and a verb. The service resolves every path. The save target comes from the shell's own dialog. Each process has a bound and Cancel. | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository with a stub diff tool or Git's own commands as the oracle (D14). Refusal fixtures assert an unchanged index digest and unchanged working bytes. | Pass |
 | V. Untrusted repositories | Two new trust classes, `difftool` and `revision`, and the new trust action `open` (D4). A repository-set tool, filter, `diff.<x>.command`, or `core.fsmonitor` asks first. Open, Open with…, Edit, and the version items follow the trust v2 state: they ask when the repository is untrusted or changed. The `difftool` environment policy strips `GIT_DIFFTOOL_EXTCMD` and the other overrides. Unsafe file types never open through the default verb (D5). File names and paths show as plain text. | Pass, note N-2 |
-| VI. Platform evidence | Packaged Windows tests for the keys, menus, dialogs, process ends, and budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R7 has a probe task. | Pass |
+| VI. Platform evidence | Packaged Windows tests for the keys, menus, dialogs, process ends, and budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R7 has a probe task. T068 drives an IME composition with F3, F2, and B through CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list. | VI not met: packaged IME unverified; user waiver recorded. The row reads Pass only after the T068 IME case passes and control mutation 8 turns it red (T075). The constitution has no waiver clause. |
 | VII. Accessible and measured | Every new item has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. Submenus work with the keyboard (D11). The budgets below are proposals. The user fixes them in WP0 task T065, before WP1 starts. | Pass, after T065 |
 | VIII. Locked dependencies | No new package and no new crate are planned. A `windows` crate feature change regenerates `Cargo.lock` in the same change (T036). | Pass, after T036 |
 | IX. One planning process | All artifacts stay in `specs/013-file-menu-tools`. The contract lists only deltas. The earlier specs get short "Superseded in part by 013" notes (D15). | Pass |
@@ -61,7 +61,9 @@ Notes from the second check:
 - **N-3 (I, Save as)**: Save as refuses every target inside the worktree root, the Git directory, or the common directory with `in-repository` (user answer of 2026-11-25). So Save as never replaces a working file or a Git file, and it needs no 008 identity checks.
 - **N-4 (Delivery Gates)**: safety tests (SC-002 to SC-008), trust boundaries (SC-003), accessibility (SC-012), budgets (SC-010), and platform qualification (WP6, WP7) are defined here. Task T074 is the independent review.
 
-No violation, so Complexity Tracking stays empty.
+- **N-5 (VI, packaged IME)**: Row VI is not met until T068 gives the CDP IME evidence and control mutation 8 turns that case red in T075. Complexity Tracking records it. When the harness cannot drive the composition, T068 stops and asks the user for a waiver. The test does not skip silently.
+
+Row VI is the only open violation. Complexity Tracking records it.
 
 ## Project Structure
 
@@ -183,7 +185,8 @@ Environment policy `difftool` (`contracts/git-environment.json`):
 
 Guards:
 - The service applies the trust action `open` (D4) before it sends `shellOpen`.
-- The shell walks the path as reveal does (`process_requests.rs:1215-1260`, `file_facts::below`, the no-reparse walk). It refuses a link in the final component with `link` (reveal accepts one), a reparse point at a folder component with `path` (the walk opens each folder without following a reparse point, `process_requests.rs:1239`), a folder, and an absent path (spec FR-026). On WSL, a Linux name without an exact UNC form refuses `path` (`wslIdentityPath`, `wsl-route.ts:69-74`).
+- The shell walks the path as reveal does (`process_requests.rs:1215-1260`, `file_facts::below`, the no-reparse walk). It refuses a link in the final component with `link` (reveal accepts one), a name-surrogate reparse point at a folder component with `path` (the walk opens each folder without following a reparse point, `process_requests.rs:1239`), a folder, and an absent path (spec FR-026).
+- The walk classifies a reparse point by the `NAME_SURROGATE` bit of its tag (`file_facts.rs:1277`). A name-surrogate tag gives a link fact. Other tags, such as a OneDrive placeholder or a WOF-compressed file, are not refused for their tag. At the final component they get the fact of their type (`file_facts.rs:1280-1297`). At a folder component where the open stops, the walk gives `Other` (`file_facts.rs:1281`), and `shellOpen` refuses `path`, as reveal refuses a non-file fact (`process_requests.rs:1243-1258`). On WSL, a Linux name without an exact UNC form refuses `path` (`wslIdentityPath`, `wsl-route.ts:69-74`).
 - Open and Open with…, for the working file and for the version copy: `AssocIsDangerous(PathFindExtensionW(name))` TRUE refuses `dangerous` before any launch. Open with… gets the same check, because its dialog preselects the default handler. The reason code is `dangerous` in both cases. The renderer picks the D12 text by the `version` of the request (spec FR-024).
 - `ShellExecuteExW` runs with `lpVerb` NULL (the default verb), `SEE_MASK_NOASYNC`, the main-window HWND, and `lpDirectory` NULL. It never passes the repository folder and never sets `SEE_MASK_NOZONECHECKS`. It runs on a new STA thread (the `links.rs:52-59` pattern).
 - Open with…: `SHOpenWithDialog(hwnd, {file, OAIF_EXEC})`.
@@ -212,12 +215,13 @@ Contract:
   - The shell opens the chosen folder (for one file, the parent folder of the dialog target) with `FILE_FLAG_BACKUP_SEMANTICS` and without `FILE_FLAG_OPEN_REPARSE_POINT`, as the write would follow it (the `bootstrap::open` pattern, `bootstrap.rs:103-112`). It keeps this handle open until the action ends.
   - It reads the normalized final path of that handle with `GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED | VOLUME_NAME_GUID)`. It opens the worktree root, the Git directory, and the common directory the same way and reads the same path for each. The service sends these three paths with the forwarded request. The renderer sends none of them.
   - A match refuses `in-repository`: one of the three final paths equals the final path of the chosen folder, or is a prefix of it that ends at a component boundary. The compare is exact, by UTF-16 code units, on the paths that Windows returns.
-  - A failed open, a failed identity read, or a failed final-path read refuses `unreadable` with the Save as text of D12. Research R7 P11 (T079) records what Windows returns for a junction, a symbolic-link folder, a mounted-volume folder, an SMB share, and a OneDrive folder before WP4a starts.
+  - It reads the identity of each of these four handles with `GetFileInformationByHandleEx(FileIdInfo)`: the volume serial number and the 128-bit file ID (the `bootstrap::file_identity` pattern, `bootstrap.rs:153-166`).
+  - A failed open, a failed `FileIdInfo` identity read, or a failed final-path read refuses `unreadable` with the Save as text of D12. Research R7 P11 (T079) records what Windows returns for a junction, a symbolic-link folder, a mounted-volume folder, an SMB share, and a OneDrive folder before WP4a starts.
   - A link or a junction is never refused as such. This replaces the earlier rule that refused a reparse point in the chain with `path`, and the earlier default "Save as may replace a working file" (note N-3).
   - One file: a new `Native::pick_save_file(name)`, an `IFileSaveDialog` with `FOS_OVERWRITEPROMPT|FOS_NOREADONLYRETURN|FOS_FORCEFILESYSTEM`, the name preset, and "All files".
   - Several files: the existing `pick_titled_folder`.
   - Cancel answers `canceled` and forwards nothing.
-- Who writes: the shell writes every saved file relative to the folder handle that it checked and kept open, with the relative `NtCreateFile` pattern (`file_facts::create_relative`, `file_facts.rs:788-811`, `OBJ_DONT_REPARSE`). The service only streams the bytes to the shell. The byte frame between the service and the shell is an open item for T015 (contract Δ4).
+- Who writes: the shell writes every saved file relative to the folder handle that it checked and kept open, with the relative `NtCreateFile` pattern (`file_facts::create_relative`, `file_facts.rs:788-811`, `OBJ_DONT_REPARSE`). The service only streams the bytes to the shell. The byte frame between the service and the shell is an open item for T015 (contract Δ4). T015 fixes its bounds (bytes per frame, per file, and per action) and its Cancel behavior before WP2 and WP4a write code.
 - One file: the shell creates a sibling `.<name>.<uuid>.arbareto-save` below the kept handle with create-new, writes the streamed bytes, then renames it over the target (the dialog prompt was the consent). Cancel or a failure removes the temp file, and the target stays unchanged.
 - Several files: the layout is the paths below the longest common folder, by component. Every component of each target passes `isComponent`, else the action refuses `name` before any write. Any existing target refuses the whole action with `exists` and lists the targets before any write. The shell writes through the no-reparse walk below the kept folder handle, with create-new, and creates folders. Cancel, or a failure to create a file or a folder, removes every file and empty folder that this action created.
 - Bytes and trust as in D6: class `revision`, the component rule, and refusals for submodule, link, deleted, and folder rows.
@@ -352,7 +356,12 @@ Trust dialog lines: "Git runs them when you open a diff tool." and "Git runs the
 - The exec-path check uses `test -f` in the distro.
 - Rename: the `stat` identity check, `ln -- old new`, then `rm -- old`, with the `both-names` result (D8).
 - Revision copies and Save as: bytes through the distro Git pipe.
-- The `in-repository` check for a WSL repository: a chosen folder with a `wslIdentityPath` form in the repository's distro (`wsl-route.ts`) gets the 001 §11 identity probe (`id <inode> <type>:<fsid>` through `stat --dereference`) for itself and each parent folder inside the distro. A match of any of these with the identity of the worktree root, the Git directory, or the common directory refuses `in-repository`. A reply without an `id` line, or a failed probe, refuses `unreadable`. Any other chosen folder is outside the repository: the WSL roots lie on ext4 in the distro, so a Windows folder cannot alias a root (001 contracts/operations.md:1663). T070 tests both cases.
+- The `in-repository` check for a WSL repository:
+  - The shell opens the chosen folder as D7 does and keeps the handle. It selects the rule from the final path of that opened handle (`GetFinalPathNameByHandleW`), never from the dialog text. A Windows directory symlink or junction to the WSL share thus selects the WSL rule. Research R7 P11 records which name form Windows returns for a handle on the WSL share.
+  - A final path with a `wslIdentityPath` form in the repository's distro (`wsl-route.ts`): the shell resolves its Linux path in the distro with `realpath -e --` (an OS fact; argument array, literal path). It runs the 001 §11 identity probe (`id <inode> <type>:<fsid>` through `stat --dereference`) on that canonical path and on each of its parent folders. A match of any of these with the identity of the worktree root, the Git directory, or the common directory refuses `in-repository`. A `realpath` exit other than 0, a reply without an `id` line, or a failed probe refuses `unreadable`.
+  - A distro symlink in the chosen path resolves in the distro, so a relative or an absolute symlink to a repository folder refuses `in-repository`. Whether Windows follows a distro symlink over the WSL share is unverified. P11 records it, and T079 updates this rule and T070 when Windows does not follow one.
+  - Any other final path is outside the repository. The final path follows every Windows link and junction, so a Windows path that leads into the distro share has a `wslIdentityPath` form, and the WSL roots lie on ext4 in the distro (001 contracts/operations.md:1663).
+  - T070 tests these cases.
 - Windows open items: the exact UNC form of the path, else `path`.
 - "Copy WSL path(s)": `linuxPathOf`.
 
@@ -378,7 +387,7 @@ Rust tests (fakes):
 - link and absent paths refuse;
 - the save dialog returns `Some`, `None`, or `Err`;
 - the save writes, relative to the kept folder handle: the target is replaced only after a complete write; a failure mid-write leaves the target unchanged and no temp file; the several-file layout; Cancel and a create failure remove every created file and empty folder;
-- the save target check refuses `in-repository` when a repository final path equals the chosen folder's final path or is a component prefix of it, passes a link or a junction outside the repository, and refuses `unreadable` when an open or a final-path read fails;
+- the save target check refuses `in-repository` when a repository final path equals the chosen folder's final path or is a component prefix of it, passes a link or a junction outside the repository, and refuses `unreadable` when an open, the `FileIdInfo` identity read, or a final-path read fails;
 - `fileMove`: an existing target, an identity mismatch, case-only;
 - the revisions cleanup keeps a folder whose mutex is held;
 - the `difftool` environment strips `GIT_DIFFTOOL_EXTCMD`.
@@ -386,11 +395,11 @@ Rust tests (fakes):
 Frontend tests: `shortcuts-013` (every key in every scope; F3 superseded only inside `FILE_TOOL_SCOPE`; IME; editable fields; a held F3 with `repeat` events starts one action), the menu groups, order, reasons, and keyboard submenus, the copy-path texts, sort and group with a profile reload, and the rename dialog.
 
 Packaged tests (app-folder copy, UIA/CDP):
-- F3 starts the GUI stub from `merge-tool-fixture.ts` in the operation Job; the stub is gone 5 s after close (SC-008).
+- F3 starts the GUI stub from `merge-tool-fixture.ts` in the operation Job; the stub is gone 5 s after close (SC-004).
 - A stub save to the working file shows in the Commit view after its refresh (spec FR-015).
 - Open and Edit go to the stub through a test-only HKCU association, removed in `finally` (unverified without a restart, T067). Ctrl+F3 on a `.bat` file starts nothing.
 - UIA drives the native Save dialog.
-- F3, F2, and B during an IME composition do nothing.
+- F3, F2, and B during an IME composition do nothing. T068 drives the composition through CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list, not on an editable field. Control mutation 8 must turn this case red (constitution VI, note N-5).
 - Keys P7 (T066, WP0) on an app-folder copy built from this branch; the packaged test repeats the key delivery on the 013 build.
 
 WSL (`Ubuntu-26.04`): the difftool stub, the `ln`/`rm` rename, the distro `cat-file`, and the Copy WSL path text.
@@ -403,6 +412,7 @@ Control mutations (each must turn its suite red):
 5. Drop the staged check in Stop tracking.
 6. The page handler claims F3 inside `FILE_TOOL_SCOPE`.
 7. Drop the size bound.
+8. Drop the composing guard of the region handlers (D11, `event.isComposing`). T075 packages a build of the mutated source and runs the T068 IME case once on it. The run prints `ORIGIN` with the SHA-256 of the mutated app. The case must turn red. Then T075 packages the unmutated source again. Research R8 records the result. If the case stays green, the T068 run is no evidence, and row VI stays "VI not met: packaged IME unverified; user waiver recorded".
 
 ### D15 Earlier spec lines and docs
 
@@ -411,7 +421,7 @@ Task T002 adds short "Superseded in part by 013 (2026-11-25): …" notes at the 
 - `specs/002-full-history/spec.md:202` (FR-040) and `specs/002-full-history/plan.md:232` (D6 shortcuts).
 - `specs/004-workbench-ux/spec.md:537` (FR-069), `:538` (FR-070), `:469` (FR-097), `:527` (FR-062), and `:580` (FR-087).
 - `specs/001-desktop-qualification/contracts/operations.md` §5 (`:386`), §6 "Channel frames" (`:681`), §7 the value display allowlist (`:1045`) and the repository-controlled resolution (`:1097`).
-- `specs/012-revert-from-history/plan.md` D10 and `tasks.md` T032: the "Copy path" group gives way to the 013 group 2. This line exists only after the 012 scope update. Also fix the S/Shift+S inconsistency that the 013 design noted between the 012 plan and tasks. The 013 docs did not locate it (tasks.md T002).
+- `specs/012-revert-from-history/plan.md` D10 and `tasks.md` T032: the "Copy path" group gives way to the 013 group 2. This line exists only after the 012 scope update (012 commit b3dd9b8c). Task T080, not T002, adds these 012 notes after that commit is merged into the 013 branch. Also fix the S/Shift+S inconsistency that the 013 design noted between the 012 plan and tasks. The 013 docs did not locate it (tasks.md T002).
 
 ### Invariants
 
@@ -474,7 +484,7 @@ Main risks:
 - WP3: the index publication order.
 - WP5b starts only after 012 WP5 merges.
 - Edit opens a dangerous type through its own edit verb (note N-2). The trust action `open` limits this to trusted repositories.
-- The `in-repository` check of Save as compares the final paths of open handles (D7). A folder kind without a final path refuses `unreadable`; P11 (T079) records which kinds these are.
+- The `in-repository` check of Save as compares the final paths of open handles (D7). A folder kind without a final path refuses `unreadable`; P11 (T079) records which kinds these are. For a WSL repository, the final path of the handle selects the distro rule of D13; P11 records the name form of the WSL share and whether Windows follows a distro symlink.
 
 ## Agent context
 
@@ -482,4 +492,6 @@ No agent context file changes. `CLAUDE.md` stays unchanged.
 
 ## Complexity Tracking
 
-No violation.
+| Violation | Why it stays | Exit |
+| --- | --- | --- |
+| VI. Platform evidence: packaged IME unverified | No packaged IME result exists yet. The constitution has no waiver clause, so a waiver does not make the row Pass. | T068 passes its CDP IME case, and control mutation 8 turns it red in T075 (research R7 IME row). |

@@ -35,7 +35,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 - Resolved path: the worktree path of the entry (`working`), or the revision copy path (`revision`, §5).
 - Private `shellOpen {operationId, repositoryId?, path, verb}`. Root: the worktree or the revisions folder.
 - Service check first: the trust action `open` (plan D4), for both sources. A stored or a session approval passes. The states `untrusted` and `changed` ask before the service sends `shellOpen`. An input-limited listing refuses with the existing trust text.
-- Shell checks in order: the no-reparse walk below the root; final component not a link; not a folder; present; for `open` and `openWith`, `AssocIsDangerous` FALSE; for `edit`, `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` = `S_OK`.
+- Shell checks in order: the no-reparse walk below the root (a name-surrogate reparse point, by the `NAME_SURROGATE` bit of its tag, `file_facts.rs:1277`, refuses `path` at a folder component; another tag gets the fact of its type at the final component and is not refused for its tag; a folder component where the open stops gives `Other` and refuses `path`, plan D5); final component not a link; not a folder; present; for `open` and `openWith`, `AssocIsDangerous` FALSE; for `edit`, `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` = `S_OK`.
 - Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{win32}`.
 
 ## 5. Revision copy
@@ -48,7 +48,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 ## 6. Save plan
 
-- Repository paths: `{worktreeRoot, gitDir, commonDir}` as the service knows them. The service sends them with the forwarded request. The shell opens each one and reads its normalized final path (`GetFinalPathNameByHandleW`, `VOLUME_NAME_GUID`). On WSL, the shell uses the 001 §11 identity probe instead (plan D13).
+- Repository paths: `{worktreeRoot, gitDir, commonDir}` as the service knows them. The service sends them with the forwarded request. The shell opens each one, reads its `FileIdInfo` identity (`GetFileInformationByHandleEx`), and reads its normalized final path (`GetFinalPathNameByHandleW`, `VOLUME_NAME_GUID`). On WSL, the final path of the opened chosen-folder handle selects the rule: a folder in the repository's distro resolves with `realpath -e` in the distro and gets the 001 §11 identity probe for the canonical path and its parents (plan D13).
 - Writer: the shell. It writes each file relative to the chosen-folder handle that it checked and kept open (relative `NtCreateFile`). The service only streams the bytes.
 - One file: `{target, temp: ".<name>.<uuid>.arbareto-save"}`. The shell creates the temp file with create-new, writes the streamed bytes, then renames it over the target.
 - Several files: `{folder, items: [{fileId, relative}]}`. `relative` = the path below the longest common folder, by component. `created: [paths and folders]` for the Cancel and create-failure cleanup.

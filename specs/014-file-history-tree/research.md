@@ -42,6 +42,8 @@ The facts below come from the plan design of 2026-11-25, the Git Extensions rese
 
 - `ls-tree -z -l <tree>` prints `<mode> SP <type> SP <oid> SP <%7s size> TAB <name> NUL`. The size is `-` for a tree or a gitlink (005 contract Δ3 `readBlame` step 1, builtin/ls-tree.c:233).
 - The record format was verified on the reference PC during the plan design.
+- Blobless clone (2026-11-25, Git 2.56.0.windows.2, a local scratch clone with `remote.origin.partialclonefilter` `blob:none`): `git --no-lazy-fetch ls-tree -z -l <old commit>` printed the size `BAD` for the missing blob and exited 0.- Same clone: `git --no-lazy-fetch cat-file --batch-check` printed `<oid> missing` for the missing blob and `<oid> blob 6` for a present blob, and exited 0. git-cat-file(1) "BATCH OUTPUT" documents the `<object> SP missing` line.
+- Decision: the listing uses `ls-tree -z` without `-l`. The selected blob's size comes from `cat-file --batch-check`, and `missing` maps to `OBJECT_MISSING` (plan.md D5). A `BAD` field has no documented meaning, so the no-heuristics rule forbids its parse.
 
 ## R3 Git Extensions behavior (source read, nothing run)
 
@@ -87,9 +89,12 @@ H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commi
 | `GIT_ICASE_PATHSPECS` and the other `GIT_*_PATHSPECS` values from the user's environment can make `--literal-pathspecs` reads exit 128 or change matches | T010 probes each variable. T012 removes them in the environment policy when the probe confirms an effect. |
 | The `revision.c` anchors for 2.55 and 2.56 | T010 checks the behavior on the selected Git and in `Ubuntu-26.04`, not the line numbers. |
 | The Git Extensions facts from DeepWiki, the Ctrl+Shift+H key, and the default rename following | Behavior reference only. The mockup review (T005) shows the user each difference. |
-| WebView2 delivers Ctrl+Shift+H to the page | T037 probes it in the packaged build. |
-| The T reveal spawn cost on Windows | T037 measures depth 1, 8, and 64. T038 fixes B7 with the user. |
+| WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in the packaged build before T035. T037 checks the delivery of the real action after T036. |
+| The T reveal spawn cost on Windows | T047 fixes B7 with the user before T007. T037 measures depth 1, 8, and 64 and checks depth 8 against B7. |
 | File tree content shows stored bytes, with no `autocrlf`, `ident`, or encoding conversion | T021 fixtures with each attribute. |
+| The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. |
+| A packaged harness can drive an IME composition | T039 uses CDP `Input.imeSetComposition` when no IME driver exists. When that also fails, the case is a recorded skip with a reason (precedent: `tests/windows/spelling-packaged.test.ts:516-519`). |
+| 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (P4) | Open item for feature 005. 014 does not change 005. `BlameTreeFile` runs step 1 unchanged, so Blame from the File tree inherits the exposure. T048 records the follow-up. |
 | The Working directory and Index rows above a path-filtered list stay unchanged | T032 DOM test. |
 
 ## R6 Fixture gap
@@ -100,4 +105,4 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 ## R7 Evidence log
 
-Empty. Tasks T011, T037, T040, T043, and T044 add `OBSERVATION` lines with the date and the versions.
+Empty. Tasks T011, T021, T037, T039, T040, T043, T044, and T049 add `OBSERVATION` lines with the date and the versions. Task T047 adds the budget approval.

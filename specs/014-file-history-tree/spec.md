@@ -63,7 +63,7 @@ A developer marks one or more rows in the file list and presses F. The History l
 11. **Given** a search that runs. **When** I select Cancel. **Then** the search stops within one second. The view shows no final count.
 12. **Given** a file named `a*b[1].txt` beside `ab1.txt`. **When** I press F on `a*b[1].txt`. **Then** only the commits that change `a*b[1].txt` show. The name has no pattern meaning.
 13. **Given** a row whose path is not valid UTF-8. **When** I open the row menu. **Then** F and H are unavailable with the 001 path reason.
-14. **Given** 33 marked rows. **When** I open the row menu. **Then** F is unavailable, and the reason states the limit of 32 paths.
+14. **Given** marked rows that give 33 distinct paths, old paths of renamed rows included. **When** I open the row menu. **Then** F is unavailable, and the reason states the limit of 32 paths. 32 marked rows with one renamed row also give 33 paths.
 
 ---
 
@@ -110,7 +110,7 @@ A developer presses T on a row in the file list. The "Changed files" region swit
 9. **Given** a row that the commit deleted. **When** I open the row menu. **Then** "Show in File tree" is unavailable with the reason "This file is not in this commit."
 10. **Given** a folder row. **When** I press T. **Then** the tree reveals and expands that folder.
 11. **Given** the focus in the tree. **When** I use the arrow keys, Home, and End. **Then** the focus moves inside the tree as in the 005 file tree. The tree is one Tab stop.
-12. **Given** a folder with more entries than the plan bound. **When** I expand it. **Then** the folder states the limit and shows no partial list.
+12. **Given** a folder with more entries, or more name bytes, than the plan bounds. **When** I expand it. **Then** the folder states the limit and shows no partial list.
 
 ---
 
@@ -139,7 +139,8 @@ A developer works in a repository inside a WSL distribution. H, F, and T work as
 - The Working directory and Index rows show above the list (002 FR-013). They stay unchanged above a path-filtered list.
 - A path filter is active, and the user opens another repository. The path filter belongs to the view, so the new view has none.
 - The user presses H, F, or T during an IME composition or in an editable field. Nothing happens.
-- The File tree reveals a path deeper than 64 folders. The reveal stops with the limit stated.
+- The File tree reveals a path with more than 64 components (data-model §5). The reveal stops with the limit stated.
+- The clone lacks the blob of the selected file, as a blobless partial clone does. The content read ends with the missing-object reason and its remedy. The folder listing still shows, because it reads no blob. Arbareto downloads nothing.
 - A tree record has an unknown kind or a "/" in its name. The read fails with the malformed-output error.
 - The file content has more than 100,000 lines. The right region states the limit and shows no content.
 - The File tree and the changed-files tab both stay usable in the constrained window profile, inside the "Changes" tab (005 FR-005).
@@ -168,17 +169,18 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 This feature changes these texts for builds that include it. Each earlier line gets a short "Superseded in part by 014 (2026-11-25)" note at its end through tasks.md T002 to T004. The rest of each earlier text stays unchanged.
 
 - **002 spec.md:133 (Scope Boundaries)**: The exclusion of path filters goes for H and F. Author, committer, date, and content filters stay excluded.
+- **002 FR-025 (spec.md:181)**: A path-only search needs no matching probe, so it never refuses with the FR-025 reason. A search with message text keeps FR-025.
 - **002 FR-027 (spec.md:183)**: Empty message text with a path filter means a path-only filter, not the full history.
 - **002 FR-029 (spec.md:185)**: F, H, and "Add <old> to the filter" start a search at once. Typed message text still starts a search only at Enter.
 - **002 FR-033 to FR-035 and FR-039 (spec.md:192 to :201)**: The reduced graph and the count rules apply to path filters. A path filter adds the no-match text of FR-013. The count stays non-final until Git ends its walk.
-- **002 contracts/operations.md Δ3 (:117 to :143) and data-model.md §6**: The search holds message text, paths, or both. The plan lists the contract changes.
+- **002 contracts/operations.md Δ3 (:126, :128, :129, :137) and data-model.md §6 (:117, :118, :125)**: The search holds message text, paths, or both. The plan lists the contract changes.
 - **005 spec.md:338**: "File history" and "the Files tab of History" go for this feature. "Open with" stays with feature 013.
 - **005 FR-005 (spec.md:382)**: The "Changed files" region gets the tab strip of FR-022.
 - **005 FR-007 (spec.md:384)**: With an active path filter, the sticky file of FR-020 replaces "the first file in tree order".
 - **005 FR-053 (spec.md:448)**: Blame also opens from the File tree (FR-027). The 005 blame sources gain the tree source in the plan contract.
 - **004 FR-118 (spec.md:582)**: The File tree content region is a selectable region.
-- **012 FR-022 (spec.md:238) and FR-045 (spec.md:289)**: The row menu gains a navigation group, and H, F, and T join the History file-list key scope. When feature 013 is present, its group 2 holds the items instead.
-- **013 menu group 2**: The reserved items H, F, and T become rendered items.
+- **012 FR-022 and FR-045**: The row menu gains a navigation group after the "Copy path" group of FR-022 and before the destructive group. H, F, and T join the History file-list key scope of FR-045. When feature 013 is present, its group 2 holds the items instead. Task T003 cites these by FR ID after the 012 merge, because the 012 line numbers still move.
+- **013 (lines as of 013 commit 9ab9b70e)**: spec.md:216 (Scope Boundaries, H, F, and T excluded), :323 (FR-050, H, F, and T reserved), :406 (default "The 014 items are not shown"), plan.md:265 (D11 group 2, "Reserved for 014, not rendered"), :273 (`commitFileList` reserved keys), and tasks.md:155 (T052, the "no 014 item rendered" assert). The 013 tasks.md:153 (T050, "H, F, T, and Ctrl+Shift+F do nothing") changes too. The reserved items H, F, and T become rendered items with their keys. Ctrl+Shift+F stays reserved.
 - **Project brief, docs/project-brief.md:54**: The "File archaeology" row keeps its phase. It gets a note for file history and historical file viewing.
 
 ### Functional Requirements
@@ -193,7 +195,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 #### Filter file in grid (F)
 
-- **FR-006**: F MUST set the path filter to the paths of the marked rows, or of the focused row without marks. A renamed row MUST add its old path too. F MUST start the search at once, in filter mode. The focus MUST stay in the file list.
+- **FR-006**: F MUST set the path filter to the paths of the marked rows, or of the focused row without marks. A renamed row MUST add its old path too. F MUST start the search at once, in filter mode. The focus MUST stay in the file list. The renderer MUST remove repeated paths before it sends them. F MUST be available only when the distinct paths number 1 to 32.
 - **FR-007**: A folder row MUST filter every path below the folder.
 - **FR-008**: An active path filter MUST show a chip beside the branch scope chip. One path MUST show "File: <path> ✕". Several paths MUST show "Files: <n> ✕", with a tooltip that lists the paths. The chip, a "Show all files" item, and Ctrl+Shift+H MUST clear the path filter.
 - **FR-009**: The path filter and the message text MUST combine with AND in one search. Enter MUST run the search with the text and the paths. A clear of the text MUST leave a path-only search. A clear of the path filter MUST leave a text-only search, or the full history without text.
@@ -202,15 +204,15 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-012**: Until Git ends its walk, the view MUST show a searching state. It MUST NOT show the no-match text or a final count before that end. The matches MAY show only at the end.
 - **FR-013**: When no commit matches a path-only search, the view MUST state "No commit changes the selected files." With message text, it MUST state "No commit changes the selected files with a message that contains the text."
 - **FR-014**: Refresh and a branch scope switch MUST keep the path filter and run the search again. Highlight mode MUST work with a path filter. A path-only search MUST NOT need the 002 matching check (002 FR-025).
-- **FR-015**: Cancel, a new search, and the view close MUST stop a path search as 002 states. A path search MUST accept the matches in any order. A repeated match, or a match that the loaded history does not hold at the end, MUST make the view stale.
+- **FR-015**: Cancel, a new search, and the view close MUST stop a path search as 002 states. A path search MUST accept the matches in any order. A repeated match MUST fail the search with the malformed-output result and make the view stale. A match that the loaded history does not hold at the end, or more matches than the 002 view bound, MUST fail the search with the history-changed result and make the view stale.
 - **FR-016**: A shallow view MUST state that the search covered only the commits that the clone holds. A clone that lacks the needed trees MUST end the search with the missing-object reason and its remedy.
 
 #### File history (H)
 
 - **FR-017**: H MUST act on the focused row only. It MUST set the path filter to the row path, plus the old path of a renamed row. It MUST start the search at once, in filter mode. It MUST keep the commit selected and move the focus to the History list.
-- **FR-018**: When the filtered set does not hold the selected commit, the selection MUST move as 002 FR-042 states. A notice MUST state "<short ID> is not in the simplified history of this file. Arbareto selected the next commit that changes it." For several paths, the notice MUST say "these files".
+- **FR-018**: When the filtered set does not hold the selected commit, the selection MUST move as 002 FR-042 states. A notice MUST state "<short ID> is not in the simplified history of this file. Arbareto selected the next commit that changes it." When 002 FR-042 moves the selection to the last match, because no later match exists, the notice MUST state "<short ID> is not in the simplified history of this file. Arbareto selected the last commit that changes it." For several paths, each notice MUST say "these files".
 - **FR-019**: F MUST use the selection rule and the notice of FR-018 too.
-- **FR-020**: While a path filter is active, the file list MUST select the "sticky file". This is the first row whose path or old path is in the filter. Without such a row, the 005 FR-007 rule MUST apply.
+- **FR-020**: While a path filter is active, the file list MUST select the "sticky file". This is the first row whose path or old path is in the filter. Without such a row, the 005 FR-007 rule MUST apply. A path is "in the filter" when its bytes equal a filter path, or start with the bytes of a filter path followed by "/". So a path below a filtered folder is in the filter, as for Git's literal pathspec. FR-021 uses the same rule.
 - **FR-021**: Take a rename in the commit's file list whose new path is in the filter and whose old path is not. The region MUST then show "Renamed from <old>" and the button "Add <old> to the filter". The rename MUST come from the commit's file list. The button MUST add the old path and run the search again. At 32 paths, the button MUST be unavailable with the limit stated.
 
 #### Show in File tree (T)
@@ -219,17 +221,17 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-023**: The File tree MUST show the whole tree of the commit. Folders MUST load only when the user expands them, or when a reveal needs them. Siblings MUST show folders first, then files, in the 005 FR-015 order. Each entry MUST show its kind: folder, file, executable file, link, or submodule. An entry of another kind, or a name with "/", MUST fail the read with the malformed-output error.
 - **FR-024**: T on a file row MUST switch to the "File tree" tab. It MUST expand each folder of the path, then select, scroll to, and focus the file. T on a folder row MUST reveal and expand that folder. T on a deleted row MUST be unavailable with "This file is not in this commit."
 - **FR-025**: While the "File tree" tab shows, a new selected commit MUST load its tree. When the commit holds the same path, the tree MUST reveal it. Otherwise the tree MUST show its root and state "<path> is not in this commit."
-- **FR-026**: The content MUST show the stored bytes of the file at the commit. No filter, line-ending conversion, or encoding conversion MUST apply. Text MUST show as plain, selectable lines. A link MUST show its target as text. A submodule MUST show "Submodule at <short ID>" and read nothing. Git's binary decision without textconv MUST decide "binary". A binary file, a file above 4 MiB, and a file above 100,000 lines MUST show the reason and no content. The size check MUST come before any content read.
+- **FR-026**: The content MUST show the stored bytes of the file at the commit. No filter, line-ending conversion, or encoding conversion MUST apply. Text MUST show as plain, selectable lines. A link MUST show its target as text. A submodule MUST show "Submodule at <short ID>" and read nothing. Git's binary decision without textconv MUST decide "binary". A binary file, a file above 4 MiB, and a file above 100,000 lines MUST show the reason and no content. A file whose path is not valid UTF-8 MUST show the 001 path reason and no content. The size check MUST come before any content read. The size MUST come from Git's object record of the selected file, never from the folder listing. A missing object MUST give the missing-object reason. The folder listing MUST show no sizes.
 - **FR-027**: A "Blame" button MUST open the 005 blame view for the selected file at the commit. For a submodule, a binary file, or a file above the blame bounds, Blame MUST be unavailable with the 005 reason.
 - **FR-028**: The tree MUST be one Tab stop with roving focus, as the 005 file tree. The arrow keys, Home, and End MUST move the focus. Right and Left MUST expand and collapse a folder. The tree and the content MUST scroll on their own. The splitter MUST stay.
-- **FR-029**: One folder listing MUST hold at most 100,000 entries. The view MUST keep the entries of one commit only, at most 100,000 in total. A reveal MUST stop at 64 folder levels. Above a bound, the tree MUST state the limit and show no partial list for that folder.
-- **FR-030**: Each tree read and content read MUST support Cancel and a deadline. A repository change during a read MUST give the 001 repository-changed result.
+- **FR-029**: One folder listing MUST hold at most 100,000 entries. The view MUST keep the entries of one commit only, at most 100,000 in total. One tree result MUST stay within the 8 MiB result bound, so a folder with fewer entries but long names can also reach the limit (plan.md D5). A reveal path MUST hold at most 64 components (the reveal depth of data-model §5). Above a bound, the tree MUST state the limit and show no partial list for that folder.
+- **FR-030**: Each tree read and content read MUST support Cancel and a deadline. The tree load of a commit MUST give the 001 repository-changed result at acceptance when the repository changed since the renderer's view of it, as the 005 changed-files read does. A read inside a loaded tree MUST name a tree that the service still retains, else it MUST fail with the unknown-target result. A view release, a new tree of the view, and a Refresh that replaces the view drop the tree. A read inside a loaded tree makes no repository check, because a commit ID names fixed objects, as the 005 file and blame reads do.
 
 #### Menu items and keys
 
-- **FR-031**: The History file-list row menu MUST offer "Show in File tree" (T), "Filter file in grid" (F), and "File history" (H). With several marked rows, F MUST read "Filter <n> files in grid". When feature 013 is present, the items MUST sit in the slots that 013 reserves in its group 2. Without feature 013, they MUST form a navigation group before the 012 destructive group.
-- **FR-032**: H, F, and T MUST act only while the History file list has focus (004 FR-087). They MUST NOT act during an IME composition or in an editable field. Every item MUST follow 004 FR-085, and an unavailable item MUST state its reason.
-- **FR-033**: Ctrl+Shift+H MUST clear the path filter while the History view has focus. Without a path filter, it MUST do nothing.
+- **FR-031**: The History file-list row menu MUST offer, in this order, "Show in File tree" (T), "Filter file in grid" (F), and "File history" (H). This is the Git Extensions order. It is a default, pending the user's review of the 014 mockup (tasks.md T005). With several marked rows, F MUST read "Filter <n> files in grid". When feature 013 is present, the items MUST sit in the slots that 013 reserves in its group 2. Without feature 013, they MUST form a navigation group after the 012 "Copy path" group (012 FR-022) and before the 012 destructive group.
+- **FR-032**: H, F, and T MUST act only while the "Changed files" list has focus (004 FR-087). While the "File tree" tab shows, they MUST do nothing in the tree. They MUST NOT act during an IME composition or in an editable field. Ctrl+F in the File tree MUST keep the action that it has outside the file list. It MUST NOT open a tree find. Every item MUST follow 004 FR-085, and an unavailable item MUST state its reason.
+- **FR-033**: Ctrl+Shift+H MUST clear the path filter while the History view has focus, also in an editable field of the History view, as Ctrl+Shift+B does. Without a path filter, it MUST do nothing.
 - **FR-034**: The File tree content MUST be a selectable region by 004 FR-118.
 
 #### WSL repositories
@@ -246,20 +248,20 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **Path filter**: 1 to 32 literal paths of one History view. It combines with the message text. It stays across Refresh and scope switches, and ends with the view.
 - **Path search**: A 002 search with paths, text, or both. It holds the match set, the searching state, and the final count.
 - **File tree**: The tree of one commit in one view. It holds the loaded folders and their entries.
-- **Tree entry**: One name in one folder, with its kind, its object, and its size.
+- **Tree entry**: One name in one folder, with its kind and its object. The listing holds no size.
 - **Tree file content**: The stored bytes of one file entry, or the reason why no content shows.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: In every path fixture, the filtered commit set equals Git's own path-limited log with the same paths and message options. The fixtures cover one file, several files, a folder, renames, special names, and letter-case twins. They also cover a non-UTF-8 name, a shallow clone, and an order-break topology. Each runs with and without a commit-graph.
+- **SC-001**: In every path fixture, the filtered commit set equals Git's own path-limited log with the same paths and message options. The fixtures cover one file, several files, a folder, renames, special names, and letter-case twins. They also cover a non-UTF-8 name, a shallow clone, and an order-break topology. Each runs with and without a commit-graph. The non-UTF-8 fixture holds a file with a non-UTF-8 name beside UTF-8 files in one folder. It checks three facts. A filter on that folder equals Git's own path-limited log for the folder. A filter on a UTF-8 sibling equals Git's own log for that sibling. H, F, and T on the non-UTF-8 row are unavailable with the 001 path reason, and no Git process starts.
 - **SC-002**: In every path fixture, the graph edges equal the 002 reduced-graph rule on the full parent list. No edge comes from a parent list that Git rewrote for the paths.
 - **SC-003**: After "Add <old> to the filter", the commit set equals Git's own path-limited log for both paths. No fixture follows a rename without that action.
 - **SC-004**: Every invalid path set of FR-004 refuses before any Git process starts. The special names `a*b[1].txt`, `:(glob)x`, and `-x` match only themselves.
 - **SC-005**: In every path fixture, the view shows no no-match text and no final count before Git ends its walk. The order-break fixture ends with the correct set and without a stale view.
 - **SC-006**: In every tree fixture, each folder listing equals Git's own tree listing of that folder. Each content equals the stored blob bytes. A smudge-filter fixture proves that no filter program runs. The fixtures cover the kinds, the binary decision, the size bound, the line bound, and the retained bound.
-- **SC-007**: PENDING plan measurement. The plan proposes budgets for the final count of H and F, the memory of a root-folder filter, Cancel, and the File tree. A path search has no time to the first match, because matches show only at the end. The 002 large fixtures change files only in their first commit, so they cannot measure a path filter. The plan adds two fixtures, H200KP and H1MP, with path changes in every commit. The user fixes the budgets before the measurement (tasks.md T038).
+- **SC-007**: PENDING user approval. The plan proposes budgets B1 to B10 for the final count of H and F, the memory of a root-folder filter, Cancel, the File tree, the File tree memory, and the responsiveness. B1, B2, B5, B6, and B8 also record CPU time and complete process-tree memory by the 002 rule (constitution VII). A path search has no time to the first match, because matches show only at the end. The 002 large fixtures change files only in their first commit, so they cannot measure a path filter. The plan adds two fixtures, H200KP and H1MP, with path changes in every commit. The user fixes the budgets in tasks.md T047, before any implementation task (T007). Task T040 measures them.
 - **SC-008**: Keyboard-only users complete User Stories 1 to 3. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The chip, the tabs, the tree, and the notices stay usable in a Windows contrast theme. They also stay usable at the Windows text sizes 150% and 225%. Ctrl+Shift+H works in the packaged build.
 - **SC-009**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands inside the distro.
 - **SC-010**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
@@ -286,10 +288,13 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - Ctrl+Shift+H acts anywhere in the History view, also in the message filter field (FR-033).
 - The no-match texts and the moved-selection notice use the words of FR-013 and FR-018.
 - A path search shows its matches only when Git ends its walk (FR-012). The order of Git's output is not guaranteed in this mode, so no partial list shows.
-- The three items take the slots that 013 reserves in its group 2. The proposed order is Show in File tree, Filter file in grid, File history, as in Git Extensions. The 013 design lists them as H, F, T after "Find file…". The mockup review decides (FR-031).
+- The three items take the slots that 013 reserves in its group 2. The default order is Show in File tree (T), Filter file in grid (F), File history (H), as in Git Extensions. The 013 design lists them as H, F, T after "Find file…". The order is pending the user's review of the 014 mockup (FR-031).
+- Without feature 013, the navigation group sits after the 012 "Copy path" group and before the 012 destructive group (FR-031).
+- H, F, and T act only in the "Changed files" list. In the File tree they do nothing. Ctrl+F in the File tree keeps its action from outside the file list and opens no tree find (FR-032).
+- A path below a filtered folder counts as in the filter, for the sticky file and the rename notice (FR-020, FR-021).
 - In the constrained window profile, the tab strip shows inside the "Changes" tab (FR-022).
 - When a new commit lacks the revealed path, the tree shows its root and states "<path> is not in this commit." (FR-025).
-- F is unavailable above 32 marked rows, with the limit stated (FR-004, FR-006).
+- The renderer removes repeated paths. F is unavailable above 32 distinct paths, old paths of renamed rows included, with the limit stated (FR-004, FR-006).
 - A file above 100,000 lines shows the reason and no content (FR-026).
 - Blame from the tree stays available for a link. It blames the stored link text. This is unverified until tasks.md T021 (FR-027).
 - The File tree tab stays selected when the user selects another commit (FR-025).

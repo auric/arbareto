@@ -15,57 +15,60 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 ## Δ3 Public operations (001 §3)
 
-Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-locks` and `--literal-pathspecs`. `<oid>` matches the object format. `<p>` is the literal path bytes.
+Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-locks`. A read with a pathspec also adds `--literal-pathspecs`. Exception: `ls-tree` of a tree OID and `cat-file` take no pathspec, so their argv omits `--literal-pathspecs`, as the 005 `blobArgs` (`commands.ts:294`) does. `<oid>` matches the object format. `<p>` is the literal path bytes.
 
 ### `searchHistory {viewId, text?, paths?}` (002 Δ3)
 
-- Payload: `text` is `string(min 1)` as today. `paths` is `RepoPath[1..32]` (dm §1). At least one of the two is present, else `INVALID_REQUEST`.
-- The service refuses, before any Git process, with `UNSUPPORTED_FILTER_TEXT`:
+- Payload (schema layer, dm §1): `text` is `string(min 1)` as today. `paths` is an array of 1 to 32 strings. At least one of the two is present, else `INVALID_REQUEST`. No unknown field.
+- The service refuses, before any Git process, with `UNSUPPORTED_FILTER_TEXT` (service layer, dm §1):
   - reason `path` for an empty path, a leading or trailing `/`, an empty, `.`, or `..` component, a NUL, or text that is not well-formed UTF-8;
   - reason `path-repeat` for a repeated path;
   - reason `length` for a path above 4,096 bytes or a total above 16,384 bytes.
 - The 002 text checks stay for `text`.
 - The matching probe runs only when `text` is present.
-- Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs [-c i18n.logOutputEncoding=UTF-8] rev-list --date-order [--fixed-strings --regexp-ignore-case --grep=<text>] --stdin [-- <p>…]`. The bracketed items come only with `text` or only with `paths`. The command never holds `--follow`, `--parents`, `--full-history`, or `--simplify-merges`.
-- Merge into the view: with `paths`, the unordered mode of dm §2 replaces the 002 "Merge into the view" rule. Without `paths`, the 002 rule stays.
-  - A repeated OID gives `MALFORMED_GIT_OUTPUT`.
-  - When the search-owned load completes, every flagged ID must be a row. Otherwise `HISTORY_CHANGED` reason `order`, and the view becomes stale (002 Δ8).
+- Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs [-c i18n.logOutputEncoding=UTF-8] rev-list --date-order [--fixed-strings --regexp-ignore-case --grep=<text>] --stdin [-- <p>…]`. The `-c` and grep items come only with `text`. The `-- <p>…` items come only with `paths`. A search without `paths` runs without a pathspec. The command never holds `--follow`, `--parents`, `--full-history`, or `--simplify-merges`.
+- Merge into the view: with `paths`, the unordered mode of dm §2 replaces the 002 "Merge into the view" rule. A search without a pathspec keeps the 002 rule.
+  - At most `HISTORY_VIEW_COMMITS` flags. One more gives `HISTORY_CHANGED` reason `order`, and the view becomes stale (002 Δ8).
+  - A repeated OID gives `MALFORMED_GIT_OUTPUT`, and the view becomes stale.
+  - The end check runs after both the stream and the search-owned load end. Every flagged ID must have a row below `served`. Otherwise `HISTORY_CHANGED` reason `order`, and the view becomes stale (002 Δ8).
 - A nonzero Git exit takes the read failure path: `OBJECT_MISSING` with the remedy for a missing object in a partial clone, else `GIT_FAILED`.
 - Progress: phase `history-search`. In unordered mode, `matches` and `settled` stay 0 until the stream ends.
 - The result is unchanged. The terminal response carries the final count. A shallow view adds the 002 statement.
 
 ### `readTree` (new)
 
-- Payload: `{viewId, oid, reveal?: RepoPath}` or `{treeId, folderId, record}`.
+- Payload: `{viewId, oid, reveal?: RepoPath}` or `{treeId, folderId, record}`. The request carries `repositoryId` and `repositoryGeneration`, as the 005 reads do (005 contracts/operations.md:16).
 - `{viewId, oid, reveal?}`:
-  - `oid` must be a row of the view, else `UNKNOWN_TARGET`. Another view generation gives `REPOSITORY_CHANGED`.
+  - A `repositoryGeneration` that is not the workspace generation gives `REPOSITORY_CHANGED` at acceptance, as 005 `readCommitChanges` (005 contracts/operations.md:17).
+  - Another view, a released view, or no row of `oid` gives `UNKNOWN_TARGET`, as 005 `readCommitChanges` states.
   - It creates a new `treeId` and drops the old tree of the view.
-  - It lists the root: `--no-lazy-fetch --no-optional-locks ls-tree -z -l <oid>`.
-  - With `reveal`, it lists each ancestor folder of the path in the same request: depth + 1 processes, at most 64 levels.
-- `{treeId, folderId, record}`: the record must be a folder entry, else `UNKNOWN_TARGET`. It runs `--no-lazy-fetch --no-optional-locks ls-tree -z -l <tree-oid>`.
-- No pathspec in any listing.
-- Parse: `<mode> SP <type> SP <oid> SP <%7s size> TAB <name> NUL`. The accepted pairs are in dm §4.2. Another pair, a `/` in a name, or a record in another form gives `MALFORMED_GIT_OUTPUT`.
-- Bounds: per listing 100,000 records and 32 MiB (`STATUS_LISTING_RECORDS`, `STATUS_LISTING_BYTES`). Retained 100,000 records per view (`FILE_TREE_RETAINED_RECORDS`). Over a bound, the folder is `limited` with `OUTPUT_LIMIT` reason `FILE_TREE_RETAINED_RECORDS` or `STATUS_LISTING_RECORDS`. Reveal depth above 64 gives `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`.
-- Result: `{treeId, oid, folders: [{folderId, pathBytes, entries: [{record, kind, nameBytes, size}], completeness}], revealed}`. At most 8 MiB encoded (`COMMIT_CHANGES_RESULT_BYTES`).
+  - It lists the root: `--no-lazy-fetch --no-optional-locks ls-tree -z <oid>`.
+  - With `reveal`, it lists each folder of the path in the same request: at most depth + 1 listings, with the depth of dm §5.
+- `{treeId, folderId, record}`: a dropped tree gives `UNKNOWN_TARGET`. The record must be a folder entry, else `UNKNOWN_TARGET`. It runs `--no-lazy-fetch --no-optional-locks ls-tree -z <tree-oid>`.
+- Every listing runs without a pathspec and without `-l`. With `--no-lazy-fetch`, `ls-tree -l` prints the size `BAD` for a missing blob and exits 0 (research R2 P4), so no size is read here.
+- Parse: `<mode> SP <type> SP <oid> TAB <name> NUL`. The accepted pairs are in dm §4.2. Another pair, a `/` in a name, or a record in another form gives `MALFORMED_GIT_OUTPUT`.
+- Bounds: per listing 100,000 records and 32 MiB (`STATUS_LISTING_RECORDS`, `STATUS_LISTING_BYTES`). Retained 100,000 records per view (`FILE_TREE_RETAINED_RECORDS`). Encoded result 8 MiB (`COMMIT_CHANGES_RESULT_BYTES`). Over a bound, the folder is `limited` with `OUTPUT_LIMIT` reason `FILE_TREE_RETAINED_RECORDS`, `STATUS_LISTING_RECORDS`, or `COMMIT_CHANGES_RESULT_BYTES`, and the reveal stops at that folder. The service adds folders in path order; the first folder that would push the encoded result above 8 MiB is the `limited` one (plan.md D5 computes the worst case). Reveal depth above 64 gives `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`.
+- Result: `{treeId, oid, folders: [{folderId, pathBytes, entries: [{record, kind, nameBytes}], completeness}], revealed}`. At most 8 MiB encoded (`COMMIT_CHANGES_RESULT_BYTES`).
 - Policy `read`. Deadline 30 s. Cancel ends the Job (001 FR-045).
-- Errors: `UNKNOWN_TARGET`, `REPOSITORY_CHANGED`, `MALFORMED_GIT_OUTPUT`, `OBJECT_MISSING`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
+- Errors: `REPOSITORY_CHANGED` (`{viewId, oid}` only), `UNKNOWN_TARGET`, `MALFORMED_GIT_OUTPUT`, `OBJECT_MISSING`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
 
 ### `readTreeFile` (new)
 
-- Payload: `{treeId, folderId, record}`. The record must be a non-folder entry, else `UNKNOWN_TARGET`.
+- Payload: `{treeId, folderId, record}`. A dropped tree gives `UNKNOWN_TARGET`. The record must be a non-folder entry, else `UNKNOWN_TARGET`.
 - Submodule: reason `submodule`. No Git process.
-- Size from the record above 4 MiB (`BLAME_FILE_BYTES`): reason `size`. No Git process.
-- Binary: `--no-lazy-fetch --no-optional-locks --literal-pathspecs diff --numstat -z --no-textconv --no-ext-diff --no-relative --no-renames <empty tree> <oid> -- <p>` (005 `readBlame` step 2). `-` and `-` give reason `binary`. A link skips this step.
+- A path that is not valid UTF-8 gives reason `path`. No Git process.
+- Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check`, with `<blob oid>` and LF on stdin. The default output is `<oid> SP <type> SP <size> LF`; the line `<blob oid> SP missing LF` gives `OBJECT_MISSING` with the 001 remedy (git-cat-file(1) "BATCH OUTPUT"). Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above 4 MiB (`BLAME_FILE_BYTES`): reason `size`, and no content read.
+- Binary: `--no-lazy-fetch --no-optional-locks --literal-pathspecs diff --numstat -z --no-textconv --no-ext-diff --no-relative --no-renames <empty tree> <commit> -- <p>` (005 `readBlame` step 2, `blameNumstatArgs`). `-` and `-` give reason `binary`. A link skips this step.
 - Read: `--no-lazy-fetch --no-optional-locks cat-file blob <blob oid>` (`blobArgs`). Raw bytes. Never `--filters`.
 - More than 100,000 lines (`BLAME_FILE_LINES`): reason `lines`.
-- A path that is not valid UTF-8 gives reason `path`.
 - Result: `{commit, pathBytes, kind, content?, lines?, reason?}` (dm §6).
 - Policy `read`. Deadline 30 s. Cancel.
-- Errors: `UNKNOWN_TARGET`, `OBJECT_MISSING`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
+- Errors: `UNKNOWN_TARGET`, `OBJECT_MISSING`, `MALFORMED_GIT_OUTPUT`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
 
 ### `readBlame` (005 Δ3)
 
 - `source` gains `{treeId, folderId, record}` (`BlameTreeFile`). It gives the commit and the entry path of the retained tree. Steps 1 to 6 run unchanged. An unknown or dropped tree gives `UNKNOWN_TARGET`.
+- Step 1 still runs `ls-tree -z -l` and parses the size (`commands.ts:285`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it.
 
 ## Δ5 Finite bounds (001 §5)
 
@@ -75,8 +78,8 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 | Path bytes, all paths (`HISTORY_FILTER_PATH_BYTES`) | 16,384; each path at most 4,096 |
 | Tree listing per folder | 100,000 records and 32 MiB (`STATUS_LISTING_*`) |
 | Retained tree records (`FILE_TREE_RETAINED_RECORDS`) | 100,000 per view, one commit |
-| Reveal depth (`FILE_TREE_REVEAL_DEPTH`) | 64 folder levels |
-| Tree result | 8 MiB (`COMMIT_CHANGES_RESULT_BYTES`) |
+| Reveal depth (`FILE_TREE_REVEAL_DEPTH`) | 64 components of `reveal` (dm §5) |
+| Tree result | 8 MiB (`COMMIT_CHANGES_RESULT_BYTES`); over it, the folder is `limited` (plan.md D5) |
 | Tree file content | 4 MiB and 100,000 lines (`BLAME_FILE_BYTES`, `BLAME_FILE_LINES`) |
 | Tree read deadline | 30 s |
 
@@ -87,19 +90,24 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 
-- `readTree` binds the view generation. A refresh that replaces the generation drops the tree. A later `readTree` or `readTreeFile` on the old `treeId` gives `UNKNOWN_TARGET`.
+- One outcome per case (spec FR-030, dm §4 lifetime):
+  - `readTree {viewId, oid}` with a `repositoryGeneration` that is not the workspace generation: `REPOSITORY_CHANGED` at acceptance.
+  - `readTree {viewId, oid}` on another view, a released view, or a commit that is no row of the view: `UNKNOWN_TARGET`.
+  - `readTree {treeId, …}`, `readTreeFile`, or `readBlame` `BlameTreeFile` on a tree that a view release, a new `readTree` of the view, or a Refresh that replaces the view dropped: `UNKNOWN_TARGET`. These reads check no generation, so they never give `REPOSITORY_CHANGED`.
+  - This is the 005 generation rule (005 contracts/operations.md:17).
 - A canceled path search keeps the loaded rows and shows no final count (002 Δ8).
 
 ## Δ9 Error codes (001 §9)
 
 - `UNSUPPORTED_FILTER_TEXT` gains the reasons `path` and `path-repeat`.
-- `OUTPUT_LIMIT` gains the reasons `FILE_TREE_RETAINED_RECORDS` and `FILE_TREE_REVEAL_DEPTH`.
+- `OUTPUT_LIMIT` gains the reasons `FILE_TREE_RETAINED_RECORDS` and `FILE_TREE_REVEAL_DEPTH`. `readTree` also uses `STATUS_LISTING_RECORDS` and `COMMIT_CHANGES_RESULT_BYTES`.
 - `readTreeFile` reasons: `binary`, `size`, `lines`, `path`, `submodule`.
 
 ## Δ10 Required contract checks (001 §10)
 
+- The vectors hold only the schema layer of dm §1. The service layer (form, repeats, bytes) has its cases in `tests/git/history-path.test.ts` (tasks.md T014), with zero Git processes.
 - Valid vectors: `paths` with 1 and 32 items; `text` and `paths` together; each `readTree` payload; `readTreeFile`; `BlameTreeFile`.
-- Invalid vectors: no `text` and no `paths`; 33 paths; `..`; a leading `/`; a NUL; a total of 16,385 bytes; an unknown field.
+- Invalid vectors: no `text` and no `paths`; 0 paths; 33 paths; a path that is not a string; an unknown field.
 - The tree results and the content results round-trip through the schemas.
 
 ## Δ11 WSL repositories (001 §11)
@@ -110,3 +118,4 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - The `GIT_*_PATHSPECS` environment gap (Δ7) until T012.
 - Git documents no output order for a path-limited `rev-list` in default mode. The unordered merge does not depend on one.
+- 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` inherits this. Feature 005 owns the follow-up (tasks.md T048).

@@ -12,7 +12,12 @@
 | `RepoPath` | string | Well-formed UTF-8, 1 to 4,096 bytes. No NUL. No leading or trailing `/`. No empty, `.`, or `..` component. |
 | total | bytes | The sum of the UTF-8 bytes of all paths is at most 16,384 (`HISTORY_FILTER_PATH_BYTES`). |
 
-The schema bounds the count. The service checks the form, the repeats, and the byte bounds before any Git process (contract Δ3).
+Each check has one layer (plan.md D2):
+- Renderer: removes repeated paths; offers F and "Add <old> to the filter" only for 1 to 32 distinct paths; makes H, F, and T unavailable for a non-UTF-8 row path.
+- Schema: an array of strings with 1 to 32 items; at least one of `text` and `paths`; no unknown field.
+- Service, before any Git process: the form rules of `RepoPath` (reason `path`), the repeats (reason `path-repeat`), and the byte bounds (reason `length`) (contract Δ3).
+
+A path p is in the filter when p equals a filter path f, or p starts with the bytes of f followed by `/` (spec FR-020).
 
 ## 2. Search (changes 002 dm §6)
 
@@ -21,8 +26,15 @@ The schema bounds the count. The service checks the form, the repeats, and the b
 | `text` | string or absent | As 002 dm §6. |
 | `paths` | §1 or absent | At least one of `text` and `paths` is present. |
 | `mode` | `ordered` or `unordered` | `unordered` for any search with `paths`. `ordered` keeps the 002 rule. |
-| `flags` | `Uint8Array` indexed by topology ID | Unordered mode only. One flag per interned match. |
+| `flags` | `Uint8Array` indexed by topology ID | Unordered mode only. One flag per interned match. At most `HISTORY_VIEW_COMMITS` flags; one more sets `broken`. |
+| `broken` | boolean | Set by a flag above the bound, or by the end check. Gives `HISTORY_CHANGED` reason `order`. |
+| `malformed` | boolean | Unordered mode only. Set by a repeated OID. Gives `MALFORMED_GIT_OUTPUT`. The ordered mode keeps its 002 rule, where a repeat sets `broken` (`history-search.ts:124`). |
 | `count` | integer | Final only in the terminal response. |
+
+**Rules (unordered mode)**
+- At most `HISTORY_VIEW_COMMITS` flags. Otherwise `broken`.
+- The end check runs after both the stream and the search-owned load end (`history-view.ts:656`). Every flagged ID must have a row below `served`. Otherwise `broken`, and the view becomes stale.
+- A repeated OID gives `MALFORMED_GIT_OUTPUT`, and the view becomes stale (spec FR-015).
 
 **Known match state (unordered mode)**
 - While the stream runs, no row is known (`known` = 0).
@@ -32,9 +44,10 @@ The schema bounds the count. The service checks the form, the repeats, and the b
 
 ```text
 (paths at F, H, Add, or Enter) ──refusal──▶ refused (no Git process)
-                                ──start──▶ running ──exit 0, every flagged ID is a row at load end──▶ finished
-                                            running ──repeated OID──▶ failed (MALFORMED_GIT_OUTPUT)
-                                            running ──flagged ID without a row at load end──▶ failed (HISTORY_CHANGED order; view stale)
+                                ──start──▶ running ──exit 0, every flagged ID has a row below served at load end──▶ finished
+                                            running ──repeated OID──▶ failed (MALFORMED_GIT_OUTPUT; view stale)
+                                            running ──flag above HISTORY_VIEW_COMMITS──▶ failed (HISTORY_CHANGED order; view stale)
+                                            running ──flagged ID without a row below served at load end──▶ failed (HISTORY_CHANGED order; view stale)
                                             running ──nonzero exit──▶ failed (failedRead: OBJECT_MISSING or GIT_FAILED)
                                             running ──cancel / new search / close──▶ stopped
 ```
@@ -54,7 +67,8 @@ The matching probe runs only when `text` is present.
 |---|---|---|
 | `treeId` | opaque identifier | One per view and commit. A new `readTree` for another commit replaces it. |
 | `oid` | commit OID | Must be a row of the view, else `UNKNOWN_TARGET`. |
-| `generation` | view generation | Another generation gives `REPOSITORY_CHANGED`. |
+| `repositoryGeneration` | workspace generation | Carried by every tree request (005 contracts/operations.md:16), checked only for `readTree {viewId, oid}`. Another generation gives `REPOSITORY_CHANGED` at acceptance, as 005 `readCommitChanges` (005 contracts/operations.md:17). |
+| lifetime | rule | A view release, a new `readTree` of the view, and a Refresh that replaces the view drop the tree. A later read on its `treeId` gives `UNKNOWN_TARGET`. Reads on a retained `treeId` check no generation, because a commit OID names fixed objects, as 005 `readCommitFile` and `readBlame` (spec FR-030). |
 | `folders` | map `folderId` to folder | The loaded folders. |
 | `records` | integer | At most 100,000 in total (`FILE_TREE_RETAINED_RECORDS`). |
 
@@ -66,7 +80,7 @@ The matching probe runs only when `text` is present.
 | `pathBytes` | bytes | The folder path. Empty for the root. |
 | `treeOid` | tree OID | From the parent record. The commit OID for the root. |
 | `entries` | §4.2 list | Folders first, then `compareNames` order. |
-| `completeness` | `complete` or `limited` | `limited` when the folder breaks a bound; then `entries` is empty. |
+| `completeness` | `complete` or `limited` | `limited` when the folder breaks a bound, the 8 MiB result bound included (plan.md D5); then `entries` is empty. |
 
 ### 4.2 Tree entry
 
@@ -75,15 +89,16 @@ The matching probe runs only when `text` is present.
 | `record` | integer | Index in the folder listing. With `treeId` and `folderId`, it names the entry. |
 | `kind` | `folder`, `file`, `executable`, `link`, `submodule` | From mode and type: `040000 tree`, `100644 blob`, `100755 blob`, `120000 blob`, `160000 commit`. Another pair gives `MALFORMED_GIT_OUTPUT`. |
 | `nameBytes` | bytes | No `/`, else `MALFORMED_GIT_OUTPUT`. Shown with the 001 path text rules. |
-| `size` | integer or null | Null for a folder or a submodule. |
 | `oid` | object OID | Kept by the service only. |
+
+The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` prints `BAD` for a missing blob and exits 0 (research.md R2 P4). §6 reads the size of the selected blob.
 
 ## 5. Reveal
 
 | Field | Type | Rule |
 |---|---|---|
 | `reveal` | `RepoPath` | Optional in `readTree {viewId, oid, reveal}`. |
-| depth | integer | Components of `reveal`. At most 64 (`FILE_TREE_REVEAL_DEPTH`). Above: `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`. |
+| depth | integer | The only definition of the reveal depth. It is the number of `/`-separated components of `reveal`: `a/b/c.txt` has depth 3. At most 64 (`FILE_TREE_REVEAL_DEPTH`). Above: `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`, and no Git process. The service runs at most depth + 1 listings: the root, then each component that is a folder. |
 | `revealed` | `{folderId, record}` or `absent` | `absent` when a component is missing, or when the last component is no entry. The renderer then shows the FR-025 text. |
 
 ## 6. Tree file content
@@ -95,7 +110,7 @@ The matching probe runs only when `text` is present.
 | `kind` | §4.2 kind | `file`, `executable`, `link`, or `submodule`. |
 | `content` | base64, at most 4 MiB | Stored blob bytes. Absent with a reason. |
 | `lines` | integer | At most 100,000 (`BLAME_FILE_LINES`). |
-| `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. `size` comes from the record, before any read. |
+| `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. The size comes from `cat-file --batch-check` of the blob OID, before any content read. Its `<object> SP missing` line gives `OBJECT_MISSING` with the remedy instead. `path`: the entry path is not valid UTF-8, so no pathspec argv item can carry it. |
 
 ## 7. Blame source (changes 005 dm §10)
 
@@ -109,5 +124,5 @@ The matching probe runs only when `text` is present.
 | `expanded` | Folder IDs of the current tree. Cleared with a new `treeId`. |
 | `treeSelection` | `{folderId, record}` and its path. On a new commit, the renderer sends the path as `reveal`. |
 | `stickyRule` | Active while `filterPaths` is non-empty: the first row whose path or old path is in the set. |
-| `renameNotice` | The first rename record with the new path in the set and the old path outside. At 32 paths, the button is unavailable with the limit text. |
+| `renameNotice` | The first rename record with the new path in the set and the old path outside. At 32 distinct paths, the button is unavailable with the limit text. "In the set" follows §1. |
 | `movedNotice` | The short ID of the selected commit when 002 FR-042 moved the selection away from it after F or H. |

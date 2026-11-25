@@ -36,7 +36,7 @@
 - The spec names no source file, no service operation, no Git command, and no Git option. Git concepts such as the tree, the blob, a rename, the path-limited log, and the default history simplification define the behavior, so they stay. FR-010 defines the commit set through Git's default simplification, because that set is the authoritative fact.
 - Exception: SC-007 names the fixtures H200KP and H1MP. The task requires the statement of the fixture gap, and the names tie the SC to the plan.
 - "Written for non-technical stakeholders" is not met on purpose. The readers are developers. The spec names history simplification, pathspec literalness, filters, and WSL, because these facts are the requirement.
-- "Success criteria are measurable" and "Feature meets measurable outcomes" are not met yet. SC-007 stays "PENDING plan measurement". The user fixes the budgets before the measurement (tasks.md T038), as constitution VII requires.
+- "Success criteria are measurable" and "Feature meets measurable outcomes" are not met yet. SC-007 stays "PENDING plan measurement". The user fixes the budgets in tasks.md T047, before any implementation task, as constitution VII requires.
 - "Technology-agnostic success criteria" is not met on purpose. SC-001 to SC-003, SC-006, and SC-009 use Git's own log and tree listing as the oracle. SC-008 and SC-009 name the packaged build and WSL. Constitution IV and VI require these oracles and this evidence.
 - The three main-session decisions are not user answers. The spec labels them so. The mockup review (tasks.md T005) shows them to the user.
 - Validation pass of 2026-11-25: each user story has an independent test and Given/When/Then scenarios. The required cases map as follows:

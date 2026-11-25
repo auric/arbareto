@@ -1,0 +1,235 @@
+# Research: File menu: tools and OS actions
+
+**Feature**: `specs/013-file-menu-tools` | **Date**: 2026-11-25 | **Plan**: [plan.md](plan.md)
+
+Inputs: the Windows API facts and the `git difftool` probes of 2026-11-25, the Git Extensions source research of 2026-11-25, the Arbareto file-menu facts of 2026-11-25 (012 branch, read only), and the Plan agent design with the main-session decisions of 2026-11-25. All four stay in local scratch. This file keeps the facts that the plan uses.
+
+## R1 Versions
+
+- Windows: `git version 2.56.0.windows.2` (Git for Windows, ucrt64 build, reference PC). Every probe of R3 ran on this version only.
+- WSL: `Ubuntu-26.04` with `git version 2.55.0`. No 013 probe ran in WSL yet. Task T013 runs the Git probes of T004 to T007 and T010 to T012 on both versions.
+- The Git floor stays 2.55.0.
+- Microsoft Learn pages: read on 2026-11-25. R2 gives each URL.
+- Git Extensions: source `master` at `063b76ce32344b15f38190bbefe0c0d5d26c6bee`, read only. Git Extensions is GPL-3.0. Arbareto copies no code. R4 describes behavior only.
+- Git's `git-mergetool--lib` and `git-difftool--helper` line references come from Git 2.56.0.windows.2.
+
+## R2 Windows API facts (Microsoft Learn)
+
+### A1 `AssocIsDangerous`
+
+- URL: https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-associsdangerous
+- "Determines whether a file type is considered a potential security risk." The input is "either an extension such as ".exe" or a progid such as "exefile"."
+- Return: "Returns TRUE if the file type is considered dangerous; otherwise, FALSE." It is a BOOL with no error code.
+- Sources: "checking its type against several sources, including a list of known dangerous types and the presence of the FTA_AlwaysUnsafe flag in the registry." On Windows XP SP1 or later, "it also uses the SaferiIsExecutableFileType function".
+- Use: "ShellExecuteEx uses AssocIsDangerous to trigger zone checking using the methods of the IInternetSecurityManager interface in conjunction with the URLACTION_SHELL_SHELLEXECUTE flag."
+- The page names no Group Policy list and no completeness claim. Conclusion: a documented risk signal, not a guarantee that a type cannot run code.
+
+### A2 `ShellExecuteExW`, verbs, `AssocQueryStringW`
+
+- `AssocQueryStringW`: https://learn.microsoft.com/windows/win32/api/shlwapi/nf-shlwapi-assocquerystringw. Return values: "S_OK Success.", "E_POINTER The pszOut buffer is too small", "S_FALSE pszOut is NULL". Other failures are "a standard COM error value". The page names no code for a missing verb. So the plan treats every HRESULT other than S_OK as "no edit verb" (an exact rule on the documented success value, not a guess about failure codes).
+- Default verb: https://learn.microsoft.com/windows/win32/shell/launch : "you can simply set the lpVerb parameter to NULL, which invokes the default command for the file type. This procedure is usually equivalent to setting lpVerb to "open", but some file types may have a different default command."
+- Zone check: https://learn.microsoft.com/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfoa#members : "SEE_MASK_NOZONECHECKS (0x00800000) Do not perform a zone check. This flag allows ShellExecuteEx to bypass zone checking put into place by IAttachmentExecute." So ShellExecuteEx checks zones by default.
+- Learn has no per-type table of verbs. Local registry facts on the reference PC (HKCR, read only, 2026-11-25). These are machine facts, not a contract:
+
+| Extension | ProgID | Verbs under `shell` | Note |
+|---|---|---|---|
+| `.lnk` | `lnkfile` | none | IsShortcut; "open" resolves the target; no "edit" |
+| `.url` | `InternetShortcut` | Open, print, printto | IsShortcut; no "edit" |
+| `.bat` | `batfile` | edit, open, print, runas, runasuser | "open" runs it |
+| `.cmd` | `cmdfile` | edit, open, print, runas, runasuser | "open" runs it |
+| `.ps1` | not resolved | — | default value empty; ProgID through OpenWithProgids or UserChoice |
+| `.exe` | `exefile` | open, runas, runasuser | no "edit"; "open" runs it |
+| `.js` | `JSFile` | Edit, Open, Open2, Print | "open" runs it through WSH |
+| `.hta` | `htafile` | Open | no "edit"; "open" runs mshta |
+| `.txt` | `txtfilelegacy` | printto | — |
+
+### A3 `SHOpenWithDialog` and `OPENASINFO`
+
+- URLs: https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenwithdialog and https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-openasinfo
+- Flags: `OAIF_ALLOW_REGISTRATION` 0x1, `OAIF_REGISTER_EXT` 0x2, `OAIF_EXEC` 0x4 ("Execute file after registering."), `OAIF_FORCE_REGISTRATION` 0x8, `OAIF_HIDE_REGISTRATION` 0x20, `OAIF_URL_PROTOCOL` 0x40, `OAIF_FILE_IS_URI` 0x80.
+- "Starting in Windows 10, the OAIF_ALLOW_REGISTRATION, OAIF_FORCE_REGISTRATION, and OAIF_HIDE_REGISTRATION flags will be ignored ... You can only use SHOpenWithDialog to open a single file."
+- "If SHOpenWithDialog is called without passing OAIF_EXEC, the user will receive a dialog that informs them that they can change the default programs ... in their Settings." So the file runs only with `OAIF_EXEC`. The function returns an HRESULT. The Cancel code is not documented (probe P6).
+
+### A4 `IFileSaveDialog` and `FILEOPENDIALOGOPTIONS`
+
+- URLs: https://learn.microsoft.com/windows/win32/api/shobjidl_core/ne-shobjidl_core-_fileopendialogoptions and https://learn.microsoft.com/windows/win32/shell/common-file-dialog
+- "FOS_OVERWRITEPROMPT Value: 0x2 When saving a file, prompt before overwriting an existing file of the same name. This is a default value for the Save dialog."
+- "FOS_PICKFOLDERS 0x20 Present an Open dialog that offers a choice of folders rather than files." This needs `IFileOpenDialog`, not the save dialog.
+- Defaults: "for the Save dialog this is (FOS_OVERWRITEPROMPT | FOS_NOREADONLYRETURN | ..." The tail of the sentence was cut in the fetched text (unverified).
+- Flow: `CoCreateInstance(CLSID_FileSaveDialog)`, `GetOptions`/`SetOptions`, `SetFileName`, `SetFileTypes`, `Show(hwnd)`, `GetResult`, `IShellItem::GetDisplayName(SIGDN_FILESYSPATH)`. `Show` returns `HRESULT_FROM_WIN32(ERROR_CANCELLED)` on Cancel (standard; the quote is unverified).
+
+### A5 Mark of the Web and `IAttachmentExecute`
+
+- Stream name: https://learn.microsoft.com/openspecs/windows_protocols/ms-fscc (5.6.1): "uses the stream name Zone.Identifier for storage of URL security zones."
+- Format: https://learn.microsoft.com/microsoft-365-apps/security/internet-macros-blocked#additional-information-about-mark-of-the-web : ZoneId "under the [ZoneTransfer] section", with "3 = Internet".
+- `IAttachmentExecute`: https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-iattachmentexecute "provides safe download and exchange of files through email and messaging attachments." `Execute` (https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-iattachmentexecute-execute) "may run virus scanners or other trust services ... these services can delete or alter the file". It needs a message pump for the asynchronous form. The page does not name SmartScreen.
+- Decision input: working files carry no Mark of the Web. A version copy is the same data from the local object store. So the plan adds no mark and does not use `IAttachmentExecute` (R6).
+
+### A6 `SHOpenFolderAndSelectItems`
+
+- URL: https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems
+- It takes item ID lists, not paths. "CoInitialize or CoInitializeEx must be called before using SHOpenFolderAndSelectItems." The page says nothing about a missing path. Arbareto's reveal already uses it (005).
+
+## R3 `git difftool` probe facts (2026-11-25)
+
+Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, repository-local configuration only, a timeout of at most 20 s per probe. The stub tool is a shell script that logs its arguments, the size, the SHA-256, and the first bytes of each side. Repository `r`: commit A to B with a modified `a.txt`, a 100% rename `old.txt` to `new.txt`, an added `added.txt`, a deleted `del.txt`, a binary `bin.dat`, a gitlink `sub`, and a symbolic link `link`. The logs stay in local scratch.
+
+### B1 Commit to commit
+
+- Configuration: `diff.guitool=stub`, `difftool.stub.cmd='sh stub.sh "$LOCAL" "$REMOTE" "$MERGED"'`.
+- The tool gets `<LOCAL> <REMOTE> <MERGED>`. LOCAL and REMOTE are `%TEMP%/git-blob-XXXXXX/<basename>`. MERGED is the repository-relative path. It resolves from the repository root to the real working file when that file exists.
+- LOCAL, REMOTE, and MERGED are not in the tool's environment. Git expands them only in the command string.
+- `TMPDIR` moves the temp files.
+- Git removes the temp files after the tool returns.
+- Git exits 0 even when the tool exits 3. With `--trust-exit-code`, Git exits 128.
+- Rename: `-M HEAD~1 HEAD -- old.txt new.txt` gives one call with LOCAL = `old.txt` blob, REMOTE = `new.txt` blob, MERGED = `old.txt`. The old path alone shows a delete. The new path alone shows an add. So the pathspec must name both paths.
+
+### B2 No tool set
+
+- With no `diff.tool` and no `diff.guitool`, `git difftool --gui --no-prompt` printed "This message is displayed because 'diff.tool' is not configured." and then guessed from "kompare emerge vimdiff nvimdiff". It started `vimdiff`. Vim quit on the closed stdin after about 3 s. Git exited 0.
+- Without `--no-prompt`, Git asked "Launch 'vimdiff' [Y/n]?". A closed stdin gave exit 0.
+- Conclusion: Git guesses a tool when none is set. Arbareto must refuse before Git runs (FR-006).
+
+### B3 Missing tool name
+
+- `diff.guitool=nosuch` without `difftool.nosuch.cmd`: Git printed "set to unknown tool: nosuch / Resetting to default..." and fell back to `vimdiff`. Exit 0.
+- `difftool.nosuch.path` alone does not define a tool. The same fallback happened.
+- `diff.guitool=vimdiff` with `difftool.vimdiff.cmd=stub`: the command wins over the built-in tool.
+- Not probed: `--tool=<unknown>` (probe P2), and a user tool whose command names a missing program.
+
+### B4 Filters
+
+- Repository `f`: `*.flt filter=probe`, `*.tc diff=probe`, `*.crlf text`.
+- The smudge filter ran for both temp files. The temp files hold the working form.
+- The textconv driver did not run. The temp files hold the raw blob.
+- With `core.autocrlf=true` or `core.eol=crlf`, the temp files hold CRLF while the blob holds LF.
+
+### B5 Special sides
+
+- Added file: LOCAL is the literal string `/dev/null`.
+- Deleted file: REMOTE is the literal `/dev/null`. MERGED does not exist.
+- Binary file: both sides are written raw.
+- Gitlink: both sides are 59-byte text files "Subproject commit <40 hex>\n".
+- Symbolic link: both sides are regular files that hold the link target text.
+
+### B6 Working-tree side
+
+- `difftool HEAD -- a.txt`: LOCAL = temp HEAD blob, REMOTE = MERGED = the real working file. The stub's write landed in the working file.
+- `difftool -- a.txt` (index to working tree): LOCAL = temp index blob, REMOTE = MERGED = the real working file.
+- `difftool --cached -- a.txt`: LOCAL = temp HEAD blob, REMOTE = temp index blob, MERGED = the real working file. A write to REMOTE did not change the index.
+- Commit to commit: MERGED is still the real working-file path. A tool that writes MERGED changes the working tree.
+
+### B7 `--dir-diff`
+
+- Git builds `left` and `right` folders under `%TEMP%/git-difftool.XXXXXX/`. On this Git for Windows, the working side is a copy, not a link.
+- Git copies the tool's edits of the working side back to the real files after the tool exits.
+- Only changed files appear. The smudge filter ran.
+
+### B8 `--tool-help`
+
+- The output is human text with tabs, not machine-readable.
+- The command did not exit within 20 s, although the output was complete (cause unverified).
+- Conclusion: Arbareto does not parse `--tool-help`. The usable-tool check reads the configuration and the installed `mergetools` files (R6).
+
+## R4 Git Extensions behavior (source read, nothing run)
+
+| Item | Git Extensions | 013 |
+|---|---|---|
+| Open with difftool | Submenu "First -> Second" (F3), "First -> Working directory" (Alt+F3), "Second -> Working directory" (Shift+Alt+F3). A click on the parent runs "First -> Second". | Same keys and semantics (M1). Labels "Parent → this commit", "Parent → working file", "This commit → working file". |
+| Tool choice | Passes `--gui`; Git picks `diff.guitool`, then `diff.tool`. No check when no tool is set. | Arbareto resolves the name and passes `--tool=<name>`. No tool refuses (R3 B2). |
+| Command | `git difftool --gui --find-renames --find-copies --no-prompt <rev opts> -- <path> <old path>` | `--tool`, `-M -l1000`, no copy detection (005 listing rule). |
+| Processes | One detached process per file. Exit codes and stderr ignored. | One process per file in one Job, cap 10, status "<n> diff tools open", stderr tail shown. |
+| Commit dialog F3 | Unstaged: index to working tree. Staged: HEAD to index. | Same. |
+| Open working directory file | Shift+F4. Shell open; on failure, the "Open with" dialog. | Shift+F4. Default verb; unsafe types refuse; no fallback. |
+| Open working directory file with… | Ctrl+Shift+F4 through `rundll32 shell32.dll,OpenAs_RunDLL`. | Ctrl+Shift+F4 through the Windows Open-with API. |
+| Open this revision (temp file) | Ctrl+F3. Writes `%TEMP%\<name>`; never removed; a later file of the same name overwrites it. | Ctrl+F3. Private folder per session; removed at the next start after the session ended. |
+| Open this revision with… | Ctrl+Shift+F3. | Same key. |
+| Edit working directory file | F4. Internal editor. | F4. Windows "edit" verb (user decision). |
+| Open in Visual Studio | Ctrl+Shift+S. | Skipped (user decision). |
+| Save selected as… | Ctrl+S. One file: save dialog. Several: folder dialog, layout below the longest common path, no overwrite check ("TODO"). | Ctrl+S. One file: overwrite prompt. Several: `exists` refuses before any write. |
+| Rename / move | F2. `git mv`. Acts on the working tree. | F2. Index publish and a non-replacing file move. `git mv` rejected (R6). |
+| Copy path(s) | Five forms; CRLF; Ctrl+C on full native. | Three forms; LF. |
+| Show in folder | `explorer.exe /select`; parent folder when the file is absent. | Existing reveal with a parent-folder retry. |
+| Show in File tree (T), Filter file in grid (F), File history (H) | Present. | Feature 014. |
+| Blame (B) | Toggles blame. | Existing 005 blame view. |
+| Find file… | Search window over the list. No key. | Focuses Filter files (Ctrl+F). |
+| Find in commit files using git-grep | Ctrl+Shift+F. | Later feature. |
+| Stop tracking this file | `git rm --cached`. No confirmation. | Index publish; needs index = HEAD; no confirmation. |
+| Run script | User scripts. | Skipped. |
+| Sort and group by | Path, extension, status; tree or flat; global setting. | Same orders; saved like the layout. |
+
+## R5 Arbareto facts (012 branch, read only)
+
+- Only Copy path (one path), Show in Explorer (Commit view only, needs a status entry), and Blame exist. 005 spec.md:338 excludes most of the menu.
+- `git mergetool` runs as a workbench action under the `mergetool` environment policy, with `--tool=<name>` and closed stdin (004 FR-097). The merge tool trust class covers `merge.tool`, `mergetool.<x>.cmd`, and `mergetool.<x>.path`. `difftool.<x>.*` has no class.
+- The shell opens URLs with `ShellExecuteW` "open" on a new COM thread. No code opens a file, shows an Open-with dialog, or shows a save dialog. The shell has folder and file pickers only.
+- `cat-file --filters` exists only as a blob proof. No operation writes a whole revision blob to disk.
+- Keys: F3 and Shift+F3 are global (002 match). F2 is in `localBranchRow` only. Ctrl+S is in `settingsView` and `ignoreEditor` only. F4, Shift+F4, Ctrl+F3, and Ctrl+Shift+F3 are free.
+
+## R6 Decisions
+
+### R6.1 Name the tool to Git
+
+- Decision: resolve the tool name in Arbareto and always pass `--tool=<name>` with `--no-prompt`.
+- Reason: R3 B2 and B3 show that Git guesses and starts a console tool when no tool or an unknown tool is set. With `GIT_DIFF_TOOL` set by `--tool`, the helper skips the guess and exits before a launch when the tool setup fails (helper:69-76, :88). Probe P2 checks the exit.
+- Rejected: `--gui` (Git Extensions). It leaves the choice to Git.
+
+### R6.2 Usable-tool check from Git's own rules
+
+- Decision: a name is usable when `difftool.<name>.cmd` is not empty, or when `<exec-path>/mergetools/<name>` or `<exec-path>/mergetools/<name without its last digit>` is a regular file. This mirrors `setup_tool` (git-mergetool--lib:245-257) and `get_merge_tool_cmd` (:283-292).
+- Rejected: parsing `--tool-help` (R3 B8: human text, and the command did not exit).
+
+### R6.3 One process per file, no folder diff
+
+- Decision: one `git difftool` per file in one Job. Cap 10 per action (proposal).
+- Rejected: `--dir-diff`. Git copies tool edits back to the working tree after the tool exits (R3 B7). This is a second write path that Arbareto cannot check.
+
+### R6.4 Equality check before a working variant
+
+- Decision: `git diff --quiet` first. Exit 0 refuses `no-difference`. Exit 1 starts the tool. Other exits give `GIT_FAILED`. The `git-diff(1)` documentation defines these exits for `--quiet`/`--exit-code`.
+- Reason: Git starts no tool for equal sides and gives no machine-readable signal for it.
+
+### R6.5 Windows open guard
+
+- Decision: `AssocIsDangerous` on the extension refuses Open and Open with… before any launch. Edit uses `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")`; only `S_OK` launches.
+- Reason: A1 says `ShellExecuteEx` itself uses this function to trigger zone checks. It is the one documented, consistent signal.
+- Rejected: `IAttachmentExecute` and a Mark of the Web on version copies. Working files carry no mark. The interface needs a message pump and can alter the file (A5).
+- Rejected: an automatic fallback from Edit to Open. Open would run an unsafe type through its default verb.
+
+### R6.6 Rename through the index publication
+
+- Decision: the 008/012 index candidate gets two `update-index --index-info` lines, then the shell moves the file with a non-replacing rename on the verified handle.
+- Rejected: `git mv`. Its refusals exist only as message text, and the mingw rename replaces an existing target.
+
+### R6.7 Stop tracking through the index publication
+
+- Decision: remove the entry through the candidate index. Refuse unless the entry equals HEAD.
+- Rejected: `git rm --cached`. It accepts a staged entry and loses the staged content.
+
+### R6.8 Revision copies
+
+- Decision: stream `cat-file --filters --path=<path> <blob>` into a file opened for exclusive create, in `<service cwd>/revisions/<sessionId>/<uuid>/<name>`. Remove folders of ended sessions at start, through a named mutex per session.
+- Reason: Git Extensions writes into the shared temp folder and never removes the file (R4).
+
+## R7 Unverified items and their probes
+
+| ID | Item | Task |
+|---|---|---|
+| P1 | A `diff.<x>.command` from attributes overrides the helper. The design includes the key in the `difftool` trust class anyway. | T004 |
+| P2 | `--tool=nosuch` and `--tool=tortoisemerge` start nothing; record the exit code. | T005 |
+| P3 | `diff --quiet` exits with a clean filter in the working variant. | T006 |
+| P4 | "Parent → working file" on a rename pairs the old and the new path. | T007 |
+| P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 |
+| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 |
+| P7 | WebView2 key delivery of Alt+F3, Ctrl+F3, the F4 family, Ctrl+S, and F2. | T066 (packaged phase) |
+| P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010 |
+| P9 | A type-changed row gives 1 or 2 helper calls. | T011 |
+| P10 | The `git difftool` exit when the helper exits 1. | T012 |
+| U1 | The WSL distro diff tool opens a window through WSLg or interop. | T071 |
+| U2 | A test-only HKCU file association works without a restart. | T067 |
+| U3 | The missing-verb HRESULT of `AssocQueryStringW` (not documented). The plan needs only `S_OK`. | T008 |
+| U4 | The `windows` crate features for `IFileSaveDialog`, `SHOpenWithDialog`, `AssocIsDangerous`, and `AssocQueryStringW`, and whether the lock file changes. | T036 |
+
+## R8 Evidence log
+
+Tasks append `OBSERVATION` lines here with the date and the versions. Empty on 2026-11-25.

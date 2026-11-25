@@ -55,8 +55,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | II. TypeScript/Bun | The review, the merge plan, the line logic, the proofs, and the outcome fold are TypeScript. Rust changes one gate line (D9). | Pass |
 | III. Validated boundaries | Six typed workbench actions with zod schemas (contract Δ3). The renderer sends a snapshot ID, a listing ID, file IDs, a patch ID, a hunk ordinal, and line numbers. The service derives every path and object from retained data. Every read has a bound and Cancel. | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository and compares the index and the working bytes with `git revert --no-commit`, `git checkout P -- path`, `git restore --source=P`, or `git apply -R --index` on a copy, and in the forward direction with `git cherry-pick --no-commit`, `git checkout C -- path`, `git restore --source=C`, or `git apply --index` (D13). Stale, race, interruption, and refusal fixtures assert that nothing changes. | Pass |
-| V. Untrusted repositories | No repository program runs: `filter` and `LFS` refuse first, `merge-file` runs no driver, and a `merge` attribute refuses (contract Δ7). Paths show as plain text. The review writes only unreferenced objects (note N-2). | Pass, note N-2 |
-| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, the IME composition, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. T045 drives the IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S. | Pass only with packaged IME evidence (T045) or a recorded user waiver. |
+| V. Untrusted repositories | No repository program runs: `filter` and `LFS` refuse first, `merge-file` runs no driver, and a `merge` attribute refuses before any merge runs (contract Δ7). Paths show as plain text. The review writes only unreferenced objects (note N-2). | Pass, note N-2 |
+| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, the IME composition, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. T045 drives the IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S. | Pass only with the T045 CDP IME evidence and a red control mutation 18 (T049). Without both, this row reads "VI not met: packaged IME unverified; user waiver recorded". It does not read Pass. |
 | VII. Accessible and measured | Every new control has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. The items stay in separate destructive groups (D12). The budgets below are proposals. Task T043 fixes them with the user before the perf test runs. | Pass, after T043 |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/012-revert-from-history`. The contract lists only deltas. The earlier specs get short "Superseded in part by 012" notes (D14). | Pass |
@@ -158,15 +158,18 @@ Data-model §5.5. Action 2 with target C: `M` and `A` set the C entry and check 
    - from the snapshot entry: the 008 support reasons;
    - tag letters: `index-flag`;
    - `filter` and `LFS`;
-   - `attributes`, then `encoding` (actions 1 and 3, and lines in both directions), then `merge-attribute` (the same actions);
+   - `attributes`, then `encoding` (actions 1 and 3, and lines in both directions). The `check-attr` reads of the `merge` attribute run here too, but `merge-attribute` refuses only at the merge step below;
    - file-fact reasons, `in-the-way`, `nested-repository`;
    - action rules: `not-tracked`, `overlap` (state rules), `unstaged-changes`, `untracked`, `mode`; action 3 uses the mirrored table (data-model §5.4); action 4 uses the action 2 rules plus the no-write rule;
    - missing objects (`OBJECT_MISSING`), then `size`: action 3 checks P, C, the index blob, and an unstaged working file; forward lines check the P blob; action 3 deletes (`D` rows and the old path of a rename) need at most 1 MiB; action 4 has no size check;
    - `ident` (unstaged working side);
+   - merge step, per side (index side and working side): the exact shortcuts of data-model §5.1 first (ours = base, and ours = theirs for "no change"). A shortcut runs no merge, so the `merge` attribute does not apply. When a side needs `merge-file`, a `merge` value other than `unspecified` refuses `merge-attribute` before the merge runs (actions 1 and 3, and lines in both directions; spec FR-050). Example: `*.png binary` unchanged since C reverts exactly; `*.png binary` changed since C refuses `merge-attribute`;
    - merge results: `overlap`, then exit 255. For actions 1 and 3, an exit 255 refuses with the 001 support reason `binary` only when two facts hold: the numstat record of the row gives `-` for the counts, and the 008 `check-attr` reads give `diff` = `unspecified` for each path of the row (spec FR-019, FR-059). A `diff` value of `set`, `unset`, or a driver name gives `cannot-merge`. Every other exit 255 refuses `cannot-merge`. The numstat source is `commitNumstatArgs` in `commands.ts`: `diff-tree --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty -M -l1000 <P> <C> -- <paths>` for the exit-255 rows, with the path, or the new path and the old path of a rename. The parser is `numstatRecords` in `commit-changes.ts`, the parser of `readCommitFile`. The `binary` flag of `readCommitFile` comes from the same record. A missing record for a row, or output that the parser rejects, gives `MALFORMED_GIT_OUTPUT`. Output above the collector bound gives `OUTPUT_LIMIT`. A non-zero exit gives `GIT_FAILED`. The `diff` attribute rule is unverified until the T009 `-diff` probe row runs;
    - proofs: `line-endings`.
 8. Status re-read: `STALE_SELECTION`.
 9. Whole set: `nothing-to-revert` (actions 1 to 4, and lines in both directions; scope decision 5 adds action 2).
+
+The run observation (contract Δ3, the 008 run frame) repeats the full review observation with the same steps in this order. The bound holds the `merge` attribute values (data-model §2), so a changed attribute gives `STALE_REVIEW`.
 
 A multi-file action is all-or-nothing at the review, with the 008 `files` list of the first 20 refused files in tree order (spec FR-034). The renderer refuses submodule, link, and type rows from the listing at once.
 
@@ -189,7 +192,7 @@ Contract Δ3 `runWorkbench`. The run writes each needed blob again, publishes th
 - In the History diff, S reuses the existing `stageLines` action of scope `diff`, as R reuses `revertLines`. A second S entry in scope `diff` is forbidden: `BY_KEY` keeps one action per scope and key, so it would break Commit-view staging and the 005 and 008 shortcut tests (control mutation 16).
 - History diff (`CommitDiff`): `PatchView` gets `hunkAction` "Revert hunk…" per hunk, plus `lines` and `onLines`. For added, deleted, and renamed files, the hunk items show disabled with the spec FR-032 and FR-062 reason. `pickLines(…, "unstage", change)`. R uses the selected lines, else the anchored hunk, else "No hunk is selected." The diff scope already maps R. S does the same for the forward review with `pickLines(…, "stage", change)`, which must refuse status `A` too.
 - Row menu: a "Copy path" group first (spec FR-022a), then the destructive group in this order: revert (R), cherry-pick (S), reset to the parent (Shift+R), reset to this commit (Shift+S). The hunk "More actions" group holds the revert items and then the cherry-pick items.
-- "Copy path" (spec FR-022a): one item without a key. It reuses the label of the Changes row menu item (`ChangesPane.tsx`) and the `useCopy` hook that `CommitChanges.tsx` already imports. It copies the focused row path, the new path of a rename, or the marked paths joined with `"\n"` in tree order. The join of several marked paths is new code. On a marked file row, it copies the same set that the destructive items of that menu act on. On a folder row, it copies the folder's own path and ignores the marks, as the Changes rule does: `row.kind === "file" ? row.entry.path : row.path`. Marks hold only file rows. On a folder row, the destructive items show as disabled with the spec FR-045 folder reason. Feature 013 replaces it with its "Copy path(s) ▸" submenu.
+- "Copy path" (spec FR-022a): one item without a key. It reuses the label of the Changes row menu item (`ChangesPane.tsx`) and the `useCopy` hook that `CommitChanges.tsx` already imports. It copies one path per row of the D12 target set, joined with `"\n"` in tree order, with the new path of a rename. The join of several marked paths is new code. On a folder row, it copies the folder's own path, as the Changes rule does: `row.kind === "file" ? row.entry.path : row.path`. Marks hold only file rows. On a folder row, the destructive items show as disabled with the spec FR-045 folder reason. Feature 013 replaces it with its "Copy path(s) ▸" submenu.
 - Dialogs: `AlertConfirm` (`RevertConfirm.tsx`). The `local` and `later` lists go in the children. Cancel has the first focus, Enter does nothing, and the dialog keeps "You cannot undo this."
 - Wiring: `Workbench.tsx` passes a `revert` prop to `CommitChanges` that uses `trackRevertReview` and `trackRevertRun`. These give progress, Cancel within 1 s, and paused polls.
 - After a run: Changes refreshes through `workbench.ended`. History keeps the commit, the listing, and the diff. The line selection clears on success.
@@ -272,6 +275,7 @@ No board shows these texts. They belong to the "Not shown" list and wait for the
 ### D12 UI, keys, and menus
 
 - R, Shift+R, S, and Shift+S act only while the History file list or the History diff has focus, never during an IME composition or in an editable field. A held key opens at most one modal.
+- Target set (spec FR-022a): the marks apply only when the target row is one of 2 or more marked rows. Otherwise every item and every key acts on the target row alone. The menu row is the target of a menu; the focused row is the target of a key. This covers "Copy path" and the four destructive items, as 008 `revertSet` and 005 `deleteSet` do (`ChangesPane.tsx`). The "<n> files" labels and modal titles count the target set.
 - The file-list group and the hunk group are separate destructive groups. Each item has a label, a tooltip with its key, an accessible name, and a stated reason when unavailable.
 - Unavailable states: an unfinished operation or unmerged entries (001 FR-016 reason), a submodule, link, or type row (001 support text), a shallow listing.
 
@@ -307,6 +311,7 @@ Control mutations (each must turn its suite red):
 15. Give a merged entry the base mode in place of the current index mode.
 16. Add a second S entry to the key scope `diff`.
 17. Drop the `A` refusal for forward lines.
+18. Drop the composing guard in the History key handler. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified; user waiver recorded".
 
 ### D14 Earlier spec lines and docs
 
@@ -351,7 +356,7 @@ Proposals: fix before measuring. The user fixes them in task T043 (constitution 
 - The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). The D11 "Not shown (pending the user's review)" texts, the forward texts, the S and Shift+S keys, and the follow-up boards (T066) wait for the user's review.
 - Action 4 deletes a file above 1 MiB with only its size and last-write time bound, as action 2 does. T066 puts the action 4 case on the user-review list.
 - Every forward Git claim is unverified until the new T009 rows run (research R6). The `diff` attribute condition of the `binary` rule (D7) is unverified until the T009 binary row runs.
-- Packaged IME: constitution VI passes only with the T045 evidence or a recorded user waiver.
+- Packaged IME: constitution VI passes only with the T045 CDP evidence and a red control mutation 18 (T049). Without both, row VI reads "VI not met: packaged IME unverified; user waiver recorded". It does not read Pass.
 - `merge.renormalize`: the refusal stays unless the T009 oracle fixture (gate T010) shows equal results. Then the plan may drop it, with the fixture recorded in research.md.
 - Skipped on purpose: removing empty folders after a delete; following later renames (refused `not-tracked`); a rename back with unstaged changes; a `bytes` write to an absent target; a review cap for merges.
 

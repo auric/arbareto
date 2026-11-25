@@ -84,7 +84,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - The 6 actions have no trust class. No step runs a repository program:
   - The review refuses `filter` and `LFS` first, so `hash-object --path`, `cat-file --filters`, and `checkout-index --temp` run only the built-in conversions (`eol`, `ident`, `working-tree-encoding`).
-  - `merge-file` runs no merge driver. A `merge` attribute refuses before the merge (`merge-attribute`).
+  - `merge-file` runs no merge driver. A `merge` attribute refuses before any merge runs (`merge-attribute`). A side that matches an exact shortcut runs no merge, so the attribute does not apply (dm §5.1).
   - `merge-file`, `hash-object`, and `cat-file` run no hook.
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)

@@ -67,7 +67,8 @@ Rules:
 The merge step for one side: `merge(ours, base, theirs)`. Action 1 and revert lines use base C and theirs P. Action 3 and forward lines use base P and theirs C (§5.4, §6.1).
 - `ours` = base: the result is theirs, with no process.
 - `ours` = theirs: the result is no change, with no process (exact blob-ID equality).
-- Else `git merge-file --object-id --diff-algorithm=histogram <ours> <base> <theirs>`: exit 0 = clean (result ID on stdout); 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit = `GIT_FAILED`.
+- The two shortcuts above run no merge, so the `merge` attribute does not apply to them (spec FR-050).
+- Else a `merge` value other than `unspecified` in `check-attr` or `check-attr --cached` refuses `merge-attribute` before the merge runs. Then `git merge-file --object-id --diff-algorithm=histogram <ours> <base> <theirs>`: exit 0 = clean (result ID on stdout); 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit = `GIT_FAILED`.
 - A merged entry keeps the current index mode. A mode change in the commit refuses `mode`. A T009 row probes Git's three-way mode rule (unverified).
 
 Index side: `ours` = the index blob. Working side:
@@ -97,7 +98,7 @@ Index side: `ours` = the index blob. Working side:
 | `T`, link, submodule | — | refuse `type`, `symlink`, `submodule` |
 
 - Size (spec FR-021): the `cat-file --batch-check` sizes of P, C, and the index blob must be at most `COMPARED_RAW_VERSION_BYTES` (1 MiB) each, else `size`. An added file needs only the 1 MiB delete rule. A deleted file restores P through `checkout` and needs no size check.
-- Binary content succeeds only through the shortcuts. Else `merge-file` exits 255. An exit 255 refuses with the 001 support reason `binary` only when the `commitNumstatArgs` record of P and C gives `-` for the counts and `check-attr` gives `diff` = `unspecified` for each path of the row (spec FR-019, plan.md D7). Every other exit 255 refuses `cannot-merge`.
+- Binary content succeeds only through the shortcuts, also under a `binary` macro (`-diff -merge -text`): the shortcuts run before the `merge-attribute` refusal. Else `merge-file` exits 255. An exit 255 refuses with the 001 support reason `binary` only when the `commitNumstatArgs` record of P and C gives `-` for the counts and `check-attr` gives `diff` = `unspecified` for each path of the row (spec FR-019, plan.md D7). Every other exit 255 refuses `cannot-merge`.
 - A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
 
 ### 5.2 Action 2 (`history-reset-files`)
@@ -150,7 +151,7 @@ Action 3 is action 1 with the direction flipped: "from" = P at the old path, "to
 | `T`, link, submodule | — | refuse `type`, `symlink`, `submodule` |
 
 - Size: the `cat-file --batch-check` sizes of P, C, and the index blob, and an unstaged working file, must each be at most `COMPARED_RAW_VERSION_BYTES`, else `size`. An added file needs no size check. The deletes need the 1 MiB delete rule.
-- Binary content succeeds only through the two exact shortcuts. Else `merge-file` exits 255. The §5.1 rule picks `binary` or `cannot-merge` (spec FR-059, plan.md D7).
+- Binary content succeeds only through the two exact shortcuts. They run before the `merge-attribute` refusal (§5.1). Else `merge-file` exits 255. The §5.1 rule picks `binary` or `cannot-merge` (spec FR-059, plan.md D7).
 - A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
 - Writes: no new write kind. `checkout` to a present or an absent target (the 008 path with `folders` and `gitMode`), `bytes` to a present target only, and the permanent `fileDelete`.
 
@@ -227,7 +228,7 @@ New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-a
 | `cannot-merge` | actions 1 and 3, lines (both directions) | a `merge-file` exit 255, except the `binary` case |
 | `binary` | actions 1 and 3 | a `merge-file` exit 255 on a row whose `commitNumstatArgs` record gives `-` for the counts, with `diff` = `unspecified` in `check-attr` for each path of the row (001 support reason, spec FR-019, FR-059) |
 | `not-tracked` | actions 1 and 3 | no index entry at the path (`M`), at the new path (`R`, action 1), or at the old path (`R`, action 3) |
-| `merge-attribute` | actions 1 and 3, lines (both directions) | `check-attr` or `check-attr --cached` gives a `merge` value other than `unspecified` |
+| `merge-attribute` | actions 1 and 3, lines (both directions) | `check-attr` or `check-attr --cached` gives a `merge` value other than `unspecified`, and at least one side of the path needs `merge-file` (no exact shortcut, §5.1) |
 | `merge-renormalize` | actions 1 and 3, lines (both directions) | `merge.renormalize` canonical value `true` |
 | `shallow` | all | listing `base` null |
 | `nested-repository` | all | a `.git` name in an existing parent folder of an absent target |

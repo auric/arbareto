@@ -38,7 +38,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   - The retained listing entry and the retained patch (dm §3). No Git process.
   - `ls-files -z --stage -v -- <paths>` for the entries and the tag letters (`parseIndexListing`). The 008 one-read rule for many paths applies.
   - `check-attr -z --stdin` and `check-attr --cached -z --stdin` with the 008 attributes plus `merge`.
-  - For action 1, after a `merge-file` exit 255: `diff --numstat -z` of P and C for those paths, with the arguments of the `readCommitFile` numstat read. A record with `-` for the counts marks a binary row (spec FR-019, plan.md D7). A non-zero exit gives `GIT_FAILED`.
+  - For actions 1 and 3, after a `merge-file` exit 255: the `readCommitFile` numstat read `commitNumstatArgs` (`commands.ts`), that is `diff-tree --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty -M -l1000 <P> <C> -- <paths>`, for those rows. A rename row passes the new path and the old path. The parser is `numstatRecords` (`commit-changes.ts`). A record with `-` for the counts marks a binary row. The `binary` reason also needs `diff` = `unspecified` in the `check-attr` reads above (spec FR-019, FR-059, plan.md D7). A missing record for a row, or output that the parser rejects, gives `MALFORMED_GIT_OUTPUT`. Output above the collector bound gives `OUTPUT_LIMIT`. A non-zero exit gives `GIT_FAILED`.
   - `cat-file --batch-check` for the sizes of P, C, and the index blob. A missing object gives `OBJECT_MISSING` with the 001 remedy.
   - For actions 1 and 3, and lines in both directions, with a `merge.renormalize` key in the snapshot configuration list: `config get --type=bool -z merge.renormalize`. Exit 0 with `true` or `false` and NUL is the value. Other output gives `MALFORMED_GIT_OUTPUT`. A non-zero exit gives `GIT_FAILED`.
   - `merge-base --is-ancestor <commit> HEAD` for `outside` (dm §7). Exit 0 and 1 are values. Other exits give `GIT_FAILED`.
@@ -97,7 +97,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - New `WORKBENCH_UNAVAILABLE` file reasons in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`.
 - New `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`.
-- Reused: `nested-repository`, `nothing-to-revert`, `limit`, `unstaged-changes`, `ident`, `in-the-way`, `untracked`, the 001 support reason `binary` (action 1, spec FR-019), and the 008 fact reasons. The file reason enum already holds the 001 support reasons, so `binary` needs no schema change.
+- Reused: `nested-repository`, `nothing-to-revert`, `limit`, `unstaged-changes`, `ident`, `in-the-way`, `untracked`, the 001 support reason `binary` (actions 1 and 3, spec FR-019, FR-059), and the 008 fact reasons. The file reason enum already holds the 001 support reasons, so `binary` needs no schema change.
 - The forward actions add no reason. The texts depend on the action (plan.md D11).
 
 ## Δ10 Required contract checks (001 §10)

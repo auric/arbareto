@@ -97,7 +97,7 @@ Index side: `ours` = the index blob. Working side:
 | `T`, link, submodule | — | refuse `type`, `symlink`, `submodule` |
 
 - Size (spec FR-021): the `cat-file --batch-check` sizes of P, C, and the index blob must be at most `COMPARED_RAW_VERSION_BYTES` (1 MiB) each, else `size`. An added file needs only the 1 MiB delete rule. A deleted file restores P through `checkout` and needs no size check.
-- Binary content succeeds only through the shortcuts. Else `merge-file` exits 255. For action 1, an exit 255 on a row whose `--numstat -z` record of P and C gives `-` for the counts refuses with the 001 support reason `binary` (spec FR-019, plan.md D7). Every other exit 255 refuses `cannot-merge`.
+- Binary content succeeds only through the shortcuts. Else `merge-file` exits 255. An exit 255 refuses with the 001 support reason `binary` only when the `commitNumstatArgs` record of P and C gives `-` for the counts and `check-attr` gives `diff` = `unspecified` for each path of the row (spec FR-019, plan.md D7). Every other exit 255 refuses `cannot-merge`.
 - A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
 
 ### 5.2 Action 2 (`history-reset-files`)
@@ -150,7 +150,7 @@ Action 3 is action 1 with the direction flipped: "from" = P at the old path, "to
 | `T`, link, submodule | — | refuse `type`, `symlink`, `submodule` |
 
 - Size: the `cat-file --batch-check` sizes of P, C, and the index blob, and an unstaged working file, must each be at most `COMPARED_RAW_VERSION_BYTES`, else `size`. An added file needs no size check. The deletes need the 1 MiB delete rule.
-- Binary content succeeds only through the two exact shortcuts. Else `merge-file` exits 255, which refuses `cannot-merge`.
+- Binary content succeeds only through the two exact shortcuts. Else `merge-file` exits 255. The §5.1 rule picks `binary` or `cannot-merge` (spec FR-059, plan.md D7).
 - A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
 - Writes: no new write kind. `checkout` to a present or an absent target (the 008 path with `folders` and `gitMode`), `bytes` to a present target only, and the permanent `fileDelete`.
 
@@ -219,13 +219,13 @@ Exact shortcut: ours = P means the selected change is already reverted, so the r
 
 ## 8. Refusal reasons
 
-New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`. New in `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`. Reused: `nested-repository` (004), every 008 reason, and the 001 support reasons, with `binary` for an action 1 binary row. The forward actions add no reason. The texts depend on the action (plan.md D11).
+New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`. New in `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`. Reused: `nested-repository` (004), every 008 reason, and the 001 support reasons, with `binary` for an action 1 or action 3 binary row. The forward actions add no reason. The texts depend on the action (plan.md D11).
 
 | Reason | Applies to | Source fact |
 | --- | --- | --- |
 | `overlap` | actions 1 and 3, lines (both directions) | a `merge-file` exit 1 to 127, or a §5.1 or §5.4 state rule |
-| `cannot-merge` | actions 1 and 3, lines (both directions) | a `merge-file` exit 255, except the action 1 `binary` case |
-| `binary` | action 1 | a `merge-file` exit 255 on a row whose `--numstat -z` record gives `-` for the counts (001 support reason, spec FR-019) |
+| `cannot-merge` | actions 1 and 3, lines (both directions) | a `merge-file` exit 255, except the `binary` case |
+| `binary` | actions 1 and 3 | a `merge-file` exit 255 on a row whose `commitNumstatArgs` record gives `-` for the counts, with `diff` = `unspecified` in `check-attr` for each path of the row (001 support reason, spec FR-019, FR-059) |
 | `not-tracked` | actions 1 and 3 | no index entry at the path (`M`), at the new path (`R`, action 1), or at the old path (`R`, action 3) |
 | `merge-attribute` | actions 1 and 3, lines (both directions) | `check-attr` or `check-attr --cached` gives a `merge` value other than `unspecified` |
 | `merge-renormalize` | actions 1 and 3, lines (both directions) | `merge.renormalize` canonical value `true` |

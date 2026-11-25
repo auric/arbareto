@@ -28,7 +28,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 6. Focus `login.ts` in the file list and press Shift+R. Expected: the reset modal names `login.ts` in both lists. "Reset file" gives the C1 version in the index and on disk.
 7. Create a branch `side` from C1 with commit C5, which changes line 10 of `login.ts`. Switch back. In History, select C5, focus `login.ts`, and press S. Expected: the modal "Cherry-pick the change of <C5> to login.ts?" with Cancel focused. "Cherry-pick change" applies line 10 in the index and the working file. The other lines stay.
 8. Press S on `login.ts` again. Expected: no modal; the reason states that `login.ts` already holds this change.
-9. Edit line 1 of `login.ts`. In the C5 file list, press Shift+S on `login.ts`. Expected: the modal "Reset login.ts to the version in <C5>?" names `login.ts` in the local list. "Reset file" gives the C5 version in the index and on disk.
+9. Edit line 1 of `login.ts`. In the C5 file list, press Shift+S on `login.ts`. Expected: the modal "Reset login.ts to the version in <C5>?" names `login.ts` in the local list. C5 is not in the history of the current branch, so the modal states "This commit is not in the history of the current branch." (spec FR-004). "Reset file" gives the C5 version in the index and on disk.
 
 ## Expected safety results
 

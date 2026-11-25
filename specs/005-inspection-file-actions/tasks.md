@@ -393,6 +393,7 @@ description: "Task list for the History Inspection and Commit View File Actions 
 - [x] T127 [US10] Stop the other trust workers of the WSL `scriptWork` route after an error that is not a `Stop`. Target v0.1.4. Source: reviewer finding MEDIUM 1 of the v0.1.3 review, user decision 2026-11-18 (research.md R18). Cause: the `worker` of `scriptWork` in `src/git-service/submodule-change.ts` (about line 621) rethrows such an error without an abort. So the other workers keep starting `programsIn` checks. The Windows worker of `readSubmoduleWork` aborts its deadline controller first (about lines 711 to 714). Fix: abort the read before the rethrow, as the Windows worker does. Tests first in `tests/git/submodule-change.test.ts` with the shell test double, with the red output kept. Case: a non-`Stop` error in one trust check starts no further trust check. Control: remove the abort; the case must fail. Agent: implementer. `Local: WSL`. Spec: FR-076. Depends on T115. Ticked on 2026-11-22 after the v0.1.4 full run f016 (code `26c75a01`). `s4-test-all` was green, with 1,050 pass and 0 fail by the driver count. The tick commit changes only `specs/` and `CHANGELOG.md` (tasks.md:43). Two `tests/windows` steps were red; the user decisions of 2026-11-22 accept f016. Record: research.md R18 "T127 record".
 - [ ] T128 [US5] Apply the 001 fallback rule to the `fileReplace` rename on volumes without POSIX rename. Target v0.1.5. Source: the 001 T424 WP2 SMB probe of 2026-11-23 (001 research.md R3 "T424 record", "Separate finding"). Decided (user, 2026-11-24): adopt the 001 contract §6 "Index publication" rule for `fileReplace` and Discard. This reverses plan O-4 for the rename only (plan D10 "Fallback"). `rename` in `src-tauri/src/file_replace.rs` and `indexPublish` share one helper. It sends one POSIX rename. When `classic_fallback` allows the Win32 code (87, 50, 1), it sends one classic `FileRenameInformation` on the same handle. Tests first: the shared rule, and the ignore and `working` replace with a forced POSIX status. Use a temporary NTFS folder. The SMB probe of 2026-11-24 (research.md R9) shows the open part. An existing target still fails with `access-denied`, because the check holds the target handle. Discard fails earlier at the disposition clear. The temporary file that stays after a failed replace is T129. SMB stays unverified in CI. Agent: implementer. `Local: package`. Spec: FR-042; 008 FR-032, FR-037.
 - [ ] T129 [US5] Remove the `.arbareto-<hex>.tmp` file that stays beside the target after a failed replace over SMB. Target: a later version, not v0.1.5. Source: the T128 SMB probe of 2026-11-24 (research.md R9). Cause: `Request::write` in `src-tauri/src/file_replace.rs` (about line 262) ignores the error of `set_disposition` (POSIX delete). Over SMB, that call gives Win32 87. Measured over SMB: POSIX delete and `DO_NOT_DELETE | ON_CLOSE` give 87; plain `FileDispositionInfo` deletes. Option to decide then: a plain `FileDispositionInfo` fallback for our own temporary file only. Plan O-4 covers the user-facing delete. Agent: implementer. `Local: package`. Spec: FR-042. Depends on T128.
+- [ ] T130 [US10] Decide the validity of a 256-submodule T108 and T124 sample from contract values. Target: a later version. Source: the v0.1.5 full run f017, 2026-11-25 (research.md R18 "T108 and T124 in f017"). In run 0, a mark showed before the Changes list. The stamps were list 22327.3 ms, first mark 21993 ms, and last mark 29943 ms. The fail did not occur again in two later 256-submodule runs. Suspected cause: a new marks cycle on the same snapshot. This is unproven, because the logs hold no IPC timeline. Rule: compare two `snapshotId` values. The first is that of the first `read_submodule_work` page that carried the mark. The second is that of the first `read_workspace` reply with the parent record. A different ID voids the sample, and the case takes the sample again. Each void prints both IDs. The same ID keeps the throw. Step 1: an instrumented proof run that logs both IDs per run. Record it in research.md R18. Step 2: the rule in `tests/windows/inspection-perf.test.ts` (about :961). Use no timing value in the rule. Agent: investigator, then implementer. `Local: package`. Spec: SC-012, FR-075. Depends on T124.
 
 ### Submodule change preview (user decisions of 2026-10-30 and 2026-10-31, WP9)
 
@@ -449,6 +450,7 @@ description: "Task list for the History Inspection and Commit View File Actions 
 - Submodule staging (T118–T121, WP10): before v0.1.0. T118, then T119, then T120, then T121. Then T063 runs again.
 - Renderer performance fixes (T090, T091, T102): after T083. They need a new package before the packaged Q6 and Q32 reruns. Then T063 runs again.
 - SMB replace fallback (T128, T129): T128 targets v0.1.5. T129 targets a later version and runs after T128.
+- Submodule mark sample validity (T130): a later version, after T124.
 
 ### Changes to earlier requirements and their tasks
 
@@ -503,7 +505,7 @@ Then:          T027
 | FR-064 to FR-066 (US8, US9) | T006, T008, T009, T011, T018, T069, T075, T080 |
 | FR-067 | T008, T043, T044, T048 to T051, T056, T060, T072, T073, T079, T080 |
 | FR-068 | T043, T044, T049, T090 |
-| FR-069 to FR-076 (US10) | T106, T107, T108, T109, T110, T111, T114, T115, T119 (FR-069), T121 (FR-073), T123, T126 (FR-069, FR-073), T127 (FR-076) |
+| FR-069 to FR-076 (US10) | T106, T107, T108, T109, T110, T111, T114, T115, T119 (FR-069), T121 (FR-073), T123, T126 (FR-069, FR-073), T127 (FR-076), T130 (FR-075) |
 | FR-077 to FR-082 (US11) | T118, T119, T120, T121 (FR-078, FR-081), T126 (FR-078) |
 | SC-001 | T021, T061, T084, T101 |
 | SC-002 | T021, T061, T083, T090, T103, T104, T113, T122, T125 |
@@ -516,7 +518,7 @@ Then:          T027
 | SC-009 | T061, T084, T091, T092, T102, T103 |
 | SC-010 | T051, T058, T060, T120 |
 | SC-011 | T005, T027, T047, T058, T062 |
-| SC-012 | T106, T107, T108, T111, T114, T115, T116, T123, T124 |
+| SC-012 | T106, T107, T108, T111, T114, T115, T116, T123, T124, T130 |
 | SC-013 | T118, T120 |
 
 ## Implementation Strategy

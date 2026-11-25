@@ -344,13 +344,18 @@ Sources: [lock protocol](https://github.com/git-for-windows/git/blob/52ca1113d65
   - A also holds hunk unstage, `applyFiles` unstage, and a staged `revert-lines`. Commit `0a0801c0` added three packaged cases. `tests/windows/uia.test.ts` has "T424 held index: Unstage selected hunk" and "Unstage all (applyFiles)". `tests/windows/revert-packaged.test.ts` has "T424 held index: Revert lines on a Staged row".
   - Each of the three cases holds `.git\index` with share mode 7. On the `81329e12` build (installed exe `7f3af655…`), each case passed.
   - On the released v0.1.4, each case failed at the index write. The installer SHA-256 `e8897f39…` equals the value in its SHA256SUMS. The installed exe SHA-256 is `2ac6a220…`. The error was `GIT_FAILED`, and the revert reply gave `index: "refused"`.
-  - B, ran through the packaged shell with no holder: Stage file and Unstage file on a submodule row (`inspection-packaged` T120). The gitlink goes through `update-index --index-info` on the owned candidate, then through the same publication. Stage all changes (`applyFiles`) ran in T120 and in the `workbench-packaged` commit cases. Mark resolved ran in `workbench-packaged` T135: 5 runs, each 8 pass, 6 skip, 0 fail. The 6 skips are the live-input cases. Staged discard ran in the `revert-perf` case "Revert file of 100 files with staged and unstaged changes" (see the bullet "Staged discard ran only on the T424 build").
+  - B, ran through the packaged shell with no holder: Stage file and Unstage file on a submodule row (`inspection-packaged` T120). The gitlink goes through `update-index --index-info` on the owned candidate, then through the same publication. Stage all changes (`applyFiles`) ran in T120 and in the `workbench-packaged` commit cases. Mark resolved ran in `workbench-packaged` T135: 5 runs, each 8 pass, 6 skip, 0 fail. The 6 skips are the live-input cases. Staged discard ran in the `revert-perf` case "Revert file of 100 files with staged and unstaged changes". The bullet "Staged discard ran only on the T424 build" holds that run.
   - C, ran packaged but cannot reach the index publish request: `revert-packaged` SC-008. It uses a WSL repository, and both reverts are unstaged only.
   - D, no packaged case: empty. Its three flows moved to class A with commit `0a0801c0`.
 - Commit `c95b4d85` later moved the `indexPublish` rename into the shared `posix_rename` helper. The class A cases must run again on the release candidate package.
 - Staged discard ran only on the T424 build `e4d1f832…`, not on the `81329e12` build. The 90-min run cap stopped that run in the later WSL case, so Bun gave no verdict. The case logged 10 counted runs, median 2864.8 ms, budget 4800 ms. Each counted run had the state `succeeded`, because the test throws on any other state. So the pass is derived, not a Bun verdict. On this path, `017a519c..81329e12` changed only the error branch of the lock-identity read in `src/git-service/hunk-publish.ts`. Only a refused or malformed identity reply, or a reply without an identity, gives `lock-create` (contract §4 "Windows lock ownership"). Other errors are unexpected and release the lock. The candidate full run runs `revert-perf` on the release candidate package.
 - Unverified: no packaged log shows the index publish request itself. "Reaches the request" comes from the source path, the Windows Git, and the index results. The source path is service publication, then `publishIndex`, then the shell request `indexPublish`. The shell admits only the `applyHunk`, `applyFile`, `applyFiles`, and revert kinds, and refuses WSL.
 - Head suites (`81329e12`): `test:fast` gave 7165 pass, 37 skip, 0 fail in the parallel step, and 109 pass, 0 fail in the serial step. `bun test tests/git` gave 3011 pass, 28 skip, 0 fail. That run did not set `ARBARETO_PERF_CACHE`, so it read the default cache in the temp folder. That cache held no usable H200K fixture and no 100,001-file fixture. So 13 H200K cases and the T104 case did not run. They are part of the 28 skips. The full-run driver sets the cache folder that holds both fixtures.
+- The candidate full run f017 ran the class A cases on the release candidate package. Build: code `2157e842`, installed exe `cb12f5bb…`. 007 research.md R7 "v0.1.5 records" holds the run.
+  - `s5-uia`: 14 pass, 0 fail. The pass list holds the held-index T241 case, "T424 held index: Unstage selected hunk", and "Unstage all (applyFiles)".
+  - `s5-revert-packaged`: 8 pass, 0 fail. The pass list holds "T424 held index: Revert lines on a Staged row".
+  - Staged discard ran on the candidate. "Revert file of 100 files with staged and unstaged changes" passed with a median of 2979.7 ms, budget 4800 ms.
+  - Still unverified: a packaged log of the index publish request itself.
 
 ### Whole-file staging
 
@@ -2654,6 +2659,66 @@ Fixes: T389.
 - Checks of the merged case: controls A and B above gave the same results on the merged case. The file alone gave 63 pass, 0 fail. The `bun run test:fast` run of the T421 block above includes it.
 - Open product question, not changed: `discard()` in `workbench.ts` does not stop a pending preview. A preview of the discarded text can still go out after Discard.
 - Spec check: 005 FR-041 requires a preview after the pause of the last edit, and a new update cancels the running preview. FR-044 and plan D8 define the Discard modal. Plan D9 "Trigger" names only a new edit as the cancel event. No rule names Discard as a stop of the pending preview. So no task row follows. The user decides if Discard must stop it.
+
+**v0.1.5 full run f017, 2026-11-24 to 2026-11-25.** Build: code `2157e842` on branch `v0.1.5`. Installer SHA-256 `53d32f1b…`, installed exe `cb12f5bb…`. The full record is in 007 research.md R7 "v0.1.5 records". The logs are in local scratch `f017-full`.
+
+- 47 steps: 45 green, 2 red, 0 invalid. Every `ORIGIN` line named the checkout under test (`bad` count 0 in each step).
+- The red steps are `s5-inspection-perf` and `s5-spelling-perf`. No user decision on them is on record yet.
+- T424: R3 "T424 record" holds the class A results of f017.
+- No row is ticked from this record.
+
+**WebView2 158 input delay (T425), 2026-11-25.** Source: the A/B runs in local scratch (`f017-ab`, `f017-v014`, `f017-noax`) and the notes in local scratch `f017-diag`. 007 research.md R7 "v0.1.5 records" holds the runtime update during f017.
+
+- Exes: the candidate `cb12f5bb…` and the v0.1.4 release exe `2ac6a2206c5bed80d173863f48163d967846418146a6b85d09608d2b0cb66a39`.
+- Runtimes: a copy of the 157.0.4341.60 runtime folder, and the system runtime 158.0.4370.33.
+- Each counted run logged a `RUNTIME` line with the `Edg/` version of its arm.
+- Each `f017-v014` driver check names the exe hash of its arm. The v0.1.4 runs also printed `BUILD 0.1.4 77f7b3d8`.
+- Each `f017-ab` run printed an `ORIGIN` line with the installed exe `cb12f5bb…`.
+- Limit: the 157 arm uses a copied Evergreen version folder as a fixed folder. Microsoft documents a Fixed Version package, not such a copy.
+- Rounds 1 to 5 (`f017-ab`): the candidate on the 157 copy against the candidate on 158.
+- Rounds 6 to 10 (`f017-v014` part 2): the same pair again.
+- Rounds 1 to 5 (`f017-v014` part 1): v0.1.4 against the candidate, both on 158.
+- The first 157 Q32 attempt of round 1 stopped at the driver case-count check. This record uses the repeat. The first attempt gave m 32 ms.
+- Value m per run, fixed before the runs: Q32 takes the maximum of the first 5 name-case inputs.
+- Q27 64 KiB takes the maximum of all inputs. Q27 Ukrainian takes the maximum of the first 3 inputs.
+- Q32 is slow at m ≥ 64 ms and normal at m ≤ 32 ms. Q27 is slow at m ≥ 100 ms and normal at m ≤ 56 ms. Other values are grey.
+- The pre-set rule "runtime cause shown" needs two facts. 158 is slow in 4 of 5 rounds. The 157 copy is normal in 4 of 5.
+
+| Value (ms) | Candidate, 157 copy (10 runs) | Candidate, 158 (15 runs) | v0.1.4, 158 (5 runs) |
+| --- | --- | --- | --- |
+| Q32 m | 24 to 64 | 120 to 192 | 152 to 240 |
+| Q27 64 KiB m | 32 to 72 | 120 to 216 | 128 to 224 |
+| Q27 Ukrainian m | 24 to 56 | 184 to 304 | 176 to 280 |
+| Permanent Delete of 1,000 files, p95 | 40 to 72 | 176 to 280 | 184 to 248 |
+| Permanent Delete of 1,000 files, max | 64 to 96 | 192 to 312 | 216 to 264 |
+| Open of the 100,000-row Untracked section | 26.8 to 39.6 | 118.1 to 142.1 | 125.1 to 137.0 |
+
+- The 15 candidate runs on 158 are `f017-ab` rounds 1 to 5 and `f017-v014` rounds 1 to 10.
+- Q32, rounds 1 to 5: inconclusive. 158 was slow in 5 of 5. The 157 copy was normal in 3 of 5 (m 40 and 64 in rounds 4 and 5).
+- Q32, rounds 6 to 10: runtime cause shown. 158 was slow in 5 of 5, and the 157 copy was normal in 5 of 5.
+- Q27 Ukrainian, rounds 1 to 5: runtime cause shown. 158 was slow in 5 of 5, and the 157 copy was normal in 5 of 5.
+- Q27 64 KiB: inconclusive in rounds 1 to 5 and again in rounds 6 to 10. 158 was slow in 10 of 10.
+- The 157 copy was normal in 2 of 5 and in 3 of 5. Its other runs were grey, at 64 to 72 ms.
+- Over all 10 rounds, the 157 copy was normal in 8 of 10 for Q32. For Q27 64 KiB, it was normal in 5 of 10. The plan sets no threshold for 10 rounds.
+- In these 10 pairs, the 64 KiB values do not overlap. The 157 maximum is 72 ms, and the 158 minimum is 128 ms.
+- Q27 on the 157 copy, 3 rounds per exe: v0.1.4 gave 64 KiB m 56, 32, and 64 ms. The candidate gave 80, 32, and 72 ms.
+- Ukrainian m in the same rounds: 48, 24, and 32 ms for v0.1.4. The candidate gave 24, 48, and 56 ms.
+- So grey 64 KiB values on the 157 copy also occur with v0.1.4.
+- v0.1.4 on 158 was slow in 5 of 5 rounds for Q32, Q27 64 KiB, and Q27 Ukrainian. The pre-set outcome is "No regression in v0.1.5."
+- Result: on 158, every run of both exes missed at least one SC-009 or FR-028 input target. The target is p95 within 100 ms.
+- This is not a v0.1.5 regression. The cause inside the runtime is not on record.
+- Other green f017 steps also shifted on cold or heavy starts (local scratch `f017-diag` notes, "Follow-up 5"):
+  - `s5-remote-delete-perf` cold runs: first inputs 80 to 112 ms, against 32 to 56 ms before.
+  - `s5-revert-perf` "review of all unstaged changes": input 6 gave 80, 88, and 112 ms, against 16 ms before.
+  - `s5-spelling-perf` SC-004 first open to English marks: median 193.2 ms in f017, against 154.9 ms in f016. The case passed.
+  - `s5-submodule-update-packaged` SC-021: 5% to 6% slower.
+  - No shift: SC-011 warm runs, remote-delete warm runs, SC-019 frame p95, the SC-004 typed character, and paste.
+- Plain start (local scratch `f017-noax`, v2 `runs2`, 158 only): no UI Automation contact with the measured app during the measurements.
+- One UI Automation probe ran on the measured app at each session end, after all measurements.
+- In the plain arm, a separate template app opened the repository through UI Automation. CDP drove the measured app.
+- The driver voided plain runs 1 and 5 with `started=2`, `plain RUNTIME count`, `ax=1`, and a missing name-case line.
+- The 3 valid plain runs were all slow: Q32 m 232, 296, and 240 ms. Delete p95 176 to 232 ms. Untracked open 123.7 to 131.0 ms.
+- The pre-set rule needs 4 of 5 runs, so its outcome is inconclusive. The records do not show whether a plain start sees the delay.
 
 ### Dependency reviews
 

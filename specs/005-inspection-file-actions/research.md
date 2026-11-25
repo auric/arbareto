@@ -848,6 +848,15 @@ This pass changed: the `PreDeleteItem` compare of `psiItem` (D7, N9); the WSL fo
   - Real distro: `tests/wsl/inspection-wsl.test.ts` on `Ubuntu-26.04` ran alone: 46 pass, 1 skip, 0 fail. The skip is F15, class `windows-path-rules`. Every `ORIGIN` line named the l9 worktree.
   - Limit: the T126 proof uses a stub runner only. A real `--show-toplevel` output above 64 KiB cannot be made. So the capped case is unverified on real Git. The real-distro `inspection-wsl` regression run was green.
   - Rerun after the contract edits: `tests/git/submodule-change.test.ts` gave 54 pass, 0 fail on both routes. `tests/contracts/groups.test.ts` gave 1 pass. `bun run typecheck` and `bun run export:schemas --check` exited 0.
+- T108 and T124 in f017, the v0.1.5 full run, 2026-11-25 (007 research.md R7 "v0.1.5 records"). Installed exe `cb12f5bb…`.
+  - `s5-inspection-perf`: 8 pass, 1 skip, 2 fail. The 100-submodule SC-012 case passed.
+  - The 256-submodule case failed in run 0: `a mark showed before the Changes list: {"list":22327.299999952316,"firstMark":21993,"lastMark":29943}`.
+  - The values are page-clock stamps. The first mark came 334.3 ms before the list.
+  - The fail occurred once. Two later 256-submodule runs passed, one per runtime arm (local scratch `f017-ab`).
+  - First-mark medians: 528.9 ms on the 157 copy and 549.7 ms on 158. Last-mark medians: 8682.7 ms and 8628.2 ms, budget 14080 ms.
+  - Suspected cause: a new marks cycle on the same snapshot. Unproven: the f017 logs hold no IPC timeline. T130 holds the follow-up.
+  - Q32 (SC-009) in the same step: the name-case preview gave 19 inputs, p95 160 ms, max 160 ms.
+  - 001 research.md R10 "WebView2 158 input delay" holds the A/B runs of Q32.
 
 **v0.1.2 records (T114, T123), 2026-11-16**
 

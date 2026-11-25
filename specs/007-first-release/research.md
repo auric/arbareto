@@ -1622,3 +1622,63 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The double text scaling above 100% is fixed in v0.1.4 (001 T422).
 - The user approved the README update on 2026-11-23. README.md Status and Download now name v0.1.4. The "Known issues" section is removed.
 - `OBSERVATION v0.1.4 release: v0.1.4 at 77f7b3d8 (tag object 7b057e8f), prerelease, immutable, not latest, four files; build 7 min 46 s, approval to published at most 1 min 7 s; downloads equal API digests; sums verify exit 0, 3 OK lines; attestation exit 0 for each file with the release.yml signer, exit 1 for a changed byte and for another signer; notices file carries five attestations; GH_TOKEN only in "Publish the release"; both About URLs HTTP 200; upload refusal not run; README Known issues removed`
+
+### v0.1.5 records (2026-11-24 to 2026-11-25)
+
+- Source: the driver logs in local scratch `f017-full`. The diagnostic runs are in local scratch: `f017-diag`, `f017-ab`, `f017-v014`, `f017-noax`, and `f017-t072`.
+- No user decision on the two red steps is on record yet. No row is ticked from this record.
+
+#### Build identity
+
+- Code: `2157e842` (2157e8422d352696628af50672310f2a3d8dc23f) on branch `v0.1.5`, version 0.1.5. Porcelain was empty at the start, and the end state equalled the start.
+- f017 built `Arbareto_0.1.5_x64-setup.exe` with SHA-256 `53d32f1b50b8419399e9976d27f95a95c00bd544425682e530d951b48e387b93`.
+- This installer differs from the candidate installer `ed5de9b0…` that the driver expected. The driver logged `installer-match=False`.
+- The exe after the NSIS marker patch has SHA-256 `cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106`, with 1 marker. The raw exe has `b6d18b46…`.
+- The patched exe equals the candidate exe (`exe-match=True`). The installed `arbareto.exe` equals it. The exe installed before f017 had the same SHA-256.
+- OS: Windows NT 10.0.26300.0, UBR 9974. Git 2.56.0.windows.2, Bun 1.4.4, rustc and cargo 1.99.0.
+- WebView2: the start `PLATFORM` line names 157.0.4341.60. The end `PLATFORM` line names 158.0.4370.33. See "WebView2 update during f017".
+- WSL: the `s4w` logs name `Ubuntu-26.04` and Git 2.55.0.
+
+#### f017 steps
+
+- Time: 2026-11-24 13:47:53 to 2026-11-25 05:12:51, local time.
+- 47 steps after the preflight: 45 green, 2 red, 0 invalid. The driver writes 48 `STEP` lines, and one of them is the preflight. f016 counted its 47 steps the same way.
+- Each step printed an `ORIGIN` bad count of 0.
+- `s0e-cargo-test`: 692 passed, 0 failed, 16 ignored.
+- `s4-test-all`: the driver count of 1,055 pass, 0 fail covers only the serial part.
+  - Parallel part: 9,429 pass, 45 skip, 0 fail, in 9,474 tests across 258 files.
+  - Serial part: 1,055 pass, 11 skip, 0 fail, in 1,066 tests across 50 files.
+- `s4w-workbench-wsl-facts` 27 pass, 0 fail. `s4w-workbench-wsl-branches` 12, 0. `s4w-workbench-wsl-staging` 12, 0. `s4w-workbench-wsl-settings` 14, 0.
+- `s6-gate`: 175 pass, 0 fail.
+- `s5-uia`: 14 pass, 0 fail. `s5-revert-packaged`: 8 pass, 0 fail. 001 research.md R3 "T424 record" holds the T424 cases.
+- `s5-revert-perf`: 6 pass, 0 fail. 008 research.md R15 "v0.1.5 records" holds its OBSERVATION lines.
+- `s5-workbench-packaged`: 8 pass, 6 skip, 0 fail. 004 research.md R30 holds the T135 and T180 notes.
+- This record holds no per-step table.
+
+#### f017 red steps
+
+- `s5-inspection-perf`: 8 pass, 1 skip, 2 fail.
+  - Q32 (SC-009): `the name-case preview: 19 inputs, p95 160 ms, max 160 ms`. With 19 inputs, p95 equals the max.
+  - The target is p95 within 100 ms and each input within 500 ms (`INPUT_P95_MS`, `INPUT_MAX_MS`).
+  - T108 and T124 (SC-012), 256 submodules: `run 0: a mark showed before the Changes list: {"list":22327.299999952316,"firstMark":21993,"lastMark":29943}`.
+  - 005 research.md R18 holds the T108 and T124 record. 005 T130 holds the follow-up.
+- `s5-spelling-perf`: 87 pass, 1 skip, 2 fail.
+  - T042 Q27 (FR-028): `a 64 KiB round: 2 inputs, p95 224 ms, max 224 ms`.
+  - T042 Q27 (FR-028): `a Ukrainian load: 8 inputs, p95 280 ms, max 280 ms`.
+  - 006 research.md "v0.1.5 full run f017" holds the record.
+- 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. 001 T425 holds the follow-up.
+
+#### WebView2 update during f017
+
+- The WebView2 Runtime folder `158.0.4370.33` has the last-write time 2026-11-24 16:07:07. Its uninstall key has the install date 20261124.
+- The folder `157.0.4341.60` was still present at the time of the query. The update source is not on record.
+- `s4-test-all` ran from 13:51 to 19:05. The first packaged step, `s5-capture`, started at 19:53.
+- Four packaged step logs hold the app-reported `Edg/158.0.4370.33`: `s5-spelling-packaged`, `s5-spelling-perf`, `s5-submodule-tree-packaged`, and `s5-text-scale-packaged`.
+- f016 logged `Edg/157.0.4341.60` in its step logs.
+- The `s5-inspection-perf` log has no runtime line. That step ran after 16:07, and the end `PLATFORM` line names 158.
+- So the start `PLATFORM` line does not name the runtime of the packaged steps.
+
+#### Ticks
+
+- None. The open v0.1.5 rows stay open.
+- `OBSERVATION v0.1.5 full run f017: 2157e842, installer 53d32f1b… (candidate ed5de9b0…, no match), exe cb12f5bb… (match); 45 of 47 steps green, 0 invalid; ORIGIN bad 0; cargo 692/0/16; s4-test-all serial 1,055/0; gate 175/0; red s5-inspection-perf (Q32 name-case p95 160 ms; T108/T124 256 run 0 mark before list) and s5-spelling-perf (Q27 64 KiB p95 224 ms, Ukrainian p95 280 ms); WebView2 157 at start, 158 at end`

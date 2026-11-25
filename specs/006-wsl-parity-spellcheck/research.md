@@ -917,3 +917,15 @@ Independent batch 3 review, reviewer agent, read-only. Verdict: passes after fix
 - No `arbareto.exe` process stayed after any run.
 - Not run: the 225% file run and the 225% control without fix 1. They need Windows Text size 225%, which only the user sets. They run after 001 T422.
 - `spelling-perf.test.ts` also calls `openRepository`. Its `profileTemplate` already stops the app in `finally`, so it gets fix 1 and needs no fix 2.
+
+### v0.1.5 full run f017, 2026-11-24 to 2026-11-25, code 2157e842, WebView2 Edg/158.0.4370.33
+
+- 007 research.md R7 "v0.1.5 records" holds the run. The logs are in local scratch `f017-full`.
+- `s5-spelling-perf`: 87 pass, 1 skip, 2 fail. Both fails are T042 Q27 (FR-028) cases.
+  - `FR-028 a 64 KiB round: 2 inputs, p95 224 ms, max 224 ms, durations [128,224]`.
+  - `FR-028 a Ukrainian load: 8 inputs, p95 280 ms, max 280 ms, durations [280,184,80,16,16,16,16,16]`.
+  - The target is p95 within 100 ms and each input within 500 ms (`INPUT_P95_MS`, `INPUT_MAX_MS`).
+  - Before f017, the 64 KiB round gave 24 to 48 ms. The first Ukrainian input gave 16 to 56 ms (local scratch `f017-diag` notes).
+- `s5-spelling-packaged`: 6 pass, 0 fail. Both spelling steps logged `Edg/158.0.4370.33`. f016 logged `Edg/157.0.4341.60`.
+- SC-004 first open to English marks: median 193.2 ms in f017, 154.9 ms in f016. That case passed.
+- 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. On 158, v0.1.4 and v0.1.5 were both slow. 001 T425 holds the follow-up.

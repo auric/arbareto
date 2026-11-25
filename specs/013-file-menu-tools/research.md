@@ -215,28 +215,29 @@ Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, rep
 
 | ID | Item | Task | Status (2026-11-25) |
 |---|---|---|---|
-| P1 | A `diff.<x>.command` from attributes overrides the helper. The design includes the key in the `difftool` trust class anyway. | T004 | Confirmed on Windows (R8). WSL open (T013). |
-| P2 | `--tool=nosuch` and `--tool=tortoisemerge` start nothing; record the exit code. | T005 | Confirmed on Windows: exit 128, no launch (R8). WSL open. |
-| P3 | `diff --quiet` exits with a clean filter in the working variant. | T006 | Confirmed on Windows (R8). WSL open. |
-| P4 | "Parent → working file" on a rename pairs the old and the new path. | T007 | Confirmed on Windows (R8). WSL open. |
-| P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 | Done on the reference PC (R8). Every edit verb of an unsafe type opens an editor. |
-| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 | Open. |
-| P7 | WebView2 key delivery of F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, the F4 family, Ctrl+S, F2, and B. | T066 (WP0, current packaged build, before T050) | Open. |
-| P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010 | Confirmed on Windows (R8). WSL open. |
-| P9 | A type-changed row gives 1 or 2 helper calls. | T011 | One call on Windows (R8). WSL open. |
-| P10 | The `git difftool` exit when the helper exits 1. | T012 | Exit 0 without `--trust-exit-code` on Windows (R8). WSL open. |
+| P1 | A `diff.<x>.command` from attributes overrides the helper. The design includes the key in the `difftool` trust class anyway. | T004, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
+| P2 | `--tool=nosuch` and `--tool=tortoisemerge` start nothing; record the exit code. | T005, case of T013 | Scratch run on Windows: exit 128, no launch (R8). Tracked test, Job process records, and WSL run open (T013). |
+| P3 | `diff --quiet` exits with a clean filter in the working variant. | T006, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
+| P4 | "Parent → working file" on a rename pairs the old and the new path. | T007, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
+| P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 | Scratch run on the reference PC (R8): every edit verb of an unsafe type opens an editor. Tracked test in `tests/windows/file-tools-facts.test.ts` open. |
+| P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 | Open. Tracked test in `tests/windows/file-tools-facts.test.ts`. |
+| P7 | WebView2 key delivery of F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, the F4 family, Ctrl+S, F2, and B. | T066 (WP0, an app-folder copy built from this branch, before T050) | Open. |
+| P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010, case of T013 | Scratch run on Windows (R8). Tracked test and WSL run open (T013). |
+| P9 | A type-changed row gives 1 or 2 helper calls. | T011, case of T013 | Scratch run on Windows: one call (R8). Tracked test and WSL run open (T013). |
+| P10 | The `git difftool` exit when the helper exits 1. | T012, case of T013 | Scratch run on Windows: exit 0 without `--trust-exit-code` (R8). Tracked test and WSL run open (T013). |
 | U1 | The WSL distro diff tool opens a window through WSLg or interop. | T071 | Open. |
 | U2 | A test-only HKCU file association works without a restart. | T067 | Open. |
 | U3 | The missing-verb HRESULT of `AssocQueryStringW` (not documented). The plan needs only `S_OK`. | T008 | `0x80070483` on the reference PC (R8). A machine fact, not a contract. |
+| P11 | `GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED \| VOLUME_NAME_GUID)` on a handle opened with `FILE_FLAG_BACKUP_SEMANTICS` (reparse points followed) for a junction, a symbolic-link folder, a mounted-volume folder, an SMB share, and a OneDrive folder if one exists. Record the returned path or the error for each. Save as (plan D7) depends on it. | T079 (WP0, before WP4a) | Open. |
 | U4 | The `windows` crate features for `IFileSaveDialog`, `SHOpenWithDialog`, `AssocIsDangerous`, and `AssocQueryStringW`, and whether the lock file changes. | T036 | Open. |
 
 ## R8 Evidence log
 
 Tasks append `OBSERVATION` lines here with the date and the versions.
 
-### 2026-11-25: probes P1 to P5 and P8 to P10 on Windows (T004 to T008, T010 to T012)
+### 2026-11-25: scratch runs of probes P1 to P5 and P8 to P10 on Windows (T004 to T008, T010 to T012)
 
-Setup: `git version 2.56.0.windows.2` on the Windows 11 reference PC. `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, repository-local configuration only, stub tools only, a timeout of 20 s per command. The scripts ran in local scratch and added no tracked file. The full log stays in local scratch. No probe ran in WSL.
+Setup: `git version 2.56.0.windows.2` on the Windows 11 reference PC. OS build and architecture, read from the host registry on 2026-11-25 after the run: Windows 11 26H2, build 26300.9974, AMD64. T013 records the Job process records for P2 and the OS build and architecture of each run. `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, repository-local configuration only, stub tools only, a timeout of 20 s per command. The scripts ran in local scratch and added no tracked file. The full log stays in local scratch. No probe ran in WSL.
 
 - OBSERVATION T004: P1 With `a.txt diff=x` and `diff.x.command` set, `git difftool --tool=stub --no-prompt` ran `diff.x.command` with the 7 `GIT_EXTERNAL_DIFF` arguments. The stub did not run. Exit 0. Without the attribute, the stub ran. Plain `git diff` also ran the `diff.x.command` program.
 - OBSERVATION T005: P2 `--tool=nosuch`: nothing launched; exit 128; stderr "error: difftool.nosuch.cmd not set for tool 'nosuch'" and "fatal: external diff died, stopping at a.txt".

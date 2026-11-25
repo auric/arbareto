@@ -34,7 +34,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 - Resolved path: the worktree path of the entry (`working`), or the revision copy path (`revision`, §5).
 - Private `shellOpen {operationId, repositoryId?, path, verb}`. Root: the worktree or the revisions folder.
-- Service check first: the trust action `open` (plan D4). In an untrusted repository, the service asks once before it sends `shellOpen`.
+- Service check first: the trust action `open` (plan D4), for both sources. A stored or a session approval passes. The states `untrusted` and `changed` ask before the service sends `shellOpen`. An input-limited listing refuses with the existing trust text.
 - Shell checks in order: the no-reparse walk below the root; final component not a link; not a folder; present; for `open` and `openWith`, `AssocIsDangerous` FALSE; for `edit`, `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` = `S_OK`.
 - Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{win32}`.
 
@@ -48,10 +48,11 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 ## 6. Save plan
 
-- Repository identities: `{worktreeRoot, gitDir, commonDir}` as file identities (volume serial number and file ID). The service sends them with the request.
-- One file: `{target, temp: ".<name>.<uuid>.arbareto-save"}`. Write temp with `wx`, then rename over the target.
+- Repository paths: `{worktreeRoot, gitDir, commonDir}` as the service knows them. The service sends them with the forwarded request. The shell opens each one and reads its normalized final path (`GetFinalPathNameByHandleW`, `VOLUME_NAME_GUID`). On WSL, the shell uses the 001 §11 identity probe instead (plan D13).
+- Writer: the shell. It writes each file relative to the chosen-folder handle that it checked and kept open (relative `NtCreateFile`). The service only streams the bytes.
+- One file: `{target, temp: ".<name>.<uuid>.arbareto-save"}`. The shell creates the temp file with create-new, writes the streamed bytes, then renames it over the target.
 - Several files: `{folder, items: [{fileId, relative}]}`. `relative` = the path below the longest common folder, by component. `created: [paths and folders]` for the Cancel and create-failure cleanup.
-- Checks before any write: no folder of the target chain has a repository identity (else `in-repository`; a reparse point in the chain gives `path`), every component of `relative` passes `isComponent` (else `name`), no target exists (else `exists` with the list), count at most `SAVE_FILES_PER_ACTION`, each size at most `REVISION_FILE_BYTES`, total at most `SAVE_TOTAL_BYTES`.
+- Checks before any write: no repository final path equals the final path of the chosen folder or is a component prefix of it (else `in-repository`; a failed open, identity read, or final-path read gives `unreadable`; a link or a junction is not refused as such), every component of `relative` passes `isComponent` (else `name`), no target exists (else `exists` with the list), count at most `SAVE_FILES_PER_ACTION`, each size at most `REVISION_FILE_BYTES`, total at most `SAVE_TOTAL_BYTES`.
 - Writes: through the no-reparse walk below the chosen folder.
 
 ## 7. Rename review and stop-tracking review
@@ -84,7 +85,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | `name` | `openFile` `revision`, `saveFiles` |
 | `limit` (`OUTPUT_LIMIT`) | `openFile` `revision`, `saveFiles` |
 | `exists` | `saveFiles` (several files) |
-| `in-repository` | `saveFiles` (one file and several files) |
+| `in-repository`, `unreadable` | `saveFiles` (one file and several files), from the shell check of plan D7 |
 | trust denied (004 trust result) | `openDifftool`, `openFile`, `saveFiles` |
 | `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path` (not strict UTF-8 only), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review |
 | `target-exists`, `identity`, `case-only` | `fileMove` reply; `rename-file` result `index-only{reason}` |
@@ -93,7 +94,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | 001 codes `OPERATION_IN_PROGRESS`, `CONFLICTED`, `LOCKED`; 008 `index-change-hook` | `rename-file`, `stop-tracking` |
 | `GIT_FAILED{stderrTail}` (not a reason; never classified) | `openDifftool`; `update-index` exit other than 0 in `rename-file` and `stop-tracking` |
 
-Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `difftool-limit`, `same-path`, `target-tracked`, `target-name`, and `both-names` are additions beyond the design (plan.md "Open items"). `in-repository` comes from the user answer of 2026-11-25.
+Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `difftool-limit`, `same-path`, and `target-tracked` are additions beyond the design (plan.md "Open items"). `target-name` and `both-names` are MUST (spec FR-038, FR-057). `in-repository` comes from the user answer of 2026-11-25.
 
 ## 9. Results
 

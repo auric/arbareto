@@ -82,7 +82,7 @@ Index side: `ours` = the index blob. Working side:
 | `A` | index entry = C (mode and oid), no worktree change, file at most 1 MiB | `newIndex: remove`, `write: delete` |
 | `A` | index entry = C, no worktree change, file above 1 MiB | refuse `size` |
 | `A` | index entry and file both absent | no-op |
-| `A` | index entry absent, file present | refuse `untracked` |
+| `A` | index entry absent, file present | refuse `untracked` (spec FR-016) |
 | `A` | any other state | refuse `overlap` (spec FR-016 text) |
 | `D` | index entry and file both absent | `newIndex` = P, `write: checkout` (creates missing folders) |
 | `D` | index entry absent, a name on disk | refuse `in-the-way` |
@@ -97,7 +97,7 @@ Index side: `ours` = the index blob. Working side:
 | `T`, link, submodule | — | refuse `type`, `symlink`, `submodule` |
 
 - Size (spec FR-021): the `cat-file --batch-check` sizes of P, C, and the index blob must be at most `COMPARED_RAW_VERSION_BYTES` (1 MiB) each, else `size`. An added file needs only the 1 MiB delete rule. A deleted file restores P through `checkout` and needs no size check.
-- Binary content succeeds only through the shortcuts. Else `merge-file` exits 255, which refuses `cannot-merge`.
+- Binary content succeeds only through the shortcuts. Else `merge-file` exits 255. For action 1, an exit 255 on a row whose `--numstat -z` record of P and C gives `-` for the counts refuses with the 001 support reason `binary` (spec FR-019, plan.md D7). Every other exit 255 refuses `cannot-merge`.
 - A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
 
 ### 5.2 Action 2 (`history-reset-files`)
@@ -219,12 +219,13 @@ Exact shortcut: ours = P means the selected change is already reverted, so the r
 
 ## 8. Refusal reasons
 
-New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`. New in `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`. Reused: `nested-repository` (004), every 008 reason, and the 001 support reasons. The forward actions add no reason. The texts depend on the action (plan.md D11).
+New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`. New in `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`. Reused: `nested-repository` (004), every 008 reason, and the 001 support reasons, with `binary` for an action 1 binary row. The forward actions add no reason. The texts depend on the action (plan.md D11).
 
 | Reason | Applies to | Source fact |
 | --- | --- | --- |
 | `overlap` | actions 1 and 3, lines (both directions) | a `merge-file` exit 1 to 127, or a §5.1 or §5.4 state rule |
-| `cannot-merge` | actions 1 and 3, lines (both directions) | a `merge-file` exit 255 |
+| `cannot-merge` | actions 1 and 3, lines (both directions) | a `merge-file` exit 255, except the action 1 `binary` case |
+| `binary` | action 1 | a `merge-file` exit 255 on a row whose `--numstat -z` record gives `-` for the counts (001 support reason, spec FR-019) |
 | `not-tracked` | actions 1 and 3 | no index entry at the path (`M`), at the new path (`R`, action 1), or at the old path (`R`, action 3) |
 | `merge-attribute` | actions 1 and 3, lines (both directions) | `check-attr` or `check-attr --cached` gives a `merge` value other than `unspecified` |
 | `merge-renormalize` | actions 1 and 3, lines (both directions) | `merge.renormalize` canonical value `true` |

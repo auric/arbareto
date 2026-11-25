@@ -32,7 +32,7 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
-- The spec has no [NEEDS CLARIFICATION] marker. The section "Defaults chosen (not yet seen by the user)" lists each gap that a default closes.
+- The spec has no [NEEDS CLARIFICATION] marker. The section "Defaults chosen" lists each gap that a default closes. Update 2026-11-25 (analyze): the user approved boards 1 to 9 and the defaults list of the same reply. Texts that no board shows stay pending the user's review (plan.md D11, tasks.md T066).
 - The spec names no source file, no service operation, and no Git command that the build runs. Git concepts such as the index, the parent, and Git's three-way file merge define the behavior, so they stay. FR-011 defines overlap through the conflict result of that merge, because the result is the authoritative fact.
 - "Written for non-technical stakeholders" is not met on purpose. The readers are developers. The spec names the index, attributes, line-ending conversion, and WSL mode bits, because these facts are the requirement.
 - "Technology-agnostic success criteria" is not met on purpose. SC-001, SC-003, and SC-011 use Git's own revert and restore on a copy as the oracle. SC-010 and SC-011 name the packaged build and WSL. Constitution IV and VI require these oracles and this evidence.

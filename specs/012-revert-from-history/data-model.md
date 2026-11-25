@@ -11,6 +11,11 @@ Terms: C = the selected commit. P = the parent that "Compare with" selects, or t
 | `history-revert-files` | `snapshotId`, `changesId`, `fileIds` | Action 1. `fileIds`: 1 to 10,000 unique file IDs of one retained listing. The schema refuses a duplicate ID. |
 | `history-reset-files` | `snapshotId`, `changesId`, `fileIds` | Action 2. Same `fileIds` rule. |
 | `history-revert-lines` | `snapshotId`, `changesId`, `fileId`, `patchId`, `hunk`, `lines?` | Hunks and lines. `hunk`: the 0-based ordinal of the hunk in the shown patch. `lines`: the 004 line selection (1-based ordinals of `+` and `-` lines of that hunk, ascending). Without `lines`, the whole hunk. |
+| `history-cherry-pick-files` | `snapshotId`, `changesId`, `fileIds` | Action 3. Same `fileIds` rule. |
+| `history-reset-to-commit-files` | `snapshotId`, `changesId`, `fileIds` | Action 4. Same `fileIds` rule. |
+| `history-cherry-pick-lines` | `snapshotId`, `changesId`, `fileId`, `patchId`, `hunk`, `lines?` | Forward hunks and lines. The `history-revert-lines` rules. |
+
+- No payload carries a direction field. The action name sets the direction.
 
 - `snapshotId` is the `workspace.snapshotId` that the Workbench holds, as 008 sends it. It must be the current snapshot.
 - `changesId` must name a retained listing of this repository, else `UNKNOWN_TARGET`. A `fileId` outside the listing gives `INVALID_REQUEST`.
@@ -22,7 +27,7 @@ Terms: C = the selected commit. P = the parent that "Compare with" selects, or t
 The 008 bound (008 data-model §2) with these changes:
 
 - `action`, `snapshotId`, `changesId`, `commit` (C), `base` (P or the empty tree), `parent` (the 1-based parent number for a merge commit, else null), `outside` (§7), `policyFingerprint`, `indexLock: absent`, and the raw index digest.
-- `renormalize`: the canonical `merge.renormalize` value or `absent` (research R4.7). Actions 1 and lines only.
+- `renormalize`: the canonical `merge.renormalize` value or `absent` (research R4.7). Actions 1 and 3, and lines in both directions, only.
 - `files`: one path plan per path (§4), keyed by `entryId` = `"<fileId>"`. A rename gives 2 path plans with the same key.
 - `attributes`: per path, the 008 conversion values plus `merge`, from the working files and from the index.
 - `objects`: every blob ID that a merge, a hash, or a hunk step produced.
@@ -52,17 +57,18 @@ The 008 file plan (008 data-model §3) with these changes:
 
 Rules:
 - Every path with a `newIndex` other than `keep`, or with a `write` other than `keep`, is an index-part item. A path whose entry stays gets its current entry again (plan invariant 2).
-- A `delete` binds a digest only up to 1 MiB (005 contract Δ6). Action 1 refuses a larger added file with `size`. Action 2 binds only the size and the last-write time of a larger file, and the modal names it (spec FR-025).
+- A `delete` binds a digest only up to 1 MiB (005 contract Δ6). Action 1 refuses a larger added file with `size`. Action 3 refuses a larger file that it deletes with `size`. Actions 2 and 4 bind only the size and the last-write time of a larger file, and the modal names it (spec FR-025).
 - `write: bytes` re-reads the bytes at the run, checks the SHA-256, and sends them in `fileReplace` `working` `bytes` (008 contract Δ6). It is never used for an absent target.
 
 ## 5. Action rules per row
 
 ### 5.1 Action 1 (`history-revert-files`) and the merge step
 
-The merge step for one side: `merge(ours)`.
-- `ours` = C: the result is P, with no process.
-- `ours` = P: the result is no change, with no process.
-- Else `git merge-file --object-id --diff-algorithm=histogram <ours> <C> <P>`: exit 0 = clean (result ID on stdout); 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit = `GIT_FAILED`.
+The merge step for one side: `merge(ours, base, theirs)`. Action 1 and revert lines use base C and theirs P. Action 3 and forward lines use base P and theirs C (§5.4, §6.1).
+- `ours` = base: the result is theirs, with no process.
+- `ours` = theirs: the result is no change, with no process (exact blob-ID equality).
+- Else `git merge-file --object-id --diff-algorithm=histogram <ours> <base> <theirs>`: exit 0 = clean (result ID on stdout); 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit = `GIT_FAILED`.
+- A merged entry keeps the current index mode. A mode change in the commit refuses `mode`. A T009 row probes Git's three-way mode rule (unverified).
 
 Index side: `ours` = the index blob. Working side:
 - No worktree change: the working result is the new index entry (`write: checkout`).
@@ -82,7 +88,8 @@ Index side: `ours` = the index blob. Working side:
 | `D` | index entry absent, a name on disk | refuse `in-the-way` |
 | `D` | index entry = P, no worktree change | no-op |
 | `D` | any other state | refuse `overlap` |
-| `R` | old path free, new path tracked, no worktree change at the new path | merge at the new path; `new`: `newIndex: remove`, `write: delete`; `old`: `newIndex` = result with the P mode, `write: checkout` |
+| `R` | old path free, new path tracked, no worktree change at the new path | merge at the new path; `new`: `newIndex: remove`, `write: delete`; `old`: `newIndex` = result with the current index mode of the new path, `write: checkout` |
+| `R` | new path absent in the index and on disk, old path entry = P, no worktree change at the old path | no-op (rename already reverted, scope decision 6) |
 | `R` | worktree change at the new path | refuse `unstaged-changes` |
 | `R` | new path without an index entry | refuse `not-tracked` |
 | `R` | old path not free (index entry, disk name, or blocked parent) | refuse `in-the-way` |
@@ -106,14 +113,62 @@ Index side: `ours` = the index blob. Working side:
 - `local`: every target path with a snapshot entry (staged or unstaged change against HEAD).
 - `later`: every target path whose index entry differs from its C entry (mode or oid), or whose C entry is absent and whose index entry is present.
 - No size limit per file. A delete of a file above 1 MiB binds its size and its last-write time only.
+- No-write rule (scope decision 5): a path whose index entry equals its P entry (or is absent where P lacks the path) and that has no worktree change gets `newIndex: keep` and `write: keep`, and counts as unchanged. When no path of the set needs a write, the review refuses `nothing-to-revert`. `HistoryResetFilesPlan` gains no field.
 
-### 5.3 In-the-way rules (both actions)
+### 5.3 In-the-way rules (all four file actions)
 
 - A name that the index lacks and the disk holds is in the way, also an ignored file (008).
 - A link, a file, or an error fact at a parent folder blocks (008).
 - A name that differs only in letter case refuses `path` (008 `exactName`).
 - Index folder and file conflict: no stage-0 entry may exist at a parent path or below the target, else `in-the-way`.
 - For an absent target, a `.git` name in an existing parent folder refuses `nested-repository`.
+
+### 5.4 Action 3 (`history-cherry-pick-files`)
+
+Action 3 is action 1 with the direction flipped: "from" = P at the old path, "to" = C at the new path. The merge step of §5.1 runs with base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay as in §5.1. Every row below is unverified until the T009 forward rows run.
+
+| Status | Current state | Result |
+| --- | --- | --- |
+| `M` | index entry and file present | `newIndex` = index result; `write: checkout` without a worktree change, else `bytes` |
+| `M` | no index entry | refuse `not-tracked` |
+| `M` | index entry, file absent | refuse `overlap` |
+| `A` | index entry and file absent, path free | `newIndex` = the C entry; `write: checkout` to the absent target (`folders`, `gitMode`) |
+| `A` | no index entry, a name on disk | refuse `in-the-way` (or `nested-repository`) |
+| `A` | index entry = C, no worktree change | no-op |
+| `A` | any other state | refuse `overlap` (spec FR-056 text) |
+| `D` | index entry = P, no worktree change, file at most 1 MiB | `newIndex: remove`, `write: delete` |
+| `D` | index entry = P, no worktree change, file above 1 MiB | refuse `size` |
+| `D` | index entry and file absent | no-op |
+| `D` | no index entry, file present | refuse `untracked` |
+| `D` | any other state | refuse `overlap` (spec FR-057 text) |
+| `R` | old path absent in the index and on disk, new path entry = C, no worktree change | no-op (rename already applied) |
+| `R` | worktree change at the old path | refuse `unstaged-changes` |
+| `R` | old path without an index entry | refuse `not-tracked` |
+| `R` | new path not free (index entry, disk name, or blocked parent) | refuse `in-the-way` |
+| `R` | new path free, old path tracked, no worktree change at the old path | merge at the old path; `old`: `newIndex: remove`, `write: delete` (at most 1 MiB, else `size`); `new`: `newIndex` = result with the current index mode of the old path, `write: checkout` to the absent target |
+| any | mode change in the commit | refuse `mode` |
+| `T`, link, submodule | — | refuse `type`, `symlink`, `submodule` |
+
+- Size: the `cat-file --batch-check` sizes of P, C, and the index blob, and an unstaged working file, must each be at most `COMPARED_RAW_VERSION_BYTES`, else `size`. An added file needs no size check. The deletes need the 1 MiB delete rule.
+- Binary content succeeds only through the two exact shortcuts. Else `merge-file` exits 255, which refuses `cannot-merge`.
+- A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
+- Writes: no new write kind. `checkout` to a present or an absent target (the 008 path with `folders` and `gitMode`), `bytes` to a present target only, and the permanent `fileDelete`.
+
+### 5.5 Action 4 (`history-reset-to-commit-files`)
+
+Action 4 is action 2 with target C.
+
+| Status | Result |
+| --- | --- |
+| `M` | `newIndex` = C; `write: checkout` |
+| `A` | `newIndex` = C; `write: checkout` (an absent target gets its folders); a disk name without an index entry refuses `in-the-way` |
+| `D` | `newIndex: remove`; `write: delete` (above 1 MiB binds the size and the last-write time, as action 2); a file without an index entry refuses `untracked`; index entry and file both absent = no-op |
+| `R` | `new`: `newIndex` = C, `write: checkout` to a present or absent target. The old path stays unchanged (scope decision 1) and is no plan path. |
+
+- No size limit. Binary, line endings, `ident`, and `working-tree-encoding` work (spec FR-063). No merge reason applies.
+- `local`: every target path with a snapshot entry (staged or unstaged change against HEAD).
+- `later`: every target path whose index entry differs from its C entry, or whose C entry is absent and whose index entry is present. `later` is internal and decides the writes only.
+- A path in neither list already equals C. It gets no write and counts in `unchanged`. When no path needs a write, the review refuses `nothing-to-revert`.
 
 ## 6. Line plan (`history-revert-lines`)
 
@@ -126,6 +181,22 @@ Index side: `ours` = the index blob. Working side:
 
 Limits: 1 hunk per action; the C blob and an unstaged working file at most 1 MiB each; the smudged result at most `REVERT_FILE_BYTES`; the patch at most `CANONICAL_DIFF_BYTES` (a limited patch shows no hunks).
 
+Exact shortcut: ours = P means the selected change is already reverted, so the review refuses `nothing-to-revert`.
+
+### 6.1 Forward line plan (`history-cherry-pick-lines`)
+
+1. Take the retained patch by `patchId`, and parse it with `parsePatch`.
+2. Refuse by the listing status: `A` gives `new-file`, `D` gives `deleted-file`, and `R` gives `rename`. Today `subHunk(…, "stage")` (`line-patch.ts`) and `pickLines(…, "stage")` (`hunk-mapping.ts`) refuse a new file only for `unstage`, so both gain the `A` refusal.
+3. Run `subHunk(header, hunk, "stage", lines ?? all change lines)`. The stage rule keeps every P-side line. `context-only` and `eof-newline` carry over.
+4. Read the P blob up to 1 MiB, else `size`.
+5. Fit proof: all hunks forward on the P blob must give the C blob ID, else `MALFORMED_GIT_OUTPUT`.
+6. theirs = `applyToContent(P blob, sub, false)`, written with `hash-object -w --no-filters --stdin`.
+7. Run §5.1 for status `M` with base P and this theirs. The path and the mode stay.
+
+- Exact shortcut: ours = C means the change is already applied, so the review refuses `nothing-to-revert`.
+- A partial selection inside a hunk that ours already holds gives `overlap`, not a no-op (research R6).
+- Limits: as §6, with the P blob in place of the C blob.
+
 ## 7. Plans for the confirmation (service to renderer)
 
 | Review `action` | Plan fields |
@@ -133,6 +204,11 @@ Limits: 1 hunk per action; the C blob and an unstaged working file at most 1 MiB
 | `history-revert-files` | `commit`, `base`, `parent`, `outside`, `count`, `paths` (first 20 in tree order), `added`, `deleted`, `renamed`, `unchanged` |
 | `history-reset-files` | `commit`, `base`, `parent`, `outside`, `count`, `paths` (first 20), `added`, `renamed`, `local: {count, paths}`, `later: {count, paths}` |
 | `history-revert-lines` | `commit`, `base`, `parent`, `outside`, `fileBytes`, `lines` (the count of selected `+` and `-` lines, or null for a whole hunk) |
+| `history-cherry-pick-files` | `HistoryRevertFilesPlan`: `added` counts the files that the action creates, `deleted` the files that it deletes, `renamed` the files that it moves, plus `unchanged` |
+| `history-reset-to-commit-files` | `HistoryResetCommitPlan`: `commit`, `base`, `parent`, `outside`, `count`, `paths` (first 20), `deleted`, `renamed`, `unchanged`, `local: {count, paths}` |
+| `history-cherry-pick-lines` | `HistoryRevertLinesPlan` |
+
+- `HistoryResetCommitPlan` rules: `paths` holds `min(count, 20)` paths; `deleted + renamed <= count`; `unchanged < count`. It has no `added` and no `later` field.
 
 - `commit` and `base` are full object IDs. The renderer shows the short form of the History view.
 - `parent`: the 1-based parent number of a merge commit, else null (spec FR-009).
@@ -143,23 +219,24 @@ Limits: 1 hunk per action; the C blob and an unstaged working file at most 1 MiB
 
 ## 8. Refusal reasons
 
-New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`. New in `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`. Reused: `nested-repository` (004), every 008 reason, and the 001 support reasons.
+New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`. New in `WORKBENCH_UNAVAILABLE_REASONS`: `shallow`, `merge-renormalize`. Reused: `nested-repository` (004), every 008 reason, and the 001 support reasons. The forward actions add no reason. The texts depend on the action (plan.md D11).
 
 | Reason | Applies to | Source fact |
 | --- | --- | --- |
-| `overlap` | action 1, lines | a `merge-file` exit 1 to 127, or a §5.1 state rule |
-| `cannot-merge` | action 1, lines | a `merge-file` exit 255 |
-| `not-tracked` | action 1 | no index entry at the path (`M`) or the new path (`R`) |
-| `merge-attribute` | action 1, lines | `check-attr` or `check-attr --cached` gives a `merge` value other than `unspecified` |
-| `merge-renormalize` | action 1, lines | `merge.renormalize` canonical value `true` |
+| `overlap` | actions 1 and 3, lines (both directions) | a `merge-file` exit 1 to 127, or a §5.1 or §5.4 state rule |
+| `cannot-merge` | actions 1 and 3, lines (both directions) | a `merge-file` exit 255 |
+| `not-tracked` | actions 1 and 3 | no index entry at the path (`M`), at the new path (`R`, action 1), or at the old path (`R`, action 3) |
+| `merge-attribute` | actions 1 and 3, lines (both directions) | `check-attr` or `check-attr --cached` gives a `merge` value other than `unspecified` |
+| `merge-renormalize` | actions 1 and 3, lines (both directions) | `merge.renormalize` canonical value `true` |
 | `shallow` | all | listing `base` null |
 | `nested-repository` | all | a `.git` name in an existing parent folder of an absent target |
-| `unstaged-changes` | action 1 `R` | worktree change at the new path |
-| `ident` | action 1, lines | `ident` set and a worktree change |
-| `encoding` | action 1, lines | `working-tree-encoding` set (001 reason) |
-| `rename` | lines | status `R` (001 reason) |
-| `nothing-to-revert` | action 1, lines | no path of the set changes |
-| `limit` | files | more than `MULTI_FILE_ACTION_FILES` |
+| `unstaged-changes` | actions 1 and 3, `R` | worktree change at the new path (action 1) or at the old path (action 3) |
+| `ident` | actions 1 and 3, lines (both directions) | `ident` set and a worktree change |
+| `encoding` | actions 1 and 3, lines (both directions) | `working-tree-encoding` set (001 reason) |
+| `rename` | lines (both directions) | status `R` (001 reason) |
+| `new-file`, `deleted-file` | lines (both directions) | status `A` or `D` (008 line reasons) |
+| `nothing-to-revert` | actions 1 to 4, lines (both directions) | no path of the set needs a write |
+| `limit` | the 4 file actions | more than `MULTI_FILE_ACTION_FILES` |
 | 008 and 001 reasons | all | as 008 data-model §7 |
 
 Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{reason, files: [{path, reason}], more}` for file reasons (first 20 files in tree order).
@@ -167,7 +244,7 @@ Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{
 ## 9. Run result
 
 `RevertRun` (008 data-model §9) with these changes:
-- `action` gains the 3 actions.
+- `action` gains the 6 actions.
 - `files[]` items carry `fileId` in place of `entryId` for the 012 actions.
 - Outcome fold per `fileId`: `reverted` only when every path of the file is `reverted`. Else the worst path outcome, in the order `changed-outside`, `not-changed`, `unstaged-only`, `not-started`.
 - A `delete` path: the fresh read gives `reverted` when the index entry is absent and the file is absent; `not-changed` when the old entry and the old digest stay; `changed-outside` otherwise.
@@ -175,6 +252,6 @@ Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{
 
 ## 10. View state (renderer, not stored)
 
-- `historyRevert`: `null`, or `{kind, origin, review: "checking" | {plan, token} | {refused: reason}, running: boolean}`. `kind`: `files`, `reset`, `lines`. `origin` names the control that gets the focus back.
+- `historyRevert`: `null`, or `{kind, origin, review: "checking" | {plan, token} | {refused: reason}, running: boolean}`. `kind`: `files`, `reset`, `lines`, `pick`, `reset-commit`, `pick-lines`. `origin` names the control that gets the focus back.
 - `marks`: the marked `fileId` values of the commit file list (`markIds()` of `changes/file-tree.ts`). A new listing clears them.
 - `lines`: the selected line ordinals of one hunk in the History diff. A new patch clears them. A success clears them.

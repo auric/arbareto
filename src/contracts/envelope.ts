@@ -389,6 +389,18 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z
       .strictObject({ action: z.literal("history-revert-lines"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId, patchId: Identifier, hunk: z.int().min(0), lines: LineOrdinals.optional() })
       .meta({ title: "ReviewHistoryRevertLines" }),
+    // Feature 012 scope session: the forward actions. The action name sets the direction, so no payload has a direction field.
+    z
+      .strictObject({ action: z.literal("history-cherry-pick-files"), snapshotId: Identifier, changesId: Identifier, fileIds: HistoryFileIds })
+      .refine((p) => uniqueIds(p.fileIds))
+      .meta({ title: "ReviewHistoryCherryPickFiles" }),
+    z
+      .strictObject({ action: z.literal("history-reset-to-commit-files"), snapshotId: Identifier, changesId: Identifier, fileIds: HistoryFileIds })
+      .refine((p) => uniqueIds(p.fileIds))
+      .meta({ title: "ReviewHistoryResetToCommitFiles" }),
+    z
+      .strictObject({ action: z.literal("history-cherry-pick-lines"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId, patchId: Identifier, hunk: z.int().min(0), lines: LineOrdinals.optional() })
+      .meta({ title: "ReviewHistoryCherryPickLines" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -1790,6 +1802,11 @@ const HistoryResetFilesPlan = z
 const HistoryRevertLinesPlan = z
   .strictObject({ ...historyPlan, fileBytes: z.base64().min(1), lines: z.int().min(1).max(CANONICAL_DIFF_LINES).nullable() })
   .meta({ title: "HistoryRevertLinesPlan" });
+// Data-model §5.5: action 4 creates no counted file, and `later` decides the writes only, so the plan has no `added` and no `later`.
+const HistoryResetCommitPlan = z
+  .strictObject({ ...historyPlan, ...confirmationPaths, deleted: Count, renamed: Count, unchanged: Count, local: HistoryResetPaths })
+  .refine((p) => firstPaths(p) && p.deleted + p.renamed <= p.count && p.unchanged < p.count)
+  .meta({ title: "HistoryResetCommitPlan" });
 // Feature 010 data-model §3. The counts come from `rev-list --count`. `reflogOnly` counts commits that leave, and only a commit that leaves gives a force note.
 // Git replaces ignored files in the way only on Hard (research.md R2 P4c).
 const ResetPlan = z
@@ -1872,6 +1889,9 @@ export const ReviewWorkbenchResult = z
       reviewed("history-revert-files", HistoryRevertFilesPlan, "HistoryRevertFilesReviewed"),
       reviewed("history-reset-files", HistoryResetFilesPlan, "HistoryResetFilesReviewed"),
       reviewed("history-revert-lines", HistoryRevertLinesPlan, "HistoryRevertLinesReviewed"),
+      reviewed("history-cherry-pick-files", HistoryRevertFilesPlan, "HistoryCherryPickFilesReviewed"),
+      reviewed("history-reset-to-commit-files", HistoryResetCommitPlan, "HistoryResetToCommitFilesReviewed"),
+      reviewed("history-cherry-pick-lines", HistoryRevertLinesPlan, "HistoryCherryPickLinesReviewed"),
     ]),
     z
       .strictObject({
@@ -2050,7 +2070,14 @@ const BRANCH_ACTIONS = ["create-branch", "rename-branch", "delete-branch"] as co
 const WORKTREE_ACTIONS = ["worktree-add", "worktree-remove", "worktree-prune"] as const;
 const RESOLVE_ACTIONS = ["choose-side", "mergetool"] as const;
 const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged"] as const;
-const HISTORY_REVERT_ACTIONS = ["history-revert-files", "history-reset-files", "history-revert-lines"] as const;
+const HISTORY_REVERT_ACTIONS = [
+  "history-revert-files",
+  "history-reset-files",
+  "history-revert-lines",
+  "history-cherry-pick-files",
+  "history-reset-to-commit-files",
+  "history-cherry-pick-lines",
+] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
 const RUN_ACTIONS = [
   "switch",
@@ -2114,7 +2141,7 @@ const HistoryRevertFileOutcome = z
 const RevertCounts = z
   .strictObject({ reverted: RevertCount, "unstaged-only": RevertCount, "not-changed": RevertCount, "changed-outside": RevertCount, "not-started": RevertCount })
   .meta({ title: "RevertCounts" });
-const LINE_RUNS: readonly string[] = ["revert-lines", "history-revert-lines"];
+const LINE_RUNS: readonly string[] = ["revert-lines", "history-revert-lines", "history-cherry-pick-lines"];
 // Contract Δ6: each `fileReplace` creates at most FILE_FACT_ENTRIES folders.
 // T059 (contract "Contract gaps"): `reason` is `revert-changed` of a STALE_REVIEW result before any index change, or the eligibility reason of a refused index part.
 // An eligibility reason carries its remedy, as the review refusal does (plan.md D11: the renderer holds no text for these reasons).

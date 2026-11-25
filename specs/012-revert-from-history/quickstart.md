@@ -13,7 +13,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 
 1. `bun run typecheck` and `bun run export:schemas --check`.
 2. `bun run test:contracts`: the payloads, plans, results, reasons, keys, menus, and modals.
-3. `bun run test:git`: the Git oracles of `tests/git/history-revert-*.test.ts` and the 008 regression suites.
+3. `bun run test:git`: the Git oracles of `tests/git/history-revert-*.test.ts`, `tests/git/history-pick-*.test.ts`, and `tests/git/history-reset-commit.test.ts`, and the 008 regression suites.
 4. `cargo test --locked --manifest-path src-tauri/Cargo.toml`: the `fileDelete` marker gate.
 5. `bun run test:windows`: the packaged and perf tests, through the app-folder override. Each prints `ORIGIN` with the SHA-256 of the app under test.
 6. `bun run test:all` for `tests/wsl/history-revert-wsl.test.ts`, alone on the host.
@@ -26,6 +26,9 @@ This guide lists the checks that prove the feature end to end. The test files an
 4. Undo by hand with `git checkout HEAD -- login.ts`. In the History diff, select the first hunk and press R. Expected: only line 5 reverts.
 5. Edit line 15 in the working file. Press R on the second hunk. Expected: no modal; the reason states that `login.ts` has later changes or local edits at or next to this change.
 6. Focus `login.ts` in the file list and press Shift+R. Expected: the reset modal names `login.ts` in both lists. "Reset file" gives the C1 version in the index and on disk.
+7. Create a branch `side` from C1 with commit C5, which changes line 10 of `login.ts`. Switch back. In History, select C5, focus `login.ts`, and press S. Expected: the modal "Cherry-pick the change of <C5> to login.ts?" with Cancel focused. "Cherry-pick change" applies line 10 in the index and the working file. The other lines stay.
+8. Press S on `login.ts` again. Expected: no modal; the reason states that `login.ts` already holds this change.
+9. Edit line 1 of `login.ts`. In the C5 file list, press Shift+S on `login.ts`. Expected: the modal "Reset login.ts to the version in <C5>?" names `login.ts` in the local list. "Reset file" gives the C5 version in the index and on disk.
 
 ## Expected safety results
 

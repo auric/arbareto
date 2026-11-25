@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"history-cherry-pick-files\",\"counts\":{\"reverted\":1,\"unstaged-only\":0,\"not-changed\":0,\"changed-outside\":1,\"not-started\":0},\"files\":[{\"fileId\":4,\"outcome\":\"changed-outside\"}],\"foldersCreated\":[\"c3JjL25ldw==\"],\"index\":\"published\"}"
+}

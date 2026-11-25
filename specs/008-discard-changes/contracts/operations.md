@@ -25,7 +25,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `reviewWorkbench` (004 Δ3)
 
-- New payload forms (data-model §1): Superseded in part by 012 (2026-11-25): the 012 actions `history-revert-files`, `history-reset-files`, and `history-revert-lines` share this review and run frame (012 contract Δ3).
+- New payload forms (data-model §1): Superseded in part by 012 (2026-11-25): the 012 actions `history-revert-files`, `history-reset-files`, `history-revert-lines`, `history-cherry-pick-files`, `history-reset-to-commit-files`, and `history-cherry-pick-lines` share this review and run frame (012 contract Δ3).
   - `{action: "revert-lines", snapshotId, comparisonId, hunkId, lines?}`.
   - `{action: "revert-files", snapshotId, entryIds}` with 1 to 10,000 unique IDs.
   - `{action: "revert-unstaged", snapshotId}`.

@@ -10,6 +10,8 @@
 
 **Input**: User description (2026-11-25): "Revert from History" as feature 012. In the History commit view, the user removes the change of one commit from selected files, hunks, or lines. The user can also reset selected files to their version before that commit. The result goes into the working files and the index. Inputs: the user decisions of 2026-11-25 and three reports of 2026-11-25 (local scratch). The reports are the Git Extensions research, the Arbareto facts, and the Git probes.
 
+**Scope update** (2026-11-25): The user asked for the other items of the Git Extensions menu. Action 3, "Cherry-pick this commit's change", applies the change of the commit to selected files, hunks, or lines. Action 4, "Reset file to the version in this commit", gives selected files their version in the commit (Session 2026-11-25 (scope)).
+
 ## Clarifications
 
 ### Session 2026-11-25
@@ -20,11 +22,11 @@ The user gave these decisions on 2026-11-25.
 - Q: How much can the user revert at once? → A: "Files, hunks and selected lines". File rows of the commit's file list get both actions, with multi-select, a key, and a row menu. The History commit diff gets hunk actions and line selection, as the Changes diff has. Hunks and lines get only action 1 (FR-005, FR-029 to FR-033).
 - Q: Where does the result go? → A: "Working files and the index, like Git Extensions". Arbareto stages the result at once (FR-013, FR-024).
 - Q: Which confirmation rules apply? → A: The 008 rules of 2026-10-27 carry over. The user does not answer again. Arbareto always asks. Cancel has the first focus. Enter alone never runs the action. Arbareto keeps no backup (FR-007).
-- Q: What stays out of scope? → A: Cherry pick changes, which is the forward direction. "Reset file to this commit's own version". A combined diff of a merge commit (Scope Boundaries).
+- Q: What stays out of scope? → A: Cherry pick changes, which is the forward direction. "Reset file to this commit's own version". A combined diff of a merge commit (Scope Boundaries). Superseded in part by Session 2026-11-25 (scope): Cherry pick changes and "Reset file to this commit's own version" are now in scope. The combined diff stays out of scope.
 
 ### Session 2026-11-25 (plan)
 
-The plan design and the main-session decisions of 2026-11-25 changed these lines. The Shift+R key and all texts are pending the user's mockup review (tasks.md T004).
+The plan design and the main-session decisions of 2026-11-25 changed these lines. The user approved the Shift+R key and these texts with the mockup on 2026-11-25 (Session 2026-11-25 (scope)).
 
 - Shift+R opens the action 2 review in the History file list (main-session decision 3). "Action 2 has no key" is gone (Scope Boundaries, User Story 2, FR-028, FR-045, SC-010, Defaults).
 - A renamed file with unstaged changes at its new path refuses action 1 with `unstaged-changes` (main-session decision 6). A new path without an index entry refuses with `not-tracked` (FR-018).
@@ -41,6 +43,26 @@ The plan design and the main-session decisions of 2026-11-25 changed these lines
 - SC-006 covers FR-050 and FR-051. The Assumptions name the 005 permanent delete for deletes.
 - SC-010 gets the plan budget proposals. The user fixes them before the measurement (tasks.md T043).
 - The project brief and the earlier specs get "Superseded in part by 012" notes (Supersedes).
+
+### Session 2026-11-25 (scope)
+
+The user gave these answers on 2026-11-25.
+
+- Q: Does the user accept the mockup of tasks.md T004? → A: "i am ok with design". This approves every default that the mockup shows: R and Shift+R; action 2 deletes the files that the commit added; the all-or-nothing rule for several files; adjacent lines count as overlap; commits outside the current branch stay allowed; the "Copy path" group of the row menu; and the action 2 body text. The mockup shows the light theme only.
+- Q: Why does the feature hold only the revert direction? → The user asked: "why you implemented only revert? we could implement the rest of the features from the menu?" This adds action 3, "Cherry-pick this commit's change", for files, hunks, and lines. It also adds action 4, "Reset file to the version in this commit", for files. This answer supersedes the Q5 answer of Session 2026-11-25 for these two items. The combined diff of a merge commit stays out of scope.
+
+The main session decided these points on 2026-11-25. They are decisions, not user answers ("scope decisions 1 to 8").
+
+1. Action 4 on a renamed file writes only the new path. The old path stays unchanged. This never removes a file without a write of the commit's content (FR-064).
+2. The close prompt shows "Revert files" or "Revert lines" during an action 3, action 4, or forward line run (contract Δ2).
+3. S opens the action 3 review, and Shift+S opens the action 4 review, in the History file list. S in the History diff opens the forward review of the selected lines or hunk. Git Extensions uses S for forward lines on a commit diff (FR-066).
+4. The action 3 modal states "This commit is already in the history of the current branch." when the commit is in the history of HEAD (FR-061).
+5. Action 2 gets the action 4 no-write rule. A path that already equals the parent's version gets no write. A set without a write refuses `nothing-to-revert` (FR-024).
+6. Action 1 treats an already reverted rename as a no-op (FR-018). A merged index entry keeps the current index mode (FR-052).
+7. The work runs in this order: the documents and the contracts, then WP2, WP3, WP5, WP6, and WP7 (tasks.md).
+8. The approved mockup is light-only. The dark, forced-colors, and full-menu boards are a follow-up, not an approval gate (tasks.md T066).
+
+The user has not seen the texts of actions 3 and 4, of the forward hunks and lines, of the action 2 no-write refusal, and of the new limit text. They stay pending the user's review. Every forward Git claim stays unverified until the new rows of tasks.md T009 run.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -75,7 +97,7 @@ A developer selects one or more files in the commit's file list and presses R. A
 15. **Given** 3 marked rows, and one is a submodule. **When** I press R. **Then** no modal opens, nothing changes, and the reason names the submodule row and its reason.
 16. **Given** an open modal. **When** I press Enter or Escape, or select Cancel. **Then** the modal closes, nothing changes, and the focus returns to the file list.
 17. **Given** an open modal. **When** another program changes login.ts, the index, or HEAD before I confirm. **Then** the run changes nothing. The result names the changed fact.
-18. **Given** a merge, a rebase, or another unfinished operation, or unmerged entries. **When** I open the row menu. **Then** both actions are unavailable with the 001 FR-016 reason.
+18. **Given** a merge, a rebase, or another unfinished operation, or unmerged entries. **When** I open the row menu. **Then** every action is unavailable with the 001 FR-016 reason.
 19. **Given** the change of C2 in login.ts is already reverted. **When** I press R on login.ts again. **Then** no modal opens, and the reason states that login.ts does not hold this change.
 20. **Given** the root commit, and its file readme.md is unchanged since. **When** I revert the change of the root commit in readme.md. **Then** the modal states that this commit added the file. "Revert change" deletes readme.md from the index and the disk.
 21. **Given** a shallow clone, and a commit whose parent the clone does not hold. **When** I select the commit. **Then** the file list shows no file, as 005 FR-009 states, and no action is available. A review of such a listing refuses with "This clone does not have the parent of this commit."
@@ -99,7 +121,7 @@ A developer selects one or more files in the commit's file list. The developer p
 5. **Given** C2 deleted old.ts. **When** I reset it. **Then** old.ts comes back with its parent version.
 6. **Given** C2 renamed a.ts to b.ts. **When** I reset that row. **Then** a.ts gets its parent version, and b.ts leaves the index and the disk. The modal names both paths.
 7. **Given** a binary file or a file with CRLF line endings. **When** I reset it. **Then** its bytes equal Git's own restore from the parent on a copy.
-8. **Given** a symbolic link or a submodule row. **When** I open its row menu. **Then** both actions are unavailable with the reason.
+8. **Given** a symbolic link or a submodule row. **When** I open its row menu. **Then** every action is unavailable with the reason.
 9. **Given** a path that the reset creates. An untracked or ignored file, a nested repository, or a name in another letter case is there. **When** I open the review. **Then** no modal opens, and the reason names the path in the way.
 
 ---
@@ -128,7 +150,7 @@ A developer selects a hunk or some changed lines in the History commit diff and 
 
 ### User Story 4 - Revert from History in a WSL repository (Priority: P3)
 
-A developer uses both actions, hunks, and lines in a WSL repository. Each written file keeps its mode bits.
+A developer uses the four file actions, hunks, and lines in both directions in a WSL repository. Each written file keeps its mode bits.
 
 **Why this priority**: Feature 001 promises WSL parity. Windows qualification comes first, so WSL follows the Windows stories.
 
@@ -142,11 +164,51 @@ A developer uses both actions, hunks, and lines in a WSL repository. Each writte
 
 ---
 
+### User Story 5 - Cherry-pick this commit's change in files, hunks, and lines (Priority: P2)
+
+A developer selects files in the commit's file list and presses S. A confirmation lists the files. After the action, each file holds the change of this commit in addition to its current content. In the History diff, S applies a selected hunk or selected lines in the same way. Texts are pending the user's review (Session 2026-11-25 (scope)).
+
+**Why this priority**: A developer often needs one fix from another branch in some files only. Git Extensions offers "Cherry pick changes" and "Stage selected line(s)" on a commit diff.
+
+**Independent Test**: In disposable fixtures, HEAD is on a branch from the parent with distant later edits, and the commit is on a side branch. For a file without local edits, run `git cherry-pick --no-commit` of the commit on a clean copy. Compare the index and the working file with that copy. For dirty fixtures and renames, compare with stated bytes. Check that no other path changes.
+
+**Acceptance Scenarios**:
+
+1. **Given** commit C5 on another branch that changed line 5 of login.ts, and the file list has focus on login.ts. **When** I press S. **Then** the modal "Cherry-pick the change of C5 to login.ts?" opens, and Cancel has the focus. "Cherry-pick change" applies the change of line 5 to the index and the working file. Other changes and local edits stay.
+2. **Given** a local edit or a later change on line 4, 5, or 6 of login.ts. **When** I press S. **Then** no modal opens, nothing changes, and the reason names the overlap.
+3. **Given** C5 added new.ts, and the path is free. **When** I cherry-pick it. **Then** new.ts gets its C5 version in the index and on disk.
+4. **Given** C5 deleted old.ts, and old.ts still equals its parent version. **When** I cherry-pick it. **Then** old.ts leaves the index and the disk.
+5. **Given** login.ts already holds the change of C5. **When** I press S. **Then** no modal opens, and the reason states that login.ts already holds this change.
+6. **Given** the History diff of login.ts with 2 hunks, and the first hunk selected. **When** I press S. **Then** the modal "Cherry-pick this hunk of C5 to login.ts?" opens. "Cherry-pick hunk" applies only that hunk.
+7. **Given** the diff of a file that C5 added, deleted, or renamed. **When** I press S. **Then** no modal opens, and the reason points to the whole-file action.
+8. **Given** a commit that is already in the history of the current branch, and a later commit removed its change from login.ts. **When** I press S. **Then** the modal states "This commit is already in the history of the current branch."
+
+---
+
+### User Story 6 - Reset files to the version in this commit (Priority: P2)
+
+A developer selects files in the commit's file list and presses Shift+S, or selects "Reset file to the version in this commit…" in the row menu. A confirmation lists the files and names each file whose local edits get lost. After the action, each file equals its version in the commit, in the index and in the working file. Texts are pending the user's review (Session 2026-11-25 (scope)).
+
+**Why this priority**: When action 3 refuses an overlap, the developer needs a clear way to take the commit's version. Git Extensions offers "Reset file(s) to" the selected revision.
+
+**Independent Test**: Reset files in disposable fixtures with later commits and local edits. On a copy, run `git checkout C -- <path>` for modified and added files, and `git restore --source=C --staged --worktree -- <path>` for deleted files. Compare the index and the working files with that copy. Check that the old path of a rename and every other path stay unchanged.
+
+**Acceptance Scenarios**:
+
+1. **Given** 2 marked files with local edits. **When** I press Shift+S. **Then** the modal "Reset 2 files to the version in C5?" opens with Cancel focused. It names both files as files whose staged or unstaged changes get lost.
+2. **Given** that modal. **When** I select "Reset files". **Then** each file equals its C5 version in the index and on disk. The status bar states "Arbareto reset 2 files to the version in C5."
+3. **Given** C5 deleted old.ts. **When** I reset it. **Then** old.ts leaves the index and the disk.
+4. **Given** C5 renamed a.ts to b.ts. **When** I reset that row. **Then** b.ts gets its C5 version, and a.ts stays unchanged.
+5. **Given** every selected file already equals its C5 version. **When** I press Shift+S. **Then** no modal opens, and the reason states that the files already equal their version in this commit.
+
+---
+
 ### Edge Cases
 
-- The commit is the root commit. Feature 005 compares it with an empty tree, so every file is added. Both actions follow the added-file rules (FR-016, FR-026).
+- The commit is the root commit. Feature 005 compares it with an empty tree, so every file is added. Every file action follows the added-file rules (FR-016, FR-026, FR-056, FR-063).
 - The clone is shallow, and it lacks the parent. The file list shows no file (005 FR-009), so no action is available. A review of such a listing refuses with the reason `shallow` (FR-004). A parent object that is missing for another reason refuses with the 001 missing-object remedy.
-- The commit is not in the history of the current branch. Both actions stay available. The modal adds "This commit is not in the history of the current branch." (FR-004)
+- The commit is not in the history of the current branch. Every action stays available. The modals of actions 1, 2, and 4 add "This commit is not in the history of the current branch." (FR-004)
+- The commit is already in the history of the current branch. Action 3 stays available. Its modal adds "This commit is already in the history of the current branch." (FR-061)
 - The user changes "Compare with" while the modal is open. The run changes nothing, because the review bound the old parent.
 - The user presses R in the History file list on a folder row. Nothing changes, and the reason states "Arbareto does not revert a folder. Select its files."
 - The user holds R. The key repeat opens at most one modal, and no repeat confirms it.
@@ -156,16 +218,18 @@ A developer uses both actions, hunks, and lines in a WSL repository. Each writte
 - A change of the commit removed only the final newline, or added it. Action 1 gives back the parent's form exactly.
 - A later commit inserted lines above the change, so the change moved. Action 1 still finds it, as Git's own revert does.
 - The file has the `ident` attribute or a line-ending conversion. The result bytes equal Git's own revert on a clean copy. A file with the `ident` attribute and unstaged changes refuses action 1 with the 008 `ident` reason (FR-014).
-- The file has a `merge` attribute, or the configuration sets `merge.renormalize` to true. Action 1, hunks, and lines refuse (FR-050, FR-051). Action 2 stays available.
-- The file has a filter driver, Git LFS, or other attribute values in the working files than in the index. Both actions refuse with the 008 reasons `filter`, `LFS`, or `attributes`.
-- The path has the skip-worktree or assume-unchanged flag. Both actions refuse with the 001 `index-flag` reason.
-- The current index entry or working file at the path is a link, a junction, a folder, or a submodule. Both actions refuse with the 008 reason.
-- The commit changes only the mode, or changes the type. Both actions refuse with the 001 `mode` or `type` reason.
-- A file is above the 001 comparison bounds. Action 1, hunks, and lines refuse with the size reason. Action 2 stays available.
+- The file has a `merge` attribute, or the configuration sets `merge.renormalize` to true. Actions 1 and 3, and hunks and lines in both directions, refuse (FR-050, FR-051, FR-060). Actions 2 and 4 stay available.
+- The file has a filter driver, Git LFS, or other attribute values in the working files than in the index. Every action refuses with the 008 reasons `filter`, `LFS`, or `attributes`.
+- The path has the skip-worktree or assume-unchanged flag. Every action refuses with the 001 `index-flag` reason.
+- The current index entry or working file at the path is a link, a junction, a folder, or a submodule. Every action refuses with the 008 reason.
+- The commit changes only the mode, or changes the type. Every action refuses with the 001 `mode` or `type` reason.
+- A file is above the 001 comparison bounds. Actions 1 and 3, and hunks and lines in both directions, refuse with the size reason. Actions 2 and 4 stay available (FR-060).
+- The current content already holds the change of the commit. Action 3 refuses with "already holds this change" and does not report a success (FR-055).
+- A later commit on the current branch renamed the file. Action 3 does not follow the rename and refuses with `not-tracked` (FR-058).
 - The selection holds more files than the 004 multi-file limit (10,000). The action is unavailable with the limit stated.
 - A file that the commit modified has no index entry now. Action 1 refuses with "<file> is not in the index now. Arbareto changed nothing." Arbareto does not follow later renames. A file that the commit modified has an index entry but no working file. Action 1 refuses as an overlap. In both cases, action 2 restores the parent version, and the modal names the file. When an untracked or ignored file stands at the path, action 2 refuses with FR-036.
 - C2 deleted a file, and a tracked file exists at the path now. Action 1 refuses. Action 2 replaces it, and the modal names it as a file whose content gets lost.
-- The index lock exists at the review or at the start of the run. Both actions refuse with the 001 lock guidance.
+- The index lock exists at the review or at the start of the run. Every action refuses with the 001 lock guidance.
 - A working-file write stops after the index part. The index part stays, and the result names the exact state of each file (FR-039).
 - Another program holds the file open without write sharing. The file stays unchanged, and the result shows the 008 FR-041 text.
 - The application ends during a write. Each target holds its old bytes or its new bytes, never a part.
@@ -174,9 +238,9 @@ A developer uses both actions, hunks, and lines in a WSL repository. Each writte
 
 ### Scope Boundaries
 
-Include two file actions on rows of the History commit file list: "Revert this commit's change" and "Reset file to the version before this commit". Include multi-select, the keys R and Shift+R, and the row menu for these rows. Include "Revert hunk" and "Revert lines" in the History commit diff, for action 1 only. Include their reviews, confirmations, refusals, results, and WSL parity.
+Include four file actions on rows of the History commit file list: "Revert this commit's change" (action 1), "Reset file to the version before this commit" (action 2), "Cherry-pick this commit's change" (action 3), and "Reset file to the version in this commit" (action 4). Include multi-select, the keys R, Shift+R, S, and Shift+S, and the row menu for these rows. Include "Revert hunk", "Revert lines", "Cherry-pick hunk", and "Cherry-pick lines" in the History commit diff, for actions 1 and 3 only. Include their reviews, confirmations, refusals, results, and WSL parity.
 
-Exclude Cherry pick changes, which applies a commit's change forward to files. Exclude "Reset file to this commit's own version". Exclude a reset to any revision other than the selected parent. Exclude a combined diff of a merge commit. Exclude a backup, an undo, and a Recycle Bin copy of the lost content. Exclude a revert of a folder, a submodule, a symbolic link, a mode change, and a type change. Exclude a revert that writes a commit: feature 010 "Revert commit…" covers the whole commit. Exclude stage and unstage actions in the History diff. Exclude the Linux qualification (feature 009).
+Exclude a reset to any revision other than the selected parent or the commit itself. Exclude a combined diff of a merge commit. Exclude a backup, an undo, and a Recycle Bin copy of the lost content. Exclude a revert of a folder, a submodule, a symbolic link, a mode change, and a type change. Exclude a revert or a cherry-pick that writes a commit: feature 010 "Revert commit…" and "Cherry-pick commit…" cover the whole commit. Exclude stage and unstage actions in the History diff. Exclude the Linux qualification (feature 009).
 
 The no-heuristics rule applies to every requirement. Every decision comes from one of four sources. These are exact parses of machine-readable Git output and Git exit codes that the Git documentation defines for that command. The others are OS facts and contract-defined values. Git message text, timing, retry counts, and name patterns never decide an outcome.
 
@@ -186,14 +250,14 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 - Feature 004 provides multi-select (FR-034) and the one-step index update for several files (FR-038). It also provides the multi-file limit (FR-040) and the line selection rules (FR-043, FR-044).
 - Feature 005 provides the History commit view with its file list and "Compare with" (FR-008). It also provides the root and shallow rules (FR-009), the list bound (FR-012), and the tree order (FR-015).
 - Feature 008 provides the confirmation modal (FR-008), the review lifetime (FR-011), and the write safety rules (FR-032 to FR-037). It also provides the refusal reasons (FR-038), the result texts (FR-041), and the WSL write rules (FR-043, FR-044).
-- Feature 010 provides the commit menu. Its "Revert commit…" item stays the whole-commit action.
+- Feature 010 provides the commit menu. Its "Revert commit…" and "Cherry-pick commit…" items stay the whole-commit actions.
 
 ### Supersedes
 
 This feature changes these texts for builds that include it. Since 2026-11-25, each earlier line carries a short "Superseded in part by 012" note at its end (plan.md D14). The rest of each earlier text stays unchanged.
 
-- **005 spec.md:338**: The exclusion "Reset file to a revision" goes for the parent of the selected commit. A reset to any other revision stays excluded. The exclusion of a combined diff of a merge commit stays.
-- **005 FR-014** (spec.md:391): "The History diff MUST hold no stage, unstage, or hunk action." The History diff gets "Revert hunk" and "Revert lines". Stage and unstage actions stay excluded.
+- **005 spec.md:338**: The exclusion "Reset file to a revision" goes for the parent of the selected commit and for the commit itself. A reset to any other revision stays excluded. The exclusion of a combined diff of a merge commit stays. Since the scope session of 2026-11-25, the earlier note "Reset to this commit's own version stays excluded" is wrong, and tasks.md T054 changes it.
+- **005 FR-014** (spec.md:391): "The History diff MUST hold no stage, unstage, or hunk action." The History diff gets "Revert hunk", "Revert lines", "Cherry-pick hunk", and "Cherry-pick lines". Stage and unstage actions stay excluded.
 - **008 spec.md:33** (Clarification "History offers no revert"): History offers the actions of this feature.
 - **008 spec.md:161** (edge case "R in the History commit diff does nothing"): R opens the review of the selected hunk or lines.
 - **008 spec.md:193** (scope exclusions "a revert to another revision" and "any revert action in History"): Both exclusions go for the actions of this feature. The 008 actions stay out of History.
@@ -201,8 +265,8 @@ This feature changes these texts for builds that include it. Since 2026-11-25, e
 
 These texts stay unchanged:
 
-- **010 spec.md:169** excludes `--no-commit` for the whole-commit "Revert commit…" item. This feature adds no option to that item, so the two do not conflict.
-- **Project brief, docs/project-brief.md:49 and :54** place revert and reset variants and historical file viewing in the power-user release. The rows keep their phase. Each row gets a "Superseded in part by 012" note for the 012 actions (plan.md D14).
+- **010 spec.md:169** excludes `--no-commit` for the whole-commit "Revert commit…" item. This feature adds no option to that item or to "Cherry-pick commit…", so the two do not conflict.
+- **Project brief, docs/project-brief.md:49 and :54** place cherry-pick, revert and reset variants, and historical file viewing in the power-user release. The rows keep their phase. Each row gets a "Superseded in part by 012" note for the 012 actions (plan.md D14). Tasks.md T054 adds actions 3 and 4 to the notes of 005 spec.md:338, 008 spec.md:193, 008 contracts/operations.md:28, and the two brief rows.
 
 ### Functional Requirements
 
@@ -211,8 +275,8 @@ These texts stay unchanged:
 - **FR-001**: Every outcome MUST come from a documented Git exit code, Git's machine-readable output, an OS fact, or a fresh read. The application MUST NOT classify any result by Git's message text.
 - **FR-002**: Each action MUST count as a mutation for 001 FR-015, FR-016, FR-023, and FR-024. During a merge, a rebase, or another unfinished operation, every action MUST be unavailable. The same applies with unmerged entries. The reason MUST be the 001 FR-016 reason.
 - **FR-003**: An action MUST run no repository program. This covers hooks, filter drivers, textconv drivers, external diffs, and a `core.fsmonitor` command. It MUST NOT need trust approval. It MUST NOT download objects. A missing object MUST refuse the action before any change.
-- **FR-004**: The commit and the parent MUST come from the History read and from "Compare with", never from the renderer alone. The parent MUST be the parent that "Compare with" shows when the review starts. A root commit MUST use the empty tree as its parent (005 FR-009), so every file counts as added. A missing parent MUST leave no action available. A review of a listing without the parent MUST refuse with the reason `shallow` and the text "This clone does not have the parent of this commit." When the commit is not in the history of HEAD, both actions MUST stay available. The modal MUST then add "This commit is not in the history of the current branch." Git's ancestry check decides this fact by its exit code.
-- **FR-005**: Only the History commit file list and the History commit diff MUST offer these actions. The commit details and the Commit view MUST NOT offer them.
+- **FR-004**: The commit and the parent MUST come from the History read and from "Compare with", never from the renderer alone. The parent MUST be the parent that "Compare with" shows when the review starts. A root commit MUST use the empty tree as its parent (005 FR-009), so every file counts as added. A missing parent MUST leave no action available. A review of a listing without the parent MUST refuse with the reason `shallow` and the text "This clone does not have the parent of this commit." When the commit is not in the history of HEAD, every action MUST stay available. The modals of actions 1, 2, and 4 and of the revert hunks and lines MUST then add "This commit is not in the history of the current branch." The action 3 line follows FR-061. Git's ancestry check decides this fact by its exit code.
+- **FR-005**: Only the History commit file list and the History commit diff MUST offer the four file actions and the hunk and line actions in both directions. The commit details and the Commit view MUST NOT offer them.
 
 #### Review, confirmation, and run
 
@@ -231,40 +295,65 @@ These texts stay unchanged:
 - **FR-015**: When the current content already equals the result, action 1 MUST refuse before any change. The reason MUST state "<file> does not hold this change. Arbareto changed nothing." For several files, it MUST state "The files do not hold this commit's change. Arbareto changed nothing." A multi-file action refuses only when no file of the set changes. A file of the set without a change gets no write.
 - **FR-016**: For a file that the commit added, action 1 MUST delete the index entry and the working file. The index entry MUST equal the commit's version. Git's check-in form of the working file MUST also equal it: the status shows no worktree change. The working file MUST be at most 1 MiB, because the delete binds a digest only up to 1 MiB. A larger file MUST refuse with the size reason. Otherwise, action 1 MUST refuse with "<file> changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit." A file that is absent from the index and the working tree falls under FR-015.
 - **FR-017**: For a file that the commit deleted, action 1 MUST restore the parent's version. The index and the working tree both get it. The path MUST be absent from both. A tracked file at the path MUST refuse as an overlap. A tracked file that already equals the parent's version, in the index and with no worktree change, falls under FR-015. Any other object at the path MUST refuse with FR-036.
-- **FR-018**: For a renamed file, action 1 MUST move the content back to the old path. The new path's current content MUST pass FR-011 against the commit's new-path version and the parent's old-path version. The old path MUST then get that result, and the new path MUST leave the index and the working tree. The old path MUST be absent before the action, else FR-017 and FR-036 apply. The new path MUST have no unstaged change, else action 1 MUST refuse with "<file> has unstaged changes. Arbareto does not move a renamed file with unstaged changes. Arbareto changed nothing." A new path without an index entry MUST refuse with "<file> is not in the index now. Arbareto changed nothing." Arbareto does not follow later renames.
+- **FR-018**: For a renamed file, action 1 MUST move the content back to the old path. The new path's current content MUST pass FR-011 against the commit's new-path version and the parent's old-path version. The old path MUST then get that result, and the new path MUST leave the index and the working tree. The old path MUST be absent before the action, else FR-017 and FR-036 apply. The new path MUST have no unstaged change, else action 1 MUST refuse with "<file> has unstaged changes. Arbareto does not move a renamed file with unstaged changes. Arbareto changed nothing." A new path without an index entry MUST refuse with "<file> is not in the index now. Arbareto changed nothing." Arbareto does not follow later renames. A rename that is already reverted is a no-op for FR-015: the new path is absent from the index and the disk, and the old path equals the parent's version with no worktree change (scope decision 6).
 - **FR-019**: For a binary file, action 1 MUST run only when the current content equals the commit's version byte for byte. The file then MUST get the parent's version exactly. Every other binary case MUST refuse, because Git's three-way file merge refuses binary content. The reason MUST state "Git cannot merge the later changes in <file>. Arbareto changed nothing. Use Reset file to the version before this commit." The same text applies to every other merge error, because Git's exit code does not tell them apart.
 - **FR-020**: Action 1 MUST refuse a file with a `working-tree-encoding` attribute with the 001 `encoding` reason. Action 2 stays available for it.
 - **FR-021**: Action 1 MUST stay within the 001 comparison bounds for each compared version and for the working file. Above them, it MUST refuse with the size reason.
-- **FR-022**: In the file list, R MUST open the action 1 review of the marked rows. Without marks, R MUST open it for the focused row. The row menu MUST hold a separate destructive group. The group MUST hold "Revert this commit's change…" (R), or "Revert this commit's change in <n> files…" (R).
+- **FR-022**: In the file list, R MUST open the action 1 review of the marked rows. Without marks, R MUST open it for the focused row. The row menu MUST hold a "Copy path" group first, then a separate destructive group (approved mockup). The destructive group MUST hold these items in this order: "Revert this commit's change…" (R), or "Revert this commit's change in <n> files…" (R); the action 3 item (FR-061); the action 2 item (FR-028); the action 4 item (FR-065).
 - **FR-023**: The action 1 modal texts MUST be as follows. Title "Revert the change of <commit> in <n> files?", or "… in <file>?" for one file. Text "Arbareto removes this commit's change from each file, in the index and in the working file. Later changes and local edits stay. Arbareto stages the result." Button "Revert change". Added lines, when they apply: "This commit added <k> of these files. Arbareto deletes them.", "This commit deleted <k> of these files. Arbareto restores them.", and "This commit renamed <k> of these files. Arbareto moves them back to their old paths."
 
 #### Action 2: Reset file to the version before this commit
 
-- **FR-024**: Action 2 MUST give each path its parent version, in the index and in the working tree. The bytes MUST equal Git's own restore of the path from the parent on a copy. Staged edits, unstaged edits, and later changes of these paths are lost.
+- **FR-024**: Action 2 MUST give each path its parent version, in the index and in the working tree. The bytes MUST equal Git's own restore of the path from the parent on a copy. Staged edits, unstaged edits, and later changes of these paths are lost. A path that already equals its parent version, in the index and in the working tree, MUST get no write. When no path of the set needs a write, action 2 MUST refuse with `nothing-to-revert` and the text "<file> already equals its version before this commit. Arbareto changed nothing.", or "The files already equal their version before this commit. Arbareto changed nothing." for several files (scope decision 5; texts pending the user's review).
 - **FR-025**: The modal MUST list each file whose index entry or working file differs from HEAD. The list heading MUST be "These files have staged or unstaged changes. They are lost:". The modal MUST also list each file whose current content differs from the commit's version. That heading MUST be "These files changed after this commit. The later changes are lost:". Each list follows FR-009.
 - **FR-026**: A path that the parent lacks MUST leave the index and the working tree. This covers a file that the commit added and the new path of a rename. The modal MUST state "<k> of these files did not exist before this commit. Arbareto deletes them."
 - **FR-027**: A rename row MUST reset both paths. The old path gets its parent version, and the new path follows FR-026. The modal MUST name both paths.
-- **FR-028**: Action 2 MUST support binary files, line-ending conversions, `ident`, and `working-tree-encoding`. It MUST have no size limit per file. The destructive group of FR-022 MUST also hold "Reset file to the version before this commit…". For several files, the item is "Reset <n> files to the version before this commit…". Its key is Shift+R in the History file list (pending the user's mockup review). The modal title MUST be "Reset <n> files to the version before <commit>?". For one file, it is "Reset <file> to the version before <commit>?". The button MUST be "Reset files", or "Reset file" for one file.
+- **FR-028**: Action 2 MUST support binary files, line-ending conversions, `ident`, and `working-tree-encoding`. It MUST have no size limit per file. The destructive group of FR-022 MUST also hold "Reset file to the version before this commit…". For several files, the item is "Reset <n> files to the version before this commit…". Its key is Shift+R in the History file list (approved with the mockup). The modal title MUST be "Reset <n> files to the version before <commit>?". For one file, it is "Reset <file> to the version before <commit>?". The text MUST be "Arbareto sets each file to its version before this commit, in the index and in the working file." The button MUST be "Reset files", or "Reset file" for one file.
 
 #### Hunks and lines
 
-- **FR-029**: The History commit diff MUST offer line selection by the 004 rules (004 FR-043, FR-044). With the diff focused, R MUST open the action 1 review of the selected lines. Without a line selection, R MUST open the review of the selected hunk. Without either, R MUST change nothing and show "No hunk is selected."
-- **FR-030**: Each hunk MUST offer a "More actions" menu with a separate destructive group. The group MUST hold "Revert hunk…" (R). With selected lines in that hunk, it MUST also hold "Revert <n> lines…" (R). The diff MUST NOT offer action 2 for a hunk or lines.
+- **FR-029**: The History commit diff MUST offer line selection by the 004 rules (004 FR-043, FR-044). With the diff focused, R MUST open the action 1 review of the selected lines. Without a line selection, R MUST open the review of the selected hunk. Without either, R MUST change nothing and show "No hunk is selected." S MUST act in the same way for the forward review (FR-062).
+- **FR-030**: Each hunk MUST offer a "More actions" menu with a separate destructive group. The group MUST hold "Revert hunk…" (R). With selected lines in that hunk, it MUST also hold "Revert <n> lines…" (R). The group MUST then hold the forward items of FR-062. The diff MUST NOT offer action 2 or action 4 for a hunk or lines.
 - **FR-031**: A hunk or line revert MUST remove only the selected part of the commit's change. A selected added line MUST go. A selected removed line MUST come back at its place. Every unselected change MUST stay. FR-010 to FR-013 and FR-015 apply to the selected part.
-- **FR-032**: Hunks and lines MUST be unavailable for a binary file, a link, a submodule, and a mode or type change. They MUST also be unavailable for a file that the commit added, deleted, or renamed. The reason MUST point to the file action. The 008 line reasons MUST apply. They cover only context lines, lines of two hunks, and the "No newline at end of file" marker. The texts MUST be "Arbareto does not revert lines of a file that this commit added. Revert the whole file.", "… that this commit deleted. …", and "… that this commit renamed. …". Hunks and lines MUST stay within the 001 comparison bounds, as FR-021 states.
+- **FR-032**: Hunks and lines MUST be unavailable for a binary file, a link, a submodule, and a mode or type change. They MUST also be unavailable for a file that the commit added, deleted, or renamed. The reason MUST point to the file action. The 008 line reasons MUST apply. They cover only context lines, lines of two hunks, and the "No newline at end of file" marker. The texts MUST be "Arbareto does not revert lines of a file that this commit added. Revert the whole file.", "… that this commit deleted. …", and "… that this commit renamed. …". Hunks and lines MUST stay within the 001 comparison bounds, as FR-021 states. FR-062 gives the forward rules and texts.
 - **FR-033**: The hunk modal MUST have the title "Revert this hunk of <commit> in <file>?" and the button "Revert hunk". The line modal MUST have the title "Revert <n> lines of <commit> in <file>?" and the button "Revert lines". The text MUST be "Arbareto removes this change from the index and from the working file. Later changes and local edits stay." With <n> equal to 1, the texts MUST use "1 line" and "Revert line".
 
 #### Several files
 
-- **FR-034**: A multi-file action MUST be all-or-nothing at the review. One refused file MUST refuse the whole action. The reason MUST name the first blocking file in tree order, with its reason. One action MUST cover at most the 004 multi-file limit, with "Arbareto reverts at most 10,000 files at a time. Select fewer files." above it.
+- **FR-034**: A multi-file action MUST be all-or-nothing at the review. One refused file MUST refuse the whole action. The reason MUST name the first blocking file in tree order, with its reason. One action MUST cover at most the 004 multi-file limit, with "Arbareto changes at most 10,000 files at a time. Select fewer files." above it. This text holds for all four file actions (text pending the user's review).
 - **FR-035**: A multi-file action MUST update the index in one step for all its files, or change nothing (004 FR-038). Then it MUST write or delete each working file in its own atomic step.
 
 #### Refusals
 
 - **FR-036**: This rule covers every path that an action writes or deletes. When the path has no index entry, nothing may exist at it on disk. An untracked file, an ignored file, a folder, or a nested repository MUST refuse. A name that differs only in letter case MUST also refuse. The reason MUST state "Something that Git does not track exists at <path>. Arbareto changed nothing." For an absent target, a `.git` name in an existing parent folder MUST refuse with "A folder on the path of <file> holds another Git repository. Arbareto does not write into it."
-- **FR-037**: Both actions MUST refuse a link, a submodule, a mode change, and a type change. This applies to the commit and to the current content. The reason MUST use the 001 support text. Both actions MUST refuse a path with a filter driver or Git LFS, with the 001 `filter` or `LFS` reason. They MUST refuse a path with the skip-worktree or assume-unchanged flag, with the 001 `index-flag` reason. The 008 FR-038 reasons MUST also apply. They cover file facts, attributes, the index lock, the index read, and WSL. On WSL, every action MUST refuse with `shared-repository` when any scope sets `core.sharedRepository`. Each refusal MUST change nothing.
-- **FR-050**: Action 1, hunks, and lines MUST refuse a path whose `merge` attribute has any value other than unspecified, in the working files or in the index. This covers `merge`, `-merge`, and `merge=<driver>`. Git's three-way file merge ignores the attribute, so the result could differ from Git's own revert. The reason MUST state "<file> has a merge attribute. Use git revert in a terminal." Action 2 stays available.
-- **FR-051**: Action 1, hunks, and lines MUST refuse when the repository configuration sets `merge.renormalize` to true. Git's typed configuration read decides the value. The reason MUST state "This repository sets merge.renormalize. Use git revert in a terminal." Action 2 stays available. The plan may drop this refusal only when an oracle fixture shows equal results to Git's own revert.
+- **FR-037**: Every action MUST refuse a link, a submodule, a mode change, and a type change. This applies to the commit and to the current content. The reason MUST use the 001 support text. Both actions MUST refuse a path with a filter driver or Git LFS, with the 001 `filter` or `LFS` reason. They MUST refuse a path with the skip-worktree or assume-unchanged flag, with the 001 `index-flag` reason. The 008 FR-038 reasons MUST also apply. They cover file facts, attributes, the index lock, the index read, and WSL. On WSL, every action MUST refuse with `shared-repository` when any scope sets `core.sharedRepository`. Each refusal MUST change nothing.
+- **FR-050**: Actions 1 and 3, and hunks and lines in both directions, MUST refuse a path whose `merge` attribute has any value other than unspecified, in the working files or in the index. This covers `merge`, `-merge`, and `merge=<driver>`. Git's three-way file merge ignores the attribute, so the result could differ from Git's own revert or cherry-pick. The reason MUST state "<file> has a merge attribute. Use git revert in a terminal." For action 3 and forward hunks and lines, it MUST state "… Use git cherry-pick in a terminal." Actions 2 and 4 stay available.
+- **FR-051**: Actions 1 and 3, and hunks and lines in both directions, MUST refuse when the repository configuration sets `merge.renormalize` to true. Git's typed configuration read decides the value. The reason MUST state "This repository sets merge.renormalize. Use git revert in a terminal." For action 3 and forward hunks and lines, it MUST state "… Use git cherry-pick in a terminal." Actions 2 and 4 stay available. The plan may drop this refusal only when an oracle fixture shows equal results to Git's own revert.
+
+#### Action 3: Cherry-pick this commit's change
+
+The texts of FR-053 to FR-062 are pending the user's review. Every forward Git claim is unverified until the tasks.md T009 rows run.
+
+- **FR-052**: Action 3 MUST apply exactly the commit's change of each path to the current content. Every later change and every local edit that does not overlap MUST stay. Action 3 MUST apply the change to the index entry and to the working file separately, as FR-013 states for action 1. A staged edit MUST stay staged, and an unstaged edit MUST stay unstaged. The cherry-pick itself MUST be staged. A merged index entry MUST keep the current index mode. A mode change in the commit MUST refuse with the 001 `mode` reason.
+- **FR-053**: Overlap for action 3 MUST mean that Git's three-way file merge reports a conflict. The merge takes the current content, the parent's version as the base, and the commit's version as the other side. FR-011 gives the adjacent-line rule. The reason MUST state "<file> has other changes at or next to this change. Arbareto changed nothing. Use Reset file to the version in this commit, or edit the file by hand."
+- **FR-054**: Take a file without staged or unstaged edits. Run `git cherry-pick --no-commit` of the commit on a clean copy, with the parent number for a merge commit. The action 3 result for that path MUST equal that copy. This MUST hold for every line-ending conversion and for the `ident` attribute. A file with the `ident` attribute and unstaged changes MUST refuse with the 008 `ident` reason.
+- **FR-055**: When the current content already holds the change, action 3 MUST refuse before any change with `nothing-to-revert`. The reason MUST state "<file> already holds this change. Arbareto changed nothing." For several files, it MUST state "The files already hold this commit's change. Arbareto changed nothing." A multi-file action refuses only when no file of the set changes. A file of the set without a change gets no write.
+- **FR-056**: For a file that the commit added, action 3 MUST create the commit's version in the index and on disk. The path MUST be absent from both, and the run MUST create missing folders. An index entry that equals the commit's version with no worktree change falls under FR-055. A name on disk without an index entry MUST refuse with FR-036. Any other state MUST refuse as an overlap with "<file> exists with other content. Arbareto changed nothing. Use Reset file to the version in this commit."
+- **FR-057**: For a file that the commit deleted, action 3 MUST delete the index entry and the working file. The index entry MUST equal the parent's version, the status MUST show no worktree change, and the file MUST be at most 1 MiB. A larger file MUST refuse with the size reason. A path that is absent from the index and the disk falls under FR-055. A file without an index entry MUST refuse with `untracked`. Any other state MUST refuse as an overlap with "<file> differs from its version before this commit. Arbareto changed nothing. Use Reset file to the version in this commit."
+- **FR-058**: For a renamed file, action 3 MUST merge at the old path and move the result to the new path. The old path MUST be tracked and MUST have no worktree change. The new path MUST be free (FR-036). The old path then leaves the index and the disk, within the 1 MiB delete rule of FR-057. The new path gets the merge result. A worktree change at the old path MUST refuse with `unstaged-changes`. An old path without an index entry MUST refuse with `not-tracked`. A rename that is already applied is a no-op for FR-055: the old path is absent from the index and the disk, and the new path equals the commit's version with no worktree change. Arbareto does not follow later renames.
+- **FR-059**: For a binary file, action 3 MUST run only through two exact identities. A current content equal to the parent's version gets the commit's version. A current content equal to the commit's version falls under FR-055. Every other binary case MUST refuse with `cannot-merge` and "Git cannot merge this change into <file>. Arbareto changed nothing. Use Reset file to the version in this commit." The same text applies to every other merge error.
+- **FR-060**: FR-020, FR-021, FR-050, and FR-051 MUST also hold for action 3 and for forward hunks and lines. For action 3, the bounds cover the parent's version, the commit's version, the index blob, and an unstaged working file. For forward hunks and lines, they cover the parent's version.
+- **FR-061**: In the file list, S MUST open the action 3 review of the marked rows, or of the focused row without marks. The item MUST be "Cherry-pick this commit's change…" (S), or "Cherry-pick this commit's change to <n> files…" (S). The modal title MUST be "Cherry-pick the change of <commit> to <file>?", or "… to <n> files?". The text MUST be "Arbareto applies this commit's change to each file, in the index and in the working file. Other changes and local edits stay. Arbareto stages the result." The button MUST be "Cherry-pick change". Added lines, when they apply: "This commit added <k> of these files. Arbareto creates them.", "This commit deleted <k> of these files. Arbareto deletes them.", and "This commit renamed <k> of these files. Arbareto moves them to their new paths." When the commit is in the history of HEAD, the modal MUST add "This commit is already in the history of the current branch." FR-009 and "You cannot undo this." apply.
+- **FR-062**: With the History diff focused, S MUST open the forward review of the selected lines, else of the selected hunk, else show "No hunk is selected." The hunk "More actions" group MUST hold "Cherry-pick hunk…" (S), and "Cherry-pick <n> lines…" (S) with selected lines ("Cherry-pick line…" for 1 line). A forward selection MUST apply only the selected part of the commit's change. FR-052, FR-053, and FR-055 apply to that part. Forward hunks and lines MUST be unavailable for a binary file, a link, a submodule, a mode or type change, and a file that the commit added, deleted, or renamed. The texts MUST be "Arbareto does not cherry-pick lines of a file that this commit added. Cherry-pick the whole file.", "… that this commit deleted. …", and "… that this commit renamed. …". The 008 line reasons apply. The hunk modal MUST have the title "Cherry-pick this hunk of <commit> to <file>?" and the button "Cherry-pick hunk". The line modal MUST have the title "Cherry-pick <n> lines of <commit> to <file>?" and the button "Cherry-pick lines" ("1 line", "Cherry-pick line"). The text MUST be "Arbareto applies this change to the index and to the working file. Other changes and local edits stay."
+
+#### Action 4: Reset file to the version in this commit
+
+The texts of FR-063 to FR-065 are pending the user's review.
+
+- **FR-063**: Action 4 MUST give each path its version in the commit, in the index and in the working tree. For a modified or added file, the bytes MUST equal `git checkout <commit> -- <path>` on a copy. For a file that the commit deleted, the path MUST leave the index and the disk, and the result MUST equal `git restore --source=<commit> --staged --worktree -- <path>` on a copy. An absent target gets its missing folders. A name on disk without an index entry MUST refuse with FR-036. A deleted path with an untracked file MUST refuse with `untracked`. Action 4 MUST support binary files, line-ending conversions, `ident`, and `working-tree-encoding`, with no size limit per file. A delete of a file above 1 MiB binds its size and last-write time, as action 2 does. No merge reason applies.
+- **FR-064**: A rename row MUST give the new path its version in the commit, for a present or an absent target. The result MUST equal `git checkout <commit> -- <new>` on a copy. The old path MUST stay unchanged (scope decision 1).
+- **FR-065**: The destructive group MUST hold "Reset file to the version in this commit…" (Shift+S), or "Reset <n> files to the version in this commit…" (Shift+S). The modal title MUST be "Reset <file> to the version in <commit>?", or "Reset <n> files to the version in <commit>?". The text MUST be "Each file gets its version in this commit, in the index and in the working file. All other changes to these files are lost." The button MUST be "Reset file", or "Reset files". The modal MUST show the FR-025 list "These files have staged or unstaged changes. They are lost:" and the FR-004 line. Added lines, when they apply: "This commit deleted <k> of these files. Arbareto deletes them." and "This commit renamed <k> of these files. Arbareto writes only the new paths. The old paths stay." A path that already equals its version in the commit, in the index and in the working tree, MUST get no write. When no path needs a write, action 4 MUST refuse with `nothing-to-revert` and "<file> already equals its version in this commit. Arbareto changed nothing.", or "The files already equal their version in this commit. Arbareto changed nothing."
+- **FR-066**: S opens action 3, and Shift+S opens action 4, in the History file list. S in the History diff opens the forward review. S MUST keep its Commit-view meaning: it stages the selected lines in the Changes diff (004). The key table holds one action per scope and key, so the History diff reuses the existing `stageLines` key action for S, as R reuses `revertLines`.
 
 #### Write safety and outcomes
 
@@ -276,6 +365,10 @@ These texts stay unchanged:
   - Action 2: "Arbareto reset <n> files to the version before <commit>.", or "Arbareto reset <file> to the version before <commit>." for one file.
   - Hunk: "Arbareto reverted a hunk of <commit> in <file>."
   - Lines: "Arbareto reverted <n> lines of <commit> in <file>."
+  - Action 3: "Arbareto applied the change of <commit> to <n> files.", or "… to <file>." for one file.
+  - Forward hunk: "Arbareto applied a hunk of <commit> to <file>." Forward lines: "Arbareto applied <n> lines of <commit> to <file>."
+  - Action 4: "Arbareto reset <n> files to the version in <commit>.", or "Arbareto reset <file> to the version in <commit>." for one file.
+  - The texts of actions 3 and 4 and of the forward hunks and lines are pending the user's review.
   - Failures MUST use the 008 FR-040 and FR-041 forms.
 - **FR-042**: After a run, the Commit view MUST refresh. The History selection, the "Compare with" choice, and the file-list focus MUST stay. After Cancel of the modal, the focus MUST return to the control that opened it.
 
@@ -285,8 +378,8 @@ These texts stay unchanged:
 
 #### Visible controls and keyboard
 
-- **FR-044**: Every new control and menu item MUST follow 004 FR-085 and FR-087. It MUST have a label, a tooltip with its key, an accessible name, and visible focus. An unavailable item MUST state its reason. The items MUST stay in separate destructive groups.
-- **FR-045**: R and Shift+R MUST act only while the History file list or the History diff has focus. Shift+R acts only in the History file list. They MUST NOT act during an IME composition or in an editable field. A held R or Shift+R MUST open at most one modal. On a folder row, R MUST change nothing and show "Arbareto does not revert a folder. Select its files."
+- **FR-044**: Every new control and menu item MUST follow 004 FR-085 and FR-087. It MUST have a label, a tooltip with its key, an accessible name, and visible focus. An unavailable item MUST state its reason. The items MUST stay in separate destructive groups. This covers the items of all four file actions and of the hunks and lines in both directions.
+- **FR-045**: R, Shift+R, S, and Shift+S MUST act only while the History file list or the History diff has focus. Shift+R and Shift+S act only in the History file list. They MUST NOT act during an IME composition or in an editable field. A held key MUST open at most one modal. On a folder row, each of these keys MUST change nothing and show "Arbareto does not revert a folder. Select its files."
 - **FR-046**: The History file list MUST support multi-select by 004 FR-034. The row menu MUST open with a right click, Shift+F10, and the context menu key.
 - **FR-047**: The modal MUST be an alert dialog, as 008 FR-047 states. The result MUST show in the status region.
 - **FR-048**: The window MUST keep the 001 SC-005 response targets during every review and run.
@@ -294,7 +387,7 @@ These texts stay unchanged:
 
 ### Key Entities *(include if feature involves data)*
 
-- **History revert review**: The action kind, the repository, the commit, the parent, HEAD, and the operation state. It holds one path plan per touched path. It is single-use and expires after 60 s.
+- **History revert review**: The action kind (one of the four file actions, or hunks and lines in one direction), the repository, the commit, the parent, HEAD, and the operation state. It holds one path plan per touched path. It is single-use and expires after 60 s.
 - **Path plan**: One path with its bound index entry and working-file facts, or "absent". It also holds the new index entry or "remove", and the new working bytes or "delete".
 - **Commit change selection**: The whole file, one hunk, or the selected lines of one hunk of the commit's diff against the parent.
 - **History revert result**: The outcome of each path from the fresh read, the index part state, and the failure code where one applies.
@@ -303,18 +396,18 @@ These texts stay unchanged:
 
 ### Measurable Outcomes
 
-- **SC-001**: In every action 1 fixture without local edits, each selected path equals Git's own revert on a clean copy. This covers the index and the working file. The fixtures cover line-ending conversions, `ident`, a moved change, and a final-newline change. They also cover added and deleted files, a root commit, and each parent of a merge commit. Every other path stays unchanged.
-- **SC-002**: Take every action 1 fixture with staged or unstaged edits. The index and the working file equal the stated expected bytes. Every edit without overlap stays. Renamed files also use stated expected bytes, because Git's own revert can detect renames by other rules than 005 FR-006.
-- **SC-003**: In every action 2 fixture, the index and the working files equal Git's own restore on a copy. That restore takes the same paths from the parent, in the index and the working tree.
-- **SC-004**: In every hunk and line fixture, the result equals the stated expected bytes. A revert of every hunk in turn equals action 1 on the whole file. A second revert of the same hunk refuses with FR-015.
-- **SC-005**: In every overlap fixture, the action refuses before any change. The fixtures cover the same line, a directly adjacent line, a later commit, a staged edit, and an unstaged edit. A fixture with one unchanged line between the changes succeeds.
-- **SC-006**: Every refusal fixture keeps the index digest and every working-file byte unchanged. The fixtures cover FR-012, FR-015 to FR-021, FR-032, FR-034, FR-036, FR-037, FR-050, and FR-051.
+- **SC-001**: In every action 1 fixture without local edits, each selected path equals Git's own revert on a clean copy. This covers the index and the working file. The fixtures cover line-ending conversions, `ident`, a moved change, and a final-newline change. They also cover added and deleted files, a root commit, and each parent of a merge commit. Every other path stays unchanged. In every action 3 fixture without local edits, each selected path equals `git cherry-pick --no-commit` on a clean copy, with the same coverage (FR-054).
+- **SC-002**: Take every action 1 and action 3 fixture with staged or unstaged edits. The index and the working file equal the stated expected bytes, or the two-copy oracle of plan.md D13. Every edit without overlap stays. Renamed files also use stated expected bytes, because Git's own revert and cherry-pick can detect renames by other rules than 005 FR-006.
+- **SC-003**: In every action 2 fixture, the index and the working files equal Git's own restore on a copy. That restore takes the same paths from the parent, in the index and the working tree. In every action 4 fixture, they equal `git checkout <commit> -- <path>` or `git restore --source=<commit> --staged --worktree -- <path>` on a copy, and the old path of a rename stays unchanged (FR-063, FR-064).
+- **SC-004**: In every hunk and line fixture, the result equals the stated expected bytes. A revert of every hunk in turn equals action 1 on the whole file. A second revert of the same hunk refuses with FR-015. Forward fixtures with at least 3 unchanged context lines around the change also equal `git apply --index` of the sub-hunk on a copy. A cherry-pick of every hunk in turn equals action 3 on the whole file. A second cherry-pick of the same hunk refuses with FR-055.
+- **SC-005**: In every overlap fixture, the action refuses before any change. The fixtures cover the same line, a directly adjacent line, a later commit, a staged edit, and an unstaged edit, for actions 1 and 3 and for hunks and lines in both directions. A fixture with one unchanged line between the changes succeeds.
+- **SC-006**: Every refusal fixture keeps the index digest and every working-file byte unchanged. The fixtures cover FR-012, FR-015 to FR-021, FR-024, FR-032, FR-034, FR-036, FR-037, FR-050, FR-051, FR-053, FR-055 to FR-060, FR-062, and FR-065.
 - **SC-007**: In every stale fixture, nothing changes, and the result names the changed fact. The fixtures change the file, the index entry, HEAD, the attributes, or "Compare with" between the review and the run.
 - **SC-008**: In the interruption fixtures, each target holds exactly its old bytes or its new bytes, and no file is missing. The result names the state of each file.
-- **SC-009**: In every confirmation test, Enter right after the open, Escape, Cancel, and a held R change nothing. Only an activation of the run button runs the action.
-- **SC-010**: On the packaged build, R and Shift+R show a busy state within 100 ms. The time to the modal or the refusal, the run time for one file, for 100 files, and at the multi-file limit, the Cancel time, and the process-tree memory rise MUST meet plan.md "Budgets" B1 to B8. These budgets are proposals until the user fixes them before the measurement (tasks.md T043). During every review and run, the window keeps the 001 SC-005 targets.
+- **SC-009**: In every confirmation test, Enter right after the open, Escape, Cancel, and a held R, Shift+R, S, or Shift+S change nothing. Only an activation of the run button runs the action.
+- **SC-010**: On the packaged build, R, Shift+R, S, and Shift+S show a busy state within 100 ms. The time to the modal or the refusal, the run time for one file, for 100 files, and at the multi-file limit, the Cancel time, and the process-tree memory rise MUST meet plan.md "Budgets" B1 to B8. These budgets are proposals until the user fixes them before the measurement (tasks.md T043). During every review and run, the window keeps the 001 SC-005 targets.
 - **SC-011**: In every WSL fixture on Ubuntu-26.04, the results equal Git's own commands on a copy in the distro. The mode bits, the owner, and the link count of each written file stay unchanged.
-- **SC-012**: Keyboard-only users complete User Stories 1 to 3. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The modal and the menus stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
+- **SC-012**: Keyboard-only users complete User Stories 1 to 3, 5, and 6. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The modal and the menus stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
 - **SC-013**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
 
 ## Assumptions
@@ -322,16 +415,23 @@ These texts stay unchanged:
 - The user knows Git's terms index, parent, hunk, and merge commit. The texts use them, as features 005 and 008 do.
 - The 008 write path covers restored and merged files, and the 005 permanent delete covers deletes, with the same checked steps (plan.md D8, D9).
 - The list bound of 005 FR-012 limits the rows that the user can select. A file beyond the bound gets no action.
-- The modal and result texts are proposals. The plan records them, as every visible text comes from plan.md.
-- The mockup comes first, through the arbareto-ux skill: the row menu group, the hunk "More actions" menu, and the modals.
+- The user approved the action 1 and action 2 texts with the mockup. The texts of actions 3 and 4 and of the forward hunks and lines are proposals. The plan records them, as every visible text comes from plan.md.
+- The user approved the light-theme mockup of 2026-11-25 (arbareto-ux skill): the row menu groups, the hunk "More actions" menu, and the modals of actions 1 and 2. The dark, forced-colors, and full-menu boards are a follow-up (tasks.md T066).
+- Actions 3 and 4 use the action 1 and action 2 write paths. They add no write kind, no Rust change, and no refusal reason.
 
-## Defaults chosen (not yet seen by the user)
+## Defaults chosen
 
-These defaults close gaps that the user decisions do not cover. The user has not reviewed them.
+These defaults close gaps that the user decisions do not cover. The user approved the defaults of actions 1 and 2 with the mockup on 2026-11-25 (Session 2026-11-25 (scope)). The defaults of actions 3 and 4 come from the scope decisions of 2026-11-25. The user has not seen them.
 
-- R in the History file list and the History diff opens action 1. Shift+R in the History file list opens action 2 (FR-022, FR-028). Git Extensions gives R to the reset to the parent. The Shift+R key is pending the user's mockup review (Session 2026-11-25 (plan)).
+- R in the History file list and the History diff opens action 1. Shift+R in the History file list opens action 2 (FR-022, FR-028). Git Extensions gives R to the reset to the parent. The user approved the Shift+R key with the mockup.
+- S opens action 3, and Shift+S opens action 4, in the History file list. S in the History diff opens the forward review (FR-066, scope decision 3).
+- Action 3 applies the change to the index and to the working file separately, and refuses every overlap, as action 1 does (FR-052, FR-053).
+- Action 3 creates the files that the commit added and deletes the files that the commit deleted, within the 1 MiB delete rule (FR-056, FR-057).
+- An already applied change refuses with "already holds this change". It does not report a success (FR-055).
+- Action 4 on a renamed file writes only the new path. The old path stays (FR-064, scope decision 1).
+- Action 2 and action 4 refuse a set that needs no write (FR-024, FR-065, scope decision 5).
 - Action 2 deletes a file that the parent lacks (FR-026). The file leaves the index and the disk. 008 FR-021 keeps such a file as untracked instead.
-- The root commit uses the empty tree as its parent. Both actions follow the added-file rules and do not refuse (FR-004).
+- The root commit uses the empty tree as its parent. Every file action follows the added-file rules and does not refuse (FR-004).
 - A commit outside the history of HEAD stays allowed. The modal states this fact (FR-004).
 - A multi-file action is all-or-nothing at the review. The refusal names the first blocking file, in line with 008 Revert all (FR-034).
 - An overlap on the index side or on the working side refuses the whole action for that path (FR-012).
@@ -342,20 +442,20 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - An already reverted change refuses with "does not hold this change". It does not report a success (FR-015).
 - Action 1 on a renamed file moves the content back to the old path. The old path must be free (FR-018).
 - Action 2 on a deleted file replaces a tracked file that now stands at the path. The modal names it (FR-025, Edge Cases).
-- A path without an index entry must be free. Both actions refuse an untracked or ignored file, a folder, a nested repository, or a letter-case twin there (FR-036).
-- Both actions refuse mode changes, type changes, links, and submodules (FR-037).
-- Both actions refuse a filter driver, Git LFS, an attributes difference, or an index flag, as 008 does (FR-037).
+- A path without an index entry must be free. Every file action refuses an untracked or ignored file, a folder, a nested repository, or a letter-case twin there (FR-036).
+- Every action refuses mode changes, type changes, links, and submodules (FR-037).
+- Every action refuses a filter driver, Git LFS, an attributes difference, or an index flag, as 008 does (FR-037).
 - On WSL, every action refuses when `core.sharedRepository` is set. 008 refuses only its staged parts (FR-037).
-- Action 1, hunks, and lines refuse a `working-tree-encoding` file. Action 2 supports it (FR-020, FR-028).
-- Action 1, hunks, and lines stay within the 001 comparison bounds. Action 2 has no size limit (FR-021, FR-028, FR-032).
+- Actions 1 and 3, and hunks and lines in both directions, refuse a `working-tree-encoding` file. Actions 2 and 4 support it (FR-020, FR-028, FR-060, FR-063).
+- Actions 1 and 3, and hunks and lines in both directions, stay within the 001 comparison bounds. Actions 2 and 4 have no size limit (FR-021, FR-028, FR-032, FR-060, FR-063).
 - Hunks and lines are unavailable for files that the commit added, deleted, or renamed (FR-032).
 - One action covers at most 10,000 files, the 004 multi-file limit (FR-034).
 - R on a folder row changes nothing and states the 008 folder text (FR-045).
 - The run updates the index first and the working files second. A stopped working part keeps the index part (FR-039).
 - A delete leaves an empty folder in place. A restore creates missing folders (FR-038).
-- Both file actions sit in one separate destructive group of the row menu. Hunk actions sit in a "More actions" menu, as in 008 (FR-022, FR-030).
-- All labels and texts are proposals, pending the user's mockup review: menu items, modal titles and texts, buttons, refusals, and results. See FR-004, FR-009, FR-012, FR-015, FR-016, FR-018, FR-019, FR-023, FR-025 to FR-028, FR-032, FR-033, FR-036, FR-041, FR-050, and FR-051.
+- The four file actions sit in one separate destructive group of the row menu, after a "Copy path" group. Hunk actions sit in a "More actions" menu, as in 008 (FR-022, FR-030).
+- The user approved the labels and texts of actions 1 and 2, hunks, and lines with the mockup. The labels and texts of actions 3 and 4, of forward hunks and lines, of the action 2 no-write refusal, the forward variants of FR-050 and FR-051, and the limit text of FR-034 are pending the user's review. See FR-024, FR-034, FR-041, FR-050, FR-051, and FR-053 to FR-065.
 - The review expires after 60 s, as in 008 (FR-008).
 - The History selection, "Compare with", and the list focus stay after a run (FR-042).
 - The busy-state target of 100 ms comes from 008. The plan proposes every other time and memory budget, and the user fixes them before the measurement (SC-010).
-- Renamed files use stated expected bytes instead of Git's own revert as the oracle (SC-002).
+- Renamed files use stated expected bytes instead of Git's own revert or cherry-pick as the oracle (SC-002).

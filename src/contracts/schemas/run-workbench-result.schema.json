@@ -976,7 +976,10 @@
           "enum": [
             "history-revert-files",
             "history-reset-files",
-            "history-revert-lines"
+            "history-revert-lines",
+            "history-cherry-pick-files",
+            "history-reset-to-commit-files",
+            "history-cherry-pick-lines"
           ]
         },
         "counts": {
@@ -1533,7 +1536,10 @@
             "revert-unstaged",
             "history-revert-files",
             "history-reset-files",
-            "history-revert-lines"
+            "history-revert-lines",
+            "history-cherry-pick-files",
+            "history-reset-to-commit-files",
+            "history-cherry-pick-lines"
           ]
         },
         "reason": {
@@ -1581,7 +1587,10 @@
             "revert-commit",
             "history-revert-files",
             "history-reset-files",
-            "history-revert-lines"
+            "history-revert-lines",
+            "history-cherry-pick-files",
+            "history-reset-to-commit-files",
+            "history-cherry-pick-lines"
           ]
         }
       },

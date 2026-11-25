@@ -920,6 +920,9 @@ export const WORKBENCH_ACTIONS = [
   "history-revert-files",
   "history-reset-files",
   "history-revert-lines",
+  "history-cherry-pick-files",
+  "history-reset-to-commit-files",
+  "history-cherry-pick-lines",
 ] as const;
 // Feature 004 contract Δ6: the action of a `started` frame of kind `workbench`. The close prompt names the side and the ignore target, so the action holds them.
 export const WORKBENCH_STARTED_ACTIONS = [

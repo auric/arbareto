@@ -2,7 +2,7 @@
 
 **Feature**: `specs/012-revert-from-history` | **Date**: 2026-11-25 | **Plan**: [plan.md](plan.md)
 
-Inputs: the Git probes of 2026-11-25, the Git Extensions source research of 2026-11-25, the Arbareto code facts of 2026-11-25 (branch head `fa096faa`), and the Plan agent design with the main-session decisions of 2026-11-25. All four stay in local scratch. This file keeps the facts that the plan uses.
+Inputs: the Git probes of 2026-11-25, the delta design for the forward direction of 2026-11-25 (local scratch), the Git Extensions source research of 2026-11-25, the Arbareto code facts of 2026-11-25 (branch head `fa096faa`), and the Plan agent design with the main-session decisions of 2026-11-25. All five stay in local scratch. This file keeps the facts that the plan uses.
 
 ## R1 Versions
 
@@ -103,15 +103,15 @@ Method A: merge the clean (blob) forms, with ours = `hash-object -w --path=f.txt
 
 | Topic | Git Extensions | Arbareto 012 |
 | --- | --- | --- |
-| Whole files | "Reset file(s) to" with children "First: A <parent>" (bold, hotkey) and "Second: B <revision>". Runs `git checkout <sha> -- <paths>`, which writes the index and the working tree. | Action 2 resets to the parent only. Git never writes a target file: the index goes through the checked candidate, and the working files through the 008 atomic replace. "Reset to this commit's own version" stays excluded. |
+| Whole files | "Reset file(s) to" with children "First: A <parent>" (bold, hotkey) and "Second: B <revision>". Runs `git checkout <sha> -- <paths>`, which writes the index and the working tree. | Action 2 resets to the parent. Action 4 resets to the commit's own version (scope session 2026-11-25). Git never writes a target file: the index goes through the checked candidate, and the working files through the 008 atomic replace. |
 | Merge commits | One item. The label names the first parent. The action loops over the first parent of each group. | The parent is the "Compare with" choice. The modal names "Parent <i>". |
 | Added files | Without the "Also delete new files" tick, the file is only unstaged. With it, the file is deleted from disk, and the index entry can stay. | Action 2 removes the index entry and deletes the file in one review. The modal states it (spec FR-026). |
 | Renames | To the parent: checks out the old path; the tick deletes the new path. | Action 2 restores the old path and deletes the new path (spec FR-027). |
 | Confirmation | Always. "Are you sure you want to reset all selected files to {0}?", buttons "Reset" and "Cancel", the hint "This will delete any uncommitted work." No list of local changes. | Always, with Cancel focused and no default button (008 FR-008). The modal lists each file whose local or later changes get lost (spec FR-025). |
-| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (main-session decision, pending the user's mockup review). |
-| Lines on a commit diff | "Reset selected line(s)" (R) applies an inverted patch through `git apply --3way --index --whitespace=nowarn`. No confirmation on a commit diff. "Stage selected line(s)" (S) applies the lines forward (a line cherry-pick). | Hunks and lines revert through a three-way file merge on the clean forms (plan D5). Always a modal. No forward action (spec Scope Boundaries). |
+| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (approved with the mockup on 2026-11-25). S = action 3. Shift+S = action 4 (scope decision 3). |
+| Lines on a commit diff | "Reset selected line(s)" (R) applies an inverted patch through `git apply --3way --index --whitespace=nowarn`. No confirmation on a commit diff. "Stage selected line(s)" (S) applies the lines forward (a line cherry-pick). | Hunks and lines revert through a three-way file merge on the clean forms (plan D5). Always a modal. S applies hunks and lines forward through the same merge with base P and theirs C (plan D5, scope session). |
 | Conflicts | `--3way` can leave conflict markers and starts the merge-conflict handler. | Any conflict refuses before any change (spec FR-012). Arbareto never writes markers. |
-| Cherry pick changes | One item, one file, `git apply --3way --index` forward. | Excluded. |
+| Cherry pick changes | One item, one file, `git apply --3way --index` forward. | Action 3 (S) for one or several files, through `merge-file` with base P and theirs C. Any conflict refuses. Excluded before the scope session of 2026-11-25. |
 | Docs and issues | No documentation page covers these items on commit diffs. No issue found in 3 searches. | — |
 
 Conclusion: Arbareto keeps the Git Extensions placement (file list menu, R key, diff line action). It differs on safety: a modal every time, a refusal in place of conflict markers, and no Git write of a target file.
@@ -172,13 +172,15 @@ Each decision gives the choice, the reason, and the other options.
 
 ### R4.8 Keys
 
-- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user sees this default with the mockup and may veto it.
+- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user approved this default with the mockup on 2026-11-25.
+- Decision (scope decision 3): S = action 3 (`cherryPickChange`), Shift+S = action 4 (`resetToCommit`), in scope `commitFileList`. In the History diff, S reuses the existing `stageLines` action of scope `diff` (`shortcuts.ts`), because `BY_KEY` keeps one action per scope and key. A second S entry in scope `diff` would break Commit-view staging and the 005 and 008 shortcut tests.
 - Reason: Ctrl+R is global (`shortcuts.ts`). The History list keys are in other scopes. Git Extensions gives R to the reset; Arbareto gives R to the safer action.
 
 ### R4.9 Marker reuse and the Rust gate
 
 - Decision (main-session decision 4): the 012 actions reuse the 008 `started` markers. Whole-file actions use `revert-files`, and lines use `revert-lines`. The `fileReplace` `working`, `tempRemove`, `indexPublish`, and stream `fileFacts` gates pass unchanged. The only Rust change: the `fileDelete` gate (`process_requests.rs`) accepts `Mutation::DeleteFiles` or `Mutation::RevertFiles`.
-- Cost: the close prompt says "Revert files" during a 012 run. The user accepted it.
+- Cost: the close prompt says "Revert files" during a 012 run. The user accepted it. Scope decision 2 accepts the same labels for the forward runs: both forward file actions use `revert-files`, and forward lines use `revert-lines`.
+- The forward actions do not use `Mutation::CherryPick`: `reverting()` in `process_requests.rs` rejects it, and an added match would give the 010 run file-write rights.
 - Rejected: new `Mutation` variants (a `channel.ts` enum change, schema regeneration, `close.rs`, and a local Rust build).
 - Check of 2026-11-25: the shell lists `review-workbench-result` and `run-workbench-result` in `NOT_READ` (`schema.rs`). So the new actions need no other Rust change.
 
@@ -190,6 +192,20 @@ Each decision gives the choice, the reason, and the other options.
 ### R4.11 Budgets
 
 The plan proposes the budgets of SC-010. They are fixed before the measurement (constitution VII). See plan.md "Budgets".
+
+### R4.12 Forward direction (scope session 2026-11-25)
+
+Nothing in the forward direction is probed yet. Every claim below is unverified until the new T009 rows run.
+
+- Decision: action 3 is action 1 with the merge direction flipped. The merge step is `merge(ours, base, theirs)`. The revert direction uses base C and theirs P. The cherry-pick direction uses base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay as in R4.2 and R4.3.
+- One directional rule set serves both directions: "from" = C at the new path and "to" = P at the old path for a revert, and the reverse for a cherry-pick (data-model §5.4).
+- Forward lines: `subHunk(…, "stage")` keeps every P-side line. theirs = `applyToContent(P, sub, false)`. The fit proof checks that all hunks forward on P give C. Status `A` refuses `new-file` in the service and in the renderer.
+- Action 4 is action 2 with target C. A rename writes only the new path (scope decision 1). No size limit and no merge reason.
+- Action 2 gets the action 4 no-write rule (scope decision 5).
+- The revert table gains the mirrored "rename already reverted" row. Today an already reverted rename refuses `not-tracked`, which breaks spec FR-015 (scope decision 6).
+- A merged entry keeps the current index mode. The earlier "result with the P mode" wording of data-model §5.1 is replaced. A T009 row probes Git's three-way mode rule.
+- Oracles: `git cherry-pick --no-commit [-m N] C` on a clean copy; `git apply --index` of the sub-hunk; `git checkout C -- <path>`; `git restore --source=C --staged --worktree -- <path>` (plan.md D13).
+- Rejected: `Mutation::CherryPick` (R4.9); a direction field in the payload (the action name sets it); new refusal reasons (the texts depend on the action).
 
 ## R5 Invariant change: object writes in the review
 
@@ -212,6 +228,17 @@ The plan proposes the budgets of SC-010. They are fixed before the measurement (
 | A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
 | The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | unverified | WP5 probe T029 |
 | `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | unverified | WP5 T034 |
+| Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | unverified | WP2 probe T009, WP3 T059 |
+| Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified | T009, T059 (stated bytes) |
+| Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | unverified | T009 directory-rename row; record the difference |
+| Risk 3: the xdiff merge level (`ZEALOUS_ALNUM` against `ZEALOUS`) and `histogram` against `ort` give more conflicts when ours is far from P | unverified | T009, T059 |
+| Risk 4: a partial selection inside a hunk that ours already holds gives `overlap`, not a no-op | unverified | T009 partial-pick row, T061 |
+| Risk 5: for an already applied change, `cherry-pick -n` succeeds with no change, and Arbareto refuses `nothing-to-revert`. The bytes are the same | unverified | T059 |
+| Risk 6: Git's three-way mode rule (it keeps ours) against the old "P mode" wording | unverified | T009 chmod row, control mutation 15 |
+| Risk 7: `cherry-pick -n` refuses dirty working files, so the working side needs two copies | unverified | T059 |
+| Risk 8: empty against absent content. `A` and `D` rows never go through `merge-file` | covered by design | T059, T060 |
+| An add/add case (`A` row with other content at the path) refuses as overlap | unverified | T009 add/add row |
+| `git restore --source=C --staged --worktree` deletes a path that C lacks | unverified | T009 |
 
 ## R7 Evidence log
 

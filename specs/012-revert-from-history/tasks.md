@@ -107,8 +107,8 @@ description: "Task list for the Revert from History feature"
 
 **Agent**: implementer. `Local: Rust`. No dependency on WP1 to WP3.
 
-- [ ] T027 [P] Write a failing cargo unit test in `src-tauri/src/process_requests.rs`: `fileDelete` `permanent` under a `started` marker `Mutation::RevertFiles` passes the gate; under `Mutation::RevertLines` it gets `INVALID_REQUEST`; `recycle` under `RevertFiles` gets `INVALID_REQUEST`. `Local: Rust`. Depends on nothing.
-- [ ] T028 Implement the gate in `src-tauri/src/process_requests.rs` (the `fileDelete` marker check accepts `Mutation::DeleteFiles` or `Mutation::RevertFiles`; `recycle` keeps `DeleteFiles` only, contract Δ6). Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` and `cargo check --locked --manifest-path src-tauri/Cargo.toml`. Control mutation 8: revert the gate; T027 must turn red. `Local: Rust`. Depends on T027.
+- [x] T027 [P] Write a failing cargo unit test in `src-tauri/src/process_requests.rs`: `fileDelete` `permanent` under a `started` marker `Mutation::RevertFiles` passes the gate; under `Mutation::RevertLines` it gets `INVALID_REQUEST`; `recycle` under `RevertFiles` gets `INVALID_REQUEST`. `Local: Rust`. Depends on nothing.
+- [x] T028 Implement the gate in `src-tauri/src/process_requests.rs` (the `fileDelete` marker check accepts `Mutation::DeleteFiles` or `Mutation::RevertFiles`; `recycle` keeps `DeleteFiles` only, contract Δ6). Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` and `cargo check --locked --manifest-path src-tauri/Cargo.toml`. Control mutation 8: revert the gate; T027 must turn red. `Local: Rust`. Depends on T027.
 
 ---
 

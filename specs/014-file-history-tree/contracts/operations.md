@@ -49,9 +49,9 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - A nonzero `ls-tree` exit takes the 001 §7 "Missing objects" rule, as 005 `readCommitChanges` does (`hasPromisor`): in a promisor repository `OBJECT_MISSING` with the 001 remedy, else `GIT_FAILED`. A treeless partial clone gives this exit for the tree of an old commit.
 - Parse: `<mode> SP <type> SP <oid> TAB <name> NUL`. The accepted pairs are in dm §4.2. Another pair, a `/` in a name, or a record in another form gives `MALFORMED_GIT_OUTPUT`.
 - Bounds: per listing 100,000 records and 32 MiB (`STATUS_LISTING_RECORDS`, `STATUS_LISTING_BYTES`). Retained 100,000 records per view (`FILE_TREE_RETAINED_RECORDS`). Encoded result 8 MiB (`COMMIT_CHANGES_RESULT_BYTES`).
-- Over a bound, the folder `completeness` is `{state: "limited", code: "OUTPUT_LIMIT", reason, shown: 0}` with no entries (the 005 `ChangesLimited` form, dm §4.1), and the reveal stops at that folder. The service checks the bounds of one folder in this order: (1) `STATUS_LISTING_BYTES`, (2) `STATUS_LISTING_RECORDS`, (3) `FILE_TREE_RETAINED_RECORDS`, (4) `COMMIT_CHANGES_RESULT_BYTES`. The first bound that breaks gives the reason. The service adds folders in path order; the first folder that would push the encoded result above 8 MiB is the `limited` one (plan.md D5 computes the worst case).
+- Over a bound, the folder `completeness` is `{state: "limited", code: "OUTPUT_LIMIT", reason, shown: 0}` with no entries (the 005 `ChangesLimited` form, dm §4.1), and the reveal stops at that folder. The service checks the bounds of one folder in this order: (1) `STATUS_LISTING_BYTES`, (2) `STATUS_LISTING_RECORDS`, (3) `FILE_TREE_RETAINED_RECORDS`, (4) `COMMIT_CHANGES_RESULT_BYTES`. The first bound that breaks gives the reason. The service adds folders in path order; the first folder that would push the encoded result above 8 MiB is the `limited` one (plan.md D5 computes the worst case). When the reveal stops at a `limited` folder, `revealed` is `{state: "limited", folderId}` with the ID of that folder (dm §5).
 - Reveal depth above 64 refuses the whole request with `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH` and no Git process. It is not a folder reason.
-- Result: `{treeId, oid, folders: [{folderId, pathBytes, entries: [{record, kind, nameBytes}], completeness}], revealed}`. `completeness` is `{state: "complete"}` or the `limited` form above. At most 8 MiB encoded (`COMMIT_CHANGES_RESULT_BYTES`).
+- Result: `{treeId, oid, folders: [{folderId, pathBytes, entries: [{record, kind, nameBytes}], completeness}], revealed}`. `revealed` is `{folderId, record}`, `absent`, or `{state: "limited", folderId}` (dm §5). `completeness` is `{state: "complete"}` or the `limited` form above. At most 8 MiB encoded (`COMMIT_CHANGES_RESULT_BYTES`).
 - Policy `read`. Deadline 30 s. Cancel ends the Job (001 FR-045).
 - Errors: `REPOSITORY_CHANGED` (`{viewId, oid}` only), `UNKNOWN_TARGET`, `MALFORMED_GIT_OUTPUT`, `OBJECT_MISSING`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
 
@@ -60,7 +60,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Payload: `{treeId, folderId, record}`. A dropped tree gives `UNKNOWN_TARGET`. The record must be a non-folder entry, else `UNKNOWN_TARGET`.
 - Submodule: reason `submodule`. No Git process.
 - A path that is not valid UTF-8 gives reason `path`. No Git process.
-- Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check`, with `<blob oid>` and LF on stdin. The default output is `<oid> SP <type> SP <size> LF`; the line `<blob oid> SP missing LF` gives `OBJECT_MISSING` with the 001 remedy (git-cat-file(1) "BATCH OUTPUT"). Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above 4 MiB (`BLAME_FILE_BYTES`): reason `size`, and no content read.
+- Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check`, with `<blob oid>` and LF on stdin. The default output is `<oid> SP <type> SP <size> LF`; the line `<blob oid> SP missing LF` (git-cat-file(1) "BATCH OUTPUT") takes the 001 §7 "Missing objects" rule, as 005 `readBlame` does (`hasPromisor`): in a promisor repository `OBJECT_MISSING` with the 001 remedy, else `GIT_FAILED`. Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above 4 MiB (`BLAME_FILE_BYTES`): reason `size`, and no content read.
 - Binary: `--no-lazy-fetch --no-optional-locks --literal-pathspecs diff --numstat -z --no-textconv --no-ext-diff --no-relative --no-renames <empty tree> <commit> -- <p>` (005 `readBlame` step 2, `blameNumstatArgs`). `-` and `-` give reason `binary`. A link skips this step.
 - Read: `--no-lazy-fetch --no-optional-locks cat-file blob <blob oid>` (`blobArgs`). Raw bytes. Never `--filters`.
 - More than 100,000 lines (`BLAME_FILE_LINES`): reason `lines`.
@@ -73,7 +73,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `source` gains `{treeId, folderId, record}` (`BlameTreeFile`). It gives the commit and the entry path of the retained tree. An unknown or dropped tree gives `UNKNOWN_TARGET`.
 - `BlameTreeFile` replaces step 1. No `ls-tree -l` runs on this path:
   - The retained record gives the kind and the blob OID. A submodule gives `BLAME_UNAVAILABLE` `submodule` with no Git process.
-  - Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with `<blob oid>` and LF on stdin, as `readTreeFile`. The line `<blob oid> SP missing LF` gives `OBJECT_MISSING` with the 001 remedy (spec FR-002). Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above `BLAME_FILE_BYTES` gives `BLAME_UNAVAILABLE` `size`.
+  - Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with `<blob oid>` and LF on stdin, as `readTreeFile`. The line `<blob oid> SP missing LF` takes the same `hasPromisor` rule: `OBJECT_MISSING` with the 001 remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above `BLAME_FILE_BYTES` gives `BLAME_UNAVAILABLE` `size`.
   - Steps 2 to 6 then run unchanged.
 - The 005 sources, and `{blameId}` and `{blameId, line}` of a result, still run step 1 with `ls-tree -z -l` (`commands.ts:285`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it.
 
@@ -113,7 +113,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ## Δ10 Required contract checks (001 §10)
 
 - The vectors hold only the schema layer of dm §1. The service layer (form, repeats, bytes) has its cases in `tests/git/history-path.test.ts` (tasks.md T014), with zero Git processes.
-- Valid vectors: `paths` with 1 and 32 items; `text` and `paths` together; each `readTree` payload; `readTreeFile`; `BlameTreeFile`.
+- Valid vectors: `paths` with 1 and 32 items; `text` and `paths` together; each `readTree` payload; `readTreeFile`; `BlameTreeFile`; each of the three `revealed` states.
 - Invalid vectors: no `text` and no `paths`; 0 paths; 33 paths; a path that is not a string; an unknown field.
 - The tree results and the content results round-trip through the schemas.
 - Folder `completeness` vectors: valid `complete`; valid `limited` with `code` `OUTPUT_LIMIT`, `shown` 0, and each of the 4 folder reasons; invalid `limited` with no `reason`, with `FILE_TREE_REVEAL_DEPTH` as reason, with `shown` other than the entry count, or with entries.

@@ -99,7 +99,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 |---|---|---|
 | `reveal` | `RepoPath` | Optional in `readTree {viewId, oid, reveal}`. |
 | depth | integer | The only definition of the reveal depth. It is the number of `/`-separated components of `reveal`: `a/b/c.txt` has depth 3. At most 64 (`FILE_TREE_REVEAL_DEPTH`). Above: `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`, and no Git process. The service runs at most depth + 1 listings: the root, then each component that is a folder. |
-| `revealed` | `{folderId, record}` or `absent` | `absent` when a component is missing, or when the last component is no entry. The renderer then shows the FR-025 text. |
+| `revealed` | `{folderId, record}`, `absent`, or `{state: "limited", folderId}` | `absent` when a component is missing, or when the last component is no entry. The renderer then shows the FR-025 text. `limited` when the reveal stops at a `limited` folder of the path (§4.1): `folderId` names that folder, the root or the deepest folder in `folders`. The renderer expands each folder above it, selects and focuses that folder, and shows the plan.md D9 "Reveal stopped" text. |
 
 ## 6. Tree file content
 
@@ -110,13 +110,13 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 | `kind` | §4.2 kind | `file`, `executable`, `link`, or `submodule`. |
 | `content` | base64, at most 4 MiB | Stored blob bytes. Absent with a reason. |
 | `lines` | integer | At most 100,000 (`BLAME_FILE_LINES`). |
-| `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. The size comes from `cat-file --batch-check` of the blob OID, before any content read. Its `<object> SP missing` line gives `OBJECT_MISSING` with the remedy instead. `path`: the entry path is not valid UTF-8, so no pathspec argv item can carry it. |
+| `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. The size comes from `cat-file --batch-check` of the blob OID, before any content read. Its `<object> SP missing` line takes the 005 missing-object rule instead (`hasPromisor`): `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED`. `path`: the entry path is not valid UTF-8, so no pathspec argv item can carry it. |
 
 ## 7. Blame source (changes 005 dm §10)
 
 `BlameSource` gains `{treeId, folderId, record}` (title `BlameTreeFile`). It gives the commit and the entry path of §4. It replaces 005 step 1, and no `ls-tree -l` runs on this path:
 - The retained record gives the kind and the blob OID. A submodule gives the 005 reason `submodule` with no Git process.
-- `cat-file --batch-check` with `--no-lazy-fetch` reads the size of the blob OID, as §6 does. The `<object> SP missing` line gives `OBJECT_MISSING` with the remedy (spec FR-002). Above 4 MiB gives the 005 reason `size`.
+- `cat-file --batch-check` with `--no-lazy-fetch` reads the size of the blob OID, as §6 does. The `<object> SP missing` line takes the same `hasPromisor` rule: `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Above 4 MiB gives the 005 reason `size`.
 - The 005 steps 2 to 6 then run unchanged.
 
 ## 8. Renderer state (not stored)
@@ -125,7 +125,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 |---|---|
 | `changesTab` | `changed` or `tree`. Stays when the selected commit changes. |
 | `expanded` | Folder IDs of the current tree. Cleared with a new `treeId`. |
-| tree recovery | `REPOSITORY_CHANGED` from `readTree {viewId, oid}`: one new `readTree {viewId, oid, reveal}` with the current path. `UNKNOWN_TARGET` inside a loaded tree: a new `readTree {viewId, oid}` of the root and the plan.md D9 "Tree reloaded" text. `FILE_TREE_REVEAL_DEPTH`: the root and the D9 "Reveal limit" text (spec FR-030). |
+| tree recovery | Plan.md D5 "Renderer after a failed tree read" (spec FR-030). Only a failure of the current `readTree {viewId, oid}` request or of a read on the current `treeId` starts a recovery. Older responses change nothing. `REPOSITORY_CHANGED` from `readTree {viewId, oid}`: one new `readTree {viewId, oid, reveal}` with the current path. `UNKNOWN_TARGET` from `readTree {viewId, oid}`: the commit left the view; the 005 changed-files failure state and no further read. `UNKNOWN_TARGET` inside the current tree: one new `readTree {viewId, oid, reveal}` with the current path, and the plan.md D9 "Tree reloaded" text. `FILE_TREE_REVEAL_DEPTH`: the root with no `reveal`, and the D9 "Reveal limit" text. |
 | `treeSelection` | `{folderId, record}` and its path. On a new commit, the renderer sends the path as `reveal`. |
 | `stickyRule` | Active while `filterPaths` is non-empty: the first row whose path or old path is in the set. |
 | `renameNotice` | The first rename record with the new path in the set and the old path outside. At 32 distinct paths, the button is unavailable with the limit text. "In the set" follows §1. |

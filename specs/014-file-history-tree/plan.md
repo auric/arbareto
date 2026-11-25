@@ -52,7 +52,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | `searchHistory` gains bounded `paths`. Two new read operations with zod schemas (contract Δ3). The service validates every path before any Git process (D2). Every read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with `git rev-list` or `git log -- <path>`, `git ls-tree`, and `git cat-file blob` in real disposable repositories (D8). | Pass |
 | V. Untrusted repositories | Global `--literal-pathspecs`, then `--`, then the paths. Raw blob reads with no `--filters`, so no smudge or process driver runs. Names show as plain text. | Pass, note N-1 |
-| VI. Platform evidence | Packaged Windows tests through an app-folder copy, so the installed 0.1.5 package stays (WP7). T039 drives an IME composition through CDP `Input.imeSetComposition` with the focus on the file list, and checks that H, F, and T do nothing. WSL tests on `Ubuntu-26.04` (WP8). Each unverified item of research R5 has a probe task. | Pass only with packaged IME evidence (T039) or a recorded user waiver. |
+| VI. Platform evidence | Packaged Windows tests through an app-folder copy, so the installed 0.1.5 package stays (WP7). T039 drives an IME composition through CDP `Input.imeSetComposition` with the focus on the file list, and checks that H, F, and T do nothing. T050 runs control mutation 8 on a packaged build. WSL tests on `Ubuntu-26.04` (WP8). Each unverified item of research R5 has a probe task. | Pass only with the T039 CDP IME evidence and a red control mutation 8 (T050). Without both, this row reads "VI not met: packaged IME unverified; user waiver recorded". It does not read Pass. |
 | VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The tree is one Tab stop with roving focus. The user fixes budgets B1 to B10 in T047, before T007. B1, B2, B5 to B8, and B10 also record CPU and complete process-tree memory by the 002 rule, and B10 bounds the File tree memory. T037 and T040 measure them after the T038 gate. | Pass, after T047 |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/014-file-history-tree`. The contract lists only deltas. Earlier specs get "Superseded in part by 014" notes (D10). | Pass |
@@ -61,7 +61,7 @@ Notes from the second check:
 - **N-1 (V, environment)**: `git-environment.json` does not remove `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS`. A value from the user's environment can change the meaning of a path or fail a read. Task T010 probes the effect. Task T012 removes the variables when the probe confirms it (main-session decision 6).
 - **N-2 (Delivery Gates)**: correctness oracles (SC-001 to SC-006), the trust boundary (no repository program, spec FR-002), accessibility (SC-008), budgets (SC-007), and platform qualification (WP7, WP8) are defined here. Task T042 is the independent review.
 
-No violation, so Complexity Tracking stays empty.
+No violation while row VI reads Pass. When the IME path ends in a user waiver, Complexity Tracking records the VI deviation and the waiver.
 
 ## Project Structure
 
@@ -152,28 +152,33 @@ tests/wsl/            history-path-wsl.test.ts, file-tree-wsl.test.ts (WP8)
 - Record: `<mode> SP <type> SP <oid> TAB <name> NUL` (git-ls-tree(1) default format). Generalize `treeRecord` (`blame.ts:68`) to this form without the size field.
 - Accept `040000 tree`, `100644 blob`, `100755 blob`, `120000 blob` (link), and `160000 commit` (submodule). Anything else, or a `/` in a name, gives `MALFORMED_GIT_OUTPUT`.
 - Sort: folders first, then `compareNames` (`src/contracts/tree-order.ts:11`, 005 FR-015).
-- T from the row menu: `readTree {viewId, oid, reveal: path}`. The service lists the root and each folder of the path in one request: at most depth + 1 listings, with the depth of data-model §5. The renderer then expands, selects, scrolls to, and focuses the entry.
+- T from the row menu: `readTree {viewId, oid, reveal: path}`. The service lists the root and each folder of the path in one request: at most depth + 1 listings, with the depth of data-model §5. `revealed` has three states (data-model §5): `{folderId, record}`, `absent`, or `{state: "limited", folderId}`.
+  - `{folderId, record}`: the renderer expands, selects, scrolls to, and focuses the entry.
+  - `absent`: the renderer shows the root and the D9 "Path missing" text (spec FR-025).
+  - `limited`: the reveal stopped at a `limited` folder of the path. `folderId` names that folder: the root, or the deepest folder that the service added. The renderer expands each folder above it, selects, scrolls to, and focuses that folder, and shows the D9 "Reveal stopped" text. It sends no further read for the path.
 - Content, in this order:
-  1. Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with the blob OID on stdin. The documented line `<oid> SP <type> SP <size>` gives the size. The documented line `<object> SP missing` gives `OBJECT_MISSING` with the remedy (git-cat-file(1) "BATCH OUTPUT"). Above 4 MiB the service refuses with no content read.
+  1. Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with the blob OID on stdin. The documented line `<oid> SP <type> SP <size>` gives the size. The documented line `<object> SP missing` (git-cat-file(1) "BATCH OUTPUT") takes the 005 missing-object rule (`blame.ts` `failed`, near line 115): in a promisor repository (`hasPromisor`) it gives `OBJECT_MISSING` with the remedy, else `GIT_FAILED`. Above 4 MiB the service refuses with no content read.
   2. Binary: blame step 2, `diff --numstat --no-textconv --no-ext-diff <empty tree> <commit> -- <p>` (`blameNumstatArgs`).
   3. Read: blame step 3, `cat-file blob <oid>` (`blame.ts` `blobOf`, `commands.ts:294` `blobArgs`), raw, with no `--filters`. Smudge and process drivers are repository programs (005 FR-003). This also matches the History diff.
 - `cat-file` takes no pathspec, so its argv omits `--literal-pathspecs`. The binary step names a pathspec, so it keeps `--literal-pathspecs`.
 - Open check (T021): whether the binary step reads the attributes from the work tree, from the index, or from neither.
 - A link shows its target as text. A submodule shows "Submodule at <short id>" and reads nothing. A binary file shows a notice.
 - Lines are plain, selectable, and virtualized, as `BlameView.tsx` renders them.
-- "Blame" opens the 005 `BlameView` with the source `{treeId, folderId, record}` (`BlameTreeFile`). This source replaces 005 step 1. No `ls-tree -l` runs on this path. The retained record gives the kind and the blob OID. A submodule gives the 005 reason `submodule` with no Git process. The size comes from the content step 1 above: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with the blob OID on stdin. The `missing` line gives `OBJECT_MISSING` with the remedy (spec FR-002). Above 4 MiB gives the 005 reason `size`. Then the 005 steps 2 to 6 run unchanged. Later sources of the shown result (`{blameId}`, `{blameId, line}`) run the 005 steps, so the 005 open item (T048) stays.
+- "Blame" opens the 005 `BlameView` with the source `{treeId, folderId, record}` (`BlameTreeFile`). This source replaces 005 step 1. No `ls-tree -l` runs on this path. The retained record gives the kind and the blob OID. A submodule gives the 005 reason `submodule` with no Git process. The size comes from the content step 1 above: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with the blob OID on stdin. The `missing` line takes the same `hasPromisor` rule: `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Above 4 MiB gives the 005 reason `size`. Then the 005 steps 2 to 6 run unchanged. Later sources of the shown result (`{blameId}`, `{blameId, line}`) run the 005 steps, so the 005 open item (T048) stays.
 - Focus: one Tab stop with roving focus, the `FileTree` pattern of `CommitChanges.tsx`. Both panes scroll on their own. The splitter stays.
 - Bounds: each folder listing at most 100,000 records and 32 MiB (`STATUS_LISTING_*`). Retained: one commit per view, at most 100,000 records in total (`FILE_TREE_RETAINED_RECORDS`). Reveal depth 64 (`FILE_TREE_REVEAL_DEPTH`, data-model §5). Encoded result at most 8 MiB (`COMMIT_CHANGES_RESULT_BYTES`).
 - Folder completeness copies the 005 `ChangesLimited` form (`src/contracts/envelope.ts`, `COMMIT_CHANGES_BOUNDS` and `ChangesLimited`): `{state: "complete"}` or `{state: "limited", code: "OUTPUT_LIMIT", reason, shown}`. The reason enum is `STATUS_LISTING_BYTES`, `STATUS_LISTING_RECORDS`, `FILE_TREE_RETAINED_RECORDS`, and `COMMIT_CHANGES_RESULT_BYTES`. A `limited` folder holds no entries, so `shown` is 0 and equals the entry count, as the 005 refine requires.
 - Bound order for one folder: (1) `STATUS_LISTING_BYTES`, (2) `STATUS_LISTING_RECORDS`, (3) `FILE_TREE_RETAINED_RECORDS`, (4) `COMMIT_CHANGES_RESULT_BYTES`. The first bound that the folder breaks gives the reason. Bounds 1 and 2 follow the 005 order (`commit-changes.ts` near line 413). A listing of 100,001 entries breaks bounds 2 and 3, so its reason is `STATUS_LISTING_RECORDS`.
 - `FILE_TREE_REVEAL_DEPTH` is not a folder reason. A reveal above 64 components refuses the whole request with `OUTPUT_LIMIT` and runs no Git process (data-model §5).
 - Worst-case result size: the entry has no size field. Its fixed JSON is at most 52 bytes with its comma: `{"record":99999,"kind":"executable","nameBytes":""},`. 100,000 entries give 5,200,000 bytes before the names. The names cross in base64, so a name of n bytes takes 4 × ceil(n / 3) characters. A listing can hold up to 32 MiB of names, which is about 43 MiB in base64. A reveal returns up to 65 folders. So the result can exceed 8 MiB. Rule: the service adds folders in path order. The first folder that would push the encoded result above 8 MiB is `limited` with reason `COMMIT_CHANGES_RESULT_BYTES` and no entries. The reveal stops there. 8 MiB leaves 3,188,608 bytes after 100,000 fixed entries, less the small result frame. So 100,000 entries fit when each name has at most 21 bytes (28 base64 characters). The B6, B10, and T021 fixture uses such names.
-- Retained records count every loaded folder, the root included. So a folder of 100,000 entries fits only as the root. A subfolder fits with at most 99,999 entries, when the root holds one entry: that subfolder. The B6, B10, and T021 fixture is the root folder of 100,000 entries, or a subfolder of 99,999 entries below a root of one entry.
+- Retained records count every loaded folder, the root included. So a folder of 100,000 entries fits only as the root. A subfolder fits with at most 99,999 entries, when the root holds one entry: that subfolder. T021 tests both: the root folder of 100,000 entries, and a subfolder of 99,999 entries below a root of one entry. B6 and B10 measure only the root folder of 100,000 entries.
 - Tree reads and freshness follow the 005 generation rule (005 contracts/operations.md:17). `readTree {viewId, oid}` carries `repositoryGeneration` and gives `REPOSITORY_CHANGED` at acceptance when it is not the workspace generation, as `readCommitChanges` does. Another view, a released view, or no row gives `UNKNOWN_TARGET`. `readTree {treeId, …}`, `readTreeFile`, and `BlameTreeFile` name a retained tree and check no generation, as `readCommitFile` and `readBlame` do. A dropped tree gives `UNKNOWN_TARGET`.
-- Renderer after a failed tree read (spec FR-030):
+- Renderer after a failed tree read (spec FR-030). Task T029 implements these rules in `state/commit-tree.ts`, and task T035 wires them to the selected commit:
+  - Stale responses: the renderer keeps the current `treeId` and the current `readTree {viewId, oid}` request. A response for an older request, or a failure of a read on an older `treeId`, changes nothing and starts no read. The rules below apply only to the current request or the current `treeId`.
   - `REPOSITORY_CHANGED` from `readTree {viewId, oid}`: the renderer sends one new `readTree {viewId, oid, reveal}` for the selected commit with the current generation and the current tree path, as `readChanges` does (`src/frontend/state/history-view.ts`, the 001 contract §9 rule).
-  - `UNKNOWN_TARGET` from a read inside a loaded tree: the renderer loads the root of the selected commit again with `readTree {viewId, oid}` and shows the D9 "Tree reloaded" text.
-  - `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`: the renderer loads the root with `readTree {viewId, oid}` and shows the D9 "Reveal limit" text.
+  - `UNKNOWN_TARGET` from `readTree {viewId, oid}`: the commit is no longer a row of the view. The renderer shows the 005 changed-files failure state for this read, as `readChanges` does for `UNKNOWN_TARGET` (`changes.state` `failed`), and sends no further tree read. A new commit selection or a Refresh starts the next read.
+  - `UNKNOWN_TARGET` from a read inside the current tree: the renderer sends one `readTree {viewId, oid, reveal}` for the selected commit with the current tree path, and shows the D9 "Tree reloaded" text. With no current path, it sends no `reveal`. A second `UNKNOWN_TARGET` takes the rule above, so no loop starts.
+  - `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`: the renderer loads the root with `readTree {viewId, oid}` and no `reveal`, and shows the D9 "Reveal limit" text. This reload carries no path, so the chain ends there.
 
 ### D6 Contracts
 
@@ -185,12 +190,12 @@ Two `#[tauri::command]` wrappers on the `read_blame` pattern: `src-tauri/src/ipc
 
 ### D8 Tests and oracles
 
-- `tests/git/history-path.test.ts`: the match set equals `rev-list` with the same flags. The edges equal the 002 FR-033 rule from the full `rev-list --parents`. Text plus path. Commit-graph on and off. Fixtures: the order-break topology (a kept side ref merged with `-s ours`, a side tip dated at or after the merge, a path commit between them); `git mv` renames; the names `a*b[1].txt`, `:(glob)x`, and `-x`; `A.txt` beside `a.txt`; a non-UTF-8 name; a folder; a shallow clone; a treeless partial clone.
+- `tests/git/history-path.test.ts`: the match set equals `rev-list` with the same flags, also when a merge commit or the root commit is in the set and when it is out of it. The edges equal the 002 FR-033 rule from the full `rev-list --parents`. Text plus path. Commit-graph on and off. Fixtures: the order-break topology (a kept side ref merged with `-s ours`, a side tip dated at or after the merge, a path commit between them); `git mv` renames; the names `a*b[1].txt`, `:(glob)x`, and `-x`; `A.txt` beside `a.txt`; a non-UTF-8 name; a folder; a shallow clone; a treeless partial clone.
 - `tests/git/history-path-argv.test.ts`: no `--follow` and no `--parents` in path searches; `--literal-pathspecs` present; `--` before the paths.
-- `tests/git/commit-tree.test.ts`: listings equal `ls-tree -z`; sizes equal `cat-file --batch-check`; content equals `cat-file blob`; a smudge-filter fixture proves that no filter runs; the binary attribute, a link, a submodule, the size bound, the four folder bounds in their D5 order, the result bound; a blobless clone (the listing shows, the content gives `OBJECT_MISSING`, and `BlameTreeFile` gives `OBJECT_MISSING` with no `ls-tree -l`); a treeless clone (the listing of an old commit gives `OBJECT_MISSING`); the root commit; a submodule path.
+- `tests/git/commit-tree.test.ts`: listings equal `ls-tree -z`; sizes equal `cat-file --batch-check`; content equals `cat-file blob`; a smudge-filter fixture proves that no filter runs; the binary attribute, a link, a submodule, the size bound, the four folder bounds in their D5 order, the result bound; a blobless clone (the listing shows, the content gives `OBJECT_MISSING`, and `BlameTreeFile` gives `OBJECT_MISSING` with no `ls-tree -l`); a treeless clone (the listing of an old commit gives `OBJECT_MISSING`); no promisor remote and one blob removed (the content and `BlameTreeFile` give `GIT_FAILED`); the root commit; a submodule path.
 - Contract tests: schema vectors only (D2 "Schema"): 1 and 32 paths, 0 and 33 paths, no `text` and no `paths`, a non-string path, an unknown field; the tree results; `BlameTreeFile`. The service path checks of D2 are `tests/git` cases.
-- DOM tests: the H, F, and T items with keys and reasons; the chip and Ctrl+Shift+H; AND with the message text; the sticky file and the rename notice; the searching state; File tree roving focus, lazy expansion, the T reveal, the content states, Blame from the tree; H, F, and T only inside `commitFileList` (004 FR-087); the Working directory and Index rows above a path-filtered list.
-- Packaged tests through the 012 app-folder override, never the installed 0.1.5 package. UIA and CDP. WebView2 delivery of Ctrl+Shift+H. An IME composition through CDP `Input.imeSetComposition`, with the focus on the file list, during which H, F, and T do nothing. No silent skip: when the harness cannot drive the composition, T039 stops and asks the user for a waiver. Budgets, CPU, and process-tree memory.
+- DOM tests: the H, F, and T items with keys and reasons; the chip and Ctrl+Shift+H; AND with the message text; the sticky file and the rename notice; the paths that H and F take from a merge row and from the root commit row; the moved-selection notice when a merge row leaves the set; the searching state; File tree roving focus, lazy expansion, the T reveal with its three `revealed` states, the FR-030 recovery rules with stale responses, the content states, Blame from the tree; H, F, and T only inside `commitFileList` (004 FR-087); the Working directory and Index rows above a path-filtered list.
+- Packaged tests through the 012 app-folder override, never the installed 0.1.5 package. UIA and CDP. WebView2 delivery of Ctrl+Shift+H. An IME composition through CDP `Input.imeSetComposition`, with the focus on the file list, during which H, F, and T do nothing. No silent skip: when the harness cannot drive the composition, T039 stops and asks the user for a waiver. T050 runs control mutation 8 on a packaged build; a green case under the mutation stops and asks the user for a waiver. Row VI of the Constitution Check passes only with both. Budgets, CPU, and process-tree memory.
 - WSL: the same oracles on `Ubuntu-26.04`.
 
 Control mutations (one per verification run; each must turn its suite red):
@@ -201,6 +206,7 @@ Control mutations (one per verification run; each must turn its suite red):
 5. Use the first file instead of the sticky file (T036).
 6. Remove the probe skip for path-only searches (T020).
 7. Contract mutation: raise the `paths` maximum to 33 (T009). WP4 adds a capability mutation (T027).
+8. Drop the composing guard of the handler that resolves H, F, and T in `commitFileList`. The T039 IME case must turn red in a packaged build of the mutated source (T050).
 
 ### D9 Texts (proposals, pending T005)
 
@@ -221,7 +227,8 @@ Control mutations (one per verification run; each must turn its suite red):
 | Content | "Submodule at <short ID>"; "Binary file. Arbareto shows no content."; "This file is larger than 4 MiB. Arbareto shows no content."; "This file has more than 100,000 lines. Arbareto shows no content."; "The path of this file is not valid UTF-8. Arbareto shows no content." (reason `path`) |
 | Tree limit | "This folder is too large for Arbareto to show." (any folder bound: listing bytes, entries, retained records, or the 8 MiB result) |
 | Reveal limit | "<path> has more than 64 folder levels. Arbareto cannot reveal it." (reason `FILE_TREE_REVEAL_DEPTH`) |
-| Tree reloaded | "The tree of this commit is no longer loaded. Arbareto loaded it again." (`UNKNOWN_TARGET` inside a loaded tree; spec FR-030) |
+| Reveal stopped | "<path> is in a folder that is too large for Arbareto to show." (`revealed` state `limited`) |
+| Tree reloaded | "The tree of this commit is no longer loaded. Arbareto loaded it again." (`UNKNOWN_TARGET` inside the current tree; the reload reveals the current path; spec FR-030) |
 
 ### D10 Earlier spec lines and docs
 
@@ -260,7 +267,7 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 | B3 | Memory of a root-folder filter on H1MP | within the 002 SC-002 bound of 128 MiB (the flag array is 4 MB at 4,000,000 commits) |
 | B4 | Cancel | as 002 SC-010: stop within 1 s; no process 5 s later |
 | B5 | File tree root or folder up to 1,000 entries | within 300 ms (005 SC-001). Cold and warm runs. CPU recorded by the 002 rule. Memory within B10. |
-| B6 | Root folder of 100,000 entries, or a subfolder of 99,999 entries below a root of one entry; names of at most 21 bytes (D5 result and retained bounds) | within 1 s. Cold and warm runs. CPU recorded by the 002 rule. Memory within B10. |
+| B6 | The measured fixture is the root folder of 100,000 entries, with names of at most 21 bytes (D5 result and retained bounds). T021 also tests the subfolder of 99,999 entries; B6 does not measure it. | within 1 s. Cold and warm runs. CPU recorded by the 002 rule. Memory within B10. |
 | B7 | T reveal of depth up to 8 on Windows | within 500 ms. Cold and warm runs. CPU recorded by the 002 rule. Memory within B10. T037 checks it against the T047 value, after the T038 gate. |
 | B8 | Content up to 4 MiB | within 150 ms plus Git's time. Cold and warm runs. CPU recorded by the 002 rule. Memory within B10. |
 | B9 | Responsiveness | the 001 SC-005 targets during every search and tree read (002 FR-052) |
@@ -287,7 +294,7 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 | WP4 | `ipc.rs`, `lib.rs`, `build.rs`, `capabilities/main.json` | WP1 | implementer (local Rust) |
 | WP5 | `history/TreeBrowser.tsx`, `history/TreeFileView.tsx`, `state/commit-tree.ts` (all new), tests | WP1, T005 | frontend-implementer |
 | WP6 | `state/history-view.ts`, `HistoryList.tsx`, `HistoryFilter.tsx`, `CommitChanges.tsx`, `shortcuts.ts`, `Workbench.tsx`, `bridge.ts`, DOM and key tests | WP3, WP4, WP5, T003, T004, T005, T049; 012 WP5; 013 WP5a | frontend-implementer |
-| WP7 | `tests/windows/history-path-*`, `file-tree-*`, perf | WP6; 012 WP6 | implementer writes, scout runs |
+| WP7 | `tests/windows/history-path-*`, `file-tree-*`, perf | WP6; 012 WP6 | implementer writes, scout runs; T050 (mutation 8 edits the source): implementer |
 | WP8 | `tests/wsl/history-path-wsl.test.ts`, `file-tree-wsl.test.ts` | WP6 | implementer (WSL alone) |
 
 Deviation from the design table: WP5 also waits for the mockup review (T005), not only WP6. The tree layout and its texts are part of the mockup.
@@ -302,4 +309,8 @@ No agent context file changes. `CLAUDE.md` stays unchanged.
 
 ## Complexity Tracking
 
-No violation.
+No violation while row VI of the Constitution Check reads Pass. This row applies only when the IME path (T039, T050) ends in a user waiver:
+
+| Violation | Why needed | Simpler alternative rejected because |
+|---|---|---|
+| VI not met: packaged IME unverified; user waiver recorded (conditional) | The harness cannot drive the composition, or control mutation 8 stays green. Record the cause, the waiver date, and the research.md R7 line here. | No other packaged signal shows that H, F, and T do nothing during a composition. |

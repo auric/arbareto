@@ -1,0 +1,314 @@
+# Implementation Plan: Revert from History
+
+**Branch**: `012-revert-from-history` | **Date**: 2026-11-25 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/012-revert-from-history/spec.md`
+
+**Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
+
+**Mockup**: pending (task T004). The Shift+R key and every text of D11 wait for the user's mockup review.
+
+## Summary
+
+The History commit view gets three destructive actions. "Revert this commit's change" (R) removes the change of the selected commit from marked files. "Reset file to the version before this commit" (Shift+R) gives marked files their parent version. "Revert hunk" and "Revert lines" (R in the History diff) remove a part of the change from one file. Each action is a workbench action with the 008 review and single-use run.
+
+Five facts drive the design (research R2, R4):
+- `git merge-file --object-id` decides clean, conflict, and error by its exit code alone. Its clean results equal `git revert --no-commit` in every probe (P1 to P3). So action 1 and lines run two three-way merges per file, one for the index and one for the working file, with ours = the current content, base = C, and theirs = P.
+- A merge of the working forms breaks with `ident` (P4). So the merge takes the clean forms, and Git's own filters smudge the result. Two proofs check the round trip.
+- An empty merge result is not an absent file (P2 f). So added, deleted, and renamed files follow rules from the listing status, not from the merge result.
+- The 008 write path already holds every needed step: the index publication, the `checkout-index --temp` loop, the `fileReplace` `bytes` write, and the 005 permanent `fileDelete`. Only the `fileDelete` marker gate in Rust widens.
+- The review now writes loose, unreferenced blobs. This is an accepted invariant change (research R5, main-session decision 1).
+
+## Technical Context
+
+**Language/Version**: TypeScript `^7.0.2`, Bun `1.4.4` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
+
+**Primary Dependencies**: No new package and no new crate. Git commands only: `merge-file`, `hash-object`, `cat-file --filters`, `check-attr`, `ls-files -v`, `merge-base --is-ancestor`, `config get --type=bool`, and the 008 commands.
+
+**Storage**: None. The feature changes the index through the owned lock and working files through the 008 atomic replace and the 005 delete. The review writes loose blobs into the object store (research R5).
+
+**Testing**: Bun tests in real disposable repositories with Git oracles on copies (`tests/git`). Contract and DOM tests (`tests/contracts`, `tests/vectors`). One cargo test for the gate. Packaged tests through an app-folder copy (`tests/windows`). WSL tests in `Ubuntu-26.04` with Git 2.55 (`tests/wsl`).
+
+**Target Platform**: Windows 11 x64 with WebView2 and Git for Windows 2.56.0.windows.2 on the reference PC. WSL2 repositories run the distro's Git. The Git floor stays 2.55.0.
+
+**Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
+
+**Performance Goals**: The budgets in "Budgets" below. They are proposals. Fix them before measuring (constitution VII, task T043).
+
+**Constraints**: No Git command writes a target file. Git writes only objects and its own `checkout-index --temp` files. No repository program runs (spec FR-003). The renderer sends IDs, an ordinal, and line numbers only. No file content or diff text enters a log (spec FR-049). Every outcome comes from a fresh read.
+
+**Scale/Scope**: At most 10,000 files per action. Action 1 and lines stay within 1 MiB per compared version and per unstaged working file. Action 2 has no size limit.
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.0.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-10-24", before research and again after Phase 1.
+
+| Principle | How the design meets it | Status |
+|---|---|---|
+| I. Preserve user data | Every action asks in a modal that states its scope, its effects, and "You cannot undo this." Cancel has the first focus, and no button is the default (D11, D12). Action 2 names each file whose local or later changes get lost (spec FR-025). Action 1 refuses every overlap, so it never writes conflict markers. The review binds every fact. The run checks the bound again, publishes the index atomically, and writes each file in one checked atomic step (D8). A fresh read decides the outcome, and Cancel never reports an undo. No 012 command runs a hook, so none is skipped (note N-1). | Pass, note N-1 |
+| II. TypeScript/Bun | The review, the merge plan, the line logic, the proofs, and the outcome fold are TypeScript. Rust changes one gate line (D9). | Pass |
+| III. Validated boundaries | Three typed workbench actions with zod schemas (contract Δ3). The renderer sends a snapshot ID, a listing ID, file IDs, a patch ID, a hunk ordinal, and line numbers. The service derives every path and object from retained data. Every read has a bound and Cancel. | Pass |
+| IV. Real Git verification | Every story test runs in a real disposable repository and compares the index and the working bytes with `git revert --no-commit`, `git checkout P -- path`, `git restore --source=P`, or `git apply -R --index` on a copy (D13). Stale, race, interruption, and refusal fixtures assert that nothing changes. | Pass |
+| V. Untrusted repositories | No repository program runs: `filter` and `LFS` refuse first, `merge-file` runs no driver, and a `merge` attribute refuses (contract Δ7). Paths show as plain text. The review writes only unreferenced objects (note N-2). | Pass, note N-2 |
+| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. | Pass |
+| VII. Accessible and measured | Every new control has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. The items stay in separate destructive groups (D12). The budgets below are proposals. Task T043 fixes them with the user before the perf test runs. | Pass, after T043 |
+| VIII. Locked dependencies | No new package and no new crate. | Pass |
+| IX. One planning process | All artifacts stay in `specs/012-revert-from-history`. The contract lists only deltas. The earlier specs get short "Superseded in part by 012" notes (D14). | Pass |
+
+Notes from the second check:
+- **N-1 (I, "Operations MUST NOT bypass Git hooks")**: Git's own `git revert` runs no hook without a commit, and `git checkout P -- path` runs none either. The 012 commands are `merge-file`, `hash-object`, `cat-file`, `check-attr`, `ls-files`, `merge-base`, `config get`, `update-index`, and `checkout-index --temp`. Only `update-index` has a hook (`post-index-change`), and the 008 eligibility refuses the action when that hook exists (`index-change-hook`). So no hook is skipped. This is the 008 N-1 reading.
+- **N-2 (I and V, object writes)**: the review writes loose blobs that no ref and no index entry names (research R5, main-session decision 1 of 2026-11-25). They change no user data, and `git gc` prunes them. The run writes each needed blob again before the publication. This changes the 008 invariant "a review writes no object" for the 012 actions only.
+- **N-3 (Delivery Gates)**: safety tests (SC-001 to SC-008), trust boundaries (spec FR-003), accessibility checks (SC-009, SC-012), budgets (SC-010), and platform qualification (WP6, WP7) are defined here. Task T048 is the independent review with explicit safety scrutiny of the destructive paths.
+
+No violation, so Complexity Tracking stays empty.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/012-revert-from-history/
+├── spec.md
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/operations.md
+├── checklists/requirements.md
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+src/contracts/        envelope.ts, errors.ts, schemas/ (WP1)
+src/git-service/      revert.ts, multi-publish.ts, workbench-review.ts, commit-changes.ts, commands.ts, session.ts (WP2); history-revert.ts (new, WP3)
+src-tauri/src/        process_requests.rs (WP4)
+src/frontend/         history/CommitChanges.tsx, history/history-revert-text.ts (new), keyboard/shortcuts.ts, app/Workbench.tsx, trust/ask.ts, changes/file-tree.ts, changes/ChangesPane.tsx (WP5)
+tests/contracts/      history-revert-{contract,confirm,keys,menus}.test.ts(x) (WP1, WP5)
+tests/git/            history-revert-{facts,files,reset,lines,refusal,races}.test.ts, revert-write-kinds.test.ts (WP2, WP3)
+tests/windows/        installed-app.ts, history-revert-{packaged,perf}.test.ts (WP6)
+tests/wsl/            history-revert-wsl.test.ts (WP7)
+```
+
+**Structure Decision**: The existing layout stays. One new service module (`history-revert.ts`) and one new text module (`history-revert-text.ts`).
+
+## Design
+
+### Steps (riskiest proof first)
+
+1. WP2 refactors the 008 run loop for the new write kinds. The 008 git and packaged tests stay the gate.
+2. WP3 proves the merge verdicts against `git revert` in the oracle fixtures before the UI depends on them.
+3. WP5 builds the UI after the mockup review (T004).
+
+### D1 Contracts
+
+Contract Δ1 to Δ3, data-model §1 and §7. Three new actions of `reviewWorkbench` and `runWorkbench`, three plans, `RevertRun` with `fileId` items, and `readCommitFile` `patchId`.
+
+### D2 Review and run frame
+
+The 008 frame (`workbench-review.ts`): the review returns `{action, plan, workbenchToken}`. The token lasts 60 s and is single-use. The run observes again and compares the bound with `Bun.deepEquals`. A difference gives `STALE_REVIEW` `revert-changed`. The 3 actions join `REVERT_ACTIONS`. The review context gains `commits: {entry, shown}` (data-model §3).
+
+Binding to the working state: `snapshotId` must be the current snapshot. The canonical raw index digest must equal the snapshot's, else `STALE_SELECTION`. Then a fresh `ls-files -z --stage -v -- <paths>` read, file facts with streamed digests, and a batched status re-read of all target paths with `sameEntries`. Any difference gives `STALE_SELECTION` before the dialog.
+
+### D3 Action 1: two merges per file
+
+Data-model §5.1. The index side and the working side merge separately, with the exact shortcuts first. The working side with unstaged changes merges the clean form and smudges the result, with the round-trip and the check-in proofs. A `merge-file` exit 1 to 127 refuses `overlap`. Exit 255 refuses `cannot-merge`. Any other exit gives `GIT_FAILED`.
+
+### D4 Added, deleted, renamed, and other rows
+
+Data-model §5.1 table. An added file never goes through `merge-file` (research R2 P2 f). A rename merges at the new path, removes the new path, and adds the old path. A rename with unstaged changes refuses `unstaged-changes` (main-session decision 6). A modified file without an index entry refuses `not-tracked`.
+
+### D5 Hunks and lines
+
+Data-model §6. `subHunk` with the `unstage` rule, `applyToContent` on the C blob, the fit proof, then D3 with that theirs. 1 hunk per action. Status `R` refuses `rename`.
+
+### D6 Action 2
+
+Data-model §5.2. The index part sets P or removes the entry. The working side uses the 008 checkout loop from the published index. Deletes run last through `fileDelete` `permanent`. The plan lists `local` and `later` files.
+
+### D7 Refusal order
+
+1. Frame: `OPERATION_IN_PROGRESS` or `unknown-operation`.
+2. Memory-only checks: `UNKNOWN_TARGET`, `INVALID_REQUEST`, `STALE_SELECTION` (`patchId`), `shallow`, `limit`.
+3. Snapshot: a limited snapshot gives its completeness code. Unmerged entries give `CONFLICTED`.
+4. Index lock: `LOCKED` with the 001 remedy.
+5. Index: the digest differs from the snapshot (`STALE_SELECTION`); eligibility as an index part (`sparse-index`, `split-index`, `index-change-hook`, the monitor reasons, WSL `shared-repository`, all as `UNSUPPORTED_HUNK_PROFILE`); the policy fingerprint differs (`STALE_SELECTION`).
+6. Repository configuration: `merge-renormalize` (action 1 and lines).
+7. Per file, in this order:
+   - from the listing: `submodule`, `symlink`, `type`, `path`;
+   - from the snapshot entry: the 008 support reasons;
+   - tag letters: `index-flag`;
+   - `filter` and `LFS`;
+   - `attributes`, then `encoding` (action 1 and lines), then `merge-attribute` (action 1 and lines);
+   - file-fact reasons, `in-the-way`, `nested-repository`;
+   - action rules: `not-tracked`, `overlap` (state rules), `unstaged-changes`, `untracked`, `mode`;
+   - missing objects (`OBJECT_MISSING`), then `size`;
+   - `ident` (unstaged working side);
+   - merge results: `overlap`, `cannot-merge`;
+   - proofs: `line-endings`.
+8. Status re-read: `STALE_SELECTION`.
+9. Whole set: `nothing-to-revert`.
+
+A multi-file action is all-or-nothing at the review, with the 008 `files` list of the first 20 refused files in tree order. The renderer refuses submodule, link, and type rows from the listing at once.
+
+### D8 Run and write safety
+
+Contract Δ3 `runWorkbench`. The run writes each needed blob again, publishes the index part atomically, then writes in tree order: checkout paths, `bytes` paths, and deletes last. The working writes run per file with honest outcomes and no rollback (008 D10). Outcomes fold per `fileId` (data-model §9).
+
+### D9 WSL and the Rust shell
+
+- `file_replace.rs` and `wsl.rs` need no change. `fileReplace` `working` (`bytes` or `source`), `tempRemove`, facts with `content`, and the WSL `delete` mode exist.
+- The 012 actions reuse the 008 `started` markers. So the gates for `fileReplace` `working`, `tempRemove`, `indexPublish`, and stream `fileFacts` pass unchanged.
+- The only Rust change: the `fileDelete` gate in `process_requests.rs` accepts `Mutation::DeleteFiles` or `Mutation::RevertFiles`, with one unit test. `schema.rs` lists the workbench results in `NOT_READ`, so no other Rust change is needed.
+- Git steps go through `stepOf`, so the runner routes them to WSL Git.
+
+### D10 Frontend
+
+- Commit file tree (`CommitChanges.tsx`): multi-select (`aria-multiselectable`, Ctrl+click, Shift+click, Shift+Up and Shift+Down). The pure mark calculation moves from `ChangesPane.tsx` into `markIds()` in `changes/file-tree.ts`, and both lists use it. A row menu opens with a right click, Shift+F10, and the Menu key, built with `ActionMenu`.
+- New key scope `commitFileList` in `shortcuts.ts`: R = `revertCommitChange`, Shift+R = `resetToParent`. Ctrl+R stays global. The History list keys are in other scopes, so no conflict exists.
+- History diff (`CommitDiff`): `PatchView` gets `hunkAction` "Revert hunk…" per hunk, except for added, deleted, and renamed files, plus `lines` and `onLines`. `pickLines(…, "unstage", change)`. R uses the selected lines, else the anchored hunk, else "No hunk is selected." The diff scope already maps R.
+- Dialogs: `AlertConfirm` (`RevertConfirm.tsx`). The `local` and `later` lists go in the children. Cancel has the first focus, Enter does nothing, and the dialog keeps "You cannot undo this."
+- Wiring: `Workbench.tsx` passes a `revert` prop to `CommitChanges` that uses `trackRevertReview` and `trackRevertRun`. These give progress, Cancel within 1 s, and paused polls.
+- After a run: Changes refreshes through `workbench.ended`. History keeps the commit, the listing, and the diff. The line selection clears on success.
+
+### D11 Texts
+
+All texts are proposals, pending the user's mockup review (T004). The spec texts win where they exist. `<commit>` is the short ID. `<parent>` is "Parent <i> <short ID>" for a merge commit.
+
+Menu items (file list, one destructive group):
+- "Revert this commit's change…" (R); several files: "Revert this commit's change in <n> files…" (R).
+- "Reset file to the version before this commit…" (Shift+R); several files: "Reset <n> files to the version before this commit…" (Shift+R).
+
+Hunk "More actions" group: "Revert hunk…" (R); with lines: "Revert <n> lines…" (R), "Revert line…" for 1.
+
+Modals:
+- Action 1 title: "Revert the change of <commit> in <file>?" or "Revert the change of <commit> in <n> files?". Text: "Arbareto removes this commit's change from each file, in the index and in the working file. Later changes and local edits stay. Arbareto stages the result." Button "Revert change". Added lines: "This commit added <k> of these files. Arbareto deletes them.", "This commit deleted <k> of these files. Arbareto restores them.", "This commit renamed <k> of these files. Arbareto moves them back to their old paths."
+- Action 2 title: "Reset <file> to the version before <commit>?" or "Reset <n> files to the version before <commit>?". Button "Reset file" or "Reset files". Lists: "These files have staged or unstaged changes. They are lost:" and "These files changed after this commit. The later changes are lost:". Line: "<k> of these files did not exist before this commit. Arbareto deletes them."
+- Hunk title: "Revert this hunk of <commit> in <file>?", button "Revert hunk". Lines title: "Revert <n> lines of <commit> in <file>?", button "Revert lines" ("1 line", "Revert line"). Text: "Arbareto removes this change from the index and from the working file. Later changes and local edits stay."
+- Every modal: "You cannot undo this." A merge commit adds the parent name. A commit outside HEAD adds "This commit is not in the history of the current branch." A list holds the first 20 paths and "and <m> more files."
+
+Refusals:
+- `overlap`: "<file> has later changes or local edits at or next to this change. Arbareto changed nothing. Use Reset file to the version before this commit, or edit the file by hand." (spec FR-012). For an added file (status `A`): "<file> changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-016).
+- `cannot-merge`: "Git cannot merge the later changes in <file>. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-019, changed 2026-11-25).
+- `not-tracked`: "<file> is not in the index now. Arbareto changed nothing."
+- `unstaged-changes` (rename): "<file> has unstaged changes. Arbareto does not move a renamed file with unstaged changes. Arbareto changed nothing."
+- `merge-attribute`: "<file> has a merge attribute. Use git revert in a terminal."
+- `merge-renormalize`: "This repository sets merge.renormalize. Use git revert in a terminal."
+- `nested-repository`: "A folder on the path of <file> holds another Git repository. Arbareto does not write into it."
+- `shallow`: "This clone does not have the parent of this commit."
+- `nothing-to-revert`: one file "<file> does not hold this change. Arbareto changed nothing." (spec FR-015); several files "The files do not hold this commit's change. Arbareto changed nothing."
+- `new-file` in History: "Arbareto does not revert lines of a file that this commit added. Revert the whole file."
+- `deleted-file` in History: "Arbareto does not revert lines of a file that this commit deleted. Revert the whole file."
+- `rename` in History: "Arbareto does not revert lines of a file that this commit renamed. Revert the whole file."
+- In the way: "Something that Git does not track exists at <path>. Arbareto changed nothing." (spec FR-036).
+- Folder row: "Arbareto does not revert a folder. Select its files." No hunk: "No hunk is selected." Limit: "Arbareto reverts at most 10,000 files at a time. Select fewer files."
+- Every other reason uses the 008 text (`revert-text.ts`).
+
+Results (spec FR-041): "Arbareto reverted the change of <commit> in <n> files." (one file: "… in <file>."), "Arbareto reset <n> files to the version before <commit>." (one file: "Arbareto reset <file> to the version before <commit>."), "Arbareto reverted a hunk of <commit> in <file>.", "Arbareto reverted <n> lines of <commit> in <file>." Failures use the 008 forms.
+
+### D12 UI, keys, and menus
+
+- R and Shift+R act only while the History file list or the History diff has focus, never during an IME composition or in an editable field. A held key opens at most one modal.
+- The file-list group and the hunk group are separate destructive groups. Each item has a label, a tooltip with its key, an accessible name, and a stated reason when unavailable.
+- Unavailable states: an unfinished operation or unmerged entries (001 FR-016 reason), a submodule, link, or type row (001 support text), a shallow listing.
+
+### D13 Tests and oracles
+
+Git oracles in `tests/git/history-revert-*.test.ts`, on scratch copies:
+- Clean tree: `git revert --no-commit [-m N] C`.
+- Dirty fixtures: two copies, one with the index state committed and then reverted, one with the working state committed and then reverted.
+- Reset of modified or deleted files: `git checkout P -- path`.
+- Reset of added or renamed files: `git restore --source=P --staged --worktree -- <old> <new>`.
+- Lines: `git apply -R --index` of the sub-hunk on a copy. All lines selected equals the file revert.
+
+Fixtures: the P2 and P3 cases, the P4 attributes, a root commit, merge parent 2, a shallow clone, a promisor clone with a missing object, a blocked rename back, letter-case names, a nested `.git`, an index folder and file conflict, and the 10,000-file limit. Interrupt and stale fixtures use `revertCheckpoint`.
+
+Control mutations (each must turn its suite red):
+1. Swap ours and theirs.
+2. Treat exit 1 as clean.
+3. Skip the round-trip proof (a mixed-EOL fixture).
+4. Take the `--batch --filters` header size (an `autocrlf` fixture).
+5. Delete an added file that was edited later.
+6. Skip the review status re-read, with an edit at the before-index checkpoint.
+7. Drop the `patchId` check.
+8. Revert the Rust gate (the delete fixtures then give `INVALID_REQUEST`).
+9. Let Enter activate the danger button.
+10. Drop `--diff-algorithm=histogram` (needs a fixture where `myers` and `histogram` differ; research R6).
+
+### D14 Earlier spec lines and docs
+
+The WP0 doc pass adds short "Superseded in part by 012" notes at the end of the cited lines. It changes no test file.
+- `specs/005-inspection-file-actions/spec.md:338` and `:391` (FR-014).
+- `specs/005-inspection-file-actions/contracts/operations.md`: Δ3 `readCommitFile`, Δ6 `fileDelete`, Δ8.
+- `specs/008-discard-changes/spec.md:33`, `:161`, `:193`, `:229` (FR-006), and the reference fix with a note at `:217` (`spec.md:266` becomes `spec.md:338`).
+- `specs/008-discard-changes/contracts/operations.md`: Δ3, Δ6, Δ9, and the run result note.
+- `specs/001-desktop-qualification/contracts/operations.md:893`.
+- `docs/project-brief.md:49` and `:54`.
+
+Test flips (later tasks, not WP0): `tests/contracts/revert-keys.test.tsx` "R in the History diff does nothing", `tests/contracts/inspection-history.test.tsx` "PatchView gets no hunk action and no line selection", and `tests/contracts/shortcuts-005.test.ts` (the key loop).
+
+### Invariants
+
+1. Exact equality only. A different index digest, entry, file digest, status record, or bound refuses.
+2. Every target path with a write or a delete is also an index-part item, so `sameEntries` re-reads its status under the lock. A path whose entry stays gets its current entry again.
+3. Git never writes a target file. `checkout-index --temp` writes no index and takes no lock. The shell write checks size, SHA-256, and facts atomically (008 D8).
+4. The index publication is atomic and verified (`multi-publish.ts`, `file-publish.ts`).
+5. No repository program runs. The filter refusal keeps the actions classless.
+6. CHANGED for 012 (research R5, accepted 2026-11-25): the review writes loose, unreferenced blobs. The run writes each blob that the new index names again, before the publication. 008 never wrote objects in a review, and the 008 actions keep that rule.
+
+## Budgets
+
+Proposals: fix before measuring. The user fixes them in task T043 (constitution VII). They become SC-010 values only after T043.
+
+| ID | Budget | Proposal |
+| --- | --- | --- |
+| B1 | Busy state after R, Shift+R, or a menu item | within 100 ms |
+| B2 | Confirmation or refusal | at most 500 ms for 1 file up to 1 MiB; at most 3 s for 1,000 files that need no merge |
+| B3 | Merged files (the merge runs at the review and at the run observation) | Windows 500 ms + 80 ms per merged file; WSL 2 s + 640 ms per merged file |
+| B4 | Run | the 008 SC-007 formula (Windows 2 s + 28 ms per file; WSL 2 s + 320 ms per file) plus the B3 merge cost |
+| B5 | Refreshed Changes after a one-file or lines revert | within 1.5 s |
+| B6 | Cancel | "Checking the result…" within 1 s; the outcome within 5 s |
+| B7 | Memory at 10,000 files | the 008 budgets: 320 MiB peak, 32 MiB retained |
+| B8 | Reset of one 1 GiB file | at most 30 s and at most +64 MiB service memory |
+
+## Open items and reviewer defaults
+
+- The Shift+R key and all texts wait for the user's mockup review (T004).
+- `merge.renormalize`: the refusal stays unless the T009 oracle fixture (gate T010) shows equal results. Then the plan may drop it, with the fixture recorded in research.md.
+- Skipped on purpose: removing empty folders after a delete; following later renames (refused `not-tracked`); a rename back with unstaged changes; a `bytes` write to an absent target; a review cap for merges.
+
+## Phases
+
+### Work packages, in run order
+
+| WP | Scope | Depends on | Agent |
+| --- | --- | --- | --- |
+| WP0 | specs/012 spec, plan, data model, contract, research, tasks; the D14 doc notes; the mockup | — | implementer; mockup frontend-implementer |
+| WP1 | `envelope.ts`, `errors.ts`, schemas, contract tests | WP0 | implementer |
+| WP2 | `revert.ts`, `multi-publish.ts`, `workbench-review.ts`, `commit-changes.ts`, `commands.ts`, `session.ts`, 008 regression tests | WP1 | implementer-xhigh |
+| WP3 | `history-revert.ts`, `tests/git/history-revert-*` | WP2 | implementer-xhigh |
+| WP4 | `process_requests.rs` gate and its test | — | implementer (local Rust) |
+| WP5 | `CommitChanges.tsx`, `history-revert-text.ts`, `shortcuts.ts`, `Workbench.tsx`, `trust/ask.ts`, `file-tree.ts`, `ChangesPane.tsx`, frontend tests | WP1, T004 | frontend-implementer |
+| WP6 | app-folder override, packaged and perf tests | WP3, WP4, WP5 | implementer writes, scout runs |
+| WP7 | `tests/wsl/history-revert-wsl.test.ts` | WP3, WP4 | implementer (WSL alone) |
+
+WP2 changes:
+- The per-file plan (`revert.ts`) gains `write`: merged bytes or a delete.
+- `runRevert` gets a merged-bytes loop and a permanent-delete step after the D5a loop, and folds outcomes per file.
+- `indexPartOf` falls back to an entry `{entryId, category}` for clean paths.
+- `FileItem.entry` narrows to a `Pick`. `prepareFiles` reads the mode only when staging.
+- `targetFacts()` is extracted from `wholeFiles`.
+- `commands.ts` gains `merge-file`, `hash-object -w` with and without filters, `check-attr merge`, `ls-files -v` with paths, and the `config get --type=bool` read.
+
+Main risks: the WP2 refactor of the 008 run loop (the 008 git and packaged tests stay the gate), and `merge-file` verdicts that differ from `git revert` (WP3 oracles).
+
+## Agent context
+
+No agent context file changes. `CLAUDE.md` stays unchanged.
+
+## Complexity Tracking
+
+No violation.

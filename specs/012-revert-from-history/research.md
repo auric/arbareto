@@ -1,0 +1,218 @@
+# Research: Revert from History
+
+**Feature**: `specs/012-revert-from-history` | **Date**: 2026-11-25 | **Plan**: [plan.md](plan.md)
+
+Inputs: the Git probes of 2026-11-25, the Git Extensions source research of 2026-11-25, the Arbareto code facts of 2026-11-25 (branch head `fa096faa`), and the Plan agent design with the main-session decisions of 2026-11-25. All four stay in local scratch. This file keeps the facts that the plan uses.
+
+## R1 Versions
+
+- Windows: `git version 2.56.0.windows.2` (reference PC).
+- WSL: `Ubuntu-26.04` with `git version 2.55.0`.
+- The Git floor stays 2.55.0. Every probe of R2 ran on both versions unless a row states otherwise.
+- Git Extensions: source `master` at `063b76ce32344b15f38190bbefe0c0d5d26c6bee`, read only. Git Extensions is GPL-3.0. Arbareto copies no code. R3 describes behavior only.
+
+## R2 Git probe facts (2026-11-25)
+
+The probe scripts and raw outputs stay in local scratch. Each probe ran in disposable repositories with repository-local configuration. The WSL probe folder was removed after the run.
+
+### P1 `git merge-file`
+
+- Docs (`git-merge-file`, Git 2.55): "The exit value of this program is negative on error, and the number of conflicts otherwise (truncated to 127 if there are more than that many conflicts). If the merge was clean, the exit value is 0."
+- Docs `--object-id`: without `-p`, Git writes the merged file to the object store and prints the object ID of its blob.
+- Measured on both Gits: clean gives 0, 1 conflict gives 1, 2 conflicts give 2, binary input gives 255. "Negative" shows as 255. A bad option (`--diff-algorithm=bogus`) gives 129.
+- `--object-id` works on 2.56 Windows and 2.55 WSL, with and without `-p`. Without `-p`, it writes a blob and prints its ID. It also does this for a conflicted merge (exit 1 and an ID).
+- `--diff-algorithm=histogram` works. The allowed values are `myers`, `minimal`, `patience`, and `histogram`. `git-merge-file` uses `myers` by default. The `ort` strategy of `git-merge` uses `histogram` by default (docs).
+- The conflict marker labels are the only text difference to `git revert`. Arbareto never writes a conflicted result, so the labels do not matter.
+- Adjacent changes conflict. Base `a,b,c`, ours changes line 2, theirs changes line 3: exit 1. Git needs at least one unchanged line between two changes.
+
+### P2 Three-way undo of a whole file
+
+Method: `merge-file -p` with ours = the working file, base = the C2 blob, theirs = the C2^ blob. Oracle: `git revert --no-commit C2` on a copy.
+
+| Case | merge-file exit | revert exit | Same bytes |
+| --- | --- | --- | --- |
+| a: unchanged since C2 | 0 | 0 | yes |
+| b: C3 changed far lines | 0 | 0 | yes |
+| c: C3 changed the same lines | 1 | 1 (`UU`) | yes, except the marker labels |
+| d: local edit far | 0 (edit kept, C2 undone) | 128 (revert refuses a dirty file) | n/a |
+| e: local edit overlaps | 1 | 128 | n/a |
+| f: C2 added the file, unchanged | 0, empty result | 0, file deleted | no |
+| f2: C2 added the file, later edited | 1 | not run | n/a |
+| g: C2 deleted the file, absent now | 0, parent bytes | 0 | yes |
+| g2: C2 deleted the file, user recreated it | 1 | not run | n/a |
+| h: no final newline, C3 edits the last line, C2 edit far | 0 | 0 | yes |
+| h2: C2 only added the final newline | 0, no final newline | 0 | yes |
+
+Case f is the key fact: an empty result is not an absent file. "The parent lacks the path" is a contract fact of the listing (status `A`), not a property of the merge result. So an added file never goes through `merge-file` (plan D4).
+
+### P3 Partial undo (hunks and lines)
+
+Method: theirs = the C2 blob with the selected changed lines put back to their parent text. C2 changed lines 5 to 7 and 15.
+
+| Case | Exit | Result |
+| --- | --- | --- |
+| i: undo hunk 5-7, file unchanged | 0 | only 5-7 reverted |
+| ii: undo hunk 15 after hunk 5-7 (ours = partial) | 0 | both reverted |
+| iii: undo line 6 only | 0 | only line 6 reverted |
+| iv: working edit on line 1, undo 15 | 0 | edit kept, 15 reverted |
+| v: working edit on line 15, undo 15 | 1 | conflict |
+| vi: working edit on line 14, undo 15 | 1 | conflict (adjacent) |
+| vii: working edit on line 13, undo 15 | 0 | clean (one-line gap) |
+| viii: working edit on line 7, undo only line 6 | 1 | conflict (adjacent) |
+| ix: undo 5-7 again when already undone | 0 | no change |
+| x: working inserted 2 lines at the top, undo 15 | 0 | clean, line 17 reverted |
+
+- The exit code alone separates clean (0), conflict (1 to 127), and error (255, 129). No message parse is needed.
+- Case ii: base and theirs come only from C, so a second hunk works after the first.
+- Case ix: a repeat is a no-op. The review refuses it with `nothing-to-revert` (spec FR-015).
+
+### P4 Line endings and filters
+
+Method A: merge the clean (blob) forms, with ours = `hash-object -w --path=f.txt` of the working bytes, then smudge the result with `cat-file --filters --path`. Method B: merge the working forms.
+
+| Setting | revert exit | A equals revert | B equals revert |
+| --- | --- | --- | --- |
+| `core.autocrlf=true`, LF blobs, CRLF working files | 0 | yes | yes |
+| `text eol=crlf` | 0 | yes | yes |
+| `-text` (CRLF bytes in blobs, `autocrlf=true`) | 0 | n/a (blob = working bytes) | yes |
+| `ident` | 0 | yes | no (exit 1: the expanded `$Id$` differs between the sides) |
+| `ident` and `autocrlf=true` | 0 | yes | no (exit 1) |
+
+- Decision: merge the clean forms, then smudge (plan D3).
+- `hash-object --path=f.txt --stdin` of the working bytes gave the index or HEAD blob ID in all cases. `--no-filters` gives another ID where a conversion applies.
+- `cat-file --filters --path=f.txt <blob>`: its SHA-256 equals the bytes of `git checkout <commit> -- f.txt` for HEAD and C2^ in all 5 settings.
+- `cat-file --batch --filters` with the input `<oid> <path>` works. The input `<rev>:<path>` alone fails with exit 128.
+- WARNING: with `--batch --filters`, the header `<size>` is the clean blob size, not the size of the filtered body. `autocrlf`: header 35, body 43 bytes. `ident`: header 35, body 78. WSL 2.55 gives the same. A parser that reads `<size>` bytes breaks. The docs (BATCH OUTPUT) do not state this for `--filters`. So 012 uses the one-object `cat-file --filters --path=<p> <oid>` form only (control mutation 4).
+
+### P5 `git apply -R --cached --check` on a private index
+
+- Context moved by 3 lines: exit 0 (offset accepted by default).
+- One changed context line: exit 1 by default and with `-C2`; exit 0 with `-C1`. No fuzz by default.
+- `git-apply` `-C<n>` docs: "By default no context is ever ignored." The man page does not mention the offset search.
+- Contrast: `merge-file` has no offset or fuzz. It aligns by diff, so P3 case x is clean.
+
+### P6 Replace with the parent version
+
+- `git checkout C2^ -- f.txt` bytes equal `cat-file --filters --path=f.txt <C2^:f.txt>` bytes (SHA-256) for `autocrlf`, `eol=crlf`, `-text`, `ident`, and `ident` with `autocrlf`. Action 2 writes through the 008 `checkout-index --temp` loop from the published index, which 008 probe G9 proved equal to Git's restore.
+
+### P7 Side fact
+
+- Git Bash `sed -i` on Windows wrote LF over a CRLF file. Fixtures build their bytes with `printf` or Bun writes, never with `sed -i`.
+
+## R3 Git Extensions behavior (source read, nothing run)
+
+| Topic | Git Extensions | Arbareto 012 |
+| --- | --- | --- |
+| Whole files | "Reset file(s) to" with children "First: A <parent>" (bold, hotkey) and "Second: B <revision>". Runs `git checkout <sha> -- <paths>`, which writes the index and the working tree. | Action 2 resets to the parent only. Git never writes a target file: the index goes through the checked candidate, and the working files through the 008 atomic replace. "Reset to this commit's own version" stays excluded. |
+| Merge commits | One item. The label names the first parent. The action loops over the first parent of each group. | The parent is the "Compare with" choice. The modal names "Parent <i>". |
+| Added files | Without the "Also delete new files" tick, the file is only unstaged. With it, the file is deleted from disk, and the index entry can stay. | Action 2 removes the index entry and deletes the file in one review. The modal states it (spec FR-026). |
+| Renames | To the parent: checks out the old path; the tick deletes the new path. | Action 2 restores the old path and deletes the new path (spec FR-027). |
+| Confirmation | Always. "Are you sure you want to reset all selected files to {0}?", buttons "Reset" and "Cancel", the hint "This will delete any uncommitted work." No list of local changes. | Always, with Cancel focused and no default button (008 FR-008). The modal lists each file whose local or later changes get lost (spec FR-025). |
+| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (main-session decision, pending the user's mockup review). |
+| Lines on a commit diff | "Reset selected line(s)" (R) applies an inverted patch through `git apply --3way --index --whitespace=nowarn`. No confirmation on a commit diff. "Stage selected line(s)" (S) applies the lines forward (a line cherry-pick). | Hunks and lines revert through a three-way file merge on the clean forms (plan D5). Always a modal. No forward action (spec Scope Boundaries). |
+| Conflicts | `--3way` can leave conflict markers and starts the merge-conflict handler. | Any conflict refuses before any change (spec FR-012). Arbareto never writes markers. |
+| Cherry pick changes | One item, one file, `git apply --3way --index` forward. | Excluded. |
+| Docs and issues | No documentation page covers these items on commit diffs. No issue found in 3 searches. | — |
+
+Conclusion: Arbareto keeps the Git Extensions placement (file list menu, R key, diff line action). It differs on safety: a modal every time, a refusal in place of conflict markers, and no Git write of a target file.
+
+## R4 Decisions
+
+Each decision gives the choice, the reason, and the other options.
+
+### R4.1 Merge engine: `git merge-file --object-id`
+
+- Decision: action 1, hunks, and lines run `git --no-lazy-fetch merge-file --object-id --diff-algorithm=histogram <ours> <C> <P>` without `-p`. Git writes the result blob and prints its ID.
+- Reason: P1 to P3 show the exit code alone decides clean, conflict, and error. The result equals `git revert` in every clean P2 case. The blob form keeps the bytes out of the service and gives an ID for the index entry at once.
+- Exit mapping: 0 = clean; 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit (129 and others) = `GIT_FAILED`.
+- `--diff-algorithm=histogram`: the `ort` default (git-merge docs). It brings the verdicts closer to `git revert`. Control mutation 10 needs a fixture where `myers` and `histogram` differ. No such fixture exists yet (R6).
+- Rejected: `git apply -R --3way` (P5: no fuzz, a moved context fails, and `--3way` writes markers). `git revert --no-commit` on a temporary worktree (it refuses dirty files, P2 d and e, and it writes a whole index). A TypeScript diff3 (a copy of Git logic, and the 001 rule says Git decides).
+
+### R4.2 Two merges per file: index side and working side
+
+- Decision: the index side merges ours = the index blob. The working side merges ours = the clean form of the working file. Both use base = C and theirs = P. Both must be clean.
+- Reason: this keeps a staged edit staged and an unstaged edit unstaged (spec FR-013).
+- Shortcuts (exact three-way identities, as `ort` uses): ours = C gives P; ours = P gives no change. They run no process. They also give the only binary success (spec FR-019).
+- Without a working change in the status, the working result is the new index entry. The run writes it through the 008 `checkout-index --temp` loop.
+
+### R4.3 Clean forms, then smudge
+
+- Decision: merge the clean forms (P4 method A). Smudge the result with `cat-file --filters --path=<p> <oid>`.
+- Reason: P4 shows method B breaks with `ident`.
+- Proofs: the round-trip proof (`cat-file --filters` of the clean blob equals the working bytes, else `line-endings`) and the check-in proof (`hash-object --path` without `-w` of the smudged bytes equals the merged ID, else `line-endings`).
+- A working file with unstaged changes and the `ident` attribute refuses `ident` before the merge. The `$Id$` expansion of a working file with edits names no blob, so the round-trip proof cannot hold.
+
+### R4.4 Added, deleted, and renamed files
+
+- Added (status `A`): no merge (P2 f). The delete needs the index entry equal to C (mode and ID), no worktree change, and a file of at most 1 MiB, because the `fileDelete` digest covers at most 1 MiB (005 contract Δ6). A larger file refuses `size`. Any other current state refuses `overlap` with the spec FR-016 text.
+- Deleted (status `D`): both absent restores P. An index entry equal to P with no worktree change is a no-op. A name on disk without an index entry refuses `in-the-way`. Every other state refuses `overlap`.
+- Renamed (status `R`): merge the content at the new path, then remove the new path and add the old path. The old path must be free. Unstaged changes at the new path refuse `unstaged-changes` (main-session decision 6). This avoids a `bytes` write to an absent target, which `file_replace.rs` parses but no test covers. A new path without an index entry refuses `not-tracked`.
+- A modified file without an index entry now refuses `not-tracked`. A modified file with an index entry and no working file refuses `overlap`. Later renames are not followed.
+
+### R4.5 Action 2 through the index publication and the 008 checkout loop
+
+- Decision: action 2 sets the P entry, or removes the entry with mode 0 (`update-index --index-info`), through the 008 index part. The working side goes through the 008 `checkout-index --temp` loop from the published index. Deletes use `fileDelete` `permanent` and run last.
+- Reason: P6 and 008 probe G9 show these bytes equal Git's restore. No size limit applies, as in 008.
+- Rejected: `git restore --source=P --staged --worktree` (Git writes the target file, which 008 research R2 rejects).
+
+### R4.6 Hunks and lines
+
+- Decision: take the shown patch by `patchId`, run `subHunk(header, hunk, "unstage", lines)`, apply it reversed to the C blob (`applyToContent`), and write the result as theirs with `hash-object -w --no-filters --stdin`. Then run R4.2 with this theirs.
+- Fit proof: all hunks reversed on the C blob must give the P blob ID, else `MALFORMED_GIT_OUTPUT`.
+- Reason: P3 i to x. The `subHunk` refusals `new-file`, `deleted-file`, `eof-newline`, and `context-only` carry over.
+- Renamed files refuse with the 001 reason `rename` (spec FR-032).
+
+### R4.7 Refusals the design adds
+
+- `merge` attribute: action 1, hunks, and lines refuse a path whose `merge` attribute is set in the working files or the index (`check-attr` and `check-attr --cached`). `merge-file` ignores the attribute (DeepWiki, not checked in the Git source), so the result can differ from `git revert`. Action 2 runs no merge and stays available.
+- `merge.renormalize` (main-session decision 2): action 1, hunks, and lines refuse when the configuration sets it to true. The key comes from the exact parse of `config list --show-scope --show-origin -z` that the snapshot already reads. When the key exists, `git config get --type=bool -z merge.renormalize` gives the canonical value `true` or `false`. Other output gives `MALFORMED_GIT_OUTPUT`. Task T009 (WP2) runs an oracle fixture, and T010 records it. When its result equals `git revert`, the plan may drop the refusal and record the fixture.
+- `shallow`: a listing with `base` null (005 commit-changes) refuses the whole action with `shallow`.
+- `nested-repository`: for an absent target, a `.git` name in an existing parent folder refuses (2026-11-06 rule, 004 spec). 008 does not change.
+- A failed object write: `hash-object -w` with a non-zero exit gives `GIT_FAILED` with the 001 remedy. A `merge-file` write error exits 255 and refuses `cannot-merge` (R5).
+
+### R4.8 Keys
+
+- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user sees this default with the mockup and may veto it.
+- Reason: Ctrl+R is global (`shortcuts.ts`). The History list keys are in other scopes. Git Extensions gives R to the reset; Arbareto gives R to the safer action.
+
+### R4.9 Marker reuse and the Rust gate
+
+- Decision (main-session decision 4): the 012 actions reuse the 008 `started` markers. Whole-file actions use `revert-files`, and lines use `revert-lines`. The `fileReplace` `working`, `tempRemove`, `indexPublish`, and stream `fileFacts` gates pass unchanged. The only Rust change: the `fileDelete` gate (`process_requests.rs`) accepts `Mutation::DeleteFiles` or `Mutation::RevertFiles`.
+- Cost: the close prompt says "Revert files" during a 012 run. The user accepted it.
+- Rejected: new `Mutation` variants (a `channel.ts` enum change, schema regeneration, `close.rs`, and a local Rust build).
+- Check of 2026-11-25: the shell lists `review-workbench-result` and `run-workbench-result` in `NOT_READ` (`schema.rs`). So the new actions need no other Rust change.
+
+### R4.10 Ancestry and the parent number
+
+- The "not in the history of the current branch" line (spec FR-004) comes from `git merge-base --is-ancestor <commit> HEAD`: exit 0 true, exit 1 false, other exits `GIT_FAILED`. The 010 read `onBranchRead` (`commit-actions.ts`) already implements this rule. An unborn HEAD gives `outside: true` with no process.
+- The modal names "Parent <i>" from the listing's parent index (spec FR-009).
+
+### R4.11 Budgets
+
+The plan proposes the budgets of SC-010. They are fixed before the measurement (constitution VII). See plan.md "Budgets".
+
+## R5 Invariant change: object writes in the review
+
+- 008 never wrote an object in a review (008 contract Δ3: `hash-object` runs without `-w`).
+- 012 changes this (main-session decision 1, accepted 2026-11-25). The review writes loose blobs: the clean working form (`hash-object -w --path`), the merge results (`merge-file --object-id`), and the hunk theirs (`hash-object -w --no-filters`). No ref and no index names them, so `git gc` prunes them after the prune expiry.
+- P1 shows that a conflicted `merge-file` also writes its blob. So a refused review can leave loose objects too.
+- The run observation writes each blob that the new index names again, before the publication. So a `gc` between the review and the run cannot remove a needed object.
+- A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. So it refuses as `cannot-merge`, because exit 255 does not tell a binary input from a write failure. This mapping is not checked in the Git source (unverified).
+- This is no user-data risk: no ref, no index entry, and no working file changes in the review. It costs disk space until `gc`.
+
+## R6 Unverified items and their checks
+
+| Item | Status | Task |
+| --- | --- | --- |
+| `merge-file` runs `xdl_merge` at `XDL_MERGE_ZEALOUS_ALNUM`, `ll-merge` at `XDL_MERGE_ZEALOUS` (DeepWiki). Assumed to change only the conflict count, not clean versus conflict. | unverified | WP3 oracles (T016 to T020, T026) decide. A differing fixture refuses the design. |
+| The effect of `merge.renormalize` on `git revert` | unverified | WP2 probe T009 |
+| `update-index --index-info` checks that the object exists | unverified | WP2 probe T009 |
+| A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | unverified | WP2 probe T009 |
+| `merge-file` ignores the `merge` attribute (DeepWiki) | unverified, refused anyway | WP2 probe T009 |
+| A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
+| The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | unverified | WP5 probe T029 |
+| `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | unverified | WP5 T034 |
+
+## R7 Evidence log
+
+Empty on 2026-11-25. Tasks T010, T026, T028, T029, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.

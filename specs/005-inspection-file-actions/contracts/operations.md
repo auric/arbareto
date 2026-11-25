@@ -49,7 +49,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Section filter (plan D3): a pathspec also matches the paths below `<path>/`. The service drops each patch and numstat section whose paths lie below `<path>/` or `<old path>/`. The kept sections must equal the listing entry: its status and its paths, and two sections of one path for a type change. A section with another path, a missing section, or an extra section gives `MALFORMED_GIT_OUTPUT`.
 - Bounds: `CANONICAL_DIFF_BYTES` (4 MiB) and `CANONICAL_DIFF_LINES` (20,000) per patch, with the 001 limited result. Reason: the 001 canonical diff bounds of every shown diff. Known limit: the byte bound counts the whole `diff-tree -p` output, also the sections below `<path>/` that the filter drops.
 - Deadline 30 s. Errors as `readCommitChanges`. A path that is no valid UTF-8 gives `UNSUPPORTED_COMPARISON` with the 001 reason `path`, because no argv item can carry it.
-- Result: data-model §2.
+- Result: data-model §2. Superseded in part by 012 (2026-11-25): the result gains `patchId`, and the service retains the returned patch section (012 contract Δ3).
 
 ### `readBlame`
 
@@ -252,7 +252,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - New request `fileDelete {repositoryId, mode: "recycle" | "permanent", entries, folders}`.
   - `entries`: 0 to 64 of `{path, expected}`. `path` is an absolute path below the worktree root by `file_facts::below`. `expected` is the review fact: `{kind: "file", size, lastWrite, digest?}` or `{kind: "link", tag, target}`. A `digest` needs a `size` of at most 1 MiB (Δ5).
   - `folders`: 0 to 64 absolute folder paths below the worktree root, deepest first. Each folder is the shallowest folder of the request or lies below it. One of `entries` and `folders` is not empty. A folder Delete with more candidates sends them in subtrees (Δ3 `runWorkbench`).
-  - Rules: the operation holds a `started` marker of kind `workbench` with action `delete-files`. Another operation gets `INVALID_REQUEST`. `recycle` in a WSL workspace gets `INVALID_REQUEST`. A `recycle` entry whose path holds 260 or more UTF-16 units gets `INVALID_REQUEST`, because the review refuses it first (Δ3).
+  - Rules: the operation holds a `started` marker of kind `workbench` with action `delete-files`. Another operation gets `INVALID_REQUEST`. `recycle` in a WSL workspace gets `INVALID_REQUEST`. A `recycle` entry whose path holds 260 or more UTF-16 units gets `INVALID_REQUEST`, because the review refuses it first (Δ3). Superseded in part by 012 (2026-11-25): `permanent` also accepts the `revert-files` marker of a 012 run (012 contract Δ6).
   - Windows: plan D7. `PreDeleteItem` compares the `FILE_ID_INFORMATION` of the `SIGDN_FILESYSPATH` path of `psiItem`, opened as a Win32 path without following a link, with the checked handle. A failure or another ID cancels this and every later item. The folder step deletes each candidate through its held walk handle with `DELETE`, deepest first. WSL: `wslFiles` mode `delete` (Δ11).
   - Reply: per entry `recycled {recycledPath}`, `deleted`, `kept {hresult}`, `stale`, `absent`, `not-regular`, `error {code}` (such as `access-denied` or `sharing-violation`), or `stopped` (the Recycle Bin operation ended before the item); per folder `removed`, `kept`, `absent`, `not-regular`, or `error {code}`. Exactly one reply per request, also after `cancel`, `closeJob`, or a service exit.
   - A Windows stop or deadline before the delete phase replies `{type: "fileDelete", result: "stopped"}`: nothing changed. A WSL stop, deadline, or broken `delete` output replies `{type: "fileDelete", result: "interrupted"}`: the outcome is unknown, and the service runs the fresh read and `readWorkspace`.
@@ -293,7 +293,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - After a `delete` or `ignore-save` outcome, the renderer runs `readWorkspace`. A Delete with tracked files also refreshes the History Working directory row.
 - Cancel is never rollback. A canceled Delete states each file outcome from the fresh read. A canceled Save states the fresh target state.
-- A History view refresh drops the retained listing and the selected file when the commit row leaves the view.
+- A History view refresh drops the retained listing and the selected file when the commit row leaves the view. Superseded in part by 012 (2026-11-25): the listing also retains the shown patch of each read file, and the drop removes it (012 contract Δ8).
 
 ## Δ9 Error codes (001 §9)
 

@@ -20,13 +20,13 @@ This guide lists the checks that prove the feature end to end. The test files an
 
 ## Manual walk-through (one fixture repository)
 
-1. Make a repository with commits C1 (adds `src/auth.ts`), C2 (changes `src/auth.ts` and `README.md`), C3 (`git mv src/auth.ts src/login.ts`), and C4 (changes `src/login.ts`).
+1. Make a repository with these commits and messages: C1 "Add auth" (adds `src/auth.ts` and `README.md`), C2 "Update auth and readme" (changes `src/auth.ts` and `README.md`), C3 "Rename auth to login" (`git mv src/auth.ts src/login.ts`), and C4 "Fix login" (changes `src/login.ts`).
 2. In History, select C4. In its file list, focus `src/login.ts` and press F. Expected: the chip "File: src/login.ts ✕", and the list shows C3 and C4. C4 stays selected.
 3. Select C3. Expected: the file list selects the renamed row. The region shows "Renamed from src/auth.ts" and "Add src/auth.ts to the filter".
 4. Select "Add src/auth.ts to the filter". Expected: the chip "Files: 2 ✕", and the list shows C1 to C4.
-5. Type "auth" in the message filter and press Enter. Expected: only the commits that change the paths and whose message contains "auth".
-6. Press Ctrl+Shift+H. Expected: the chip goes, and the message filter alone stays.
-7. Select C2, focus `README.md`, and press T. Expected: the "File tree" tab, `README.md` selected and focused, and its content at C2 on the right.
+5. Type "auth" in the message filter and press Enter. Expected: C1, C2, and C3. They change the paths, and their messages contain "auth".
+6. Press Ctrl+Shift+H. Expected: the chip goes, and the message filter alone stays. The list shows C1, C2, and C3.
+7. Clear the message filter and press Enter. Expected: the full history. Select C2, focus `README.md`, and press T. Expected: the "File tree" tab, `README.md` selected and focused, and its content at C2 on the right.
 8. Expand `src`. Expected: `auth.ts` with its content at C2. Select "Blame". Expected: the 005 blame view of `src/auth.ts` at C2.
 
 ## Expected safety results

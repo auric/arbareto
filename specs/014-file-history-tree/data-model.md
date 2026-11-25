@@ -70,7 +70,7 @@ The matching probe runs only when `text` is present.
 | `repositoryGeneration` | workspace generation | Carried by every tree request (005 contracts/operations.md:16), checked only for `readTree {viewId, oid}`. Another generation gives `REPOSITORY_CHANGED` at acceptance, as 005 `readCommitChanges` (005 contracts/operations.md:17). |
 | lifetime | rule | A view release, a new `readTree` of the view, and a Refresh that replaces the view drop the tree. A later read on its `treeId` gives `UNKNOWN_TARGET`. Reads on a retained `treeId` check no generation, because a commit OID names fixed objects, as 005 `readCommitFile` and `readBlame` (spec FR-030). |
 | `folders` | map `folderId` to folder | The loaded folders. |
-| `records` | integer | At most 100,000 in total (`FILE_TREE_RETAINED_RECORDS`). |
+| `records` | integer | At most 100,000 in total (`FILE_TREE_RETAINED_RECORDS`), the root entries included. So a subfolder holds at most 99,999 entries when the root holds one entry. |
 
 ### 4.1 Folder
 
@@ -80,7 +80,7 @@ The matching probe runs only when `text` is present.
 | `pathBytes` | bytes | The folder path. Empty for the root. |
 | `treeOid` | tree OID | From the parent record. The commit OID for the root. |
 | `entries` | §4.2 list | Folders first, then `compareNames` order. |
-| `completeness` | `complete` or `limited` | `limited` when the folder breaks a bound, the 8 MiB result bound included (plan.md D5); then `entries` is empty. |
+| `completeness` | `{state: "complete"}` or `{state: "limited", code: "OUTPUT_LIMIT", reason, shown}` | The 005 `ChangesLimited` form (`src/contracts/envelope.ts`). `limited` when the folder breaks a bound; then `entries` is empty and `shown` is 0. `reason` is one of `STATUS_LISTING_BYTES`, `STATUS_LISTING_RECORDS`, `FILE_TREE_RETAINED_RECORDS`, and `COMMIT_CHANGES_RESULT_BYTES`. The first bound in this order that the folder breaks gives the reason (plan.md D5). |
 
 ### 4.2 Tree entry
 
@@ -114,7 +114,10 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 
 ## 7. Blame source (changes 005 dm §10)
 
-`BlameSource` gains `{treeId, folderId, record}` (title `BlameTreeFile`). It gives the commit and the entry path of §4. The 005 steps 1 to 6 then run unchanged.
+`BlameSource` gains `{treeId, folderId, record}` (title `BlameTreeFile`). It gives the commit and the entry path of §4. It replaces 005 step 1, and no `ls-tree -l` runs on this path:
+- The retained record gives the kind and the blob OID. A submodule gives the 005 reason `submodule` with no Git process.
+- `cat-file --batch-check` with `--no-lazy-fetch` reads the size of the blob OID, as §6 does. The `<object> SP missing` line gives `OBJECT_MISSING` with the remedy (spec FR-002). Above 4 MiB gives the 005 reason `size`.
+- The 005 steps 2 to 6 then run unchanged.
 
 ## 8. Renderer state (not stored)
 
@@ -122,6 +125,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 |---|---|
 | `changesTab` | `changed` or `tree`. Stays when the selected commit changes. |
 | `expanded` | Folder IDs of the current tree. Cleared with a new `treeId`. |
+| tree recovery | `REPOSITORY_CHANGED` from `readTree {viewId, oid}`: one new `readTree {viewId, oid, reveal}` with the current path. `UNKNOWN_TARGET` inside a loaded tree: a new `readTree {viewId, oid}` of the root and the plan.md D9 "Tree reloaded" text. `FILE_TREE_REVEAL_DEPTH`: the root and the D9 "Reveal limit" text (spec FR-030). |
 | `treeSelection` | `{folderId, record}` and its path. On a new commit, the renderer sends the path as `reveal`. |
 | `stickyRule` | Active while `filterPaths` is non-empty: the first row whose path or old path is in the set. |
 | `renameNotice` | The first rename record with the new path in the set and the old path outside. At 32 distinct paths, the button is unavailable with the limit text. "In the set" follows §1. |

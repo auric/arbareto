@@ -242,4 +242,93 @@ Nothing in the forward direction is probed yet. Every claim below is unverified 
 
 ## R7 Evidence log
 
-Empty on 2026-11-25. Tasks T010, T026, T028, T029, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+Tasks T010, T026, T028, T029, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+
+### T010 Git fact gate (2026-11-25)
+
+- Hosts: Windows 11 Pro 10.0.26300 with Git for Windows 2.56.0.windows.2, and WSL `Ubuntu-26.04` with Git 2.55.0. Bun 1.4.4. Branch `012-revert-from-history` at 30508f1e plus the T009 probe files.
+- Probe files: `tests/git/history-revert-facts.ts` (cases), `tests/git/history-revert-facts.test.ts` (Windows, task T009), and `tests/wsl/history-revert-facts.test.ts` (distro, task T010).
+- Result: every line matches on both hosts except `directory-rename.at-C-path`, a recorded difference (risk 2). The `merge.renormalize` fixture differs from `git revert`, so FR-051 stays. The two hosts differ only in the working size of the conflicted `renormalize` oracle (CRLF on Windows).
+- `update-index -z --index-info` accepts an entry whose object is missing (exit 0, the entry is in the index). The run rewrite of plan.md invariant 6 stays the guard.
+- Myers and histogram verdicts differ on trial 15 (`algorithms.verdict-differs`): myers exit 0, histogram exit 1. The line gives the base, ours, and theirs bytes for control mutation 10 (T019).
+
+Windows:
+
+```text
+OBSERVATION T009: version expected="2.56.0.windows.2" observed="2.56.0.windows.2" match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.exits expected={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} observed={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.clean-result expected={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} observed={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.object-written expected={"clean":true,"one":true,"two":true} observed={"clean":true,"one":true,"two":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.no-object-on-error expected={"binary":"","bogus":""} observed={"binary":"","bogus":""} match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.autocrlf.header-size expected=28 observed=28 match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.autocrlf.batch-body expected={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} observed={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.autocrlf.body-above-header expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.ident.header-size expected=26 observed=26 match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.ident.batch-body expected={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} observed={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.ident.body-above-header expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: index-info.fixture-object-absent expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: index-info.missing-object expected="record" observed={"exit":0,"entries":[{"mode":"100644","oid":"0123456789abcdef0123456789abcdef01234567","stage":0}]} match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.fixture expected={"pCrlf":true,"cLf":true} observed={"pCrlf":true,"cLf":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.control-differs expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.oracles expected="record" observed={"true":{"exit":0,"entries":[{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":0,"path":"f.txt"}],"working":{"size":64,"sha256":"4f9b63fac81c644d5512c85b92071c3d38c4f5fd75125e1a797adb66897da907"}},"false":{"exit":1,"entries":[{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":1,"path":"f.txt"},{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":2,"path":"f.txt"},{"mode":"100644","oid":"fe80f7aa7d9b2f4894bf0ed7ca6af0b5e614e319","stage":3,"path":"f.txt"}],"working":{"size":209,"sha256":"8949bc4f24c9c6803f99d9d5f76019159ee919ab51db0a5e938f5d95012d0f70"}},"mergeFile":{"exit":1,"oid":"7befcb749500e1b30c1e9beefd0f5fc9105ea79f"}} match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.merge-file-equals-revert-true expected=false observed=false match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.merge-file-equals-revert-false expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: union.control-differs expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: union.oracles expected="record" observed={"union":{"exit":0,"entries":[{"mode":"100644","oid":"9dcb17972ad404a3ca7ce8c507ba8a88aa40c168","stage":0,"path":"f.txt"}],"working":{"size":71,"sha256":"72c446f9e53d6b75399b1647acd80f6623c8845238c32433d887f67c6061918c"}},"plain":{"exit":1,"entries":[{"mode":"100644","oid":"046fefefcdc5bdf1f0c033da15347577e691fe48","stage":1,"path":"f.txt"},{"mode":"100644","oid":"73b8e03d7b928a18eb271c44d7cd683ad15625a1","stage":2,"path":"f.txt"},{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":3,"path":"f.txt"}],"working":{"size":122,"sha256":"4bfbb4b87f34522bf5ac16fc73a1f916016276eed1d8667e2ade9ca64512d08c"}},"mergeFile":{"exit":1,"oid":"4f9e3c14e7728081f36147ec4f716e656141be3b"}} match=true git=2.56.0.windows.2
+OBSERVATION T009: union.merge-file-equals-revert expected=false observed=false match=true git=2.56.0.windows.2
+OBSERVATION T009: union.merge-file-equals-plain-revert expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: algorithms.verdict-differs expected="record" observed={"trial":15,"base":"a\n{\n\nb\na\nb\nx\na\nb\n","ours":"a\n{\n\nb\na\nb\nx\na\na\nb\n","theirs":"a\n{\n\n{1\na\nb\na\nb\n","myers":0,"histogram":1} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.clean expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.dirty-index expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.dirty-working expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.dirty-working-refused expected="record" observed={"exit":128,"working":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: add-add.stages expected={"conflicted":true,"stages":[2,3]} observed={"conflicted":true,"stages":[2,3]} match=true git=2.56.0.windows.2
+OBSERVATION T009: add-add.oracle expected="record" observed={"exit":1,"entries":[{"mode":"100644","oid":"b4eaa4309769a10f79f0554d21c1bf4a5c41374e","stage":2,"path":"g.txt"},{"mode":"100644","oid":"267ec5acc34750316a1711535361f59ecf1c83fe","stage":3,"path":"g.txt"}],"working":{"size":55,"sha256":"d65dbbd9ab70f1519b4df66bd59bf2c57683cafc81d794924782dbca575c13ac"}} match=true git=2.56.0.windows.2
+OBSERVATION T009: directory-rename.pick expected="record" observed={"exit":1,"entries":[{"path":"dir2/c.txt","stage":3}]} match=true git=2.56.0.windows.2
+OBSERVATION T009: directory-rename.at-C-path expected=true observed=false match=false git=2.56.0.windows.2
+OBSERVATION T009: restore.deletes expected={"exit":0,"entries":[],"working":null} observed={"exit":0,"entries":[],"working":null} match=true git=2.56.0.windows.2
+OBSERVATION T009: mode.pick-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.56.0.windows.2
+OBSERVATION T009: mode.revert-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.56.0.windows.2
+OBSERVATION T009: partial-on-C.merge expected={"clean":false} observed={"clean":false} match=true git=2.56.0.windows.2
+OBSERVATION T009: partial-on-C.exits expected="record" observed={"partial":1,"whole":0,"wholeUnchanged":true} match=true git=2.56.0.windows.2
+```
+
+WSL `Ubuntu-26.04`:
+
+```text
+OBSERVATION T010: P1.exits expected={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} observed={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P1.clean-result expected={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} observed={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P1.object-written expected={"clean":true,"one":true,"two":true} observed={"clean":true,"one":true,"two":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P1.no-object-on-error expected={"binary":"","bogus":""} observed={"binary":"","bogus":""} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.autocrlf.header-size expected=28 observed=28 match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.autocrlf.batch-body expected={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} observed={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.autocrlf.body-above-header expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.ident.header-size expected=26 observed=26 match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.ident.batch-body expected={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} observed={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.ident.body-above-header expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: index-info.fixture-object-absent expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: index-info.missing-object expected="record" observed={"exit":0,"entries":[{"mode":"100644","oid":"0123456789abcdef0123456789abcdef01234567","stage":0}]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.fixture expected={"pCrlf":true,"cLf":true} observed={"pCrlf":true,"cLf":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.control-differs expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.oracles expected="record" observed={"true":{"exit":0,"entries":[{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":0,"path":"f.txt"}],"working":{"size":64,"sha256":"4f9b63fac81c644d5512c85b92071c3d38c4f5fd75125e1a797adb66897da907"}},"false":{"exit":1,"entries":[{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":1,"path":"f.txt"},{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":2,"path":"f.txt"},{"mode":"100644","oid":"fe80f7aa7d9b2f4894bf0ed7ca6af0b5e614e319","stage":3,"path":"f.txt"}],"working":{"size":197,"sha256":"67e6f57d2aa9b7d6c432de2f0de0d87d2428342c344aced7ef017be0dcf652ae"}},"mergeFile":{"exit":1,"oid":"7befcb749500e1b30c1e9beefd0f5fc9105ea79f"}} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.merge-file-equals-revert-true expected=false observed=false match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.merge-file-equals-revert-false expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.control-differs expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.oracles expected="record" observed={"union":{"exit":0,"entries":[{"mode":"100644","oid":"9dcb17972ad404a3ca7ce8c507ba8a88aa40c168","stage":0,"path":"f.txt"}],"working":{"size":71,"sha256":"72c446f9e53d6b75399b1647acd80f6623c8845238c32433d887f67c6061918c"}},"plain":{"exit":1,"entries":[{"mode":"100644","oid":"046fefefcdc5bdf1f0c033da15347577e691fe48","stage":1,"path":"f.txt"},{"mode":"100644","oid":"73b8e03d7b928a18eb271c44d7cd683ad15625a1","stage":2,"path":"f.txt"},{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":3,"path":"f.txt"}],"working":{"size":122,"sha256":"4bfbb4b87f34522bf5ac16fc73a1f916016276eed1d8667e2ade9ca64512d08c"}},"mergeFile":{"exit":1,"oid":"4f9e3c14e7728081f36147ec4f716e656141be3b"}} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.merge-file-equals-revert expected=false observed=false match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.merge-file-equals-plain-revert expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: algorithms.verdict-differs expected="record" observed={"trial":15,"base":"a\n{\n\nb\na\nb\nx\na\nb\n","ours":"a\n{\n\nb\na\nb\nx\na\na\nb\n","theirs":"a\n{\n\n{1\na\nb\na\nb\n","myers":0,"histogram":1} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.clean expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.dirty-index expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.dirty-working expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.dirty-working-refused expected="record" observed={"exit":128,"working":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: add-add.stages expected={"conflicted":true,"stages":[2,3]} observed={"conflicted":true,"stages":[2,3]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: add-add.oracle expected="record" observed={"exit":1,"entries":[{"mode":"100644","oid":"b4eaa4309769a10f79f0554d21c1bf4a5c41374e","stage":2,"path":"g.txt"},{"mode":"100644","oid":"267ec5acc34750316a1711535361f59ecf1c83fe","stage":3,"path":"g.txt"}],"working":{"size":55,"sha256":"d65dbbd9ab70f1519b4df66bd59bf2c57683cafc81d794924782dbca575c13ac"}} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: directory-rename.pick expected="record" observed={"exit":1,"entries":[{"path":"dir2/c.txt","stage":3}]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: directory-rename.at-C-path expected=true observed=false match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: restore.deletes expected={"exit":0,"entries":[],"working":null} observed={"exit":0,"entries":[],"working":null} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: mode.pick-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: mode.revert-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: partial-on-C.merge expected={"clean":false} observed={"clean":false} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: partial-on-C.exits expected="record" observed={"partial":1,"whole":0,"wholeUnchanged":true} match=true git=2.55.0@Ubuntu-26.04
+```

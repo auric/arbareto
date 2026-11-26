@@ -81,7 +81,8 @@ type Accepted = Extract<FileActionDecision, { direction: "stage" | "unstage" }>;
 type Whole = { size: number; sha256: string };
 
 export interface FileItem {
-  entry: ChangeEntry;
+  // Feature 012 plan.md D7: an `unstage` item of a revert run can name a path that the snapshot lists without a change.
+  entry: Pick<ChangeEntry, "entryId" | "category" | "modes" | "sourcePathBytes">;
   path: Uint8Array;
   action: Accepted;
   facts: WorkingFacts;
@@ -115,7 +116,7 @@ function wholeOf(read: Fact<WorkingVersion | WslWhole> | { changed: true }): Fac
 }
 
 // Plan.md O-17: the deadline of a step for `files` paths. Contract §6 `limits` caps every registered deadline.
-const stepDeadline = (files: number) => Math.min(GIT_PROCESS_DEADLINE_MS + files * MULTI_FILE_STEP_MS_PER_FILE, REGISTERED_DEADLINE_CAP_MS);
+export const stepDeadline = (files: number) => Math.min(GIT_PROCESS_DEADLINE_MS + files * MULTI_FILE_STEP_MS_PER_FILE, REGISTERED_DEADLINE_CAP_MS);
 
 // Plan.md O-17: `work` for each index, with at most `lanes` calls at once. The first non-null result aborts `stop`, and no later index starts.
 // It returns after every started call ends, so no process of the set outlives it. A throw ends the run the same way and then propagates.
@@ -284,7 +285,8 @@ export async function prepareFiles(o: PrepareOptions, a: Admitted, { ctx, rec, r
     await o.hunkCheckpoint?.({ step: 5, operationId });
     if (signal.aborted) return owned.fail({ reason: "canceled" });
     const read = await owned.readCandidate();
-    const expected = a.items.map((item) => ({ action: item.action, mode: item.entry.category === "untracked" ? null : item.entry.modes![2]!, deletion: stage && item.working === null, objectFormat: w.objectFormat }));
+    // `changedSet` reads the working mode of a `stage` item only.
+    const expected = a.items.map((item) => ({ action: item.action, mode: !stage || item.entry.category === "untracked" ? null : item.entry.modes![2]!, deletion: stage && item.working === null, objectFormat: w.objectFormat }));
     const checked = changedSet(expected, owned.parse(read.bytes), canonical);
     if ("detail" in checked) {
       refusedItem = checked.index;

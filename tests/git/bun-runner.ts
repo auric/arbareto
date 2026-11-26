@@ -2214,7 +2214,9 @@ export function createBunRunner(options: BunRunnerOptions) {
       checkSyncRequest("fileDelete", request);
       frames.push({ type: "fileDelete", ...structuredClone(request) });
       if (inactive.has(request.operationId)) throw unknownTarget();
-      if (![...markers.values()].some((m) => m.operationId === request.operationId && m.kind === "workbench" && m.action === "delete-files")) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete action");
+      // process_requests.rs (feature 012 contract Δ6): `delete-files`, or `revert-files` for `permanent`.
+      const gate = (action: string | undefined) => action === "delete-files" || (action === "revert-files" && request.mode === "permanent");
+      if (![...markers.values()].some((m) => m.operationId === request.operationId && m.kind === "workbench" && gate(m.action))) throw new RunnerRefusal("INVALID_REQUEST", "fileDelete action");
       const repository = repositories.get(request.repositoryId);
       if (repository === undefined) throw unknownTarget();
       const namesOf = (path: string) => below(repository.worktreeRoot, path) ?? invalidRequest("fileDelete path");

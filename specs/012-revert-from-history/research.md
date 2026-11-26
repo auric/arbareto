@@ -214,38 +214,41 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 - P1 shows that a conflicted `merge-file` also writes its blob. So a refused review can leave loose objects too.
 - The run observation writes each blob that the new index names again, before the publication. So a `gc` between the review and the run cannot remove a needed object.
 - A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. Exit 255 does not tell a binary input from a write failure. So it refuses `cannot-merge`, or `binary` only when both facts of the plan.md D7 `binary` rule hold for the row (spec FR-019, FR-059). A write failure on such a row shows the `binary` text. This mapping is not checked in the Git source (unverified).
-- Known limit (WP2, 2026-11-26; narrowed in the fifth analyze round): a target path that is part of a staged rename outside the row's own path pair gets `STALE_SELECTION`. Every action refuses such a path (spec Edge Cases). A porcelain v2 rename record of the snapshot that pairs exactly the row's old and new paths follows data-model §5.1 and §5.4. An uncommitted revert, cherry-pick, or reset of that rename gives such a record. An already reverted or applied rename then gives `nothing-to-revert`.
+- Known limit (WP2, 2026-11-26; narrowed in the fifth analyze round): a target path that is part of a staged rename outside the row's own path pair gets `STALE_SELECTION`. Every action refuses such a path (spec Edge Cases). A porcelain v2 rename record of the snapshot that pairs exactly the row's old and new paths follows data-model §5.1 and §5.4. An uncommitted revert, cherry-pick, or reset of that rename gives such a record. An already reverted or applied rename then gives `nothing-to-revert`. Actions 2 and 4 follow their `R` rows and the no-write rule for an exact pair, so an already equal pair gives `nothing-to-revert` (data-model §5.2, §5.5). WP3 tests the outside pair for actions 2 and 4 (T017, T060). T019 and T062 have open sub-items for actions 1 and 3.
 - This is no user-data risk: no ref, no index entry, and no working file changes in the review. It costs disk space until `gc`.
 
 ## R6 Unverified items and their checks
 
 | Item | Status | Task |
 | --- | --- | --- |
-| `merge-file` runs `xdl_merge` at `XDL_MERGE_ZEALOUS_ALNUM`, `ll-merge` at `XDL_MERGE_ZEALOUS` (DeepWiki). Assumed to change only the conflict count, not clean versus conflict. | unverified | WP3 oracles (T016 to T020, T026) decide. A differing fixture refuses the design. |
+| `merge-file` runs `xdl_merge` at `XDL_MERGE_ZEALOUS_ALNUM`, `ll-merge` at `XDL_MERGE_ZEALOUS` (DeepWiki). Assumed to change only the conflict count, not clean versus conflict. | partly checked: no WP3 oracle fixture differs from `git revert` or `git cherry-pick` (R7 T026, the nine WP3 suites 119 pass). The Git source is not read | T016 to T020, T059 to T062 |
 | The effect of `merge.renormalize` on `git revert` | checked (R7, `renormalize.*`): with the key set to true, `merge-file` differs from `git revert`. FR-051 stays | T010 done |
 | `update-index --index-info` checks that the object exists | checked (R7, `index-info.*`): it accepts a missing object with exit 0. The run rewrite of plan.md invariant 6 stays the guard | T010 done |
 | A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | checked (R7, `algorithms.verdict-differs`): trial 15, `myers` exit 0, `histogram` exit 1 | T019, T026 control mutation 10 |
 | `merge-file` ignores the `merge` attribute (DeepWiki) | checked (R7, `union.*`): with `merge=union`, `git revert` differs from `merge-file`, and `merge-file` equals the plain revert. The refusal stays (FR-050) | T010 done |
-| The numstat binary mark follows the `diff` attribute, and a `-diff` text file whose merge fails gets no `binary` text (plan.md D7) | unverified: the T009 binary row did not run in WP2 | T067 |
+| The numstat binary mark follows the `diff` attribute, and a `-diff` text file whose merge fails gets no `binary` text (plan.md D7) | checked (R7 "T067 binary row"): binary content gives numstat `-` and exit 255 with each `diff` value; a `-diff` text file merges clean, so the rule never sees it. No row mislabels a file | T067 done |
 | A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
-| The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | unverified | WP5 probe T029 |
-| `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | unverified | WP5 T034 |
-| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI). The keydown fields `key`, `keyCode`, and `isComposing` of that composition decide the mutation 18 target (plan.md D13) | unverified | WP6 T045 records the fields; T049 runs mutation 18 |
+| The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | checked (R7 "T029 snapshot probe"): no. Without a complete read, every action shows the 008 busy reason and sends no review (plan.md D10) | T029 done |
+| `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | checked: T034 extended the key loop; `test:contracts` 7254 pass (fecbe41d) | T034 done |
+| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI). The keydown fields `key`, `keyCode`, and `isComposing` of that composition decide the mutation 18 target (plan.md D13). Only keydowns with `isComposing` true give a target. `keyCode` 229 or `key: "Process"` with `isComposing` false, or no keydown, give none: T049 stops, and the user picks a new WP5 guard task or a waiver | unverified | WP6 T045 records the fields; T049 runs mutation 18 |
 | Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | checked (R7, `pick.*`): clean, dirty index, and dirty working fixtures equal the oracle | T010 done; WP3 T059 widens the fixtures |
-| Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified | T059 (stated bytes) |
+| Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified: no WP3 case compares with `ort` on a later rename. The `not-tracked` refusal has a T019 case (R7 T026) | T059 (stated bytes) |
 | Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | confirmed (R7, `directory-rename.*`): `git cherry-pick` exits 1 with a stage 3 entry at the renamed folder path. A recorded difference | T010 done |
-| Risk 3: the xdiff merge level (`ZEALOUS_ALNUM` against `ZEALOUS`) and `histogram` against `ort` give more conflicts when ours is far from P | unverified | T059 |
-| Risk 4: a partial selection inside a hunk that ours already holds gives `overlap`, not a no-op | confirmed (R7, `partial-on-C.*`): the partial merge exits 1, the whole merge exits 0 with no change | T010 done; T061 |
-| Risk 5: for an already applied change, `cherry-pick -n` succeeds with no change, and Arbareto refuses `nothing-to-revert`. The bytes are the same | unverified | T059 |
+| Risk 3: the xdiff merge level (`ZEALOUS_ALNUM` against `ZEALOUS`) and `histogram` against `ort` give more conflicts when ours is far from P | unverified: the T059 fixtures equal the oracle, but no fixture searches for this case | T059 |
+| Risk 4: a partial selection inside a hunk that ours already holds gives `overlap`, not a no-op | confirmed (R7, `partial-on-C.*`): the partial merge exits 1, the whole merge exits 0 with no change | T010 done; T061 done |
+| Risk 5: for an already applied change, `cherry-pick -n` succeeds with no change, and Arbareto refuses `nothing-to-revert`. The bytes are the same | checked: the T059 case "an already applied change refuses nothing-to-revert" passes (R7 T026) | T059 done |
 | Risk 6: Git's three-way mode rule (it keeps ours) against the old "P mode" wording | confirmed (R7, `mode.*`): a cherry-pick and a revert both keep the ours mode 100755 | T010 done; control mutation 15 |
 | Risk 7: `cherry-pick -n` refuses dirty working files, so the working side needs two copies | confirmed (R7, `pick.dirty-working-refused`): exit 128 | T010 done; T059 uses two copies |
 | Risk 8: empty against absent content. `A` and `D` rows never go through `merge-file` | covered by design | T059, T060 |
 | An add/add case (`A` row with other content at the path) refuses as overlap | checked (R7, `add-add.*`): `git cherry-pick` conflicts with stages 2 and 3. Arbareto refuses `overlap` | T010 done; T059 asserts the refusal |
 | `git restore --source=C --staged --worktree` deletes a path that C lacks | checked (R7, `restore.deletes`): exit 0, no entry, no file | T010 done |
+| `merge-file` is symmetric in ours and theirs, so control mutation 1a (the argument swap) is an equivalent mutant | checked (R7 "WP3 findings"): both orders give the same object ID. Known limit: no test can catch the swap. Mutation 1 targets the exact shortcut instead | T026 done |
+| A partial line selection in a replaced block keeps the 004 `subHunk` order | checked (R7 "WP3 findings"): T018 iii and T061 pin the bytes against `git apply` of the literal sub-hunk (spec FR-031) | T026 done |
+| The 008 WSL revert suites stay green after WP2 and WP3 in `Ubuntu-26.04` | checked (R7 "T026 WP3 verification"): 32 pass, 0 fail, 0 skip | T026 done |
 
 ## R7 Evidence log
 
-Tasks T010, T026, T028, T029, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+Tasks T010, T026, T028, T029, T040, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
 
 ### T010 Git fact gate (2026-11-25)
 
@@ -359,13 +362,18 @@ OBSERVATION T067: binary.text.diff=drv expected={"numstat":"counts","merge":0,"d
 
 ### WP3 findings (2026-11-26)
 
-- Partial lines in a replaced block: the 004 `subHunk` rule keeps the order of the hunk body. A revert of line 6 in the replaced block 5 to 7 gives `line 6, c5, c7`. A pick of line 6 gives `line 5, line 7, c6`. Research R2 P3 iii built theirs by position and states "only line 6 reverted". The 008 "Revert lines" of the Changes diff gives the same order as 012. T018 iii and T061 pin the `subHunk` bytes, with `git apply` of the literal sub-hunk on a copy as the oracle. Open: spec FR-031 "at its place" against this order. A whole hunk and a selection outside a replaced block are not affected.
+- Partial lines in a replaced block: the 004 `subHunk` rule keeps the order of the hunk body. A revert of line 6 in the replaced block 5 to 7 gives `line 6, c5, c7`. A pick of line 6 gives `line 5, line 7, c6`. Research R2 P3 iii built theirs by position and states "only line 6 reverted". The 008 "Revert lines" of the Changes diff gives the same order as 012. T018 iii and T061 pin the `subHunk` bytes, with `git apply` of the literal sub-hunk on a copy as the oracle. Decision (2026-11-26): keep the `subHunk` order; spec FR-031 now states it. A whole hunk and a selection outside a replaced block are not affected.
 - Contract gap: `RevertRefusedFile` has no `nested-repository`. The review refuses the whole set with `nested-repository` and no file list. An earlier refused file of the set then does not show its reason.
 - Staged renames: a porcelain v2 rename record at a target path that pairs a path outside the row gives `STALE_SELECTION` for every action. A record that pairs exactly the old and the new path of the row follows the R rows of data-model §5.1, §5.2, §5.4, and §5.5. The review status read and the index part keep both paths of a rename row in one status process (`FilePlan.pair`), so Git pairs the rename.
 - Delete outcome: a delete path whose entry the published index part removed, and whose file keeps its review digest, gives `unstaged-only`. A Cancel or a stop before the delete gives no code. A stale earlier write that stopped the run gives the code `stale`.
 - T065: the literal `subHunk(…, "stage")` refusal of new-file headers turns `tests/git/line-stage.test.ts` red (1 of 8 cases), because 004 stages lines of an untracked file through a new-file header. The forward `A` refusal is the listing status in `history-revert.ts`, and `line-patch.ts` stays unchanged.
 - Control mutation 1: `merge-file` is symmetric in ours and theirs. `merge-file --object-id A O B` and `B O A` give the same ID (cf3ccbc057b0fc9a73b52e90318acde90b634bb3, Git 2.56.0.windows.2). The argument swap is an equivalent mutant. Mutation 1 swaps the roles in the exact shortcut instead.
 - `shallow`: a shallow listing holds no file, so every file ID of it is outside the listing. The review refuses `shallow` before the file IDs.
+- Plan counts: `added`, `deleted`, `renamed`, `local`, and `later` count only the files and paths that get a write. `unchanged` counts the rest (data-model §7).
+- The 1 MiB delete rule also applies to the new path of a reverted rename, because action 1 deletes that path (data-model §4, §5.1).
+- A modified file with no index entry refuses `not-tracked`, also with a name on disk (data-model §5.1).
+- `git config get --type=bool -z merge.renormalize`: exit 1 means that the key is not set, so the bound holds `absent` (git-config(1)).
+- "Compare with": a new choice drops the reviewed listing, so the run gives `UNKNOWN_TARGET`, not `STALE_REVIEW` (plan.md D2, T020).
 
 ### T026 WP3 verification (2026-11-26)
 
@@ -382,7 +390,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 | # | Mutation | Case | Result |
 | --- | --- | --- | --- |
 | 1 | The exact shortcut gives ours for ours = base (`history-revert.ts`) | T016 clean copies | red: 3 of 10 (a, h2, binary) |
-| 1a | `merge-file` with ours and theirs swapped | T016 | green 21 of 21: equivalent mutant (see WP3 findings) |
+| 1a | `merge-file` with ours and theirs swapped | T016 | green 21 of 21: equivalent mutant (see WP3 findings). Known limit: no test can catch this swap |
 | 2 | `merge-file` exit 1 as clean | T016 c, e, f2 | red |
 | 3 | No round-trip proof | T019 mixed-EOL fixture | red |
 | 4 | `cat-file --batch --filters` with the header size | T016 `core.autocrlf=true` with an unstaged edit | red (`line-endings`). A first run stayed green: the fixture edit did not match the CRLF line, so no unstaged edit existed. The fixed fixture asserts the edit |
@@ -398,3 +406,31 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 | 15 | The merged entry takes the base mode | T059 later chmod | red |
 | 17 | No `A` refusal for forward lines | T061 A, D, R rows | red |
 | T065 | The literal `subHunk(…, "stage")` new-file refusal (`line-patch.ts`) | `line-stage.test.ts` | red: 1 of 8, "lines of an untracked file stage as a new entry" |
+
+### T028 Rust gate (2026-11-26)
+
+- Commit 8ec83d43 (WP4). `cargo test --locked --manifest-path src-tauri/Cargo.toml`: 693 passed, 0 failed, 16 ignored. `cargo check --locked`: exit 0.
+- Control mutation 8: with the `fileDelete` gate reverted, the T027 test turned red. After the restore, it was green.
+
+### T043 budget approval (2026-11-26)
+
+- The user answered "Approve all as proposed" for plan.md "Budgets" B1 to B8 on 2026-11-26, before any measurement (constitution VII). spec.md SC-010 and plan.md "Budgets" hold the fixed values.
+
+### T029 snapshot probe (2026-11-26)
+
+- Commit fecbe41d. Result: the History view does not always hold a current `snapshotId`. The first status read can still run when the user presses R in History.
+- Rule (plan.md D10): reviews use `workspace.snapshotId`. While no status read exists, or the read is incomplete or reconciling, every action shows the 008 busy reason of that state and sends no review. Without a read, the reason is "A status page is still loading."
+- Test: `tests/contracts/history-revert-keys.test.tsx` "T029 probe". R during the held first read gives no review and the busy reason. After the read, R sends one review with the current `snapshotId`.
+
+### T040 WP5 verification (2026-11-26)
+
+- Commit fecbe41d, merged at 9bf9bac9. `bun run test:contracts`: 7254 pass, 0 fail. `bun run test:fast`: 7459 tests, exit 0.
+- Red phase of the new WP5 tests: 115 pass, 63 fail. After the implementation: 178 pass, 0 fail.
+- Control mutation 9 (Enter activates the danger button): red, then green after the restore. Control mutation 16 (a second S entry in scope `diff`): 8 tests red, then green after the restore.
+
+### Code review of 1d1090e9..9bf9bac9 (2026-11-26)
+
+- The reviewer found no critical or high data-safety defect.
+- The low findings F2, F3, and F5 and the lean findings F6 to F11 go to a fix in `src/` after 9bf9bac9.
+- F1 is a doc decision: the general `paths` list of the modal (spec FR-009) names the action 2 and action 4 deletes above 1 MiB (spec FR-025). T066 puts it on the user-review list.
+- F4 is a doc decision: a collapsed folder keeps the marks of the rows that it hides, as the Changes list does (spec FR-022a, 004 multi-select rule).

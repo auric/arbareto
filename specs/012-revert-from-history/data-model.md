@@ -27,17 +27,17 @@ Terms: C = the selected commit. P = the parent that "Compare with" selects, or t
 The 008 bound (008 data-model §2) with these changes:
 
 - `action`, `snapshotId`, `changesId`, `commit` (C), `base` (P or the empty tree), `parent` (the 1-based parent number for a merge commit, else null), `outside` (§7), `policyFingerprint`, `indexLock: absent`, and the raw index digest.
-- `renormalize`: the canonical `merge.renormalize` value or `absent` (research R4.7). Actions 1 and 3, and lines in both directions, only.
+- `renormalize`: the canonical `merge.renormalize` value or `absent` (research R4.7). `git config get` exit 1 means that the key is not set, so it gives `absent`. Actions 1 and 3, and lines in both directions, only.
 - `files`: one path plan per path (§4), keyed by `entryId` = `"<fileId>"`. A rename gives 2 path plans with the same key.
 - `attributes`: per path, the 008 conversion values plus `merge`, from the working files and from the index.
 - `objects`: every blob ID that a merge, a hash, or a hunk step produced.
-- The frame compares the whole bound with `Bun.deepEquals` at the run. Any difference gives `STALE_REVIEW` with reason `revert-changed`.
+- The frame compares the whole bound with `Bun.deepEquals` at the run. Any difference gives `STALE_REVIEW` with reason `revert-changed`. A "Compare with" change drops the reviewed listing, so the run gives `UNKNOWN_TARGET` before the compare.
 
 ## 3. Binding to the commit listing
 
 - The review context gains `commits: {entry, shown}` (`workbench-review.ts`, wired in `session.ts`). `entry(changesId, fileId)` returns the retained `RawEntry`: modes, oids, paths, status (`A`, `D`, `M`, `R`, `T`), and kind (`file`, `link`, `submodule`). `shown(changesId, fileId)` returns the retained patch section and its `patchId`.
-- `readCommitFile` now retains the patch section that it returned and gives it a new `patchId`. Bound: each listing keeps only the patch of its last `readCommitFile`, at most `CANONICAL_DIFF_BYTES`. A later `readCommitFile` of any file of the listing drops the retained patch and its ID first (contract Δ5, task T068). The History view shows one file diff at a time, so a review needs only the last patch.
-- A listing with `base` null (shallow) refuses the whole action with `shallow`.
+- `readCommitFile` now retains the patch section that it returned and gives it a new `patchId`. Bound: each listing keeps only the patch of its last `readCommitFile`, at most `CANONICAL_DIFF_BYTES`. A later `readCommitFile` of any file of the listing drops the retained patch and its ID first (contract Δ5, tasks T068a and T068b). The History view shows one file diff at a time, so a review needs only the last patch.
+- A listing with `base` null (shallow) refuses the whole action with `shallow`. A shallow listing holds no file, so this check runs before the file IDs (plan.md D7 step 2).
 
 ## 4. Path plan
 
@@ -57,7 +57,7 @@ The 008 file plan (008 data-model §3) with these changes:
 
 Rules:
 - Every path with a `newIndex` other than `keep`, or with a `write` other than `keep`, is an index-part item. A path whose entry stays gets its current entry again (plan invariant 2).
-- A `delete` binds a digest only up to 1 MiB (005 contract Δ6). Action 1 refuses a larger added file with `size`. Action 3 refuses a larger file that it deletes with `size`. Actions 2 and 4 bind only the size and the last-write time of a larger file, and the modal names it (spec FR-025).
+- A `delete` binds a digest only up to 1 MiB (005 contract Δ6). Action 1 refuses a larger file that it deletes with `size`: an added file and the new path of a reverted rename. Action 3 refuses a larger file that it deletes with `size`. Actions 2 and 4 delete a file of any size. They bind only the size and the last-write time of a larger file. The general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025, decision 2026-11-26, pending the user's review in tasks.md T066). The binding is a contract gap.
 - `write: bytes` re-reads the bytes at the run, checks the SHA-256, and sends them in `fileReplace` `working` `bytes` (008 contract Δ6). It is never used for an absent target.
 
 ## 5. Action rules per row
@@ -78,7 +78,7 @@ Index side: `ours` = the index blob. Working side:
 | Status | Current state | Result |
 | --- | --- | --- |
 | `M` | index entry and file, both sides clean | `newIndex` = index result; `write` per the working side |
-| `M` | no index entry | refuse `not-tracked` |
+| `M` | no index entry (also with a name on disk) | refuse `not-tracked` |
 | `M` | index entry, file absent | refuse `overlap` |
 | `A` | index entry = C (mode and oid), no worktree change, file at most 1 MiB | `newIndex: remove`, `write: delete` |
 | `A` | index entry = C, no worktree change, file above 1 MiB | refuse `size` |
@@ -89,7 +89,7 @@ Index side: `ours` = the index blob. Working side:
 | `D` | index entry absent, a name on disk | refuse `in-the-way` |
 | `D` | index entry = P, no worktree change | no-op |
 | `D` | any other state | refuse `overlap` |
-| `R` | old path free, new path tracked, no worktree change at the new path | merge at the new path; `new`: `newIndex: remove`, `write: delete`; `old`: `newIndex` = result with the current index mode of the new path, `write: checkout` |
+| `R` | old path free, new path tracked, no worktree change at the new path | merge at the new path; `new`: `newIndex: remove`, `write: delete` (at most 1 MiB, else `size`); `old`: `newIndex` = result with the current index mode of the new path, `write: checkout` |
 | `R` | new path absent in the index and on disk, old path entry = P, no worktree change at the old path | no-op (rename already reverted, scope decision 6) |
 | `R` | worktree change at the new path | refuse `unstaged-changes` |
 | `R` | new path without an index entry | refuse `not-tracked` |
@@ -116,6 +116,7 @@ Index side: `ours` = the index blob. Working side:
 - `later`: every target path whose index entry differs from its C entry (mode or oid), or whose C entry is absent and whose index entry is present.
 - No size limit per file. A delete of a file above 1 MiB binds its size and its last-write time only.
 - No-write rule (scope decision 5): a path whose index entry equals its P entry (or is absent where P lacks the path) and that has no worktree change gets `newIndex: keep` and `write: keep`, and counts as unchanged. When no path of the set needs a write, the review refuses `nothing-to-revert`. `HistoryResetFilesPlan` gains no field.
+- Staged renames: a snapshot rename record that pairs exactly the row's old and new paths follows the `R` row and the no-write rule. An already equal pair gives `nothing-to-revert`. A staged rename outside the row's own path pair at a target path refuses `STALE_SELECTION` (§5.1).
 
 ### 5.3 In-the-way rules (all four file actions)
 
@@ -171,6 +172,7 @@ Action 4 is action 2 with target C.
 - `local`: every target path with a snapshot entry (staged or unstaged change against HEAD).
 - `later`: every target path whose index entry differs from its C entry, or whose C entry is absent and whose index entry is present. `later` is internal and decides the writes only.
 - A path in neither list already equals C. It gets no write and counts in `unchanged`. When no path needs a write, the review refuses `nothing-to-revert`.
+- Staged renames: as §5.2, with target C.
 
 ## 6. Line plan (`history-revert-lines`)
 
@@ -181,6 +183,8 @@ Action 4 is action 2 with target C.
 5. theirs = `applyToContent(C blob, sub, true)`, written with `hash-object -w --no-filters --stdin`.
 6. Run §5.1 for status `M` with this theirs in place of P. The path and the mode stay.
 
+Byte order: `subHunk` keeps the order of the hunk body, as 008 "Revert lines" does (spec FR-031). Example: the commit replaced lines 5 to 7 with c5 to c7. A revert of line 6 gives "line 6, c5, c7". A pick of line 6 (§6.1) gives "line 5, line 7, c6".
+
 Limits: 1 hunk per action; the C blob and an unstaged working file at most 1 MiB each; the smudged result at most `REVERT_FILE_BYTES`; the patch at most `CANONICAL_DIFF_BYTES` (a limited patch shows no hunks).
 
 Exact shortcut: ours = P means the selected change is already reverted, so the review refuses `nothing-to-revert`. This shortcut runs before the `merge-attribute` check (plan.md D7, spec FR-050).
@@ -188,7 +192,7 @@ Exact shortcut: ours = P means the selected change is already reverted, so the r
 ### 6.1 Forward line plan (`history-cherry-pick-lines`)
 
 1. Take the retained patch by `patchId`, and parse it with `parsePatch`.
-2. Refuse by the listing status: `A` gives `new-file`, `D` gives `deleted-file`, and `R` gives `rename`. Today `subHunk(…, "stage")` (`line-patch.ts`) and `pickLines(…, "stage")` (`hunk-mapping.ts`) refuse a new file only for `unstage`, so both gain the `A` refusal.
+2. Refuse by the listing status in `history-revert.ts`: `A` gives `new-file`, `D` gives `deleted-file`, and `R` gives `rename`. The renderer refuses by the same status before `pickLines`. `subHunk(…, "stage")` (`line-patch.ts`) and `pickLines(…, "stage")` (`hunk-mapping.ts`) stay unchanged: a new-file refusal there breaks 004 line staging of untracked and intent-to-add files (spec FR-066).
 3. Run `subHunk(header, hunk, "stage", lines ?? all change lines)`. The stage rule keeps every P-side line. `context-only` and `eof-newline` carry over.
 4. Read the P blob up to 1 MiB, else `size`.
 5. Fit proof: all hunks forward on the P blob must give the C blob ID, else `MALFORMED_GIT_OUTPUT`.
@@ -216,6 +220,7 @@ Exact shortcut: ours = P means the selected change is already reverted, so the r
 - `parent`: the 1-based parent number of a merge commit, else null (spec FR-009).
 - `outside`: `true` when C is not an ancestor of HEAD (`merge-base --is-ancestor`, exit 1), or HEAD is unborn. Exit 0 gives `false`. Other exits give `GIT_FAILED`.
 - `unchanged`: the count of files of the set that need no write.
+- `added`, `deleted`, `renamed`, `local`, and `later` count only the files and paths that get a write.
 - `local.paths` and `later.paths`: at most 20 each, in tree order.
 - The renderer builds every text from these fields and `history-revert-text.ts`.
 
@@ -242,7 +247,7 @@ New in `REVERT_FILE_REASONS`: `overlap`, `cannot-merge`, `not-tracked`, `merge-a
 | `limit` | the 4 file actions | more than `MULTI_FILE_ACTION_FILES` |
 | 008 and 001 reasons | all | as 008 data-model §7 |
 
-Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{reason, files: [{path, reason}], more}` for file reasons (first 20 files in tree order).
+Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{reason, files: [{path, reason}], more}` for file reasons (first 20 files in tree order). Known limit: `RevertRefusedFile` has no `nested-repository`, so that refusal gives `{reason}` for the whole set, without a file list.
 
 ## 9. Run result
 
@@ -250,7 +255,7 @@ Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{
 - `action` gains the 6 actions.
 - `files[]` items carry `fileId` in place of `entryId` for the 012 actions.
 - Outcome fold per `fileId`: `reverted` only when every path of the file is `reverted`. Else the worst path outcome, in the order `changed-outside`, `not-changed`, `unstaged-only`, `not-started`.
-- A `delete` path: the fresh read gives `reverted` only when the run sent the delete, and the index entry and the file are both absent. When the old entry and the old digest stay, it gives `not-started` if the run sent no delete, else `not-changed` with the code of a stale, refused, or failed reply. It gives `unstaged-only` with the code of the reply when all three facts hold: the fresh index equals the planned `absent`; the entry differs from the bound entry; and the file digest is unchanged from the review. Examples: a Cancel or a stop after the index publish and before the delete, or a stale earlier write that skips the deletes. Every other state gives `changed-outside` (`revert.ts`, WP2 and WP3).
+- A `delete` path: the fresh read gives `reverted` only when the run sent the delete, and the index entry and the file are both absent. When the old entry and the old digest stay, it gives `not-started` if the run sent no delete, else `not-changed` with the code of a stale, refused, or failed reply. It gives `unstaged-only` when all three facts hold: the fresh index equals the planned `absent`; the entry differs from the bound entry; and the file digest is unchanged from the review. The code: a delete that went out gives the code of its own reply. A delete that never went out gives the code `stale` when a stale earlier write stopped the run (`staleStop`), else no code (a Cancel or a stop before the deletes). Every other state gives `changed-outside` (`runRevert` in `revert.ts`, WP2 and WP3).
 - The response states follow 008 plan D10.
 
 ## 10. View state (renderer, not stored)

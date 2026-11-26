@@ -56,7 +56,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `runWorkbench` (004 Δ3, 008 Δ3)
 
-- The 008 run frame: the marker of Δ2, the full observation again with `Bun.deepEquals` against the bound (a difference gives `STALE_REVIEW` with `revert-changed`), then the parts, then the reconcile reads. The observation collects all facts before it applies any refusal. So a `merge` attribute added after the review gives `STALE_REVIEW` with `revert-changed` (plan.md D7).
+- The 008 run frame: the marker of Δ2, the full observation again with `Bun.deepEquals` against the bound (a difference gives `STALE_REVIEW` with `revert-changed`), then the parts, then the reconcile reads. A "Compare with" change after the review drops the reviewed listing, so the run gives `UNKNOWN_TARGET` (Δ8). The observation collects all facts before it applies any refusal. So a `merge` attribute added after the review gives `STALE_REVIEW` with `revert-changed` (plan.md D7).
 - Before the index part, the run writes each blob that the new index names again (`hash-object -w`, or a repeat `merge-file --object-id`). A different ID gives `STALE_REVIEW` with `revert-changed`.
 - Index part: phase `revert-index`. Every target path is an index-part item, also a path whose entry stays (dm §4). One publication through `publishIndex` under the owned lock, atomic and verified (008 Δ3).
 - Working part: phase `revert-files`, in tree order:
@@ -74,7 +74,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `history-reset-files` and `history-reset-to-commit-files` have no byte bound per file or per action (spec FR-028, FR-063).
 - `fileDelete` digest: at most 1 MiB (005 Δ5). Action 1 refuses a larger added file with `size`, and action 3 a larger file that it deletes.
 - The token lifetime stays `APPROVAL_LIFETIME_MS` (60 s).
-- Retained `readCommitFile` patches: one per retained listing, the patch of the last read, at most `CANONICAL_DIFF_BYTES`. The service drops the earlier patch at the start of each read (task T068).
+- Retained `readCommitFile` patches: one per retained listing, the patch of the last read, at most `CANONICAL_DIFF_BYTES`. The service drops the earlier patch at the start of each read (tasks T068a and T068b).
 
 ## Δ6 Private native process requests (001 §6)
 
@@ -92,7 +92,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - A refresh read and a workspace release end every unused 012 token (008 Δ8).
 - A History refresh that drops the listing drops its retained patches and their `patchId` values (005 Δ8). A review with a dropped `changesId` gives `UNKNOWN_TARGET`.
-- After a run, the renderer runs `readWorkspace`. History keeps the commit, the listing, and the diff.
+- After a run, the renderer runs `readWorkspace`. History keeps the commit, the listing, and the diff. The 6 actions never change refs, so the run end does not refresh History (spec FR-042).
 
 ## Δ9 Error codes (001 §9)
 

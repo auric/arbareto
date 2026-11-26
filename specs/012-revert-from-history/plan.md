@@ -113,7 +113,7 @@ Contract Δ1 to Δ3, data-model §1 and §7. Six new actions of `reviewWorkbench
 
 ### D2 Review and run frame
 
-The 008 frame (`workbench-review.ts`): the review returns `{action, plan, workbenchToken}`. The token lasts 60 s and is single-use. The run observes again and compares the bound with `Bun.deepEquals`. A difference gives `STALE_REVIEW` `revert-changed`. The 6 actions join `REVERT_ACTIONS`. The review context gains `commits: {entry, shown}` (data-model §3).
+The 008 frame (`workbench-review.ts`): the review returns `{action, plan, workbenchToken}`. The token lasts 60 s and is single-use. The run observes again and compares the bound with `Bun.deepEquals`. A difference gives `STALE_REVIEW` `revert-changed`. A "Compare with" change between the review and the run is no bound difference: the History refresh drops the reviewed listing, so the run gives `UNKNOWN_TARGET` before the compare (tasks.md T020). The 6 actions join `REVERT_ACTIONS`. The review context gains `commits: {entry, shown}` (data-model §3).
 
 Binding to the working state: `snapshotId` must be the current snapshot. The canonical raw index digest must equal the snapshot's, else `STALE_SELECTION`. Then a fresh `ls-files -z --stage -v -- <paths>` read, file facts with streamed digests, and a batched status re-read of all target paths with `sameEntries`. Any difference gives `STALE_SELECTION` before the dialog.
 
@@ -129,13 +129,13 @@ Data-model §5.4. One directional rule set serves both directions: "from" = C at
 
 ### D4 Added, deleted, renamed, and other rows
 
-Data-model §5.1 table. An added file never goes through `merge-file` (research R2 P2 f). A rename merges at the new path, removes the new path, and adds the old path. A rename with unstaged changes refuses `unstaged-changes` (main-session decision 6). A modified file without an index entry refuses `not-tracked`.
+Data-model §5.1 table. An added file never goes through `merge-file` (research R2 P2 f). A rename merges at the new path, removes the new path, and adds the old path. A rename with unstaged changes refuses `unstaged-changes` (main-session decision 6). A modified file without an index entry refuses `not-tracked`, also with a name on disk. A rename revert deletes the new path, so that path needs the 1 MiB delete rule.
 
 ### D5 Hunks and lines
 
-Data-model §6. `subHunk` with the `unstage` rule, `applyToContent` on the C blob, the fit proof, then D3 with that theirs. 1 hunk per action. Status `R` refuses `rename`.
+Data-model §6. `subHunk` with the `unstage` rule, `applyToContent` on the C blob, the fit proof, then D3 with that theirs. 1 hunk per action. Status `R` refuses `rename`. A partial selection keeps the 004 `subHunk` byte order, as 008 "Revert lines" does. Example: the commit replaced lines 5 to 7 with c5 to c7. A revert of line 6 gives "line 6, c5, c7", and a pick of line 6 gives "line 5, line 7, c6" (spec FR-031, research R7 "WP3 findings").
 
-Forward lines (data-model §6.1): `subHunk` with the `stage` rule, `applyToContent(P, sub, false)`, the forward fit proof (all hunks on P give C), then D3 with base P and the built theirs. Status `A` refuses `new-file` in both the service (`line-patch.ts` `subHunk`) and the renderer (`hunk-mapping.ts` `pickLines`), because both refuse new files today only for `unstage`. Status `D` refuses `deleted-file`, and `R` refuses `rename`. An exact shortcut per direction refuses `nothing-to-revert`: ours = C for a pick, ours = P for a revert.
+Forward lines (data-model §6.1): `subHunk` with the `stage` rule, `applyToContent(P, sub, false)`, the forward fit proof (all hunks on P give C), then D3 with base P and the built theirs. Status `A` refuses `new-file` by the listing status: in the service in `history-revert.ts`, and in the renderer in `CommitChanges.tsx` before `pickLines`. `subHunk` (`line-patch.ts`) and `pickLines` (`hunk-mapping.ts`) stay unchanged. A new-file refusal there would break 004 line staging of untracked and intent-to-add files (spec FR-066, research R7 T065 row). Status `D` refuses `deleted-file`, and `R` refuses `rename`. An exact shortcut per direction refuses `nothing-to-revert`: ours = C for a pick, ours = P for a revert.
 
 ### D6 Action 2
 
@@ -148,11 +148,11 @@ Data-model §5.5. Action 2 with target C: `M` and `A` set the C entry and check 
 ### D7 Refusal order
 
 1. Frame: `OPERATION_IN_PROGRESS` or `unknown-operation`.
-2. Memory-only checks: `UNKNOWN_TARGET`, `INVALID_REQUEST`, `STALE_SELECTION` (`patchId`), `shallow`, `limit`.
+2. Memory-only checks: `UNKNOWN_TARGET` for the listing, then `shallow`, then the file IDs (`INVALID_REQUEST`, `UNKNOWN_TARGET`), `STALE_SELECTION` (`patchId`), and `limit`. A shallow listing holds no file, so `shallow` comes before the file IDs.
 3. Snapshot: a limited snapshot gives its completeness code. Unmerged entries give `CONFLICTED`.
 4. Index lock: `LOCKED` with the 001 remedy.
 5. Index: the digest differs from the snapshot (`STALE_SELECTION`); eligibility as an index part (`sparse-index`, `split-index`, `index-change-hook`, the monitor reasons, WSL `shared-repository`, all as `UNSUPPORTED_HUNK_PROFILE`); the policy fingerprint differs (`STALE_SELECTION`).
-6. Repository configuration: `merge-renormalize` (actions 1 and 3, and lines in both directions).
+6. Repository configuration: `merge-renormalize` (actions 1 and 3, and lines in both directions). `git config get` exit 1 means that the key is not set (`absent`).
 7. Per file, in this order:
    - from the listing: `submodule`, `symlink`, `type`, `path`; forward lines also `new-file` for status `A`;
    - from the snapshot entry: the 008 support reasons;
@@ -161,11 +161,11 @@ Data-model §5.5. Action 2 with target C: `M` and `A` set the C entry and check 
    - `attributes`, then `encoding` (actions 1 and 3, and lines in both directions). The `check-attr` reads of the `merge` attribute run here too, but `merge-attribute` refuses only at the merge step below;
    - file-fact reasons, `in-the-way`, `nested-repository`;
    - action rules: `not-tracked`, `overlap` (state rules), `unstaged-changes`, `untracked`, `mode`; action 3 uses the mirrored table (data-model §5.4); action 4 uses the action 2 rules plus the no-write rule;
-   - missing objects (`OBJECT_MISSING`), then `size`: action 3 checks P, C, the index blob, and an unstaged working file; forward lines check the P blob; action 3 deletes (`D` rows and the old path of a rename) need at most 1 MiB; action 4 has no size check;
+   - missing objects (`OBJECT_MISSING`), then `size`: action 3 checks P, C, the index blob, and an unstaged working file; forward lines check the P blob; action 1 deletes (`A` rows and the new path of a rename) and action 3 deletes (`D` rows and the old path of a rename) need at most 1 MiB; action 4 has no size check;
    - `ident` (unstaged working side);
    - round-trip proof (unstaged working side, data-model §5.1): `line-endings`;
    - merge step, per side (index side and working side): the exact shortcuts of data-model §5.1 first (ours = base, and ours = theirs for "no change"). For hunks and lines, the line shortcut of data-model §6 and §6.1 also runs here: ours = P for a revert, or ours = C for a cherry-pick, refuses `nothing-to-revert` before the `merge-attribute` check (spec FR-050). A shortcut runs no merge, so the `merge` attribute does not apply. When a side needs `merge-file`, a `merge` value other than `unspecified` refuses `merge-attribute` before the merge runs (actions 1 and 3, and lines in both directions; spec FR-050). Example: `*.png binary` unchanged since C reverts exactly; `*.png binary` changed since C refuses `merge-attribute`;
-   - merge results: `overlap`, then exit 255. For actions 1 and 3, an exit 255 refuses with the 001 support reason `binary` only when two facts hold: the numstat record of the row gives `-` for the counts, and the 008 `check-attr` reads give `diff` = `unspecified` for each path of the row (spec FR-019, FR-059). A `diff` value of `set`, `unset`, or a driver name gives `cannot-merge`. Every other exit 255 refuses `cannot-merge`. The numstat source is `commitNumstatArgs` in `commands.ts`: `diff-tree --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty -M -l1000 <P> <C> -- <paths>` for the exit-255 rows, with the path, or the new path and the old path of a rename. The parser is `numstatRecords` in `commit-changes.ts`, the parser of `readCommitFile`. The `binary` flag of `readCommitFile` comes from the same record. A missing record for a row, or output that the parser rejects, gives `MALFORMED_GIT_OUTPUT`. Output above the collector bound gives `OUTPUT_LIMIT`. A non-zero exit gives `GIT_FAILED`. The `diff` attribute rule is unverified: the T009 binary row did not run in WP2, and T067 runs it;
+   - merge results: `overlap`, then exit 255. For actions 1 and 3, an exit 255 refuses with the 001 support reason `binary` only when two facts hold: the numstat record of the row gives `-` for the counts, and the 008 `check-attr` reads give `diff` = `unspecified` for each path of the row (spec FR-019, FR-059). A `diff` value of `set`, `unset`, or a driver name gives `cannot-merge`. Every other exit 255 refuses `cannot-merge`. The numstat source is `commitNumstatArgs` in `commands.ts`: `diff-tree --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty -M -l1000 <P> <C> -- <paths>` for the exit-255 rows, with the path, or the new path and the old path of a rename. The parser is `numstatRecords` in `commit-changes.ts`, the parser of `readCommitFile`. The `binary` flag of `readCommitFile` comes from the same record. A missing record for a row, or output that the parser rejects, gives `MALFORMED_GIT_OUTPUT`. Output above the collector bound gives `OUTPUT_LIMIT`. A non-zero exit gives `GIT_FAILED`. T067 checked the `diff` attribute rule on Windows and WSL (research R7): no row mislabels a file;
    - check-in proof (after the smudge, data-model §5.1): `line-endings`.
 8. Status re-read: `STALE_SELECTION`.
 9. Whole set: `nothing-to-revert` (actions 1 to 4, and lines in both directions; scope decision 5 adds action 2).
@@ -191,12 +191,14 @@ Contract Δ3 `runWorkbench`. The run writes each needed blob again, publishes th
 - Commit file tree (`CommitChanges.tsx`): multi-select (`aria-multiselectable`, Ctrl+click, Shift+click, Shift+Up and Shift+Down). The pure mark calculation moves from `ChangesPane.tsx` into `markIds()` in `changes/file-tree.ts`, and both lists use it. A row menu opens with a right click, Shift+F10, and the Menu key, built with `ActionMenu`.
 - New key scope `commitFileList` in `shortcuts.ts`: R = `revertCommitChange`, Shift+R = `resetToParent`, S = `cherryPickChange`, Shift+S = `resetToCommit`. Ctrl+R stays global. The History list keys are in other scopes, so no conflict exists. `CommitChanges.tsx` returns early on Shift, so the Shift+R and Shift+S handling goes before that return.
 - In the History diff, S reuses the existing `stageLines` action of scope `diff`, as R reuses `revertLines`. A second S entry in scope `diff` is forbidden: `BY_KEY` keeps one action per scope and key, so it would break Commit-view staging and the 005 and 008 shortcut tests (control mutation 16).
-- History diff (`CommitDiff`): `PatchView` gets `hunkAction` "Revert hunk…" per hunk, plus `lines` and `onLines`. For added, deleted, and renamed files, the hunk items show disabled with the spec FR-032 and FR-062 reason. `pickLines(…, "unstage", change)`. R uses the selected lines, else the anchored hunk, else "No hunk is selected." The diff scope already maps R. S does the same for the forward review with `pickLines(…, "stage", change)`, which must refuse status `A` too.
+- History diff (`CommitDiff`): `PatchView` gets `hunkAction` "Revert hunk…" per hunk, plus `lines` and `onLines`. For added, deleted, and renamed files, the hunk items show disabled with the spec FR-032 and FR-062 reason. `pickLines(…, "unstage", change)`. R uses the selected lines, else the anchored hunk, else "No hunk is selected." The diff scope already maps R. S does the same for the forward review with `pickLines(…, "stage", change)`. The listing status refuses `A`, `D`, and `R` rows before `pickLines`, so `pickLines` stays unchanged.
 - Row menu: a "Copy path" group first (spec FR-022a), then the destructive group in this order: revert (R), cherry-pick (S), reset to the parent (Shift+R), reset to this commit (Shift+S). The hunk "More actions" group holds the revert items and then the cherry-pick items.
 - "Copy path" (spec FR-022a): one item without a key. It reuses the label of the Changes row menu item (`ChangesPane.tsx`) and the `useCopy` hook that `CommitChanges.tsx` already imports. It copies one path per row of the D12 target set, joined with `"\n"` in tree order, with the new path of a rename. The join of several marked paths is new code. On a folder row, it copies the folder's own path, as the Changes rule does: `row.kind === "file" ? row.entry.path : row.path`. Marks hold only file rows. On a folder row, the destructive items show as disabled with the spec FR-045 folder reason. Feature 013 replaces it with its "Copy path(s) ▸" submenu.
 - Dialogs: `AlertConfirm` (`RevertConfirm.tsx`). The `local` and `later` lists go in the children. Cancel has the first focus, Enter does nothing, and the dialog keeps "You cannot undo this."
 - Wiring: `Workbench.tsx` passes a `revert` prop to `CommitChanges` that uses `trackRevertReview` and `trackRevertRun`. These give progress, Cancel within 1 s, and paused polls.
-- After a run: Changes refreshes through `workbench.ended`. History keeps the commit, the listing, and the diff. The line selection clears on success.
+- Snapshot rule (T029, research R7): reviews use `workspace.snapshotId`. While no status read exists, or the read is incomplete or reconciling, every action shows the 008 busy reason of that state and sends no review. Without a read, the reason is "A status page is still loading."
+- Marks under a collapsed folder stay, as in the Changes list (004 multi-select rule). A key or a menu item on a visible marked row acts on all marked rows, and the modal lists them all (spec FR-022a).
+- After a run: Changes refreshes through `workbench.ended`. History keeps the commit, the listing, and the diff. The six actions never change refs, so the run end does not refresh History (spec FR-042). The frontend change after fecbe41d implements this rule. The line selection clears on success.
 
 ### D11 Texts
 
@@ -237,6 +239,8 @@ Modals:
 - Hunk modal: title "Revert this hunk of <commit> in <file>?", button "Revert hunk", with the lines text above.
 - One-line forms: "1 line" and the button "Revert line".
 - "and <m> more files." (the 008 `MORE_FILES` form, "and 1 more file." for 1).
+
+Progress and expiry (forward actions): "Cherry-picking…", "Resetting…", "Select Cherry-pick again.", and "Select Reset again.".
 
 Refusals:
 - `overlap` for an added file (status `A`): "<file> changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-016).
@@ -295,7 +299,7 @@ Git oracles in `tests/git/history-revert-*.test.ts`, on scratch copies:
 Fixtures: the P2 and P3 cases, the P4 attributes, a root commit, merge parent 2, a shallow clone, a promisor clone with a missing object, a blocked rename back, letter-case names, a nested `.git`, an index folder and file conflict, the 10,000-file limit, and a repository-program fixture (spec FR-003): a hook, a `core.fsmonitor` command, and a textconv driver that each write a marker file. Interrupt and stale fixtures use `revertCheckpoint`.
 
 Control mutations (each must turn its suite red):
-1. Swap ours and theirs.
+1. Let the exact shortcut give ours for ours = base. The swap of ours and theirs in `merge-file` is an equivalent mutant: Git gives the same object ID for both orders (research R7). This is a known limit.
 2. Treat exit 1 as clean.
 3. Skip the round-trip proof (a mixed-EOL fixture).
 4. Take the `--batch --filters` header size (an `autocrlf` fixture).
@@ -312,7 +316,7 @@ Control mutations (each must turn its suite red):
 15. Give a merged entry the base mode in place of the current index mode.
 16. Add a second S entry to the key scope `diff`.
 17. Drop the `A` refusal for forward lines.
-18. Drop the composition check on the History key path: `scopedAction` in `src/frontend/keyboard/shortcuts.ts`, which the `CommitChanges.tsx` key handler calls. Before T049, T045 records the keydown fields `key`, `keyCode`, and `isComposing` that the CDP composition really produces, as `OBSERVATION T045` lines. T049 chooses the target from that record. When the keydowns carry `isComposing` true, the mutation drops the `isComposing` check. When they carry `keyCode` 229 or `key: "Process"`, the mutation drops that check instead. The chosen mutation must turn the IME case red, and the same case must be green with the correct code. Mutation 18 runs in a scratch copy of the source, never in a tracked file. It prints `ORIGIN` and the SHA-256 for both builds, and the two values differ. It reruns the IME case on the unmutated rebuild. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified". T049 then stops and asks the user for a waiver.
+18. Drop the composition check on the History key path: `scopedAction` in `src/frontend/keyboard/shortcuts.ts`, which the `CommitChanges.tsx` key handler calls. Before T049, T045 records the keydown fields `key`, `keyCode`, and `isComposing` that the CDP composition really produces, as `OBSERVATION T045` lines. T049 chooses the target from that record. Only the `isComposing: true` branch is a mutation target: the mutation drops the `isComposing` check. A record with `keyCode` 229 or `key: "Process"` and `isComposing` false, or a record with no keydown, gives mutation 18 no target. Then T049 stops, row VI reads "VI not met: packaged IME unverified", and the user picks (a) a new test-first WP5 task that adds an explicit `keyCode` 229 and `key: "Process"` guard to `scopedAction`, which mutation 18 then drops, or (b) a waiver. The chosen mutation must turn the IME case red, and the same case must be green with the correct code. Mutation 18 runs in a scratch copy of the source, never in a tracked file. It prints `ORIGIN` and the SHA-256 for both builds, and the two values differ. It reruns the IME case on the unmutated rebuild. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified". T049 then stops and asks the user for a waiver.
 
 ### D14 Earlier spec lines and docs
 
@@ -355,11 +359,12 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 ## Open items and reviewer defaults
 
 - The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). The D11 "Not shown (pending the user's review)" texts, the forward texts, the S and Shift+S keys, and the follow-up boards (T066) wait for the user's review.
-- Action 4 deletes a file above 1 MiB with only its size and last-write time bound, as action 2 does. T066 puts the action 4 case on the user-review list.
-- The T009 forward rows ran on 2026-11-25 (research R7). Research R6 lists the forward claims that stay unverified. The `diff` attribute condition of the `binary` rule (D7) stays unverified: the T009 binary row did not run in WP2, and T067 runs it.
+- Actions 2 and 4 delete a file above 1 MiB with only its size and last-write time bound. Decision (2026-11-26): the general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025). T066 puts both points on the user-review list.
+- `nested-repository`: `RevertRefusedFile` has no such reason, so the review refuses the whole set without a file list. An earlier refused file of the set then does not show its reason. Known limit (research R7 "WP3 findings").
+- The T009 forward rows ran on 2026-11-25, and the T067 binary row on 2026-11-26 (research R7). Research R6 lists the forward claims that stay unverified.
 - Packaged IME: constitution VI passes only with the T045 CDP evidence and a red control mutation 18 (T049). Without both, row VI reads "VI not met: packaged IME unverified". It does not read Pass. The row adds "; user waiver recorded" only after a user waiver exists, with its date in research.md R7. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap.
 - `merge.renormalize`: the T010 oracle fixture differs from `git revert` (research R7). The refusal stays (spec FR-051).
-- Retained patches: each listing keeps only the patch of its last `readCommitFile` (contract Δ3, Δ5; task T068).
+- Retained patches: each listing keeps only the patch of its last `readCommitFile` (contract Δ3, Δ5; tasks T068a and T068b).
 - Skipped on purpose: removing empty folders after a delete; following later renames (refused `not-tracked`); a rename back with unstaged changes; a `bytes` write to an absent target; a review cap for merges.
 
 ## Phases
@@ -373,7 +378,7 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 | WP1 | `envelope.ts`, `errors.ts`, schemas, contract tests | WP0 | implementer |
 | WPd1 | the forward contracts: `envelope.ts`, `channel.ts`, `trust/ask.ts`, schemas, `history-pick-contract.test.ts` (T056 to T058) | WP1, WPd0 | implementer |
 | WP2 | `revert.ts`, `multi-publish.ts`, `workbench-review.ts`, `commit-changes.ts`, `commands.ts`, `session.ts`, 008 regression tests | WP1, WPd1 | implementer-xhigh |
-| WP3 | `history-revert.ts`, `commit-changes.ts` (T068b), `tests/git/history-revert-*`, `tests/git/history-pick-*`, `tests/git/history-reset-commit.test.ts` | WP2 | implementer-xhigh |
+| WP3 | `history-revert.ts` (`observeHistory` with its status pre-pass, `pathReason`), `revert.ts` (`runRevert` `staleStop` and the delete outcome, `FilePlan.pair`, the `indexPartOf` fallback; T025), `commit-changes.ts` (T068b), `tests/git/history-revert-*`, `tests/git/history-pick-*`, `tests/git/history-reset-commit.test.ts` | WP2 | implementer-xhigh |
 | WP4 | `process_requests.rs` gate and its test | — | implementer (local Rust) |
 | WP5 | `CommitChanges.tsx`, `history-revert-text.ts`, `shortcuts.ts`, `Workbench.tsx`, `trust/ask.ts`, `file-tree.ts`, `ChangesPane.tsx`, frontend tests | WP1, T004 | frontend-implementer |
 | WP6 | app-folder override, packaged and perf tests | WP3, WP4, WP5 | implementer writes, scout runs |
@@ -388,6 +393,10 @@ WP2 changes:
 - `commands.ts` gains `merge-file`, `hash-object -w` with and without filters, `check-attr merge`, `ls-files -v` with paths, and the `config get --type=bool` read.
 
 - `workbench-review.ts` `REVERT_ACTIONS` gains the 6 actions, and `started()` maps them to the 008 markers (D9).
+
+WP3 changes (T025):
+- `revert.ts` `runRevert`: a delete path that the published index part removed and whose file keeps its review digest gives `unstaged-only`. `staleStop` gives it the code `stale` when a stale earlier write stopped the run (data-model §9).
+- `history-revert.ts`: the `observeHistory` status pre-pass refuses a staged rename outside the row pair with `STALE_SELECTION`. `pathReason` lets the exact pair follow the `R` rows. `FilePlan.pair` and the `indexPartOf` fallback keep both rename paths in one status process.
 
 Run order (scope decision 7): WPd0 and WPd1 first in this branch, then WP2 (grown), WP3 (grown), WP5 (grown), WP6, and WP7.
 

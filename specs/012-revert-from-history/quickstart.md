@@ -33,5 +33,5 @@ This guide lists the checks that prove the feature end to end. The test files an
 ## Expected safety results
 
 - Every refusal leaves the index digest and every working byte unchanged (SC-006).
-- A change between the review and the run gives `STALE_REVIEW` `revert-changed`, and nothing changes (SC-007).
+- A change between the review and the run gives `STALE_REVIEW` `revert-changed`, and nothing changes (SC-007). A "Compare with" change gives `UNKNOWN_TARGET`, because the History refresh drops the reviewed listing.
 - No `.orig` file, no conflict marker, and no `index.lock` stay after any run.

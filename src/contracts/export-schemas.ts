@@ -43,6 +43,8 @@ import {
   ReadDictionaryResult,
   ReadIgnoreFileResult,
   ReadSubmoduleChangeResult,
+  ReadTreeFileResult,
+  ReadTreeResult,
   ReadSubmoduleWorkResult,
   ReadEntriesResult,
   ReadHistoryRowsResult,
@@ -129,6 +131,9 @@ export const EXPORTED = {
   "open-licence-link-result": OpenLicenceLinkResult,
   // Feature 007 contracts/release.md §5.
   "open-release-link-result": OpenReleaseLinkResult,
+  // Feature 014 contract Δ3 and Δ10.
+  "read-tree-result": ReadTreeResult,
+  "read-tree-file-result": ReadTreeFileResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,

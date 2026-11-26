@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 67] = [
+pub const OPERATIONS: [&str; 69] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -96,6 +96,9 @@ pub const OPERATIONS: [&str; 67] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 014 contract Δ1.
+    "readTree",
+    "readTreeFile",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -1115,6 +1118,24 @@ pub async fn read_blame(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readBlame", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_tree(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readTree", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_tree_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readTreeFile", request.body().clone()).await
 }
 
 #[tauri::command]

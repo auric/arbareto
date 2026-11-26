@@ -72,7 +72,8 @@ describe("contract Δ9 codes", () => {
 
   test("each new code has exactly its contract reasons", () => {
     expect([...errors.HISTORY_CHANGED_REASONS]).toEqual(["order", "topology"]);
-    expect([...errors.UNSUPPORTED_FILTER_TEXT_REASONS]).toEqual(["line-break", "nul", "quote-end", "length"]);
+    // Feature 014 contract Δ9 adds `path` and `path-repeat`.
+    expect([...errors.UNSUPPORTED_FILTER_TEXT_REASONS]).toEqual(["line-break", "nul", "quote-end", "length", "path", "path-repeat"]);
     expect([...errors.SEARCH_UNSUPPORTED_REASONS]).toEqual(["matching"]);
   });
 

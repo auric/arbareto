@@ -1,0 +1,235 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "treeId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "oid": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "folders": {
+          "minItems": 1,
+          "maxItems": 65,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "folderId": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "pathBytes": {
+                "type": "string",
+                "format": "base64",
+                "contentEncoding": "base64",
+                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+              },
+              "entries": {
+                "maxItems": 100000,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "record": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 99999
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "folder",
+                        "file",
+                        "executable",
+                        "link",
+                        "submodule"
+                      ]
+                    },
+                    "nameBytes": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "base64",
+                      "contentEncoding": "base64",
+                      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                    }
+                  },
+                  "required": [
+                    "record",
+                    "kind",
+                    "nameBytes"
+                  ],
+                  "additionalProperties": false,
+                  "title": "TreeEntry"
+                }
+              },
+              "completeness": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "const": "complete"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "additionalProperties": false,
+                    "title": "FolderComplete"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "const": "limited"
+                      },
+                      "code": {
+                        "type": "string",
+                        "const": "OUTPUT_LIMIT"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "STATUS_LISTING_BYTES",
+                          "STATUS_LISTING_RECORDS",
+                          "FILE_TREE_RETAINED_RECORDS",
+                          "COMMIT_CHANGES_RESULT_BYTES"
+                        ]
+                      },
+                      "shown": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "code",
+                      "reason",
+                      "shown"
+                    ],
+                    "additionalProperties": false,
+                    "title": "FolderLimited"
+                  }
+                ],
+                "title": "FolderCompleteness"
+              }
+            },
+            "required": [
+              "folderId",
+              "pathBytes",
+              "entries",
+              "completeness"
+            ],
+            "additionalProperties": false,
+            "title": "TreeFolder"
+          }
+        },
+        "revealed": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "folderId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "record": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 99999
+                }
+              },
+              "required": [
+                "folderId",
+                "record"
+              ],
+              "additionalProperties": false,
+              "title": "RevealedEntry"
+            },
+            {
+              "type": "string",
+              "const": "absent"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "limited"
+                },
+                "folderId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
+              "required": [
+                "state",
+                "folderId"
+              ],
+              "additionalProperties": false,
+              "title": "RevealedLimited"
+            }
+          ],
+          "title": "Revealed"
+        }
+      },
+      "required": [
+        "treeId",
+        "oid",
+        "folders"
+      ],
+      "additionalProperties": false,
+      "title": "FileTree"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "remedy": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "remedy"
+      ],
+      "additionalProperties": false,
+      "title": "InspectionObjectMissing"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "FILE_TREE_REVEAL_DEPTH"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "FileTreeRefused"
+    }
+  ],
+  "title": "ReadTreeResult"
+}

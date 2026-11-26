@@ -1,0 +1,5 @@
+{
+  "schema": "read-tree-result",
+  "expected": "valid",
+  "text": "{\"remedy\":{\"text\":\"Fetch the missing objects.\"}}"
+}

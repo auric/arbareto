@@ -1740,7 +1740,9 @@
             "removeDictionary",
             "setSpelling",
             "openLicenceLink",
-            "openReleaseLink"
+            "openReleaseLink",
+            "readTree",
+            "readTreeFile"
           ]
         },
         "state": {

@@ -93,6 +93,9 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   openSubmodule: (b) => b.openSubmodule({ repositoryId: id(), path: "lib/core" }),
   readSubmoduleChange: (b) => b.readSubmoduleChange(gen(), { source: { kind: "workspace", snapshotId: id(), entryId: id() } }),
   readSubmoduleWork: (b) => b.readSubmoduleWork(gen(), { snapshotId: id(), page: 1 }),
+  // Feature 014 contract Δ1.
+  readTree: (b) => b.readTree(gen(), { viewId: id(), oid: "0123456789abcdef0123456789abcdef01234567", reveal: "src/a.ts" }),
+  readTreeFile: (b) => b.readTreeFile(gen(), { treeId: id(), folderId: id(), record: 3 }),
   // Feature 006 contract Δ1.
   listDictionaries: (b) => b.listDictionaries(),
   readDictionary: (b) => b.readDictionary({ language: "uk", file: "index.dic", offset: 1_048_576 }),

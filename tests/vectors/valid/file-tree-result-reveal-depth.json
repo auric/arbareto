@@ -1,0 +1,5 @@
+{
+  "schema": "read-tree-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"FILE_TREE_REVEAL_DEPTH\"}"
+}

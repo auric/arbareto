@@ -955,6 +955,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       if (head.state === "unborn") return answered(request, { result: "failed", code: "BLAME_UNAVAILABLE", value: { reason: "no-history" } });
       const target = { commit: head.oid, path: new Uint8Array(Buffer.from(found.entry.pathBytes, "base64")) };
       run = (t) => blames.readBlame({ ...t, workspace, installation }, target, options, progress(t.operationId));
+    } else if ("treeId" in source) {
+      // Feature 014 contract Δ8: the service retains no tree before WP3, so every tree is unknown.
+      return reject(request.requestId, "UNKNOWN_TARGET");
     } else if (!("line" in source)) {
       // Contract Δ3: the generation is not checked, as for `{blameId, line}`.
       const target = blames.rerun(request.repositoryId, source.blameId);
@@ -1227,6 +1230,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
+    // Feature 014 WP3 adds the File tree reads.
+    readTree: undefined,
+    readTreeFile: undefined,
   };
 
   function receiveHandshake(frame: Fields) {

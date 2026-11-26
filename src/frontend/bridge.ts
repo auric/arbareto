@@ -163,6 +163,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
       call("readSubmoduleChange", target, payload, onProgress),
     readSubmoduleWork: <T extends Target<"readSubmoduleWork">>(target: Exact<"readSubmoduleWork", T>, payload: Payload<"readSubmoduleWork">, onProgress?: OnProgress) =>
       call("readSubmoduleWork", target, payload, onProgress),
+    // Feature 014 contract Δ1.
+    readTree: <T extends Target<"readTree">>(target: Exact<"readTree", T>, payload: Payload<"readTree">, onProgress?: OnProgress) => call("readTree", target, payload, onProgress),
+    readTreeFile: <T extends Target<"readTreeFile">>(target: Exact<"readTreeFile", T>, payload: Payload<"readTreeFile">, onProgress?: OnProgress) =>
+      call("readTreeFile", target, payload, onProgress),
     // Feature 006 contract Δ1.
     listDictionaries: (onProgress?: OnProgress) => call("listDictionaries", {}, {}, onProgress),
     readDictionary: (payload: Payload<"readDictionary">, onProgress?: OnProgress) => call("readDictionary", {}, payload, onProgress),

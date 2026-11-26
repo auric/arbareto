@@ -62,7 +62,8 @@ export type WslUnavailableReason = (typeof WSL_UNAVAILABLE_REASONS)[number];
 // Feature 002 contract Δ9: the reasons of the new codes.
 export const HISTORY_CHANGED_REASONS = ["order", "topology"] as const;
 export type HistoryChangedReason = (typeof HISTORY_CHANGED_REASONS)[number];
-export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length"] as const;
+// Feature 014 contract Δ9 adds `path` and `path-repeat` for the path filter.
+export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length", "path", "path-repeat"] as const;
 export type UnsupportedFilterTextReason = (typeof UNSUPPORTED_FILTER_TEXT_REASONS)[number];
 export const SEARCH_UNSUPPORTED_REASONS = ["matching"] as const;
 // Contract Δ9: the new `OUTPUT_LIMIT` reasons. Each is the export name of its `limits.ts` bound.
@@ -213,6 +214,11 @@ export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[
 // Feature 008 contract Δ9 adds `revert-changed`.
 export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed"] as const;
 export const UNKNOWN_TARGET_REASONS = ["absent"] as const;
+
+// Feature 014 contract Δ9: the new `OUTPUT_LIMIT` reasons, each the export name of its `limits.ts` bound, and the `readTreeFile` reasons.
+export const FILE_TREE_OUTPUT_LIMIT_REASONS = ["FILE_TREE_RETAINED_RECORDS", "FILE_TREE_REVEAL_DEPTH"] as const;
+export const TREE_FILE_REASONS = ["binary", "size", "lines", "path", "submodule"] as const;
+export type TreeFileReason = (typeof TREE_FILE_REASONS)[number];
 
 // Feature 006 contract Δ9: the reasons of `DICTIONARY_UNAVAILABLE`.
 export const DICTIONARY_UNAVAILABLE_REASONS = [

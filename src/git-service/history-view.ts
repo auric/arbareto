@@ -963,6 +963,9 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
 
     // Contract Δ3 `searchHistory`. It takes no read slot. A new search of the view cancels the old one (spec FR-030).
     search(request: Request<"searchHistory">): void {
+      const { text } = request.payload;
+      // Feature 014 T014 adds the path filter. Until then, a path search runs no Git process.
+      if (text === undefined || request.payload.paths !== undefined) return reject(request.requestId, "SERVICE_UNAVAILABLE");
       const view = find(request.repositoryId, request.payload.viewId);
       if (view === null) return reject(request.requestId, "UNKNOWN_TARGET");
       const previous = view.search?.running === true ? view.search : null;
@@ -970,7 +973,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       if (view.load !== null && view.load !== previous?.operationId) return reject(request.requestId, "BUSY");
       const { operationId, signal } = registry.start("searchHistory", request.requestId);
       // Spec SC-009: the text checks run before any Git process. The refusal carries the reason only (contract Δ9).
-      const checked = filterText(request.payload.text, FILTER_TEXT_BYTES);
+      const checked = filterText(text, FILTER_TEXT_BYTES);
       if (checked.kind !== "search") return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, checked.kind === "refused" ? { reason: checked.reason } : {});
       registry.apply(operationId, { type: "valid-read" });
       if (previous !== null) registry.cancel(previous.operationId);

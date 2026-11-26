@@ -431,6 +431,8 @@
             "nul",
             "quote-end",
             "length",
+            "path",
+            "path-repeat",
             "matching",
             "HISTORY_PARENTS_PER_COMMIT",
             "HISTORY_VIEW_COMMITS",

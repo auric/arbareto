@@ -218,3 +218,12 @@ export const DICTIONARY_LANGUAGE_MEMORY_BYTES = 256 * MIB;
 // Research.md R11: the working bytes (at most 1 MiB), the restored lines of the other side (at most 1 MiB), and one CR per restored diff line.
 export const REVERT_FILE_BYTES = 2 * COMPARED_RAW_VERSION_BYTES + CANONICAL_DIFF_LINES;
 export const REVERT_PROGRESS_EVENTS_PER_SECOND = 4;
+
+// Feature 014 contract Δ5 "Finite bounds". The 001 to 012 bounds above stay in force.
+// Paths of one `searchHistory` path filter, and their UTF-8 bytes together. Plan.md D2: the total keeps the argv below WINDOWS_COMMAND_LINE_UNITS.
+export const HISTORY_FILTER_PATHS = 32;
+export const HISTORY_FILTER_PATH_BYTES = 16 * KIB;
+// Retained tree records of one view, the root entries included.
+export const FILE_TREE_RETAINED_RECORDS = 100_000;
+// Data-model §5: the `/`-separated components of a `readTree` `reveal`.
+export const FILE_TREE_REVEAL_DEPTH = 64;

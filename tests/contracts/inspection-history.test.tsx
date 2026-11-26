@@ -144,7 +144,7 @@ type Mounted = { host: HTMLElement; view: HistoryView; inspection: Inspection; d
 // The Workbench passes the selected commit, and T068 reads only a commit that the current view selected.
 const rowOf = (oid: string) => Array.from({ length: 10 }, (_, i) => fakeOid(i)).indexOf(oid);
 const selectIn = (view: HistoryView, oid: string) => act(async () => view.select(oid, rowOf(oid), "full"));
-async function mountChanges(oid = fakeOid(2), profile: "wide" | "narrow" | "constrained" = "wide", given?: HistoryView): Promise<Mounted> {
+async function mountChanges(oid = fakeOid(2), profile: "wide" | "narrow" | "constrained" = "wide", given?: HistoryView, revert?: ChangesProps["revert"]): Promise<Mounted> {
   const view = given ?? (await historyView());
   await selectIn(view, oid);
   const double = inspectionDouble();
@@ -156,7 +156,7 @@ async function mountChanges(oid = fakeOid(2), profile: "wide" | "narrow" | "cons
       view={view}
       oid={o}
       profile={profile}
-      changes={<WithPanes inspection={inspection} view={view} oid={o} profile={profile} onTrust={async () => (trusts.push(1), true)} onBlame={(request) => blames.push(request)} />}
+      changes={<WithPanes inspection={inspection} view={view} oid={o} profile={profile} onTrust={async () => (trusts.push(1), true)} onBlame={(request) => blames.push(request)} revert={revert} />}
     />
   );
   const { host, rerender } = await show(node(oid));
@@ -518,8 +518,13 @@ describe("texts of plan.md D3 (spec FR-009 to FR-012)", () => {
 });
 
 describe("the diff header and body (spec FR-014)", () => {
-  test("path, <n> hunks, Copy path, Previous hunk, Next hunk, and Blame; PatchView gets no hunk action and no line selection", async () => {
-    const m = await loaded([{ path: "src/a.txt" }]);
+  // Feature 012 T034: flipped on purpose. Feature 012 spec FR-029 and FR-030 give the History diff the hunk action and the line selection.
+  test("path, <n> hunks, Copy path, Previous hunk, Next hunk, and Blame; PatchView gets the feature 012 hunk action and line selection", async () => {
+    const revert = { reason: null, quiet: false, review: async () => null, run: async () => null, onStatus: () => {} };
+    const mounted = await mountChanges(fakeOid(2), "wide", undefined, revert);
+    const result = changesResult(mounted.viewId, fakeOid(2), [{ path: "src/a.txt" }]);
+    await answer(mounted.double.last("readCommitChanges"), succeeded(result));
+    const m = { ...mounted, result };
     await answer(m.double.last("readCommitFile"), succeeded(fileResult(m.result.changesId, 0)));
     const header = diff(m.host).querySelector<HTMLElement>('[data-slot="diff-header"]')!;
     expect(text(header)).toContain("src/a.txt");
@@ -529,8 +534,8 @@ describe("the diff header and body (spec FR-014)", () => {
     expect(header.querySelector('[aria-label="Previous hunk"]')!.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp");
     expect(header.querySelector('[aria-label="Next hunk"]')!.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowDown");
     const stub = diff(m.host).querySelector('[data-slot="patch-double"]')!;
-    expect(stub.getAttribute("data-hunk-action")).toBe("false");
-    expect(stub.getAttribute("data-lines")).toBe("false");
+    expect(stub.getAttribute("data-hunk-action")).toBe("true");
+    expect(stub.getAttribute("data-lines")).toBe("true");
     expect(text(diff(m.host))).not.toMatch(/Stage|Unstage/);
   });
 

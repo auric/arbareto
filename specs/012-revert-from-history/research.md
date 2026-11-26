@@ -108,7 +108,7 @@ Method A: merge the clean (blob) forms, with ours = `hash-object -w --path=f.txt
 | Added files | Without the "Also delete new files" tick, the file is only unstaged. With it, the file is deleted from disk, and the index entry can stay. | Action 2 removes the index entry and deletes the file in one review. The modal states it (spec FR-026). |
 | Renames | To the parent: checks out the old path; the tick deletes the new path. | Action 2 restores the old path and deletes the new path (spec FR-027). |
 | Confirmation | Always. "Are you sure you want to reset all selected files to {0}?", buttons "Reset" and "Cancel", the hint "This will delete any uncommitted work." No list of local changes. | Always, with Cancel focused and no default button (008 FR-008). The modal lists each file whose local or later changes get lost (spec FR-025). |
-| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (approved with the mockup on 2026-11-25). S = action 3. Shift+S = action 4 (scope decision 3). |
+| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (approved through the defaults list on 2026-11-25, spec Session 2026-11-25 (scope)). S = action 3. Shift+S = action 4 (scope decision 3). |
 | Lines on a commit diff | "Reset selected line(s)" (R) applies an inverted patch through `git apply --3way --index --whitespace=nowarn`. No confirmation on a commit diff. "Stage selected line(s)" (S) applies the lines forward (a line cherry-pick). | Hunks and lines revert through a three-way file merge on the clean forms (plan D5). Always a modal. S applies hunks and lines forward through the same merge with base P and theirs C (plan D5, scope session). |
 | Conflicts | `--3way` can leave conflict markers and starts the merge-conflict handler. | Any conflict refuses before any change (spec FR-012). Arbareto never writes markers. |
 | Cherry pick changes | One item, one file, `git apply --3way --index` forward. | Action 3 (S) for one or several files, through `merge-file` with base P and theirs C. Any conflict refuses. Excluded before the scope session of 2026-11-25. |
@@ -124,8 +124,8 @@ Each decision gives the choice, the reason, and the other options.
 
 - Decision: action 1, hunks, and lines run `git --no-lazy-fetch merge-file --object-id --diff-algorithm=histogram <ours> <C> <P>` without `-p`. Git writes the result blob and prints its ID.
 - Reason: P1 to P3 show the exit code alone decides clean, conflict, and error. The result equals `git revert` in every clean P2 case. The blob form keeps the bytes out of the service and gives an ID for the index entry at once.
-- Exit mapping: 0 = clean; 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit (129 and others) = `GIT_FAILED`.
-- `--diff-algorithm=histogram`: the `ort` default (git-merge docs). It brings the verdicts closer to `git revert`. Control mutation 10 needs a fixture where `myers` and `histogram` differ. No such fixture exists yet (R6).
+- Exit mapping: 0 = clean; 1 to 127 = `overlap`; 255 = the 001 support reason `binary` for actions 1 and 3 only when the numstat record of the row gives `-` and `diff` is `unspecified` for each path of the row (plan.md D7, spec FR-019, FR-059), else `cannot-merge`; any other exit (129 and others) = `GIT_FAILED`.
+- `--diff-algorithm=histogram`: the `ort` default (git-merge docs). It brings the verdicts closer to `git revert`. Control mutation 10 uses the T010 fixture where `myers` and `histogram` differ (R7, `algorithms.verdict-differs`).
 - Rejected: `git apply -R --3way` (P5: no fuzz, a moved context fails, and `--3way` writes markers). `git revert --no-commit` on a temporary worktree (it refuses dirty files, P2 d and e, and it writes a whole index). A TypeScript diff3 (a copy of Git logic, and the 001 rule says Git decides).
 
 ### R4.2 Two merges per file: index side and working side
@@ -164,15 +164,15 @@ Each decision gives the choice, the reason, and the other options.
 
 ### R4.7 Refusals the design adds
 
-- `merge` attribute: action 1, hunks, and lines refuse a path whose `merge` attribute is set in the working files or the index (`check-attr` and `check-attr --cached`). `merge-file` ignores the attribute (DeepWiki, not checked in the Git source), so the result can differ from `git revert`. Action 2 runs no merge and stays available.
-- `merge.renormalize` (main-session decision 2): action 1, hunks, and lines refuse when the configuration sets it to true. The key comes from the exact parse of `config list --show-scope --show-origin -z` that the snapshot already reads. When the key exists, `git config get --type=bool -z merge.renormalize` gives the canonical value `true` or `false`. Other output gives `MALFORMED_GIT_OUTPUT`. Task T009 (WP2) runs an oracle fixture, and T010 records it. When its result equals `git revert`, the plan may drop the refusal and record the fixture.
+- `merge` attribute: actions 1 and 3, and hunks and lines in both directions, refuse a path whose `merge` attribute has a value other than `unspecified` in the working files or the index (`check-attr` and `check-attr --cached`). The refusal applies only when a side of the path needs `merge-file`. The exact shortcuts run first and run no merge, so the attribute does not apply to them (spec decision 13, FR-050). `merge-file` ignores the attribute: with `merge=union`, `git revert` gives another result than `merge-file`, and `merge-file` equals the revert without the attribute (R7, `union.*`). Actions 2 and 4 run no merge and stay available.
+- `merge.renormalize` (main-session decision 2): actions 1 and 3, and hunks and lines in both directions, refuse when the configuration sets it to true. The key comes from the exact parse of `config list --show-scope --show-origin -z` that the snapshot already reads. When the key exists, `git config get --type=bool -z merge.renormalize` gives the canonical value `true` or `false`. Other output gives `MALFORMED_GIT_OUTPUT`. The T010 oracle fixture gives another result than `git revert` with the key set to true (R7, `renormalize.*`). So the refusal stays (spec FR-051).
 - `shallow`: a listing with `base` null (005 commit-changes) refuses the whole action with `shallow`.
 - `nested-repository`: for an absent target, a `.git` name in an existing parent folder refuses (2026-11-06 rule, 004 spec). 008 does not change.
-- A failed object write: `hash-object -w` with a non-zero exit gives `GIT_FAILED` with the 001 remedy. A `merge-file` write error exits 255 and refuses `cannot-merge` (R5).
+- A failed object write: `hash-object -w` with a non-zero exit gives `GIT_FAILED` with the 001 remedy. A `merge-file` write error exits 255. It refuses `cannot-merge`, or `binary` only when both facts of the plan.md D7 `binary` rule hold for the row (R5).
 
 ### R4.8 Keys
 
-- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user approved this default with the mockup on 2026-11-25.
+- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user approved this default through the defaults list on 2026-11-25 (spec Session 2026-11-25 (scope)). No board shows Shift+R.
 - Decision (scope decision 3): S = action 3 (`cherryPickChange`), Shift+S = action 4 (`resetToCommit`), in scope `commitFileList`. In the History diff, S reuses the existing `stageLines` action of scope `diff` (`shortcuts.ts`), because `BY_KEY` keeps one action per scope and key. A second S entry in scope `diff` would break Commit-view staging and the 005 and 008 shortcut tests.
 - Reason: Ctrl+R is global (`shortcuts.ts`). The History list keys are in other scopes. Git Extensions gives R to the reset; Arbareto gives R to the safer action.
 
@@ -191,11 +191,11 @@ Each decision gives the choice, the reason, and the other options.
 
 ### R4.11 Budgets
 
-The plan proposes the budgets of SC-010. They are fixed before the measurement (constitution VII). See plan.md "Budgets".
+The plan proposed the budgets of SC-010. The user approved them as proposed on 2026-11-26, before any measurement (constitution VII, task T043). See plan.md "Budgets".
 
 ### R4.12 Forward direction (scope session 2026-11-25)
 
-Nothing in the forward direction is probed yet. Every claim below is unverified until the new T009 rows run.
+The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward claims that stay unverified.
 
 - Decision: action 3 is action 1 with the merge direction flipped. The merge step is `merge(ours, base, theirs)`. The revert direction uses base C and theirs P. The cherry-pick direction uses base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay as in R4.2 and R4.3.
 - One directional rule set serves both directions: "from" = C at the new path and "to" = P at the old path for a revert, and the reverse for a cherry-pick (data-model §5.4).
@@ -203,7 +203,7 @@ Nothing in the forward direction is probed yet. Every claim below is unverified 
 - Action 4 is action 2 with target C. A rename writes only the new path (scope decision 1). No size limit and no merge reason.
 - Action 2 gets the action 4 no-write rule (scope decision 5).
 - The revert table gains the mirrored "rename already reverted" row. Today an already reverted rename refuses `not-tracked`, which breaks spec FR-015 (scope decision 6).
-- A merged entry keeps the current index mode. The earlier "result with the P mode" wording of data-model §5.1 is replaced. A T009 row probes Git's three-way mode rule.
+- A merged entry keeps the current index mode. The earlier "result with the P mode" wording of data-model §5.1 is replaced. Git keeps the ours mode in a cherry-pick and in a revert (R7, `mode.*`).
 - Oracles: `git cherry-pick --no-commit [-m N] C` on a clean copy; `git apply --index` of the sub-hunk; `git checkout C -- <path>`; `git restore --source=C --staged --worktree -- <path>` (plan.md D13).
 - Rejected: `Mutation::CherryPick` (R4.9); a direction field in the payload (the action name sets it); new refusal reasons (the texts depend on the action).
 
@@ -213,7 +213,8 @@ Nothing in the forward direction is probed yet. Every claim below is unverified 
 - 012 changes this (main-session decision 1, accepted 2026-11-25). The review writes loose blobs: the clean working form (`hash-object -w --path`), the merge results (`merge-file --object-id`), and the hunk theirs (`hash-object -w --no-filters`). No ref and no index names them, so `git gc` prunes them after the prune expiry.
 - P1 shows that a conflicted `merge-file` also writes its blob. So a refused review can leave loose objects too.
 - The run observation writes each blob that the new index names again, before the publication. So a `gc` between the review and the run cannot remove a needed object.
-- A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. So it refuses as `cannot-merge`, because exit 255 does not tell a binary input from a write failure. This mapping is not checked in the Git source (unverified).
+- A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. Exit 255 does not tell a binary input from a write failure. So it refuses `cannot-merge`, or `binary` only when both facts of the plan.md D7 `binary` rule hold for the row (spec FR-019, FR-059). A write failure on such a row shows the `binary` text. This mapping is not checked in the Git source (unverified).
+- Known limit (WP2, 2026-11-26): a target path that is part of a staged rename in the snapshot always gets `STALE_SELECTION`. Every action refuses such a path (spec Edge Cases).
 - This is no user-data risk: no ref, no index entry, and no working file changes in the review. It costs disk space until `gc`.
 
 ## R6 Unverified items and their checks
@@ -221,24 +222,26 @@ Nothing in the forward direction is probed yet. Every claim below is unverified 
 | Item | Status | Task |
 | --- | --- | --- |
 | `merge-file` runs `xdl_merge` at `XDL_MERGE_ZEALOUS_ALNUM`, `ll-merge` at `XDL_MERGE_ZEALOUS` (DeepWiki). Assumed to change only the conflict count, not clean versus conflict. | unverified | WP3 oracles (T016 to T020, T026) decide. A differing fixture refuses the design. |
-| The effect of `merge.renormalize` on `git revert` | unverified | WP2 probe T009 |
-| `update-index --index-info` checks that the object exists | unverified | WP2 probe T009 |
-| A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | unverified | WP2 probe T009 |
-| `merge-file` ignores the `merge` attribute (DeepWiki) | unverified, refused anyway | WP2 probe T009 |
+| The effect of `merge.renormalize` on `git revert` | checked (R7, `renormalize.*`): with the key set to true, `merge-file` differs from `git revert`. FR-051 stays | T010 done |
+| `update-index --index-info` checks that the object exists | checked (R7, `index-info.*`): it accepts a missing object with exit 0. The run rewrite of plan.md invariant 6 stays the guard | T010 done |
+| A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | checked (R7, `algorithms.verdict-differs`): trial 15, `myers` exit 0, `histogram` exit 1 | T019, T026 control mutation 10 |
+| `merge-file` ignores the `merge` attribute (DeepWiki) | checked (R7, `union.*`): with `merge=union`, `git revert` differs from `merge-file`, and `merge-file` equals the plain revert. The refusal stays (FR-050) | T010 done |
+| The numstat binary mark follows the `diff` attribute, and a `-diff` text file whose merge fails gets no `binary` text (plan.md D7) | unverified: the T009 binary row did not run in WP2 | T067 |
 | A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
 | The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | unverified | WP5 probe T029 |
 | `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | unverified | WP5 T034 |
-| Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | unverified | WP2 probe T009, WP3 T059 |
-| Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified | T009, T059 (stated bytes) |
-| Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | unverified | T009 directory-rename row; record the difference |
-| Risk 3: the xdiff merge level (`ZEALOUS_ALNUM` against `ZEALOUS`) and `histogram` against `ort` give more conflicts when ours is far from P | unverified | T009, T059 |
-| Risk 4: a partial selection inside a hunk that ours already holds gives `overlap`, not a no-op | unverified | T009 partial-pick row, T061 |
+| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI) | unverified | WP6 T045, T049 |
+| Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | checked (R7, `pick.*`): clean, dirty index, and dirty working fixtures equal the oracle | T010 done; WP3 T059 widens the fixtures |
+| Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified | T059 (stated bytes) |
+| Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | confirmed (R7, `directory-rename.*`): `git cherry-pick` exits 1 with a stage 3 entry at the renamed folder path. A recorded difference | T010 done |
+| Risk 3: the xdiff merge level (`ZEALOUS_ALNUM` against `ZEALOUS`) and `histogram` against `ort` give more conflicts when ours is far from P | unverified | T059 |
+| Risk 4: a partial selection inside a hunk that ours already holds gives `overlap`, not a no-op | confirmed (R7, `partial-on-C.*`): the partial merge exits 1, the whole merge exits 0 with no change | T010 done; T061 |
 | Risk 5: for an already applied change, `cherry-pick -n` succeeds with no change, and Arbareto refuses `nothing-to-revert`. The bytes are the same | unverified | T059 |
-| Risk 6: Git's three-way mode rule (it keeps ours) against the old "P mode" wording | unverified | T009 chmod row, control mutation 15 |
-| Risk 7: `cherry-pick -n` refuses dirty working files, so the working side needs two copies | unverified | T059 |
+| Risk 6: Git's three-way mode rule (it keeps ours) against the old "P mode" wording | confirmed (R7, `mode.*`): a cherry-pick and a revert both keep the ours mode 100755 | T010 done; control mutation 15 |
+| Risk 7: `cherry-pick -n` refuses dirty working files, so the working side needs two copies | confirmed (R7, `pick.dirty-working-refused`): exit 128 | T010 done; T059 uses two copies |
 | Risk 8: empty against absent content. `A` and `D` rows never go through `merge-file` | covered by design | T059, T060 |
-| An add/add case (`A` row with other content at the path) refuses as overlap | unverified | T009 add/add row |
-| `git restore --source=C --staged --worktree` deletes a path that C lacks | unverified | T009 |
+| An add/add case (`A` row with other content at the path) refuses as overlap | checked (R7, `add-add.*`): `git cherry-pick` conflicts with stages 2 and 3. Arbareto refuses `overlap` | T010 done; T059 asserts the refusal |
+| `git restore --source=C --staged --worktree` deletes a path that C lacks | checked (R7, `restore.deletes`): exit 0, no entry, no file | T010 done |
 
 ## R7 Evidence log
 

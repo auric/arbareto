@@ -12,7 +12,7 @@
 
 ## Summary
 
-The History commit view gets 6 destructive actions: three in the revert direction and three in the forward direction. "Revert this commit's change" (R) removes the change of the selected commit from marked files. "Reset file to the version before this commit" (Shift+R) gives marked files their parent version. "Revert hunk" and "Revert lines" (R in the History diff) remove a part of the change from one file. Each action is a workbench action with the 008 review and single-use run.
+The History commit view gets 6 destructive actions: three in the revert direction and three in the forward direction. "Revert this commit's change" (R) removes the change of the selected commit from the spec FR-022a target set. "Reset file to the version before this commit" (Shift+R) gives the files of that target set their parent version. "Revert hunk" and "Revert lines" (R in the History diff) remove a part of the change from one file. Each action is a workbench action with the 008 review and single-use run.
 
 The forward direction mirrors the revert direction. "Cherry-pick this commit's change" (S) is action 1 with the merge direction flipped, for files, hunks, and lines. "Reset file to the version in this commit" (Shift+S) is action 2 with the commit as the target. The forward actions add no write kind, no Rust change, and no refusal reason. The run result and its fold stay unchanged.
 
@@ -37,7 +37,7 @@ Five facts drive the design (research R2, R4):
 
 **Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
 
-**Performance Goals**: The budgets in "Budgets" below. They are proposals. Fix them before measuring (constitution VII, task T043).
+**Performance Goals**: The budgets in "Budgets" below. The user fixed them on 2026-11-26, before any measurement (constitution VII, task T043).
 
 **Constraints**: No Git command writes a target file. Git writes only objects and its own `checkout-index --temp` files. No repository program runs (spec FR-003). The renderer sends IDs, an ordinal, and line numbers only. No file content or diff text enters a log (spec FR-049). Every outcome comes from a fresh read.
 
@@ -56,8 +56,8 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | Six typed workbench actions with zod schemas (contract Δ3). The renderer sends a snapshot ID, a listing ID, file IDs, a patch ID, a hunk ordinal, and line numbers. The service derives every path and object from retained data. Every read has a bound and Cancel. | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository and compares the index and the working bytes with `git revert --no-commit`, `git checkout P -- path`, `git restore --source=P`, or `git apply -R --index` on a copy, and in the forward direction with `git cherry-pick --no-commit`, `git checkout C -- path`, `git restore --source=C`, or `git apply --index` (D13). Stale, race, interruption, and refusal fixtures assert that nothing changes. | Pass |
 | V. Untrusted repositories | No repository program runs: `filter` and `LFS` refuse first, `merge-file` runs no driver, and a `merge` attribute refuses before any merge runs (contract Δ7). Paths show as plain text. The review writes only unreferenced objects (note N-2). | Pass, note N-2 |
-| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, the IME composition, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. T045 drives the IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S. | Pass only with the T045 CDP IME evidence and a red control mutation 18 (T049). Without both, this row reads "VI not met: packaged IME unverified; user waiver recorded". It does not read Pass. |
-| VII. Accessible and measured | Every new control has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. The items stay in separate destructive groups (D12). The budgets below are proposals. Task T043 fixes them with the user before the perf test runs. | Pass, after T043 |
+| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, the IME composition, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. T045 drives the IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S. | Pass only with the T045 CDP IME evidence and a red control mutation 18 (T049). Without both, this row reads "VI not met: packaged IME unverified". It does not read Pass. The row adds "; user waiver recorded" only after a user waiver exists, with its date in research.md R7. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. |
+| VII. Accessible and measured | Every new control has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. The items stay in separate destructive groups (D12). The user fixed the budgets B1 to B8 on 2026-11-26, before any measurement (T043). | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/012-revert-from-history`. The contract lists only deltas. The earlier specs get short "Superseded in part by 012" notes (D14). | Pass |
 
@@ -66,7 +66,7 @@ Notes from the second check:
 - **N-2 (I and V, object writes)**: the review writes loose blobs that no ref and no index entry names (research R5, main-session decision 1 of 2026-11-25). They change no user data, and `git gc` prunes them. The run writes each needed blob again before the publication. This changes the 008 invariant "a review writes no object" for the 012 actions only.
 - **N-3 (Delivery Gates)**: safety tests (SC-001 to SC-008), trust boundaries (spec FR-003), accessibility checks (SC-009, SC-012), budgets (SC-010), and platform qualification (WP6, WP7) are defined here. Task T048 is the independent review with explicit safety scrutiny of the destructive paths.
 
-No violation, so Complexity Tracking stays empty.
+No violation today. Row VI stays open until T045 and T049 give their evidence. When the IME path ends in a waiver, Complexity Tracking records the row VI deviation.
 
 ## Project Structure
 
@@ -121,7 +121,7 @@ Binding to the working state: `snapshotId` must be the current snapshot. The can
 
 Data-model §5.1. The index side and the working side merge separately, with the exact shortcuts first. The working side with unstaged changes merges the clean form and smudges the result, with the round-trip and the check-in proofs. A `merge-file` exit 1 to 127 refuses `overlap`. Exit 255 refuses `binary` for a binary row of action 1 (D7, spec FR-019), else `cannot-merge`. Any other exit gives `GIT_FAILED`.
 
-The merge step is `merge(ours, base, theirs)`: ours = base gives theirs; ours = theirs gives no change (exact blob-ID equality); else `merge-file`. The revert direction uses base C and theirs P. The cherry-pick direction (action 3 and forward lines) uses base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay the same in both directions. A merged index entry keeps the current index mode (scope decision 6; a T009 row probes Git's mode rule).
+The merge step is `merge(ours, base, theirs)`: ours = base gives theirs; ours = theirs gives no change (exact blob-ID equality); else `merge-file`. The revert direction uses base C and theirs P. The cherry-pick direction (action 3 and forward lines) uses base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay the same in both directions. A merged index entry keeps the current index mode (scope decision 6). Git keeps the ours mode in a revert and in a cherry-pick (research R7, `mode.*`).
 
 ### D3a Action 3: Cherry-pick files
 
@@ -163,13 +163,14 @@ Data-model §5.5. Action 2 with target C: `M` and `A` set the C entry and check 
    - action rules: `not-tracked`, `overlap` (state rules), `unstaged-changes`, `untracked`, `mode`; action 3 uses the mirrored table (data-model §5.4); action 4 uses the action 2 rules plus the no-write rule;
    - missing objects (`OBJECT_MISSING`), then `size`: action 3 checks P, C, the index blob, and an unstaged working file; forward lines check the P blob; action 3 deletes (`D` rows and the old path of a rename) need at most 1 MiB; action 4 has no size check;
    - `ident` (unstaged working side);
-   - merge step, per side (index side and working side): the exact shortcuts of data-model §5.1 first (ours = base, and ours = theirs for "no change"). A shortcut runs no merge, so the `merge` attribute does not apply. When a side needs `merge-file`, a `merge` value other than `unspecified` refuses `merge-attribute` before the merge runs (actions 1 and 3, and lines in both directions; spec FR-050). Example: `*.png binary` unchanged since C reverts exactly; `*.png binary` changed since C refuses `merge-attribute`;
-   - merge results: `overlap`, then exit 255. For actions 1 and 3, an exit 255 refuses with the 001 support reason `binary` only when two facts hold: the numstat record of the row gives `-` for the counts, and the 008 `check-attr` reads give `diff` = `unspecified` for each path of the row (spec FR-019, FR-059). A `diff` value of `set`, `unset`, or a driver name gives `cannot-merge`. Every other exit 255 refuses `cannot-merge`. The numstat source is `commitNumstatArgs` in `commands.ts`: `diff-tree --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty -M -l1000 <P> <C> -- <paths>` for the exit-255 rows, with the path, or the new path and the old path of a rename. The parser is `numstatRecords` in `commit-changes.ts`, the parser of `readCommitFile`. The `binary` flag of `readCommitFile` comes from the same record. A missing record for a row, or output that the parser rejects, gives `MALFORMED_GIT_OUTPUT`. Output above the collector bound gives `OUTPUT_LIMIT`. A non-zero exit gives `GIT_FAILED`. The `diff` attribute rule is unverified until the T009 `-diff` probe row runs;
-   - proofs: `line-endings`.
+   - round-trip proof (unstaged working side, data-model §5.1): `line-endings`;
+   - merge step, per side (index side and working side): the exact shortcuts of data-model §5.1 first (ours = base, and ours = theirs for "no change"). For hunks and lines, the line shortcut of data-model §6 and §6.1 also runs here: ours = P for a revert, or ours = C for a cherry-pick, refuses `nothing-to-revert` before the `merge-attribute` check (spec FR-050). A shortcut runs no merge, so the `merge` attribute does not apply. When a side needs `merge-file`, a `merge` value other than `unspecified` refuses `merge-attribute` before the merge runs (actions 1 and 3, and lines in both directions; spec FR-050). Example: `*.png binary` unchanged since C reverts exactly; `*.png binary` changed since C refuses `merge-attribute`;
+   - merge results: `overlap`, then exit 255. For actions 1 and 3, an exit 255 refuses with the 001 support reason `binary` only when two facts hold: the numstat record of the row gives `-` for the counts, and the 008 `check-attr` reads give `diff` = `unspecified` for each path of the row (spec FR-019, FR-059). A `diff` value of `set`, `unset`, or a driver name gives `cannot-merge`. Every other exit 255 refuses `cannot-merge`. The numstat source is `commitNumstatArgs` in `commands.ts`: `diff-tree --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty -M -l1000 <P> <C> -- <paths>` for the exit-255 rows, with the path, or the new path and the old path of a rename. The parser is `numstatRecords` in `commit-changes.ts`, the parser of `readCommitFile`. The `binary` flag of `readCommitFile` comes from the same record. A missing record for a row, or output that the parser rejects, gives `MALFORMED_GIT_OUTPUT`. Output above the collector bound gives `OUTPUT_LIMIT`. A non-zero exit gives `GIT_FAILED`. The `diff` attribute rule is unverified: the T009 binary row did not run in WP2, and T067 runs it;
+   - check-in proof (after the smudge, data-model §5.1): `line-endings`.
 8. Status re-read: `STALE_SELECTION`.
 9. Whole set: `nothing-to-revert` (actions 1 to 4, and lines in both directions; scope decision 5 adds action 2).
 
-The run observation (contract Δ3, the 008 run frame) repeats the full review observation with the same steps in this order. The bound holds the `merge` attribute values (data-model §2), so a changed attribute gives `STALE_REVIEW`.
+The run observation (contract Δ3, the 008 run frame) repeats the full review observation with the same reads. It collects all facts first and compares them with the bound through `Bun.deepEquals` before it applies any refusal. The bound holds the `merge` attribute values (data-model §2). So a `merge` attribute added between the review and the run gives `STALE_REVIEW` with `revert-changed`, not `merge-attribute`.
 
 A multi-file action is all-or-nothing at the review, with the 008 `files` list of the first 20 refused files in tree order (spec FR-034). The renderer refuses submodule, link, and type rows from the listing at once.
 
@@ -311,7 +312,7 @@ Control mutations (each must turn its suite red):
 15. Give a merged entry the base mode in place of the current index mode.
 16. Add a second S entry to the key scope `diff`.
 17. Drop the `A` refusal for forward lines.
-18. Drop the composing guard in the History key handler. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified; user waiver recorded".
+18. Drop the `isComposing` check on the History key path: `scopedAction` in `src/frontend/keyboard/shortcuts.ts`, which the `CommitChanges.tsx` key handler calls. Mutation 18 runs in a scratch copy of the source, never in a tracked file. It prints `ORIGIN` and the SHA-256 for both builds, and the two values differ. It reruns the IME case on the unmutated rebuild. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified". T049 then stops and asks the user for a waiver.
 
 ### D14 Earlier spec lines and docs
 
@@ -338,9 +339,9 @@ Test flips (later tasks, not WP0): `tests/contracts/revert-keys.test.tsx` "R in 
 
 ## Budgets
 
-Proposals: fix before measuring. The user fixes them in task T043 (constitution VII). They become SC-010 values only after T043.
+Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as proposed", task T043), before any measurement (constitution VII). SC-010 uses these values.
 
-| ID | Budget | Proposal |
+| ID | Budget | Fixed value |
 | --- | --- | --- |
 | B1 | Busy state after R, Shift+R, S, Shift+S, or a menu item | within 100 ms |
 | B2 | Confirmation or refusal | at most 500 ms for 1 file up to 1 MiB; at most 3 s for 1,000 files that need no merge |
@@ -355,9 +356,10 @@ Proposals: fix before measuring. The user fixes them in task T043 (constitution 
 
 - The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). The D11 "Not shown (pending the user's review)" texts, the forward texts, the S and Shift+S keys, and the follow-up boards (T066) wait for the user's review.
 - Action 4 deletes a file above 1 MiB with only its size and last-write time bound, as action 2 does. T066 puts the action 4 case on the user-review list.
-- Every forward Git claim is unverified until the new T009 rows run (research R6). The `diff` attribute condition of the `binary` rule (D7) is unverified until the T009 binary row runs.
-- Packaged IME: constitution VI passes only with the T045 CDP evidence and a red control mutation 18 (T049). Without both, row VI reads "VI not met: packaged IME unverified; user waiver recorded". It does not read Pass.
-- `merge.renormalize`: the refusal stays unless the T009 oracle fixture (gate T010) shows equal results. Then the plan may drop it, with the fixture recorded in research.md.
+- The T009 forward rows ran on 2026-11-25 (research R7). Research R6 lists the forward claims that stay unverified. The `diff` attribute condition of the `binary` rule (D7) stays unverified: the T009 binary row did not run in WP2, and T067 runs it.
+- Packaged IME: constitution VI passes only with the T045 CDP evidence and a red control mutation 18 (T049). Without both, row VI reads "VI not met: packaged IME unverified". It does not read Pass. The row adds "; user waiver recorded" only after a user waiver exists, with its date in research.md R7. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap.
+- `merge.renormalize`: the T010 oracle fixture differs from `git revert` (research R7). The refusal stays (spec FR-051).
+- Retained patches: each listing keeps only the patch of its last `readCommitFile` (contract Δ3, Δ5; task T068).
 - Skipped on purpose: removing empty folders after a delete; following later renames (refused `not-tracked`); a rename back with unstaged changes; a `bytes` write to an absent target; a review cap for merges.
 
 ## Phases
@@ -397,4 +399,6 @@ No agent context file changes. `CLAUDE.md` stays unchanged.
 
 ## Complexity Tracking
 
-No violation.
+| Violation | Why needed | Simpler alternative rejected because |
+| --- | --- | --- |
+| Conditional: VI, packaged IME unverified. This row applies only when T045 cannot drive the composition, or the T045 IME case stays green under control mutation 18 (T049). | The constitution VI evidence needs the packaged IME case through CDP with a red mutation 18. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. | A DOM test or a green packaged run without the red mutation proves nothing about the packaged key path. The row names "user waiver recorded" only after a user waiver exists, with its date in research.md R7. |

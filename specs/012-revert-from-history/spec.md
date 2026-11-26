@@ -32,7 +32,7 @@ The plan design and the main-session decisions of 2026-11-25 changed these lines
 - A renamed file with unstaged changes at its new path refuses action 1 with `unstaged-changes` (main-session decision 6). A new path without an index entry refuses with `not-tracked` (FR-018).
 - A modified file without an index entry now refuses action 1 with `not-tracked`, not as an overlap. A modified file with an index entry and no working file still refuses as an overlap (Edge Cases, FR-018).
 - A listing without the parent refuses the review with the reason `shallow` and its text (FR-004, Edge Cases).
-- A `merge` attribute refuses action 1, hunks, and lines (FR-050). A `merge.renormalize` value of true refuses them too (FR-051, main-session decision 2).
+- A `merge` attribute refuses actions 1 and 3, and hunks and lines in both directions, only when a real merge is needed. The exact shortcuts run first (FR-050, Session 2026-11-25 (analyze), item 13). A `merge.renormalize` value of true refuses the same actions (FR-051, main-session decision 2).
 - A file with unstaged changes and the `ident` attribute refuses action 1 with `ident` (FR-014). Files without edits keep the `ident` support.
 - Action 1 deletes an added file only up to 1 MiB, because the delete binds a digest only up to 1 MiB. A larger file refuses with the size reason (FR-016).
 - The binary refusal of FR-019 becomes the `cannot-merge` text. Git's exit code 255 does not tell a binary file from another merge error. Superseded by Session 2026-11-25 (analyze): a binary file gets the approved mockup text again, from Git's diff output.
@@ -90,6 +90,16 @@ The third analyze round of 2026-11-25 found more gaps. The main session decided 
 14. FR-022a: the marks apply only when the target row is one of 2 or more marked rows. Otherwise every item and every key acts on the target row alone. This covers "Copy path" and the four destructive items, as the 008 `revertSet` and the 005 `deleteSet` of the Changes list do. This supersedes the marked-set sentences of items 3 and 8.
 13. FR-030 holds "Revert line…" for 1 selected line (pending the user's review).
 
+### Session 2026-11-26
+
+- Q: Does the user accept the budgets B1 to B8 of plan.md "Budgets"? → A: "Approve all as proposed". The budgets are fixed before any measurement (SC-010, tasks.md T043).
+
+The fourth analyze round and the WP2 results of 2026-11-26 changed these points. They are main-session decisions, not user answers.
+
+- FR-050: the line shortcut (the current content equals the parent's version for a revert, or the commit's version for a cherry-pick) refuses with FR-015 or FR-055 before the `merge` attribute refusal.
+- A target path that is part of a staged rename in the current state refuses as stale (Edge Cases, research.md R5).
+- FR-051 stays: the Git oracle fixture with `merge.renormalize` gives another result than Git's own revert (research.md R7).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Feature 005 shows the changed files and the diff of a History commit. Feature 008 reverts uncommitted changes in the Commit view. Feature 010 reverts a whole commit from the History commit menu, on a clean working tree only. No feature removes the change of one commit from some files, hunks, or lines. Today the user must leave Arbareto or edit the files by hand. Git Extensions is the reference. It offers "Reset file(s) to" the parent in the commit file list, and "Reset selected line(s)" in the commit diff.
@@ -140,7 +150,7 @@ A developer selects one or more files in the commit's file list. The developer p
 
 **Acceptance Scenarios**:
 
-1. **Given** 2 marked files, and one has a staged edit and one has an unstaged edit. **When** I select "Reset 2 files to the version before this commit…" in the row menu. **Then** the modal "Reset 2 files to the version before C2?" opens with Cancel focused. It names both files as files whose staged or unstaged changes get lost. It states "You cannot undo this."
+1. **Given** 2 marked files, one has a staged edit and one has an unstaged edit, and the menu is on one of them. **When** I select "Reset 2 files to the version before this commit…" in the row menu. **Then** the modal "Reset 2 files to the version before C2?" opens with Cancel focused. It names both files as files whose staged or unstaged changes get lost. It states "You cannot undo this."
 2. **Given** that modal. **When** I select "Reset files". **Then** each file equals its parent version in the index and on disk. The staged and unstaged edits are gone. The status bar states "Arbareto reset 2 files to the version before C2."
 3. **Given** a file whose C2 change overlaps a later commit. **When** I reset it. **Then** it gets its parent version, and the later change to it is gone.
 4. **Given** C2 added new.ts. **When** I reset it. **Then** new.ts leaves the index and the disk. The modal stated "1 of these files did not exist before this commit. Arbareto deletes them."
@@ -221,7 +231,7 @@ A developer selects files in the commit's file list and presses Shift+S, or sele
 
 **Acceptance Scenarios**:
 
-1. **Given** 2 marked files with local edits. **When** I press Shift+S. **Then** the modal "Reset 2 files to the version in C5?" opens with Cancel focused. It names both files as files whose staged or unstaged changes get lost.
+1. **Given** 2 marked files with local edits, and the focus is on one of them. **When** I press Shift+S. **Then** the modal "Reset 2 files to the version in C5?" opens with Cancel focused. It names both files as files whose staged or unstaged changes get lost.
 2. **Given** that modal. **When** I select "Reset files". **Then** each file equals its C5 version in the index and on disk. The status bar states "Arbareto reset 2 files to the version in C5."
 3. **Given** C5 deleted old.ts. **When** I reset it. **Then** old.ts leaves the index and the disk.
 4. **Given** C5 renamed a.ts to b.ts. **When** I reset that row. **Then** b.ts gets its C5 version, and a.ts stays unchanged.
@@ -255,6 +265,7 @@ A developer selects files in the commit's file list and presses Shift+S, or sele
 - The selection holds more files than the 004 multi-file limit (10,000). The action is unavailable with the limit stated.
 - A file that the commit modified has no index entry now. Action 1 refuses with "<file> is not in the index now. Arbareto changed nothing." Arbareto does not follow later renames. A file that the commit modified has an index entry but no working file. Action 1 refuses as an overlap. In both cases, action 2 restores the parent version, and the modal names the file. When an untracked or ignored file stands at the path, action 2 refuses with FR-036.
 - C2 deleted a file, and a tracked file exists at the path now. Action 1 refuses. Action 2 replaces it, and the modal names it as a file whose content gets lost.
+- A target path is part of a staged rename in the current state. Every action refuses it as stale, and nothing changes. This is a known limit (research.md R5).
 - The index lock exists at the review or at the start of the run. Every action refuses with the 001 lock guidance.
 - A working-file write stops after the index part. The index part stays, and the result names the exact state of each file (FR-039).
 - Another program holds the file open without write sharing. The file stays unchanged, and the result shows the 008 FR-041 text.
@@ -354,7 +365,7 @@ These texts stay unchanged:
 
 - **FR-036**: This rule covers every path that an action writes or deletes. When the path has no index entry, nothing may exist at it on disk. An untracked file, an ignored file, a folder, or a nested repository MUST refuse. A name that differs only in letter case MUST also refuse. The reason MUST state "Something that Git does not track exists at <path>. Arbareto changed nothing." (text pending the user's review, plan.md D11) For an absent target, a `.git` name in an existing parent folder MUST refuse with "A folder on the path of <file> holds another Git repository. Arbareto does not write into it." (text pending the user's review, plan.md D11)
 - **FR-037**: Every action MUST refuse a link, a submodule, a mode change, and a type change. This applies to the commit and to the current content. The reason MUST use the 001 support text. Every action MUST refuse a path with a filter driver or Git LFS, with the 001 `filter` or `LFS` reason. They MUST refuse a path with the skip-worktree or assume-unchanged flag, with the 001 `index-flag` reason. The 008 FR-038 reasons MUST also apply. They cover file facts, attributes, the index lock, the index read, and WSL. On WSL, every action MUST refuse with `shared-repository` when any scope sets `core.sharedRepository`. Each refusal MUST change nothing.
-- **FR-050**: Actions 1 and 3, and hunks and lines in both directions, MUST refuse a path whose `merge` attribute has any value other than unspecified, in the working files or in the index. This covers `merge`, `-merge`, and `merge=<driver>`. Git's three-way file merge ignores the attribute, so the result could differ from Git's own revert or cherry-pick. The refusal MUST apply only when a real merge is needed: at least one side of the path, the index or the working file, needs Git's three-way file merge. The exact shortcuts of FR-019 and FR-059, and the "no change" shortcut, run first and run no merge. Example: a file under `*.png binary` that is unchanged since the commit reverts or cherry-picks exactly. The same file with a later change refuses with `merge-attribute`. The reason MUST state "<file> has a merge attribute. Use git revert in a terminal." For action 3 and forward hunks and lines, it MUST state "… Use git cherry-pick in a terminal." Both texts are pending the user's review (plan.md D11). Actions 2 and 4 stay available.
+- **FR-050**: Actions 1 and 3, and hunks and lines in both directions, MUST refuse a path whose `merge` attribute has any value other than unspecified, in the working files or in the index. This covers `merge`, `-merge`, and `merge=<driver>`. Git's three-way file merge ignores the attribute, so the result could differ from Git's own revert or cherry-pick. The refusal MUST apply only when a real merge is needed: at least one side of the path, the index or the working file, needs Git's three-way file merge. The exact shortcuts of FR-019 and FR-059, and the "no change" shortcut, run first and run no merge. For hunks and lines, a current content equal to the parent's version (revert) or to the commit's version (cherry-pick) refuses with FR-015 or FR-055 before this refusal. Example: a file under `*.png binary` that is unchanged since the commit reverts or cherry-picks exactly. The same file with a later change refuses with `merge-attribute`. The reason MUST state "<file> has a merge attribute. Use git revert in a terminal." For action 3 and forward hunks and lines, it MUST state "… Use git cherry-pick in a terminal." Both texts are pending the user's review (plan.md D11). Actions 2 and 4 stay available.
 - **FR-051**: Actions 1 and 3, and hunks and lines in both directions, MUST refuse when the repository configuration sets `merge.renormalize` to true. Git's typed configuration read decides the value. The reason MUST state "This repository sets merge.renormalize. Use git revert in a terminal." For action 3 and forward hunks and lines, it MUST state "… Use git cherry-pick in a terminal." Both texts are pending the user's review (plan.md D11). Actions 2 and 4 stay available. The plan may drop this refusal only when an oracle fixture shows equal results to Git's own revert.
 
 #### Action 3: Cherry-pick this commit's change
@@ -432,7 +443,7 @@ The texts of FR-063 to FR-065 are pending the user's review.
 - **SC-007**: In every stale fixture, nothing changes, and the result names the changed fact. The fixtures change the file, the index entry, HEAD, the attributes, or "Compare with" between the review and the run.
 - **SC-008**: In the interruption fixtures, each target holds exactly its old bytes or its new bytes, and no file is missing. The result names the state of each file.
 - **SC-009**: In every confirmation test, Enter right after the open, Escape, Cancel, and a held R, Shift+R, S, or Shift+S change nothing. Only an activation of the run button runs the action.
-- **SC-010**: On the packaged build, R, Shift+R, S, and Shift+S show a busy state within 100 ms. The time to the modal or the refusal, the run time for one file, for 100 files, and at the multi-file limit, the Cancel time, and the process-tree memory rise MUST meet plan.md "Budgets" B1 to B8. These budgets are proposals until the user fixes them before the measurement (tasks.md T043). During every review and run, the window keeps the 001 SC-005 targets.
+- **SC-010**: On the packaged build, R, Shift+R, S, and Shift+S show a busy state within 100 ms. The time to the modal or the refusal, the run time for one file, for 100 files, and at the multi-file limit, the Cancel time, and the process-tree memory rise MUST meet plan.md "Budgets" B1 to B8. The user fixed these budgets on 2026-11-26, before the measurement (Session 2026-11-26, tasks.md T043). During every review and run, the window keeps the 001 SC-005 targets.
 - **SC-011**: In every WSL fixture on Ubuntu-26.04, the results equal Git's own commands on a copy in the distro. The mode bits, the owner, and the link count of each written file stay unchanged.
 - **SC-012**: Keyboard-only users complete User Stories 1 to 3, 5, and 6. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The modal and the menus stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
 - **SC-013**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
@@ -484,5 +495,5 @@ These defaults close gaps that the user decisions do not cover. The user approve
 - The user approved the labels and texts that boards 1 to 9 show (plan.md D11, "Shown on boards 1 to 9 (approved)"). Every other label and text is pending the user's review (plan.md D11, "Not shown (pending the user's review)"). This covers the texts of actions 3 and 4, of forward hunks and lines, of the action 2 no-write refusal, of FR-050 and FR-051, the limit text of FR-034, and the revert-direction texts that no board shows. See FR-024, FR-034, FR-041, FR-050, FR-051, and FR-053 to FR-065.
 - The review expires after 60 s, as in 008 (FR-008).
 - The History selection, "Compare with", and the list focus stay after a run (FR-042).
-- The busy-state target of 100 ms comes from 008. The plan proposes every other time and memory budget, and the user fixes them before the measurement (SC-010).
+- The busy-state target of 100 ms comes from 008. The plan proposed every other time and memory budget. The user fixed them on 2026-11-26, before the measurement (SC-010).
 - Renamed files use stated expected bytes instead of Git's own revert or cherry-pick as the oracle (SC-002).

@@ -21,7 +21,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `readCommitFile` (005 Δ3)
 
-- The result gains `patchId`: an identifier of the patch section that this read returned. The service retains that section with the listing. A later read of the same `fileId` replaces the section and its `patchId`.
+- The result gains `patchId`: an identifier of the patch section that this read returned. The service retains that section with the listing. Each listing keeps only the patch of its last read: a later read of any `fileId` of the listing drops the retained section and its `patchId` first (Δ5).
 - A limited patch (the 001 limited result) gets a `patchId` but holds no hunk. A `history-revert-lines` or `history-cherry-pick-lines` review on it gives `UNKNOWN_TARGET`.
 
 ### `reviewWorkbench` (004 Δ3, 008 Δ3)
@@ -56,7 +56,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `runWorkbench` (004 Δ3, 008 Δ3)
 
-- The 008 run frame: the marker of Δ2, the full observation again with `Bun.deepEquals` against the bound (a difference gives `STALE_REVIEW` with `revert-changed`), then the parts, then the reconcile reads.
+- The 008 run frame: the marker of Δ2, the full observation again with `Bun.deepEquals` against the bound (a difference gives `STALE_REVIEW` with `revert-changed`), then the parts, then the reconcile reads. The observation collects all facts before it applies any refusal. So a `merge` attribute added after the review gives `STALE_REVIEW` with `revert-changed` (plan.md D7).
 - Before the index part, the run writes each blob that the new index names again (`hash-object -w`, or a repeat `merge-file --object-id`). A different ID gives `STALE_REVIEW` with `revert-changed`.
 - Index part: phase `revert-index`. Every target path is an index-part item, also a path whose entry stays (dm §4). One publication through `publishIndex` under the owned lock, atomic and verified (008 Δ3).
 - Working part: phase `revert-files`, in tree order:
@@ -74,6 +74,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `history-reset-files` and `history-reset-to-commit-files` have no byte bound per file or per action (spec FR-028, FR-063).
 - `fileDelete` digest: at most 1 MiB (005 Δ5). Action 1 refuses a larger added file with `size`, and action 3 a larger file that it deletes.
 - The token lifetime stays `APPROVAL_LIFETIME_MS` (60 s).
+- Retained `readCommitFile` patches: one per retained listing, the patch of the last read, at most `CANONICAL_DIFF_BYTES`. The service drops the earlier patch at the start of each read (task T068).
 
 ## Δ6 Private native process requests (001 §6)
 
@@ -124,7 +125,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ## Δ16 Changes to 005 deltas
 
 - 005 Δ3 `readCommitFile` gains `patchId` (Δ3 above).
-- 005 Δ8: the retained listing also keeps the shown patch of each read file.
+- 005 Δ8: the retained listing also keeps the patch of its last `readCommitFile` (Δ5).
 - 005 Δ6 `fileDelete` also accepts the `revert-files` marker (Δ6 above).
 
 ## Δ17 Changes to 008 deltas

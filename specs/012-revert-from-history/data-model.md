@@ -19,7 +19,7 @@ Terms: C = the selected commit. P = the parent that "Compare with" selects, or t
 
 - `snapshotId` is the `workspace.snapshotId` that the Workbench holds, as 008 sends it. It must be the current snapshot.
 - `changesId` must name a retained listing of this repository, else `UNKNOWN_TARGET`. A `fileId` outside the listing gives `INVALID_REQUEST`.
-- `patchId` must name the last patch that `readCommitFile` gave for that `fileId` (§3), else `STALE_SELECTION`.
+- `patchId` must name the patch of the last `readCommitFile` of that listing, and that read must be for this `fileId` (§3), else `STALE_SELECTION`.
 - The renderer sends no path, no object ID, no byte, and no count.
 
 ## 2. Review bound (service, per review)
@@ -36,7 +36,7 @@ The 008 bound (008 data-model §2) with these changes:
 ## 3. Binding to the commit listing
 
 - The review context gains `commits: {entry, shown}` (`workbench-review.ts`, wired in `session.ts`). `entry(changesId, fileId)` returns the retained `RawEntry`: modes, oids, paths, status (`A`, `D`, `M`, `R`, `T`), and kind (`file`, `link`, `submodule`). `shown(changesId, fileId)` returns the retained patch section and its `patchId`.
-- `readCommitFile` now retains the patch section that it returned and gives it a new `patchId`. A later `readCommitFile` of the same file replaces the retained patch and its ID.
+- `readCommitFile` now retains the patch section that it returned and gives it a new `patchId`. Bound: each listing keeps only the patch of its last `readCommitFile`, at most `CANONICAL_DIFF_BYTES`. A later `readCommitFile` of any file of the listing drops the retained patch and its ID first (contract Δ5, task T068). The History view shows one file diff at a time, so a review needs only the last patch.
 - A listing with `base` null (shallow) refuses the whole action with `shallow`.
 
 ## 4. Path plan
@@ -68,8 +68,8 @@ The merge step for one side: `merge(ours, base, theirs)`. Action 1 and revert li
 - `ours` = base: the result is theirs, with no process.
 - `ours` = theirs: the result is no change, with no process (exact blob-ID equality).
 - The two shortcuts above run no merge, so the `merge` attribute does not apply to them (spec FR-050).
-- Else a `merge` value other than `unspecified` in `check-attr` or `check-attr --cached` refuses `merge-attribute` before the merge runs. Then `git merge-file --object-id --diff-algorithm=histogram <ours> <base> <theirs>`: exit 0 = clean (result ID on stdout); 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit = `GIT_FAILED`.
-- A merged entry keeps the current index mode. A mode change in the commit refuses `mode`. A T009 row probes Git's three-way mode rule (unverified).
+- Else a `merge` value other than `unspecified` in `check-attr` or `check-attr --cached` refuses `merge-attribute` before the merge runs. Then `git merge-file --object-id --diff-algorithm=histogram <ours> <base> <theirs>`: exit 0 = clean (result ID on stdout); 1 to 127 = `overlap`; 255 = `binary` or `cannot-merge` by the binary rule below; any other exit = `GIT_FAILED`.
+- A merged entry keeps the current index mode. A mode change in the commit refuses `mode`. Git keeps the ours mode too (research R7, `mode.*`).
 
 Index side: `ours` = the index blob. Working side:
 - No worktree change: the working result is the new index entry (`write: checkout`).
@@ -182,7 +182,7 @@ Action 4 is action 2 with target C.
 
 Limits: 1 hunk per action; the C blob and an unstaged working file at most 1 MiB each; the smudged result at most `REVERT_FILE_BYTES`; the patch at most `CANONICAL_DIFF_BYTES` (a limited patch shows no hunks).
 
-Exact shortcut: ours = P means the selected change is already reverted, so the review refuses `nothing-to-revert`.
+Exact shortcut: ours = P means the selected change is already reverted, so the review refuses `nothing-to-revert`. This shortcut runs before the `merge-attribute` check (plan.md D7, spec FR-050).
 
 ### 6.1 Forward line plan (`history-cherry-pick-lines`)
 
@@ -194,7 +194,7 @@ Exact shortcut: ours = P means the selected change is already reverted, so the r
 6. theirs = `applyToContent(P blob, sub, false)`, written with `hash-object -w --no-filters --stdin`.
 7. Run §5.1 for status `M` with base P and this theirs. The path and the mode stay.
 
-- Exact shortcut: ours = C means the change is already applied, so the review refuses `nothing-to-revert`.
+- Exact shortcut: ours = C means the change is already applied, so the review refuses `nothing-to-revert`. This shortcut runs before the `merge-attribute` check (plan.md D7, spec FR-050).
 - A partial selection inside a hunk that ours already holds gives `overlap`, not a no-op (research R6).
 - Limits: as §6, with the P blob in place of the C blob.
 
@@ -249,7 +249,7 @@ Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{
 - `action` gains the 6 actions.
 - `files[]` items carry `fileId` in place of `entryId` for the 012 actions.
 - Outcome fold per `fileId`: `reverted` only when every path of the file is `reverted`. Else the worst path outcome, in the order `changed-outside`, `not-changed`, `unstaged-only`, `not-started`.
-- A `delete` path: the fresh read gives `reverted` when the index entry is absent and the file is absent; `not-changed` when the old entry and the old digest stay; `changed-outside` otherwise.
+- A `delete` path: the fresh read gives `reverted` only when the run sent the delete, and the index entry and the file are both absent. When the old entry and the old digest stay, it gives `not-started` if the run sent no delete, else `not-changed` with the code of a stale, refused, or failed reply. Every other state gives `changed-outside` (`revert.ts`, WP2).
 - The response states follow 008 plan D10.
 
 ## 10. View state (renderer, not stored)

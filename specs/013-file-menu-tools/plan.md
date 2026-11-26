@@ -31,7 +31,7 @@ Three core choices drive the design (research R6):
 
 **Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
 
-**Performance Goals**: The budgets in "Budgets" below. They are proposals. The user fixes them in WP0, before WP1 starts (constitution VII, task T065).
+**Performance Goals**: The budgets in "Budgets" below. The user approved them as proposed on 2026-11-26 (constitution VII, task T065).
 
 **Constraints**: The renderer sends IDs only, never a path, a tool name, or a command (spec FR-002). No log holds file content (spec FR-004). Every outcome comes from an exit code that the Git documentation defines, a machine-readable Git output, an OS fact, or a fresh read. Windows code stays in `src-tauri/src/` and `tests/windows/`; shared TypeScript holds no Win32 FFI.
 
@@ -51,7 +51,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | IV. Real Git verification | Every story test runs in a real disposable repository with a stub diff tool or Git's own commands as the oracle (D14). Refusal fixtures assert an unchanged index digest and unchanged working bytes. | Pass |
 | V. Untrusted repositories | Two new trust classes, `difftool` and `revision`, and the new trust action `open` (D4). A repository-set tool, filter, `diff.<x>.command`, or `core.fsmonitor` asks first. Open, Open with…, Edit, and the version items follow the trust v2 state: they ask when the repository is untrusted or changed. The `difftool` environment policy strips `GIT_DIFFTOOL_EXTCMD` and the other overrides. Unsafe file types never open through the default verb (D5). File names and paths show as plain text. | Pass, note N-2 |
 | VI. Platform evidence | Packaged Windows tests for the keys, menus, dialogs, process ends, and budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R7 has a probe task. T068 drives an IME composition with F3, F2, and B through CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list. | VI not met: packaged IME unverified. The row adds "user waiver recorded" only after the user gives a waiver, with its date in research R7. The row reads Pass only after the T068 IME case passes and control mutation 8 turns it red (T075). The constitution has no waiver clause (note N-5). |
-| VII. Accessible and measured | Every new item has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. Submenus work with the keyboard (D11). The budgets below are proposals. The user fixes them in WP0 task T065, before WP1 starts. | Pass, after T065 |
+| VII. Accessible and measured | Every new item has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. Submenus work with the keyboard (D11). The user approved the budgets below as proposed on 2026-11-26 (WP0 task T065). | Pass |
 | VIII. Locked dependencies | No new package and no new crate are planned. A `windows` crate feature change regenerates `Cargo.lock` in the same change (T036). | Pass, after T036 |
 | IX. One planning process | All artifacts stay in `specs/013-file-menu-tools`. The contract lists only deltas. The earlier specs get short "Superseded in part by 013" notes (D15). | Pass |
 
@@ -100,7 +100,7 @@ tests/wsl/            file-tools-wsl.test.ts
 
 ### Steps (riskiest proof first)
 
-1. WP0 runs the Git and Windows probes before any code depends on them. P1 to P5 and P8 to P10 ran on Windows on 2026-11-25 as scratch scripts (research.md R8). Their tracked tests (T013 for Git, T008 for P5), P6, P11, the WSL runs of the Git probes, and P7 on an app-folder copy built from this branch stay in WP0. The user fixes the budgets in WP0 (T065).
+1. WP0 runs the Git and Windows probes before any code depends on them. P1 to P5 and P8 to P10 ran on Windows on 2026-11-25 as scratch scripts (research.md R8). Their tracked tests (T013 for Git, T008 for P5), P6, P11, the WSL runs of the Git probes, and P7 on an app-folder copy built from this branch stay in WP0. The user fixed the budgets in WP0 on 2026-11-26 (T065).
 2. WP2 proves the difftool arguments and the "no tool, no process" rule with the stub tool.
 3. WP3 proves the rename and stop-tracking publications against Git's index bytes.
 4. WP4a and WP4b prove the Win32 guards with fakes before the packaged tests.
@@ -437,9 +437,9 @@ Task T002 adds short "Superseded in part by 013 (2026-11-25): …" notes at the 
 
 ## Budgets
 
-Proposals: fix before measuring. The user fixes them in WP0 task T065, before WP1 starts (constitution VII, spec M8). They become SC-010 values only after T065.
+Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as proposed"; WP0 task T065, constitution VII, spec M8). They are the SC-010 values.
 
-| ID | Budget | Proposal |
+| ID | Budget | Value |
 | --- | --- | --- |
 | B1 | Busy state after a key or a menu item | within 100 ms |
 | B2 | Tool resolution and the Git process start for 1 file | Windows 500 ms; WSL 2 s |
@@ -455,7 +455,7 @@ Proposals: fix before measuring. The user fixes them in WP0 task T065, before WP
 - The keys and all texts wait for the user's mockup review (T003), except the user answers of 2026-11-25 (spec Clarifications).
 - Edit on unsafe types stays allowed: P5 (T008) showed editors only (note N-2). The trust line of the action `open` waits for the user's review (spec M6).
 - The `in-repository` text names "Reset file to the version in this commit". The 012 documents on this branch do not have that label yet. The 012 scope update or the mockup review (T003) must give the final label.
-- Additions beyond the binding design (proposals; the reviewer and T015 confirm or drop each): the refusal names `unknown-difftool`, `difftool-limit`, `same-path`, and `target-tracked` (`target-name` and `both-names` are MUST in spec FR-038 and FR-057); new `started` marker actions `rename-file` and `stop-tracking` with the `fileMove` gate (012 reused the 008 markers instead); the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the stderr tail bound (20 lines, 4 KiB); budgets B2 to B8; `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
+- Additions beyond the binding design (proposals; the reviewer and T015 confirm or drop each): the refusal names `unknown-difftool`, `difftool-limit`, `same-path`, and `target-tracked` (`target-name` and `both-names` are MUST in spec FR-038 and FR-057); new `started` marker actions `rename-file` and `stop-tracking` with the `fileMove` gate (012 reused the 008 markers instead); the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the stderr tail bound (20 lines, 4 KiB); `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
 - OneDrive placeholder folders: when P11 (T079) shows that they stop the `shellOpen` walk, the open items refuse `path` for every file below them (spec FR-026). The user must then decide whether this rule stays. Until P11 runs, this item is open.
 - Sequencing: `tests/contracts/history-contract.test.ts:265` asserts the exact `EnvironmentPolicy` list, so WP1 updates it (T015). `src-tauri/src/git_env.rs` reads `git-environment.json` at compile time. A cargo test that goes red after WP1 and before WP4b is a sequencing gap, not a WP1 failure.
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.

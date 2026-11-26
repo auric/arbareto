@@ -278,3 +278,7 @@ Consequences for the plan:
 - P8: the `difftool` environment policy must strip `GIT_DIFFTOOL_EXTCMD` (plan D4).
 - P9: type-changed rows refuse in every variant (plan D3).
 - P10: a tool exit is not a Git failure (plan D3).
+
+### 2026-11-26: budget approval (T065)
+
+- DECISION T065: the user approved plan.md "Budgets" B1 to B8 as proposed ("Approve all as proposed"). spec.md SC-010 uses these values.

@@ -69,7 +69,7 @@ description: "Task list for the File menu: tools and OS actions feature"
 
 ### Budgets
 
-- [ ] T065 Fix the budgets (moved from WP6 to WP0, main-session decision M8): present plan.md "Budgets" B1 to B8 to the user before WP1 starts. Record the fixed values in spec.md SC-010 and plan.md "Budgets", and the approval in research.md R8 (constitution VII). Depends on T001.
+- [x] T065 Fix the budgets (moved from WP6 to WP0, main-session decision M8): present plan.md "Budgets" B1 to B8 to the user before WP1 starts. Record the fixed values in spec.md SC-010 and plan.md "Budgets", and the approval in research.md R8 (constitution VII). Depends on T001. Done 2026-11-26: the user approved B1 to B8 as proposed ("Approve all as proposed"). Recorded in spec.md SC-010 and M8, plan.md "Budgets" and row VII, and research.md R8.
 
 ### Analysis
 

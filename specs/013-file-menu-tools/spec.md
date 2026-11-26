@@ -40,7 +40,7 @@ The main session made these decisions. They are not user answers. "Defaults chos
 - M5: A menu mockup goes to the user for an OK before the frontend work (tasks.md T003).
 - M6: Edit (F4) is in the trust action `open` too, because the edit verb can start any program. The trust dialog text for `open` is "Arbareto opens files of this repository with their Windows programs." This text waits for the user's review (FR-059).
 - M7: A non-zero exit of `git update-index --index-info` in Rename or Stop tracking gives `GIT_FAILED` with the tail of Git's error output (FR-020). Nothing is published. Arbareto never classifies this exit as `path` (FR-038).
-- M8: The user fixes the budgets B1 to B8 of plan.md before work package WP1 starts (tasks.md T065).
+- M8: The user fixes the budgets B1 to B8 of plan.md before work package WP1 starts (tasks.md T065). Done: the user approved B1 to B8 as proposed on 2026-11-26.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -382,7 +382,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **SC-007**: In every save fixture, the target changes only after a complete write. An existing target in a multi-file save refuses before any write. A target inside the repository refuses before any write. Cancel and a create failure remove every file and empty folder that the save created.
 - **SC-008**: In every rename and stop-tracking fixture, the working file keeps its SHA-256. A rename moves the index entry with the same mode and object. A refusal keeps the index digest and every working byte unchanged. No rename replaces an existing file.
 - **SC-009**: Every key of FR-050 and FR-054 acts in its scope and nowhere else. F3 and Shift+F3 keep the 002 meaning outside the FR-021 scopes.
-- **SC-010**: On the packaged build, each key shows a busy state within 100 ms. The other times and the memory rise MUST meet plan.md "Budgets" B1 to B8. These budgets are PENDING. The user fixes them before work package WP1 starts (tasks.md T065). During every action, the window keeps the 001 SC-005 targets.
+- **SC-010**: On the packaged build, each key shows a busy state within 100 ms. The other times and the memory rise MUST meet plan.md "Budgets" B1 to B8. The user approved B1 to B8 as proposed on 2026-11-26 (tasks.md T065). During every action, the window keeps the 001 SC-005 targets.
 - **SC-011**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands in the distro. A rename keeps the mode bits and the owner.
 - **SC-012**: Keyboard-only users complete User Stories 1 to 6. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The menus and the rename dialog stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
 - **SC-013**: A review of the requirement-to-test map finds no outcome that Git message text, timing, retry counts, or a name pattern decides.
@@ -422,7 +422,7 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - A rename target with a component that fails the component rule refuses with `target-name`. A target that Git's index update refuses gives `GIT_FAILED` (M7, FR-038).
 - A WSL rename that leaves both names gives `both-names` (FR-057).
 - A diff tool that reaches the 4-hour process limit ends with a stated text (FR-018).
-- The user fixes the budgets before WP1 starts (M8, SC-010).
+- The user fixed the budgets B1 to B8 on 2026-11-26, before WP1 starts (M8, SC-010).
 - Save as keeps within 1,000 files, 512 MiB per file, and 2 GiB in total (FR-034, plan proposals).
 - Rename moves staged and unstaged changes with the file (FR-036).
 - Rename refuses a target folder that does not exist. It creates no folder (FR-038).

@@ -316,6 +316,13 @@ export interface Listing {
   // The raw records that the result shows, and the start offset of each record with the end of the last one.
   raw: Uint8Array;
   offsets: Uint32Array;
+  // Feature 012 contract Δ3 and Δ8: the patch section of the last `readCommitFile` of each `fileId`. Null: that read sent no patch.
+  shown: Map<number, Shown>;
+}
+
+export interface Shown {
+  patchId: string;
+  section: Uint8Array | null;
 }
 
 export interface CommitTarget {
@@ -384,7 +391,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     const w = t.workspace;
     drop(target.viewId);
     try {
-      const listing: Omit<Listing, "base" | "raw" | "offsets"> = { changesId: crypto.randomUUID(), repositoryId: w.repositoryId, viewId: target.viewId, oid: target.oid, parent, objectFormat: w.objectFormat };
+      const listing: Omit<Listing, "base" | "raw" | "offsets"> = { changesId: crypto.randomUUID(), repositoryId: w.repositoryId, viewId: target.viewId, oid: target.oid, parent, objectFormat: w.objectFormat, shown: new Map() };
       const parents = [...target.parents];
       const value = (base: object, files: unknown[], completeness: object) => ({ changesId: listing.changesId, viewId: target.viewId, oid: target.oid, parents, base, files, completeness });
       // Plan.md D3 step 3: a root that the view shallow set holds runs no command.
@@ -490,7 +497,14 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     if ("refused" in found) return { result: "failed", code: found.refused };
     const { listing, entry } = found;
     const facts = factsOf(entry);
-    const value = (binary: boolean, patch: string | null, completeness: object, remedy?: object) => ({ changesId, fileId, facts, binary, patch, completeness, ...(remedy === undefined ? {} : { remedy }) });
+    // Feature 012 contract Δ3: each read gives a new `patchId`. A read without a result value leaves no retained patch.
+    listing.shown.delete(fileId);
+    const patchId = crypto.randomUUID();
+    const value = (binary: boolean, patch: Uint8Array | null, completeness: object, remedy?: object) => {
+      // Contract Δ8: the patch stays only with a listing that the service still retains. A copy, so it does not keep the output buffer.
+      if (byId.get(changesId) === listing) listing.shown.set(fileId, { patchId, section: patch === null ? null : patch.slice() });
+      return { changesId, fileId, patchId, facts, binary, patch: patch === null ? null : b64(patch), completeness, ...(remedy === undefined ? {} : { remedy }) };
+    };
     try {
       // Plan.md D3 step 1: the gate runs again, because the trust state can change between reads.
       const trustListing = await gate(t);
@@ -536,7 +550,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
         return { result: "failed", code: "MALFORMED_GIT_OUTPUT" };
       }
       // Data-model §2: a pure rename or mode change without a hunk sends no patch.
-      return { result: "succeeded", value: value(false, parsed.patch.hunks.length === 0 ? null : b64(section), { state: "complete" }) };
+      return { result: "succeeded", value: value(false, parsed.patch.hunks.length === 0 ? null : section, { state: "complete" }) };
     } catch (error) {
       if (error instanceof Stop) return error.outcome;
       throw error;
@@ -548,6 +562,8 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     readCommitFile,
     // The retained entry, for the acceptance checks of `readCommitFile` and `readBlame`.
     entry: entryOf,
+    // Feature 012 data-model §3: the retained patch of the last read of `fileId`. A dropped listing drops its patches.
+    shown: (changesId: string, fileId: number): Shown | undefined => byId.get(changesId)?.shown.get(fileId),
     submoduleRecord,
     // Contract Δ8: a new call or a view release drops the listing of that view.
     dropView: drop,

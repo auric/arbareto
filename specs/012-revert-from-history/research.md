@@ -214,7 +214,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 - P1 shows that a conflicted `merge-file` also writes its blob. So a refused review can leave loose objects too.
 - The run observation writes each blob that the new index names again, before the publication. So a `gc` between the review and the run cannot remove a needed object.
 - A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. Exit 255 does not tell a binary input from a write failure. So it refuses `cannot-merge`, or `binary` only when both facts of the plan.md D7 `binary` rule hold for the row (spec FR-019, FR-059). A write failure on such a row shows the `binary` text. This mapping is not checked in the Git source (unverified).
-- Known limit (WP2, 2026-11-26): a target path that is part of a staged rename in the snapshot always gets `STALE_SELECTION`. Every action refuses such a path (spec Edge Cases).
+- Known limit (WP2, 2026-11-26; narrowed in the fifth analyze round): a target path that is part of a staged rename outside the row's own path pair gets `STALE_SELECTION`. Every action refuses such a path (spec Edge Cases). A porcelain v2 rename record of the snapshot that pairs exactly the row's old and new paths follows data-model §5.1 and §5.4. An uncommitted revert, cherry-pick, or reset of that rename gives such a record. An already reverted or applied rename then gives `nothing-to-revert`.
 - This is no user-data risk: no ref, no index entry, and no working file changes in the review. It costs disk space until `gc`.
 
 ## R6 Unverified items and their checks
@@ -230,7 +230,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
 | The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | unverified | WP5 probe T029 |
 | `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | unverified | WP5 T034 |
-| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI) | unverified | WP6 T045, T049 |
+| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI). The keydown fields `key`, `keyCode`, and `isComposing` of that composition decide the mutation 18 target (plan.md D13) | unverified | WP6 T045 records the fields; T049 runs mutation 18 |
 | Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | checked (R7, `pick.*`): clean, dirty index, and dirty working fixtures equal the oracle | T010 done; WP3 T059 widens the fixtures |
 | Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified | T059 (stated bytes) |
 | Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | confirmed (R7, `directory-rename.*`): `git cherry-pick` exits 1 with a stage 3 entry at the renamed folder path. A recorded difference | T010 done |

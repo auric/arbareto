@@ -97,7 +97,8 @@ The third analyze round of 2026-11-25 found more gaps. The main session decided 
 The fourth analyze round and the WP2 results of 2026-11-26 changed these points. They are main-session decisions, not user answers.
 
 - FR-050: the line shortcut (the current content equals the parent's version for a revert, or the commit's version for a cherry-pick) refuses with FR-015 or FR-055 before the `merge` attribute refusal.
-- A target path that is part of a staged rename in the current state refuses as stale (Edge Cases, research.md R5).
+- A target path that is part of a staged rename outside the row's own old and new paths refuses as stale (Edge Cases, research.md R5). A staged rename that pairs exactly the row's old and new paths follows the rename rules (fifth analyze round).
+- FR-039: a delete path whose index part is done and whose file keeps its reviewed bytes gives `unstaged-only` with the code of the reply (fifth analyze round, data-model §9).
 - FR-051 stays: the Git oracle fixture with `merge.renormalize` gives another result than Git's own revert (research.md R7).
 
 ## User Scenarios & Testing *(mandatory)*
@@ -265,7 +266,7 @@ A developer selects files in the commit's file list and presses Shift+S, or sele
 - The selection holds more files than the 004 multi-file limit (10,000). The action is unavailable with the limit stated.
 - A file that the commit modified has no index entry now. Action 1 refuses with "<file> is not in the index now. Arbareto changed nothing." Arbareto does not follow later renames. A file that the commit modified has an index entry but no working file. Action 1 refuses as an overlap. In both cases, action 2 restores the parent version, and the modal names the file. When an untracked or ignored file stands at the path, action 2 refuses with FR-036.
 - C2 deleted a file, and a tracked file exists at the path now. Action 1 refuses. Action 2 replaces it, and the modal names it as a file whose content gets lost.
-- A target path is part of a staged rename in the current state. Every action refuses it as stale, and nothing changes. This is a known limit (research.md R5).
+- A target path is part of a staged rename outside the row's own old and new paths. Every action refuses it as stale, and nothing changes. This is a known limit (research.md R5). A staged rename that pairs exactly the row's old and new paths follows the rename rules of FR-018 and FR-058. An uncommitted revert, cherry-pick, or reset of that rename gives such a pair. An already reverted or applied rename then refuses with FR-015 or FR-055.
 - The index lock exists at the review or at the start of the run. Every action refuses with the 001 lock guidance.
 - A working-file write stops after the index part. The index part stays, and the result names the exact state of each file (FR-039).
 - Another program holds the file open without write sharing. The file stays unchanged, and the result shows the 008 FR-041 text.
@@ -370,7 +371,7 @@ These texts stay unchanged:
 
 #### Action 3: Cherry-pick this commit's change
 
-The texts of FR-053 to FR-062 are pending the user's review. Every forward Git claim is unverified until the tasks.md T009 rows run.
+The texts of FR-053 to FR-062 are pending the user's review. research.md R6 lists the forward claims that stay unverified.
 
 - **FR-052**: Action 3 MUST apply exactly the commit's change of each path to the current content. Every later change and every local edit that does not overlap MUST stay. Action 3 MUST apply the change to the index entry and to the working file separately, as FR-013 states for action 1. A staged edit MUST stay staged, and an unstaged edit MUST stay unstaged. The cherry-pick itself MUST be staged. A merged index entry MUST keep the current index mode. A mode change in the commit MUST refuse with the 001 `mode` reason.
 - **FR-053**: Overlap for action 3 MUST mean that Git's three-way file merge reports a conflict. The merge takes the current content, the parent's version as the base, and the commit's version as the other side. FR-011 gives the adjacent-line rule. The reason MUST state "<file> has other changes at or next to this change. Arbareto changed nothing. Use Reset file to the version in this commit, or edit the file by hand."
@@ -396,7 +397,7 @@ The texts of FR-063 to FR-065 are pending the user's review.
 #### Write safety and outcomes
 
 - **FR-038**: Each working-file write and each delete MUST follow 008 FR-032 to FR-037. A write is one atomic replace that the run checks against the review immediately before. A delete MUST also check the target against the review immediately before. The run MUST create a missing folder on the path of a restored file, as 008 FR-020 does. It MUST NOT remove a folder that a delete leaves empty.
-- **FR-039**: The run MUST update the index first and write the working files second. When a working-file part stops, the index part MUST stay. The result MUST name the exact state of each file. Arbareto MUST NOT undo a finished part, and it MUST NOT retry by itself.
+- **FR-039**: The run MUST update the index first and write the working files second. When a working-file part stops, the index part MUST stay. The result MUST name the exact state of each file. A path whose index part is done and whose working file keeps its reviewed bytes MUST show as `unstaged-only` with the code of the reply. This also holds for a delete path (data-model §9). Arbareto MUST NOT undo a finished part, and it MUST NOT retry by itself.
 - **FR-040**: After every run, a fresh read MUST decide the result, as 008 FR-039 states. This applies after success, failure, and Cancel. The result MUST NOT report Cancel as an undo.
 - **FR-041**: The success texts MUST be:
   - Action 1: "Arbareto reverted the change of <commit> in <n> files.", or "… in <file>." for one file.
@@ -441,7 +442,7 @@ The texts of FR-063 to FR-065 are pending the user's review.
 - **SC-005**: In every overlap fixture, the action refuses before any change. The fixtures cover the same line, a directly adjacent line, a later commit, a staged edit, and an unstaged edit, for actions 1 and 3 and for hunks and lines in both directions. A fixture with one unchanged line between the changes succeeds.
 - **SC-006**: Every refusal fixture keeps the index digest and every working-file byte unchanged. The fixtures cover FR-012, FR-015 to FR-021, FR-024, FR-032, FR-034, FR-036, FR-037, FR-050, FR-051, FR-053, FR-055 to FR-060, FR-062, and FR-065.
 - **SC-007**: In every stale fixture, nothing changes, and the result names the changed fact. The fixtures change the file, the index entry, HEAD, the attributes, or "Compare with" between the review and the run.
-- **SC-008**: In the interruption fixtures, each target holds exactly its old bytes or its new bytes, and no file is missing. The result names the state of each file.
+- **SC-008**: In the interruption fixtures, each target holds exactly its old bytes or its new bytes, and no file is missing. The result names the state of each file. A Cancel before the deletes and a stale earlier write that blocks the deletes give `unstaged-only` for each delete path that keeps its file.
 - **SC-009**: In every confirmation test, Enter right after the open, Escape, Cancel, and a held R, Shift+R, S, or Shift+S change nothing. Only an activation of the run button runs the action.
 - **SC-010**: On the packaged build, R, Shift+R, S, and Shift+S show a busy state within 100 ms. The time to the modal or the refusal, the run time for one file, for 100 files, and at the multi-file limit, the Cancel time, and the process-tree memory rise MUST meet plan.md "Budgets" B1 to B8. The user fixed these budgets on 2026-11-26, before the measurement (Session 2026-11-26, tasks.md T043). During every review and run, the window keeps the 001 SC-005 targets.
 - **SC-011**: In every WSL fixture on Ubuntu-26.04, the results equal Git's own commands on a copy in the distro. The mode bits, the owner, and the link count of each written file stay unchanged.

@@ -8,7 +8,7 @@
 
 **Mockup**: the user approved boards 1 to 9 on 2026-11-25 ("i am ok with design", light theme only; task T004). In the same reply, the user accepted the defaults list, which holds the Shift+R key. No board shows Shift+R. The approval covers only the texts that D11 lists under "Shown on boards 1 to 9". The texts under "Not shown", with all forward texts, wait for the user's review. Task T066 builds the follow-up boards (dark, forced colors, full menu) and presents the pending texts.
 
-**Scope update** (2026-11-25, spec Session 2026-11-25 (scope)): action 3 "Cherry-pick this commit's change" (S, files, hunks, lines) and action 4 "Reset file to the version in this commit" (Shift+S, files). Every forward Git claim stays unverified until the new T009 rows run.
+**Scope update** (2026-11-25, spec Session 2026-11-25 (scope)): action 3 "Cherry-pick this commit's change" (S, files, hunks, lines) and action 4 "Reset file to the version in this commit" (Shift+S, files). research.md R6 lists the forward claims that stay unverified.
 
 ## Summary
 
@@ -312,7 +312,7 @@ Control mutations (each must turn its suite red):
 15. Give a merged entry the base mode in place of the current index mode.
 16. Add a second S entry to the key scope `diff`.
 17. Drop the `A` refusal for forward lines.
-18. Drop the `isComposing` check on the History key path: `scopedAction` in `src/frontend/keyboard/shortcuts.ts`, which the `CommitChanges.tsx` key handler calls. Mutation 18 runs in a scratch copy of the source, never in a tracked file. It prints `ORIGIN` and the SHA-256 for both builds, and the two values differ. It reruns the IME case on the unmutated rebuild. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified". T049 then stops and asks the user for a waiver.
+18. Drop the composition check on the History key path: `scopedAction` in `src/frontend/keyboard/shortcuts.ts`, which the `CommitChanges.tsx` key handler calls. Before T049, T045 records the keydown fields `key`, `keyCode`, and `isComposing` that the CDP composition really produces, as `OBSERVATION T045` lines. T049 chooses the target from that record. When the keydowns carry `isComposing` true, the mutation drops the `isComposing` check. When they carry `keyCode` 229 or `key: "Process"`, the mutation drops that check instead. The chosen mutation must turn the IME case red, and the same case must be green with the correct code. Mutation 18 runs in a scratch copy of the source, never in a tracked file. It prints `ORIGIN` and the SHA-256 for both builds, and the two values differ. It reruns the IME case on the unmutated rebuild. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified". T049 then stops and asks the user for a waiver.
 
 ### D14 Earlier spec lines and docs
 
@@ -373,7 +373,7 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 | WP1 | `envelope.ts`, `errors.ts`, schemas, contract tests | WP0 | implementer |
 | WPd1 | the forward contracts: `envelope.ts`, `channel.ts`, `trust/ask.ts`, schemas, `history-pick-contract.test.ts` (T056 to T058) | WP1, WPd0 | implementer |
 | WP2 | `revert.ts`, `multi-publish.ts`, `workbench-review.ts`, `commit-changes.ts`, `commands.ts`, `session.ts`, 008 regression tests | WP1, WPd1 | implementer-xhigh |
-| WP3 | `history-revert.ts`, `tests/git/history-revert-*`, `tests/git/history-pick-*`, `tests/git/history-reset-commit.test.ts` | WP2 | implementer-xhigh |
+| WP3 | `history-revert.ts`, `commit-changes.ts` (T068b), `tests/git/history-revert-*`, `tests/git/history-pick-*`, `tests/git/history-reset-commit.test.ts` | WP2 | implementer-xhigh |
 | WP4 | `process_requests.rs` gate and its test | — | implementer (local Rust) |
 | WP5 | `CommitChanges.tsx`, `history-revert-text.ts`, `shortcuts.ts`, `Workbench.tsx`, `trust/ask.ts`, `file-tree.ts`, `ChangesPane.tsx`, frontend tests | WP1, T004 | frontend-implementer |
 | WP6 | app-folder override, packaged and perf tests | WP3, WP4, WP5 | implementer writes, scout runs |

@@ -141,4 +141,4 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - The close prompt names the 008 action ("Revert files" or "Revert lines") during a 012 run (research R4.9).
 - A delete of an action 2 or action 4 file above 1 MiB binds only its size and last-write time. A same-size write in the same time unit between the review and the delete goes undetected. The modal names the file as a file whose changes get lost (spec FR-025).
 - A `merge-file` verdict can differ from `git revert` where the xdiff level differs (research R6). The WP3 oracles test this.
-- Every forward claim is unverified until the T009 forward rows run. `git cherry-pick` detects renames and directory renames across the whole tree. Arbareto follows only the listing row (research R6).
+- research.md R6 lists the forward claims that stay unverified. `git cherry-pick` detects renames and directory renames across the whole tree. Arbareto follows only the listing row (research R6).

@@ -100,6 +100,7 @@ Index side: `ours` = the index blob. Working side:
 - Size (spec FR-021): the `cat-file --batch-check` sizes of P, C, and the index blob must be at most `COMPARED_RAW_VERSION_BYTES` (1 MiB) each, else `size`. An added file needs only the 1 MiB delete rule. A deleted file restores P through `checkout` and needs no size check.
 - Binary content succeeds only through the shortcuts, also under a `binary` macro (`-diff -merge -text`): the shortcuts run before the `merge-attribute` refusal. Else `merge-file` exits 255. An exit 255 refuses with the 001 support reason `binary` only when the `commitNumstatArgs` record of P and C gives `-` for the counts and `check-attr` gives `diff` = `unspecified` for each path of the row (spec FR-019, plan.md D7). Every other exit 255 refuses `cannot-merge`.
 - A file whose results equal its current state gets no write. When no file of the set changes, the review refuses `nothing-to-revert`.
+- Staged renames: a porcelain v2 rename record of the snapshot that pairs exactly the row's old and new paths follows the table rows, as after an uncommitted revert, cherry-pick, or reset of that rename. The "rename already reverted" row then gives `nothing-to-revert`. A staged rename outside the row's own path pair at a target path refuses `STALE_SELECTION` (research.md R5).
 
 ### 5.2 Action 2 (`history-reset-files`)
 
@@ -126,7 +127,7 @@ Index side: `ours` = the index blob. Working side:
 
 ### 5.4 Action 3 (`history-cherry-pick-files`)
 
-Action 3 is action 1 with the direction flipped: "from" = P at the old path, "to" = C at the new path. The merge step of §5.1 runs with base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay as in §5.1. Every row below is unverified until the T009 forward rows run.
+Action 3 is action 1 with the direction flipped: "from" = P at the old path, "to" = C at the new path. The merge step of §5.1 runs with base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, the 1 MiB bound, and the staged-rename rule stay as in §5.1. research.md R6 lists the forward claims that stay unverified.
 
 | Status | Current state | Result |
 | --- | --- | --- |
@@ -249,7 +250,7 @@ Refusal order: plan.md D7. The refusal value is the 008 value: `{reason}`, or `{
 - `action` gains the 6 actions.
 - `files[]` items carry `fileId` in place of `entryId` for the 012 actions.
 - Outcome fold per `fileId`: `reverted` only when every path of the file is `reverted`. Else the worst path outcome, in the order `changed-outside`, `not-changed`, `unstaged-only`, `not-started`.
-- A `delete` path: the fresh read gives `reverted` only when the run sent the delete, and the index entry and the file are both absent. When the old entry and the old digest stay, it gives `not-started` if the run sent no delete, else `not-changed` with the code of a stale, refused, or failed reply. Every other state gives `changed-outside` (`revert.ts`, WP2).
+- A `delete` path: the fresh read gives `reverted` only when the run sent the delete, and the index entry and the file are both absent. When the old entry and the old digest stay, it gives `not-started` if the run sent no delete, else `not-changed` with the code of a stale, refused, or failed reply. It gives `unstaged-only` with the code of the reply when all three facts hold: the fresh index equals the planned `absent`; the entry differs from the bound entry; and the file digest is unchanged from the review. Examples: a Cancel or a stop after the index publish and before the delete, or a stale earlier write that skips the deletes. Every other state gives `changed-outside` (`revert.ts`, WP2 and WP3).
 - The response states follow 008 plan D10.
 
 ## 10. View state (renderer, not stored)

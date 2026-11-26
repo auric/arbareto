@@ -380,6 +380,10 @@ export function useBranchActions(options: BranchActionsOptions) {
       closeEditor: null,
       revertLines: null,
       revertFiles: null,
+      revertCommitChange: null,
+      resetToParent: null,
+      cherryPickChange: null,
+      resetToCommit: null,
     };
   }
 

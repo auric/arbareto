@@ -199,3 +199,21 @@ export function countsText(entries: readonly ChangeEntry[], cut: boolean): strin
   return `${files} ${total}, ${least}${count.format(untracked)} of them untracked.`;
 }
 export const formatCount = (n: number) => count.format(n);
+
+/**
+ * Feature 004 FR-034 and plan.md D15 "Multi-select": the marks after a Ctrl+click (`toggle`), or a Shift+click, Shift+Up, or Shift+Down (`range`) on `target`.
+ * `current` is null without marks; the selected row then starts them. `visible` holds the shown file IDs in row order. Feature 012 plan.md D10 shares it.
+ */
+export function markIds<T>(current: { ids: ReadonlySet<T>; anchor: T | null } | null, selected: T | null, target: T, mode: "toggle" | "range", visible: readonly T[]): { ids: Set<T>; anchor: T | null } {
+  const base = current?.ids ?? new Set(selected !== null && visible.includes(selected) ? [selected] : []);
+  const anchor = current !== null ? current.anchor : (selected ?? target);
+  if (mode === "toggle") {
+    const ids = new Set(base);
+    if (ids.has(target)) ids.delete(target);
+    else ids.add(target);
+    return { ids, anchor: target };
+  }
+  const a = anchor === null ? -1 : visible.indexOf(anchor);
+  const b = visible.indexOf(target);
+  return { ids: new Set(a < 0 ? [target] : visible.slice(Math.min(a, b), Math.max(a, b) + 1)), anchor };
+}

@@ -78,7 +78,9 @@
             "reset",
             "create-tag",
             "cherry-pick",
-            "revert-commit"
+            "revert-commit",
+            "rename-file",
+            "stop-tracking"
           ]
         },
         "worktreeRoot": {

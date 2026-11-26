@@ -403,6 +403,8 @@ pub fn progress(value: &Value) -> bool {
             Some(P::Blame) => Some(&["blamed", "total"]),
             Some(P::Config) => Some(&["keyIndex", "keyCount"]),
             Some(P::Dictionary) => Some(&["received", "total"]),
+            // Feature 013 contract Δ2.
+            Some(P::Difftool) => Some(&["open"]),
             Some(
                 P::SwitchStash
                 | P::SwitchCheckout
@@ -1440,7 +1442,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 46] = [
+    const NOT_READ: [&str; 49] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1466,6 +1468,10 @@ mod tests {
         "sync-settings-result",
         "sync-result",
         "clone-result",
+        // Feature 013 contract Δ7. The shell forwards these results and never reads them.
+        "open-difftool-result",
+        "open-file-result",
+        "save-files-result",
         // Feature 004 contract Δ10.
         "read-branches-result",
         "read-worktrees-result",
@@ -1663,9 +1669,10 @@ mod tests {
         // Feature 010 T003 adds 5 `mutation-request` and 8 `progress` vectors (contract Δ10).
         // Feature 005 T115 adds the 2 `run` vectors of the `script` value `submoduleWork` (contract Δ10).
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
+        // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         assert_eq!(
             checked,
-            if cfg!(windows) { 286 } else { 281 },
+            if cfg!(windows) { 290 } else { 285 },
             "shell-read vectors"
         );
     }

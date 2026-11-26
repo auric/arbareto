@@ -127,6 +127,9 @@ pub enum Mutation {
     CreateTag,
     CherryPick,
     RevertCommit,
+    // Feature 013 contract Δ2.
+    RenameFile,
+    StopTracking,
     // Feature 011 contract Δ6.
     DeleteRemoteBranch,
 }
@@ -189,6 +192,8 @@ impl Mutation {
                 A::CreateTag => Mutation::CreateTag,
                 A::CherryPick => Mutation::CherryPick,
                 A::RevertCommit => Mutation::RevertCommit,
+                A::RenameFile => Mutation::RenameFile,
+                A::StopTracking => Mutation::StopTracking,
                 _ => return None,
             },
             _ => return None,
@@ -234,7 +239,9 @@ impl Mutation {
             | M::Reset
             | M::CreateTag
             | M::CherryPick
-            | M::RevertCommit => StartedKind::Workbench,
+            | M::RevertCommit
+            | M::RenameFile
+            | M::StopTracking => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -283,6 +290,8 @@ impl Mutation {
             Mutation::CreateTag => "Create tag",
             Mutation::CherryPick => "Cherry-pick",
             Mutation::RevertCommit => "Revert commit",
+            Mutation::RenameFile => "Rename file",
+            Mutation::StopTracking => "Stop tracking",
             Mutation::DeleteRemoteBranch => "Delete remote branch",
         }
     }
@@ -691,6 +700,9 @@ mod tests {
             (A::CreateTag, "Create tag"),
             (A::CherryPick, "Cherry-pick"),
             (A::RevertCommit, "Revert commit"),
+            // Feature 013 contract Δ2.
+            (A::RenameFile, "Rename file"),
+            (A::StopTracking, "Stop tracking"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

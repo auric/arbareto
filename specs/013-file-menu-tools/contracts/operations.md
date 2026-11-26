@@ -12,10 +12,11 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 ## Δ2 Envelope (001 §2)
 
 - `openDifftool`, `openFile`, and `saveFiles` are registered operations with Cancel. They are not mutations. `openDifftool` runs outside the read scheduler and outside the workbench lock.
-- `rename-file` and `stop-tracking` are workbench mutations (`MutationKind` `workbench`, trust null). Proposal beyond the design: they hold new `started` marker actions `rename-file` and `stop-tracking`, and `fileMove` passes only under `rename-file`. The close prompt shows "Rename file" or "Stop tracking". The alternative is a reuse of a 008 marker, as 012 did. Task T015 decides (plan.md "Open items").
+- `rename-file` and `stop-tracking` are workbench mutations (`MutationKind` `workbench`, trust null). They hold new `started` marker actions `rename-file` and `stop-tracking` (`WORKBENCH_STARTED_ACTIONS`), and `fileMove` passes only under `rename-file`. The close prompt shows "Rename file" or "Stop tracking". T015 decision: no reuse of a 008 marker. 012 reused the 008 markers because its actions are reverts. A rename under `revert-files` would show "Revert files" at close and in recovery, and it would admit `fileMove` in every revert operation. The shell must also admit the index publication under both new markers (`publishing`, `process_requests.rs`) and map both actions in `close.rs`.
 - The close prompt also lists an `openDifftool` operation with "<n> diff tools are open". When only diff tools are open, its buttons are "Close tools and exit" and "Stay open", and "Stay open" is the default. When a mutation also runs, the existing mutation prompt keeps its buttons "Interrupt and close" and "Stay open" and adds the line "<n> diff tools are open. Save your changes in them first."
 - `EnvironmentPolicy` gains `difftool`.
-- `TrustAction` gains `difftool`, `revision`, and `open` (plan D4). `open` depends on no configuration key. It follows the trust v2 state: a stored or a session approval passes; the states `untrusted` and `changed` ask; an input-limited listing refuses with the existing trust text. It covers the History `{changesId, fileId}` source and the Commit-view `{entryId}` source.
+- `openDifftool` progress: phase `difftool` with the one counter `open`, the number of running `git difftool` children. The status region reads it.
+- `TrustAction` gains `difftool`, `revision`, and `open` (plan D4). A version item that needs both `revision` and `open` sends one `confirm` with action `open`. Its `details.filters` names the smudge and process filters of class `revision`. `open` depends on no configuration key. It follows the trust v2 state: a stored or a session approval passes; the states `untrusted` and `changed` ask; an input-limited listing refuses with the existing trust text. It covers the History `{changesId, fileId}` source and the Commit-view `{entryId}` source.
 
 ## Δ3 Public operations (001 §3)
 
@@ -58,7 +59,11 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 
 - `shellOpen {operationId, repositoryId?, path, verb: "open" | "openWith" | "edit"}`. Replies: `opened`, `canceled`, `absent`, `refused{reason: "link" | "folder" | "dangerous" | "no-edit-verb" | "path"}`, `failed{win32}`. Checks: dm §4. Never `SEE_MASK_NOZONECHECKS`; `lpDirectory` NULL; default verb for `open`; `OAIF_EXEC` for `openWith`.
 - `saveFiles` prepare: the shell opens the chosen folder, keeps the handle, and checks its final path against the repository final paths (plan D7) before any write. Replies add `refused{reason: "in-repository" | "unreadable" | "name" | "exists" | "limit"}`. The shell gives `limit` when a byte frame goes above a bound of the write item below.
-- `saveFiles` write: the shell writes each file relative to the kept folder handle with the relative `NtCreateFile` pattern (`file_facts.rs:788-811`). The service streams only the bytes. Open item for T015: the frame that carries the bytes from the service to the shell. T015 records here its bounds (bytes per frame, at most `REVISION_FILE_BYTES` per file, at most `SAVE_TOTAL_BYTES` per action) and its Cancel behavior (the stream ends, and the shell removes every file and empty folder that the action created). The shell ends the action with the existing reason `limit` (`OUTPUT_LIMIT`, dm §8) when a frame, a file, or an action goes above its byte bound.
+- `saveFiles` write: the shell writes each file relative to the kept folder handle with the relative `NtCreateFile` pattern (`file_facts.rs:788-811`). The service streams only the bytes. T015 fixes the three frames below. Each frame carries `operationId`, and each request gets exactly one reply.
+  - `saveOpen {operationId, repositoryId, repository: {worktreeRoot, gitDirectory, commonDirectory}, target}` for one file, or `{…, folder, items}` for several files. `items` holds 2 to `SAVE_FILES_PER_ACTION` component arrays below `folder`, in stream order. Replies: `ready`, `refused{reason}` (the five reasons above; `exists` adds the first `DELETE_CONFIRMATION_PATHS` targets and `more`), `error{code}` (`REPLACE_ERRORS`). The shell keeps the folder handle from `ready` until `saveClose`.
+  - `saveWrite {operationId, item, data, end}`. `item` is the 0-based index into `items` (always 0 for one file). Items come in order. The first frame of an item creates its file (one file: the temp sibling). `end: true` closes the item; for one file, the shell then renames the temp file over the target. `data` holds 0 to `INLINE_PROCESS_INPUT_BYTES` (64 KiB) decoded bytes, the bound of the acknowledged `input` frame (001 §6). Only an `end` frame can be empty. Replies: `written`, `refused{reason: "limit"}`, `error{code}`. The service sends the next frame only after `written`.
+  - Byte bounds, checked by the shell: a frame above 64 KiB, an item above `REVISION_FILE_BYTES`, or an action above `SAVE_TOTAL_BYTES` gives `refused{reason: "limit"}`. The schema puts no bound on `data` beyond the pipe frame, so the shell, not the decoder, gives `limit`. The service then ends the operation with `OUTPUT_LIMIT`.
+  - `saveClose {operationId, end: "done" | "cancel"}`. Replies: `saved{count}` or `removed{count}`. The service ends the stream: on Cancel of the operation it sends `saveClose` with `cancel` instead of the next `saveWrite`. A `refused` or `error` reply, `cancel`, a `closeJob` of the operation, and a service exit all make the shell remove every file and empty folder that the action created, and close the folder handle. `removed` counts them. After `refused` or `error`, the service sends `saveClose` with `cancel` to get the count.
 - `fileMove {operationId, repositoryId, from, to, identity}` under a `started` `rename-file` marker. Rename on the verified handle with `replace = false`. Replies: `moved`, `refused{reason: "target-exists" | "identity" | "case-only"}`, `failed{win32}`.
 - WSL move script: `stat -c '%d %i %s' -- <old>` must equal the bound device, inode, and size, else `identity`. Then `ln -- <old> <new>`, then `rm -- <old>`. `ln` exit other than 0 refuses with nothing moved. `rm` exit other than 0 after a good `ln` replies `both-names`.
 - Policy frames accept `difftool` (Rust `policy_fits`).
@@ -66,13 +71,16 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 
 ## Δ5 Finite bounds (001 §5)
 
-| Constant | Value (proposal) |
+| Constant | Value |
 |---|---|
 | `DIFFTOOL_FILES_PER_ACTION` | 10 |
 | `REVISION_FILE_BYTES` | 512 MiB |
 | `SAVE_FILES_PER_ACTION` | 1,000 |
 | `SAVE_TOTAL_BYTES` | 2 GiB |
-| Difftool stderr tail | 20 lines, 4 KiB |
+| `DIFFTOOL_TAIL_LINES`, `DIFFTOOL_TAIL_BYTES` (stderr tail) | 20 lines, 4 KiB |
+| `RENAME_PATH_BYTES` (`to` of `rename-file`) | 4,096 |
+
+The `saveWrite` frame uses the existing `INLINE_PROCESS_INPUT_BYTES` (64 KiB) and adds no constant.
 
 ## Δ6 Trust and environment (001 §7)
 
@@ -87,7 +95,17 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 
 - No new error code. Git failures use `GIT_FAILED`. Size bounds use `OUTPUT_LIMIT`. The 001 states use `OPERATION_IN_PROGRESS`, `CONFLICTED`, and `LOCKED`.
 - Workbench refusals extend `WORKBENCH_UNAVAILABLE_REASONS` (`src/contracts/errors.ts`). It already holds `unborn`, `limit`, `path`, `unreadable`, `conflicted`, and `submodule`, and the 004 precedents `no-merge-tool` and `merge-tool-name`. New names follow that form.
-- The public operations `openDifftool`, `openFile`, and `saveFiles` carry a refusal as a typed result with a reason enum, as `RevealPathResult` does today (`UNKNOWN_TARGET` with `UNKNOWN_TARGET_REASONS`). Task T015 fixes the exact carrier and lists it here.
+- The public operations `openDifftool`, `openFile`, and `saveFiles` carry a refusal as a typed result with a reason enum, as `RevealPathResult` does (`UNKNOWN_TARGET` with `UNKNOWN_TARGET_REASONS`). T015 fixes the carrier:
+  - A refusal of dm §8 gives code `WORKBENCH_UNAVAILABLE` with `result: {reason}`. The 013 names are `FILE_TOOL_REASONS` (`errors.ts`), which `WORKBENCH_UNAVAILABLE_REASONS` includes. Each operation admits only its own subset: `OpenDifftoolResult`, `OpenFileResult`, and `SaveFilesResult` (`envelope.ts`, exported schemas). A refusal before any process or write is `rejected`; a shell reply refusal is `failed`.
+  - `saveFiles` `exists` adds `paths` (the first `DELETE_CONFIRMATION_PATHS` relative targets, base64) and `more`.
+  - A failed shell call gives code `WORKBENCH_UNAVAILABLE` with `result: {win32}` (`openFile`) or `result: {error, removed}` (`saveFiles`, `REPLACE_ERRORS`).
+  - A byte bound gives `OUTPUT_LIMIT` with no value. Trust gives `TRUST_REQUIRED` or `TRUST_CHANGED` with no value.
+  - `openDifftool` `GIT_FAILED` gives `result: {outputTail}`, at most `DIFFTOOL_TAIL_LINES` lines and `DIFFTOOL_TAIL_BYTES` bytes. At the 4-hour ceiling it gives `failed` with `DEADLINE` and no value.
+  - A canceled dialog gives `canceled` with `CANCELED` and no value (001 §3). Cancel during the `saveFiles` write gives `canceled` with `result: {removed}`.
+  - Success: `openDifftool` `{exits}` (the Git exit code per file, in request order); `openFile` no value; `saveFiles` `{saved}`.
+  - `revealPath` keeps `RevealPathResult`. `UNKNOWN_TARGET_REASONS` stays `["absent"]`.
+- Dropped proposal: `difftool-limit`. The schema refuses more than `DIFFTOOL_FILES_PER_ACTION` IDs with `INVALID_REQUEST`, so the service never reaches that reason. `unknown-difftool`, `same-path`, and `target-tracked` stay (plan D2, D8). `open-failed` is not a reason; a failed shell call carries `win32`.
+- `rename-file` review plan: `{from, to}` path bytes. `stop-tracking` review plan: `{path}`. Run results: `rename-file` `{outcome: renamed | index-only | both-names | unchanged}`; `index-only` carries exactly one of `reason` (`target-exists`, `identity`, `case-only`) and `win32`. `stop-tracking` `{outcome: untracked | unchanged}`. An `update-index` failure gives `GIT_FAILED` with outcome `unchanged` and `outputTail`.
 
 ## Δ8 Required contract checks (001 §10)
 

@@ -1,0 +1,5 @@
+{
+  "schema": "open-file-result",
+  "expected": "valid",
+  "text": "{\"win32\":1155}"
+}

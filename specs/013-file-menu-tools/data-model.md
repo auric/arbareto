@@ -75,7 +75,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 
 | Reason | Actions |
 |---|---|
-| `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable`, `difftool-limit` | `openDifftool` |
+| `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable` | `openDifftool` |
 | `no-difference` | `openDifftool` working variants |
 | `shallow`, `added`, `deleted`, `submodule`, `link`, `type-changed`, `untracked`, `conflicted` | `openDifftool`, `openFile` (`revision`), `saveFiles` as listed in plan D3, D6, D7 |
 | `dangerous` | `openFile` `open`, `openWith`, for `working` and `revision` (two texts, plan D12) |
@@ -94,15 +94,15 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | 001 codes `OPERATION_IN_PROGRESS`, `CONFLICTED`, `LOCKED`; 008 `index-change-hook` | `rename-file`, `stop-tracking` |
 | `GIT_FAILED{stderrTail}` (not a reason; never classified) | `openDifftool`; `update-index` exit other than 0 in `rename-file` and `stop-tracking` |
 
-Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `difftool-limit`, `same-path`, and `target-tracked` are additions beyond the design (plan.md "Open items"). `target-name` and `both-names` are MUST (spec FR-038, FR-057). `in-repository` comes from the user answer of 2026-11-25.
+Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `same-path`, and `target-tracked` are additions beyond the design that T015 kept; T015 dropped `difftool-limit` (contract Δ7). `target-name` and `both-names` are MUST (spec FR-038, FR-057). `in-repository` comes from the user answer of 2026-11-25.
 
 ## 9. Results
 
-- `openDifftool`: `{opened: n}` at start; `ended`, `ended{ceiling}` at the 4-hour limit, or `GIT_FAILED{stderrTail}` at the end.
-- `openFile`: `opened` \| `canceled` \| refusal \| `failed{win32}`.
-- `saveFiles`: `{saved: n}` \| `canceled` \| refusal. Cancel during the write: `{canceled, removed: n}`.
-- `rename-file`: from a fresh read: `renamed` \| `index-only{reason}` \| `both-names` (WSL) \| unchanged \| `GIT_FAILED{stderrTail}`.
-- `stop-tracking`: from a fresh read: `untracked` \| unchanged \| `GIT_FAILED{stderrTail}`.
+- `openDifftool`: progress phase `difftool` with counter `open` while tools run; at the end `{exits}`, `DEADLINE` at the 4-hour limit, or `GIT_FAILED{outputTail}` (contract Δ7).
+- `openFile`: no value on success \| `canceled` \| refusal `{reason}` \| `{win32}` (contract Δ7).
+- `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}` (contract Δ7).
+- `rename-file`: from a fresh read: `renamed` \| `index-only{reason or win32}` \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
+- `stop-tracking`: from a fresh read: `untracked` \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 
 ## 10. View state (renderer)
 

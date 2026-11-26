@@ -374,6 +374,8 @@ pub enum Mode {
     Integrate,
     /// Feature 004 contract Δ11: `GIT_EDITOR=:`.
     Mergetool,
+    /// Feature 013 contract Δ6: `GIT_EDITOR=:`.
+    Difftool,
 }
 
 impl Mode {
@@ -387,6 +389,7 @@ impl Mode {
             Mode::Remote => "remote",
             Mode::Integrate => "integrate",
             Mode::Mergetool => "mergetool",
+            Mode::Difftool => "difftool",
         }
     }
 }
@@ -4012,6 +4015,7 @@ mod tests {
             (Mode::Remote, "remote"),
             (Mode::Integrate, "integrate"),
             (Mode::Mergetool, "mergetool"),
+            (Mode::Difftool, "difftool"),
         ] {
             let command = git_command(
                 &inst,

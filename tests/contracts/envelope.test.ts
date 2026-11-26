@@ -143,6 +143,16 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   openLicenceLink: { renderer: () => ({ language: "en" }) },
   // Feature 007 contracts/release.md §5.
   openReleaseLink: { renderer: () => ({ target: "tag-source" }) },
+  // Feature 013 contract Δ1 and Δ3.
+  openDifftool: {
+    renderer: () => ({ repositoryId: id(), source: { changesId: id(), fileIds: [0, 2] }, variant: "parent-commit" }),
+    service: () => ({ repositoryId: id(), source: { snapshotId: id(), entryIds: [id()], list: "staged" } }),
+  },
+  openFile: {
+    renderer: () => ({ repositoryId: id(), source: { changesId: id(), fileId: 1 }, version: "revision", verb: "open" }),
+    service: () => ({ repositoryId: id(), source: { entryId: id() }, version: "working", verb: "edit" }),
+  },
+  saveFiles: { renderer: () => ({ repositoryId: id(), changesId: id(), fileIds: [0, 1] }), service: () => ({ repositoryId: id(), changesId: id(), fileIds: [0, 1], folder: CLONE_DESTINATION }) },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -247,9 +257,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, and the feature 007 openReleaseLink", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, and the 3 feature 013 contract Δ1 operations", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(67);
+    expect(OPERATIONS.length).toBe(70);
   });
 
   for (const name of NAMES) {

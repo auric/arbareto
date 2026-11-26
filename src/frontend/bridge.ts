@@ -173,6 +173,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     openLicenceLink: (payload: Payload<"openLicenceLink">, onProgress?: OnProgress) => call("openLicenceLink", {}, payload, onProgress),
     // Feature 007 contracts/release.md §5.
     openReleaseLink: (payload: Payload<"openReleaseLink">, onProgress?: OnProgress) => call("openReleaseLink", {}, payload, onProgress),
+    // Feature 013 contract Δ1.
+    openDifftool: (payload: Payload<"openDifftool">, onProgress?: OnProgress) => call("openDifftool", {}, payload, onProgress),
+    openFile: (payload: Payload<"openFile">, onProgress?: OnProgress) => call("openFile", {}, payload, onProgress),
+    saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => call("saveFiles", {}, payload, onProgress),
   };
 }
 

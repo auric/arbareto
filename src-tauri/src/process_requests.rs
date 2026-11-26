@@ -2297,6 +2297,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Remote
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
+                    | EnvironmentPolicy::Difftool
             ),
             Kind::Clone => matches!(policy, EnvironmentPolicy::Remote),
             Kind::GlobalConfig => {
@@ -2336,8 +2337,10 @@ impl ProcessRequests {
             (None, Some(total)) if total <= STREAMED_INPUT_BYTES => RunInput::Streamed(total),
             _ => return Err(INVALID),
         };
-        // Feature 004 contract Δ6: a `mergetool` child gets a closed stdin pipe.
-        if policy == EnvironmentPolicy::Mergetool && !matches!(input, RunInput::Closed) {
+        // Feature 004 contract Δ6: a `mergetool` child gets a closed stdin pipe. Feature 013 plan.md D3: a `difftool` child too.
+        if matches!(policy, EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool)
+            && !matches!(input, RunInput::Closed)
+        {
             return Err(INVALID);
         }
         let index_file = match (transaction, index_file) {
@@ -3662,6 +3665,7 @@ impl ProcessRequests {
             EnvironmentPolicy::Remote => wsl::Mode::Remote,
             EnvironmentPolicy::Integrate => wsl::Mode::Integrate,
             EnvironmentPolicy::Mergetool => wsl::Mode::Mergetool,
+            EnvironmentPolicy::Difftool => wsl::Mode::Difftool,
         };
         let index = index_file
             .map(|file| wsl::linux_path(file, &installation.distro).ok_or(INVALID))
@@ -4780,7 +4784,8 @@ fn run_limits(
             })
         }
         Limits::Ceiling(ceiling)
-            if policy == EnvironmentPolicy::Mergetool && ceiling <= CEILING_MS =>
+            if matches!(policy, EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool)
+                && ceiling <= CEILING_MS =>
         {
             Ok(RunLimits {
                 wait: Duration::from_millis(ceiling),
@@ -4789,7 +4794,10 @@ fn run_limits(
                 inactivity: None,
             })
         }
-        Limits::Deadline(ms, stall_ms) if !network && policy != EnvironmentPolicy::Mergetool => {
+        Limits::Deadline(ms, stall_ms)
+            if !network
+                && !matches!(policy, EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool) =>
+        {
             let cap = match kind {
                 Kind::Bootstrap(_) => BOOTSTRAP_DEADLINE_MS,
                 Kind::Registered if size_rule => u64::MAX,
@@ -13323,6 +13331,29 @@ pub(crate) mod tests {
         assert_eq!(exit["deadline"], "ceiling", "{exit}");
         assert_eq!(exit["exitCode"], Value::Null);
         assert!(at.duration_since(sent) >= Duration::from_millis(1000));
+    }
+
+    /// Feature 013 plan.md D3: `difftool` takes the `mergetool` limits, the ceiling alone, and no deadline or network limits.
+    #[test]
+    fn the_difftool_limits_are_the_ceiling_alone() {
+        let limits = run_limits(
+            Limits::Ceiling(CEILING_MS),
+            Kind::Registered,
+            EnvironmentPolicy::Difftool,
+            false,
+        )
+        .expect("difftool limits");
+        assert_eq!(limits.wait, Duration::from_millis(CEILING_MS));
+        assert_eq!(limits.expiry, ExitDeadline::Ceiling);
+        assert!(limits.stall.is_none(), "no stall notice");
+        assert!(limits.inactivity.is_none(), "no inactivity limit");
+        for limits in [
+            Limits::Ceiling(CEILING_MS + 1),
+            Limits::Network(1000, 1000, STALL_MS as f64),
+            Limits::Deadline(1000, None),
+        ] {
+            assert!(run_limits(limits, Kind::Registered, EnvironmentPolicy::Difftool, false).is_err());
+        }
     }
 
     /// Feature 004 contract Δ6 and Δ14: `integrate` fits an operation of kind `sync`, `workbench`, or `applyFiles`.

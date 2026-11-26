@@ -134,6 +134,34 @@ export const REVERT_FILE_REASONS = [
   "merge-attribute",
 ] as const;
 
+// Feature 013 contract Δ7 and data-model §8: the new names. The 013 refusals also use `unreadable`, `shallow`, `submodule`, `untracked`, `conflicted`, `path`, and `unborn`.
+export const FILE_TOOL_REASONS = [
+  "no-difftool",
+  "difftool-name",
+  "unknown-difftool",
+  "no-difference",
+  "added",
+  "deleted",
+  "link",
+  "type-changed",
+  "dangerous",
+  "no-edit-verb",
+  "absent",
+  "folder",
+  "name",
+  "exists",
+  "in-repository",
+  "index-flag",
+  "same-path",
+  "target-name",
+  "target-tracked",
+  "target-folder",
+  "target-exists",
+  "case-only",
+  "staged",
+] as const;
+export type FileToolReason = (typeof FILE_TOOL_REASONS)[number];
+
 // Feature 004 contract Δ9: the reasons of the new codes.
 export const WORKBENCH_UNAVAILABLE_REASONS = [
   "detached",
@@ -199,6 +227,8 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   // Feature 012 contract Δ9. The file reasons come through REVERT_FILE_REASONS.
   "shallow",
   "merge-renormalize",
+  // Feature 013 contract Δ7.
+  ...FILE_TOOL_REASONS,
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

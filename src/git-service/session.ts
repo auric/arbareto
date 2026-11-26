@@ -683,6 +683,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   // Feature 004 contract Δ3 `revealPath`: the entry of the current read, then the private `reveal` request. It takes no read slot and starts no Git process.
   // `repositoryId` sits in the payload. An unknown repository or entry, and path bytes that are no valid UTF-8, give UNKNOWN_TARGET before any request.
   const revealPath: Handler<"revealPath"> = (request) => {
+    // Feature 013 T028 implements the History source form. Until then it gets the answer of an absent handler.
+    if (!("entryId" in request.payload)) return reject(request.requestId, "SERVICE_UNAVAILABLE");
     const { repositoryId, entryId, folder } = request.payload;
     if (!registrations.has(repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
     const workspace = workspaceOf(repositoryId);
@@ -1227,6 +1229,10 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
+    // Feature 013 WP2 (T025, T027) implements these operations.
+    openDifftool: undefined,
+    openFile: undefined,
+    saveFiles: undefined,
   };
 
   function receiveHandshake(frame: Fields) {

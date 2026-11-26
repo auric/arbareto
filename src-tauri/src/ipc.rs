@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 67] = [
+pub const OPERATIONS: [&str; 70] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -96,11 +96,15 @@ pub const OPERATIONS: [&str; 67] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 013 contract Δ1.
+    "openDifftool",
+    "openFile",
+    "saveFiles",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 23] = [
+const NATIVE_FIRST: [&str; 24] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -129,6 +133,8 @@ const NATIVE_FIRST: [&str; 23] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 013 contract Δ1.
+    "saveFiles",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
@@ -1233,6 +1239,33 @@ pub async fn open_release_link(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "openReleaseLink", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_difftool(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openDifftool", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn save_files(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "saveFiles", request.body().clone()).await
 }
 
 #[tauri::command]

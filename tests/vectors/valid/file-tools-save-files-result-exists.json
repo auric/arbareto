@@ -1,0 +1,5 @@
+{
+  "schema": "save-files-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"exists\",\"paths\":[\"YS50eHQ=\"],\"more\":2}"
+}

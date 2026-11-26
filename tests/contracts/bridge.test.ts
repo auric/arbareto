@@ -103,6 +103,10 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   openLicenceLink: (b) => b.openLicenceLink({ language: "en" }),
   // Feature 007 contracts/release.md §5.
   openReleaseLink: (b) => b.openReleaseLink({ target: "hunspell-source" }),
+  // Feature 013 contract Δ1.
+  openDifftool: (b) => b.openDifftool({ repositoryId: id(), source: { changesId: id(), fileIds: [0] }, variant: "parent-commit" }),
+  openFile: (b) => b.openFile({ repositoryId: id(), source: { entryId: id() }, version: "working", verb: "open" }),
+  saveFiles: (b) => b.saveFiles({ repositoryId: id(), changesId: id(), fileIds: [0, 1] }),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.

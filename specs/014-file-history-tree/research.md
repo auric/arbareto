@@ -91,10 +91,10 @@ H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commi
 | The `revision.c` anchors for 2.55 and 2.56 | T010 checks the behavior on the selected Git and in `Ubuntu-26.04`, not the line numbers. |
 | The Git Extensions facts from DeepWiki, the Ctrl+Shift+H key, and the default rename following | Behavior reference only. The mockup review (T005) shows the user each difference. |
 | WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in WP0, on the 013 T066 pattern: an app-folder copy built from this branch and a CDP `keydown` listener. The result is known before T035. T037 checks the delivery of the real action after T036. |
-| The T reveal spawn cost on Windows | T047 fixes B7 with the user before T007. After the T038 gate, T037 measures depth 1, 8, and 64, cold and warm, and checks depth 8 against B7. |
+| The T reveal spawn cost on Windows | T047 fixed B7 with the user on 2026-11-26, before T007. After the T038 gate, T037 measures depth 1, 8, and 64, cold and warm, and checks depth 8 against B7. |
 | File tree content shows stored bytes, with no `autocrlf`, `ident`, or encoding conversion | T021 fixtures with each attribute. |
 | The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. |
-| A packaged harness can drive an IME composition | T039 drives it through CDP `Input.imeSetComposition` with the focus on the file list, as features 012 and 013 do. No silent skip: when the harness cannot drive it, T039 stops and asks the user for a waiver. T050 runs control mutation 8 (plan.md D8) on a packaged build; a green case under the mutation stops and asks the user for a waiver. Plan.md row VI passes only with the T039 CDP IME evidence and a red mutation 8. Without both, it reads "VI not met: packaged IME unverified; user waiver recorded", and plan.md Complexity Tracking records the waiver. 012 and 013 use the same rule. |
+| A packaged harness can drive an IME composition | T039 drives it through CDP `Input.imeSetComposition` with the focus on the file list, as features 012 and 013 do. No silent skip: when the harness cannot drive it, T039 stops and asks the user for a waiver. T050 runs control mutation 8 (plan.md D8) on a packaged build; a green case under the mutation stops and asks the user for a waiver. Plan.md row VI passes only with the T039 CDP IME evidence and a red mutation 8. Without both, it reads "VI not met: packaged IME unverified", and plan.md Complexity Tracking records the violation. Row VI not met blocks the 014 merge. Only the T039 CDP evidence with a red mutation 8, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. "; user waiver recorded" appears only after a waiver exists, with its date in research.md R7. 012 and 013 use the same rule. |
 | 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (P4) | Open item for feature 005. 014 does not change 005. `BlameTreeFile` replaces step 1 with the `cat-file --batch-check` size step, so Blame from the File tree does not inherit the exposure. T021 asserts it in a blobless clone. T048 records the 005 follow-up. |
 | A treeless partial clone fails the tree listing of an old commit | T021 and T041 assert `OBJECT_MISSING` by the `hasPromisor` rule (plan.md D5). |
 | The Working directory and Index rows above a path-filtered list stay unchanged | T032 DOM test. |
@@ -107,4 +107,8 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 ## R7 Evidence log
 
-Empty. Tasks T011, T021, T037, T039, T040, T043, T044, T049, and T050 add `OBSERVATION` lines with the date and the versions. Task T047 adds the budget approval.
+Tasks T011, T021, T037, T039, T040, T043, T044, T049, and T050 add `OBSERVATION` lines with the date and the versions.
+
+### 2026-11-26: budget approval (T047)
+
+- DECISION T047: the user approved plan.md "Budgets" B1 to B10 as proposed ("Approve all as proposed"), B7 included, with no CPU bound. spec.md SC-007 uses these values. The T038 conditions on the budgets now hold.

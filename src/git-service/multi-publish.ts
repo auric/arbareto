@@ -179,7 +179,8 @@ async function attributesOf(ctx: PublishContext, paths: readonly Uint8Array[]): 
 }
 
 // Contract Δ4 step 7: the status records of exactly the paths of the set. A rename keeps its source path in the same process.
-async function sameEntries(ctx: PublishContext, installation: ReadInstallation, a: Admitted): Promise<boolean | Refusal | Stop> {
+// Feature 012 plan.md D2: the History review reads the status of its target paths with it too.
+export async function sameEntries(ctx: PublishContext, installation: ReadInstallation, a: { items: readonly Pick<FileItem, "path" | "entry">[]; snapshot: Pick<Snapshot, "entries"> }): Promise<boolean | Refusal | Stop> {
   const w = ctx.workspace;
   const groups = a.items.map((item) => [item.path, ...(item.entry.sourcePathBytes === undefined ? [] : [pathOf({ pathBytes: item.entry.sourcePathBytes })])]);
   const wanted = new Set(groups.flat().map(latin1));

@@ -335,3 +335,66 @@ OBSERVATION T010: mode.revert-keeps-ours expected={"exit":0,"modes":["100755"]} 
 OBSERVATION T010: partial-on-C.merge expected={"clean":false} observed={"clean":false} match=true git=2.55.0@Ubuntu-26.04
 OBSERVATION T010: partial-on-C.exits expected="record" observed={"partial":1,"whole":0,"wholeUnchanged":true} match=true git=2.55.0@Ubuntu-26.04
 ```
+
+### T067 binary row (2026-11-26)
+
+- Hosts: Windows 11 Pro 10.0.26300 with Git for Windows 2.56.0.windows.2, and WSL `Ubuntu-26.04` with Git 2.55.0. Bun 1.4.4. Branch `012-revert-from-history` at e2966179 plus the WP3 work, with docs-only commits after it up to 4f369aae.
+- Case: `binaryRow` in `tests/git/history-revert-facts.ts`. Each row commits P, C, and a later version of `f.dat`. Then it reads the `commitNumstatArgs` counts of P and C, the `merge-file` exit with ours = the later version, base = C, and theirs = P, and the `diff` attribute.
+- Result: every line matches on both hosts. Binary content gives numstat `-` and exit 255 with each `diff` value. A `-diff` text file gives numstat `-`, but its merge is clean (exit 0), so the plan.md D7 rule never sees it. A `diff=<driver>` text file gives counts. No row mislabels a file, so the D7 rule needs no content proof.
+
+```text
+OBSERVATION T067: binary.binary.none expected={"numstat":"-","merge":255,"diff":"unspecified"} observed={"numstat":"-","merge":255,"diff":"unspecified"} match=true git=2.56.0.windows.2
+OBSERVATION T067: binary.binary.-diff expected={"numstat":"-","merge":255,"diff":"unset"} observed={"numstat":"-","merge":255,"diff":"unset"} match=true git=2.56.0.windows.2
+OBSERVATION T067: binary.binary.diff=drv expected={"numstat":"-","merge":255,"diff":"drv"} observed={"numstat":"-","merge":255,"diff":"drv"} match=true git=2.56.0.windows.2
+OBSERVATION T067: binary.text.none expected={"numstat":"counts","merge":0,"diff":"unspecified"} observed={"numstat":"counts","merge":0,"diff":"unspecified"} match=true git=2.56.0.windows.2
+OBSERVATION T067: binary.text.-diff expected={"numstat":"-","merge":0,"diff":"unset"} observed={"numstat":"-","merge":0,"diff":"unset"} match=true git=2.56.0.windows.2
+OBSERVATION T067: binary.text.diff=drv expected={"numstat":"counts","merge":0,"diff":"drv"} observed={"numstat":"counts","merge":0,"diff":"drv"} match=true git=2.56.0.windows.2
+OBSERVATION T067: binary.binary.none expected={"numstat":"-","merge":255,"diff":"unspecified"} observed={"numstat":"-","merge":255,"diff":"unspecified"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T067: binary.binary.-diff expected={"numstat":"-","merge":255,"diff":"unset"} observed={"numstat":"-","merge":255,"diff":"unset"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T067: binary.binary.diff=drv expected={"numstat":"-","merge":255,"diff":"drv"} observed={"numstat":"-","merge":255,"diff":"drv"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T067: binary.text.none expected={"numstat":"counts","merge":0,"diff":"unspecified"} observed={"numstat":"counts","merge":0,"diff":"unspecified"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T067: binary.text.-diff expected={"numstat":"-","merge":0,"diff":"unset"} observed={"numstat":"-","merge":0,"diff":"unset"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T067: binary.text.diff=drv expected={"numstat":"counts","merge":0,"diff":"drv"} observed={"numstat":"counts","merge":0,"diff":"drv"} match=true git=2.55.0@Ubuntu-26.04
+```
+
+### WP3 findings (2026-11-26)
+
+- Partial lines in a replaced block: the 004 `subHunk` rule keeps the order of the hunk body. A revert of line 6 in the replaced block 5 to 7 gives `line 6, c5, c7`. A pick of line 6 gives `line 5, line 7, c6`. Research R2 P3 iii built theirs by position and states "only line 6 reverted". The 008 "Revert lines" of the Changes diff gives the same order as 012. T018 iii and T061 pin the `subHunk` bytes, with `git apply` of the literal sub-hunk on a copy as the oracle. Open: spec FR-031 "at its place" against this order. A whole hunk and a selection outside a replaced block are not affected.
+- Contract gap: `RevertRefusedFile` has no `nested-repository`. The review refuses the whole set with `nested-repository` and no file list. An earlier refused file of the set then does not show its reason.
+- Staged renames: a porcelain v2 rename record at a target path that pairs a path outside the row gives `STALE_SELECTION` for every action. A record that pairs exactly the old and the new path of the row follows the R rows of data-model §5.1, §5.2, §5.4, and §5.5. The review status read and the index part keep both paths of a rename row in one status process (`FilePlan.pair`), so Git pairs the rename.
+- Delete outcome: a delete path whose entry the published index part removed, and whose file keeps its review digest, gives `unstaged-only`. A Cancel or a stop before the delete gives no code. A stale earlier write that stopped the run gives the code `stale`.
+- T065: the literal `subHunk(…, "stage")` refusal of new-file headers turns `tests/git/line-stage.test.ts` red (1 of 8 cases), because 004 stages lines of an untracked file through a new-file header. The forward `A` refusal is the listing status in `history-revert.ts`, and `line-patch.ts` stays unchanged.
+- Control mutation 1: `merge-file` is symmetric in ours and theirs. `merge-file --object-id A O B` and `B O A` give the same ID (cf3ccbc057b0fc9a73b52e90318acde90b634bb3, Git 2.56.0.windows.2). The argument swap is an equivalent mutant. Mutation 1 swaps the roles in the exact shortcut instead.
+- `shallow`: a shallow listing holds no file, so every file ID of it is outside the listing. The review refuses `shallow` before the file IDs.
+
+### T026 WP3 verification (2026-11-26)
+
+- Host and versions: as T067. Each run printed `ORIGIN` lines in the `012-revert-from-history` worktree.
+- `bun run typecheck`: exit 0. `bun run test:contracts`: 7180 pass, 37 skip, 0 fail.
+- The nine WP3 suites (`tests/git/history-revert-*.test.ts`, `history-pick-*.test.ts`, `history-reset-commit.test.ts`): 119 pass, 0 fail. The 1 GiB reset of T017 took 10,565 ms (plan.md B8: 30 s).
+- Red baseline: with the handler registration of `history-revert.ts` removed, 115 of 119 fail. The 4 others are the payload schema case and the 3 cases that register `observeHistory` themselves.
+- The 008 suites `tests/git/revert-*.test.ts` with `history-revert-facts.test.ts` and `line-stage.test.ts`: 247 pass, 0 fail. T011 and T068 (`commit-changes.test.ts`, "retained patch"): 2 pass.
+- WSL `Ubuntu-26.04`, Git 2.55.0, alone on the host: `tests/wsl/revert-wsl.test.ts` and `revert-wsl-files.test.ts` 32 pass, 0 fail, 0 skip; `tests/wsl/history-revert-facts.test.ts` T067 row 1 pass.
+- `bun run test:git`: 3153 pass, 26 skip, 0 fail, in 219 minutes, after a SHA-256 check that the files equal the tested files. Each skip names a missing capability (the H200K fixture, a FIFO, an SSH server, a disposable volume, a lingering child after a restart, dubious ownership). No skip is a WP3 case.
+
+Control mutations, one at a time. Each restore gave the SHA-256 of the file before the mutation.
+
+| # | Mutation | Case | Result |
+| --- | --- | --- | --- |
+| 1 | The exact shortcut gives ours for ours = base (`history-revert.ts`) | T016 clean copies | red: 3 of 10 (a, h2, binary) |
+| 1a | `merge-file` with ours and theirs swapped | T016 | green 21 of 21: equivalent mutant (see WP3 findings) |
+| 2 | `merge-file` exit 1 as clean | T016 c, e, f2 | red |
+| 3 | No round-trip proof | T019 mixed-EOL fixture | red |
+| 4 | `cat-file --batch --filters` with the header size | T016 `core.autocrlf=true` with an unstaged edit | red (`line-endings`). A first run stayed green: the fixture edit did not match the CRLF line, so no unstaged edit existed. The fixed fixture asserts the edit |
+| 5 | Delete an added file that a later commit edited | T016 f2 | red |
+| 6a | No review status re-read | T020 edit after the snapshot read | red |
+| 6b | No status re-read under the lock (`multi-publish.ts` `prepareFiles`) | T020 edit at the before-index checkpoint | red |
+| 7 | No `patchId` check | T020 older patchId | red |
+| 10 | `--diff-algorithm=myers` | T019 trial 15 | red |
+| 11 | Base and theirs swapped in the pick direction | T059 a | red |
+| 12 | `subHunk` `unstage` for forward lines | T061 line 6 | red |
+| 13 | Delete a `D` row whose index entry differs from P (the guard of mutation 5) | T059 modify/delete | red |
+| 14 | Action 4 also deletes the old path of a rename | T060 M, A, D, R rows | red |
+| 15 | The merged entry takes the base mode | T059 later chmod | red |
+| 17 | No `A` refusal for forward lines | T061 A, D, R rows | red |
+| T065 | The literal `subHunk(…, "stage")` new-file refusal (`line-patch.ts`) | `line-stage.test.ts` | red: 1 of 8, "lines of an untracked file stage as a new entry" |

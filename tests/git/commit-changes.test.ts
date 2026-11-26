@@ -559,4 +559,23 @@ describe("readCommitFile patchId and the retained patch (feature 012 T011, contr
     }),
     TIMEOUT_MS,
   );
+
+  // Feature 012 T068 (contract Δ3, Δ5): each listing keeps only the patch of its last read.
+  caseTest("T068", "a read of a second file drops the retained patch of the first, and a review with the first patchId gives STALE_SELECTION", SHELL, () =>
+    withService("t068-patch", async (service) => {
+      const built = buildHistory(gitPath(), "t068-patch");
+      const v = await viewOf(service, built.repo);
+      const changes = (await readChanges(service, v, built.oids.normal!)).result!;
+      const [one, two] = changes.files.filter((f) => f.kind === "file");
+      const first = (await readFile(service, v, changes.changesId, one!.fileId)).result!;
+      expect(await retainedOf(service, v, changes.changesId, one!.fileId)).toEqual({ patchId: first.patchId, section: first.patch });
+      const second = (await readFile(service, v, changes.changesId, two!.fileId)).result!;
+      expect({ one: await retainedOf(service, v, changes.changesId, one!.fileId), two: await retainedOf(service, v, changes.changesId, two!.fileId) }).toEqual({ one: undefined, two: { patchId: second.patchId, section: second.patch } });
+      const read = await service.readWorkspace(v.repositoryId);
+      const payload = { action: "history-revert-lines", snapshotId: read.result!.snapshotId, changesId: changes.changesId, fileId: one!.fileId, patchId: first.patchId, hunk: 0 };
+      const response = await service.request("reviewWorkbench", payload, { repositoryId: v.repositoryId, repositoryGeneration: read.result!.generation });
+      expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "STALE_SELECTION" });
+    }),
+    TIMEOUT_MS,
+  );
 });

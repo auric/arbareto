@@ -54,6 +54,7 @@ import { checkSubmodule, submoduleOutcome, type SubmoduleRefusal } from "./submo
 import { createSubmoduleReads, sideId, workPlan, workspaceIds } from "./submodule-change";
 import "./file-delete";
 import "./revert";
+import "./history-revert";
 import "./switch";
 import "./branch-ops";
 import "./merge-rebase";

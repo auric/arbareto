@@ -14,6 +14,8 @@ export interface HistoryFact {
   id: string;
   title: string;
   run(h: GitHost): Observation[];
+  // The task that prints the OBSERVATION lines, when it is not the task of the test file.
+  task?: string;
 }
 
 const ANY_EXIT = Array.from({ length: 256 }, (_, i) => i).concat([-1]);
@@ -406,6 +408,37 @@ function partialOnC(h: GitHost): Observation[] {
   return [obs("partial-on-C.merge", { clean: false }, { clean: m.exit === 0 }), obs("partial-on-C.exits", "record", { partial: m.exit, whole: whole.exit, wholeUnchanged: whole.oid === blobAt(h, dir, c, "f.txt") }, true)];
 }
 
+// Task T067, plan.md D7 binary rule: the numstat counts of `commitNumstatArgs`, the `merge-file` exit, and the `diff` attribute, for binary and text content.
+// The revert direction merges ours = a later version, base = C, and theirs = P.
+function binaryRow(h: GitHost): Observation[] {
+  const contents = { binary: (n: number) => Uint8Array.of(1, 0, 2, n, 0, 3), text: (n: number) => lines(9, { [n]: `edit ${n}` }) };
+  const attributes = { none: null, "-diff": "-diff", "diff=drv": "diff=drv" } as const;
+  // The rule of plan.md D7 needs these facts. Text never reaches it, because its merge is clean.
+  const expected = {
+    binary: { none: { numstat: "-", merge: 255, diff: "unspecified" }, "-diff": { numstat: "-", merge: 255, diff: "unset" }, "diff=drv": { numstat: "-", merge: 255, diff: "drv" } },
+    text: { none: { numstat: "counts", merge: 0, diff: "unspecified" }, "-diff": { numstat: "-", merge: 0, diff: "unset" }, "diff=drv": { numstat: "counts", merge: 0, diff: "drv" } },
+  } as const;
+  const rows: Observation[] = [];
+  for (const [kind, content] of Object.entries(contents) as [keyof typeof contents, (n: number) => Uint8Array | string][])
+    for (const [name, attribute] of Object.entries(attributes) as [keyof typeof attributes, string | null][]) {
+      const dir = init(h, `binary-${kind}`);
+      if (attribute !== null) h.write(`${dir}/.gitattributes`, `f.dat ${attribute}\n`);
+      h.write(`${dir}/f.dat`, content(2));
+      const p = commit(h, dir, "P");
+      h.write(`${dir}/f.dat`, content(4));
+      const c = commit(h, dir, "C");
+      h.write(`${dir}/f.dat`, content(8));
+      commit(h, dir, "later");
+      // `commitNumstatArgs` (src/git-service/commands.ts) without the read prefix options.
+      const numstat = out(h, dir, ["diff-tree", "--numstat", "-z", "--no-textconv", "--no-ext-diff", "--no-relative", "--ignore-submodules=dirty", "-M", "-l1000", p, c, "--", "f.dat"]);
+      const counts = /^-\t-\t/.test(numstat) ? "-" : /^[0-9]+\t[0-9]+\t/.test(numstat) ? "counts" : numstat;
+      const m = mergeFile(h, dir, blobAt(h, dir, "HEAD", "f.dat"), blobAt(h, dir, c, "f.dat"), blobAt(h, dir, p, "f.dat"));
+      const diff = out(h, dir, ["check-attr", "-z", "diff", "--", "f.dat"]).split(NUL)[2];
+      rows.push(obs(`binary.${kind}.${name}`, expected[kind][name], { numstat: counts, merge: m.exit, diff }));
+    }
+  return rows;
+}
+
 export const HISTORY_REVERT_FACTS: HistoryFact[] = [
   { id: "P1", title: "merge-file --object-id exits and object writes", run: p1 },
   { id: "P4", title: "cat-file --batch --filters header size with autocrlf and ident", run: p4 },
@@ -419,6 +452,7 @@ export const HISTORY_REVERT_FACTS: HistoryFact[] = [
   { id: "R6.restore", title: "git restore --source=C deletes a path that C lacks", run: restoreDeletes },
   { id: "R6.mode", title: "the mode rule of pick and revert", run: modeRule },
   { id: "R6.partial", title: "a partial pick on ours = C", run: partialOnC },
+  { id: "T067.binary", title: "numstat binary against the diff attribute, with the merge-file exit", run: binaryRow, task: "T067" },
 ];
 
 export function historyGitVersion(h: GitHost): string {

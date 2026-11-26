@@ -51,7 +51,7 @@ export interface RevertCheckpoint {
 export type WorkbenchContext = PublishContext & {
   reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection">;
   comparisons: Pick<ComparisonReader, "get">;
-  commits: Pick<CommitChanges, "entry" | "shown">;
+  commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
 };
 

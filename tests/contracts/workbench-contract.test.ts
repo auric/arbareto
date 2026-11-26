@@ -50,7 +50,7 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 
 const NEW_RENDERER = ["readBranches", "readWorktrees", "readGitSettings", "reviewWorkbench", "runWorkbench", "applyFiles", "openWorktree", "revealPath"];
 const NEW_SHELL = ["setSwitchChoice", "chooseWorktreeFolder"];
-// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions.
+// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions.
 const WORKBENCH_ACTIONS = [
   "switch",
   "create-branch",
@@ -76,6 +76,9 @@ const WORKBENCH_ACTIONS = [
   "history-revert-files",
   "history-reset-files",
   "history-revert-lines",
+  "history-cherry-pick-files",
+  "history-reset-to-commit-files",
+  "history-cherry-pick-lines",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -380,6 +383,9 @@ describe("contract Δ3 payloads", () => {
     { action: "history-revert-files", snapshotId: id(), changesId: id(), fileIds: [0, 3] },
     { action: "history-reset-files", snapshotId: id(), changesId: id(), fileIds: [1] },
     { action: "history-revert-lines", snapshotId: id(), changesId: id(), fileId: 2, patchId: id(), hunk: 0, lines: [1, 2] },
+    { action: "history-cherry-pick-files", snapshotId: id(), changesId: id(), fileIds: [0, 3] },
+    { action: "history-reset-to-commit-files", snapshotId: id(), changesId: id(), fileIds: [1] },
+    { action: "history-cherry-pick-lines", snapshotId: id(), changesId: id(), fileId: 2, patchId: id(), hunk: 0 },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

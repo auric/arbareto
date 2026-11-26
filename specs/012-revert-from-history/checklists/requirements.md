@@ -32,11 +32,11 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
-- The spec has no [NEEDS CLARIFICATION] marker. The section "Defaults chosen (not yet seen by the user)" lists each gap that a default closes.
+- The spec has no [NEEDS CLARIFICATION] marker. The section "Defaults chosen" lists each gap that a default closes. Update 2026-11-25 (analyze): the user approved boards 1 to 9 and the defaults list of the same reply. Texts that no board shows stay pending the user's review (plan.md D11, tasks.md T066). Update 2026-11-25 (analyze, second round): the main session confirmed the history-line rule of FR-004 and the folder texts of FR-045. The spec has no proposed default left. Session 2026-11-25 (analyze), items 8 to 13, records the new decisions.
 - The spec names no source file, no service operation, and no Git command that the build runs. Git concepts such as the index, the parent, and Git's three-way file merge define the behavior, so they stay. FR-011 defines overlap through the conflict result of that merge, because the result is the authoritative fact.
 - "Written for non-technical stakeholders" is not met on purpose. The readers are developers. The spec names the index, attributes, line-ending conversion, and WSL mode bits, because these facts are the requirement.
 - "Technology-agnostic success criteria" is not met on purpose. SC-001, SC-003, and SC-011 use Git's own revert and restore on a copy as the oracle. SC-010 and SC-011 name the packaged build and WSL. Constitution IV and VI require these oracles and this evidence.
-- SC-010 keeps the time and memory budgets as "PENDING plan measurement". The plan sets them before the measurement, as constitution VII requires. Update 2026-11-25 (plan): SC-010 now cites the plan budget proposals B1 to B8, which the user fixes before the measurement (tasks.md T043).
+- SC-010 keeps the time and memory budgets as "PENDING plan measurement". The plan sets them before the measurement, as constitution VII requires. Update 2026-11-25 (plan): SC-010 now cites the plan budget proposals B1 to B8, which the user fixes before the measurement (tasks.md T043). Update 2026-11-26: the user approved B1 to B8 as proposed, before any measurement (spec Session 2026-11-26).
 - Unverified: the Git probes of 2026-11-25 hold no rename case. SC-002 therefore uses stated expected bytes for renamed files. The plan must probe the rename rule of FR-018.
 - Validation pass of 2026-11-25: each user story has an independent test and Given/When/Then scenarios. Each FR group maps to scenarios or edge cases. The task's required cases map as follows:
   - Second hunk after the first: User Story 3, scenario 2.

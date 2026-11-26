@@ -2,7 +2,7 @@
 
 **Feature**: `specs/012-revert-from-history` | **Date**: 2026-11-25 | **Plan**: [plan.md](plan.md)
 
-Inputs: the Git probes of 2026-11-25, the Git Extensions source research of 2026-11-25, the Arbareto code facts of 2026-11-25 (branch head `fa096faa`), and the Plan agent design with the main-session decisions of 2026-11-25. All four stay in local scratch. This file keeps the facts that the plan uses.
+Inputs: the Git probes of 2026-11-25, the delta design for the forward direction of 2026-11-25 (local scratch), the Git Extensions source research of 2026-11-25, the Arbareto code facts of 2026-11-25 (branch head `fa096faa`), and the Plan agent design with the main-session decisions of 2026-11-25. All five stay in local scratch. This file keeps the facts that the plan uses.
 
 ## R1 Versions
 
@@ -103,15 +103,15 @@ Method A: merge the clean (blob) forms, with ours = `hash-object -w --path=f.txt
 
 | Topic | Git Extensions | Arbareto 012 |
 | --- | --- | --- |
-| Whole files | "Reset file(s) to" with children "First: A <parent>" (bold, hotkey) and "Second: B <revision>". Runs `git checkout <sha> -- <paths>`, which writes the index and the working tree. | Action 2 resets to the parent only. Git never writes a target file: the index goes through the checked candidate, and the working files through the 008 atomic replace. "Reset to this commit's own version" stays excluded. |
+| Whole files | "Reset file(s) to" with children "First: A <parent>" (bold, hotkey) and "Second: B <revision>". Runs `git checkout <sha> -- <paths>`, which writes the index and the working tree. | Action 2 resets to the parent. Action 4 resets to the commit's own version (scope session 2026-11-25). Git never writes a target file: the index goes through the checked candidate, and the working files through the 008 atomic replace. |
 | Merge commits | One item. The label names the first parent. The action loops over the first parent of each group. | The parent is the "Compare with" choice. The modal names "Parent <i>". |
 | Added files | Without the "Also delete new files" tick, the file is only unstaged. With it, the file is deleted from disk, and the index entry can stay. | Action 2 removes the index entry and deletes the file in one review. The modal states it (spec FR-026). |
 | Renames | To the parent: checks out the old path; the tick deletes the new path. | Action 2 restores the old path and deletes the new path (spec FR-027). |
 | Confirmation | Always. "Are you sure you want to reset all selected files to {0}?", buttons "Reset" and "Cancel", the hint "This will delete any uncommitted work." No list of local changes. | Always, with Cancel focused and no default button (008 FR-008). The modal lists each file whose local or later changes get lost (spec FR-025). |
-| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (main-session decision, pending the user's mockup review). |
-| Lines on a commit diff | "Reset selected line(s)" (R) applies an inverted patch through `git apply --3way --index --whitespace=nowarn`. No confirmation on a commit diff. "Stage selected line(s)" (S) applies the lines forward (a line cherry-pick). | Hunks and lines revert through a three-way file merge on the clean forms (plan D5). Always a modal. No forward action (spec Scope Boundaries). |
+| Hotkey | R resets to the parent. | R = action 1. Shift+R = action 2 (approved through the defaults list on 2026-11-25, spec Session 2026-11-25 (scope)). S = action 3. Shift+S = action 4 (scope decision 3). |
+| Lines on a commit diff | "Reset selected line(s)" (R) applies an inverted patch through `git apply --3way --index --whitespace=nowarn`. No confirmation on a commit diff. "Stage selected line(s)" (S) applies the lines forward (a line cherry-pick). | Hunks and lines revert through a three-way file merge on the clean forms (plan D5). Always a modal. S applies hunks and lines forward through the same merge with base P and theirs C (plan D5, scope session). |
 | Conflicts | `--3way` can leave conflict markers and starts the merge-conflict handler. | Any conflict refuses before any change (spec FR-012). Arbareto never writes markers. |
-| Cherry pick changes | One item, one file, `git apply --3way --index` forward. | Excluded. |
+| Cherry pick changes | One item, one file, `git apply --3way --index` forward. | Action 3 (S) for one or several files, through `merge-file` with base P and theirs C. Any conflict refuses. Excluded before the scope session of 2026-11-25. |
 | Docs and issues | No documentation page covers these items on commit diffs. No issue found in 3 searches. | — |
 
 Conclusion: Arbareto keeps the Git Extensions placement (file list menu, R key, diff line action). It differs on safety: a modal every time, a refusal in place of conflict markers, and no Git write of a target file.
@@ -124,8 +124,8 @@ Each decision gives the choice, the reason, and the other options.
 
 - Decision: action 1, hunks, and lines run `git --no-lazy-fetch merge-file --object-id --diff-algorithm=histogram <ours> <C> <P>` without `-p`. Git writes the result blob and prints its ID.
 - Reason: P1 to P3 show the exit code alone decides clean, conflict, and error. The result equals `git revert` in every clean P2 case. The blob form keeps the bytes out of the service and gives an ID for the index entry at once.
-- Exit mapping: 0 = clean; 1 to 127 = `overlap`; 255 = `cannot-merge`; any other exit (129 and others) = `GIT_FAILED`.
-- `--diff-algorithm=histogram`: the `ort` default (git-merge docs). It brings the verdicts closer to `git revert`. Control mutation 10 needs a fixture where `myers` and `histogram` differ. No such fixture exists yet (R6).
+- Exit mapping: 0 = clean; 1 to 127 = `overlap`; 255 = the 001 support reason `binary` for actions 1 and 3 only when the numstat record of the row gives `-` and `diff` is `unspecified` for each path of the row (plan.md D7, spec FR-019, FR-059), else `cannot-merge`; any other exit (129 and others) = `GIT_FAILED`.
+- `--diff-algorithm=histogram`: the `ort` default (git-merge docs). It brings the verdicts closer to `git revert`. Control mutation 10 uses the T010 fixture where `myers` and `histogram` differ (R7, `algorithms.verdict-differs`).
 - Rejected: `git apply -R --3way` (P5: no fuzz, a moved context fails, and `--3way` writes markers). `git revert --no-commit` on a temporary worktree (it refuses dirty files, P2 d and e, and it writes a whole index). A TypeScript diff3 (a copy of Git logic, and the 001 rule says Git decides).
 
 ### R4.2 Two merges per file: index side and working side
@@ -164,21 +164,23 @@ Each decision gives the choice, the reason, and the other options.
 
 ### R4.7 Refusals the design adds
 
-- `merge` attribute: action 1, hunks, and lines refuse a path whose `merge` attribute is set in the working files or the index (`check-attr` and `check-attr --cached`). `merge-file` ignores the attribute (DeepWiki, not checked in the Git source), so the result can differ from `git revert`. Action 2 runs no merge and stays available.
-- `merge.renormalize` (main-session decision 2): action 1, hunks, and lines refuse when the configuration sets it to true. The key comes from the exact parse of `config list --show-scope --show-origin -z` that the snapshot already reads. When the key exists, `git config get --type=bool -z merge.renormalize` gives the canonical value `true` or `false`. Other output gives `MALFORMED_GIT_OUTPUT`. Task T009 (WP2) runs an oracle fixture, and T010 records it. When its result equals `git revert`, the plan may drop the refusal and record the fixture.
+- `merge` attribute: actions 1 and 3, and hunks and lines in both directions, refuse a path whose `merge` attribute has a value other than `unspecified` in the working files or the index (`check-attr` and `check-attr --cached`). The refusal applies only when a side of the path needs `merge-file`. The exact shortcuts run first and run no merge, so the attribute does not apply to them (spec decision 13, FR-050). `merge-file` ignores the attribute: with `merge=union`, `git revert` gives another result than `merge-file`, and `merge-file` equals the revert without the attribute (R7, `union.*`). Actions 2 and 4 run no merge and stay available.
+- `merge.renormalize` (main-session decision 2): actions 1 and 3, and hunks and lines in both directions, refuse when the configuration sets it to true. The key comes from the exact parse of `config list --show-scope --show-origin -z` that the snapshot already reads. When the key exists, `git config get --type=bool -z merge.renormalize` gives the canonical value `true` or `false`. Other output gives `MALFORMED_GIT_OUTPUT`. The T010 oracle fixture gives another result than `git revert` with the key set to true (R7, `renormalize.*`). So the refusal stays (spec FR-051).
 - `shallow`: a listing with `base` null (005 commit-changes) refuses the whole action with `shallow`.
 - `nested-repository`: for an absent target, a `.git` name in an existing parent folder refuses (2026-11-06 rule, 004 spec). 008 does not change.
-- A failed object write: `hash-object -w` with a non-zero exit gives `GIT_FAILED` with the 001 remedy. A `merge-file` write error exits 255 and refuses `cannot-merge` (R5).
+- A failed object write: `hash-object -w` with a non-zero exit gives `GIT_FAILED` with the 001 remedy. A `merge-file` write error exits 255. It refuses `cannot-merge`, or `binary` only when both facts of the plan.md D7 `binary` rule hold for the row (R5).
 
 ### R4.8 Keys
 
-- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user sees this default with the mockup and may veto it.
+- Decision (main-session decision 3): R = action 1, Shift+R = action 2, in the new key scope `commitFileList`. In the History diff, R = action 1 for the selected lines or hunk. The user approved this default through the defaults list on 2026-11-25 (spec Session 2026-11-25 (scope)). No board shows Shift+R.
+- Decision (scope decision 3): S = action 3 (`cherryPickChange`), Shift+S = action 4 (`resetToCommit`), in scope `commitFileList`. In the History diff, S reuses the existing `stageLines` action of scope `diff` (`shortcuts.ts`), because `BY_KEY` keeps one action per scope and key. A second S entry in scope `diff` would break Commit-view staging and the 005 and 008 shortcut tests.
 - Reason: Ctrl+R is global (`shortcuts.ts`). The History list keys are in other scopes. Git Extensions gives R to the reset; Arbareto gives R to the safer action.
 
 ### R4.9 Marker reuse and the Rust gate
 
 - Decision (main-session decision 4): the 012 actions reuse the 008 `started` markers. Whole-file actions use `revert-files`, and lines use `revert-lines`. The `fileReplace` `working`, `tempRemove`, `indexPublish`, and stream `fileFacts` gates pass unchanged. The only Rust change: the `fileDelete` gate (`process_requests.rs`) accepts `Mutation::DeleteFiles` or `Mutation::RevertFiles`.
-- Cost: the close prompt says "Revert files" during a 012 run. The user accepted it.
+- Cost: the close prompt says "Revert files" during a 012 run. The user accepted it. Scope decision 2 accepts the same labels for the forward runs: both forward file actions use `revert-files`, and forward lines use `revert-lines`.
+- The forward actions do not use `Mutation::CherryPick`: `reverting()` in `process_requests.rs` rejects it, and an added match would give the 010 run file-write rights.
 - Rejected: new `Mutation` variants (a `channel.ts` enum change, schema regeneration, `close.rs`, and a local Rust build).
 - Check of 2026-11-25: the shell lists `review-workbench-result` and `run-workbench-result` in `NOT_READ` (`schema.rs`). So the new actions need no other Rust change.
 
@@ -189,7 +191,21 @@ Each decision gives the choice, the reason, and the other options.
 
 ### R4.11 Budgets
 
-The plan proposes the budgets of SC-010. They are fixed before the measurement (constitution VII). See plan.md "Budgets".
+The plan proposed the budgets of SC-010. The user approved them as proposed on 2026-11-26, before any measurement (constitution VII, task T043). See plan.md "Budgets".
+
+### R4.12 Forward direction (scope session 2026-11-25)
+
+The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward claims that stay unverified.
+
+- Decision: action 3 is action 1 with the merge direction flipped. The merge step is `merge(ours, base, theirs)`. The revert direction uses base C and theirs P. The cherry-pick direction uses base P and theirs C. The index side, the working side, the proofs, the smudge, the `ident` refusal, and the 1 MiB bound stay as in R4.2 and R4.3.
+- One directional rule set serves both directions: "from" = C at the new path and "to" = P at the old path for a revert, and the reverse for a cherry-pick (data-model §5.4).
+- Forward lines: `subHunk(…, "stage")` keeps every P-side line. theirs = `applyToContent(P, sub, false)`. The fit proof checks that all hunks forward on P give C. Status `A` refuses `new-file` in the service and in the renderer.
+- Action 4 is action 2 with target C. A rename writes only the new path (scope decision 1). No size limit and no merge reason.
+- Action 2 gets the action 4 no-write rule (scope decision 5).
+- The revert table gains the mirrored "rename already reverted" row. Today an already reverted rename refuses `not-tracked`, which breaks spec FR-015 (scope decision 6).
+- A merged entry keeps the current index mode. The earlier "result with the P mode" wording of data-model §5.1 is replaced. Git keeps the ours mode in a cherry-pick and in a revert (R7, `mode.*`).
+- Oracles: `git cherry-pick --no-commit [-m N] C` on a clean copy; `git apply --index` of the sub-hunk; `git checkout C -- <path>`; `git restore --source=C --staged --worktree -- <path>` (plan.md D13).
+- Rejected: `Mutation::CherryPick` (R4.9); a direction field in the payload (the action name sets it); new refusal reasons (the texts depend on the action).
 
 ## R5 Invariant change: object writes in the review
 
@@ -197,7 +213,8 @@ The plan proposes the budgets of SC-010. They are fixed before the measurement (
 - 012 changes this (main-session decision 1, accepted 2026-11-25). The review writes loose blobs: the clean working form (`hash-object -w --path`), the merge results (`merge-file --object-id`), and the hunk theirs (`hash-object -w --no-filters`). No ref and no index names them, so `git gc` prunes them after the prune expiry.
 - P1 shows that a conflicted `merge-file` also writes its blob. So a refused review can leave loose objects too.
 - The run observation writes each blob that the new index names again, before the publication. So a `gc` between the review and the run cannot remove a needed object.
-- A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. So it refuses as `cannot-merge`, because exit 255 does not tell a binary input from a write failure. This mapping is not checked in the Git source (unverified).
+- A failed object write gives a typed refusal before any index or file change. `hash-object -w` gives `GIT_FAILED`. Inside `merge-file`, a failed write is an error, and the docs give a negative exit (255) for every error. Exit 255 does not tell a binary input from a write failure. So it refuses `cannot-merge`, or `binary` only when both facts of the plan.md D7 `binary` rule hold for the row (spec FR-019, FR-059). A write failure on such a row shows the `binary` text. This mapping is not checked in the Git source (unverified).
+- Known limit (WP2, 2026-11-26): a target path that is part of a staged rename in the snapshot always gets `STALE_SELECTION`. Every action refuses such a path (spec Edge Cases).
 - This is no user-data risk: no ref, no index entry, and no working file changes in the review. It costs disk space until `gc`.
 
 ## R6 Unverified items and their checks
@@ -205,14 +222,116 @@ The plan proposes the budgets of SC-010. They are fixed before the measurement (
 | Item | Status | Task |
 | --- | --- | --- |
 | `merge-file` runs `xdl_merge` at `XDL_MERGE_ZEALOUS_ALNUM`, `ll-merge` at `XDL_MERGE_ZEALOUS` (DeepWiki). Assumed to change only the conflict count, not clean versus conflict. | unverified | WP3 oracles (T016 to T020, T026) decide. A differing fixture refuses the design. |
-| The effect of `merge.renormalize` on `git revert` | unverified | WP2 probe T009 |
-| `update-index --index-info` checks that the object exists | unverified | WP2 probe T009 |
-| A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | unverified | WP2 probe T009 |
-| `merge-file` ignores the `merge` attribute (DeepWiki) | unverified, refused anyway | WP2 probe T009 |
+| The effect of `merge.renormalize` on `git revert` | checked (R7, `renormalize.*`): with the key set to true, `merge-file` differs from `git revert`. FR-051 stays | T010 done |
+| `update-index --index-info` checks that the object exists | checked (R7, `index-info.*`): it accepts a missing object with exit 0. The run rewrite of plan.md invariant 6 stays the guard | T010 done |
+| A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | checked (R7, `algorithms.verdict-differs`): trial 15, `myers` exit 0, `histogram` exit 1 | T019, T026 control mutation 10 |
+| `merge-file` ignores the `merge` attribute (DeepWiki) | checked (R7, `union.*`): with `merge=union`, `git revert` differs from `merge-file`, and `merge-file` equals the plain revert. The refusal stays (FR-050) | T010 done |
+| The numstat binary mark follows the `diff` attribute, and a `-diff` text file whose merge fails gets no `binary` text (plan.md D7) | unverified: the T009 binary row did not run in WP2 | T067 |
 | A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
 | The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | unverified | WP5 probe T029 |
 | `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | unverified | WP5 T034 |
+| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI) | unverified | WP6 T045, T049 |
+| Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | checked (R7, `pick.*`): clean, dirty index, and dirty working fixtures equal the oracle | T010 done; WP3 T059 widens the fixtures |
+| Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified | T059 (stated bytes) |
+| Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | confirmed (R7, `directory-rename.*`): `git cherry-pick` exits 1 with a stage 3 entry at the renamed folder path. A recorded difference | T010 done |
+| Risk 3: the xdiff merge level (`ZEALOUS_ALNUM` against `ZEALOUS`) and `histogram` against `ort` give more conflicts when ours is far from P | unverified | T059 |
+| Risk 4: a partial selection inside a hunk that ours already holds gives `overlap`, not a no-op | confirmed (R7, `partial-on-C.*`): the partial merge exits 1, the whole merge exits 0 with no change | T010 done; T061 |
+| Risk 5: for an already applied change, `cherry-pick -n` succeeds with no change, and Arbareto refuses `nothing-to-revert`. The bytes are the same | unverified | T059 |
+| Risk 6: Git's three-way mode rule (it keeps ours) against the old "P mode" wording | confirmed (R7, `mode.*`): a cherry-pick and a revert both keep the ours mode 100755 | T010 done; control mutation 15 |
+| Risk 7: `cherry-pick -n` refuses dirty working files, so the working side needs two copies | confirmed (R7, `pick.dirty-working-refused`): exit 128 | T010 done; T059 uses two copies |
+| Risk 8: empty against absent content. `A` and `D` rows never go through `merge-file` | covered by design | T059, T060 |
+| An add/add case (`A` row with other content at the path) refuses as overlap | checked (R7, `add-add.*`): `git cherry-pick` conflicts with stages 2 and 3. Arbareto refuses `overlap` | T010 done; T059 asserts the refusal |
+| `git restore --source=C --staged --worktree` deletes a path that C lacks | checked (R7, `restore.deletes`): exit 0, no entry, no file | T010 done |
 
 ## R7 Evidence log
 
-Empty on 2026-11-25. Tasks T010, T026, T028, T029, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+Tasks T010, T026, T028, T029, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+
+### T010 Git fact gate (2026-11-25)
+
+- Hosts: Windows 11 Pro 10.0.26300 with Git for Windows 2.56.0.windows.2, and WSL `Ubuntu-26.04` with Git 2.55.0. Bun 1.4.4. Branch `012-revert-from-history` at 30508f1e plus the T009 probe files.
+- Probe files: `tests/git/history-revert-facts.ts` (cases), `tests/git/history-revert-facts.test.ts` (Windows, task T009), and `tests/wsl/history-revert-facts.test.ts` (distro, task T010).
+- Result: every line matches on both hosts except `directory-rename.at-C-path`, a recorded difference (risk 2). The `merge.renormalize` fixture differs from `git revert`, so FR-051 stays. The two hosts differ only in the working size of the conflicted `renormalize` oracle (CRLF on Windows).
+- `update-index -z --index-info` accepts an entry whose object is missing (exit 0, the entry is in the index). The run rewrite of plan.md invariant 6 stays the guard.
+- Myers and histogram verdicts differ on trial 15 (`algorithms.verdict-differs`): myers exit 0, histogram exit 1. The line gives the base, ours, and theirs bytes for control mutation 10 (T019).
+
+Windows:
+
+```text
+OBSERVATION T009: version expected="2.56.0.windows.2" observed="2.56.0.windows.2" match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.exits expected={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} observed={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.clean-result expected={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} observed={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.object-written expected={"clean":true,"one":true,"two":true} observed={"clean":true,"one":true,"two":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: P1.no-object-on-error expected={"binary":"","bogus":""} observed={"binary":"","bogus":""} match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.autocrlf.header-size expected=28 observed=28 match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.autocrlf.batch-body expected={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} observed={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.autocrlf.body-above-header expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.ident.header-size expected=26 observed=26 match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.ident.batch-body expected={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} observed={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} match=true git=2.56.0.windows.2
+OBSERVATION T009: P4.ident.body-above-header expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: index-info.fixture-object-absent expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: index-info.missing-object expected="record" observed={"exit":0,"entries":[{"mode":"100644","oid":"0123456789abcdef0123456789abcdef01234567","stage":0}]} match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.fixture expected={"pCrlf":true,"cLf":true} observed={"pCrlf":true,"cLf":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.control-differs expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.oracles expected="record" observed={"true":{"exit":0,"entries":[{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":0,"path":"f.txt"}],"working":{"size":64,"sha256":"4f9b63fac81c644d5512c85b92071c3d38c4f5fd75125e1a797adb66897da907"}},"false":{"exit":1,"entries":[{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":1,"path":"f.txt"},{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":2,"path":"f.txt"},{"mode":"100644","oid":"fe80f7aa7d9b2f4894bf0ed7ca6af0b5e614e319","stage":3,"path":"f.txt"}],"working":{"size":209,"sha256":"8949bc4f24c9c6803f99d9d5f76019159ee919ab51db0a5e938f5d95012d0f70"}},"mergeFile":{"exit":1,"oid":"7befcb749500e1b30c1e9beefd0f5fc9105ea79f"}} match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.merge-file-equals-revert-true expected=false observed=false match=true git=2.56.0.windows.2
+OBSERVATION T009: renormalize.merge-file-equals-revert-false expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: union.control-differs expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: union.oracles expected="record" observed={"union":{"exit":0,"entries":[{"mode":"100644","oid":"9dcb17972ad404a3ca7ce8c507ba8a88aa40c168","stage":0,"path":"f.txt"}],"working":{"size":71,"sha256":"72c446f9e53d6b75399b1647acd80f6623c8845238c32433d887f67c6061918c"}},"plain":{"exit":1,"entries":[{"mode":"100644","oid":"046fefefcdc5bdf1f0c033da15347577e691fe48","stage":1,"path":"f.txt"},{"mode":"100644","oid":"73b8e03d7b928a18eb271c44d7cd683ad15625a1","stage":2,"path":"f.txt"},{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":3,"path":"f.txt"}],"working":{"size":122,"sha256":"4bfbb4b87f34522bf5ac16fc73a1f916016276eed1d8667e2ade9ca64512d08c"}},"mergeFile":{"exit":1,"oid":"4f9e3c14e7728081f36147ec4f716e656141be3b"}} match=true git=2.56.0.windows.2
+OBSERVATION T009: union.merge-file-equals-revert expected=false observed=false match=true git=2.56.0.windows.2
+OBSERVATION T009: union.merge-file-equals-plain-revert expected=true observed=true match=true git=2.56.0.windows.2
+OBSERVATION T009: algorithms.verdict-differs expected="record" observed={"trial":15,"base":"a\n{\n\nb\na\nb\nx\na\nb\n","ours":"a\n{\n\nb\na\nb\nx\na\na\nb\n","theirs":"a\n{\n\n{1\na\nb\na\nb\n","myers":0,"histogram":1} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.clean expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.dirty-index expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.dirty-working expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: pick.dirty-working-refused expected="record" observed={"exit":128,"working":true} match=true git=2.56.0.windows.2
+OBSERVATION T009: add-add.stages expected={"conflicted":true,"stages":[2,3]} observed={"conflicted":true,"stages":[2,3]} match=true git=2.56.0.windows.2
+OBSERVATION T009: add-add.oracle expected="record" observed={"exit":1,"entries":[{"mode":"100644","oid":"b4eaa4309769a10f79f0554d21c1bf4a5c41374e","stage":2,"path":"g.txt"},{"mode":"100644","oid":"267ec5acc34750316a1711535361f59ecf1c83fe","stage":3,"path":"g.txt"}],"working":{"size":55,"sha256":"d65dbbd9ab70f1519b4df66bd59bf2c57683cafc81d794924782dbca575c13ac"}} match=true git=2.56.0.windows.2
+OBSERVATION T009: directory-rename.pick expected="record" observed={"exit":1,"entries":[{"path":"dir2/c.txt","stage":3}]} match=true git=2.56.0.windows.2
+OBSERVATION T009: directory-rename.at-C-path expected=true observed=false match=false git=2.56.0.windows.2
+OBSERVATION T009: restore.deletes expected={"exit":0,"entries":[],"working":null} observed={"exit":0,"entries":[],"working":null} match=true git=2.56.0.windows.2
+OBSERVATION T009: mode.pick-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.56.0.windows.2
+OBSERVATION T009: mode.revert-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.56.0.windows.2
+OBSERVATION T009: partial-on-C.merge expected={"clean":false} observed={"clean":false} match=true git=2.56.0.windows.2
+OBSERVATION T009: partial-on-C.exits expected="record" observed={"partial":1,"whole":0,"wholeUnchanged":true} match=true git=2.56.0.windows.2
+```
+
+WSL `Ubuntu-26.04`:
+
+```text
+OBSERVATION T010: P1.exits expected={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} observed={"clean":0,"one":1,"two":2,"binary":255,"bogus":129,"myers":0} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P1.clean-result expected={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} observed={"size":65,"sha256":"cc2d8aaaa29acbb0e6eeda9e1a7a642fc068bebe6e2186d5e41f35ffa148d70c"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P1.object-written expected={"clean":true,"one":true,"two":true} observed={"clean":true,"one":true,"two":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P1.no-object-on-error expected={"binary":"","bogus":""} observed={"binary":"","bogus":""} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.autocrlf.header-size expected=28 observed=28 match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.autocrlf.batch-body expected={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} observed={"size":32,"sha256":"1933eb9a2f70f49982911aca0df93ac5d13ed8fb52ec222de8ccc3622c284566"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.autocrlf.body-above-header expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.ident.header-size expected=26 observed=26 match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.ident.batch-body expected={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} observed={"size":69,"sha256":"0b6501ba322fc901ce23e41fc28481f584d1fda2c3c8281d422d0411e5efda48"} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: P4.ident.body-above-header expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: index-info.fixture-object-absent expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: index-info.missing-object expected="record" observed={"exit":0,"entries":[{"mode":"100644","oid":"0123456789abcdef0123456789abcdef01234567","stage":0}]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.fixture expected={"pCrlf":true,"cLf":true} observed={"pCrlf":true,"cLf":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.control-differs expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.oracles expected="record" observed={"true":{"exit":0,"entries":[{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":0,"path":"f.txt"}],"working":{"size":64,"sha256":"4f9b63fac81c644d5512c85b92071c3d38c4f5fd75125e1a797adb66897da907"}},"false":{"exit":1,"entries":[{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":1,"path":"f.txt"},{"mode":"100644","oid":"9bb90ae8a1596455ef470b117538e5f03d0e8fab","stage":2,"path":"f.txt"},{"mode":"100644","oid":"fe80f7aa7d9b2f4894bf0ed7ca6af0b5e614e319","stage":3,"path":"f.txt"}],"working":{"size":197,"sha256":"67e6f57d2aa9b7d6c432de2f0de0d87d2428342c344aced7ef017be0dcf652ae"}},"mergeFile":{"exit":1,"oid":"7befcb749500e1b30c1e9beefd0f5fc9105ea79f"}} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.merge-file-equals-revert-true expected=false observed=false match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: renormalize.merge-file-equals-revert-false expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.control-differs expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.oracles expected="record" observed={"union":{"exit":0,"entries":[{"mode":"100644","oid":"9dcb17972ad404a3ca7ce8c507ba8a88aa40c168","stage":0,"path":"f.txt"}],"working":{"size":71,"sha256":"72c446f9e53d6b75399b1647acd80f6623c8845238c32433d887f67c6061918c"}},"plain":{"exit":1,"entries":[{"mode":"100644","oid":"046fefefcdc5bdf1f0c033da15347577e691fe48","stage":1,"path":"f.txt"},{"mode":"100644","oid":"73b8e03d7b928a18eb271c44d7cd683ad15625a1","stage":2,"path":"f.txt"},{"mode":"100644","oid":"5578ccbff170151f4f036f240512750700ef7bd2","stage":3,"path":"f.txt"}],"working":{"size":122,"sha256":"4bfbb4b87f34522bf5ac16fc73a1f916016276eed1d8667e2ade9ca64512d08c"}},"mergeFile":{"exit":1,"oid":"4f9e3c14e7728081f36147ec4f716e656141be3b"}} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.merge-file-equals-revert expected=false observed=false match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: union.merge-file-equals-plain-revert expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: algorithms.verdict-differs expected="record" observed={"trial":15,"base":"a\n{\n\nb\na\nb\nx\na\nb\n","ours":"a\n{\n\nb\na\nb\nx\na\na\nb\n","theirs":"a\n{\n\n{1\na\nb\na\nb\n","myers":0,"histogram":1} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.clean expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.dirty-index expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.dirty-working expected={"clean":true,"equal":true} observed={"clean":true,"equal":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: pick.dirty-working-refused expected="record" observed={"exit":128,"working":true} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: add-add.stages expected={"conflicted":true,"stages":[2,3]} observed={"conflicted":true,"stages":[2,3]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: add-add.oracle expected="record" observed={"exit":1,"entries":[{"mode":"100644","oid":"b4eaa4309769a10f79f0554d21c1bf4a5c41374e","stage":2,"path":"g.txt"},{"mode":"100644","oid":"267ec5acc34750316a1711535361f59ecf1c83fe","stage":3,"path":"g.txt"}],"working":{"size":55,"sha256":"d65dbbd9ab70f1519b4df66bd59bf2c57683cafc81d794924782dbca575c13ac"}} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: directory-rename.pick expected="record" observed={"exit":1,"entries":[{"path":"dir2/c.txt","stage":3}]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: directory-rename.at-C-path expected=true observed=false match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: restore.deletes expected={"exit":0,"entries":[],"working":null} observed={"exit":0,"entries":[],"working":null} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: mode.pick-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: mode.revert-keeps-ours expected={"exit":0,"modes":["100755"]} observed={"exit":0,"modes":["100755"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: partial-on-C.merge expected={"clean":false} observed={"clean":false} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T010: partial-on-C.exits expected="record" observed={"partial":1,"whole":0,"wholeUnchanged":true} match=true git=2.55.0@Ubuntu-26.04
+```

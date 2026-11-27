@@ -6,7 +6,7 @@
 // A right-click is the UIA ShowContextMenu call, which Chromium sends to the page as a `contextmenu` event (uia.ts `showContextMenu`).
 // Dark and Light are the System theme under the CDP `prefers-color-scheme` emulation. Forced colors is the CDP `forced-colors` emulation, not a Windows contrast theme.
 // Each expected text is a plan.md D11 text. Each expected byte, mode, and index entry comes from Git's own command on a copy (plan.md D13).
-// The IME case drives the composition through CDP `Input.imeSetComposition` and prints the keydown fields that it gives as `OBSERVATION T045` lines (plan.md D13 mutation 18).
+// The IME case records the constitution VI evidence for a non-editable focus: CDP `Input.imeSetComposition` on the History file row starts no composition, and the keys arrive with `isComposing` false. It prints the WebView2 version and the key fields as `OBSERVATION T045` lines.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -689,21 +689,22 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     );
   }
 
-  // ---- Constitution VI: an IME composition takes no key (spec FR-045; plan.md D13 mutation 18) ----
+  // ---- Constitution VI, non-editable focus: no IME composition on the History file row (spec FR-045; research.md R7) ----
 
   // Each composition and key event in the capture phase, with the fields that `scopedAction` reads.
   const ARM_IME = `(() => { window.__t045 = []; if (!window.__t045Armed) { window.__t045Armed = true; for (const type of ['keydown', 'keyup', 'compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input']) window.addEventListener(type, (e) => window.__t045.push({ type: e.type, key: e.key ?? null, keyCode: e.keyCode ?? null, isComposing: e.isComposing ?? null, data: e.data ?? null, target: e.target?.getAttribute?.('aria-label') ?? e.target?.tagName ?? null }), true); } return true; })()`;
   type ImeEvent = { type: string; key: string | null; keyCode: number | null; isComposing: boolean | null; data: string | null; target: string | null };
   const imeEvents = (c: Cdp) => c.evaluate<ImeEvent[]>("window.__t045.splice(0)");
-  const IME_KEYS: [string, number, string][] = [
-    ["r", 0, "R"],
-    ["r", MOD.Shift, "Shift+R"],
-    ["s", 0, "S"],
-    ["s", MOD.Shift, "Shift+S"],
+  // The last field: the key opens a confirmation on the "ime" fixture. The forward actions of commit c1 are unavailable there.
+  const IME_KEYS: [string, number, string, boolean][] = [
+    ["r", 0, "R", true],
+    ["r", MOD.Shift, "Shift+R", true],
+    ["s", 0, "S", false],
+    ["s", MOD.Shift, "Shift+S", false],
   ];
 
   test.skipIf(reason !== null)(
-    "FR-045, constitution VI: during a CDP IME composition on the History file row, R, Shift+R, S, and Shift+S open no review, modal, or menu and change nothing; after the composition ends, R opens the modal",
+    "FR-045, constitution VI: CDP Input.imeSetComposition on the History file row starts no composition, and R, Shift+R, S, and Shift+S arrive with isComposing false",
     async () => {
       const w = build("ime");
       const before = state(w.repo);
@@ -711,44 +712,35 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       const row = "f.txt, modified";
       try {
         await toFile(s, w.c1, "f.txt");
-        const reviews = s.ipc.finished("review_workbench").length + s.ipc.pending("review_workbench").length;
+        const version = String(((await s.c.send("Browser.getVersion")) as { product?: string }).product);
+        console.log(`OBSERVATION ${TASK}: versions: WebView2 ${version}, Bun ${Bun.version}`);
         await s.c.evaluate(ARM_IME);
-        await s.c.send("Input.imeSetComposition", { text: "ｒ", selectionStart: 1, selectionEnd: 1 });
-        await settle(s.c);
-        const started = await imeEvents(s.c);
-        console.log(`OBSERVATION ${TASK}: Input.imeSetComposition alone on the row ${js(row)}: ${started.length === 0 ? "no event" : js(started)} (keydowns: ${started.filter((e) => e.type === "keydown").length})`);
-        const during: Record<string, ImeEvent[]> = {};
-        for (const [key, mods, name] of IME_KEYS) {
+        const record: Record<string, { composition: string[]; keydowns: Omit<ImeEvent, "type" | "data">[] }> = {};
+        for (const [key, mods, name, confirms] of IME_KEYS) {
+          await until<boolean>(s.c, "the focus on the row", `document.activeElement?.getAttribute('aria-label') === ${js(row)}`, (v) => v);
+          await imeEvents(s.c);
+          await s.c.send("Input.imeSetComposition", { text: "ｒ", selectionStart: 1, selectionEnd: 1 });
+          await settle(s.c);
+          const started = await imeEvents(s.c);
           for (const params of keyEvents(key, mods)) await s.c.send("Input.dispatchKeyEvent", params);
           await settle(s.c);
-          during[name] = await imeEvents(s.c);
-          const downs = during[name]!.filter((e) => e.type === "keydown" && e.key !== "Shift");
-          console.log(`OBSERVATION ${TASK}: ${name} during the composition: ${downs.length === 0 ? "no keydown" : downs.map((e) => `keydown key=${js(e.key)} keyCode=${e.keyCode} isComposing=${e.isComposing} target=${js(e.target)}`).join("; ")}`);
+          const during = await imeEvents(s.c);
+          await s.c.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+          await settle(s.c);
+          const events = [...started, ...during, ...(await imeEvents(s.c))];
+          const downs = events.filter((e) => e.type === "keydown" && e.key !== "Shift");
+          record[name] = { composition: events.filter((e) => e.type.startsWith("composition")).map((e) => e.type), keydowns: downs.map(({ key, keyCode, isComposing, target }) => ({ key, keyCode, isComposing, target })) };
+          console.log(`OBSERVATION ${TASK}: ${name} with Input.imeSetComposition on ${js(row)}: composition events ${js(record[name]!.composition)}; ${downs.map((e) => `keydown key=${js(e.key)} keyCode=${e.keyCode} isComposing=${e.isComposing} target=${js(e.target)}`).join("; ") || "no keydown"}`);
+          // The plain key acts on the row. Close its confirmation before the next key.
+          if (confirms) {
+            await until<boolean>(s.c, `the confirmation after ${name}`, `${open("[role=alertdialog]")}.length === 1`, (v) => v, ACTION_WAIT_MS);
+            await press(s.c, "Escape");
+          }
+          await closedWithoutRun(s, `after ${name}`, before);
         }
-        await s.c.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
-        await settle(s.c);
-        const ended = await imeEvents(s.c);
-        console.log(`OBSERVATION ${TASK}: the empty composition that ends it: ${ended.length === 0 ? "no event" : js(ended)}`);
-        console.log(`OBSERVATION ${TASK}: versions: page ${js(await s.c.evaluate<string>("navigator.userAgent"))}, Bun ${Bun.version}`);
 
-        // The harness drove a real composition only when Blink fired compositionstart and marked each key `isComposing` (plan.md D13 mutation 18 target).
-        // Without it the case has no evidence for constitution VI. It fails here and never skips (tasks.md T045: the user decides on a waiver).
-        const marked = Object.fromEntries(IME_KEYS.map(([, , name]) => [name, during[name]!.filter((e) => e.type === "keydown" && e.key !== "Shift").map((e) => e.isComposing)]));
-        expect({ harness: "CDP composition on the History file row", compositionstart: started.some((e) => e.type === "compositionstart"), marked }).toEqual({
-          harness: "CDP composition on the History file row",
-          compositionstart: true,
-          marked: Object.fromEntries(IME_KEYS.map(([, , name]) => [name, [true]])),
-        });
-        // Nothing happened during the composition.
-        await settle(s.c);
-        expect({ reviews: s.ipc.finished("review_workbench").length + s.ipc.pending("review_workbench").length - reviews, open: await s.c.evaluate<boolean>(nothingOpen), state: state(w.repo) }).toEqual({ reviews: 0, open: true, state: before });
-
-        // Control: the same key after the composition opens the modal.
-        await until<boolean>(s.c, "the focus on the row", `document.activeElement?.getAttribute('aria-label') === ${js(row)}`, (v) => v);
-        await press(s.c, "r");
-        await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");
-        await press(s.c, "Escape");
-        await closedWithoutRun(s, "Escape", before);
+        // Constitution VI, non-editable focus: no composition starts, and the keys arrive at the row with `isComposing` false.
+        expect(record).toEqual(Object.fromEntries(IME_KEYS.map(([key, , name]) => [name, { composition: [], keydowns: [{ key, keyCode: key.toUpperCase().charCodeAt(0), isComposing: false, target: row }] }])));
       } finally {
         await end(s);
       }

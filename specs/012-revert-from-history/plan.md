@@ -47,7 +47,7 @@ Five facts drive the design (research R2, R4):
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.0.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-10-24", before research and again after Phase 1.
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28", before research and again after Phase 1.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -56,7 +56,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | Six typed workbench actions with zod schemas (contract Δ3). The renderer sends a snapshot ID, a listing ID, file IDs, a patch ID, a hunk ordinal, and line numbers. The service derives every path and object from retained data. Every read has a bound and Cancel. | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository and compares the index and the working bytes with `git revert --no-commit`, `git checkout P -- path`, `git restore --source=P`, or `git apply -R --index` on a copy, and in the forward direction with `git cherry-pick --no-commit`, `git checkout C -- path`, `git restore --source=C`, or `git apply --index` (D13). Stale, race, interruption, and refusal fixtures assert that nothing changes. | Pass |
 | V. Untrusted repositories | No repository program runs: `filter` and `LFS` refuse first, `merge-file` runs no driver, and a `merge` attribute refuses before any merge runs (contract Δ7). Paths show as plain text. The review writes only unreferenced objects (note N-2). | Pass, note N-2 |
-| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, the IME composition, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. T045 drives the IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S. | Pass only with the T045 CDP IME evidence and a red control mutation 18 (T049). Without both, this row reads "VI not met: packaged IME unverified". It does not read Pass. The row adds "; user waiver recorded" only after a user waiver exists, with its date in research.md R7. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. |
+| VI. Platform evidence | Packaged Windows tests for the keys, the modal focus, the menus, the IME evidence, and the budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R6 has a probe task. R, Shift+R, S, and Shift+S act only on a non-editable focus: the History file list and the History diff. Constitution 4.1.0 VI sets the IME evidence for such keys. T045 records through CDP that `Input.imeSetComposition` on the History file row starts no composition, and that the keys arrive at the row with `isComposing` false. Research R7 cites the Chromium source that disables the IME for a non-editable focus. No IME guard and no control mutation apply (D13 item 18). | The IME part is met under constitution 4.1.0 VI (research R7 "T045 IME keydown record"). The row reads Pass after the T049 packaged runs. Take the T045 record again when the WebView2 major version changes. |
 | VII. Accessible and measured | Every new control has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. The items stay in separate destructive groups (D12). The user fixed the budgets B1 to B8 on 2026-11-26, before any measurement (T043). | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/012-revert-from-history`. The contract lists only deltas. The earlier specs get short "Superseded in part by 012" notes (D14). | Pass |
@@ -66,7 +66,7 @@ Notes from the second check:
 - **N-2 (I and V, object writes)**: the review writes loose blobs that no ref and no index entry names (research R5, main-session decision 1 of 2026-11-25). They change no user data, and `git gc` prunes them. The run writes each needed blob again before the publication. This changes the 008 invariant "a review writes no object" for the 012 actions only.
 - **N-3 (Delivery Gates)**: safety tests (SC-001 to SC-008), trust boundaries (spec FR-003), accessibility checks (SC-009, SC-012), budgets (SC-010), and platform qualification (WP6, WP7) are defined here. Task T048 is the independent review with explicit safety scrutiny of the destructive paths.
 
-No violation today. Row VI stays open until T045 and T049 give their evidence. When the IME path ends in a waiver, Complexity Tracking records the row VI deviation.
+No violation today. Row VI waits for the T049 packaged runs. The IME part is met under constitution 4.1.0 VI (research R7).
 
 ## Project Structure
 
@@ -321,7 +321,7 @@ Control mutations (each must turn its suite red):
 15. Give a merged entry the base mode in place of the current index mode.
 16. Add a second S entry to the key scope `diff`.
 17. Drop the `A` refusal for forward lines.
-18. Drop the composition check on the History key path: `scopedAction` in `src/frontend/keyboard/shortcuts.ts`, which the `CommitChanges.tsx` key handler calls. Before T049, T045 records the keydown fields `key`, `keyCode`, and `isComposing` that the CDP composition really produces, as `OBSERVATION T045` lines. T049 chooses the target from that record. Only the `isComposing: true` branch is a mutation target: the mutation drops the `isComposing` check. A record with `keyCode` 229 or `key: "Process"` and `isComposing` false, or a record with no keydown, gives mutation 18 no target. Then T049 stops, row VI reads "VI not met: packaged IME unverified", and the user picks (a) a new test-first WP5 task that adds an explicit `keyCode` 229 and `key: "Process"` guard to `scopedAction`, which mutation 18 then drops, or (b) a waiver. The chosen mutation must turn the IME case red, and the same case must be green with the correct code. Mutation 18 runs in a scratch copy of the source, never in a tracked file. It prints `ORIGIN` and the SHA-256 for both builds, and the two values differ. It reruns the IME case on the unmutated rebuild. The T045 IME case must turn red. If it stays green, the T045 run is no evidence, and row VI reads "VI not met: packaged IME unverified". T049 then stops and asks the user for a waiver.
+18. Not needed under constitution 4.1.0 VI. R, Shift+R, S, and Shift+S act only on a non-editable focus. The T045 record shows that CDP `Input.imeSetComposition` on the History file row starts no composition, and that the keys arrive with `isComposing` false (research R7). Such a key needs no IME guard code and no control mutation. T049 runs no mutation 18. The `isComposing` check in `scopedAction` stays for the editable targets.
 
 ### D14 Earlier spec lines and docs
 
@@ -367,7 +367,7 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 - Actions 2 and 4 delete a file above 1 MiB with only its size and last-write time bound. Decision (2026-11-26): the general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025). T066 puts both points on the user-review list.
 - `nested-repository`: `RevertRefusedFile` has no such reason, so the review refuses the whole set without a file list. An earlier refused file of the set then does not show its reason. Known limit (research R7 "WP3 findings").
 - The T009 forward rows ran on 2026-11-25, and the T067 binary row on 2026-11-26 (research R7). Research R6 lists the forward claims that stay unverified.
-- Packaged IME: constitution VI passes only with the T045 CDP evidence and a red control mutation 18 (T049). Without both, row VI reads "VI not met: packaged IME unverified". It does not read Pass. The row adds "; user waiver recorded" only after a user waiver exists, with its date in research.md R7. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap.
+- Packaged IME: constitution 4.1.0 VI sets the IME evidence for a key on a non-editable focus. The T045 CDP record meets it (research R7). No control mutation 18 runs. Take the record again when the WebView2 major version changes.
 - `merge.renormalize`: the T010 oracle fixture differs from `git revert` (research R7). The refusal stays (spec FR-051).
 - Retained patches: each listing keeps only the patch of its last `readCommitFile` (contract Δ3, Δ5; tasks T068a and T068b).
 - Skipped on purpose: removing empty folders after a delete; following later renames (refused `not-tracked`); a rename back with unstaged changes; a `bytes` write to an absent target; a review cap for merges.
@@ -415,4 +415,4 @@ No agent context file changes. `CLAUDE.md` stays unchanged.
 
 | Violation | Why needed | Simpler alternative rejected because |
 | --- | --- | --- |
-| Conditional: VI, packaged IME unverified. This row applies only when T045 cannot drive the composition, or the T045 IME case stays green under control mutation 18 (T049). | The constitution VI evidence needs the packaged IME case through CDP with a red mutation 18. Row VI not met blocks the 012 merge. Only the T045 CDP evidence with a red mutation 18, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. | A DOM test or a green packaged run without the red mutation proves nothing about the packaged key path. The row names "user waiver recorded" only after a user waiver exists, with its date in research.md R7. |
+| None. The conditional row "VI, packaged IME unverified" closed on 2026-11-28: constitution 4.1.0 VI sets the IME evidence for a non-editable focus, and the T045 record meets it. | | |

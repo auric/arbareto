@@ -1,12 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 4.0.0 -> 4.0.1 (PATCH). Maintainer decision of 2026-10-24 (feature 007). The delivery gate on update authenticity gets a definition of "production release". No obligation changes.
-- Modified principles: none. Delivery Gates gains one definition bullet after the update-authenticity gate.
+- Version change: 4.0.1 -> 4.1.0 (MINOR). Maintainer decision of 2026-11-28 (feature 012): "Amend VI for list rows". VI gets a scoped IME evidence rule for shortcuts on a non-editable focus and a new duty to take the record again on a WebView2 major version change. MINOR, not PATCH, because the required evidence changes and a new duty is added. Not MAJOR, because evidence that met the old rule still meets the new rule.
+- Modified principles: VI. Platform-Specific Evidence (title unchanged). Three bullets follow the packaged-evidence bullet.
 - Added sections: none.
 - Removed sections: none.
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md, and checklist-template.md cite no principle text or version. They stay unchanged (upstream).
-- Dependent artifacts: specs/007-first-release plan.md and research.md cite 4.0.1. specs/001 to 006 plan.md cite earlier versions; their rows stay correct. 001 plan.md B-RELEASE changes through 007 task T027.
-- Follow-up TODOs: CLAUDE.md says "Version 2.0.0 is ratified". Fix it to 4.0.1 through claude-md-improver.
+- Dependent artifacts: specs/012-revert-from-history plan.md, tasks.md, research.md, and spec.md change to the amended VI. specs/013-file-menu-tools and specs/014-file-history-tree cite the old IME rule. They change on their own branches after the next merge. Earlier feature plans cite earlier versions; their rows stay correct.
+- Follow-up TODOs: CLAUDE.md says "Version 4.0.1 is ratified". Fix it to 4.1.0 through claude-md-improver.
 -->
 # Arbareto Constitution
 
@@ -55,6 +55,9 @@ Sync Impact Report
 
 - Windows MUST be qualified first. Other platforms MUST receive separate qualification before support claims.
 - Windows installers, WebView2 integration, native lifecycle, DPI scaling, and IME MUST have packaged Windows evidence.
+- For a keyboard shortcut whose handler runs only on a non-editable focus, the packaged IME evidence is a CDP record. The record MUST show that `Input.imeSetComposition` with that focus starts no composition. It MUST show that the shortcut keys arrive at that focus with `isComposing` false. It MUST cite the engine source that disables the IME for a non-editable focus. Such a shortcut needs no IME guard code and no control mutation for its IME evidence.
+- Editable targets (inputs, textareas, contenteditable elements, and the editor) keep the full IME evidence rule.
+- The non-editable-focus IME record MUST be taken again when the WebView2 major version changes.
 - Browser or Linux success MUST NOT qualify Windows behavior.
 - Evidence MUST identify the build, OS version, architecture, prerequisites, scenarios, and results. Untested behavior MUST remain explicitly unverified.
 
@@ -113,4 +116,4 @@ Sync Impact Report
 - Plans and reviews MUST identify compliance evidence or unresolved blockers for each applicable principle.
 - Unresolved violations MUST block affected merges or releases. Conflicting changes MUST wait for an approved constitutional amendment.
 
-**Version**: 4.0.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-10-24
+**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28

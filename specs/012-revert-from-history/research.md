@@ -230,7 +230,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | A copied app folder of the build runs without an install (sidecar placement) | checked (R7 "T041 app-folder probe"): the copy of `arbareto.exe` and `arbareto-git.exe` starts its sidecar from the copy folder | T041 done |
 | The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | checked (R7 "T029 snapshot probe"): no. Without a complete read, every action shows the 008 busy reason and sends no review (plan.md D10) | T029 done |
 | `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | checked: T034 extended the key loop; `test:contracts` 7254 pass (fecbe41d) | T034 done |
-| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI). The keydown fields `key`, `keyCode`, and `isComposing` of that composition decide the mutation 18 target (plan.md D13). Only keydowns with `isComposing` true give a target. `keyCode` 229 or `key: "Process"` with `isComposing` false, or no keydown, give none: T049 stops, and the user picks a new WP5 guard task or a waiver | not met (R7 "T045 IME keydown record"): the CDP composition gives no event on the History file row, and the keys carry `isComposing` false. No mutation 18 target. Row VI reads "VI not met: packaged IME unverified" until the user decides | WP6 T045 records the fields; T049 runs mutation 18 |
+| On a non-editable focus (the History file row), CDP `Input.imeSetComposition` starts no composition, and R, Shift+R, S, and Shift+S arrive with `isComposing` false (constitution 4.1.0 VI). No IME guard and no control mutation apply (plan.md D13 item 18) | met (R7 "T045 IME keydown record"): no composition event, and each key arrives at the row as a plain key with `isComposing` false. Chromium disables the IME for a non-editable focus (R7) | WP6 T045 records the fields and the WebView2 version. Take the record again when the WebView2 major version changes |
 | Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | checked (R7, `pick.*`): clean, dirty index, and dirty working fixtures equal the oracle | T010 done; WP3 T059 widens the fixtures |
 | Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified: no WP3 case compares with `ort` on a later rename. The `not-tracked` refusal has a T019 case (R7 T026) | T059 (stated bytes) |
 | Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | confirmed (R7, `directory-rename.*`): `git cherry-pick` exits 1 with a stage 3 entry at the renamed folder path. A recorded difference | T010 done |
@@ -433,9 +433,19 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - OBSERVATION T045: `Input.imeSetComposition` alone on the row: no event, no keydown, no `compositionstart`.
 - OBSERVATION T045: R during the composition: keydown `key` "r", `keyCode` 82, `isComposing` false. Shift+R: "r", 82, false. S: "s", 83, false. Shift+S: "s", 83, false.
 - OBSERVATION T045: the empty composition that ends it: no event.
-- Result: Blink starts no composition while the focus is on a non-editable tree row, so the keys carry no composition mark. R then opened a review (1 `review_workbench` call). The harness cannot drive a composition on the History file list.
-- Mutation 18 target: none. No keydown has `isComposing` true (plan.md D13).
-- Row VI: "VI not met: packaged IME unverified". The T045 IME case fails at its harness check and does not skip. The user picks a waiver or another route (tasks.md T045, T049).
+- Result: Blink starts no composition while the focus is on a non-editable tree row, so the keys carry no composition mark. R then opened a review (1 `review_workbench` call).
+- Mutation 18 target: none. No keydown has `isComposing` true (plan.md D13). Constitution 4.1.0 VI (2026-11-28) needs no control mutation for a key on a non-editable focus.
+- Row VI, IME part: met under constitution 4.1.0 VI. The user decided "Amend VI for list rows" on 2026-11-28.
+
+### T045 IME record under constitution 4.1.0 VI (2026-11-28)
+
+- Build: the app-folder copy of T041, `arbareto.exe` SHA-256 de4a2606a12a9d14495ca86c32c12217a93517989ce9353866df0bffe0bbe984. WebView2 `Edg/158.0.4370.45` (CDP `Browser.getVersion`), Bun 1.4.4. The run printed `ORIGIN` with this SHA-256. No other test ran on the host.
+- Method: for each key, the focus is on the History file row "f.txt, modified". CDP `Input.imeSetComposition` with text "ｒ", then the key as CDP `Input.dispatchKeyEvent`, then an empty composition. Capture-phase listeners record each key and composition event. A confirmation that the key opens closes with Escape before the next key.
+- OBSERVATION T045: R: no composition event; keydown `key` "r", `keyCode` 82, `isComposing` false, target the row. Shift+R: no composition event; "r", 82, false, the row. S: no composition event; "s", 83, false, the row. Shift+S: no composition event; "s", 83, false, the row.
+- R and Shift+R open their confirmations. S and Shift+S open no confirmation on this fixture. An earlier run showed the S status "Cherry-pick this commit's change is unavailable." The repository state stays unchanged, and no run starts.
+- Result: the T045 IME case passes (1 pass, 0 fail; the other 13 cases filtered out by `-t`). Control: the case that requires a `compositionstart` event turns red at that diff. The test file is restored to the passing version (same SHA-256).
+- Engine source (Chromium `refs/heads/main`, `ui/base/ime/win/`, fetched 2026-11-28, no commit hash): `tsf_bridge.cc:547-549` sets a null text store for `TEXT_INPUT_TYPE_NONE` when the empty TSF text store is not supported. `tsf_bridge.cc:568-572` and `:601-602` disable the context through `GUID_COMPARTMENT_KEYBOARD_DISABLED` for `TEXT_INPUT_TYPE_NONE` with empty-store support. `input_method_win_base.cc:318-323` answers no `WM_IME_REQUEST` for `TEXT_INPUT_TYPE_NONE`.
+- Take this record again when the WebView2 major version changes (constitution 4.1.0 VI).
 
 ### T045 and T046 packaged runs (2026-11-28)
 

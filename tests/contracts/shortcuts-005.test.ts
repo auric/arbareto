@@ -22,7 +22,8 @@ const key = (k: string, mods: { ctrlKey?: boolean; shiftKey?: boolean; altKey?: 
   isComposing: false,
   ...mods,
 });
-const SCOPES: Scope[] = ["localBranchRow", "remoteBranchRow", "historyRow", "diff", "fileList", "message", "panel", "settingsView", "changesList", "submoduleRow", "ignoreEditor"];
+// Feature 012 T034: the key loop includes the Staged list and the History file list.
+const SCOPES = ["localBranchRow", "remoteBranchRow", "historyRow", "diff", "fileList", "message", "panel", "settingsView", "changesList", "submoduleRow", "ignoreEditor", "stagedList", "commitFileList"] as Scope[];
 const actsIn = (event: ReturnType<typeof key>, action: string) => SCOPES.filter((scope) => scopedAction(event, scope) === action);
 
 describe("D15 keys act only in their scope", () => {
@@ -51,6 +52,15 @@ describe("D15 keys act only in their scope", () => {
   test("Ctrl+S matches the virtual key on every layout: a Cyrillic key with VK_S saves", () => {
     expect(scopedAction(key("ы", { ctrlKey: true, keyCode: 83 }), "ignoreEditor")).toBe("save");
     expect(scopedAction(key("s", { ctrlKey: true, keyCode: 0 }), "ignoreEditor")).toBeNull();
+  });
+
+  test("R, Shift+R, S, and Shift+S act in the History file list (feature 012 T034)", () => {
+    expect(actsIn(key("r"), "revertCommitChange")).toEqual(["commitFileList" as Scope]);
+    expect(actsIn(key("R", { shiftKey: true }), "resetToParent")).toEqual(["commitFileList" as Scope]);
+    expect(actsIn(key("s"), "cherryPickChange")).toEqual(["commitFileList" as Scope]);
+    expect(actsIn(key("S", { shiftKey: true }), "resetToCommit")).toEqual(["commitFileList" as Scope]);
+    // The 004 S of the diff stays the only S in scope diff.
+    expect(actsIn(key("s"), "stageLines")).toEqual(["diff"]);
   });
 
   test("an IME composition takes no key", () => {
@@ -85,6 +95,11 @@ describe("no 005 key collides with a 001 to 004 page key (plan D15 conflict chec
     ["Escape", key("Escape")],
     ["Ctrl+S", key("s", { ctrlKey: true })],
     ["Alt+Left", key("ArrowLeft", { altKey: true })],
+    // Feature 012 T034: the History file list keys.
+    ["R", key("r")],
+    ["Shift+R", key("R", { shiftKey: true })],
+    ["S", key("s")],
+    ["Shift+S", key("S", { shiftKey: true })],
   ] as const) {
     test(`${name} has no page action`, () => {
       const { action, prevented } = page(event);

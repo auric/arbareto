@@ -149,8 +149,8 @@ export function filterTarget(view: "history" | "commit" | "settings", focused: {
 // Feature 004 plan.md D15 keyboard map. A region calls `scopedAction` from its own key handler, so each key acts only there (spec FR-087).
 
 /** The focused region of a scoped key. */
-// Feature 005 plan.md D15 adds the Changes list, the Submodules group row, and the ignore editor panel. Feature 008 plan.md D12 adds the Staged list.
-export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList";
+// Feature 005 plan.md D15 adds the Changes list, the Submodules group row, and the ignore editor panel. Feature 008 plan.md D12 adds the Staged list. Feature 012 plan.md D10 adds the History file list.
+export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList";
 export type ScopedAction =
   | "switch"
   | "merge"
@@ -170,7 +170,11 @@ export type ScopedAction =
   | "openSubmodule"
   | "closeEditor"
   | "revertLines"
-  | "revertFiles";
+  | "revertFiles"
+  | "revertCommitChange"
+  | "resetToParent"
+  | "cherryPickChange"
+  | "resetToCommit";
 const BRANCH_ROWS: readonly KeyScope[] = ["localBranchRow", "remoteBranchRow"];
 /** `aria` is the `aria-keyshortcuts` value, `text` is the visible key text. */
 export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: readonly KeyScope[] }> = {
@@ -195,6 +199,11 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   // Feature 008 plan.md D12.
   revertLines: { aria: "R", text: "R", scopes: ["diff"] },
   revertFiles: { aria: "R", text: "R", scopes: ["changesList", "stagedList"] },
+  // Feature 012 plan.md D10: the History file list. In the History diff, S reuses `stageLines` and R reuses `revertLines`. BY_KEY keeps one action per scope and key.
+  revertCommitChange: { aria: "R", text: "R", scopes: ["commitFileList"] },
+  resetToParent: { aria: "Shift+R", text: "Shift+R", scopes: ["commitFileList"] },
+  cherryPickChange: { aria: "S", text: "S", scopes: ["commitFileList"] },
+  resetToCommit: { aria: "Shift+S", text: "Shift+S", scopes: ["commitFileList"] },
 };
 const BY_KEY = new Map(Object.entries(KEYS).flatMap(([action, k]) => k.scopes.map((scope) => [`${scope} ${k.aria}`, action as ScopedAction] as const)));
 

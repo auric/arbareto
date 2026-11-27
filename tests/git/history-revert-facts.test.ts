@@ -34,7 +34,7 @@ describeGit("Git facts for History revert and cherry-pick (T009, research.md R2,
       const observations = fact.run(h());
       expect(observations.length).toBeGreaterThan(0);
       const v = historyGitVersion(h());
-      for (const o of observations) console.log(observationLine(TASK, o, `git=${v}`));
+      for (const o of observations) console.log(observationLine(fact.task ?? TASK, o, `git=${v}`));
     }, FACT_MS);
   }
 });

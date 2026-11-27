@@ -30,6 +30,6 @@ for (const fact of HISTORY_REVERT_FACTS) {
     const observations = fact.run(h);
     expect(observations.length).toBeGreaterThan(0);
     const v = `git=${historyGitVersion(h)}@${w.distro}`;
-    for (const o of observations) console.log(observationLine(TASK, o, v));
+    for (const o of observations) console.log(observationLine(fact.task ?? TASK, o, v));
   }, FACT_MS);
 }

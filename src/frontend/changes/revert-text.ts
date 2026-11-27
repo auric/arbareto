@@ -199,7 +199,7 @@ const OUTCOME_LABEL: Record<string, string> = { "unstaged-only": "Unstaged only.
 // Plan D11 multi-file STALE_REVIEW text.
 export const FILES_STALE = "The files changed after the review. Arbareto changed nothing. Check the changes, then try again.";
 /** T059: the reason line of a run that refused before any write. `file` names the only file, or null for several files. Undefined keeps the 001 coded line. */
-function runRefusal(response: BridgeResponse, file: string | null, lines: boolean): string | undefined {
+export function runRefusal(response: BridgeResponse, file: string | null, lines: boolean): string | undefined {
   const r = (response.result ?? {}) as { reason?: unknown; index?: unknown; remedy?: { text?: unknown } };
   if (r.reason === "revert-changed" && (response.code === "STALE_REVIEW" || r.index === "refused")) return file === null ? FILES_STALE : revertReason("stale", file, lines);
   if (r.index !== "refused" || typeof r.reason !== "string") return undefined;

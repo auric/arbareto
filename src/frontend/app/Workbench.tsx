@@ -38,7 +38,8 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "../components/ui/menubar";
-import { CommitChanges, HISTORY_PANES } from "../history/CommitChanges";
+import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/CommitChanges";
+import { runningText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { HistoryList, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
@@ -419,11 +420,12 @@ function trackRevertReview(staging: Staging, label: string, files: number, send:
   };
   return trackOperation("runWorkbench", undefined, send, (op) => staging.onOperation({ ...op, texts, ...(op.response === null ? { running: REVERT_CHECKING(files) } : ended(op.response)) }));
 }
-/** Feature 008 plan.md D12: a revert run with REVERT_PROGRESS and REVERT_RECONCILING. `outcome` gives the result line and the lines of the status area. */
-async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench", response: BridgeResponse) => void, repositoryId: string, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined) {
+/** Feature 008 plan.md D12: a revert run with REVERT_PROGRESS and REVERT_RECONCILING. `outcome` gives the result line and the lines of the status area. `text` replaces REVERT_PROGRESS (feature 012 forward and reset runs). */
+async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench", response: BridgeResponse) => void, repositoryId: string, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined, text: string | null = null) {
   const report = (op: StatusOperation) => {
     const counters = op.progress?.phase === "revert-files" ? op.progress.counters : {};
-    const running = op.progress?.state === "reconciling" ? { running: REVERT_RECONCILING } : counters.fileIndex === undefined || counters.fileCount === undefined ? {} : { running: REVERT_PROGRESS(counters.fileIndex, counters.fileCount) };
+    const running =
+      op.progress?.state === "reconciling" ? { running: REVERT_RECONCILING } : text !== null ? { running: text } : counters.fileIndex === undefined || counters.fileCount === undefined ? {} : { running: REVERT_PROGRESS(counters.fileIndex, counters.fileCount) };
     const result = op.response === null ? undefined : outcome(op.response);
     staging.onOperation({ ...op, texts: [label, "Reverting", label], ...running, ...(result === undefined ? {} : { outcome: result.text, ...(result.lines.length === 0 ? {} : { lines: result.lines, opens: true }) }) });
   };
@@ -1919,6 +1921,27 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     toolbarSuccess,
     onToolbarSuccess: (entryId) => setToolbarSuccess({ entryId }),
   };
+  // Feature 012 plan.md D10: the History revert actions bind the shown status read (research.md R6, T029).
+  // Without a read, or while a status page or the reconcile read is not complete, the 008 busy reason blocks them and no review starts.
+  const historyRepository = state.repository === null || workspace === null ? null : { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation };
+  const historyRevert: HistoryRevert | undefined =
+    state.repository === null
+      ? undefined
+      : {
+          reason: running ? RUNNING_REASON : workspace === null ? BLOCKED_TEXT.loading : stagingBlocked !== null ? BLOCKED_TEXT[stagingBlocked] : deleteBlock(workspace.operationState, conflicted),
+          quiet: running,
+          review: async (payload, label, files, refusal) => {
+            if (historyRepository === null || workspace === null) return null;
+            setPaneStatus(null);
+            const full = { ...payload, snapshotId: workspace.snapshotId } as Parameters<Staging["bridge"]["reviewWorkbench"]>[1];
+            const response = await trackRevertReview(staging, label, files, (onProgress) => bridge.reviewWorkbench(historyRepository, full, onProgress), refusal);
+            const result = response.result as { action?: unknown; workbenchToken?: unknown; plan?: unknown } | undefined;
+            return response.state === "succeeded" && result?.action === payload.action && typeof result.workbenchToken === "string" && result.plan !== undefined ? { token: result.workbenchToken, plan: result.plan } : null;
+          },
+          run: async (action, token, label, outcome) =>
+            historyRepository === null ? null : trackRevertRun(staging, (operation, response) => store.ended(operation, response, action), historyRepository.repositoryId, token, label, outcome, runningText(action)),
+          onStatus: setPaneStatus,
+        };
   const pane: WorkbenchPaneProps = {
     state,
     requests,
@@ -2138,6 +2161,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 onPanes={(next) => setHistoryPanes((p) => ({ ...p, ...next }))}
                 onTrust={() => approveTrust("read")}
                 submodules={view === "history" ? submoduleReader : undefined}
+                revert={historyRevert}
                 onBlame={(request) => {
                   blameReturn.current = null;
                   inspection.openBlame(request);

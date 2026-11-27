@@ -6,6 +6,7 @@ import type { z } from "zod";
 import type { IgnoreFile, PreviewIgnoreResult, ReadBranchesResult } from "../../contracts/envelope";
 import type { BridgeResponse, createBridge } from "../bridge";
 import type { Layout } from "../changes/file-tree";
+import type { HistoryAction } from "../history/history-revert-text";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 
@@ -22,6 +23,8 @@ export type Amend = { headOid: string; message: string; text: string };
 /** Data-model §14: the Commit view state of one worktree for the window session. */
 export type CommitViewState = { layout: Layout; untrackedOpen: boolean; amend: Amend | null };
 const COMMIT_VIEW: CommitViewState = { layout: "tree", untrackedOpen: false, amend: null };
+// Feature 012 spec FR-042, plan D10: these runs change no ref and no commit, so History keeps its view, listing, marks, and diff.
+const KEEPS_HISTORY: ReadonlySet<string> = new Set<HistoryAction>(["history-revert-files", "history-reset-files", "history-cherry-pick-files", "history-reset-to-commit-files", "history-revert-lines", "history-cherry-pick-lines"]);
 /** Feature 005 data-model §9: one parent of the open submodule. `entryId` is the recent entry that was current before the open, or null. */
 export type Parent = { entryId: string | null; name: string; path: string };
 export type WorkbenchState = {
@@ -101,9 +104,9 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     setCommitView(key: string, patch: Partial<CommitViewState>) {
       set({ commit: { ...state.commit, [key]: { ...(state.commit[key] ?? COMMIT_VIEW), ...patch } } });
     },
-    /** Contract Δ8: the reads after a `runWorkbench` or `applyFiles` outcome. The new view shows no refs-changed notice (002 FR-005 change). */
-    ended(operation: "runWorkbench" | "applyFiles", response: BridgeResponse) {
-      refreshHistory();
+    /** Contract Δ8: the reads after a `runWorkbench` or `applyFiles` outcome. The new view shows no refs-changed notice (002 FR-005 change). `action` is the reviewed workbench action, when the caller knows it. */
+    ended(operation: "runWorkbench" | "applyFiles", response: BridgeResponse, action?: string) {
+      if (action === undefined || !KEEPS_HISTORY.has(action)) refreshHistory();
       void mutationEnded(operation, response);
       readBranches();
     },

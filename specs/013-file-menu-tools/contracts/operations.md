@@ -41,19 +41,19 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 
 - Payload: dm §1. The shell adds `{target}` (one file) or `{folder}` (several files) from its dialog. Cancel answers `canceled` and forwards nothing.
 - Bytes and trust class as `openFile` `revision`. Writes and checks: dm §6.
-- The service adds the paths of the worktree root, the Git directory, and the common directory. The shell opens the chosen folder and these three folders, following links and junctions, and reads each normalized final path (`GetFinalPathNameByHandleW`): `VOLUME_NAME_GUID` first, `VOLUME_NAME_DOS` when that read fails. For the three repository folders, it reads both forms where each read succeeds. It compares only the same form, GUID against GUID and DOS against DOS. It refuses `in-repository` when one of the three equals the chosen folder's final path or is a component prefix of it. It refuses `unreadable` when an open fails or no form of a final path can be read (plan D7). WSL repositories use the rule of plan D13: the DOS final path of the opened chosen-folder handle selects it, and a folder in the repository's distro resolves with `realpath -e` before the identity probe. The renderer sends none of these values.
+- The service sends the paths of the worktree root, the Git directory, and the common directory in the private `saveOpen.repository` frame (Δ4), not in the forwarded request. The shell opens the chosen folder and these three folders, following links and junctions, and reads each normalized final path (`GetFinalPathNameByHandleW`): `VOLUME_NAME_GUID` first, `VOLUME_NAME_DOS` when that read fails. For the three repository folders, it reads both forms where each read succeeds. It compares only the same form, GUID against GUID and DOS against DOS. It refuses `in-repository` when one of the three equals the chosen folder's final path or is a component prefix of it. It refuses `unreadable` when an open fails or no form of a final path can be read (plan D7). WSL repositories use the rule of plan D13: the DOS final path of the opened chosen-folder handle selects it, and a folder in the repository's distro resolves with `realpath -e` before the identity probe. The renderer sends none of these values.
 - The shell writes the files relative to the folder handle that it checked and kept open. The service only streams the bytes (Δ4).
 
 ### `revealPath` (005)
 
-- Payload union: dm §1. The `source` form resolves through the retained listing. On `absent`, the service retries once with `folder: true`.
+- Payload union: dm §1. The `source` form resolves through the retained listing. On `absent`, the service retries once with the parent folder (plan D10).
 
 ### `reviewWorkbench` / `runWorkbench`
 
 - `rename-file`: review dm §7; run `update-index -z --index-info` on the candidate, publication, `fileMove`, fresh read.
 - `stop-tracking`: review dm §7; run `update-index -z --index-info` on the candidate, publication, fresh read.
 - Both keep the 008 eligibility, including `index-change-hook`.
-- An `update-index` exit other than 0 gives `GIT_FAILED` with the stderr tail. Nothing is published. The exit is never classified as a reason.
+- An `update-index` exit other than 0 gives `GIT_FAILED` with `outputTail`. Nothing is published. The exit is never classified as a reason.
 
 ## Δ4 Private native requests (001 §6)
 
@@ -77,7 +77,7 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 | `REVISION_FILE_BYTES` | 512 MiB |
 | `SAVE_FILES_PER_ACTION` | 1,000 |
 | `SAVE_TOTAL_BYTES` | 2 GiB |
-| `DIFFTOOL_TAIL_LINES`, `DIFFTOOL_TAIL_BYTES` (stderr tail) | 20 lines, 4 KiB |
+| `DIFFTOOL_TAIL_LINES`, `DIFFTOOL_TAIL_BYTES` (`outputTail`) | 20 lines, 4 KiB |
 | `RENAME_PATH_BYTES` (`to` of `rename-file`) | 4,096 |
 
 The `saveWrite` frame uses the existing `INLINE_PROCESS_INPUT_BYTES` (64 KiB) and adds no constant.
@@ -100,9 +100,9 @@ The `saveWrite` frame uses the existing `INLINE_PROCESS_INPUT_BYTES` (64 KiB) an
   - `saveFiles` `exists` adds `paths` (the first `DELETE_CONFIRMATION_PATHS` relative targets, base64) and `more`.
   - A failed shell call gives code `WORKBENCH_UNAVAILABLE` with `result: {win32}` (`openFile`) or `result: {error, removed}` (`saveFiles`, `REPLACE_ERRORS`).
   - A byte bound gives `OUTPUT_LIMIT` with no value. Trust gives `TRUST_REQUIRED` or `TRUST_CHANGED` with no value.
-  - `openDifftool` `GIT_FAILED` gives `result: {outputTail}`, at most `DIFFTOOL_TAIL_LINES` lines and `DIFFTOOL_TAIL_BYTES` bytes. At the 4-hour ceiling it gives `failed` with `DEADLINE` and no value.
+  - `openDifftool` `GIT_FAILED` gives `result: {outputTail}`, at most `DIFFTOOL_TAIL_LINES` lines and `DIFFTOOL_TAIL_BYTES` bytes. Without `--trust-exit-code`, Git exits 0 when the tool fails (probe P10), so a child exit other than 0 is a Git failure. When any child exits other than 0, the result is `GIT_FAILED` with the `outputTail` of the first failing child in file order (plan D3). At the 4-hour ceiling it gives `failed` with `DEADLINE` and no value.
   - A canceled dialog gives `canceled` with `CANCELED` and no value (001 §3). Cancel during the `saveFiles` write gives `canceled` with `result: {removed}`.
-  - Success: `openDifftool` `{exits}` (the Git exit code per file, in request order); `openFile` no value; `saveFiles` `{saved}`.
+  - Success: `openDifftool` `{exits}` (the Git exit code per file, in request order) only when all children exit 0; `openFile` no value; `saveFiles` `{saved}`.
   - `revealPath` keeps `RevealPathResult`. `UNKNOWN_TARGET_REASONS` stays `["absent"]`.
 - Dropped proposal: `difftool-limit`. The schema refuses more than `DIFFTOOL_FILES_PER_ACTION` IDs with `INVALID_REQUEST`, so the service never reaches that reason. `unknown-difftool`, `same-path`, and `target-tracked` stay (plan D2, D8). `open-failed` is not a reason; a failed shell call carries `win32`.
 - `rename-file` review plan: `{from, to}` path bytes. `stop-tracking` review plan: `{path}`. Run results: `rename-file` `{outcome: renamed | index-only | both-names | unchanged}`; `index-only` carries exactly one of `reason` (`target-exists`, `identity`, `case-only`) and `win32`. `stop-tracking` `{outcome: untracked | unchanged}`. An `update-index` failure gives `GIT_FAILED` with outcome `unchanged` and `outputTail`.

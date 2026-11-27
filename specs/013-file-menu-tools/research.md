@@ -138,7 +138,7 @@ Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, rep
 | Open with difftool | Submenu "First -> Second" (F3), "First -> Working directory" (Alt+F3), "Second -> Working directory" (Shift+Alt+F3). A click on the parent runs "First -> Second". | Same keys and semantics (M1). Labels "Parent → this commit", "Parent → working file", "This commit → working file". |
 | Tool choice | Passes `--gui`; Git picks `diff.guitool`, then `diff.tool`. No check when no tool is set. | Arbareto resolves the name and passes `--tool=<name>`. No tool refuses (R3 B2). |
 | Command | `git difftool --gui --find-renames --find-copies --no-prompt <rev opts> -- <path> <old path>` | `--tool`, `-M -l1000`, no copy detection (005 listing rule). |
-| Processes | One detached process per file. Exit codes and stderr ignored. | One process per file in one Job, cap 10, status "<n> diff tools open", stderr tail shown. |
+| Processes | One detached process per file. Exit codes and stderr ignored. | One process per file in one Job, cap 10, status "<n> diff tools open", `outputTail` shown. |
 | Commit dialog F3 | Unstaged: index to working tree. Staged: HEAD to index. | Same. |
 | Open working directory file | Shift+F4. Shell open; on failure, the "Open with" dialog. | Shift+F4. Default verb; unsafe types refuse; no fallback. |
 | Open working directory file with… | Ctrl+Shift+F4 through `rundll32 shell32.dll,OpenAs_RunDLL`. | Ctrl+Shift+F4 through the Windows Open-with API. |

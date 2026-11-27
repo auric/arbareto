@@ -100,7 +100,7 @@ tests/wsl/            file-tools-wsl.test.ts
 
 ### Steps (riskiest proof first)
 
-1. WP0 runs the Git and Windows probes before any code depends on them. P1 to P5 and P8 to P10 ran on Windows on 2026-11-25 as scratch scripts (research.md R8). Their tracked tests (T013 for Git, T008 for P5), P6, P11, the WSL runs of the Git probes, and P7 on an app-folder copy built from this branch stay in WP0. The user fixed the budgets in WP0 on 2026-11-26 (T065).
+1. WP0 runs the Git and Windows probes before any code depends on them. P1 to P5 and P8 to P10 ran on Windows on 2026-11-25 as scratch scripts (research.md R8). Their tracked tests are green: T013 for the Git probes on Windows and in `Ubuntu-26.04`, T008 for P5, and T079 for P11 (research.md R8, 2026-11-27). P6 (T009) stays unverified. P7 on an app-folder copy built from this branch (T066) stays open in WP0. The user fixed the budgets in WP0 on 2026-11-26 (T065).
 2. WP2 proves the difftool arguments and the "no tool, no process" rule with the stub tool.
 3. WP3 proves the rename and stop-tracking publications against Git's index bytes.
 4. WP4a and WP4b prove the Win32 guards with fakes before the packaged tests.
@@ -133,7 +133,7 @@ A name is usable when it matches one of Git's `setup_tool` branches (lib:245-257
 
 This matches the 004 presets (`presets.ts:6-31`; 004 R21 F24). The exec path comes from the installation probe (`git-installation.ts:189`). WSL runs `test -f` in the distro.
 
-The real safety comes from `--tool`: with `GIT_DIFF_TOOL` set, the helper skips the guess (helper:69-76) and exits before a launch when `initialize_merge_tool` fails (helper:88). Probe P2 (T005, research.md R8) confirmed this: `--tool=nosuch` and `--tool=tortoisemerge` started nothing, and Git exited 128. `tortoisemerge` passes the exec-path check, because its `mergetools` file exists, but Git refuses it as a diff tool. Arbareto shows that error as text (`GIT_FAILED`). A Git exit other than 0 shows its stderr tail as text and is never classified.
+The real safety comes from `--tool`: with `GIT_DIFF_TOOL` set, the helper skips the guess (helper:69-76) and exits before a launch when `initialize_merge_tool` fails (helper:88). Probe P2 (T005, research.md R8) confirmed this: `--tool=nosuch` and `--tool=tortoisemerge` launched no tool: Git exited 128, the stub log stayed empty, and the Windows Job counted 16 and 19 processes against 38 for the stub control (research.md R7). The Job gives counts, not image names, so "no process other than Git and its helper starts" stays unverified. `tortoisemerge` passes the exec-path check, because its `mergetools` file exists, but Git refuses it as a diff tool. Arbareto shows that error as text (`GIT_FAILED`). A Git exit other than 0 shows its `outputTail` as text and is never classified.
 
 ### D3 Difftool arguments and launch
 
@@ -151,8 +151,10 @@ More rules:
 - Added and deleted sides pass Git's literal `/dev/null` side (R3 B5). They stay enabled.
 - The two working variants first run `diff --quiet --no-ext-diff --no-textconv -M -l1000 <rev> -- <paths>`. Exit 0 refuses `no-difference`. Exit 1 launches. Any other exit gives `GIT_FAILED` (`git-diff(1)` `--exit-code`/`--quiet`). Probe P3 (T006) confirmed that Git runs the clean filter here and exits 0 when the cleaned working file equals the blob. So the clean filter is in the trust class `difftool`.
 - A type-changed row gives one helper call with the link target text as one side (probe P9, T011). The variants refuse it.
-- Git exits 0 when the tool exits 1. Arbareto does not pass `--trust-exit-code` (probe P10, T012), so a tool exit is not a Git failure.
-- MERGED, and REMOTE in the working variants, is the real working file (R3 B6). A tool save edits the working tree, and the watcher refreshes the view.
+- Git exits 0 when the tool exits 1. Arbareto does not pass `--trust-exit-code` (probe P10, T012), so a tool exit is not a Git failure. A child exit other than 0 is therefore a Git failure.
+- Result with several files (main-session decision of 2026-11-27): when any child exits other than 0, the result is `GIT_FAILED`. It carries the `outputTail` of the first failing child in file order. When all children exit 0, the result is `{exits}`.
+- For a row that is not renamed, MERGED, and REMOTE in the working variants, is the real working file (R3 B6). A tool save edits the working tree, and the watcher refreshes the view.
+- Renamed rows (main-session decision of 2026-11-27): every variant keeps the rename pairing. For a renamed row, Git passes MERGED as the old path (R3 B1 for commit to commit, probe P4 for "Parent → working file"). In P4, that path is absent in the working tree. The staged Commit-view row is not probed; T018 records its MERGED value. REMOTE (working variants) or LOCAL and REMOTE carry the content. A tool command that writes `$MERGED` for a renamed row writes the old path, because Git's difftool works that way. Arbareto writes nothing there and does not refuse the row.
 
 Process lane:
 - `openDifftool` is a registered operation outside the read scheduler (like `revealPath`, `session.ts:683-710`) and outside the workbench lock.
@@ -213,7 +215,7 @@ Contract:
 - Native-first operation `saveFiles {repositoryId, changesId, fileIds}`. The shell's prepare step shows the dialog itself (the `service.rs:661-697` pattern), so the renderer never sends a path.
 - Repository check (user answer of 2026-11-25, spec FR-032), before any write:
   - The shell opens the chosen folder (for one file, the parent folder of the dialog target) with `FILE_FLAG_BACKUP_SEMANTICS` and without `FILE_FLAG_OPEN_REPARSE_POINT`, as the write would follow it (the `bootstrap::open` pattern, `bootstrap.rs:103-112`). It keeps this handle open until the action ends.
-  - It opens the worktree root, the Git directory, and the common directory the same way. The service sends these three paths with the forwarded request. The renderer sends none of them.
+  - It opens the worktree root, the Git directory, and the common directory the same way. The service sends these three paths in the private `saveOpen.repository {worktreeRoot, gitDirectory, commonDirectory}` frame (`channel.ts` `SaveOpen`, contract Δ4). The forwarded request carries only `target` or `folder`. The renderer sends none of these paths.
   - Final-path rule (main-session decision of 2026-11-27, after P11): for the chosen-folder handle, the shell reads the normalized final path with `GetFinalPathNameByHandleW(FILE_NAME_NORMALIZED | VOLUME_NAME_GUID)`. When that read fails, it reads `FILE_NAME_NORMALIZED | VOLUME_NAME_DOS`. P11 (T079) showed that `VOLUME_NAME_GUID` fails with Win32 error 3 on a loopback SMB share (`\\localhost\<drive>$`) and on the WSL share, and that `VOLUME_NAME_DOS` gives the UNC form there (research R8). A share on a remote server is unverified.
   - For the repository folders, the shell reads both forms where each read succeeds. It compares the chosen folder with each repository folder only in the same form: GUID against GUID, DOS against DOS. A repository folder that has no form in common with the chosen folder counts as no match.
   - A match refuses `in-repository`: a repository final path equals the final path of the chosen folder, or is a prefix of it that ends at a component boundary. The compare is exact, by UTF-16 code units, on the paths that Windows returns.
@@ -223,7 +225,7 @@ Contract:
   - One file: a new `Native::pick_save_file(name)`, an `IFileSaveDialog` with `FOS_OVERWRITEPROMPT|FOS_NOREADONLYRETURN|FOS_FORCEFILESYSTEM`, the name preset, and "All files".
   - Several files: the existing `pick_titled_folder`.
   - Cancel answers `canceled` and forwards nothing.
-- Who writes: the shell writes every saved file relative to the folder handle that it checked and kept open, with the relative `NtCreateFile` pattern (`file_facts::create_relative`, `file_facts.rs:788-811`, `OBJ_DONT_REPARSE`). The service only streams the bytes to the shell. The byte frame between the service and the shell is an open item for T015 (contract Δ4). T015 fixes its bounds (bytes per frame, per file, and per action) and its Cancel behavior before WP2 and WP4a write code.
+- Who writes: the shell writes every saved file relative to the folder handle that it checked and kept open, with the relative `NtCreateFile` pattern (`file_facts::create_relative`, `file_facts.rs:788-811`, `OBJ_DONT_REPARSE`). The service only streams the bytes to the shell. T015 decided the frames (contract Δ4): `saveOpen`, `saveWrite` (at most 64 KiB per frame, acknowledged), and `saveClose`. The shell bounds each item by `REVISION_FILE_BYTES` and the action by `SAVE_TOTAL_BYTES`. On Cancel, the service sends `saveClose` with `cancel`.
 - One file: the shell creates a sibling `.<name>.<uuid>.arbareto-save` below the kept handle with create-new, writes the streamed bytes, then renames it over the target (the dialog prompt was the consent). Cancel or a failure removes the temp file, and the target stays unchanged.
 - Several files: the layout is the paths below the longest common folder, by component. Every component of each target passes `isComponent`, else the action refuses `name` before any write. Any existing target refuses the whole action with `exists` and lists the targets before any write. The shell writes through the no-reparse walk below the kept folder handle, with create-new, and creates folders. Cancel, or a failure to create a file or a folder, removes every file and empty folder that this action created.
 - Bytes and trust as in D6: class `revision`, the component rule, and refusals for submodule, link, deleted, and folder rows.
@@ -249,7 +251,7 @@ Staged and unstaged changes move with the file, and the dialog says so.
 
 Run:
 1. `lockRefusal` (`revert.ts:247`).
-2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`. Git's path check refuses `.git` and protectNTFS names. An exit other than 0 gives `GIT_FAILED` with the stderr tail (spec FR-020, main-session decision M7). Nothing is published, and the exit is never classified as `path`.
+2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`. Git's path check refuses `.git` and protectNTFS names. An exit other than 0 gives `GIT_FAILED` with `outputTail` (spec FR-020, main-session decision M7). Nothing is published, and the exit is never classified as `path`.
 3. `publishPart` (`revert.ts:776`).
 4. The shell `fileMove` = `rename_as(parent, handle, name, …, replace=false)` (`file_replace.rs:318-345`, `:459`) on the verified source handle. A failure gives "The index moved. The file did not move: <reason>." The `<reason>` is the D12 text of the reply `target-exists`, `identity`, or `case-only`, or the Win32 code of `failed`.
 5. A fresh read decides the outcome.
@@ -265,7 +267,7 @@ WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device,
 - Workbench action `stop-tracking {snapshotId, changesId, fileId}`.
 - The index entry must equal HEAD: no porcelain v2 record for the path, or X == `.`. Otherwise it refuses `staged` ("Unstage the file first."). This is stricter than `git rm --cached`.
 - Other refusals: no stage-0 entry (`untracked`), gitlink (`submodule`), index flags, unborn HEAD, unmerged, an unfinished operation, the index lock, and the 008 `index-change-hook` (spec FR-048).
-- Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. An `update-index` exit other than 0 gives `GIT_FAILED` with the stderr tail, and nothing is published (as D8). The working file is never touched.
+- Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. An `update-index` exit other than 0 gives `GIT_FAILED` with `outputTail`, and nothing is published (as D8). The working file is never touched.
 - No confirmation.
 
 ### D10 Reused items
@@ -466,7 +468,7 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 - Edit on unsafe types stays allowed: P5 (T008) showed editors only (note N-2). The trust line of the action `open` waits for the user's review (spec M6).
 - The `in-repository` text names "Reset file to the version in this commit". The 012 documents on this branch do not have that label yet. The 012 scope update or the mockup review (T003) must give the final label.
 - T015 decisions (2026-11-26, contract Δ2, Δ4, Δ5, Δ7): new `started` marker actions `rename-file` and `stop-tracking` with the `fileMove` gate (no 008 marker reuse); the refusal carrier `WORKBENCH_UNAVAILABLE` with `{reason}` per operation result schema; the Save as frames `saveOpen`, `saveWrite` (64 KiB, acknowledged), and `saveClose`, where the service ends the stream on Cancel; `unknown-difftool`, `same-path`, and `target-tracked` stay; `difftool-limit` is dropped. T044 and T048 cover only the index publication under the two new markers (`publishing`, `process_requests.rs`). The `close.rs` mapping of both markers landed in WP1. The pass-throughs of the three new operations moved into WP1 (tasks.md Phase 2).
-- Additions beyond the binding design (proposals; the reviewer confirms or drops each): the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the stderr tail bound (20 lines, 4 KiB); `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
+- Additions beyond the binding design (proposals; the reviewer confirms or drops each): the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the `outputTail` bound (20 lines, 4 KiB); `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
 - OneDrive placeholder folders: when P11 (T079) shows that they stop the `shellOpen` walk, the open items refuse `path` for every file below them (spec FR-026). The user must then decide whether this rule stays. The placeholder mode of `arbareto.exe` can differ from the mode of the T079 test process, so the OneDrive case of the packaged run (T068, run in T075) confirms the walk result, and its result counts. Until both run, this item is open.
 - Sequencing: `tests/contracts/history-contract.test.ts:265` asserts the exact `EnvironmentPolicy` list, so WP1 updates it (T015). `src-tauri/src/git_env.rs` builds the `difftool` policy from `git-environment.json`, and WP1 ran cargo test with 694 pass and 0 fail.
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.
@@ -477,7 +479,7 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 
 | WP | Scope | Depends on | Agent |
 | --- | --- | --- | --- |
-| WP0 | 013 spec, plan, tasks, and menu mockup; probes P1 to P11 (P1 to P5 and P8 to P10 ran on Windows as scratch scripts; their tracked tests are open); the user's budget decision (T065); the D15 notes | — | implementer; mockup frontend-implementer; probes scout |
+| WP0 | 013 spec, plan, tasks, and menu mockup; probes P1 to P11 (the tracked tests of P1 to P5, P8 to P10, and P11 are green; P6 stays unverified; P7 is open); the user's budget decision (T065); the D15 notes | — | implementer; mockup frontend-implementer; probes scout |
 | WP1 | contracts `{operations, envelope, channel, limits, errors}.ts`, `git-environment.json`, schemas, vectors, `tests/contracts` | WP0, including T065; 012 WP1 (T008) | implementer |
 | WP2 | git-service: new `file-tools.ts`, `trust.ts`, `commands.ts`, `git-runner.ts`, `session.ts`, `native-runner.ts`, `wsl-route.ts`; `tests/git/file-tools*.test.ts` | WP1; 012 WP2 and WP3 (T015, T026) | implementer-xhigh |
 | WP3 | new `file-move.ts` (`rename-file`, `stop-tracking`) + small `revert.ts` exports; `tests/git/file-move.test.ts` | WP2 | implementer-xhigh |

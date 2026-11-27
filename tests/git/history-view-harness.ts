@@ -8,6 +8,7 @@ import { cpSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
 import { LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../src/contracts/envelope";
+import { HISTORY_PARENTS_PER_COMMIT } from "../../src/contracts/limits";
 import { MATCHING_PROBE_COMMITS } from "../../src/contracts/matching-probe";
 import { EMPTY_STATE, layoutStep, type Cell } from "../../src/git-service/history-layout";
 import { printOrigin } from "../origin";
@@ -95,6 +96,47 @@ export function fold(rows: readonly OracleRow[], shallow: ReadonlySet<string> = 
     return step.cell;
   });
 }
+
+// The filter rows of SC-008 by brute force. A nearest matching ancestor has no other match on some parent path (FR-033).
+// The reduced parents of a match are its nearest matching ancestors in stream order. Each cell is the T009 fold over the matches.
+// A skip edge marks its node-to-bottom segment with `skip: true` (FR-034). A match with Git parents has no root mark.
+// `reduced` holds all reduced parents of each match (data-model §7).
+export type Reduced = { oid: string; skip: boolean }[];
+export function filterOracle(view: readonly OracleRow[], matches: ReadonlySet<string>, shallow: ReadonlySet<string>): { oids: string[]; cells: Cell[]; reduced: Reduced[] } {
+  const index = new Map(view.map((r, i) => [r.oid, i]));
+  const matchRows = view.flatMap((r, i) => (matches.has(r.oid) ? [i] : []));
+  let state = EMPTY_STATE;
+  const reduced: Reduced[] = [];
+  const cells = matchRows.map((m) => {
+    const parents = new Set(view[m]!.parents.map((p) => index.get(p)!));
+    const nearest = new Map<number, boolean>();
+    const seen = new Set<number>();
+    const queue = [...parents];
+    while (queue.length > 0) {
+      const x = queue.pop()!;
+      if (seen.has(x)) continue;
+      seen.add(x);
+      if (matches.has(view[x]!.oid)) nearest.set(x, parents.has(x));
+      else queue.push(...view[x]!.parents.map((p) => index.get(p)!));
+    }
+    const targets = [...nearest].sort((a, b) => a[0] - b[0]);
+    reduced.push(targets.map(([x, direct]) => ({ oid: view[x]!.oid, skip: !direct })));
+    const step = layoutStep(state, { oid: view[m]!.oid, parents: targets.map(([x]) => view[x]!.oid), shallow: shallow.has(view[m]!.oid) });
+    state = step.state;
+    let k = 0;
+    const segments = step.cell.segments.map((s) => (s.shape === "line" && s.from.at === "node" && !targets[k++]![1] ? { ...s, skip: true as const } : s));
+    return { ...step.cell, segments, marks: view[m]!.parents.length > 0 ? [] : step.cell.marks };
+  });
+  return { oids: matchRows.map((m) => view[m]!.oid), cells, reduced };
+}
+
+// The cells that differ from the oracle, by match index.
+export const wrongCells = (got: readonly ViewRow[], cells: readonly Cell[]) => got.flatMap((r, q) => (Bun.deepEquals(r.cell, cells[q], true) ? [] : [q]));
+// Contract Δ3: the row fields of all reduced parents. The list stops at HISTORY_PARENTS_PER_COMMIT.
+export const reducedFields = (all: Reduced | undefined) => (all === undefined ? undefined : { reducedParents: all.slice(0, HISTORY_PARENTS_PER_COMMIT), reducedParentCount: all.length, reducedSkips: all.some((p) => p.skip) });
+export const rowReduced = (r: ViewRow) => (r.reducedParents === undefined && r.reducedParentCount === undefined && r.reducedSkips === undefined ? undefined : { reducedParents: r.reducedParents, reducedParentCount: r.reducedParentCount, reducedSkips: r.reducedSkips });
+// The reduced fields that differ from the oracle, by match index.
+export const wrongReduced = (got: readonly ViewRow[], reduced: readonly Reduced[]) => got.flatMap((r, q) => (Bun.deepEquals(rowReduced(r), reducedFields(reduced[q]), true) ? [] : [q]));
 
 // Each result must fit its contract schema.
 export function fits(schema: z.ZodType, value: unknown): void {

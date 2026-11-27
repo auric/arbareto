@@ -37,6 +37,7 @@ The facts below come from the plan design of 2026-11-25, the Git Extensions rese
 - Default mode drops the parent edges of a TREESAME merge (`revision.c` v2.52.0:1061-1090).
 - So the match stream is not guaranteed to be a subsequence of the full-history order. The 002 order rule (`history-search.ts`, the ordered merge) would then make the view stale.
 - Status: inferred from the source, not observed. Task T010 builds the order-break fixture: a kept side ref merged with `-s ours`, a side tip dated at or after the merge, and a path commit between them.
+- Status 2026-11-26 (T011, R7): observed. On the order-break fixture, the default-mode stream is not a subsequence of the full order. This holds with and without a commit-graph, on Git 2.56.0.windows.2 and on Git 2.55.0 in `Ubuntu-26.04`.
 
 ### P4 Tree listing
 
@@ -86,9 +87,9 @@ H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commi
 
 | Item | Check |
 |---|---|
-| The order break in default mode | T010 builds the fixture. T011 records the result. |
-| `GIT_ICASE_PATHSPECS` and the other `GIT_*_PATHSPECS` values from the user's environment can make `--literal-pathspecs` reads exit 128 or change matches | T010 probes each variable. T012 removes them in the environment policy when the probe confirms an effect. |
-| The `revision.c` anchors for 2.55 and 2.56 | T010 checks the behavior on the selected Git and in `Ubuntu-26.04`, not the line numbers. |
+| The order break in default mode | T010 builds the fixture. T011 records the result. Observed on 2026-11-26 (R7). |
+| `GIT_ICASE_PATHSPECS` and the other `GIT_*_PATHSPECS` values from the user's environment can make `--literal-pathspecs` reads exit 128 or change matches | T010 probes each variable. T012 removes them in the environment policy when the probe confirms an effect. T011 on 2026-11-26: `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make the read exit 128 (R7). T012 removes all four variables. |
+| The `revision.c` anchors for 2.55 and 2.56 | T010 checks the behavior on the selected Git and in `Ubuntu-26.04`, not the line numbers. T011 on 2026-11-26: both versions give the same P1 to P3 results (R7). |
 | The Git Extensions facts from DeepWiki, the Ctrl+Shift+H key, and the default rename following | Behavior reference only. The mockup review (T005) shows the user each difference. |
 | WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in WP0, on the 013 T066 pattern: an app-folder copy built from this branch and a CDP `keydown` listener. The result is known before T035. T037 checks the delivery of the real action after T036. |
 | The T reveal spawn cost on Windows | T047 fixed B7 with the user on 2026-11-26, before T007. After the T038 gate, T037 measures depth 1, 8, and 64, cold and warm, and checks depth 8 against B7. |
@@ -112,3 +113,67 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, and T050 add `OBSERVATION`
 ### 2026-11-26: budget approval (T047)
 
 - DECISION T047: the user approved plan.md "Budgets" B1 to B10 as proposed ("Approve all as proposed"), B7 included, with no CPU bound. spec.md SC-007 uses these values. The T038 conditions on the budgets now hold.
+
+### 2026-11-26: path filter facts (T010, T011)
+
+- Hosts: Windows 11 Pro 10.0.26300 with Git 2.56.0.windows.2 and Bun 1.4.4 (`tests/git/history-path-facts.test.ts`, T010 lines). `Ubuntu-26.04` with Git 2.55.0 (`tests/wsl/history-path-facts.test.ts`, T011 lines). A `match=false` line is a finding.
+- Finding (a): the order break is real on both hosts. T014 also keeps a synthetic reversed-order stream case, so control mutation 1 does not depend on one Git version.
+- Finding (b): `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make the `--literal-pathspecs` read exit 128 on both hosts. `GIT_NOGLOB_PATHSPECS=1` and `GIT_LITERAL_PATHSPECS=0` show no effect. T012 adds all four to the remove list of every policy.
+- Finding (c): with a revision, `rev-list --follow` exits 129 on both hosts. R2 P1 records 0 rows for its form. The decision of P1 does not change. The other P1 to P3 facts hold.
+
+```text
+OBSERVATION T010: a_order-break_no-commit-graph_full_order expected=["S3","T","M","S2","S1","A","R"] observed=["S3","T","M","S2","S1","A","R"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: a_order-break_no-commit-graph_path_stream expected="record" observed=["S1","T","R"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: a_order-break_no-commit-graph_stream_is_a_subsequence_of_the_full_order expected=false observed=false match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: a_order-break_commit-graph_full_order expected=["S3","T","M","S2","S1","A","R"] observed=["S3","T","M","S2","S1","A","R"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: a_order-break_commit-graph_path_stream expected="record" observed=["S1","T","R"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: a_order-break_commit-graph_stream_is_a_subsequence_of_the_full_order expected=false observed=false match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_A.txt_without_a_variable expected={"exit":0,"set":["upper"]} observed={"exit":0,"set":["upper"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_A.txt_with_GIT_ICASE_PATHSPECS=1 expected={"exit":0,"set":["upper"]} observed={"exit":128,"set":null} match=false git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_A.txt_with_GIT_GLOB_PATHSPECS=1 expected={"exit":0,"set":["upper"]} observed={"exit":128,"set":null} match=false git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_A.txt_with_GIT_NOGLOB_PATHSPECS=1 expected={"exit":0,"set":["upper"]} observed={"exit":0,"set":["upper"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_A.txt_with_GIT_LITERAL_PATHSPECS=0 expected={"exit":0,"set":["upper"]} observed={"exit":0,"set":["upper"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_a*b[1].txt_without_a_variable expected={"exit":0,"set":["star"]} observed={"exit":0,"set":["star"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_a*b[1].txt_with_GIT_ICASE_PATHSPECS=1 expected={"exit":0,"set":["star"]} observed={"exit":128,"set":null} match=false git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_a*b[1].txt_with_GIT_GLOB_PATHSPECS=1 expected={"exit":0,"set":["star"]} observed={"exit":128,"set":null} match=false git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_a*b[1].txt_with_GIT_NOGLOB_PATHSPECS=1 expected={"exit":0,"set":["star"]} observed={"exit":0,"set":["star"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: b_a*b[1].txt_with_GIT_LITERAL_PATHSPECS=0 expected={"exit":0,"set":["star"]} observed={"exit":0,"set":["star"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P1_rev-list_--_g.txt expected={"exit":0,"rows":["edit-g","rename"]} observed={"exit":0,"rows":["edit-g","rename"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P1_rev-list_--follow_--_g.txt_gives_no_row expected={"exit":0,"rows":[]} observed={"exit":129,"rows":null} match=false git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P1_log_--follow_--_g.txt_crosses_the_rename expected={"exit":0,"rows":["edit-g","rename","edit-f","add-f"]} observed={"exit":0,"rows":["edit-g","rename","edit-f","add-f"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P1_log_--follow_with_2_paths expected={"exit":128,"rows":null} observed={"exit":128,"rows":null} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P1_-c_log.follow=true_rev-list_ignores_the_setting expected={"exit":0,"rows":["edit-g","rename"]} observed={"exit":0,"rows":["edit-g","rename"]} match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P1_log_--follow_--parents_names_a_parent_outside_the_output expected=true observed=true match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P2_default_mode expected=["S","B"] observed=["S","B"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P2_--full-history expected=["X","S","B"] observed=["X","S","B"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P2_--simplify-merges expected=["S","B"] observed=["S","B"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P3_default_mode_from_main_skips_the_side expected=["T","R"] observed=["T","R"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T010: c_P3_--full-history_from_main_reaches_the_side expected=["T","M","S1","R"] observed=["T","M","S1","R"] match=true git=2.56.0.windows.2 os=win32
+OBSERVATION T011: a_order-break_no-commit-graph_full_order expected=["S3","T","M","S2","S1","A","R"] observed=["S3","T","M","S2","S1","A","R"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: a_order-break_no-commit-graph_path_stream expected="record" observed=["S1","T","R"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: a_order-break_no-commit-graph_stream_is_a_subsequence_of_the_full_order expected=false observed=false match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: a_order-break_commit-graph_full_order expected=["S3","T","M","S2","S1","A","R"] observed=["S3","T","M","S2","S1","A","R"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: a_order-break_commit-graph_path_stream expected="record" observed=["S1","T","R"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: a_order-break_commit-graph_stream_is_a_subsequence_of_the_full_order expected=false observed=false match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_A.txt_without_a_variable expected={"exit":0,"set":["upper"]} observed={"exit":0,"set":["upper"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_A.txt_with_GIT_ICASE_PATHSPECS=1 expected={"exit":0,"set":["upper"]} observed={"exit":128,"set":null} match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_A.txt_with_GIT_GLOB_PATHSPECS=1 expected={"exit":0,"set":["upper"]} observed={"exit":128,"set":null} match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_A.txt_with_GIT_NOGLOB_PATHSPECS=1 expected={"exit":0,"set":["upper"]} observed={"exit":0,"set":["upper"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_A.txt_with_GIT_LITERAL_PATHSPECS=0 expected={"exit":0,"set":["upper"]} observed={"exit":0,"set":["upper"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_a*b[1].txt_without_a_variable expected={"exit":0,"set":["star"]} observed={"exit":0,"set":["star"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_a*b[1].txt_with_GIT_ICASE_PATHSPECS=1 expected={"exit":0,"set":["star"]} observed={"exit":128,"set":null} match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_a*b[1].txt_with_GIT_GLOB_PATHSPECS=1 expected={"exit":0,"set":["star"]} observed={"exit":128,"set":null} match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_a*b[1].txt_with_GIT_NOGLOB_PATHSPECS=1 expected={"exit":0,"set":["star"]} observed={"exit":0,"set":["star"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: b_a*b[1].txt_with_GIT_LITERAL_PATHSPECS=0 expected={"exit":0,"set":["star"]} observed={"exit":0,"set":["star"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P1_rev-list_--_g.txt expected={"exit":0,"rows":["edit-g","rename"]} observed={"exit":0,"rows":["edit-g","rename"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P1_rev-list_--follow_--_g.txt_gives_no_row expected={"exit":0,"rows":[]} observed={"exit":129,"rows":null} match=false git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P1_log_--follow_--_g.txt_crosses_the_rename expected={"exit":0,"rows":["edit-g","rename","edit-f","add-f"]} observed={"exit":0,"rows":["edit-g","rename","edit-f","add-f"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P1_log_--follow_with_2_paths expected={"exit":128,"rows":null} observed={"exit":128,"rows":null} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P1_-c_log.follow=true_rev-list_ignores_the_setting expected={"exit":0,"rows":["edit-g","rename"]} observed={"exit":0,"rows":["edit-g","rename"]} match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P1_log_--follow_--parents_names_a_parent_outside_the_output expected=true observed=true match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P2_default_mode expected=["S","B"] observed=["S","B"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P2_--full-history expected=["X","S","B"] observed=["X","S","B"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P2_--simplify-merges expected=["S","B"] observed=["S","B"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P3_default_mode_from_main_skips_the_side expected=["T","R"] observed=["T","R"] match=true git=2.55.0@Ubuntu-26.04
+OBSERVATION T011: c_P3_--full-history_from_main_reaches_the_side expected=["T","M","S1","R"] observed=["T","M","S1","R"] match=true git=2.55.0@Ubuntu-26.04
+```

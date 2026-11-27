@@ -220,8 +220,11 @@ function searchArgs(patterns: readonly string[]): string[] {
   return read("-c", "i18n.logOutputEncoding=UTF-8", "rev-list", "--date-order", "--fixed-strings", "--regexp-ignore-case", ...greps, "--stdin");
 }
 
-export function historySearchArgs(text: string): string[] {
-  return searchArgs([text]);
+// Feature 014 contract Δ3 `searchHistory`: the grep items come only with text, and `-- <p>…` only with paths.
+// A path search never runs `--follow`, `--parents`, `--full-history`, or `--simplify-merges` (research.md R2).
+export function historySearchArgs(text: string | null, paths: readonly string[] | null = null): string[] {
+  const args = text === null ? read("rev-list", "--date-order", "--stdin") : searchArgs([text]);
+  return paths === null ? args : [...args, "--", ...pathItems(paths)];
 }
 
 // Feature 002 contract Δ3 "Matching probe": a new bare repository in `dir`, outside every repository. `--template=` copies no template file (research.md R4).

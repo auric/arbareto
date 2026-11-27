@@ -261,6 +261,12 @@ describe("contract Δ7 and Δ11 process texts", () => {
     expect(search).toEqual({ ...read, set: { ...read.set, LC_ALL: "C.UTF-8" } });
   });
 
+  // Feature 014 T012: the T011 facts show that an inherited GIT_ICASE_PATHSPECS or GIT_GLOB_PATHSPECS makes a `--literal-pathspecs` read exit 128 (research.md R7).
+  test("every policy removes the four GIT_*_PATHSPECS variables", () => {
+    const names = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
+    for (const [id, policy] of Object.entries(policyFile.policies as Record<string, { remove: string[] }>)) expect({ id, missing: names.filter((n) => !policy.remove.includes(n)) }).toEqual({ id, missing: [] });
+  });
+
   test("a run frame takes the environment policy search", () => {
     // Feature 003 contract Δ6 adds `remote` and `integrate`. Feature 004 contract Δ7 adds `mergetool`.
     expect(EnvironmentPolicy.options).toEqual(["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool"]);

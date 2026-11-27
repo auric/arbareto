@@ -5,10 +5,11 @@
 // Data-model §1 history view, §2 captured ref set, §5 history row, §6 message search. One view per service session.
 
 import type { RefEntry, ServiceRequest } from "../contracts/envelope";
-import type { ErrorCode, HistoryChangedReason, HistoryOutputLimitReason } from "../contracts/errors";
+import type { ErrorCode, HistoryChangedReason, HistoryOutputLimitReason, UnsupportedFilterTextReason } from "../contracts/errors";
 import { filterText } from "../contracts/filter-text";
 import {
   FILTER_TEXT_BYTES,
+  HISTORY_FILTER_PATH_BYTES,
   HISTORY_COMMIT_OBJECT_BYTES,
   HISTORY_LOAD_MARGIN,
   HISTORY_PAGE_BYTES,
@@ -126,6 +127,21 @@ const failed = (code: ErrorCode, value: object = {}): ViewOutcome => ({ result: 
 const STALE_PROBE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["MALFORMED_GIT_OUTPUT", "GIT_FAILED", "OUTPUT_LIMIT"]);
 // Contract Δ3: Git gets the start points on stdin, one per line.
 const startInput = (starts: readonly string[]) => (starts.length === 0 ? {} : { input: new TextEncoder().encode(starts.map((oid) => `${oid}\n`).join("")) });
+// Feature 014 contract Δ5: the UTF-8 bytes of one filter path.
+const FILTER_PATH_BYTES = 4096;
+
+// Feature 014 data-model §1, the service layer: the `RepoPath` form, then the bytes of each path, the repeats, and the total bytes.
+function pathRefusal(paths: readonly string[]): UnsupportedFilterTextReason | null {
+  let total = 0;
+  for (const path of paths) {
+    if (!path.isWellFormed() || path.includes("\0") || path.split("/").some((c) => c === "" || c === "." || c === "..")) return "path";
+    const bytes = new TextEncoder().encode(path).length;
+    if (bytes > FILTER_PATH_BYTES) return "length";
+    total += bytes;
+  }
+  if (new Set(paths).size !== paths.length) return "path-repeat";
+  return total > HISTORY_FILTER_PATH_BYTES ? "length" : null;
+}
 
 // Contract Δ3 capture step 2: the records of `historyRefsArgs` or `replaceRefsArgs`. A limited collector stops the process.
 async function readRecords(runner: GitRunner, t: ProcessTarget, args: string[]): Promise<NonNullable<ReturnType<typeof parseHistoryRefs>> | Stop | { limit: "REF_LISTING_RECORDS" | "REF_LISTING_BYTES" }> {
@@ -291,12 +307,13 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
   };
 
   // Contract §7 "Missing objects": a missing object without a promisor remote means a damaged store.
-  async function missing(view: View, t: ProcessTarget): Promise<Stale | "canceled" | "deadline"> {
+  // `known` false: no check named a missing object, so a repository without a promisor remote gives GIT_FAILED (feature 014 contract Δ3).
+  async function missing(view: View, t: ProcessTarget, known = true): Promise<Stale | "canceled" | "deadline"> {
     const w = view.workspace;
     const promisor = await hasPromisor(view.listing.entries, w, (paths) => runner.identities(t.operationId, contextOf(w), paths, t.signal));
     if (t.signal.aborted || promisor === "canceled") return "canceled";
     if (promisor === "deadline") return "deadline";
-    if (promisor === "unknown") return { code: "GIT_FAILED" };
+    if (promisor === "unknown" || (!promisor && !known)) return { code: "GIT_FAILED" };
     if (!promisor) {
       markUnavailable(w.repositoryId);
       return { code: "REPOSITORY_UNAVAILABLE", remedy: { text: DAMAGED_STORE_REMEDY, command: null } };
@@ -343,13 +360,15 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
   }
 
   // Contract Δ3: a nonzero Git exit runs the 001 `checkFailedRead` steps. `value` adds the fields of the operation result.
-  async function failedRead(view: View, t: ProcessTarget, value: (extra?: object) => object): Promise<ViewOutcome> {
+  // Feature 014 contract Δ3: a path walk also reads trees, which the commit check does not cover. So the promisor rule decides its GIT_FAILED check.
+  async function failedRead(view: View, t: ProcessTarget, value: (extra?: object) => object, pathWalk = false): Promise<ViewOutcome> {
     const check = await checkFailedRead(runner, t, { anchors: view.starts, shallow: view.shallow, named: view.topology.knownOids(), objects: [], failedStep: "rev-list" });
-    if (isStop(check)) {
+    const trees = pathWalk && isStop(check) && "failed" in check && check.failed === "GIT_FAILED";
+    if (isStop(check) && !trees) {
       if ("failed" in check) return failed(check.failed, value(refusalOf(stale(view, { code: check.failed }))));
       return check.stop === "deadline" ? { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) } : { result: "canceled", value: value() };
     }
-    const found = await missing(view, t);
+    const found = await missing(view, t, !trees);
     if (found === "canceled") return { result: "canceled", value: value() };
     if (found === "deadline") return { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) };
     const s = stale(view, found);
@@ -553,7 +572,8 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
   }
 
   // Contract Δ3 `searchHistory`. A search on an incomplete view loads it to the end inside the search operation (plan.md D4, D5).
-  async function runSearch(view: View, s: Search, text: string, previous: Search | null, t: ProcessTarget): Promise<ViewOutcome> {
+  // Feature 014 data-model §3: `filterPaths` holds the checked paths of this search, or null for a text search.
+  async function runSearch(view: View, s: Search, text: string | null, filterPaths: readonly string[] | null, previous: Search | null, t: ProcessTarget): Promise<ViewOutcome> {
     // One load runs per view, so an older search ends first.
     if (previous !== null) await previous.done;
     if (t.signal.aborted || view.released) return { result: "canceled" };
@@ -561,7 +581,8 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     if (gate !== null) return failed(gate);
     if (view.stale !== null) return failed(view.stale.code, refusalOf(view.stale));
     if (view.limit !== null) return { result: "limited", code: "OUTPUT_LIMIT", value: { reason: view.limit } };
-    const refused = (await fingerprintCheck(view, t)) ?? (await matching(view, s, t));
+    // Feature 014 contract Δ3: the matching probe runs only when text is present.
+    const refused = (await fingerprintCheck(view, t)) ?? (text === null ? null : await matching(view, s, t));
     if (refused !== null) return refused;
     if (t.signal.aborted || view.released) return { result: "canceled" };
 
@@ -590,7 +611,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     };
     s.update = () => {
       s.merge.advance(view.rows);
-      if (s.merge.broken) stop("search");
+      if (s.merge.broken || s.merge.malformed) stop("search");
       progress();
       notify(view);
     };
@@ -606,7 +627,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       },
       records: 0,
       get limited() {
-        return lines.limited || s.merge.broken;
+        return lines.limited || s.merge.broken || s.merge.malformed;
       },
     };
     // 001 contract §6 "Process replies": a Job close leaves no cause, so a closed side stops no other side.
@@ -616,7 +637,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         return await runner.run({
           operationId: t.operationId,
           context: contextOf(view.workspace),
-          arguments: historySearchArgs(text),
+          arguments: historySearchArgs(text, filterPaths),
           ...startInput(view.starts),
           environmentPolicy: "search",
           limits: { deadlineMs: HISTORY_PROCESS_DEADLINE_MS },
@@ -673,13 +694,15 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     // A break of the match order makes the view stale, as a re-read difference does (contract Δ8 condition 3).
     const orderBroken = () => failed("HISTORY_CHANGED", refusalOf(stale(view, { code: "HISTORY_CHANGED", reason: "order" })));
     if (s.merge.broken) return orderBroken();
+    // Feature 014 spec FR-015: a repeated match makes the view stale, as malformed output does.
+    if (s.merge.malformed) return failed("MALFORMED_GIT_OUTPUT", refusalOf(stale(view, { code: "MALFORMED_GIT_OUTPUT" })));
     // A Job close cuts the stream, so a partial last line is no malformed output.
     if (jobClosed(exit)) return failed("GIT_FAILED");
     if (lines.malformed) return failed("MALFORMED_GIT_OUTPUT", refusalOf(stale(view, { code: "MALFORMED_GIT_OUTPUT" })));
     if (exit === null) return { result: "canceled" };
     if (typeof exit === "string") return failed(exit);
     if (exit.diagnosticLimit) return failed("OUTPUT_LIMIT", refusalOf(stale(view, { code: "OUTPUT_LIMIT" })));
-    if (exit.exitCode !== 0) return failedRead(view, t, (extra = {}) => extra);
+    if (exit.exitCode !== 0) return failedRead(view, t, (extra = {}) => extra, filterPaths !== null);
     // A load that a Job close ended did not complete, so the match set is unknown.
     if (loaded?.result === "failed" && loaded.closed) return failed("GIT_FAILED");
     // Contract Δ3 "Merge into the view": when the load completes, the queue must be empty.
@@ -963,25 +986,25 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
 
     // Contract Δ3 `searchHistory`. It takes no read slot. A new search of the view cancels the old one (spec FR-030).
     search(request: Request<"searchHistory">): void {
-      const { text } = request.payload;
-      // Feature 014 T014 adds the path filter. Until then, a path search runs no Git process.
-      if (text === undefined || request.payload.paths !== undefined) return reject(request.requestId, "SERVICE_UNAVAILABLE");
+      const { text, paths } = request.payload;
       const view = find(request.repositoryId, request.payload.viewId);
       if (view === null) return reject(request.requestId, "UNKNOWN_TARGET");
       const previous = view.search?.running === true ? view.search : null;
       // Contract Δ3: a search while a load of the view runs gives BUSY. The load of an older search ends with that search.
       if (view.load !== null && view.load !== previous?.operationId) return reject(request.requestId, "BUSY");
       const { operationId, signal } = registry.start("searchHistory", request.requestId);
-      // Spec SC-009: the text checks run before any Git process. The refusal carries the reason only (contract Δ9).
-      const checked = filterText(text, FILTER_TEXT_BYTES);
-      if (checked.kind !== "search") return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, checked.kind === "refused" ? { reason: checked.reason } : {});
+      // Spec SC-009 and feature 014 FR-004: the text and path checks run before any Git process. The refusal carries the reason only (contract Δ9).
+      const checked = text === undefined ? null : filterText(text, FILTER_TEXT_BYTES);
+      if (checked !== null && checked.kind !== "search") return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, checked.kind === "refused" ? { reason: checked.reason } : {});
+      const refusedPath = paths === undefined ? null : pathRefusal(paths);
+      if (refusedPath !== null) return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, { reason: refusedPath });
       registry.apply(operationId, { type: "valid-read" });
       if (previous !== null) registry.cancel(previous.operationId);
       let settle = () => {};
       const shallow = view.shallow;
       const s: Search = {
         operationId,
-        merge: new SearchMerge(view.topology, (oid) => shallow.kind === "file" && shallow.commits.has(oid), viewCommits),
+        merge: new SearchMerge(view.topology, (oid) => shallow.kind === "file" && shallow.commits.has(oid), viewCommits, paths !== undefined),
         running: true,
         done: new Promise((resolve) => (settle = resolve)),
         update: () => {},
@@ -994,7 +1017,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         settle();
         finish(view, operationId, outcome, s.cause);
       };
-      runSearch(view, s, checked.text, previous, { operationId, signal, workspace: view.workspace }).then(end, () => end(failed("GIT_FAILED")));
+      runSearch(view, s, checked === null ? null : checked.text, paths ?? null, previous, { operationId, signal, workspace: view.workspace }).then(end, () => end(failed("GIT_FAILED")));
     },
 
     // Contract Δ3 `closeHistory`: it ends the operations of the view and frees its memory.

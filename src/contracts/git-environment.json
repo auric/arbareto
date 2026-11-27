@@ -16,7 +16,11 @@
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
         "GIT_CONFIG",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C" },
@@ -39,7 +43,11 @@
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
         "GIT_CONFIG",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0" },
@@ -62,7 +70,11 @@
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
         "GIT_CONFIG",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C.UTF-8" },
@@ -84,7 +96,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0" },
@@ -106,7 +122,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_PROTOCOL_FROM_USER": "0" },
@@ -128,7 +148,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0" },
@@ -150,7 +174,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": ":" },
@@ -172,7 +200,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": ":" },

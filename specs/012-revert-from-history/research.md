@@ -227,10 +227,10 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | A fixture where `myers` and `histogram` verdicts differ (control mutation 10) | checked (R7, `algorithms.verdict-differs`): trial 15, `myers` exit 0, `histogram` exit 1 | T019, T026 control mutation 10 |
 | `merge-file` ignores the `merge` attribute (DeepWiki) | checked (R7, `union.*`): with `merge=union`, `git revert` differs from `merge-file`, and `merge-file` equals the plain revert. The refusal stays (FR-050) | T010 done |
 | The numstat binary mark follows the `diff` attribute, and a `-diff` text file whose merge fails gets no `binary` text (plan.md D7) | checked (R7 "T067 binary row"): binary content gives numstat `-` and exit 255 with each `diff` value; a `-diff` text file merges clean, so the rule never sees it. No row mislabels a file | T067 done |
-| A copied app folder of the build runs without an install (sidecar placement) | unverified | WP6 probe T041 |
+| A copied app folder of the build runs without an install (sidecar placement) | checked (R7 "T041 app-folder probe"): the copy of `arbareto.exe` and `arbareto-git.exe` starts its sidecar from the copy folder | T041 done |
 | The History view always holds a current `snapshotId` (the History dock shows `WorkingSummary`) | checked (R7 "T029 snapshot probe"): no. Without a complete read, every action shows the 008 busy reason and sends no review (plan.md D10) | T029 done |
 | `tests/contracts/shortcuts-005.test.ts` loops all keys and needs the new keys | checked: T034 extended the key loop; `test:contracts` 7254 pass (fecbe41d) | T034 done |
-| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI). The keydown fields `key`, `keyCode`, and `isComposing` of that composition decide the mutation 18 target (plan.md D13). Only keydowns with `isComposing` true give a target. `keyCode` 229 or `key: "Process"` with `isComposing` false, or no keydown, give none: T049 stops, and the user picks a new WP5 guard task or a waiver | unverified | WP6 T045 records the fields; T049 runs mutation 18 |
+| The packaged IME composition through CDP `Input.imeSetComposition` with R, Shift+R, S, and Shift+S does nothing, and control mutation 18 turns the case red (constitution VI). The keydown fields `key`, `keyCode`, and `isComposing` of that composition decide the mutation 18 target (plan.md D13). Only keydowns with `isComposing` true give a target. `keyCode` 229 or `key: "Process"` with `isComposing` false, or no keydown, give none: T049 stops, and the user picks a new WP5 guard task or a waiver | not met (R7 "T045 IME keydown record"): the CDP composition gives no event on the History file row, and the keys carry `isComposing` false. No mutation 18 target. Row VI reads "VI not met: packaged IME unverified" until the user decides | WP6 T045 records the fields; T049 runs mutation 18 |
 | Forward `merge-file` (base P, theirs C) equals `git cherry-pick --no-commit`, also with a dirty index (two copies) | checked (R7, `pick.*`): clean, dirty index, and dirty working fixtures equal the oracle | T010 done; WP3 T059 widens the fixtures |
 | Risk 1: `ort` detects renames across the whole tree and follows a rename on the current branch. Arbareto refuses `not-tracked` | unverified: no WP3 case compares with `ort` on a later rename. The `not-tracked` refusal has a T019 case (R7 T026) | T059 (stated bytes) |
 | Risk 2: a directory rename makes `ort` conflict where Arbareto creates the file at the C path | confirmed (R7, `directory-rename.*`): `git cherry-pick` exits 1 with a stage 3 entry at the renamed folder path. A recorded difference | T010 done |
@@ -415,6 +415,51 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 ### T043 budget approval (2026-11-26)
 
 - The user answered "Approve all as proposed" for plan.md "Budgets" B1 to B8 on 2026-11-26, before any measurement (constitution VII). spec.md SC-010 and plan.md "Budgets" hold the fixed values.
+
+### T041 app-folder probe (2026-11-28)
+
+- Build: 90aa3ec4, `bun run build:service`, then `bun run package` (installer built, not run). rustc 1.99.0, cargo 1.99.0, tauri-cli 2.12.0, Bun 1.4.4, NSIS v3.11.
+- The generated `installer.nsi` installs two files: the main binary and `arbareto-git.exe` (external binary). The bundle has no resources.
+- The probe copied `arbareto.exe` (SHA-256 de4a2606a12a9d14495ca86c32c12217a93517989ce9353866df0bffe0bbe984) and `arbareto-git.exe` (SHA-256 b42ce9f28ed112de20ff9855bf24de8ee90f1b4188e35b6a0bc1081972dc47e0) from `src-tauri/target/x86_64-pc-windows-msvc/release/` into a new folder under `%LOCALAPPDATA%`.
+- It started the copy through `installed-app.ts` `appEnv` and `spawnOwned`, with `ARBARETO_PROFILE_ROOT` in local scratch.
+- OBSERVATION T041: the boot view shows "Select Git" (UIA). One `arbareto-git.exe` child runs from the copy folder (CIM `ExecutablePath`), inside the owned Job. The service sidecar starts without an install (`service.rs` resolves it beside `current_exe`).
+- The T045 runs on the copy open a repository and reach History, so the service answers requests.
+- The installed 0.1.5 `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106, and its uninstall entry kept its values, before and after.
+
+### T045 IME keydown record (2026-11-28)
+
+- Build: `bun run package` of 90aa3ec4 plus the WP6 test files, run from the app-folder copy (T041), app SHA-256 de4a2606a12a9d14495ca86c32c12217a93517989ce9353866df0bffe0bbe984. WebView2 158.0.0.0, Bun 1.4.4, Git 2.56.0.windows.2. The recording run was alone on the host.
+- Method: the focus is on the History file row "f.txt, modified". CDP `Input.imeSetComposition` with text "ｒ", then R, Shift+R, S, and Shift+S as CDP `Input.dispatchKeyEvent`, then an empty composition. Capture-phase listeners record each key and composition event.
+- OBSERVATION T045: `Input.imeSetComposition` alone on the row: no event, no keydown, no `compositionstart`.
+- OBSERVATION T045: R during the composition: keydown `key` "r", `keyCode` 82, `isComposing` false. Shift+R: "r", 82, false. S: "s", 83, false. Shift+S: "s", 83, false.
+- OBSERVATION T045: the empty composition that ends it: no event.
+- Result: Blink starts no composition while the focus is on a non-editable tree row, so the keys carry no composition mark. R then opened a review (1 `review_workbench` call). The harness cannot drive a composition on the History file list.
+- Mutation 18 target: none. No keydown has `isComposing` true (plan.md D13).
+- Row VI: "VI not met: packaged IME unverified". The T045 IME case fails at its harness check and does not skip. The user picks a waiver or another route (tasks.md T045, T049).
+
+### T045 and T046 packaged runs (2026-11-28)
+
+- App-folder copy of T041, SHA-256 de4a2606a12a9d14495ca86c32c12217a93517989ce9353866df0bffe0bbe984. Each run prints `ORIGIN` with this SHA-256. No other test ran on the host during the runs.
+- T045 `history-revert-packaged.test.ts`: 11 pass, 1 fail, 2 skip. The menu, theme, and FR-041 cases passed in a rerun after test fixes; the other cases passed in the first full run. The fail is the IME case at its harness check (R7 "T045 IME keydown record"). The skips are the text sizes 150% and 225%: the host runs at 100% (capability skip, unverified).
+- T045 FR-041: a held file gives `failed-with-effects` with `unstaged-only`, `error`, `sharing-violation`. The index equals `git revert --no-commit` and the working bytes stay (plan.md D8 order). The details show the 008 `REVERT_PARTIAL` text.
+- T046 medians of 10 (ms), budgets of plan.md "Budgets":
+
+| Case | B1 busy | B2/B3 confirmation | B4 run | B5 refreshed rows |
+| --- | --- | --- | --- | --- |
+| Action 1, 1 file | 6.9 | 400.3 (500) | 1,023.7 (2,028) | 1,208.2 (1,500) |
+| Action 3, 1 file | 7.6 | 387.1 (500) | 1,038.4 (2,028) | 1,204.1 (1,500) |
+| Action 1, 100 files | 7.3 | 669.0 | 2,492.4 (4,800) | 2,665.0 |
+| Action 3, 100 files | 7.5 | 713.1 | 2,455.9 (4,800) | 2,635.1 |
+| Action 1, 100 merged files | 8.7 | 5,160.6 (8,500) | 6,743.3 (13,300) | 6,935.5 |
+| Action 3, 100 merged files | 8.0 | 5,101.4 (8,500) | 6,693.9 (13,300) | 6,881.0 |
+| Action 1, 1,000 files | 8.0 | 4,720.1 (3,000): miss | 17,562.4 (30,000) | 17,826.2 |
+| Action 3, 1,000 files | 8.0 | 4,614.0 (3,000): miss | 17,480.8 (30,000) | 17,747.8 |
+
+- B8, one 1 GiB file: action 2 median 14,292.0 ms, action 4 median 14,207.2 ms (budget 30,000 ms). The service growth stayed at or below 32.2 MiB in every run (budget 64 MiB).
+- SC-005 probe runs: every review and run kept p95 at or below 88 ms and the maximum at or below 88 ms (targets 100 ms and 500 ms).
+- Product finding: B2 misses at 1,000 files for actions 1 and 3 (about 4.7 s against 3 s). The budget stays; the finding goes to the user.
+- Product finding: at the limit of 10,000 marked files, the action 1 review fails with `review_workbench` state `failed`, code `DEADLINE`. The status bar shows "Revert this commit's change in 10,000 files is unavailable." Two runs gave the same result. B4, B6, and B7 at the limit, and action 3 at the limit, have no measurement yet.
+- Harness finding: an ArrowDown from the History Index row sometimes leaves no selected row, and the next ArrowDown selects a row two places further. The T046 walk starts again from Home and prints each walk as an OBSERVATION line. It is not diagnosed.
 
 ### T029 snapshot probe (2026-11-26)
 

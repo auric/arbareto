@@ -14,7 +14,7 @@ The facts below come from the plan design of 2026-11-25, the Git Extensions rese
 
 ### P1 `--follow`
 
-- `git rev-list --follow -- <renamed file>` gave 0 rows. `git log --follow -- <same file>` gave 2 rows.
+- `git rev-list --follow -- <renamed file>` gave 0 rows. With a revision, `rev-list --follow` exits 129 and prints its usage, on Git 2.56.0.windows.2 and on Git 2.55.0 (T011, R7). `git log --follow -- <same file>` gave 2 rows.
 - `--follow` with 2 paths exits 128. git-log(1) states that `--follow` "works only for a single file".
 - With `--follow`, Git does not prune, so it does no simplification and no parent rewrite (`revision.c` v2.52.0:3144-3145, :4288). `git log --follow --parents` printed a parent that the output did not hold.
 - `git -c log.follow=true rev-list` ignores the setting.

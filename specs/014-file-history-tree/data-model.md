@@ -35,6 +35,7 @@ A path p is in the filter when p equals a filter path f, or p starts with the by
 - At most `HISTORY_VIEW_COMMITS` flags. Otherwise `broken`.
 - The end check runs after both the stream and the search-owned load end (`history-view.ts:656`). Every flagged ID must have a row below `served`. Otherwise `broken`, and the view becomes stale.
 - A repeated OID gives `MALFORMED_GIT_OUTPUT`, and the view becomes stale (spec FR-015).
+- A nonzero Git exit ends only the search, by the 001 §7 promisor rule: `OBJECT_MISSING` with the remedy under a promisor remote, else `GIT_FAILED`. The view stays fresh: its rows stay, and a load or a text search still runs.
 
 **Known match state (unordered mode)**
 - While the stream runs, no row is known (`known` = 0).
@@ -48,7 +49,7 @@ A path p is in the filter when p equals a filter path f, or p starts with the by
                                             running ──repeated OID──▶ failed (MALFORMED_GIT_OUTPUT; view stale)
                                             running ──flag above HISTORY_VIEW_COMMITS──▶ failed (HISTORY_CHANGED order; view stale)
                                             running ──flagged ID without a row below served at load end──▶ failed (HISTORY_CHANGED order; view stale)
-                                            running ──nonzero exit──▶ failed (failedRead: OBJECT_MISSING or GIT_FAILED)
+                                            running ──nonzero exit──▶ failed (OBJECT_MISSING with the remedy under a promisor remote, else GIT_FAILED; view fresh)
                                             running ──cancel / new search / close──▶ stopped
 ```
 
@@ -58,8 +59,7 @@ The matching probe runs only when `text` is present.
 
 | Field | Type | Rule |
 |---|---|---|
-| `filterPaths` | §1 or empty | Service: the paths of the running or last search. The name differs from `View.paths`, which holds the shallow and graft paths. |
-| renderer `filterPaths` | §1 or empty | Kept across Refresh and a scope switch. Cleared by the chip, "Show all files", and Ctrl+Shift+H. Not stored across sessions. |
+| renderer `filterPaths` | §1 or empty | Kept across Refresh and a scope switch. Cleared by the chip, "Show all files", and Ctrl+Shift+H. Not stored across sessions. The service view has no path field: the paths of a search are an argument of that search. |
 
 ## 4. File tree (service, per view)
 

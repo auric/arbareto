@@ -31,7 +31,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   - At most `HISTORY_VIEW_COMMITS` flags. One more gives `HISTORY_CHANGED` reason `order`, and the view becomes stale (002 Δ8).
   - A repeated OID gives `MALFORMED_GIT_OUTPUT`, and the view becomes stale.
   - The end check runs after both the stream and the search-owned load end. Every flagged ID must have a row below `served`. Otherwise `HISTORY_CHANGED` reason `order`, and the view becomes stale (002 Δ8).
-- A nonzero Git exit takes the read failure path: `OBJECT_MISSING` with the remedy for a missing object in a partial clone, else `GIT_FAILED`.
+- A nonzero Git exit ends only the search, by the 001 §7 promisor rule: `OBJECT_MISSING` with the remedy in a repository with a promisor remote, else `GIT_FAILED`. The view stays fresh (dm §2).
 - Progress: phase `history-search`. In unordered mode, `matches` and `settled` stay 0 until the stream ends.
 - The result is unchanged. The terminal response carries the final count. A shallow view adds the 002 statement.
 
@@ -93,7 +93,8 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ## Δ7 Startup, trust, and environment (001 §7)
 
 - No 014 command runs a repository program. No trust class changes.
-- Gap: the environment policy does not remove `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS`. Task T010 probes the effect. Task T012 adds them to the remove list of `src/contracts/git-environment.json` when the probe confirms an effect.
+- Closed 2026-11-26: `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make a `--literal-pathspecs` read exit 128 (research.md R7, T011). Task T012 added `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS` to the remove list of every policy in `src/contracts/git-environment.json`.
+- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. Task T051 unsets the four `GIT_*_PATHSPECS` variables there.
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 
@@ -124,6 +125,6 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Contract gaps
 
-- The `GIT_*_PATHSPECS` environment gap (Δ7) until T012.
+- The `GIT_*_PATHSPECS` gap of the service host closed with T012 (Δ7). The WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables, these four included. Task T051 unsets the four variables in the wrapper.
 - Git documents no output order for a path-limited `rev-list` in default mode. The unordered merge does not depend on one.
 - 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` does not run step 1 (Δ3 `readBlame`). The 005 sources keep the gap. Feature 005 owns the follow-up (tasks.md T048).

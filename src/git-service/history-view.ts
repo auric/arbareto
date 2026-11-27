@@ -360,19 +360,25 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
   }
 
   // Contract Δ3: a nonzero Git exit runs the 001 `checkFailedRead` steps. `value` adds the fields of the operation result.
-  // Feature 014 contract Δ3: a path walk also reads trees, which the commit check does not cover. So the promisor rule decides its GIT_FAILED check.
-  async function failedRead(view: View, t: ProcessTarget, value: (extra?: object) => object, pathWalk = false): Promise<ViewOutcome> {
+  async function failedRead(view: View, t: ProcessTarget, value: (extra?: object) => object): Promise<ViewOutcome> {
     const check = await checkFailedRead(runner, t, { anchors: view.starts, shallow: view.shallow, named: view.topology.knownOids(), objects: [], failedStep: "rev-list" });
-    const trees = pathWalk && isStop(check) && "failed" in check && check.failed === "GIT_FAILED";
-    if (isStop(check) && !trees) {
+    if (isStop(check)) {
       if ("failed" in check) return failed(check.failed, value(refusalOf(stale(view, { code: check.failed }))));
       return check.stop === "deadline" ? { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) } : { result: "canceled", value: value() };
     }
-    const found = await missing(view, t, !trees);
+    const found = await missing(view, t);
     if (found === "canceled") return { result: "canceled", value: value() };
     if (found === "deadline") return { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) };
     const s = stale(view, found);
     return failed(s.code, value(refusalOf(s)));
+  }
+
+  // Feature 014 data-model §2: a failed path walk ends only its search, by the 001 §7 promisor rule. The view stays fresh.
+  async function failedWalk(view: View, t: ProcessTarget): Promise<ViewOutcome> {
+    const found = await missing(view, t, false);
+    if (found === "canceled") return { result: "canceled" };
+    if (found === "deadline") return { result: "deadline", value: { remedy: deadlineRemedy(view) } };
+    return failed(found.code, refusalOf(found));
   }
 
   // Contract Δ3 `loadHistory` and plan.md D2. `quiet`: the load of a search, whose progress the search sends.
@@ -702,7 +708,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     if (exit === null) return { result: "canceled" };
     if (typeof exit === "string") return failed(exit);
     if (exit.diagnosticLimit) return failed("OUTPUT_LIMIT", refusalOf(stale(view, { code: "OUTPUT_LIMIT" })));
-    if (exit.exitCode !== 0) return failedRead(view, t, (extra = {}) => extra, filterPaths !== null);
+    if (exit.exitCode !== 0) return filterPaths === null ? failedRead(view, t, (extra = {}) => extra) : failedWalk(view, t);
     // A load that a Job close ended did not complete, so the match set is unknown.
     if (loaded?.result === "failed" && loaded.closed) return failed("GIT_FAILED");
     // Contract Δ3 "Merge into the view": when the load completes, the queue must be empty.

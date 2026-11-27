@@ -58,7 +58,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | IX. One planning process | All artifacts stay in `specs/014-file-history-tree`. The contract lists only deltas. Earlier specs get "Superseded in part by 014" notes (D10). | Pass |
 
 Notes from the second check:
-- **N-1 (V, environment)**: `git-environment.json` does not remove `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS`. A value from the user's environment can change the meaning of a path or fail a read. Task T010 probes the effect. Task T012 removes the variables when the probe confirms it (main-session decision 6).
+- **N-1 (V, environment)**: `git-environment.json` did not remove `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS`. A value from the user's environment can change the meaning of a path or fail a read. T012 closed this for the service host on 2026-11-26: every policy removes the four variables. The WSL wrapper still clears none of them (contracts/operations.md "Contract gaps", task T051). Task T010 probes the effect. Task T012 removes the variables when the probe confirms it (main-session decision 6).
 - **N-2 (Delivery Gates)**: correctness oracles (SC-001 to SC-006), the trust boundary (no repository program, spec FR-002), accessibility (SC-008), budgets (SC-007), and platform qualification (WP7, WP8) are defined here. Task T042 is the independent review.
 - **N-3 (VI, packaged IME)**: Row VI is not met until T039 gives the CDP IME evidence and control mutation 8 turns that case red in T050. When the harness cannot drive the composition, T039 stops and asks the user for a waiver. When mutation 8 stays green, T050 stops and asks the user for a waiver. Row VI not met blocks the 014 merge. Only the T039 CDP evidence with a red mutation 8, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap.
 
@@ -109,9 +109,9 @@ tests/wsl/            history-path-wsl.test.ts, file-tree-wsl.test.ts (WP8)
 - `searchHistory` payload: `{viewId, text?, paths?}` with at least one field (contract Δ3). The result is unchanged. Policy `search`.
 - Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs [-c i18n.logOutputEncoding=UTF-8] rev-list --date-order [--fixed-strings --regexp-ignore-case --grep=<text>] --stdin -- <path>…` (contract Δ3). The `-c` and grep items come only with text. Start points go on stdin, as today.
 - No `--follow`, no `--parents`, no `--full-history`, and no `--simplify-merges` (research R2).
-- The View field is `filterPaths`, because `View.paths` already holds the shallow and graft paths (`src/git-service/history-view.ts`).
+- The View keeps no path field. The checked paths go to `runSearch` as its `filterPaths` argument (`src/git-service/history-view.ts`). `View.paths` holds the shallow and graft paths.
 - The matching probe runs only when text is present (`history-view.ts`, the `probes` map near line 539).
-- A nonzero exit takes the `failedRead` path (`history-view.ts`, near line 346 and its use near line 682). A treeless partial clone gives `OBJECT_MISSING` with the remedy.
+- A nonzero exit ends only the search, by the 001 §7 promisor rule: `OBJECT_MISSING` with the remedy under a promisor remote, else `GIT_FAILED`. The view stays fresh, so loads and a text search still run (data-model §2). A treeless partial clone gives `OBJECT_MISSING` with the remedy.
 - Refresh and a scope switch keep `filterPaths` in the renderer view state (`src/frontend/state/history-view.ts`).
 
 ### D2 Path safety (spec FR-003 to FR-005)
@@ -123,7 +123,7 @@ tests/wsl/            history-path-wsl.test.ts, file-tree-wsl.test.ts (WP8)
   - Service (T014, zero Git processes): an empty path, a string that is not well-formed UTF-8, a NUL, a leading or trailing `/`, and an empty, `.`, or `..` component give reason `path`. A repeated path gives `path-repeat`. A path above 4,096 bytes or a total above 16,384 bytes (`HISTORY_FILTER_PATH_BYTES`) gives `length`.
 - The total keeps the argv below `WINDOWS_COMMAND_LINE_UNITS` 32,767 (`limits.ts:111`).
 - A folder row gives a folder pathspec, which matches its subtree. Matching is byte-exact.
-- Environment gap: N-1 above, tasks T010 and T012.
+- Environment: N-1 above. T012 closed it for the service host; T051 closes it for the WSL wrapper.
 
 ### D3 Unordered merge (spec FR-011, FR-012, FR-015)
 

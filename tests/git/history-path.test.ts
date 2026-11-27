@@ -35,6 +35,7 @@ import {
   opened,
   oracle,
   rows,
+  search,
   waitFor,
   wrongCells,
   wrongReduced,
@@ -117,6 +118,15 @@ async function pathSearch(service: Service, repositoryId: string, viewId: string
   const response = await service.request<Searched>("searchHistory", payload(viewId, paths, text), { repositoryId });
   if (response.result !== undefined) fits(SearchHistoryResult, response.result);
   return response;
+}
+
+// Data-model §2: a failed path walk ends only its search. The view takes a load and a text search, and its rows stay.
+async function stillFresh(service: Service, repositoryId: string, viewId: string): Promise<void> {
+  const loaded = await load(service, repositoryId, viewId, { end: true });
+  expect({ state: loaded.state, result: loaded.result }).toEqual({ state: "succeeded", result: { rows: MERGES.length, complete: true } });
+  const text = await search(service, repositoryId, viewId, "merge");
+  expect({ state: text.state, result: text.result }).toEqual({ state: "succeeded", result: { matches: 1, shallow: false } });
+  expect((await rows(service, repositoryId, viewId, { row: 0 }, 1)).result).toMatchObject({ target: "found" });
 }
 
 // SC-001: the filter rows equal Git's path-limited set in view order. Each cell and reduced edge equals the oracle over the full parents (002 FR-033).
@@ -291,7 +301,7 @@ describe("the match set and the edges against Git (SC-001, FR-010, FR-011)", () 
 
   caseTest(
     TASK,
-    "a treeless partial clone: the path search ends with OBJECT_MISSING and the remedy (spec FR-016, contract Δ3); the view goes stale, as the 002 failedRead path makes it",
+    "a treeless partial clone: the path search ends with OBJECT_MISSING and the remedy, and the view stays fresh for loads and a text search (spec FR-016, data-model §2)",
     SHELL,
     () =>
       withService("t014-treeless", async (service) => {
@@ -307,10 +317,7 @@ describe("the match set and the edges against Git (SC-001, FR-010, FR-011)", () 
         // One path search under policy `search`, and no fetch: `--no-lazy-fetch` holds, and no call takes a network policy.
         expect(service.runner.calls.filter(isPathSearch).map((c) => [c.environmentPolicy, c.arguments[0]])).toEqual([["search", "--no-lazy-fetch"]]);
         expect(service.runner.calls.filter((c) => c.environmentPolicy === "network" || c.environmentPolicy === "remote")).toEqual([]);
-        const calls = service.runner.calls.length;
-        const refused = await load(service, repositoryId, opening.viewId, { row: 0 });
-        expect({ state: refused.state, code: refused.code }).toEqual({ state: "failed", code: "OBJECT_MISSING" });
-        expect(service.runner.calls.length).toBe(calls);
+        await stillFresh(service, repositoryId, opening.viewId);
       }),
     TIMEOUT_MS,
   );
@@ -319,7 +326,7 @@ describe("the match set and the edges against Git (SC-001, FR-010, FR-011)", () 
 describe("a failed path walk without a promisor remote (contract Δ3, 001 §7)", () => {
   caseTest(
     TASK,
-    "a nonzero exit of the path search in a repository without a promisor remote gives GIT_FAILED, and the repository stays available",
+    "a nonzero exit of the path search in a repository without a promisor remote gives GIT_FAILED, and the view and the repository stay available",
     SHELL,
     () =>
       withService("t014-exit", async (service) => {
@@ -334,9 +341,9 @@ describe("a failed path walk without a promisor remote (contract Δ3, 001 §7)",
           service.runner.inject.exit = undefined;
         }
         expect({ state: response.state, code: response.code, result: response.result }).toEqual({ state: "failed", code: "GIT_FAILED", result: {} });
-        // No object is known to be missing, so the repository is not marked unavailable: a new view opens and finds the path commits.
-        const next = await opened(service, repositoryId, generation);
-        const again = await pathSearch(service, repositoryId, next.viewId, ["p"]);
+        await stillFresh(service, repositoryId, opening.viewId);
+        // No object is known to be missing, so the repository is not marked unavailable, and the same view finds the path commits.
+        const again = await pathSearch(service, repositoryId, opening.viewId, ["p"]);
         expect({ state: again.state, result: again.result }).toEqual({ state: "succeeded", result: { matches: 3, shallow: false } });
       }),
     TIMEOUT_MS,

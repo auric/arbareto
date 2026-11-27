@@ -28,14 +28,15 @@ A path p is in the filter when p equals a filter path f, or p starts with the by
 | `mode` | `ordered` or `unordered` | `unordered` for any search with `paths`. `ordered` keeps the 002 rule. |
 | `flags` | `Uint8Array` indexed by topology ID | Unordered mode only. One flag per interned match. At most `HISTORY_VIEW_COMMITS` flags; one more sets `broken`. |
 | `broken` | boolean | Set by a flag above the bound, or by the end check. Gives `HISTORY_CHANGED` reason `order`. |
-| `malformed` | boolean | Unordered mode only. Set by a repeated OID. Gives `MALFORMED_GIT_OUTPUT`. The ordered mode keeps its 002 rule, where a repeat sets `broken` (`history-search.ts:124`). |
+| `malformed` | boolean | Unordered mode only. Set by a repeated OID. Gives `MALFORMED_GIT_OUTPUT`. The ordered mode keeps its 002 rule, where a repeat sets `broken` (`history-search.ts:140`). |
 | `count` | integer | Final only in the terminal response. |
 
 **Rules (unordered mode)**
 - At most `HISTORY_VIEW_COMMITS` flags. Otherwise `broken`.
-- The end check runs after both the stream and the search-owned load end (`history-view.ts:656`). Every flagged ID must have a row below `served`. Otherwise `broken`, and the view becomes stale.
+- The end check runs after both the stream and the search-owned load end (`history-view.ts:683`). Every flagged ID must have a row below `served`. Otherwise `broken`, and the view becomes stale.
 - A repeated OID gives `MALFORMED_GIT_OUTPUT`, and the view becomes stale (spec FR-015).
 - A nonzero Git exit ends only the search, by the 001 §7 promisor rule: `OBJECT_MISSING` with the remedy under a promisor remote, else `GIT_FAILED`. The view stays fresh: its rows stay, and a load or a text search still runs.
+- Two stale rules of the 002 text search stay in force for a path search. These checks run before the exit check. Malformed stream lines give `MALFORMED_GIT_OUTPUT` (`history-view.ts:707`). The diagnostic output limit gives `OUTPUT_LIMIT` (`history-view.ts:710`). In both cases the view becomes stale.
 
 **Known match state (unordered mode)**
 - While the stream runs, no row is known (`known` = 0).
@@ -49,6 +50,7 @@ A path p is in the filter when p equals a filter path f, or p starts with the by
                                             running ──repeated OID──▶ failed (MALFORMED_GIT_OUTPUT; view stale)
                                             running ──flag above HISTORY_VIEW_COMMITS──▶ failed (HISTORY_CHANGED order; view stale)
                                             running ──flagged ID without a row below served at load end──▶ failed (HISTORY_CHANGED order; view stale)
+                                            running ──malformed line or diagnostic output limit──▶ failed (MALFORMED_GIT_OUTPUT or OUTPUT_LIMIT; view stale)
                                             running ──nonzero exit──▶ failed (OBJECT_MISSING with the remedy under a promisor remote, else GIT_FAILED; view fresh)
                                             running ──cancel / new search / close──▶ stopped
 ```
@@ -97,9 +99,9 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 
 | Field | Type | Rule |
 |---|---|---|
-| `reveal` | `RepoPath` | Optional in `readTree {viewId, oid, reveal}`. |
+| `reveal` | `RepoPath` | Optional in `readTree {viewId, oid, reveal}`. The service checks it by the §1 `RepoPath` form and the 4,096-byte bound: not empty, well-formed UTF-8 (no lone surrogate), no NUL, no leading or trailing `/`, and no empty, `.`, or `..` component. This check runs before the depth check and before any Git process. A bad `reveal` gives `INVALID_REQUEST`. |
 | depth | integer | The only definition of the reveal depth. It is the number of `/`-separated components of `reveal`: `a/b/c.txt` has depth 3. At most 64 (`FILE_TREE_REVEAL_DEPTH`). Above: `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH`, and no Git process. The service runs at most depth + 1 listings: the root, then each component that is a folder. |
-| `revealed` | `{folderId, record}`, `absent`, or `{state: "limited", folderId}` | `absent` when a component is missing, or when the last component is no entry. The renderer then shows the FR-025 text. `limited` when the reveal stops at a `limited` folder of the path (§4.1): `folderId` names that folder, the root or the deepest folder in `folders`. The renderer expands each folder above it, selects and focuses that folder, and shows the plan.md D9 "Reveal stopped" text. When `folderId` is the root, the renderer shows the plan.md D9 "Tree limit" text and moves the focus to the tree. |
+| `revealed` | `{folderId, record}`, `absent`, or `{state: "limited", folderId}`; optional | The result holds `revealed` only when the request holds `reveal`. `absent` when a component is missing, or when the last component is no entry. The renderer then shows the FR-025 text. `limited` when the reveal stops at a `limited` folder of the path (§4.1): `folderId` names that folder, the root or the deepest folder in `folders`. The renderer expands each folder above it, selects and focuses that folder, and shows the plan.md D9 "Reveal stopped" text. When `folderId` is the root, the renderer shows the plan.md D9 "Tree limit" text and moves the focus to the tree. |
 
 ## 6. Tree file content
 
@@ -116,6 +118,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 
 `BlameSource` gains `{treeId, folderId, record}` (title `BlameTreeFile`). It gives the commit and the entry path of §4. It replaces 005 step 1, and no `ls-tree -l` runs on this path:
 - The retained record gives the kind and the blob OID. A submodule gives the 005 reason `submodule` with no Git process.
+- An entry path that is not valid UTF-8 gives `BLAME_UNAVAILABLE` reason `path` with no Git process. This check runs before the size step.
 - `cat-file --batch-check` with `--no-lazy-fetch` reads the size of the blob OID, as §6 does. The `<object> SP missing` line takes the same `hasPromisor` rule: `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Above 4 MiB gives the 005 reason `size`.
 - The 005 steps 2 to 6 then run unchanged.
 

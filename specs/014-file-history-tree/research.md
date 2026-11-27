@@ -81,7 +81,7 @@ Global `--literal-pathspecs` disables the pathspec magic and the glob meaning. `
 
 ### R4.6 Keys
 
-H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commitFileList` scope. Ctrl+Shift+H is free in `shortcuts.ts` at commit 1d1090e9.
+H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commitFileList` scope. Ctrl+Shift+H is free in `shortcuts.ts` at commits 1d1090e9 and 2cb01a04.
 
 ## R5 Unverified items and their checks
 
@@ -94,7 +94,9 @@ H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commi
 | WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in WP0, on the 013 T066 pattern: an app-folder copy built from this branch and a CDP `keydown` listener. The result is known before T035. T037 checks the delivery of the real action after T036. |
 | The T reveal spawn cost on Windows | T047 fixed B7 with the user on 2026-11-26, before T007. After the T038 gate, T037 measures depth 1, 8, and 64, cold and warm, and checks depth 8 against B7. |
 | File tree content shows stored bytes, with no `autocrlf`, `ident`, or encoding conversion | T021 fixtures with each attribute. |
-| The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. |
+| The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. The T021 fact gate copies the `OBSERVATION T021` lines into R7 and updates plan.md D5 "Open check". |
+| The 005 blame accepts a link as Blame from the tree (spec FR-027 default) | T021 probes it and prints `OBSERVATION T021`. The fact gate copies the line into R7 and updates spec.md FR-027. A refusal stops the work for a main-session decision before T023. |
+| A product source passes a `GIT_*_PATHSPECS` variable into the distro | The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`). T051 probes for another source. Without one, T051 records that in R7 and closes with no change. |
 | A packaged harness can drive an IME composition | T039 drives it through CDP `Input.imeSetComposition` with the focus on the file list, as features 012 and 013 do. No silent skip: when the harness cannot drive it, T039 stops and asks the user for a waiver. T050 runs control mutation 8 (plan.md D8) on a packaged build; a green case under the mutation stops and asks the user for a waiver. Plan.md row VI passes only with the T039 CDP IME evidence and a red mutation 8. Without both, it reads "VI not met: packaged IME unverified", and plan.md Complexity Tracking records the violation. Row VI not met blocks the 014 merge. Only the T039 CDP evidence with a red mutation 8, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. "; user waiver recorded" appears only after a waiver exists, with its date in research.md R7. 012 and 013 use the same rule. |
 | 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (P4) | Open item for feature 005. 014 does not change 005. `BlameTreeFile` replaces step 1 with the `cat-file --batch-check` size step, so Blame from the File tree does not inherit the exposure. T021 asserts it in a blobless clone. T048 records the 005 follow-up. |
 | A treeless partial clone fails the tree listing of an old commit | T021 and T041 assert `OBJECT_MISSING` by the `hasPromisor` rule (plan.md D5). |
@@ -108,7 +110,16 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 ## R7 Evidence log
 
-Tasks T011, T021, T037, T039, T040, T043, T044, T049, and T050 add `OBSERVATION` lines with the date and the versions.
+Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, and T051 add `OBSERVATION` lines with the date and the versions.
+
+### 2026-11-28: WP0 closure and task order (T001, T002, T006, T048)
+
+- T001: done at commit c80fcf8f. The analyze fixes of b44b2c95, 605784a4, and d56fa3eb revised the documents.
+- T006: the analyze run at 2cb01a04 found the HIGH item H1 (the `reveal` input check) and MEDIUM and LOW items. The 2026-11-28 revision fixes them, except the 7 open T002 notes below. That run came before the T002 notes. Analyze reads only the 014 documents, so the T002 notes do not change its result.
+- T002: the 8 notes in 002 `spec.md` are in place. The 7 notes in 002 `contracts/operations.md` and `data-model.md` are still open.
+- Order deviation: WP1 and WP2 (T007 to T020) ran before T002 and T006 closed. Neither task changes a contract or a code file.
+- DEFERRAL T048: R5, contract "Contract gaps", and plan.md "Open items" hold the 005 follow-up note. The report to the user is still open. T048 blocks no task.
+- DECISION 2026-11-28 (main session): no separate full run runs before T021. The WP2 full-run evidence (T020) stands for WP2. WP3 step 0 checks the 012 merge. The full `bun run test:git` runs once at the WP3 end (T025).
 
 ### 2026-11-26: budget approval (T047)
 

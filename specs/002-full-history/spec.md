@@ -130,7 +130,7 @@ A developer keeps the full history and graph, and moves from one match to the ne
 
 Include the full history of one captured ref set, loaded in steps, a scrollable virtual list, and graph lanes for every row. Include a virtual list for the references sidebar. Include a switch between all branches and the current branch. Include commit bodies for the details pane only. Include one commit message filter with filter mode and highlight mode. Include a memory budget and speed comparisons with Git Extensions.
 
-Exclude remote sync, ahead and behind counts, and remote operations (feature 003). Exclude several patterns, AND matching, and inverted matching. Exclude author, committer, date, path, and content filters. They come later on the same mechanism. Exclude history inspection features: the Files tab and branch filtering. Git Extensions calls that filter "Show filtered branches". Amended by feature 005 (2026-10-21): feature 005 adds historical diffs and blame. Exclude the reflog and older stash entries from the history rows.
+Exclude remote sync, ahead and behind counts, and remote operations (feature 003). Exclude several patterns, AND matching, and inverted matching. Exclude author, committer, date, path, and content filters. They come later on the same mechanism. Exclude history inspection features: the Files tab and branch filtering. Git Extensions calls that filter "Show filtered branches". Amended by feature 005 (2026-10-21): feature 005 adds historical diffs and blame. Exclude the reflog and older stash entries from the history rows. Superseded in part by 014 (2026-11-25): path filters are in scope for File history (H) and Filter file in grid (F). Author, committer, date, and content filters stay excluded.
 
 The application never writes a commit-graph file, an index of messages, or any other repository data to make reads faster. It never starts repository maintenance.
 
@@ -178,27 +178,27 @@ Feature 001 rules stay in force unless a requirement here replaces them. FR-008 
 - **FR-022**: Matching MUST be literal. Pattern characters, quotes, and a leading "-" MUST match as plain text.
 - **FR-023**: Matching MUST ignore case through simple one-to-one Unicode case folding. Examples: "є" matches "Є", and "ß" matches "ẞ". "ß" MUST NOT match "SS". The application verifies this rule on the matching probe cases. For other characters, it relies on Git's caseless matching, and the contract records this gap.
 - **FR-024**: Matching MUST give the same result for every user locale and every log output setting. It MUST cover non-ASCII text and messages that Git stores in a legacy encoding with its encoding name.
-- **FR-025**: Without the matching conditions of FR-023 and FR-024, the filter MUST refuse with a typed reason and a remedy. It MUST NOT fall back to another matching rule.
+- **FR-025**: Without the matching conditions of FR-023 and FR-024, the filter MUST refuse with a typed reason and a remedy. It MUST NOT fall back to another matching rule. Superseded in part by 014 (2026-11-25): a path-only search runs no matching probe, so it never refuses with this reason. A search with text keeps this rule.
 - **FR-026**: Filter text MUST hold at most 1,024 bytes in UTF-8. Longer text MUST get a typed refusal.
-- **FR-027**: Empty filter text MUST mean no filter. The view MUST then show the full history.
+- **FR-027**: Empty filter text MUST mean no filter. The view MUST then show the full history. Superseded in part by 014 (2026-11-25): empty text with a path filter is a path-only search, not the full history.
 - **FR-028**: Filter text with a line break, a NUL character, or a backslash followed by "E" MUST get a typed refusal. No search MUST start. The refusal MUST name the found character. A line break is U+000A or U+000D.
-- **FR-029**: The search MUST start only at Enter. A pause in typing MUST NOT start a search.
+- **FR-029**: The search MUST start only at Enter. A pause in typing MUST NOT start a search. Superseded in part by 014 (2026-11-25): F, H, and "Add <old> to the filter" start a search at once. Typed text still starts a search only at Enter.
 - **FR-030**: A changed text, a cleared text, Escape, and closing the repository MUST stop the running search. A stopped search MUST NOT show a count as final.
 - **FR-031**: The filter MUST have an accessible name and a keyboard shortcut. The box MUST carry the shortcut in `aria-keyshortcuts`. The house Tooltip of the box MUST name the box and the shortcut, as an icon button does under the 001 FR-005 rule (Clarifications, Session 2026-11-13).
 
 #### Filter mode
 
 - **FR-032**: Filter mode MUST show only the matching commits, in the full-history order.
-- **FR-033**: Filter mode MUST show a reduced graph. Each match MUST join to its nearest matching ancestors. A nearest matching ancestor is a matching ancestor with no other match on some parent path between the two.
-- **FR-034**: A reduced edge that skips commits MUST look different from a direct parent edge. The difference MUST NOT depend on color alone.
-- **FR-035**: When no commit matches, the view MUST state that no commit message contains the text.
+- **FR-033**: Filter mode MUST show a reduced graph. Each match MUST join to its nearest matching ancestors. A nearest matching ancestor is a matching ancestor with no other match on some parent path between the two. Superseded in part by 014 (2026-11-25): the reduced graph also applies to a path filter, on the real parents (014 FR-011).
+- **FR-034**: A reduced edge that skips commits MUST look different from a direct parent edge. The difference MUST NOT depend on color alone. Superseded in part by 014 (2026-11-25): this rule also applies to a path filter.
+- **FR-035**: When no commit matches, the view MUST state that no commit message contains the text. Superseded in part by 014 (2026-11-25): a path filter states the no-match text of 014 FR-013.
 
 #### Highlight mode
 
 - **FR-036**: Highlight mode MUST show the full history and the full graph. Each matching row MUST show a mark that does not depend on color.
 - **FR-037**: Next match and Previous match MUST move the selection across the whole history. This includes rows that did not load yet. They MUST load the rows up to the target with visible progress and Cancel.
 - **FR-038**: At the first or the last match, Previous match or Next match MUST keep the selection. The view MUST state that no earlier or later match exists. The selection MUST NOT wrap.
-- **FR-039**: While the search runs, the match count MUST state that more matches can follow. When the search ends, the count MUST become final and state that.
+- **FR-039**: While the search runs, the match count MUST state that more matches can follow. When the search ends, the count MUST become final and state that. Superseded in part by 014 (2026-11-25): with a path filter, the count stays non-final until Git ends its walk (014 FR-012).
 - **FR-040**: Next match and Previous match MUST have keyboard shortcuts and accessible names.
 
 #### Modes and selection

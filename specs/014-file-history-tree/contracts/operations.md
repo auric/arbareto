@@ -15,7 +15,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 ## Δ3 Public operations (001 §3)
 
-Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-locks`. A read with a pathspec also adds `--literal-pathspecs`. Exception: `ls-tree` of a tree OID and `cat-file` take no pathspec, so their argv omits `--literal-pathspecs`, as the 005 `blobArgs` (`commands.ts:294`) does. `<oid>` matches the object format. `<p>` is the literal path bytes.
+Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-locks`. A read with a pathspec also adds `--literal-pathspecs`. Exception: `ls-tree` of a tree OID and `cat-file` take no pathspec, so their argv omits `--literal-pathspecs`, as the 005 `blobArgs` (`commands.ts:297`) does. `<oid>` matches the object format. `<p>` is the literal path bytes.
 
 ### `searchHistory {viewId, text?, paths?}` (002 Δ3)
 
@@ -39,6 +39,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Payload: `{viewId, oid, reveal?: RepoPath}` or `{treeId, folderId, record}`. The request carries `repositoryId` and `repositoryGeneration`, as the 005 reads do (005 contracts/operations.md:16).
 - `{viewId, oid, reveal?}`:
+  - The service checks `reveal` by the dm §1 `RepoPath` form and the 4,096-byte bound: empty, `a//b`, a `.` or `..` component, a leading or trailing `/`, a NUL, a lone surrogate, or more than 4,096 bytes gives `INVALID_REQUEST`. This check runs before the depth check and before any Git process (dm §5).
   - A `repositoryGeneration` that is not the workspace generation gives `REPOSITORY_CHANGED` at acceptance, as 005 `readCommitChanges` (005 contracts/operations.md:17).
   - Another view, a released view, or no row of `oid` gives `UNKNOWN_TARGET`, as 005 `readCommitChanges` states.
   - It creates a new `treeId` and drops the old tree of the view.
@@ -51,9 +52,9 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Bounds: per listing 100,000 records and 32 MiB (`STATUS_LISTING_RECORDS`, `STATUS_LISTING_BYTES`). Retained 100,000 records per view (`FILE_TREE_RETAINED_RECORDS`). Encoded result 8 MiB (`COMMIT_CHANGES_RESULT_BYTES`).
 - Over a bound, the folder `completeness` is `{state: "limited", code: "OUTPUT_LIMIT", reason, shown: 0}` with no entries (the 005 `ChangesLimited` form, dm §4.1), and the reveal stops at that folder. The service checks the bounds of one folder in this order: (1) `STATUS_LISTING_BYTES`, (2) `STATUS_LISTING_RECORDS`, (3) `FILE_TREE_RETAINED_RECORDS`, (4) `COMMIT_CHANGES_RESULT_BYTES`. The first bound that breaks gives the reason. The service adds folders in path order; the first folder that would push the encoded result above 8 MiB is the `limited` one (plan.md D5 computes the worst case). When the reveal stops at a `limited` folder, `revealed` is `{state: "limited", folderId}` with the ID of that folder (dm §5).
 - Reveal depth above 64 refuses the whole request with `OUTPUT_LIMIT` reason `FILE_TREE_REVEAL_DEPTH` and no Git process. It is not a folder reason.
-- Result: `{treeId, oid, folders: [{folderId, pathBytes, entries: [{record, kind, nameBytes}], completeness}], revealed}`. `revealed` is `{folderId, record}`, `absent`, or `{state: "limited", folderId}` (dm §5). `completeness` is `{state: "complete"}` or the `limited` form above. At most 8 MiB encoded (`COMMIT_CHANGES_RESULT_BYTES`).
+- Result: `{treeId, oid, folders: [{folderId, pathBytes, entries: [{record, kind, nameBytes}], completeness}], revealed?}`. `revealed` is present only when the request holds `reveal`. It is `{folderId, record}`, `absent`, or `{state: "limited", folderId}` (dm §5). `completeness` is `{state: "complete"}` or the `limited` form above. At most 8 MiB encoded (`COMMIT_CHANGES_RESULT_BYTES`).
 - Policy `read`. Deadline 30 s. Cancel ends the Job (001 FR-045).
-- Errors: `REPOSITORY_CHANGED` (`{viewId, oid}` only), `UNKNOWN_TARGET`, `MALFORMED_GIT_OUTPUT`, `OBJECT_MISSING`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
+- Errors: `INVALID_REQUEST` (a bad `reveal`), `REPOSITORY_CHANGED` (`{viewId, oid}` only), `UNKNOWN_TARGET`, `MALFORMED_GIT_OUTPUT`, `OBJECT_MISSING`, `GIT_FAILED`, `OUTPUT_LIMIT`, `DEADLINE`, `CANCELED`.
 
 ### `readTreeFile` (new)
 
@@ -73,9 +74,10 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `source` gains `{treeId, folderId, record}` (`BlameTreeFile`). It gives the commit and the entry path of the retained tree. An unknown or dropped tree gives `UNKNOWN_TARGET`.
 - `BlameTreeFile` replaces step 1. No `ls-tree -l` runs on this path:
   - The retained record gives the kind and the blob OID. A submodule gives `BLAME_UNAVAILABLE` `submodule` with no Git process.
+  - An entry path that is not valid UTF-8 gives `BLAME_UNAVAILABLE` `path` with no Git process. This check runs before the size step.
   - Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with `<blob oid>` and LF on stdin, as `readTreeFile`. The line `<blob oid> SP missing LF` takes the same `hasPromisor` rule: `OBJECT_MISSING` with the 001 remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above `BLAME_FILE_BYTES` gives `BLAME_UNAVAILABLE` `size`.
   - Steps 2 to 6 then run unchanged.
-- The 005 sources, and `{blameId}` and `{blameId, line}` of a result, still run step 1 with `ls-tree -z -l` (`commands.ts:285`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it.
+- The 005 sources, and `{blameId}` and `{blameId, line}` of a result, still run step 1 with `ls-tree -z -l` (`commands.ts:288`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it.
 
 ## Δ5 Finite bounds (001 §5)
 
@@ -94,7 +96,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - No 014 command runs a repository program. No trust class changes.
 - Closed 2026-11-26: `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make a `--literal-pathspecs` read exit 128 (research.md R7, T011). Task T012 added `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS` to the remove list of every policy in `src/contracts/git-environment.json`.
-- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. Task T051 unsets the four `GIT_*_PATHSPECS` variables there.
+- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`), so no Windows variable reaches the distro. Task T051 first probes for a variable source that the product passes into the distro. Only when one exists does it unset the four `GIT_*_PATHSPECS` variables in the wrapper.
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 
@@ -113,7 +115,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ10 Required contract checks (001 §10)
 
-- The vectors hold only the schema layer of dm §1. The service layer (form, repeats, bytes) has its cases in `tests/git/history-path.test.ts` (tasks.md T014), with zero Git processes.
+- The vectors hold only the schema layer of dm §1. The service layer (form, repeats, bytes) has its cases in `tests/git/history-path.test.ts` (tasks.md T014), with zero Git processes. The `reveal` form cases (`INVALID_REQUEST`) are in `tests/git/commit-tree.test.ts` (tasks.md T021), with zero Git processes.
 - Valid vectors: `paths` with 1 and 32 items; `text` and `paths` together; each `readTree` payload; `readTreeFile`; `BlameTreeFile`; each of the three `revealed` states.
 - Invalid vectors: no `text` and no `paths`; 0 paths; 33 paths; a path that is not a string; an unknown field.
 - The tree results and the content results round-trip through the schemas.
@@ -125,6 +127,6 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Contract gaps
 
-- The `GIT_*_PATHSPECS` gap of the service host closed with T012 (Δ7). The WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables, these four included. Task T051 unsets the four variables in the wrapper.
+- The `GIT_*_PATHSPECS` gap of the service host closed with T012 (Δ7). The WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables, these four included. The shell sets `WSLENV` empty, so the gap is open only if another product source passes a variable into the distro. Task T051 probes for such a source. Without one, T051 records that here and closes with no change. With one, T051 unsets the four variables in the wrapper.
 - Git documents no output order for a path-limited `rev-list` in default mode. The unordered merge does not depend on one.
 - 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` does not run step 1 (Δ3 `readBlame`). The 005 sources keep the gap. Feature 005 owns the follow-up (tasks.md T048).

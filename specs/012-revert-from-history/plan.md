@@ -198,7 +198,7 @@ Contract Δ3 `runWorkbench`. The run writes each needed blob again, publishes th
 - Wiring: `Workbench.tsx` passes a `revert` prop to `CommitChanges` that uses `trackRevertReview` and `trackRevertRun`. These give progress, Cancel within 1 s, and paused polls.
 - Snapshot rule (T029, research R7): reviews use `workspace.snapshotId`. While no status read exists, or the read is incomplete or reconciling, every action shows the 008 busy reason of that state and sends no review. Without a read, the reason is "A status page is still loading."
 - Marks under a collapsed folder stay, as in the Changes list (004 multi-select rule). A key or a menu item on a visible marked row acts on all marked rows, and the modal lists them all (spec FR-022a).
-- After a run: Changes refreshes through `workbench.ended`. History keeps the commit, the listing, and the diff. The six actions never change refs, so the run end does not refresh History (spec FR-042). The frontend change after fecbe41d implements this rule. The line selection clears on success.
+- After a run: Changes refreshes through `workbench.ended`. The six actions never change refs, so their run end does not refresh History (spec FR-042). History keeps the commit, the listing, the marks, the diff, and the list focus. Only the line selection clears on success. When the run replaced the opener row, the focus goes to the Tab stop of the file tree. Commit 901325be implements this rule.
 
 ### D11 Texts
 
@@ -240,7 +240,12 @@ Modals:
 - One-line forms: "1 line" and the button "Revert line".
 - "and <m> more files." (the 008 `MORE_FILES` form, "and 1 more file." for 1).
 
-Progress and expiry (forward actions): "Cherry-picking…", "Resetting…", "Select Cherry-pick again.", and "Select Reset again.".
+Running and expiry texts (actions 2 to 4 and forward lines):
+- Running: "Cherry-picking…" for cherry-pick files and lines (action 3, forward lines). "Resetting…" for actions 2 and 4.
+- Expiry: "The review expired. Arbareto changed nothing. Select Cherry-pick again." for cherry-pick files and lines. "The review expired. Arbareto changed nothing. Select Reset again." for actions 2 and 4.
+- Note for T066: for these actions, the fixed running text replaces the 008 "Reverting i of n…" counter. The 008 reconciling text still shows while the run reconciles. Actions 1 and revert hunks and lines keep the 008 texts.
+
+Confirm modal path lists: each list is a Tab stop with an accessible name. The first list has no heading, so it uses the dialog title as its name. The other lists repeat their headings.
 
 Refusals:
 - `overlap` for an added file (status `A`): "<file> changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-016).

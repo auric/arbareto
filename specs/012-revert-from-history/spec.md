@@ -411,7 +411,7 @@ The texts of FR-063 to FR-065 are pending the user's review.
 #### Write safety and outcomes
 
 - **FR-038**: Each working-file write and each delete MUST follow 008 FR-032 to FR-037. A write is one atomic replace that the run checks against the review immediately before. A delete MUST also check the target against the review immediately before. The run MUST create a missing folder on the path of a restored file, as 008 FR-020 does. It MUST NOT remove a folder that a delete leaves empty.
-- **FR-039**: The run MUST update the index first and write the working files second. When a working-file part stops, the index part MUST stay. The result MUST name the exact state of each file. A path whose index part is done and whose working file keeps its reviewed bytes MUST show as `unstaged-only` with the code of the reply. This also holds for a delete path (data-model §9). A delete path whose delete never went out gets no code after a Cancel or a stop, and the code `stale` after a stale earlier write that blocked the deletes. Arbareto MUST NOT undo a finished part, and it MUST NOT retry by itself.
+- **FR-039**: The run MUST update the index first and write the working files second. When a working-file part stops, the index part MUST stay. The result MUST name the exact state of each file. A path whose index part is done and whose working file keeps its reviewed bytes MUST show as `unstaged-only` with the code of the reply. This also holds for a delete path (data-model §9). A delete path is `reverted` only after a `deleted` reply. When the file and the entry are gone after any other reply, the path is `changed-outside`. A delete path whose delete never went out gets no code after a Cancel or a stop, and the code `stale` after a stale earlier write that blocked the deletes. Arbareto MUST NOT undo a finished part, and it MUST NOT retry by itself.
 - **FR-040**: After every run, a fresh read MUST decide the result, as 008 FR-039 states. This applies after success, failure, and Cancel. The result MUST NOT report Cancel as an undo.
 - **FR-041**: The success texts MUST be:
   - Action 1: "Arbareto reverted the change of <commit> in <n> files.", or "… in <file>." for one file.
@@ -423,7 +423,7 @@ The texts of FR-063 to FR-065 are pending the user's review.
   - Action 4: "Arbareto reset <n> files to the version in <commit>.", or "Arbareto reset <file> to the version in <commit>." for one file.
   - The texts of actions 2 and 3, of action 4, of the hunks and lines, and of the forward hunks and lines are pending the user's review (plan.md D11). Only the action 1 text shows on a board.
   - Failures MUST use the 008 FR-040 and FR-041 forms.
-- **FR-042**: After a run, the Commit view MUST refresh. The six actions never change refs, so the end of their run MUST NOT refresh History. The History selection, the "Compare with" choice, and the file-list focus MUST stay. After Cancel of the modal, the focus MUST return to the control that opened it.
+- **FR-042**: After a run, the Commit view MUST refresh. The six actions never change refs, so the end of their run MUST NOT refresh History. The History selection, the "Compare with" choice, the commit listing, the marks, the diff, and the file-list focus MUST stay. Only the line selection MUST clear on success. After Cancel of the modal, the focus MUST return to the control that opened it. When that control is gone, the focus MUST go to the Tab stop of the file tree.
 
 #### WSL repositories
 

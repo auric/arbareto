@@ -434,3 +434,10 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - The low findings F2, F3, and F5 and the lean findings F6 to F11 go to a fix in `src/` after 9bf9bac9.
 - F1 is a doc decision: the general `paths` list of the modal (spec FR-009) names the action 2 and action 4 deletes above 1 MiB (spec FR-025). T066 puts it on the user-review list.
 - F4 is a doc decision: a collapsed folder keeps the marks of the rows that it hides, as the Changes list does (spec FR-022a, 004 multi-select rule).
+
+### Review fix round 901325be (2026-11-27)
+
+- Commit 901325be fixes F2, F3, F5 to F9, and F11. F10 is not in this round and stays open.
+- Changes: the six actions do not refresh History at their run end (spec FR-042, plan.md D10). A delete path is `reverted` only after a `deleted` reply (F2, data-model §9). The focus falls back to the file tree when the opener row is gone (F5). The confirm path lists are Tab stops with names. Cherry-pick and reset runs show their own running and expiry texts (plan.md D11). A staged rename outside the row's pair refuses for actions 1 and 3 and both line directions (T019, T062).
+- `bun run test:contracts`: 7263 pass, 0 fail. `bun run test:fast`: 7467 tests, exit 0. WP3 suites: 136 pass, 0 fail. 008 revert suites: 225 pass, 0 fail.
+- Controls: an unconditional `refreshHistory` gives 2 FR-042 tests red. A null focus fallback gives the F5 test red. An always-`reverted` delete gives the F2 test red. With the staged-rename check off, both rename tests are red.

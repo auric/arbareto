@@ -48,11 +48,11 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 ## 6. Save plan
 
-- Repository paths: `{worktreeRoot, gitDir, commonDir}` as the service knows them. The service sends them with the forwarded request. The shell opens each one and reads its normalized final path (`GetFinalPathNameByHandleW`, `VOLUME_NAME_GUID`). On WSL, the final path of the opened chosen-folder handle selects the rule: a folder in the repository's distro resolves with `realpath -e` in the distro and gets the 001 §11 identity probe for the canonical path and its parents (plan D13).
+- Repository paths: `{worktreeRoot, gitDir, commonDir}` as the service knows them. The service sends them with the forwarded request. The shell opens each one and the chosen folder, and reads each normalized final path (`GetFinalPathNameByHandleW`): `VOLUME_NAME_GUID` first, `VOLUME_NAME_DOS` when that read fails. For the repository folders, it reads both forms where each read succeeds. It compares only the same form: GUID against GUID, DOS against DOS (plan D7). On WSL, the DOS final path of the opened chosen-folder handle selects the rule: a folder in the repository's distro resolves with `realpath -e` in the distro and gets the 001 §11 identity probe for the canonical path and its parents (plan D13).
 - Writer: the shell. It writes each file relative to the chosen-folder handle that it checked and kept open (relative `NtCreateFile`). The service only streams the bytes.
 - One file: `{target, temp: ".<name>.<uuid>.arbareto-save"}`. The shell creates the temp file with create-new, writes the streamed bytes, then renames it over the target.
 - Several files: `{folder, items: [{fileId, relative}]}`. `relative` = the path below the longest common folder, by component. `created: [paths and folders]` for the Cancel and create-failure cleanup.
-- Checks before any write: no repository final path equals the final path of the chosen folder or is a component prefix of it (else `in-repository`; a failed open or final-path read gives `unreadable`; a link or a junction is not refused as such), every component of `relative` passes `isComponent` (else `name`), no target exists (else `exists` with the list), count at most `SAVE_FILES_PER_ACTION`, each size at most `REVISION_FILE_BYTES`, total at most `SAVE_TOTAL_BYTES`.
+- Checks before any write: no repository final path equals the final path of the chosen folder or is a component prefix of it (else `in-repository`; a failed open, no readable form of a final path, or a failed resolve or identity step for a distro folder gives `unreadable`, plan D7 and D13; a link or a junction is not refused as such), every component of `relative` passes `isComponent` (else `name`), no target exists (else `exists` with the list), count at most `SAVE_FILES_PER_ACTION`, each size at most `REVISION_FILE_BYTES`, total at most `SAVE_TOTAL_BYTES`.
 - Writes: through the no-reparse walk below the chosen folder.
 
 ## 7. Rename review and stop-tracking review
@@ -85,7 +85,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | `name` | `openFile` `revision`, `saveFiles` |
 | `limit` (`OUTPUT_LIMIT`) | `openFile` `revision`, `saveFiles` |
 | `exists` | `saveFiles` (several files) |
-| `in-repository`, `unreadable` | `saveFiles` (one file and several files), from the shell check of plan D7 |
+| `in-repository`, `unreadable` | `saveFiles` (one file and several files), from the shell check of plan D7 and D13 |
 | trust denied (004 trust result) | `openDifftool`, `openFile`, `saveFiles` |
 | `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path` (not strict UTF-8 only), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review |
 | `target-exists`, `identity`, `case-only` | `fileMove` reply; `rename-file` result `index-only{reason}` |

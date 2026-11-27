@@ -115,8 +115,9 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, and T051 add `OBSERV
 ### 2026-11-28: WP0 closure and task order (T001, T002, T006, T048)
 
 - T001: done at commit c80fcf8f. The analyze fixes of b44b2c95, 605784a4, and d56fa3eb revised the documents.
-- T006: the analyze run at 2cb01a04 found the HIGH item H1 (the `reveal` input check) and MEDIUM and LOW items. The 2026-11-28 revision fixes them, except the 7 open T002 notes below. That run came before the T002 notes. Analyze reads only the 014 documents, so the T002 notes do not change its result.
-- T002: the 8 notes in 002 `spec.md` are in place. The 7 notes in 002 `contracts/operations.md` and `data-model.md` are still open.
+- T006: the analyze run at 2cb01a04 found the HIGH item H1 (the `reveal` input check) and MEDIUM and LOW items. The 2026-11-28 revisions fix them. That run came before the T002 notes. Analyze reads only the 014 documents, so the T002 notes do not change its result.
+- T002: all 15 notes are in place: 8 in 002 `spec.md`, and 7 in 002 `contracts/operations.md` and `data-model.md`.
+- DECISION 2026-11-28 (main session): the renderer sends `reveal` only when the shared contract check `repoPathRefusal` gives null. Otherwise the tree opens at the root with the "Path missing" text. An `INVALID_REQUEST` answer is a defect and shows the tree failure state with no retry (data-model §8).
 - Order deviation: WP1 and WP2 (T007 to T020) ran before T002 and T006 closed. Neither task changes a contract or a code file.
 - DEFERRAL T048: R5, contract "Contract gaps", and plan.md "Open items" hold the 005 follow-up note. The report to the user is still open. T048 blocks no task.
 - DECISION 2026-11-28 (main session): no separate full run runs before T021. The WP2 full-run evidence (T020) stands for WP2. WP3 step 0 checks the 012 merge. The full `bun run test:git` runs once at the WP3 end (T025).

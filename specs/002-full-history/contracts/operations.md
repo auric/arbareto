@@ -123,10 +123,10 @@ A view operation that ends without its result value carries `{reason?, remedy?}`
   - U+005C followed by U+0045: reason `quote-end`.
 - The first invalid character in text order gives the reason. The byte bound is checked last.
 - The service makes these checks. The payload schema bounds no length, and the shell does not read `text` (Δ1).
-- Empty text is no search. The renderer sends none (spec FR-027).
+- Empty text is no search. The renderer sends none (spec FR-027). Superseded in part by 014 (2026-11-25): empty text with `paths` is a path-only search (014 contract Δ3).
 - The fingerprint check of `loadHistory` runs first.
-- The matching probe runs before the first search of each `gitInstallationId` in a service session ("Matching probe" below).
-- Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs -c i18n.logOutputEncoding=UTF-8 rev-list --date-order --fixed-strings --regexp-ignore-case --grep=<text> --stdin`. Stdin holds the start-point bytes of the view. Policy `search`. Deadline 120,000 ms.
+- The matching probe runs before the first search of each `gitInstallationId` in a service session ("Matching probe" below). Superseded in part by 014 (2026-11-25): the probe runs only when the search holds text.
+- Command: `--no-lazy-fetch --no-optional-locks --literal-pathspecs -c i18n.logOutputEncoding=UTF-8 rev-list --date-order --fixed-strings --regexp-ignore-case --grep=<text> --stdin`. Stdin holds the start-point bytes of the view. Policy `search`. Deadline 120,000 ms. Superseded in part by 014 (2026-11-25): with `paths`, the command ends with `-- <p>…`, and the `-c` and grep items come only with text (014 contract Δ3).
 - It takes no read slot. One search runs per view. A new search of the view cancels the old one (spec FR-030).
 - The `searchId` stays valid while the search runs and after it ends `succeeded`. A cancel, a failure, a `limited` end, a newer `searchHistory` of the view, `closeHistory`, and a view release end it. A `readHistoryRows` with an ended or unknown `searchId` gives `UNKNOWN_TARGET`.
 - Merge into the view:
@@ -134,7 +134,7 @@ A view operation that ends without its result value carries `{reason?, remedy?}`
   - When the row of a match is known, its index must be above the index of the previous match. When it is not known yet, the match joins a FIFO queue.
   - A streamed row that is in the queue must be at its head.
   - When the load completes, the queue must be empty.
-  - Any break fails the search with `HISTORY_CHANGED` reason `order`, and the view becomes stale (Δ8), as for a re-read difference.
+  - Any break fails the search with `HISTORY_CHANGED` reason `order`, and the view becomes stale (Δ8), as for a re-read difference. Superseded in part by 014 (2026-11-25): with `paths`, the unordered merge of 014 data-model §2 replaces this order rule.
 - The reduced graph needs the full topology stream beside the search stream (plan.md D4). When a search starts on an incomplete view, the service loads to the end itself, by the `loadHistory` rules with no stop row. That load belongs to the search operation: its progress and Cancel go with the search. A cancel of the search keeps the loaded rows. The renderer starts nothing extra.
 - A `loadHistory` while the search load runs gives `BUSY`. A `searchHistory` while a load of the view runs gives `BUSY`. The renderer cancels its scroll load first (plan.md D6).
 - A view that stopped at `HISTORY_VIEW_COMMITS` has no full topology. A search on it ends `limited` with `OUTPUT_LIMIT` reason `HISTORY_VIEW_COMMITS`, and no Git process starts.

@@ -425,6 +425,17 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     expect(statusBar()).toContain(`Cherry-picked ${short(B)} to main.`);
   });
 
+  test("a finished cherry-pick still opens a new History view (feature 012 plan D10 keeps it only for the 012 actions)", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    await keyMenu(B);
+    await click(menuItem("Cherry-pick commit…"));
+    await answer(double.pending("reviewWorkbench")!, reviewed("cherry-pick", pickPlan()));
+    await click(button("Cherry-pick", popover()!));
+    const opens = double.count("openHistory");
+    await answer(run(double), ran("cherry-pick", { operationState: "normal", unmerged: 0 }));
+    expect(double.count("openHistory")).toBeGreaterThan(opens);
+  });
+
   test("a merge commit preselects and focuses parent 1, shows the parents of the review, and a parent change reviews again", async () => {
     const double = await mountWorkbench(workbench, mergeWorld());
     await keyMenu(B);

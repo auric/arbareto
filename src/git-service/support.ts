@@ -54,7 +54,8 @@ const refuse = (reason: SupportReason): SupportDecision => ({ supported: false, 
 const MALFORMED: SupportDecision = { supported: false, code: "MALFORMED_GIT_OUTPUT" };
 
 // git-check-attr(1) `-z`: `<path> NUL <attribute> NUL <info> NUL` for each attribute, in request order, for each stdin path.
-export function parseAttributes(stdout: Uint8Array, paths: readonly Uint8Array[]): SupportAttributes[] | null {
+// `names` is the attribute list of the request, in its order.
+export function parseAttributes<N extends string = (typeof SUPPORT_ATTRIBUTES)[number]>(stdout: Uint8Array, paths: readonly Uint8Array[], names: readonly N[] = SUPPORT_ATTRIBUTES as unknown as readonly N[]): Record<N, string>[] | null {
   const fields: Uint8Array[] = [];
   for (let at = 0; at < stdout.length; ) {
     const end = stdout.indexOf(NUL, at);
@@ -62,12 +63,12 @@ export function parseAttributes(stdout: Uint8Array, paths: readonly Uint8Array[]
     fields.push(stdout.subarray(at, end));
     at = end + 1;
   }
-  if (fields.length !== paths.length * SUPPORT_ATTRIBUTES.length * 3) return null;
-  const out: SupportAttributes[] = [];
+  if (fields.length !== paths.length * names.length * 3) return null;
+  const out: Record<N, string>[] = [];
   let f = 0;
   for (const path of paths) {
-    const values = {} as SupportAttributes;
-    for (const name of SUPPORT_ATTRIBUTES) {
+    const values = {} as Record<N, string>;
+    for (const name of names) {
       if (Buffer.compare(fields[f]!, path) !== 0 || latin1(fields[f + 1]!) !== name) return null;
       values[name] = latin1(fields[f + 2]!);
       f += 3;

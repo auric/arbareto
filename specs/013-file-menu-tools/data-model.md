@@ -28,7 +28,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 - One operation ID, one Job, 1 to 10 `git difftool` children.
 - Per file: the argument array of plan D3, the paths (`path`, `oldPath?`), and the equality result for working variants (`differ` from exit 1, `equal` from exit 0).
 - State for the status region: `{operationId, open: n}`. Close = Cancel of the operation.
-- Result: `ended` with per-file Git exit codes, or `GIT_FAILED` with the stderr tail (at most 20 lines, at most 4 KiB, shown as text).
+- Result: `{exits}` with the Git exit code per file in request order, `DEADLINE` at the 4-hour limit, or `GIT_FAILED` with `result: {outputTail}` (at most 20 lines, at most 4 KiB, shown as text; contract Δ7).
 
 ## 4. Open request (service and shell)
 
@@ -63,13 +63,13 @@ Rename review (bound until the run):
 - target: `{path, parentChainFolders: true, exists: false, tracked: false}`;
 - HEAD, operation state, index digest.
 
-Run plan: candidate lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`; an `update-index` exit other than 0 gives `GIT_FAILED{stderrTail}` and publishes nothing; then `fileMove {parent, handle, name, replace: false}`.
+Run plan: candidate lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`; an `update-index` exit other than 0 gives `GIT_FAILED{outputTail}` and publishes nothing; then `fileMove {parent, handle, name, replace: false}`.
 
 Stop-tracking review:
 - entry: `{path, mode, oid}` with "equals HEAD" from porcelain v2 (no record, or X = `.`);
 - HEAD, operation state, index digest.
 
-Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other than 0 gives `GIT_FAILED{stderrTail}` and publishes nothing.
+Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other than 0 gives `GIT_FAILED{outputTail}` and publishes nothing.
 
 ## 8. Refusal reasons
 
@@ -92,7 +92,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | `identity`, `both-names` | WSL move script reply; `both-names` is a `rename-file` result |
 | `untracked`, `staged`, `submodule`, `index-flag`, `unborn` | `stop-tracking` |
 | 001 codes `OPERATION_IN_PROGRESS`, `CONFLICTED`, `LOCKED`; 008 `index-change-hook` | `rename-file`, `stop-tracking` |
-| `GIT_FAILED{stderrTail}` (not a reason; never classified) | `openDifftool`; `update-index` exit other than 0 in `rename-file` and `stop-tracking` |
+| `GIT_FAILED{outputTail}` (not a reason; never classified) | `openDifftool`; `update-index` exit other than 0 in `rename-file` and `stop-tracking` |
 
 Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`, `unreadable`, `conflicted`, `submodule`. The names `unknown-difftool`, `same-path`, and `target-tracked` are additions beyond the design that T015 kept; T015 dropped `difftool-limit` (contract Δ7). `target-name` and `both-names` are MUST (spec FR-038, FR-057). `in-repository` comes from the user answer of 2026-11-25.
 

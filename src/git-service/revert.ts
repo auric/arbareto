@@ -875,8 +875,8 @@ function indexPartOf(ctx: WorkbenchContext, p: RunPayload, bound: RevertBound, s
     // `unstage` reads no working facts and no working file (multi-publish.ts `prepareFiles`).
     const facts = f.working === "absent" ? { type: "absent" as const } : { type: "file" as const, size: f.working.size, diskPath: path };
     // Feature 012: `entryId` names a listing file, not a snapshot entry. `unstage` reads only the `entryId` and the rename source of an item.
-    const fallback = { entryId: f.entryId, category: "staged" as const, ...(f.pair === undefined ? {} : { sourcePathBytes: f.pair }) };
-    return [{ entry: byId.get(f.entryId) ?? fallback, path, action: { direction: "unstage", changedPaths: [{ path, ...head }] }, facts, attributes: bound.attributes[i]!.working, working: null }];
+    const item = HISTORY.has(bound.action) ? { entryId: f.entryId, category: "staged" as const, ...(f.pair === undefined ? {} : { sourcePathBytes: f.pair }) } : byId.get(f.entryId)!;
+    return [{ entry: item, path, action: { direction: "unstage", changedPaths: [{ path, ...head }] }, facts, attributes: bound.attributes[i]!.working, working: null }];
   });
   const admitted: Admitted = {
     approval: { binding: { head: s.head, index: s.indexFingerprint!, operationState: s.operationState, policyFingerprint: s.policyFingerprint!, entry: { pathBytes: "", category: "unstaged" } } },
@@ -1239,7 +1239,8 @@ async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Pr
       const gone = deleted[i]!;
       const why: Partial<FileOutcome> =
         gone?.result === "stale" || gone?.result === "absent" ? { code: "stale" } : gone?.result === "not-regular" ? { code: "refused", reason: "not-regular" } : gone?.result === "error" ? { code: "error", reason: gone.code } : {};
-      if (index === "absent" && digest === "absent" && intended === "absent") return at("reverted");
+      // Only a `deleted` reply proves that this run removed the file. Another reply means another program removed it.
+      if (index === "absent" && digest === "absent" && intended === "absent") return at(gone?.result === "deleted" ? "reverted" : "changed-outside");
       // The published index part removed the entry, and a stop before the delete left the bound file: the run made this state itself.
       // A delete that never went out names the stale write that stopped the run, else no code.
       if (sameEntry(index, planned) && !sameEntry(planned, plan.indexEntry) && digest === old) return at("unstaged-only", gone === null ? (staleStop ? { code: "stale" } : {}) : why);

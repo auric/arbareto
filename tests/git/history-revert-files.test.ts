@@ -5,12 +5,12 @@
 // Oracle (plan.md D13): `git revert --no-commit [-m N] C` on a clean copy. Dirty fixtures use two copies: the index state and the working state, each committed and reverted.
 
 import { describe, expect } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { withService } from "./hunk-harness";
-import { act, b64, commit, copyRepo, dirtyOracle, entryOf, g, init, lines, listingOf, oracle, put, readOk, refused, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
+import { act, b64, commit, copyRepo, dirtyOracle, entryOf, g, init, lines, listingOf, oracle, put, refused, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
 import { caseTest, type Capability } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -244,6 +244,21 @@ describe("action 1 on rows, commits, and sets (spec FR-009, FR-015 to FR-018, FR
         expect({ paths, refusal: await refused(service, v, repo, ACTION, c, paths) }).toEqual({ paths, refusal: { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-to-revert" } } });
       // The staged revert left the rename as a staged rename record that pairs exactly the row's two paths.
       expect(text(repo, ["status", "--porcelain=v2"]).split("\n").some((l) => l.startsWith("2 R"))).toBe(true);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "another program removes the file before the delete: the reply is absent, and the path reports changed-outside, not reverted (data-model §9)", SHELL, () =>
+    withService({ name: "t016-gone" }, async (service) => {
+      const { repo, c } = fixture("gone", { "keep.txt": "k\n" }, { "f.txt": "new\n" });
+      const v = await viewOf(service, repo);
+      // The walk runs this hook before its check, so the shell double finds no file and replies `absent`.
+      service.runner.inject.holdWalk = async (kind) => void (kind === "fileDelete" && rmSync(join(repo, "f.txt")));
+      const { ran } = await act(service, v, ACTION, c, ["f.txt"]);
+      const deletes = service.runner.frames.filter((f) => f.type === "fileDelete");
+      expect(deletes).toHaveLength(1);
+      expect((ran.result as { counts: Record<string, number> }).counts).toMatchObject({ reverted: 0, "changed-outside": 1 });
+      expect(entryOf(repo, "f.txt")).toBe("absent");
     }),
     TIMEOUT_MS,
   );

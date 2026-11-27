@@ -39,6 +39,7 @@ import {
   MenubarTrigger,
 } from "../components/ui/menubar";
 import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/CommitChanges";
+import { runningText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { HistoryList, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
@@ -419,11 +420,12 @@ function trackRevertReview(staging: Staging, label: string, files: number, send:
   };
   return trackOperation("runWorkbench", undefined, send, (op) => staging.onOperation({ ...op, texts, ...(op.response === null ? { running: REVERT_CHECKING(files) } : ended(op.response)) }));
 }
-/** Feature 008 plan.md D12: a revert run with REVERT_PROGRESS and REVERT_RECONCILING. `outcome` gives the result line and the lines of the status area. */
-async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench", response: BridgeResponse) => void, repositoryId: string, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined) {
+/** Feature 008 plan.md D12: a revert run with REVERT_PROGRESS and REVERT_RECONCILING. `outcome` gives the result line and the lines of the status area. `text` replaces REVERT_PROGRESS (feature 012 forward and reset runs). */
+async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench", response: BridgeResponse) => void, repositoryId: string, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined, text: string | null = null) {
   const report = (op: StatusOperation) => {
     const counters = op.progress?.phase === "revert-files" ? op.progress.counters : {};
-    const running = op.progress?.state === "reconciling" ? { running: REVERT_RECONCILING } : counters.fileIndex === undefined || counters.fileCount === undefined ? {} : { running: REVERT_PROGRESS(counters.fileIndex, counters.fileCount) };
+    const running =
+      op.progress?.state === "reconciling" ? { running: REVERT_RECONCILING } : text !== null ? { running: text } : counters.fileIndex === undefined || counters.fileCount === undefined ? {} : { running: REVERT_PROGRESS(counters.fileIndex, counters.fileCount) };
     const result = op.response === null ? undefined : outcome(op.response);
     staging.onOperation({ ...op, texts: [label, "Reverting", label], ...running, ...(result === undefined ? {} : { outcome: result.text, ...(result.lines.length === 0 ? {} : { lines: result.lines, opens: true }) }) });
   };
@@ -1936,7 +1938,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             const result = response.result as { action?: unknown; workbenchToken?: unknown; plan?: unknown } | undefined;
             return response.state === "succeeded" && result?.action === payload.action && typeof result.workbenchToken === "string" && result.plan !== undefined ? { token: result.workbenchToken, plan: result.plan } : null;
           },
-          run: async (token, label, outcome) => (historyRepository === null ? null : trackRevertRun(staging, store.ended, historyRepository.repositoryId, token, label, outcome)),
+          run: async (action, token, label, outcome) =>
+            historyRepository === null ? null : trackRevertRun(staging, (operation, response) => store.ended(operation, response, action), historyRepository.repositoryId, token, label, outcome, runningText(action)),
           onStatus: setPaneStatus,
         };
   const pane: WorkbenchPaneProps = {

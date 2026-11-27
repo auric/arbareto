@@ -120,11 +120,21 @@ export const PENDING = {
   pickHunkResult: (commit: string, file: string) => `Arbareto applied a hunk of ${commit} to ${file}.`,
   pickLinesResult: (n: number, commit: string, file: string) => `Arbareto applied ${lineCount(n)} of ${commit} to ${file}.`,
   resetCommitResult: (target: string, commit: string) => `Arbareto reset ${target} to the version in ${commit}.`,
+  // Run and expiry texts of actions 2 to 4 and of forward lines. The revert actions keep the 008 texts.
+  pickRunning: "Cherry-picking…",
+  resetRunning: "Resetting…",
+  pickExpired: "The review expired. Arbareto changed nothing. Select Cherry-pick again.",
+  resetExpired: "The review expired. Arbareto changed nothing. Select Reset again.",
 } as const;
 
 /** 001 plan.md "History graph design": a short ID is the first 12 hex digits. */
 export const shortId = (oid: string) => oid.slice(0, 12);
 const forward = (action: HistoryAction) => action === "history-cherry-pick-files" || action === "history-reset-to-commit-files" || action === "history-cherry-pick-lines";
+const picks = (action: HistoryAction) => action === "history-cherry-pick-files" || action === "history-cherry-pick-lines";
+const resets = (action: HistoryAction) => action === "history-reset-files" || action === "history-reset-to-commit-files";
+/** The running text of a run, or null for the 008 revert progress texts. */
+export const runningText = (action: HistoryAction): string | null => (picks(action) ? PENDING.pickRunning : resets(action) ? PENDING.resetRunning : null);
+const expiredText = (action: HistoryAction) => (picks(action) ? PENDING.pickExpired : resets(action) ? PENDING.resetExpired : REVERT_EXPIRED);
 
 /** Spec FR-022, FR-028, FR-061, FR-065: the row menu label of a file action for `n` target files. */
 export function fileItem(action: FileAction, n: number): string {
@@ -319,7 +329,7 @@ const fileCount = (n: number) => (n === 1 ? "1 file" : files(n));
 
 /** Spec FR-040 and FR-041: the status line and the status-area lines of a files run. Undefined keeps the 001 coded line. */
 export function historyFilesOutcome(action: FileAction, response: BridgeResponse, commit: string, fileIds: readonly number[], listing: Listing): { text: string; lines: string[] } | undefined {
-  if (response.code === "APPROVAL_EXPIRED") return { text: REVERT_EXPIRED, lines: [] };
+  if (response.code === "APPROVAL_EXPIRED") return { text: expiredText(action), lines: [] };
   const only = fileIds.length === 1 ? listing.byId.get(fileIds[0]!) : undefined;
   const target = only === undefined ? null : pathText(only.pathBytes);
   const refused = runRefusal(response, target, false);
@@ -337,7 +347,7 @@ export function historyFilesOutcome(action: FileAction, response: BridgeResponse
 /** Spec FR-041: the status line of a hunk or lines run. Undefined keeps the 001 coded line. */
 export function historyLinesOutcome(action: LinesAction, response: BridgeResponse, plan: LinesPlan): string | undefined {
   const file = pathText(plan.fileBytes);
-  if (response.code === "APPROVAL_EXPIRED") return REVERT_EXPIRED;
+  if (response.code === "APPROVAL_EXPIRED") return expiredText(action);
   const refused = runRefusal(response, file, plan.lines !== null);
   if (refused !== undefined) return refused;
   const result = response.result;

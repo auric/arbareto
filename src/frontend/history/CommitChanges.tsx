@@ -26,7 +26,7 @@ import { changeRows, patchRows, pickLines, rowOf, stepRange, type LineRange, typ
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../changes/revert-text";
-import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, PENDING, type ConfirmTexts, type FileAction, type FilesPlan, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
+import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, PENDING, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
 import { textOf } from "../state/history-view";
 import { READS_TRUST_TEXT } from "../trust/TrustChip";
@@ -177,7 +177,7 @@ export type HistoryRevert = {
   /** Plan D15 running rule: the reason shows only in the tooltip, and a key shows no status. */
   quiet: boolean;
   review(payload: HistoryReviewPayload, label: string, files: number, refusal: (response: BridgeResponse) => string[]): Promise<{ token: string; plan: unknown } | null>;
-  run(token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined): Promise<BridgeResponse | null>;
+  run(action: HistoryAction, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined): Promise<BridgeResponse | null>;
   /** A refusal that sends nothing, such as a folder row or no selected hunk. */
   onStatus(text: string): void;
 };
@@ -189,7 +189,7 @@ const ACTION_ICON = { "history-revert-files": Undo03Icon, "history-cherry-pick-f
 // Feature 005 plan.md D15 "Commit view row menu" width. An unavailable reason wraps below its label.
 const ROW_MENU_WIDTH = 300;
 type Marks = { changesId: string; ids: ReadonlySet<number>; anchor: number | null };
-type Confirm = { texts: ConfirmTexts; token: string; label: string; anchor: HTMLElement; changesId: string; outcome(response: BridgeResponse): { text: string; lines: string[] } | undefined; done?: () => void };
+type Confirm = { action: HistoryAction; texts: ConfirmTexts; token: string; label: string; anchor: HTMLElement; changesId: string; outcome(response: BridgeResponse): { text: string; lines: string[] } | undefined; done?: () => void };
 export type HistoryPanes = { width: number; layout: "tree" | "flat" };
 // Plan.md D15 "History view": the Changed files region is 288 px wide.
 export const HISTORY_PANES: HistoryPanes = { width: 288, layout: "tree" };
@@ -223,6 +223,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   if (confirm !== null && confirm.changesId !== result?.changesId) setConfirm(null);
   const reviewing = useRef(false);
+  const listRef = useRef<HTMLElement>(null);
   const copy = useCopy();
   const listing = useMemo<Listing>(() => listingOf(sorted), [sorted]);
 
@@ -294,7 +295,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
       const e = listing.byPath.get(path);
       return e?.oldPathBytes === undefined ? textOf(path) : `${textOf(e.pathBytes)}, renamed from ${textOf(e.oldPathBytes)}`;
     };
-    setConfirm({ texts: filesConfirm(action, plan, display), token: review.token, label, anchor, changesId, outcome: (response) => historyFilesOutcome(action, response, plan.commit, fileIds, listing), done: () => setMarked(null) });
+    setConfirm({ action, texts: filesConfirm(action, plan, display), token: review.token, label, anchor, changesId, outcome: (response) => historyFilesOutcome(action, response, plan.commit, fileIds, listing) });
   }
   async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
     if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
@@ -310,15 +311,15 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     }
     if (review === null) return;
     const plan = review.plan as LinesPlan;
-    setConfirm({ texts: linesConfirm(action, plan), token: review.token, label, anchor: request.opener, changesId, outcome: (response) => {
+    setConfirm({ action, texts: linesConfirm(action, plan), token: review.token, label, anchor: request.opener, changesId, outcome: (response) => {
       const text = historyLinesOutcome(action, response, plan);
       return text === undefined ? undefined : { text, lines: [] };
     }, done: request.clear });
   }
   async function runConfirm(chosen: Confirm) {
     setConfirm(null);
-    const response = await revert?.run(chosen.token, chosen.label, chosen.outcome);
-    // Spec FR-042 and plan D10: History keeps the commit, the listing, and the diff. A success clears the marks or the line selection.
+    const response = await revert?.run(chosen.action, chosen.token, chosen.label, chosen.outcome);
+    // Spec FR-042 and plan D10: History keeps the commit, the listing, the marks, and the diff. A success clears the line selection.
     if (response?.state === "succeeded") chosen.done?.();
   }
   function menuGroups(row: ChangeRow, anchor: HTMLElement): ActionGroup[] {
@@ -332,7 +333,8 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     return [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(paths) }], destructive];
   }
   const menuRow = menu === null ? null : (rows.find((r) => r.key === menu.key) ?? null);
-  const menuLabel = menuRow === null ? "" : menuRow.kind === "folder" ? menuRow.path : targetSet(menuRow.entry).length > 1 ? `${count.format(targetSet(menuRow.entry).length)} files` : textOf(menuRow.entry.pathBytes);
+  const menuSet = menuRow?.kind === "file" ? targetSet(menuRow.entry).length : 0;
+  const menuLabel = menuRow === null ? "" : menuRow.kind === "folder" ? menuRow.path : menuSet > 1 ? `${count.format(menuSet)} files` : textOf(menuRow.entry.pathBytes);
   const treeActions: TreeActions | undefined =
     revert === undefined
       ? undefined
@@ -349,6 +351,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
 
   const list = (
     <section
+      ref={listRef}
       aria-labelledby={headingId}
       data-slot="changed-files"
       data-section="changedFiles"
@@ -435,12 +438,17 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
       }}
     />
   );
+  // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
+  const treeStop = () => {
+    const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
+    return tree?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? tree ?? listRef.current;
+  };
   const overlays = (
     <>
       {menu === null || menuRow === null ? null : (
         <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => menu.anchor} width={ROW_MENU_WIDTH} />
       )}
-      {confirm === null ? null : <HistoryConfirm texts={confirm.texts} finalFocus={() => (confirm.anchor.isConnected ? confirm.anchor : null)} onCancel={() => setConfirm(null)} onConfirm={() => void runConfirm(confirm)} />}
+      {confirm === null ? null : <HistoryConfirm texts={confirm.texts} finalFocus={() => (confirm.anchor.isConnected ? confirm.anchor : treeStop())} onCancel={() => setConfirm(null)} onConfirm={() => void runConfirm(confirm)} />}
     </>
   );
   if (profile === "constrained")
@@ -472,7 +480,8 @@ function HistoryConfirm({ texts, onConfirm, onCancel, finalFocus }: { texts: Con
       {texts.lists.map((list, i) => (
         <div key={i} className="flex flex-col gap-2">
           {list.heading === null ? null : <p className="font-semibold">{list.heading}</p>}
-          <ul className="max-h-[360px] overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+          {/* A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it. The first list has no heading: the title names its files. */}
+          <ul tabIndex={0} aria-label={list.heading ?? texts.title} className="max-h-[360px] overflow-y-auto overscroll-contain rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
             {list.paths.map((path, j) => (
               <li key={j} className="break-all">
                 {path}

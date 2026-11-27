@@ -125,6 +125,19 @@ describe("forward refusals (plan.md D7 step 7, data-model §5.4)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  caseTest(TASK, "a target path in a staged rename outside the row's own pair gives STALE_SELECTION for action 3 and forward lines, and nothing changes (contract Δ3 status re-read)", SHELL, () =>
+    withService({ name: "t062-rename-out" }, async (service) => {
+      const { repo, c } = pickFixture("rename-out", { "x.txt": BASE, "keep.txt": "k\n" }, { "x.txt": C_TEXT });
+      g(repo, ["mv", "x.txt", "moved.txt"]);
+      expect(g(repo, ["status", "--porcelain=v2"]).toString("utf8").split("\n").filter((l) => l.startsWith("2 R")).length).toBe(1);
+      const v = await viewOf(service, repo);
+      // `refused` compares the index digest and every working-file digest before and after.
+      expect(await refused(service, v, repo, ACTION, c, ["x.txt"])).toEqual({ state: "failed", code: "STALE_SELECTION", result: undefined });
+      expect(await refused(service, v, repo, LINES, c, ["x.txt"], { line: { hunk: 0 } })).toEqual({ state: "failed", code: "STALE_SELECTION", result: undefined });
+    }),
+    TIMEOUT_MS,
+  );
 });
 
 const writeAt = (dir: string, name: string, content: string) => {

@@ -89,6 +89,13 @@ describe("the file modals (plan D11, spec FR-009, FR-023, FR-025 to FR-028, FR-0
     expect(dialogText()).not.toContain("f20.txt");
     expect(dialogText()).toContain("and 5 more files.");
     expect(dialogButton("Reset files")).toBeDefined();
+    // Each scrolled path list is a named Tab stop that keeps its scroll inside.
+    const lists = [...alertDialog()!.querySelectorAll("ul")].map((ul) => ({ tab: ul.getAttribute("tabindex"), name: ul.getAttribute("aria-label"), contain: ul.classList.contains("overscroll-contain") }));
+    expect(lists).toEqual([
+      { tab: "0", name: `Reset 25 files to the version before ${SHORT}?`, contain: true },
+      { tab: "0", name: "These files have staged or unstaged changes. They are lost:", contain: true },
+      { tab: "0", name: "These files changed after this commit. The later changes are lost:", contain: true },
+    ]);
   });
 
   test("action 3 in the history of HEAD: the already-in-history line, never the not-in-history line", async () => {
@@ -215,6 +222,7 @@ describe("results and refresh (spec FR-041, FR-042, FR-047)", () => {
     const m = await mounted();
     await clickWith(row("a.txt"));
     const opener = await opened(m, "a.txt", "r", {}, "history-revert-files", filesPlan(["src/a.txt"]));
+    await m.serve();
     const changesReads = m.sent("readCommitChanges").length;
     const workspaceReads = m.sent("readWorkspace").length;
     await clickWith(dialogButton("Revert change"));
@@ -222,11 +230,87 @@ describe("results and refresh (spec FR-041, FR-042, FR-047)", () => {
     await m.answer(m.pending("runWorkbench"), succeeded(runResult("history-revert-files", { reverted: 1 })));
     expect(statusBar()).toContain(`Arbareto reverted the change of ${SHORT} in src/a.txt.`);
     expect(m.sent("readWorkspace").length).toBeGreaterThan(workspaceReads);
-    // Workbench `ended` refreshes History, so the History calls repeat. The commit and the file row stay.
+    // Plan D10: a 012 run changes no ref, so History opens no new view and reads no new listing.
     await m.serve();
-    expect(row("a.txt").isConnected).toBe(true);
-    void opener;
-    void changesReads;
+    expect(m.sent("readCommitChanges").length).toBe(changesReads);
+    expect(opener.isConnected).toBe(true);
+  });
+
+  test("a marked run keeps the History view, the listing, the marks, and the diff (spec FR-042, plan D10)", async () => {
+    const m = await mounted();
+    await clickWith(row("a.txt"));
+    await clickWith(row("b.txt"), { ctrlKey: true });
+    await m.serve();
+    const changesId = m.changesId();
+    const opens = m.sent("openHistory").length;
+    const listings = m.sent("readCommitChanges").length;
+    await opened(m, "a.txt", "r", {}, "history-revert-files", filesPlan(["src/a.txt", "src/b.txt"]));
+    await clickWith(dialogButton("Revert change"));
+    await m.answer(m.pending("runWorkbench"), succeeded(runResult("history-revert-files", { reverted: 2 })));
+    expect(statusBar()).toContain(`Arbareto reverted the change of ${SHORT} in 2 files.`);
+    await m.serve();
+    expect({ opens: m.sent("openHistory").length, listings: m.sent("readCommitChanges").length, changesId: m.changesId() }).toEqual({ opens, listings, changesId });
+    expect(H.marked()).toEqual(["a.txt", "b.txt"]);
+    expect(historyDiff().querySelector('[data-slot="patch-double"]')).not.toBeNull();
+  });
+
+  for (const [name, k, init, action, plan, running, expired] of [
+    ["action 1", "r", {}, "history-revert-files", filesPlan(["src/a.txt"]), "Reverting", "Select Revert again."],
+    ["action 2", "R", { shiftKey: true }, "history-reset-files", resetPlan(["src/a.txt"]), "Resetting…", "Select Reset again."],
+    ["action 3", "s", {}, "history-cherry-pick-files", filesPlan(["src/a.txt"]), "Cherry-picking…", "Select Cherry-pick again."],
+    ["action 4", "S", { shiftKey: true }, "history-reset-to-commit-files", resetCommitPlan(["src/a.txt"]), "Resetting…", "Select Reset again."],
+  ] as const) {
+    test(`${name}: the running text and the expiry text name the action`, async () => {
+      const m = await mounted();
+      await opened(m, "a.txt", k, init, action, plan);
+      await clickWith(dialogButton(alertDialog()!.querySelectorAll("button")[1]!.textContent!));
+      expect(statusBar()).toContain(running);
+      if (action !== "history-revert-files") expect(statusBar()).not.toContain("Reverting");
+      await m.answer(m.pending("runWorkbench"), failed("APPROVAL_EXPIRED"));
+      expect(statusBar()).toContain(`The review expired. Arbareto changed nothing. ${expired}`);
+    });
+  }
+
+  test("forward lines: Cherry-picking… while the run runs, and the Cherry-pick expiry text", async () => {
+    const m = await mounted();
+    await clickWith(row("a.txt"));
+    await m.serve();
+    await act(async () => pierre.onLines?.({ start: 2, side: "deletions", end: 3, endSide: "additions" }));
+    await key(historyBody(), "s");
+    await m.answer(m.pending("reviewWorkbench"), reviewed("history-cherry-pick-lines", linesPlan(3)));
+    await clickWith(dialogButton("Cherry-pick lines"));
+    expect(statusBar()).toContain("Cherry-picking…");
+    expect(statusBar()).not.toContain("Reverting");
+    await m.answer(m.pending("runWorkbench"), failed("APPROVAL_EXPIRED"));
+    expect(statusBar()).toContain("The review expired. Arbareto changed nothing. Select Cherry-pick again.");
+  });
+
+  test("Cancel after the opener row left the tree returns the focus to the tree, not to the body", async () => {
+    const m = await mounted();
+    await opened(m, "a.txt", "r", {}, "history-revert-files", filesPlan(["src/a.txt"]));
+    const filter = document.querySelector<HTMLInputElement>('[data-slot="changed-files"] input[type="text"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "b.txt");
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await H.settle();
+    expect(() => row("a.txt")).toThrow();
+    // happy-dom drops the focus of a History file row after the dialog closes (see "Enter right after the open"), so the test records the focus target.
+    const focus = HTMLElement.prototype.focus;
+    const targets: HTMLElement[] = [];
+    HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+      targets.push(this);
+      return focus.call(this, options);
+    };
+    try {
+      await clickWith(dialogButton("Cancel"));
+    } finally {
+      HTMLElement.prototype.focus = focus;
+    }
+    expect(alertDialog()).toBeNull();
+    const last = targets.at(-1)!;
+    expect(last === document.body).toBe(false);
+    expect(last.matches('[role="treeitem"][tabindex="0"], [role="tree"]') && H.files().contains(last)).toBe(true);
   });
 
   for (const [name, k, init, action, plan, text] of [

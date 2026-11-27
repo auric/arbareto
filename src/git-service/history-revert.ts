@@ -59,7 +59,6 @@ import { HISTORY_MARKERS, type Common, type HistoryAction, type Observation, typ
 type Side = Entry | "absent";
 type Payload = PayloadOf<HistoryAction>;
 type LinePayload = PayloadOf<"history-revert-lines" | "history-cherry-pick-lines">;
-type Snapshot = Extract<ReturnType<WorkbenchContext["reader"]["selection"]>, { ok: true }>["snapshot"];
 
 // Plan.md D3, D3a, D6, D6a: `forward` is the cherry-pick direction, or the reset to C.
 const SHAPES: Record<HistoryAction, { kind: "merge" | "reset" | "lines"; forward: boolean }> = {
@@ -261,7 +260,6 @@ interface Review {
   ctx: WorkbenchContext;
   common: Common;
   forward: boolean;
-  kind: "merge" | "reset" | "lines";
   sizes: Map<string, number | "missing">;
   fileId: (e: RawEntry) => number;
 }
@@ -271,6 +269,7 @@ function planOf(r: Review, row: RawEntry, at: At, newIndex: FilePlan["newIndex"]
   const fact = at.t.fact;
   const working = fact.kind === "file" ? workingOf(fact) : "absent";
   if (working === null) return null;
+  const checkout = write !== null && write !== "delete" && "checkout" in write ? write.checkout : null;
   return {
     entryId: String(r.fileId(row)),
     pathBytes: b64(at.path),
@@ -278,15 +277,15 @@ function planOf(r: Review, row: RawEntry, at: At, newIndex: FilePlan["newIndex"]
     indexEntry: at.entry,
     newIndex,
     working,
-    folders: write !== null && write !== "delete" && "checkout" in write ? missingFolders(at) : [],
-    source: write !== null && write !== "delete" && "checkout" in write ? { ...write.checkout, size: -1 } : null,
+    folders: checkout === null ? [] : missingFolders(at),
+    source: checkout === null ? null : { ...checkout, size: -1 },
     write: write === "delete" ? { kind: "delete", expected: deleteFact(fact as Extract<FileFact, { kind: "file" }>) } : write !== null && "bytes" in write ? { kind: "bytes", ...write.bytes } : null,
     ...(row.oldPath === undefined ? {} : { pair: b64(same(at.path, row.path) ? row.oldPath : row.path) }),
   };
 }
 
 // Spec FR-005 and FR-021: a missing object refuses before any change, with the 001 remedy when a promisor remote can lend it.
-async function objectRefusal(r: Review, at: At, oids: readonly string[]): Promise<Refused | Failure | Stop | "size" | null> {
+async function objectRefusal(r: Review, at: At, oids: readonly string[]): Promise<Refused | Failure | Stop | null> {
   const sizes = oids.map((oid) => r.sizes.get(oid));
   if (sizes.some((s) => s === "missing")) {
     const missing = await missingObject(r.ctx, r.common.listing, undefined, "object-missing");
@@ -309,7 +308,7 @@ async function resetPath(r: Review, row: RawEntry, at: At, target: Side, pair: r
   const mode = modeReason(at, target.mode);
   if (mode !== null) return { reason: mode, path: at.path };
   const missing = await objectRefusal(r, at, [target.oid]);
-  if (missing !== null && missing !== "size") return { end: missing };
+  if (missing !== null) return { end: missing };
   const plan = planOf(r, row, at, sameEntry(at.entry, target) ? "keep" : target, { checkout: target });
   return plan === null ? { end: { code: "MALFORMED_GIT_OUTPUT" } } : { plans: [{ at, plan }], changed: true };
 }
@@ -333,7 +332,7 @@ async function mergeRow(r: Review, row: RawEntry, ats: Map<string, At>, line: { 
     const target = to as Entry;
     if (at.entry !== "absent") return sameEntry(at.entry, target) && !at.worktree ? done([]) : { reason: "overlap", path: at.path };
     const missing = await objectRefusal(r, at, [target.oid]);
-    if (missing !== null && missing !== "size") return { end: missing };
+    if (missing !== null) return { end: missing };
     const plan = planOf(r, row, at, target, { checkout: target });
     return plan === null ? { end: { code: "MALFORMED_GIT_OUTPUT" } } : done([{ at, plan }]);
   }
@@ -374,7 +373,7 @@ async function mergeRow(r: Review, row: RawEntry, ats: Map<string, At>, line: { 
   if (mode !== null) return { reason: mode, path: src.path };
   // Spec FR-021 and FR-060: P, C, and the index blob within the 001 comparison bound.
   const missing = await objectRefusal(r, src, [from.oid, to.oid, entry.oid]);
-  if (missing !== null && missing !== "size") return { end: missing };
+  if (missing !== null) return { end: missing };
   if ([from.oid, to.oid, entry.oid].some((oid) => (r.sizes.get(oid) as number) > COMPARED_RAW_VERSION_BYTES)) return { reason: "size", path: src.path };
   const fact = src.t.fact as Extract<FileFact, { kind: "file" }>;
   if (moved && fact.size > TRUST_DIGEST_FILE_BYTES) return { reason: "size", path: src.path };
@@ -638,7 +637,7 @@ export async function observeHistory(ctx: WorkbenchContext, p: Payload, common: 
   const oids = live.flatMap((row) => [...[sideAt(row, 0), sideAt(row, 1)].flatMap((x) => (x === "absent" ? [] : [x.oid])), ...targetsOf(row).flatMap((t) => (ats.get(latin1(t.path))!.entry === "absent" ? [] : [(ats.get(latin1(t.path))!.entry as Entry).oid]))]);
   const sizes = await blobSizes(ctx, oids);
   if (!("value" in sizes)) return sizes;
-  const review: Review = { ctx, common, forward, kind, sizes: sizes.value, fileId: (row) => fileIds.get(row)! };
+  const review: Review = { ctx, common, forward, sizes: sizes.value, fileId: (row) => fileIds.get(row)! };
 
   const planned: { row: RawEntry; plans: PathPlan[] }[] = [];
   const unchanged: number[] = [];
@@ -723,7 +722,7 @@ export async function observeHistory(ctx: WorkbenchContext, p: Payload, common: 
     line: null,
     history,
   };
-  return { bound, plan: planFor(p, kind, forward, history, ordered, planned, all, input) };
+  return { bound, plan: planFor(p, kind, forward, history, ordered, planned) };
 }
 
 // Data-model §6 and §6.1: the theirs blob of a line review, written as a loose blob (research.md R5).
@@ -750,21 +749,19 @@ async function lineTheirs(r: Review, row: RawEntry, input: LineInput): Promise<F
 }
 
 // Data-model §7: the plan of each action. The counts take only the files with a write.
-function planFor(p: Payload, kind: "merge" | "reset" | "lines", forward: boolean, h: { commit: string; base: string; parent: number | null; outside: boolean }, ordered: readonly RawEntry[], planned: readonly { row: RawEntry; plans: PathPlan[] }[], all: readonly PathPlan[], input: LineInput | null): Record<string, unknown> {
+function planFor(p: Payload, kind: "merge" | "reset" | "lines", forward: boolean, h: { commit: string; base: string; parent: number | null; outside: boolean }, ordered: readonly RawEntry[], planned: readonly { row: RawEntry; plans: PathPlan[] }[]): Record<string, unknown> {
   const head = { commit: h.commit, base: h.base, parent: h.parent, outside: h.outside };
   if (kind === "lines") return { ...head, fileBytes: b64(ordered[0]!.path), lines: (p as LinePayload).lines?.length ?? null };
-  void input;
   const count = ordered.length;
   const paths = ordered.slice(0, CONFIRMATION_PATHS).map((row) => b64(row.path));
   const status = (s: RawEntry["status"]) => planned.filter((x) => x.row.status === s).length;
   const unchanged = count - planned.length;
-  if (kind === "merge") return { ...head, count, paths, added: status(forward ? "A" : "A"), deleted: status("D"), renamed: status("R"), unchanged };
+  if (kind === "merge") return { ...head, count, paths, added: status("A"), deleted: status("D"), renamed: status("R"), unchanged };
   // Data-model §5.2 and §5.5: `local` names the paths with a staged or unstaged change, and `later` the paths whose entry differs from C.
   const listed = (pick: (pp: PathPlan, row: RawEntry) => boolean) => {
     const chosen = byTree(planned.flatMap((x) => x.plans.filter((pp) => pick(pp, x.row)).map((pp) => ({ path: pp.at.path }))));
     return { count: chosen.length, paths: chosen.slice(0, CONFIRMATION_PATHS).map((x) => b64(x.path)) };
   };
-  void all;
   const local = listed((pp) => pp.at.shown.length > 0);
   if (forward) return { ...head, count, paths, deleted: status("D"), renamed: status("R"), unchanged, local };
   const later = listed((pp, row) => {

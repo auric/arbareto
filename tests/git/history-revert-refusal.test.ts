@@ -14,7 +14,7 @@ import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { approve, subcommand, withService } from "./hunk-harness";
-import { act, b64, commit, g, gitPathOf, init, lines, listingOf, MIB, payloadOf, put, readOk, refused, review, stage, text, TIMEOUT_MS, viewOf, visible, type Files, type HistoryAction } from "./history-revert-harness";
+import { act, b64, commit, g, gitPathOf, init, lines, listingOf, MIB, payloadOf, put, readOk, refused, review, TIMEOUT_MS, viewOf, visible, type Files, type HistoryAction } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -242,6 +242,19 @@ describe("file refusals (plan.md D7 step 7)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  caseTest(TASK, "a target path in a staged rename outside the row's own pair gives STALE_SELECTION for action 1 and revert lines, and nothing changes (contract Δ3 status re-read)", SHELL, () =>
+    withService({ name: "t019-rename-out" }, async (service) => {
+      const { repo, c } = fixture("rename-out", { "x.txt": BASE, "keep.txt": "k\n" }, { "x.txt": C_TEXT });
+      g(repo, ["mv", "x.txt", "moved.txt"]);
+      expect(g(repo, ["status", "--porcelain=v2"]).toString("utf8").split("\n").filter((l) => l.startsWith("2 R")).length).toBe(1);
+      const v = await viewOf(service, repo);
+      // `refused` compares the index digest and every working-file digest before and after.
+      expect(await refused(service, v, repo, ACTION, c, ["x.txt"])).toEqual({ state: "failed", code: "STALE_SELECTION", result: undefined });
+      expect(await refused(service, v, repo, LINES, c, ["x.txt"], { line: { hunk: 0 } })).toEqual({ state: "failed", code: "STALE_SELECTION", result: undefined });
+    }),
+    TIMEOUT_MS,
+  );
 });
 
 describe("merge step refusals (plan.md D7: proofs, shortcuts, merge attribute, merge results)", () => {
@@ -361,8 +374,6 @@ describe("logs (spec FR-049)", () => {
       expect((await act(service, v, "history-reset-files", c, ["g.txt"])).ran.state).toBe("succeeded");
       const log = JSON.stringify(service.log());
       expect({ secret: log.includes(secret), line: log.includes("line 5"), b64: log.includes(Buffer.from(secret).toString("base64").slice(0, 12)) }).toEqual({ secret: false, line: false, b64: false });
-      void stage;
-      void text;
     }),
     TIMEOUT_MS,
   );

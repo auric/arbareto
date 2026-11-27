@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { withService } from "./hunk-harness";
-import { act, b64, commit, entryOf, g, init, lines, MIB, oracle, put, refused, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
+import { act, b64, commit, entryOf, g, init, lines, MIB, oracle, put, refused, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -127,7 +127,6 @@ describe("action 4 refusals and the no-write rule (data-model §5.3, §5.5; spec
       expect(await refused(service, v, repo, ACTION, c, ["new.txt"])).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-to-revert" } });
       g(repo, ["mv", "x.txt", "moved.txt"]);
       expect(await refused(service, v, repo, ACTION, c, ["x.txt"])).toEqual({ state: "failed", code: "STALE_SELECTION", result: undefined });
-      void stage;
     }),
     TIMEOUT_MS,
   );

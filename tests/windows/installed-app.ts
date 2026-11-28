@@ -121,6 +121,12 @@ if ($null -eq $k) { 'null' } else { ConvertTo-Json -Compress -InputObject @{ ins
   ) as UninstallEntry | null;
 }
 
+// Feature 012 T044: `ARBARETO_APP_DIR` names a copied app folder (research.md R7 T041). It holds `arbareto.exe` and its `arbareto-git.exe` sidecar, as the installer does.
+export function readAppFolder(env: Record<string, string | undefined> = process.env): UninstallEntry | null {
+  const dir = env.ARBARETO_APP_DIR;
+  return dir ? { installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" } : readUninstallEntry();
+}
+
 const fold = (path: string) => path.toLowerCase();
 const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 

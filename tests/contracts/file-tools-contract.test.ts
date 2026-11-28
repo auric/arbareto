@@ -242,9 +242,9 @@ describe("contract Δ7 errors (data-model §8)", () => {
     expect(new Set(E.WORKBENCH_UNAVAILABLE_REASONS).size).toBe(E.WORKBENCH_UNAVAILABLE_REASONS?.length ?? -1);
   });
 
-  test("no new error code, and UNKNOWN_TARGET keeps only absent", () => {
+  test("no new error code, and UNKNOWN_TARGET holds absent and path", () => {
     expect(errors.ERROR_CODES).not.toContain("FILE_TOOL_UNAVAILABLE" as errors.ErrorCode);
-    expect([...(E.UNKNOWN_TARGET_REASONS ?? [])]).toEqual(["absent"]);
+    expect([...(E.UNKNOWN_TARGET_REASONS ?? [])]).toEqual(["absent", "path"]);
   });
 });
 
@@ -255,7 +255,7 @@ describe("data-model §9 results", () => {
     expect(ok(R, { exits: [0, 1, 128, 0, 0, 0, 0, 0, 0, 0] })).toBe(true);
     expect(ok(R, { exits: [] })).toBe(false);
     expect(ok(R, { exits: ordinals(11) })).toBe(false);
-    for (const reason of ["no-difftool", "difftool-name", "unknown-difftool", "unreadable", "no-difference", "shallow", "added", "deleted", "submodule", "link", "type-changed", "untracked", "conflicted"]) {
+    for (const reason of ["no-difftool", "difftool-name", "unknown-difftool", "unreadable", "no-difference", "shallow", "added", "deleted", "submodule", "link", "type-changed", "untracked", "conflicted", "path", "limit"]) {
       expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: true });
     }
     for (const reason of ["dangerous", "in-repository", "difftool-limit", "target-name"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: false });
@@ -266,22 +266,25 @@ describe("data-model §9 results", () => {
     expect(ok(R, { reason: "no-difftool", outputTail: "x" })).toBe(false);
   });
 
-  test("openFile: its own refusal reasons or a Win32 code", () => {
+  test("openFile: its own refusal reasons, an HRESULT, or a local write error", () => {
     const R = V.OpenFileResult;
     for (const reason of ["dangerous", "no-edit-verb", "absent", "folder", "path", "link", "name", "deleted", "submodule"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: true });
     for (const reason of ["no-difftool", "in-repository", "exists", "open-failed"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: false });
-    expect(ok(R, { win32: 5 })).toBe(true);
-    expect(ok(R, { win32: 0xffffffff })).toBe(true);
-    expect(ok(R, { win32: -1 })).toBe(false);
-    expect(ok(R, { win32: 5, reason: "absent" })).toBe(false);
+    expect(ok(R, { hresult: 5 })).toBe(true);
+    expect(ok(R, { hresult: 0xffffffff })).toBe(true);
+    expect(ok(R, { hresult: -1 })).toBe(false);
+    expect(ok(R, { hresult: 5, reason: "absent" })).toBe(false);
+    expect(ok(R, { error: "disk-full" })).toBe(true);
+    expect(ok(R, { error: "full" })).toBe(false);
+    expect(ok(R, { error: "disk-full", removed: 0 })).toBe(false);
   });
 
   test("saveFiles: saved, removed, its own refusals, exists with the first targets, or a write error", () => {
     const R = V.SaveFilesResult;
     expect(ok(R, { saved: 3 })).toBe(true);
     expect(ok(R, { removed: 2 })).toBe(true);
-    for (const reason of ["in-repository", "unreadable", "name", "deleted", "submodule", "link", "folder"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: true });
-    for (const reason of ["dangerous", "no-difftool", "limit"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: false });
+    for (const reason of ["in-repository", "unreadable", "name", "deleted", "submodule", "link"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: true });
+    for (const reason of ["dangerous", "no-difftool", "limit", "folder"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: false });
     expect(ok(R, { reason: "exists", paths: [b64("a.txt")], more: 0 })).toBe(true);
     expect(ok(R, { reason: "exists" })).toBe(false);
     expect(ok(R, { reason: "exists", paths: [], more: 0 })).toBe(false);
@@ -306,9 +309,9 @@ describe("data-model §9 results", () => {
     const rename = (fields: Record<string, unknown>) => ok(R, { action: "rename-file", ...fields });
     for (const outcome of ["renamed", "both-names", "unchanged"]) expect(rename({ outcome })).toBe(true);
     for (const reason of ["target-exists", "identity", "case-only"]) expect(rename({ outcome: "index-only", reason })).toBe(true);
-    expect(rename({ outcome: "index-only", win32: 5 })).toBe(true);
+    expect(rename({ outcome: "index-only", hresult: 5 })).toBe(true);
     expect(rename({ outcome: "index-only" })).toBe(false);
-    expect(rename({ outcome: "index-only", reason: "identity", win32: 5 })).toBe(false);
+    expect(rename({ outcome: "index-only", reason: "identity", hresult: 5 })).toBe(false);
     expect(rename({ outcome: "renamed", reason: "identity" })).toBe(false);
     expect(rename({ outcome: "unchanged", outputTail: "fatal: x\n" })).toBe(true);
     expect(rename({ outcome: "renamed", outputTail: "fatal: x\n" })).toBe(false);
@@ -338,7 +341,7 @@ describe("contract Δ4 private frames", () => {
     for (const result of ["opened", "canceled", "absent"]) expect(reply({ type: "shellOpen", result })).toBe(true);
     for (const reason of ["link", "folder", "dangerous", "no-edit-verb", "path"]) expect(reply({ type: "shellOpen", result: "refused", reason })).toBe(true);
     expect(reply({ type: "shellOpen", result: "refused", reason: "exists" })).toBe(false);
-    expect(reply({ type: "shellOpen", result: "failed", win32: 1155 })).toBe(true);
+    expect(reply({ type: "shellOpen", result: "failed", hresult: 0x80070483 })).toBe(true);
     expect(reply({ type: "shellOpen", result: "failed" })).toBe(false);
   });
 
@@ -352,7 +355,7 @@ describe("contract Δ4 private frames", () => {
     expect(reply({ type: "fileMove", result: "moved" })).toBe(true);
     for (const reason of ["target-exists", "identity", "case-only"]) expect(reply({ type: "fileMove", result: "refused", reason })).toBe(true);
     expect(reply({ type: "fileMove", result: "refused", reason: "both-names" })).toBe(false);
-    expect(reply({ type: "fileMove", result: "failed", win32: 5 })).toBe(true);
+    expect(reply({ type: "fileMove", result: "failed", hresult: 5 })).toBe(true);
   });
 
   test("saveOpen: one target, or a folder with 2 to 1,000 items of components", () => {

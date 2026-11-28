@@ -2333,17 +2333,17 @@ export const RunWorkbenchResult = z
     z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
-    // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries the `fileMove` refusal or its Win32 code.
+    // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries the `fileMove` refusal or its HRESULT.
     // An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
     z
       .strictObject({
         action: z.literal("rename-file"),
         outcome: z.enum(["renamed", "index-only", "both-names", "unchanged"]),
         reason: z.enum(["target-exists", "identity", "case-only"]).optional(),
-        win32: z.int().min(0).max(0xffff_ffff).optional(),
+        hresult: z.int().min(0).max(0xffff_ffff).optional(),
         outputTail: OutputTail.optional(),
       })
-      .refine((r) => (r.outcome === "index-only") === ((r.reason !== undefined) !== (r.win32 !== undefined)) && (r.reason === undefined || r.win32 === undefined) && (r.outputTail === undefined || r.outcome === "unchanged"))
+      .refine((r) => (r.outcome === "index-only") === ((r.reason !== undefined) !== (r.hresult !== undefined)) && (r.reason === undefined || r.hresult === undefined) && (r.outputTail === undefined || r.outcome === "unchanged"))
       .meta({ title: "RenameFileRun" }),
     z
       .strictObject({ action: z.literal("stop-tracking"), outcome: z.enum(["untracked", "unchanged"]), outputTail: OutputTail.optional() })
@@ -2630,9 +2630,9 @@ export const RevealPathResult = z.strictObject({ reason: z.enum(UNKNOWN_TARGET_R
 // ---- Feature 013 results (contract Δ7, data-model §8 and §9) ----
 
 // Each list is a subset of WORKBENCH_UNAVAILABLE_REASONS. The code is WORKBENCH_UNAVAILABLE.
-const DIFFTOOL_REFUSALS = ["no-difftool", "difftool-name", "unknown-difftool", "unreadable", "no-difference", "shallow", "added", "deleted", "submodule", "link", "type-changed", "untracked", "conflicted"] as const satisfies readonly WorkbenchUnavailableReason[];
+const DIFFTOOL_REFUSALS = ["no-difftool", "difftool-name", "unknown-difftool", "unreadable", "no-difference", "shallow", "added", "deleted", "submodule", "link", "type-changed", "untracked", "conflicted", "path", "limit"] as const satisfies readonly WorkbenchUnavailableReason[];
 const OPEN_FILE_REFUSALS = ["dangerous", "no-edit-verb", "absent", "folder", "path", "link", "name", "deleted", "submodule"] as const satisfies readonly WorkbenchUnavailableReason[];
-const SAVE_REFUSALS = ["in-repository", "unreadable", "name", "deleted", "submodule", "link", "folder"] as const satisfies readonly WorkbenchUnavailableReason[];
+const SAVE_REFUSALS = ["in-repository", "unreadable", "name", "deleted", "submodule", "link"] as const satisfies readonly WorkbenchUnavailableReason[];
 const DifftoolTail = Text.refine((tail) => new TextEncoder().encode(tail).length <= limits.DIFFTOOL_TAIL_BYTES && tailLines(tail) <= limits.DIFFTOOL_TAIL_LINES);
 // `exits` holds the Git exit code per file in request order. GIT_FAILED carries `outputTail`.
 export const OpenDifftoolResult = z
@@ -2642,14 +2642,15 @@ export const OpenDifftoolResult = z
     z.strictObject({ outputTail: DifftoolTail }).meta({ title: "DifftoolFailed" }),
   ])
   .meta({ title: "OpenDifftoolResult" });
-// A success gives no value. A failed shell call carries its Win32 code.
+// A success gives no value. A failed shell call carries its HRESULT. A local write failure of the revision copy carries its REPLACE_ERRORS code.
 export const OpenFileResult = z
   .union([
     z.strictObject({ reason: z.enum(OPEN_FILE_REFUSALS) }).meta({ title: "OpenFileRefused" }),
-    z.strictObject({ win32: z.int().min(0).max(0xffff_ffff) }).meta({ title: "OpenFileFailed" }),
+    z.strictObject({ hresult: z.int().min(0).max(0xffff_ffff) }).meta({ title: "OpenFileFailed" }),
+    z.strictObject({ error: z.enum(REPLACE_ERRORS) }).meta({ title: "OpenFileError" }),
   ])
   .meta({ title: "OpenFileResult" });
-// `removed` counts the files and empty folders that the shell removed after Cancel or a write error.
+// `removed` counts the files and empty folders that the shell removed after Cancel or a write error. Cancel after `saveClose done` gives `{saved}`.
 export const SaveFilesResult = z
   .union([
     z.strictObject({ saved: Count }).meta({ title: "FilesSaved" }),

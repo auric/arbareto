@@ -5,7 +5,7 @@
 // The shell double opens nothing. It records the `shellOpen` frame, so the case reads the copy at the path that the service sent.
 
 import { describe, expect } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { OpenFileResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
@@ -118,7 +118,7 @@ describe("revision copies (plan.md D6, SC-006)", () => {
           [{ result: "refused", reason: "dangerous" }, failedWith({ reason: "dangerous" })],
           [{ result: "refused", reason: "link" }, failedWith({ reason: "link" })],
           [{ result: "absent" }, failedWith({ reason: "absent" })],
-          [{ result: "failed", win32: 5 }, failedWith({ win32: 5 })],
+          [{ result: "failed", hresult: 0x80070005 }, failedWith({ hresult: 0x80070005 })],
           [{ result: "canceled" }, { state: "canceled", code: "CANCELED", result: undefined }],
         ] as const) {
           service.runner.inject.shellOpen = () => reply;
@@ -165,6 +165,59 @@ describe("revision copies (plan.md D6, SC-006)", () => {
         expect(service.runner.calls.filter((c) => c.arguments.includes("cat-file")).length).toBe(0);
       },
       { revisionsFolder: fixtureDir("f013-rows-revisions") },
+    );
+  }, TIMEOUT_MS);
+
+  // Contract Δ7: a listing path with a component that fails the channel `Component` schema refuses before any shell frame.
+  caseTest(TASK, "a crafted tree entry a\\..\\..\\y.exe refuses UNKNOWN_TARGET path for Open working file and for reveal, with no shellOpen and no reveal frame", SHELL, async () => {
+    const t = tools("crafted");
+    const repo = init("f013-crafted");
+    const c1 = commit(repo, { "a.txt": "a\n" }, "c1");
+    const blob = g(repo, ["hash-object", "-w", "--no-filters", "--stdin"], "x\n").toString("utf8").trim();
+    const crafted = "a\\..\\..\\y.exe";
+    const tree = g(repo, ["mktree"], `100644 blob ${blob}\t${crafted}\n`).toString("utf8").trim();
+    const c2 = g(repo, ["commit-tree", tree, "-p", c1, "-m", "c2"]).toString("utf8").trim();
+    g(repo, ["update-ref", "refs/heads/crafted", c2]);
+    await withTools(
+      "crafted",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        await trusted(service, v.repositoryId, "open");
+        const l = await listingOf(service, v, c2);
+        const fileId = fileIdOf(l, Buffer.from(crafted));
+        const before = service.runner.frames.length;
+        const open = await service.request("openFile", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileId }, version: "working", verb: "open" });
+        const reveal = await service.request("revealPath", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileId } });
+        expect({ open: outcome(open), reveal: outcome(reveal) }).toEqual({
+          open: { state: "rejected", code: "UNKNOWN_TARGET", result: { reason: "path" } },
+          reveal: { state: "rejected", code: "UNKNOWN_TARGET", result: { reason: "path" } },
+        });
+        expect(service.runner.frames.slice(before).filter((f) => f.type === "shellOpen" || f.type === "reveal")).toEqual([]);
+      },
+      { revisionsFolder: fixtureDir("f013-crafted-revisions") },
+    );
+  }, TIMEOUT_MS);
+
+  // Contract Δ7: a local write failure gives WORKBENCH_UNAVAILABLE with the REPLACE_ERRORS code of its errno, never GIT_FAILED.
+  caseTest(TASK, "a revisions folder below a regular file (ENOTDIR) gives WORKBENCH_UNAVAILABLE {error: other-error} and no shellOpen", SHELL, async () => {
+    const t = tools("local-write");
+    const repo = init("f013-local-write");
+    const c1 = commit(repo, { "a.txt": "a\n" }, "c1");
+    const blocker = join(fixtureDir("f013-local-write-blocker"), "file");
+    writeFileSync(blocker, "");
+    await withTools(
+      "local-write",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        await trusted(service, v.repositoryId, "open");
+        const l = await listingOf(service, v, c1);
+        const before = service.runner.frames.length;
+        expect(outcome(await openVersion(service, v.repositoryId, l, "a.txt"))).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { error: "other-error" } });
+        expect(service.runner.frames.slice(before).filter((f) => f.type === "shellOpen")).toEqual([]);
+      },
+      { revisionsFolder: join(blocker, "revisions") },
     );
   }, TIMEOUT_MS);
 });

@@ -24,7 +24,7 @@ import { createCommitReviewer } from "./commit-review";
 import { createComparisonReader, rawRecord } from "./comparison";
 import { getEnvironment } from "./environment";
 import { createExclusion } from "./exclusion";
-import { createFileTools, type FileToolsOptions } from "./file-tools";
+import { createFileTools, listingParts, type FileToolsOptions } from "./file-tools";
 import { createFilePublisher, fileApproval } from "./file-publish";
 import { createMultiPublisher } from "./multi-publish";
 import { failure, probeGit, revalidateSavedGit, type GitProbeResult } from "./git-installation";
@@ -129,7 +129,8 @@ type ReadResult =
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Feature 004 contract Δ3 `revealPath`: the native path of entry path bytes below the worktree root. A WSL root is its UNC form. Null: the bytes are no valid UTF-8.
-function revealTarget(w: Workspace, bytes: Uint8Array): string | null {
+// Feature 013 contract Δ7: a component that fails the channel `Component` schema gives the UNKNOWN_TARGET value `path`.
+function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path" } | null {
   let text: string;
   try {
     text = strictUtf8.decode(bytes);
@@ -137,7 +138,8 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | null {
     return null;
   }
   // git-status(1): a folder record ends with `/`.
-  return NATIVE.path.join(w.worktreeRoot, ...(text.endsWith("/") ? text.slice(0, -1) : text).split("/"));
+  const parts = listingParts(text.endsWith("/") ? text.slice(0, -1) : text);
+  return parts === null ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...parts);
 }
 
 export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
@@ -714,6 +716,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     const { operationId, signal } = registry.start("revealPath", request.requestId);
     const path = bytes === null ? null : revealTarget(workspace, bytes);
     if (path === null) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
+    if (typeof path !== "string") return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" }, path);
     registry.apply(operationId, { type: "valid-read" });
     const finish = (code: ErrorCode | null, result?: unknown) => {
       if (registry.get(operationId)?.state === "cancel-requested") return registry.apply(operationId, { type: "processes-stopped" });
@@ -721,7 +724,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     };
     // Feature 013 plan.md D10: the History source retries once with the parent folder. A top-level path has no parent below the worktree root.
     const slash = source === null || bytes === null ? -1 : bytes.lastIndexOf(0x2f);
-    const parent = slash < 0 ? null : revealTarget(workspace, bytes!.subarray(0, slash));
+    const above = slash < 0 ? null : revealTarget(workspace, bytes!.subarray(0, slash));
+    const parent = typeof above === "string" ? above : null;
     const ask = (at: string, retry: string | null): void =>
       void runner.reveal({ operationId, repositoryId, path: at }, signal).then(
         (reply) => {

@@ -42,8 +42,7 @@
             "name",
             "deleted",
             "submodule",
-            "link",
-            "folder"
+            "link"
           ]
         }
       },

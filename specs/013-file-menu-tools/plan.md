@@ -41,7 +41,7 @@ Three core choices drive the design (research R6):
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.0.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-10-24", before research and again after Phase 1.
+Checked against principles I to IX of `.specify/memory/constitution.md`, footer "**Version**: 4.0.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-10-24", before research and again after Phase 1. Row VI was checked again against version 4.1.0 (Last Amended 2026-11-28) after the 012 merge.
 
 | Principle | How the design meets it | Status |
 |---|---|---|
@@ -50,7 +50,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | III. Validated boundaries | Three new public operations and two workbench actions with zod schemas (contract Δ1 to Δ3). The renderer sends a listing ID, file IDs, a variant, a version, and a verb. The service resolves every path. The save target comes from the shell's own dialog. Each process has a bound and Cancel. | Pass |
 | IV. Real Git verification | Every story test runs in a real disposable repository with a stub diff tool or Git's own commands as the oracle (D14). Refusal fixtures assert an unchanged index digest and unchanged working bytes. | Pass |
 | V. Untrusted repositories | Two new trust classes, `difftool` and `revision`, and the new trust action `open` (D4). A repository-set tool, filter, `diff.<x>.command`, or `core.fsmonitor` asks first. Open, Open with…, Edit, and the version items follow the trust v2 state: they ask when the repository is untrusted or changed. The `difftool` environment policy strips `GIT_DIFFTOOL_EXTCMD` and the other overrides. Unsafe file types never open through the default verb (D5). File names and paths show as plain text. | Pass, note N-2 |
-| VI. Platform evidence | Packaged Windows tests for the keys, menus, dialogs, process ends, and budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R7 has a probe task. T068 drives an IME composition with F3, F2, and B through CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list. | VI not met: packaged IME unverified. The row adds "user waiver recorded" only after the user gives a waiver, with its date in research R7. The row reads Pass only after the T068 IME case passes and control mutation 8 turns it red (T075). The constitution has no waiver clause (note N-5). |
+| VI. Platform evidence | Packaged Windows tests for the keys, menus, dialogs, process ends, and budgets, through an app-folder copy, so the installed 0.1.5 package stays (WP6). WSL tests on `Ubuntu-26.04` (WP7). Each unverified item of research R7 has a probe task. F3, F2, and B act only on a non-editable focus. T068 takes the constitution 4.1.0 VI record: CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list, starts no composition, and the keys arrive with `isComposing` false. The record cites the engine source. | Pass after the T068 record (note N-5). Take the record again when the WebView2 major version changes. |
 | VII. Accessible and measured | Every new item has a label, a tooltip with its key, an accessible name, visible focus, and a stated reason when unavailable. Submenus work with the keyboard (D11). The user approved the budgets below as proposed on 2026-11-26 (WP0 task T065). T069 measures them on the packaged build and records the CPU seconds and the process-tree private bytes with no budget. It records the first run after start (cold) apart from the later runs (warm). | Pass |
 | VIII. Locked dependencies | No new package and no new crate are planned. A `windows` crate feature change regenerates `Cargo.lock` in the same change (T036). | Pass, after T036 |
 | IX. One planning process | All artifacts stay in `specs/013-file-menu-tools`. The contract lists only deltas. The earlier specs get short "Superseded in part by 013" notes (D15). | Pass |
@@ -61,7 +61,7 @@ Notes from the second check:
 - **N-3 (I, Save as)**: Save as refuses every target inside the worktree root, the Git directory, or the common directory with `in-repository` (user answer of 2026-11-25). So Save as never replaces a working file or a Git file, and it needs no 008 identity checks. The one known limit is a loopback alias that the user picks on purpose (D7).
 - **N-4 (Delivery Gates)**: safety tests (SC-002 to SC-008), trust boundaries (SC-003), accessibility (SC-012), budgets (SC-010), and platform qualification (WP6, WP7) are defined here. Task T074 is the independent review.
 
-- **N-5 (VI, packaged IME)**: Row VI is not met until T068 gives the CDP IME evidence and control mutation 8 turns that case red in T075. Complexity Tracking records it. When the harness cannot drive the composition, T068 stops and asks the user for a waiver. When mutation 8 stays green, T075 stops and asks the user for a waiver. The test does not skip silently. Row VI not met blocks the 013 merge, as the constitution Governance section requires for unresolved violations. Only the T068 and mutation 8 evidence, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap; it does not unblock the merge.
+- **N-5 (VI, packaged IME)**: Constitution 4.1.0 VI sets the IME evidence for a shortcut on a non-editable focus. F3, F2, and B act only on the file list and the diff, which are not editable. Their evidence is the T068 CDP record and the cited engine source (research R7 IME row; the Chromium source that 012 research R8 cites for T045). No IME guard code and no control mutation are needed; T075 runs no mutation 8. When the harness cannot take the record, T068 stops and asks the user, and does not skip silently. Row VI stays open until the record exists. Editable fields keep the full rule.
 
 Row VI is the only open violation. Complexity Tracking records it, and it blocks the 013 merge (note N-5).
 
@@ -161,6 +161,7 @@ Process lane:
 - One `git difftool` process per file, all in the operation's single Job. Cap: `DIFFTOOL_FILES_PER_ACTION` = 10.
 - stdin is a closed pipe and `CeilingLimits` apply (4 h), as for `mergetool`: the TypeScript checks at `git-runner.ts:484` and `:487`, and the Rust `Limits::Ceiling` pairing at `process_requests.rs:4783` and `:4792` admit `difftool` beside `mergetool` (T025, T044, T048). At the ceiling, the Job ends, and the status region shows the 4-hour text of D12 (spec FR-018).
 - The operation ends when all children exit. The status region shows "<n> diff tools open" with Close, which cancels the Job.
+- When `openDifftool` ends in any state, the renderer runs the fresh workspace status read. A tool can change the working file through REMOTE or MERGED (R3 B6), also after Cancel, a failure, or the ceiling.
 - At app close, `close_all` kills the Job (`jobs.rs:786-790`; 001 SC-008). The close prompt names the open diff tools (main-session decision M2). When only diff tools are open, its buttons are "Close tools and exit" and "Stay open", and "Stay open" is the default (user answer of 2026-11-25). When a mutation also runs, the existing mutation prompt keeps its buttons "Interrupt and close" and "Stay open" and adds the line "<n> diff tools are open. Save your changes in them first." (spec FR-019).
 
 ### D4 Trust classes and environment policy
@@ -194,11 +195,11 @@ Guards:
 - Open with…: `SHOpenWithDialog(hwnd, {file, OAIF_EXEC})`.
 - Edit (F4): `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")`. `S_OK` launches with the verb "edit". Any other HRESULT refuses `no-edit-verb`, and the reason names "Open with…". Probe P5 recorded `0x80070483` for a missing verb on the reference PC (U3); the rule needs only `S_OK`. There is no automatic fallback. The check runs at activation. Edit is allowed for dangerous types, because the edit verb opens an editor (P5, T008; note N-2).
 - No Mark of the Web and no `IAttachmentExecute` (research R6.5).
-- A canceled dialog or zone prompt answers `canceled`. P6 (T009) probes only the Open with Cancel code. T037 maps `HRESULT_FROM_WIN32(ERROR_CANCELLED)` to `canceled` and every other failure HRESULT to `failed{win32}`; the Cancel value stays unverified for `SHOpenWithDialog` (research R7 P6). The zone-prompt Cancel code stays unverified (research R7), and T037 and T040 test it through fakes.
+- A canceled dialog or zone prompt answers `canceled`. P6 (T009) probes only the Open with Cancel code. T037 maps `HRESULT_FROM_WIN32(ERROR_CANCELLED)` to `canceled` and every other failure HRESULT to `failed{hresult}`; the Cancel value stays unverified for `SHOpenWithDialog` (research R7 P6). The zone-prompt Cancel code stays unverified (research R7), and T037 and T040 test it through fakes.
 
 Contract:
 - Public `openFile {repositoryId, source: {changesId, fileId} | {entryId}, version: "working" | "revision", verb: "open" | "openWith" | "edit"}`. Edit only on `working`. The service resolves the path. The renderer never sends one.
-- Private `shellOpen {operationId, repositoryId?, path, verb}` with the root at the worktree or at the revisions folder. Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{win32}`.
+- Private `shellOpen {operationId, repositoryId?, path, verb}` with the root at the worktree or at the revisions folder. Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{hresult}`.
 - Win32 lives in a new `src-tauri/src/open_file.rs` behind an injectable trait (as `RevealShow`, `process_requests.rs:168`, and `dialogs::Native`, `dialogs.rs:120-137`).
 
 ### D6 Revision copies ("Open this version")
@@ -228,7 +229,7 @@ Contract:
 - Who writes: the shell writes every saved file relative to the folder handle that it checked and kept open, with the relative `NtCreateFile` pattern (`file_facts::create_relative`, `file_facts.rs:788-811`, `OBJ_DONT_REPARSE`). The service only streams the bytes to the shell. T015 decided the frames (contract Δ4): `saveOpen`, `saveWrite` (at most 64 KiB per frame, acknowledged), and `saveClose`. The shell bounds each item by `REVISION_FILE_BYTES` and the action by `SAVE_TOTAL_BYTES`. On Cancel, the service sends `saveClose` with `cancel`.
 - One file: the shell creates a sibling `.<name>.<uuid>.arbareto-save` below the kept handle with create-new, writes the streamed bytes, then renames it over the target (the dialog prompt was the consent). Cancel or a failure removes the temp file, and the target stays unchanged.
 - Several files: the layout is the paths below the longest common folder, by component. Every component of each target passes `isComponent`, else the action refuses `name` before any write. Any existing target refuses the whole action with `exists` and lists the targets before any write. The shell writes through the no-reparse walk below the kept folder handle, with create-new, and creates folders. Cancel, or a failure to create a file or a folder, removes every file and empty folder that this action created.
-- Bytes and trust as in D6: class `revision`, the component rule, and refusals for submodule, link, deleted, and folder rows.
+- Bytes and trust as in D6: class `revision`, the component rule, and refusals for submodule, link, and deleted rows. A folder row never reaches the service: the History listing runs `diff-tree -r` without `-t`, and the view makes Save as unavailable on a folder row.
 - Limits: `SAVE_FILES_PER_ACTION` 1,000; `REVISION_FILE_BYTES` 512 MiB per file; `SAVE_TOTAL_BYTES` 2 GiB.
 - WSL: the bytes stream through the distro Git pipe.
 
@@ -253,7 +254,7 @@ Run:
 1. `lockRefusal` (`revert.ts:247`).
 2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`. Git's path check refuses `.git` and protectNTFS names. An exit other than 0 gives `GIT_FAILED` with `outputTail` (spec FR-020, main-session decision M7). Nothing is published, and the exit is never classified as `path`.
 3. `publishPart` (`revert.ts:776`).
-4. The shell `fileMove` = `rename_as(parent, handle, name, …, replace=false)` (`file_replace.rs:318-345`, `:459`) on the verified source handle. A failure gives "The index moved. The file did not move: <reason>." The `<reason>` is the D12 text of the reply `target-exists`, `identity`, or `case-only`, or the Win32 code of `failed`.
+4. The shell `fileMove` = `rename_as(parent, handle, name, …, replace=false)` (`file_replace.rs:318-345`, `:459`) on the verified source handle. A failure gives "The index moved. The file did not move: <reason>." The `<reason>` is the D12 text of the reply `target-exists`, `identity`, or `case-only`, or the HRESULT of `failed`. The shell sends `HRESULT_FROM_WIN32` of the `RtlNtStatusToDosError` code of the rename status.
 5. A fresh read decides the outcome.
 
 Dialog: a house dialog with the field "New path", prefilled. The inline checks only help; the service decides. Enter = Rename (not destructive). Esc cancels.
@@ -406,7 +407,7 @@ Packaged tests (app-folder copy, UIA/CDP):
 - A stub save to the working file shows in the Commit view after its refresh (spec FR-015).
 - Open and Edit go to the stub through a test-only HKCU association, removed in `finally` (unverified without a restart, T067). Ctrl+F3 on a `.bat` file starts nothing.
 - UIA drives the native Save dialog.
-- F3, F2, and B during an IME composition do nothing. T068 drives the composition through CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list, not on an editable field. Control mutation 8 must turn this case red (constitution VI, note N-5).
+- F3, F2, and B on the file list: T068 drives CDP `Input.imeSetComposition` on the app-folder copy, with the focus on the file list, not on an editable field. The record must show no composition and the keys with `isComposing` false, and must cite the engine source (constitution 4.1.0 VI, note N-5). No control mutation applies.
 - Keys P7 (T066, WP0) on an app-folder copy built from this branch; the packaged test repeats the key delivery on the 013 build.
 
 WSL (`Ubuntu-26.04`): the difftool stub, the `ln`/`rm` rename, the distro `cat-file`, and the Copy WSL path text.
@@ -419,7 +420,7 @@ Control mutations (each must turn its suite red):
 5. Drop the staged check in Stop tracking.
 6. The page handler claims F3 inside `FILE_TOOL_SCOPE`.
 7. Drop the size bound.
-8. Drop the composing guard of the region handlers (D11, `event.isComposing`). T075 applies the mutation in a scratch copy of the source, never in a tracked file. The scratch copy is a git worktree or an exported tree outside the repository's tracked paths. T075 packages a build of the mutated copy and runs the T068 IME case once on it. The case must turn red. Then T075 packages the unmutated source again and reruns the T068 IME case on that build. Each run prints `ORIGIN` and the SHA-256 of its app. The SHA-256 of the unmutated rebuild must equal the SHA-256 of the evidence run (the first packaged run of T075, which gives the T068 evidence). Research R8 records the result. If the case stays green, the T068 run is no evidence, row VI stays "VI not met: packaged IME unverified", and T075 stops and asks the user for a waiver (note N-5).
+8. Not needed under constitution 4.1.0 VI. F3, F2, and B act only on a non-editable focus, so the T068 CDP record is their IME evidence, and no control mutation applies. T075 runs no mutation 8. The `isComposing` check of the region handlers (D11) stays.
 
 ### D15 Earlier spec lines and docs
 
@@ -508,4 +509,4 @@ No agent context file changes. `CLAUDE.md` stays unchanged.
 
 | Violation | Why it stays | Exit |
 | --- | --- | --- |
-| VI. Platform evidence: packaged IME unverified | No packaged IME result exists yet. The constitution has no waiver clause, so a waiver does not make the row Pass. Row VI not met blocks the 013 merge, as the constitution Governance section requires for unresolved violations. Only the T068 and mutation 8 evidence, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap; it does not unblock the merge. | T068 passes its CDP IME case, and control mutation 8 turns it red in T075 (research R7 IME row). Or the user approves a constitution amendment. |
+| VI. Platform evidence: packaged IME record pending | No T068 record exists yet. Constitution 4.1.0 VI sets the evidence for a shortcut on a non-editable focus: a CDP record and the cited engine source, with no control mutation. | T068 takes the record (research R7 IME row). Take it again when the WebView2 major version changes. |

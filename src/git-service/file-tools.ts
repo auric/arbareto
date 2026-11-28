@@ -25,7 +25,7 @@ import { wslIdentityPath } from "../contracts/wsl-route";
 import { blobFilterProofArgs, diffQuietArgs, difftoolArgs } from "./commands";
 import type { CommitChanges, RawEntry } from "./commit-changes";
 import { createTailCollector } from "./discovery";
-import { createCollector, RunnerRefusal, stepUnits, type Collector, type FileToolsRunner, type GitExit, type GitRunner } from "./git-runner";
+import { createCollector, isDeadlineStop, RunnerRefusal, settleSteps, stepUnits, type Collector, type FileToolsRunner, type GitExit, type GitRunner, type ReplaceError } from "./git-runner";
 import type { OperationRegistry } from "./operations";
 import { contextOf, strictUtf8 } from "./read-steps";
 import type { Workspace } from "./registration";
@@ -93,6 +93,38 @@ type Refusal = { code: ErrorCode; value?: unknown };
 const failed = (code: ErrorCode, value?: unknown): End => ({ kind: "failed", code, ...(value === undefined ? {} : { value }) });
 const unavailable = (reason: string): Refusal => ({ code: "WORKBENCH_UNAVAILABLE", value: { reason } });
 
+// Research R8 errno table. libuv `uv_translate_sys_error` gives EPERM for ERROR_ACCESS_DENIED and EBUSY for ERROR_SHARING_VIOLATION.
+const WRITE_ERRORS = new Map<string, ReplaceError>([
+  ["EACCES", "access-denied"],
+  ["EPERM", "access-denied"],
+  ["EBUSY", "sharing-violation"],
+  ["EIO", "io-error"],
+  ["ENOSPC", "disk-full"],
+  ["EROFS", "read-only-volume"],
+]);
+
+// The REPLACE_ERRORS code of a local fs error. Any other errno, and a missing errno, gives `other-error`.
+export function writeError(error: unknown): ReplaceError {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return (typeof code === "string" ? WRITE_ERRORS.get(code) : undefined) ?? "other-error";
+}
+
+// Contract Δ7: a local write failure gives WORKBENCH_UNAVAILABLE with its code, never GIT_FAILED.
+const local = (code: ReplaceError): End => failed("WORKBENCH_UNAVAILABLE", { error: code });
+
+// The shell removes the revisions folder of the session at its next start (contract Δ4), so a failed removal here changes no end.
+function discard(path: string, recursive = false): void {
+  try {
+    rmSync(path, { recursive, force: true });
+  } catch {}
+}
+
+// Contract Δ7: the components of a Git listing path. Null: a component fails the channel `Component` schema, so a native join could leave the root.
+export function listingParts(rel: string): string[] | null {
+  const parts = rel.split("/");
+  return parts.every((part) => Component.safeParse(part).success) ? parts : null;
+}
+
 // The end of a process step. `null`: the step exited 0.
 function stepEnd(exit: GitExit, signal: AbortSignal): End | null {
   if (signal.aborted) return { kind: "canceled" };
@@ -125,7 +157,7 @@ export function createFileTools(o: FileToolsOptions) {
   const revisionFileBytes = o.limits?.revisionFileBytes ?? REVISION_FILE_BYTES;
   const saveTotalBytes = o.limits?.saveTotalBytes ?? SAVE_TOTAL_BYTES;
 
-  // Data-model §7 read rows: a Cancel that the registry holds wins over every other end (013 WP2 note A5).
+  // Contract Δ7 and data-model §3: a Cancel that the registry holds wins over every other end.
   function finish(operationId: string, end: End): void {
     const state = o.registry.get(operationId)?.state;
     if (state === "cancel-requested" || end.kind === "canceled") {
@@ -149,12 +181,19 @@ export function createFileTools(o: FileToolsOptions) {
     );
   }
 
-  // Contract §7: the listing of the run, then the gate of `kind`.
-  async function gate(r: Run, kind: keyof TrustListing["approvalRequired"]): Promise<{ listing: TrustListing } | End> {
+  // Contract §7: the trust listing of the run.
+  async function listing(r: Run): Promise<{ listing: TrustListing } | End> {
     const listed = await o.trust.listTrust({ operationId: r.operationId, signal: r.signal, workspace: r.w });
     if (!listed.ok) return "stop" in listed ? (listed.stop === "deadline" ? { kind: "deadline" } : { kind: "canceled" }) : failed(listed.code);
+    return { listing: listed.listing };
+  }
+
+  // Contract §7: the listing of the run, then the gate of `kind`.
+  async function gate(r: Run, kind: keyof TrustListing["approvalRequired"]): Promise<{ listing: TrustListing } | End> {
+    const listed = await listing(r);
+    if (!("listing" in listed)) return listed;
     const refused = o.trust.gate(r.w, listed.listing, r.installation, kind);
-    return refused === null ? { listing: listed.listing } : failed(refused);
+    return refused === null ? listed : failed(refused);
   }
 
   // A History file of a retained listing. Contract Δ3: an unknown listing gives UNKNOWN_TARGET, and a `fileId` outside it INVALID_REQUEST.
@@ -226,8 +265,8 @@ export function createFileTools(o: FileToolsOptions) {
             if (reason !== null) return unavailable(reason);
             const path = decode(entry.path);
             const old = entry.oldPath === undefined ? undefined : decode(entry.oldPath);
-            // An argv item is text. The 013 refusals of `openDifftool` hold no `path`, so the 001 comparison code refuses.
-            if (path === null || old === null) return { code: "UNSUPPORTED_COMPARISON" };
+            // An argv item is text (contract Δ7 `path`).
+            if (path === null || old === null) return unavailable("path");
             // Spec FR-011: a variant that compares the parent pairs the rename. "This commit → working file" passes the new path only.
             const paths = payload.variant === "commit-working" || old === undefined ? [path] : [path, old];
             const revs = payload.variant === "parent-commit" ? [base!, oid] : payload.variant === "parent-working" ? [base!] : [oid];
@@ -243,7 +282,7 @@ export function createFileTools(o: FileToolsOptions) {
           if (refused !== null) return refused;
           const path = decode(new Uint8Array(Buffer.from(found.entry.pathBytes, "base64")));
           const source = list === "staged" && found.entry.sourcePathBytes !== undefined ? decode(new Uint8Array(Buffer.from(found.entry.sourcePathBytes, "base64"))) : undefined;
-          if (path === null || source === null) return { code: "UNSUPPORTED_COMPARISON" };
+          if (path === null || source === null) return unavailable("path");
           const paths = source === undefined ? [path] : [path, source];
           files.push({ args: (tool) => difftoolArgs(tool, list === "staged" ? { cached: true } : null, paths) });
         }
@@ -255,8 +294,8 @@ export function createFileTools(o: FileToolsOptions) {
 
   async function runDifftool(r: Run, files: readonly ToolFile[]): Promise<End> {
     const { w, installation, signal, operationId } = r;
-    const listed = await o.trust.listTrust({ operationId, signal, workspace: w });
-    if (!listed.ok) return "stop" in listed ? (listed.stop === "deadline" ? { kind: "deadline" } : { kind: "canceled" }) : failed(listed.code);
+    const listed = await listing(r);
+    if (!("listing" in listed)) return listed;
     // shortcut: a WSL repository checks the exec path with `test -f` in the distro (plan.md D13); T072 adds it, so until then only a command resolves there.
     const execPath = w.wsl === undefined ? NATIVE.path.dirname(installation.executablePath) : null;
     const builtin = (name: string) => execPath !== null && statSync(NATIVE.path.join(execPath, "mergetools", name), { throwIfNoEntry: false })?.isFile() === true;
@@ -271,9 +310,9 @@ export function createFileTools(o: FileToolsOptions) {
     // A WSL repository has no exec-path fact yet, so a name without a command is unknown there, not unknown to Git.
     if ("refused" in tool) return tool.refused === "unknown-difftool" && execPath === null ? failed("UNSUPPORTED_REPOSITORY") : failed("WORKBENCH_UNAVAILABLE", { reason: tool.refused });
     const calls = files.map((f) => f.args(tool.name));
-    // Contract §6 command-line bound, measured for the route of each process. The 013 refusals hold no `limit`, so the 001 bound code refuses.
+    // Contract §6 command-line bound, measured for the route of each process (contract Δ7 `limit`).
     const ctx = { operationId, workspace: w, installation };
-    if (calls.some((args) => stepUnits(ctx, "difftool", args) > WINDOWS_COMMAND_LINE_UNITS) || files.some((f) => f.quiet !== undefined && stepUnits(ctx, "read", f.quiet) > WINDOWS_COMMAND_LINE_UNITS)) return failed("OUTPUT_LIMIT");
+    if (calls.some((args) => stepUnits(ctx, "difftool", args) > WINDOWS_COMMAND_LINE_UNITS) || files.some((f) => f.quiet !== undefined && stepUnits(ctx, "read", f.quiet) > WINDOWS_COMMAND_LINE_UNITS)) return failed("WORKBENCH_UNAVAILABLE", { reason: "limit" });
     const refused = o.trust.gate(w, listed.listing, installation, "difftool");
     if (refused !== null) return failed(refused);
     // Spec FR-013: `git-diff(1)` `--quiet` exits 0 for equal sides and 1 for different sides. Every check runs before any tool starts.
@@ -309,13 +348,14 @@ export function createFileTools(o: FileToolsOptions) {
         report();
       }
     };
-    const ends = await Promise.all(calls.map(child));
-    // 013 WP2 note A5: Cancel and the ceiling win. Then the first failing child in file order decides. A success holds only zeros.
+    // Every child ends before a throw propagates, so the operation never ends while a tool runs.
+    const ends = await settleSteps(calls.map(child), isDeadlineStop);
+    // Data-model §3 and contract Δ7: Cancel and the ceiling win. Then the first failing child in file order decides. A success holds only zeros.
+    // Contract Δ4 "Byte caps": a `difftool` child never counts toward the diagnostic budget, so it never gives OUTPUT_LIMIT.
     if (signal.aborted) return { kind: "canceled" };
     if (ends.some((e) => e.exit?.deadline !== undefined)) return { kind: "deadline" };
     const refusal = ends.find((e) => e.refused !== undefined);
     if (refusal !== undefined) return failed(refusal.refused!);
-    if (ends.some((e) => e.exit?.diagnosticLimit)) return failed("OUTPUT_LIMIT");
     const first = ends.find((e) => e.exit?.exitCode !== 0);
     if (first !== undefined) return failed("GIT_FAILED", { outputTail: difftoolTail(first.tail) });
     return { kind: "succeeded", value: { exits: ends.map(() => 0) } };
@@ -325,19 +365,24 @@ export function createFileTools(o: FileToolsOptions) {
 
   // Streams `cat-file --filters --path=<path> <oid>` into a new file. Above `max` bytes, the runner stops Git. Every end but `null` removes the file.
   async function writeVersion(r: Run, path: string, oid: string, file: string, max: number): Promise<{ size: number } | End> {
-    const fd = openSync(file, "wx");
+    let fd: number;
+    try {
+      fd = openSync(file, "wx");
+    } catch (error) {
+      return local(writeError(error));
+    }
     let size = 0;
     let over = false;
-    let writeFailed = false;
+    const write: { failed: ReplaceError | null } = { failed: null };
     const stdout: Collector = {
       push(chunk) {
         size += chunk.length;
-        if (over || writeFailed) return;
+        if (over || write.failed !== null) return;
         if (size > max) return void (over = true);
         try {
           for (let at = 0; at < chunk.length; ) at += writeSync(fd, chunk, at, chunk.length - at);
-        } catch {
-          writeFailed = true;
+        } catch (error) {
+          write.failed = writeError(error);
         }
       },
       get bytes() {
@@ -346,24 +391,29 @@ export function createFileTools(o: FileToolsOptions) {
       records: 0,
       // A full or failed file stops Git (contract §6 "Byte caps" for the `read` policy).
       get limited() {
-        return over || writeFailed;
+        return over || write.failed !== null;
       },
     };
     let exit: GitExit | null = null;
     try {
       exit = await o.runner.run({ operationId: r.operationId, context: contextOf(r.w), arguments: blobFilterProofArgs(path, oid, r.w.objectFormat), environmentPolicy: "read", limits: { deadlineMs: GIT_PROCESS_DEADLINE_MS }, stdout, stderr: createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), signal: r.signal });
     } catch (error) {
-      closeSync(fd);
-      rmSync(file, { force: true });
+      try {
+        closeSync(fd);
+      } catch {}
+      discard(file);
       if (error instanceof RunnerRefusal) return failed(error.code);
       if (r.signal.aborted) return { kind: "canceled" };
       throw error;
     }
-    closeSync(fd);
-    // The 013 results hold no form for a local write failure, so it gives GIT_FAILED with no value.
-    const end = writeFailed && !r.signal.aborted ? failed("GIT_FAILED") : over && !r.signal.aborted ? failed("OUTPUT_LIMIT") : stepEnd(exit!, r.signal);
+    try {
+      closeSync(fd);
+    } catch (error) {
+      write.failed ??= writeError(error);
+    }
+    const end = write.failed !== null && !r.signal.aborted ? local(write.failed) : over && !r.signal.aborted ? failed("OUTPUT_LIMIT") : stepEnd(exit!, r.signal);
     if (end === null) return { size };
-    rmSync(file, { force: true });
+    discard(file);
     return end;
   }
 
@@ -411,8 +461,11 @@ export function createFileTools(o: FileToolsOptions) {
         const text = decode(bytes);
         // git-status(1): a folder record ends with `/`. Plan.md D5: on WSL, a Linux name without an exact UNC form refuses `path`.
         const rel = text === null ? null : text.endsWith("/") ? text.slice(0, -1) : text;
-        if (rel === null || (w.wsl !== undefined && wslIdentityPath(w.wsl.distro, `/${rel}`) === null)) return unavailable("path");
-        target = { path: NATIVE.path.join(w.worktreeRoot, ...rel.split("/")), repositoryId: w.repositoryId };
+        if (rel === null) return unavailable("path");
+        const parts = listingParts(rel);
+        if (parts === null) return { code: "UNKNOWN_TARGET", value: { reason: "path" } };
+        if (w.wsl !== undefined && wslIdentityPath(w.wsl.distro, `/${rel}`) === null) return unavailable("path");
+        target = { path: NATIVE.path.join(w.worktreeRoot, ...parts), repositoryId: w.repositoryId };
         return null;
       },
       async (r) => {
@@ -422,10 +475,16 @@ export function createFileTools(o: FileToolsOptions) {
         let open: { path: string; repositoryId?: string };
         if ("blob" in target!) {
           const { blob } = target;
-          const file = NATIVE.path.join(newFolder(), blob.name);
+          let folder: string;
+          try {
+            folder = newFolder();
+          } catch (error) {
+            return local(writeError(error));
+          }
+          const file = NATIVE.path.join(folder, blob.name);
           const written = await writeVersion(r, blob.path, blob.oid, file, revisionFileBytes);
           if (!("size" in written)) {
-            rmSync(NATIVE.path.dirname(file), { recursive: true, force: true });
+            discard(folder, true);
             return written;
           }
           // Contract Δ4: without `repositoryId`, the root is the revisions folder of this session.
@@ -435,7 +494,7 @@ export function createFileTools(o: FileToolsOptions) {
         if (reply.result === "opened") return { kind: "succeeded" };
         if (reply.result === "canceled") return { kind: "canceled" };
         if (reply.result === "absent") return failed("WORKBENCH_UNAVAILABLE", { reason: "absent" });
-        // Contract Δ7: a shell refusal keeps its reason, and a failed shell call its Win32 code, with WORKBENCH_UNAVAILABLE.
+        // Contract Δ7: a shell refusal keeps its reason, and a failed shell call its HRESULT, with WORKBENCH_UNAVAILABLE.
         const { result: _result, ...value } = reply;
         return failed("WORKBENCH_UNAVAILABLE", value);
       },
@@ -482,7 +541,7 @@ export function createFileTools(o: FileToolsOptions) {
         if (payload.target !== undefined) place = { target: payload.target };
         else {
           const below = layout(parts);
-          // 013 WP2 note A3: the channel `Component` schema decides, before any frame.
+          // Data-model §6: the channel `Component` schema decides, before any frame.
           if (below.some((p) => p.some((c) => !Component.safeParse(c).success))) return unavailable("name");
           place = { folder: payload.folder!, items: below };
         }
@@ -492,18 +551,23 @@ export function createFileTools(o: FileToolsOptions) {
       async (r) => {
         const gated = await gate(r, "revision");
         if (!("listing" in gated)) return gated;
-        const opened = await o.runner.saveOpen({ operationId: r.operationId, repositoryId: w.repositoryId, repository: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory }, ...place! });
-        if (opened.result === "refused") return opened.reason === "limit" ? failed("OUTPUT_LIMIT") : failed("WORKBENCH_UNAVAILABLE", opened.reason === "exists" ? { reason: "exists", paths: opened.paths, more: opened.more } : { reason: opened.reason });
-        if (opened.result === "error") return failed("WORKBENCH_UNAVAILABLE", { error: opened.code, removed: 0 });
-        // Contract Δ4: after `ready`, every end but `done` sends `saveClose` with `cancel`, and the shell removes what the action created.
+        // Contract Δ4: every end but `done`, also a `saveOpen` refusal or error, sends `saveClose` with `cancel`. Only `{error}` takes the count.
         const cancel = async (end: End): Promise<End> => {
           const closed = await o.runner.saveClose({ operationId: r.operationId, end: "cancel" });
           if (closed.result !== "removed") return failed("PROCESS_OWNERSHIP_FAILED");
           if (end.kind === "canceled") return { kind: "canceled", value: { removed: closed.count } };
-          if (end.kind === "failed" && end.code === "WORKBENCH_UNAVAILABLE") return failed("WORKBENCH_UNAVAILABLE", { ...(end.value as object), removed: closed.count });
+          if (end.kind === "failed" && end.code === "WORKBENCH_UNAVAILABLE" && "error" in (end.value as object)) return failed("WORKBENCH_UNAVAILABLE", { ...(end.value as object), removed: closed.count });
           return end;
         };
-        const folder = newFolder();
+        const opened = await o.runner.saveOpen({ operationId: r.operationId, repositoryId: w.repositoryId, repository: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory }, ...place! });
+        if (opened.result === "refused") return await cancel(opened.reason === "limit" ? failed("OUTPUT_LIMIT") : failed("WORKBENCH_UNAVAILABLE", opened.reason === "exists" ? { reason: "exists", paths: opened.paths, more: opened.more } : { reason: opened.reason }));
+        if (opened.result === "error") return await cancel(local(opened.code));
+        let folder: string;
+        try {
+          folder = newFolder();
+        } catch (error) {
+          return await cancel(local(writeError(error)));
+        }
         try {
           let total = 0;
           for (const [i, item] of items.entries()) {
@@ -515,13 +579,16 @@ export function createFileTools(o: FileToolsOptions) {
             total += written.size;
             if (total > saveTotalBytes) return await cancel(failed("OUTPUT_LIMIT"));
             const end = await stream(r, i, spool, written.size);
-            rmSync(spool, { force: true });
+            discard(spool);
             if (end !== null) return await cancel(end);
           }
+          if (r.signal.aborted) return await cancel({ kind: "canceled" });
           const closed = await o.runner.saveClose({ operationId: r.operationId, end: "done" });
+          // Contract Δ7: a Cancel after `done` went out keeps the shell's count. `{saved}` says that the files exist.
+          if (r.signal.aborted) return { kind: "canceled", value: closed.result === "saved" ? { saved: closed.count } : { removed: closed.count } };
           return closed.result === "saved" ? { kind: "succeeded", value: { saved: closed.count } } : failed("PROCESS_OWNERSHIP_FAILED");
         } finally {
-          rmSync(folder, { recursive: true, force: true });
+          discard(folder, true);
         }
       },
     );
@@ -529,13 +596,24 @@ export function createFileTools(o: FileToolsOptions) {
 
   // Contract Δ4 `saveWrite`: frames of at most INLINE_PROCESS_INPUT_BYTES. The next frame goes only after `written`. Null: the item ended.
   async function stream(r: Run, item: number, spool: string, size: number): Promise<End | null> {
-    const fd = openSync(spool, "r");
+    let fd: number;
+    try {
+      fd = openSync(spool, "r");
+    } catch (error) {
+      return local(writeError(error));
+    }
     try {
       const chunk = Buffer.alloc(Math.min(INLINE_PROCESS_INPUT_BYTES, Math.max(size, 1)));
       for (let at = 0; ; ) {
         if (r.signal.aborted) return { kind: "canceled" };
-        const n = size === 0 ? 0 : readSync(fd, chunk, 0, Math.min(chunk.length, size - at), at);
-        if (size > 0 && n === 0) return failed("GIT_FAILED");
+        let n: number;
+        try {
+          n = size === 0 ? 0 : readSync(fd, chunk, 0, Math.min(chunk.length, size - at), at);
+        } catch (error) {
+          return local(writeError(error));
+        }
+        // A spool that ends early has no errno.
+        if (size > 0 && n === 0) return local("other-error");
         at += n;
         const reply = await o.runner.saveWrite({ operationId: r.operationId, item, data: chunk.subarray(0, n).toString("base64"), end: at >= size });
         if (reply.result === "refused") return failed("OUTPUT_LIMIT");
@@ -543,7 +621,9 @@ export function createFileTools(o: FileToolsOptions) {
         if (at >= size) return null;
       }
     } finally {
-      closeSync(fd);
+      try {
+        closeSync(fd);
+      } catch {}
     }
   }
 

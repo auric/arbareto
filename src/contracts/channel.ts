@@ -883,16 +883,17 @@ export const ShadowReply = z.union([
 ]);
 // ---- Feature 013 contract Δ4 replies ----
 
-const Win32Code = z.int().min(0).max(0xffff_ffff);
+// An HRESULT as an unsigned 32-bit value. `fileMove` sends `HRESULT_FROM_WIN32` of its Win32 code.
+const Hresult = z.int().min(0).max(0xffff_ffff);
 export const ShellOpenReply = z.union([
   z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.enum(["opened", "canceled", "absent"]) }).meta({ title: "ShellOpenResult" }),
   z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.literal("refused"), reason: z.enum(["link", "folder", "dangerous", "no-edit-verb", "path"]) }).meta({ title: "ShellOpenRefused" }),
-  z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.literal("failed"), win32: Win32Code }).meta({ title: "ShellOpenFailed" }),
+  z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.literal("failed"), hresult: Hresult }).meta({ title: "ShellOpenFailed" }),
 ]);
 export const FileMoveReply = z.union([
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.enum(["moved"]) }).meta({ title: "FileMoveResult" }),
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("refused"), reason: z.enum(["target-exists", "identity", "case-only"]) }).meta({ title: "FileMoveRefused" }),
-  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("failed"), win32: Win32Code }).meta({ title: "FileMoveFailed" }),
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("failed"), hresult: Hresult }).meta({ title: "FileMoveFailed" }),
 ]);
 // Feature 005 contract Δ5 "Delete confirmation paths": 20 paths, plus a count. It is no output bound, so `limits.ts` does not list it.
 // Feature 008 data-model §9 and contract Δ3 "Refusal value" use the same count. The revert service cuts its file lists to it. 013 `exists` uses it too.

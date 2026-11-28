@@ -1547,7 +1547,7 @@
             "case-only"
           ]
         },
-        "win32": {
+        "hresult": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295

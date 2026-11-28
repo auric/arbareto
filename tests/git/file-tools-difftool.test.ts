@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DIFFTOOL_TAIL_BYTES, DIFFTOOL_TAIL_LINES, SUBMODULE_UPDATE_CEILING_MS } from "../../src/contracts/limits";
+import { DIFFTOOL_TAIL_BYTES, DIFFTOOL_TAIL_LINES, SUBMODULE_UPDATE_CEILING_MS, UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { difftoolTail } from "../../src/git-service/file-tools";
 import { printOrigin } from "../origin";
 import {
@@ -417,5 +417,72 @@ describe("openDifftool ends (plan.md D3 and contract Δ7)", () => {
       stubCalls(t);
     });
   }, TIMEOUT_MS);
-});
 
+  // Contract Δ4 "Byte caps": a diff tool never stops for output volume, so its unsaved edits stay. Its output drains into the bounded tail.
+  caseTest(TASK, "a tool that writes more stderr than the operation diagnostic budget and exits 0 ends succeeded", SHELL, async () => {
+    const t = tools("chatty");
+    const { repo, c2 } = history("chatty", t);
+    await withTools("chatty", t, async (service) => {
+      const v = await viewOf(service, repo);
+      await trusted(service, v.repositoryId);
+      const l = await listingOf(service, v, c2);
+      const noise = new Uint8Array(UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION + 65_536).fill(0x6e);
+      service.runner.inject.stderr = (call) => (call.arguments.includes("difftool") ? noise : undefined);
+      const r = await historyTool(service, v, l, ["a.txt", "bin.dat"], "parent-commit");
+      service.runner.inject.stderr = undefined;
+      expect(outcome(r)).toEqual({ state: "succeeded", code: undefined, result: { exits: [0, 0] } });
+    });
+  }, TIMEOUT_MS);
+
+  // A throw in one child waits for every sibling child (`settleSteps`), so the operation never ends while a tool still runs.
+  caseTest(TASK, "a child whose run throws keeps the operation open while a sibling tool runs; Cancel then ends it CANCELED", SHELL, async () => {
+    const t = tools("throw");
+    const { repo, c2 } = history("throw", t);
+    g(repo, ["config", "diff.tool", "sleepy"]);
+    await withTools("throw", t, async (service) => {
+      const v = await viewOf(service, repo);
+      await trusted(service, v.repositoryId);
+      const l = await listingOf(service, v, c2);
+      service.runner.inject.stdout = (call) => {
+        if (call.arguments.includes("difftool") && call.arguments.at(-1) === "bin.dat") throw new Error("injected runner failure");
+        return undefined;
+      };
+      const requestId = service.send("openDifftool", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileIds: [idOfPath(l, "a.txt"), idOfPath(l, "bin.dat")] }, variant: "parent-commit" });
+      const operationId = await service.operationId(requestId);
+      await until("one running stub", () => Bun.file(t.log).size > 0);
+      await service.cancel(operationId);
+      const r = await service.response(requestId);
+      service.runner.inject.stdout = undefined;
+      expect(outcome(r)).toEqual({ state: "canceled", code: "CANCELED", result: undefined });
+      stubCalls(t);
+    });
+  }, TIMEOUT_MS);
+
+  // T025: the contract §6 command-line bound refuses after the trust listing, before any process of the diff tool.
+  caseTest(TASK, "a path above the Windows command-line bound fails WORKBENCH_UNAVAILABLE limit, and a path that is no strict UTF-8 refuses path; no tool starts", SHELL, async () => {
+    const t = tools("bounds");
+    const repo = repoWithStubs("bounds", t);
+    const c1 = commit(repo, { "a.txt": "a\n" }, "c1");
+    const blob = g(repo, ["hash-object", "-w", "--no-filters", "--stdin"], "x\n").toString("utf8").trim();
+    const long = Array.from({ length: Math.ceil(WINDOWS_COMMAND_LINE_UNITS / 251) + 1 }, (_, i) => `${String(i).padStart(3, "0")}${"d".repeat(247)}`).join("/") + "/f.txt";
+    const bad = Buffer.concat([Buffer.from("bad-"), Uint8Array.of(0xff), Buffer.from(".txt")]);
+    g(repo, ["update-index", "--index-info"], Buffer.concat([Buffer.from(`100644 ${blob}\t${long}\n100644 ${blob}\t`), bad, Buffer.from("\n")]));
+    const tree = g(repo, ["write-tree"]).toString("utf8").trim();
+    const c2 = g(repo, ["commit-tree", tree, "-p", c1, "-m", "c2"]).toString("utf8").trim();
+    g(repo, ["update-ref", "refs/heads/bounds", c2]);
+    await withTools("bounds", t, async (service) => {
+      const v = await viewOf(service, repo);
+      await trusted(service, v.repositoryId);
+      const l = await listingOf(service, v, c2);
+      const at = (bytes: Uint8Array) => l.files.find((f) => f.pathBytes === Buffer.from(bytes).toString("base64"))!.fileId;
+      const send = (fileId: number) => service.request("openDifftool", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileIds: [fileId] }, variant: "parent-commit" });
+      const limit = await send(at(Buffer.from(long)));
+      const path = await send(at(bad));
+      expect({ limit: outcome(limit), path: outcome(path), tools: [...toolCalls(service, limit.operationId), ...toolCalls(service, path.operationId)].length }).toEqual({
+        limit: refused("limit", "failed"),
+        path: refused("path"),
+        tools: 0,
+      });
+    });
+  }, TIMEOUT_MS);
+});

@@ -5,10 +5,12 @@
 // it records the `saveOpen`, `saveWrite`, and `saveClose` frames and returns the replies that a case sets. It writes no file.
 // T038 tests the shell check and the writes.
 
-import { describe, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SaveFilesResult } from "../../src/contracts/envelope";
 import { INLINE_PROCESS_INPUT_BYTES } from "../../src/contracts/limits";
+import * as fileTools from "../../src/git-service/file-tools";
 import { printOrigin } from "../origin";
 import { g, listingOf, outcome, TIMEOUT_MS, tools, viewOf, withTools, type Listed, type Viewed } from "./file-tools-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
@@ -167,7 +169,7 @@ describe("Save as frames (contract Δ4)", () => {
           const before = service.runner.frames.length;
           const r = await save(service, v, l, ["a.txt", "b.txt"], folder());
           const { result: _result, ...value } = reply;
-          expect({ ...outcome(r), writes: saveFrames(service, before).filter((f) => f.type !== "saveOpen").length }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: value, writes: 0 });
+          expect({ ...outcome(r), writes: saveFrames(service, before).filter((f) => f.type === "saveWrite").length }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: value, writes: 0 });
         }
         service.runner.inject.save = (frame) => (frame.type === "saveOpen" ? { result: "refused", reason: "limit" } : undefined);
         expect(outcome(await save(service, v, l, ["a.txt"], target()))).toEqual({ state: "failed", code: "OUTPUT_LIMIT", result: undefined });
@@ -259,6 +261,89 @@ describe("Save as frames (contract Δ4)", () => {
     );
   }, TIMEOUT_MS);
 
+  // Contract Δ4 `saveClose`: after a `saveOpen` refusal or error, the service sends `saveClose cancel`. Only `{error, removed}` carries the count.
+  caseTest(TASK, "after a saveOpen refused or error reply, the service sends saveClose cancel, and the error result carries the shell's removed count", SHELL, async () => {
+    const t = tools("open-replies");
+    const { repo, c1 } = repoOf("open-replies");
+    await withTools(
+      "open-replies",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        const l = await listingOf(service, v, c1);
+        for (const [reply, expected] of [
+          [{ result: "refused", reason: "unreadable" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "unreadable" } }],
+          [{ result: "refused", reason: "limit" }, { state: "failed", code: "OUTPUT_LIMIT", result: undefined }],
+          [{ result: "error", code: "access-denied" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { error: "access-denied", removed: 4 } }],
+        ] as const) {
+          service.runner.inject.save = (frame) => (frame.type === "saveOpen" ? reply : frame.type === "saveClose" ? { result: "removed", count: 4 } : undefined);
+          const before = service.runner.frames.length;
+          const r = await save(service, v, l, ["a.txt", "b.txt"], folder());
+          expect({ ...outcome(r), frames: saveFrames(service, before).map((f) => [f.type, f.end]) }).toEqual({ ...expected, frames: [["saveOpen", undefined], ["saveClose", "cancel"]] });
+        }
+      },
+      extra(),
+    );
+  }, TIMEOUT_MS);
+
+  // Contract Δ7: Cancel before `saveClose done` gives `{removed}`; Cancel after `saveClose done` went out gives `{saved}`, because the files exist.
+  caseTest(TASK, "Cancel at the last saveWrite sends saveClose cancel and gives canceled {removed}; Cancel during saveClose done gives canceled {saved}", SHELL, async () => {
+    const t = tools("cancel-end");
+    const { repo, c1 } = repoOf("cancel-end");
+    await withTools(
+      "cancel-end",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        const l = await listingOf(service, v, c1);
+        for (const [at, expected, close] of [
+          ["last-write", { removed: 2 }, "cancel"],
+          ["close", { saved: 2 }, "done"],
+        ] as const) {
+          const before = service.runner.frames.length;
+          const requestId = service.send("saveFiles", { repositoryId: v.repositoryId, changesId: l.changesId, fileIds: idsOf(l, ["a.txt", "b.txt"]), ...folder() });
+          const operationId = await service.operationId(requestId);
+          service.runner.inject.save = async (frame) => {
+            const last = frame.type === "saveWrite" && frame.item === 1 && frame.end === true;
+            if ((at === "last-write" && last) || (at === "close" && frame.type === "saveClose")) await service.cancel(operationId);
+            if (frame.type !== "saveClose") return undefined;
+            return frame.end === "done" ? { result: "saved", count: 2 } : { result: "removed", count: 2 };
+          };
+          const r = checked(await service.response(requestId));
+          service.runner.inject.save = null;
+          expect({ at, ...outcome(r), close: saveFrames(service, before).filter((f) => f.type === "saveClose").map((f) => f.end) }).toEqual({ at, state: "canceled", code: "CANCELED", result: expected, close: [close] });
+        }
+      },
+      extra(),
+    );
+  }, TIMEOUT_MS);
+
+  // Contract Δ7: a local write failure after `ready` ends through `saveClose cancel` with WORKBENCH_UNAVAILABLE {error, removed}, never GIT_FAILED.
+  caseTest(TASK, "a revisions folder below a regular file (ENOTDIR) after ready gives WORKBENCH_UNAVAILABLE {error: other-error, removed} through saveClose cancel", SHELL, async () => {
+    const t = tools("local-write");
+    const { repo, c1 } = repoOf("local-write");
+    const blocker = join(fixtureDir("f013-save-local-write-blocker"), "file");
+    writeFileSync(blocker, "");
+    await withTools(
+      "local-write",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        const l = await listingOf(service, v, c1);
+        service.runner.inject.save = (frame) => (frame.type === "saveClose" ? { result: "removed", count: 0 } : undefined);
+        const before = service.runner.frames.length;
+        const r = await save(service, v, l, ["a.txt", "b.txt"], folder());
+        expect({ ...outcome(r), frames: saveFrames(service, before).map((f) => [f.type, f.end]) }).toEqual({
+          state: "failed",
+          code: "WORKBENCH_UNAVAILABLE",
+          result: { error: "other-error", removed: 0 },
+          frames: [["saveOpen", undefined], ["saveClose", "cancel"]],
+        });
+      },
+      { revisionsFolder: join(blocker, "revisions") },
+    );
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "submodule, link, and deleted rows refuse before any frame", SHELL, async () => {
     const t = tools("rows");
     const repo = init("f013-save-rows", [["core.symlinks", "false"]]);
@@ -288,4 +373,24 @@ describe("Save as frames (contract Δ4)", () => {
       extra(),
     );
   }, TIMEOUT_MS);
+});
+
+// Research R8: the errno table of the local writes. libuv `uv_translate_sys_error` gives EPERM for ERROR_ACCESS_DENIED and EBUSY for ERROR_SHARING_VIOLATION.
+test("writeError maps each errno of the table exactly, and any other or missing errno to other-error", () => {
+  const writeError = (fileTools as { writeError?: (error: unknown) => string }).writeError;
+  if (writeError === undefined) throw new Error("file-tools.ts exports no writeError");
+  const of = (code: unknown) => writeError(Object.assign(new Error("x"), { code }));
+  expect(["EACCES", "EPERM", "EBUSY", "EIO", "ENOSPC", "EROFS", "ENOTDIR", "EEXIST", "constructor", undefined].map(of)).toEqual([
+    "access-denied",
+    "access-denied",
+    "sharing-violation",
+    "io-error",
+    "disk-full",
+    "read-only-volume",
+    "other-error",
+    "other-error",
+    "other-error",
+    "other-error",
+  ]);
+  expect([writeError(undefined), writeError(null), writeError("EACCES")]).toEqual(["other-error", "other-error", "other-error"]);
 });

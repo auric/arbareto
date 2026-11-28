@@ -39,7 +39,9 @@
             "link",
             "type-changed",
             "untracked",
-            "conflicted"
+            "conflicted",
+            "path",
+            "limit"
           ]
         }
       },

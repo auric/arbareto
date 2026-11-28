@@ -696,11 +696,13 @@ export function createCollector(options: { maxBytes: number; maxRecords?: number
 export function createDiagnosticCounter() {
   const totals = new Map<string, number>();
   type Counted = Pick<GitCall, "operationId" | "environmentPolicy" | "stderr">;
+  // Feature 013 contract Δ4 "Byte caps": a `difftool` child drains into its bounded tail and never counts, so output volume never stops a user's tool.
   const reached = (call: Counted) =>
-    (NETWORK_POLICIES.has(call.environmentPolicy) ? call.stderr.bytes : (totals.get(call.operationId) ?? 0)) >= UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION;
+    call.environmentPolicy !== "difftool" && (NETWORK_POLICIES.has(call.environmentPolicy) ? call.stderr.bytes : (totals.get(call.operationId) ?? 0)) >= UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION;
   return {
     // Counts one forwarded stderr chunk after the collector took it. Returns true when the service must send `cancel`.
     add(call: Counted, bytes: number): boolean {
+      if (call.environmentPolicy === "difftool") return false;
       if (!NETWORK_POLICIES.has(call.environmentPolicy)) totals.set(call.operationId, (totals.get(call.operationId) ?? 0) + bytes);
       return reached(call);
     },

@@ -28,7 +28,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 - One operation ID, one Job, 1 to 10 `git difftool` children.
 - Per file: the argument array of plan D3, the paths (`path`, `oldPath?`), and the equality result for working variants (`differ` from exit 1, `equal` from exit 0).
 - State for the status region: `{operationId, open: n}`. Close = Cancel of the operation.
-- Result, in this order: Cancel gives `CANCELED`, and the 4-hour limit gives `DEADLINE`. Otherwise, any child exit other than 0 gives `GIT_FAILED` with the `outputTail` of the first failing child in file order (`result: {outputTail}`, at most 20 lines, at most 4 KiB, shown as text; contract Δ7). When every child exits 0, the result is `{exits}`, one 0 per file in request order. A success never holds another code.
+- Result, in this order: Cancel gives `CANCELED`, and the 4-hour limit gives `DEADLINE`. Otherwise, any child exit other than 0 gives `GIT_FAILED` with the `outputTail` of the first failing child in file order (`result: {outputTail}`, at most 20 lines, at most 4 KiB, shown as text; contract Δ7). When every child exits 0, the result is `{exits}`, one 0 per file in request order. A success never holds another code. Output volume never ends a tool: its stdout and stderr drain into the bounded tails and never give `OUTPUT_LIMIT` (contract Δ4).
 
 ## 4. Open request (service and shell)
 
@@ -36,7 +36,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 - Private `shellOpen {operationId, repositoryId?, path, verb}`. Root: the worktree or the revisions folder.
 - Service check first: the trust action `open` (plan D4), for both sources. A stored or a session approval passes. The states `untrusted` and `changed` ask before the service sends `shellOpen`. An input-limited listing refuses with the existing trust text.
 - Shell checks in order: the no-reparse walk below the root (a name-surrogate reparse point, by the `NAME_SURROGATE` bit of its tag, `file_facts.rs:1277`, refuses `path` at a folder component; another tag gets the fact of its type at the final component and is not refused for its tag; another tag at a folder component stops the open, gives `Other`, and refuses `path`, as reveal does, spec FR-026, plan D5); final component not a link; not a folder; present; for `open` and `openWith`, `AssocIsDangerous` FALSE; for `edit`, `AssocQueryStringW(ASSOCSTR_COMMAND, ext, "edit")` = `S_OK`.
-- Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{win32}`.
+- Replies: `opened`, `canceled`, `absent`, `refused{reason: link | folder | dangerous | no-edit-verb | path}`, `failed{hresult}`.
 
 ## 5. Revision copy
 
@@ -76,6 +76,8 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | Reason | Actions |
 |---|---|
 | `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable` | `openDifftool` |
+| `path` (a row path that is no strict UTF-8, state `rejected`), `limit` (an argument array above the command-line bound, state `failed`) | `openDifftool` |
+| `UNKNOWN_TARGET` `path` (a listing path with a component that fails the channel `Component` schema) | `openFile` `working`, `revealPath` |
 | `no-difference` | `openDifftool` working variants |
 | `shallow`, `added`, `deleted`, `submodule`, `link`, `type-changed`, `untracked`, `conflicted` | `openDifftool`, `openFile` (`revision`), `saveFiles` as listed in plan D3, D6, D7 |
 | `dangerous` | `openFile` `open`, `openWith`, for `working` and `revision` (two texts, plan D12) |
@@ -99,9 +101,9 @@ Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`
 ## 9. Results
 
 - `openDifftool`: progress phase `difftool` with counter `open` while tools run. At the end: `CANCELED` after Cancel, `DEADLINE` at the 4-hour limit, else `GIT_FAILED{outputTail}` of the first failing child in file order, else `{exits}` with only zeros (contract Δ7).
-- `openFile`: no value on success \| `canceled` \| refusal `{reason}` \| `{win32}` (contract Δ7).
-- `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}` (contract Δ7).
-- `rename-file`: from a fresh read: `renamed` \| `index-only{reason or win32}` \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
+- `openFile`: no value on success \| `canceled` \| refusal `{reason}` \| `{hresult}` \| `{error}` for a local write failure of the revision copy (contract Δ7).
+- `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}`. Cancel after `saveClose done` gives `canceled` with `{saved}`. A local write failure gives `{error, removed}` (contract Δ7).
+- `rename-file`: from a fresh read: `renamed` \| `index-only{reason or hresult}` \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 - `stop-tracking`: from a fresh read: `untracked` \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 
 ## 10. View state (renderer)

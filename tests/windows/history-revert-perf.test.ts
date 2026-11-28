@@ -407,11 +407,22 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   const marked = `document.querySelectorAll('[data-section=changedFiles] [role=treeitem][aria-selected=true]').length`;
 
   // F5 after an external restore. A key during an incomplete read gives the busy reason, so the wait also needs SETTLED (plan.md D10, T029).
+  // F5 also reopens History. history-view.ts `open()` ends with a `text: "none"` read of the kept commit, then selects it. A "none" row has no `subject` and no `textLimit` (contract Δ3).
   async function refreshed(s: Session, label: string): Promise<void> {
+    const kept = await s.c.evaluate<string | null>(selectedRow);
+    if (kept === null || kept === WORKING_ROW || kept === INDEX_ROW) throw new Error(`F5 needs a selected commit to wait for the History reopen: ${kept}`);
     const reads = s.ipc.finished("read_workspace").length;
+    const rowReads = s.ipc.finished("read_history_rows").length;
     await press(s.c, "F5");
     await s.ipc.wait("read_workspace", reads + 1, STEP_LIMIT_MS);
-    await until<boolean>(s.c, `the refreshed state ${label}`, `(${working}) === ${js(label)} && ${SETTLED}`, (v) => v);
+    const end = performance.now() + STEP_LIMIT_MS;
+    for (let n = rowReads + 1; ; n++) {
+      const call = (await s.ipc.wait("read_history_rows", n, Math.max(0, end - performance.now())))[n - 1]!;
+      const reply = await s.ipc.body<{ result?: { target?: string; rows?: Record<string, unknown>[] } }>(call);
+      const row = reply.result?.target === "found" && reply.result.rows?.length === 1 ? reply.result.rows[0]! : null;
+      if (row !== null && row.oid === kept && !("subject" in row) && !("textLimit" in row)) break;
+    }
+    await until<boolean>(s.c, `the refreshed state ${label}`, `(${working}) === ${js(label)} && ${selectedRow} === ${js(kept)} && ${SETTLED}`, (v) => v);
   }
   // Selects commit `oid` by keyboard, then marks its first `n` file rows: Home, Enter selects the first row, Shift+Down extends the range.
   async function target(s: Session, oid: string, n: number): Promise<void> {

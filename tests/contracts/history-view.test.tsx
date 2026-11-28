@@ -13,6 +13,7 @@ import { hoverTooltip } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/HistoryView.tsx", import.meta.dir);
+printOrigin("../../src/frontend/state/history-view.ts", import.meta.dir);
 // `HistoryList.tsx` loads Base UI. Base UI must first evaluate with a DOM (tests/dom.ts).
 registerDom();
 const { createRoot } = await import("react-dom/client");
@@ -310,4 +311,103 @@ describe("row labels", () => {
     expect(subject.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
     expect(option.getAttribute("aria-label")!.startsWith(`HEAD, branch ${LONG}, Branches: ${LONG}, remote-tracking: origin/${LONG}, Change 1`)).toBe(true);
   });
+});
+
+// Spec FR-008 and FR-042: a Refresh keeps the selected commit only while the user did not select another row during the reopen.
+describe("Refresh and a newer keyboard selection", () => {
+  const selectedRow = (host: HTMLElement) => host.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.dataset.rowId ?? null;
+  async function keys(list: HTMLElement, ...names: string[]) {
+    for (const k of names) {
+      await act(async () => void list.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+      await settle();
+    }
+  }
+
+  // While the load is held, the new view serves `loaded` rows. The user's last row and the row below it follow from that.
+  for (const { loaded, moves, last, next } of [
+    { loaded: 3, moves: ["Home", "ArrowDown", "ArrowDown"], last: oid(0), next: oid(1) },
+    { loaded: 0, moves: ["Home", "ArrowDown"], last: INDEX_ROW, next: oid(0) },
+  ]) {
+    test(`a keyboard move while the Refresh load runs wins over the kept commit (${loaded} rows while held)`, async () => {
+      const hold: { load?: boolean } = {};
+      const { fake, view, host, list } = await mount({ loaded, hold });
+      await act(async () => list.focus());
+      await act(async () => view.select(oid(1), 1));
+      await settle();
+      hold.load = true;
+      void view.refresh();
+      await settle();
+      expect(fake.held()).toBe(1);
+      await keys(list, ...moves);
+      expect(selectedRow(host)).toBe(last);
+      const active = list.getAttribute("aria-activedescendant");
+      await act(async () => fake.release());
+      await settle();
+      expect(view.getState().selection?.id).toBe(last);
+      expect(selectedRow(host)).toBe(last);
+      expect(list.getAttribute("aria-activedescendant")).toBe(active);
+      await keys(list, "ArrowDown");
+      expect(selectedRow(host)).toBe(next);
+    });
+
+    test(`without a keyboard move, the Refresh load selects the kept commit (FR-008, ${loaded} rows while held)`, async () => {
+      const hold: { load?: boolean } = {};
+      const { fake, view, host, list } = await mount({ loaded, hold });
+      await act(async () => list.focus());
+      await act(async () => view.select(oid(1), 1));
+      await settle();
+      hold.load = true;
+      void view.refresh();
+      await settle();
+      await act(async () => fake.release());
+      await settle();
+      expect(view.getState().selection?.id).toBe(oid(1));
+      expect(selectedRow(host)).toBe(oid(1));
+    });
+  }
+
+  for (const mode of ["highlight", "filter"] as const) {
+    test(`with a ${mode} search, a keyboard move while the Refresh search runs wins over the kept commit`, async () => {
+      const hold: { search?: boolean } = {};
+      const { fake, view, host, list } = await mount({ matches: () => true, hold });
+      await act(async () => void (await view.search("Commit", mode)));
+      await settle();
+      await act(async () => list.focus());
+      await act(async () => view.select(oid(1), 1));
+      await settle();
+      hold.search = true;
+      void view.refresh();
+      await settle();
+      expect(fake.held()).toBe(1);
+      // The new view serves no row before its search ends.
+      await keys(list, "Home", "ArrowDown");
+      expect(selectedRow(host)).toBe(INDEX_ROW);
+      const active = list.getAttribute("aria-activedescendant");
+      await act(async () => fake.release());
+      await settle();
+      expect(view.getState().search).toMatchObject({ mode, state: "finished" });
+      expect(view.getState().selection?.id).toBe(INDEX_ROW);
+      expect(selectedRow(host)).toBe(INDEX_ROW);
+      expect(list.getAttribute("aria-activedescendant")).toBe(active);
+      await keys(list, "ArrowDown");
+      expect(selectedRow(host)).toBe(oid(0));
+    });
+
+    test(`with a ${mode} search and no keyboard move, the Refresh search keeps the selected commit (FR-008, FR-042)`, async () => {
+      const hold: { search?: boolean } = {};
+      const { fake, view, host, list } = await mount({ matches: () => true, hold });
+      await act(async () => void (await view.search("Commit", mode)));
+      await settle();
+      await act(async () => list.focus());
+      await act(async () => view.select(oid(1), 1));
+      await settle();
+      hold.search = true;
+      void view.refresh();
+      await settle();
+      await act(async () => fake.release());
+      await settle();
+      expect(view.getState().selection?.id).toBe(oid(1));
+      expect(selectedRow(host)).toBe(oid(1));
+    });
+  }
 });

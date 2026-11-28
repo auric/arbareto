@@ -18,7 +18,8 @@ import {
   WHOLE_FILE_STAGE_INPUT_BYTES,
   WINDOWS_COMMAND_LINE_UNITS,
 } from "../contracts/limits";
-import { NATIVE, PATH_RULES } from "../contracts/native-path";
+import { isWindows, NATIVE, PATH_RULES } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { buildRemedyCommand, type RemedyCommand, type RemedyValue } from "../contracts/remedy-command";
 import { buildWslRemedy, routeWslPath } from "../contracts/wsl-route";
 import {
@@ -193,6 +194,8 @@ export async function localFacts(root: string, parts: string[], others: readonly
       const text = decode(other);
       const split = text?.split("/");
       if (split === undefined || split.length !== parts.length || split.some((p, i) => p.length !== parts[i]!.length)) continue;
+      // Contract Δ4 "Windows path names": such a name gets no file call.
+      if (isWindows && windowsPathspecRefusal(text!)) continue;
       try {
         const other = await lstat(NATIVE.path.join(root, ...split), { bigint: true });
         if (noFileId(other.ino, st!.ino) || sameFile(other, st!)) return { type: "unreadable" };
@@ -387,6 +390,8 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
     // Feature 003 contract Δ4: a conflicted entry reads the working facts and the attributes for `decideResolve`, and no diff.
     const conflicted = e.category === "conflicted";
     const readable = text !== null && (e.sourcePathBytes === undefined || source !== null);
+    // Contract Δ4 "Windows path names": such a name gets reason `path` before any Git process or file call. A nested record is checked without its last `/`.
+    const pathspecRefused = isWindows && w.wsl === undefined && text !== null && windowsPathspecRefusal(path[path.length - 1] === 0x2f ? text.slice(0, -1) : text);
 
     const headUnborn = t.snapshot.head.state === "unborn";
     // The blobs of the compared sides. A gitlink names a commit of another repository.
@@ -405,7 +410,8 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
     let firstVersion = null as Checked<WorkingVersion> | null;
     let gitlink = null as GitlinkFact | null;
     try {
-      if (readable) {
+      if (pathspecRefused) working = { type: "unreadable" };
+      else if (readable) {
         const facts = async () => {
           if (parts === null) return;
           if (unreadable) working = { type: "unreadable" };
@@ -490,7 +496,7 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
         });
       // Every refusal before the numstat step needs no diff. A `filter` attribute must refuse before any diff runs a clean filter (contract §4).
       const early = support({ ok: false, completeness: { state: "failed", code: "MALFORMED_GIT_OUTPUT" } }, NO_PATCH, null);
-      const skip = !readable || conflicted || (early.supported === false && early.code === "UNSUPPORTED_COMPARISON");
+      const skip = !readable || pathspecRefused || conflicted || (early.supported === false && early.code === "UNSUPPORTED_COMPARISON");
 
       let rawPatch: Uint8Array = new Uint8Array();
       let patch: PatchResult = NO_PATCH;

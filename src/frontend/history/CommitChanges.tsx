@@ -42,7 +42,7 @@ const READING_FILES = "Arbareto reads the changed files.";
 const READING_DIFF = "Arbareto reads the diff.";
 const BINARY_TEXT = "Binary file. Arbareto does not show its changes.";
 // Contract Δ3 `readCommitFile`: UNSUPPORTED_COMPARISON with the reason `path`.
-const PATH_TEXT = "Arbareto cannot pass this file name to Git, because it is not valid UTF-8.";
+const PATH_TEXT = "This path name is not supported.";
 const STATUS_WORD: Record<Entry["status"], string> = { added: "added", deleted: "deleted", modified: "modified", renamed: "renamed", "type-changed": "type changed" };
 const STATUS_LETTER: Record<Entry["status"], string> = { added: "A", deleted: "D", modified: "M", renamed: "R", "type-changed": "T" };
 // 004 plan.md D16: M in Warning text, A in Added text, D in Removed text, R and T in Text. The letter is text, so color is never the only cue.

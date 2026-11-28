@@ -4,7 +4,7 @@
 // T093: `readComparison` (contract §3, §4, §5, §7; data-model §5). `src/git-service/comparison.ts` comes with T105.
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { COMPARED_RAW_VERSION_BYTES, NATIVE_CHUNK_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { createApprovals } from "../../src/git-service/approvals";
@@ -18,7 +18,7 @@ import { createWorkspaceReader } from "../../src/git-service/status";
 import { parseEolListing } from "../../src/git-service/support";
 import { createTrust } from "../../src/git-service/trust";
 import { fixtureDir, fixtureEnv, serviceEnv, useFixtureRoot } from "./fixture-root";
-import { buildF01, buildF02, buildF03, buildF04, buildF04Stage, buildF05, buildF10, buildF16Comparison, buildF17, buildFileAccepted, put, run, type F04Variant, type Repo } from "./fixtures";
+import { buildF01, buildF02, buildF03, buildF04, buildF04Stage, buildF05, buildF10, buildF16Comparison, buildF17, buildFileAccepted, put, run, writeIndex, type F04Variant, type Repo } from "./fixtures";
 import { indexEntries } from "./git-oracle";
 import {
   applyHunk,
@@ -466,6 +466,53 @@ describe("support decisions (data-model §5)", () => {
         expect({ path, ...outcome(c.response) }).toEqual({ path, ...SUCCEEDED });
         expect({ path, reason: support(c), fileAction: fileAction(c), hunks: c.hunkIds }).toEqual({ path, reason: "path", fileAction: "path", hunks: [] });
       }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Contract "Windows path names". Repository content picks index names, so the cases write the index directly.
+  const indexRepo = (name: string) => {
+    const repo = join(fixtureDir(name), "repo");
+    mkdirSync(repo, { recursive: true });
+    git(repo, ["init", "-q", "-b", "main"]);
+    return { repo, oid: gitText(repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from("one\n") }).trim() };
+  };
+  const PATH_READS = ["check-attr", "ls-files", "diff", "diff-files", "diff-index", "cat-file"];
+
+  caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, or .. gives path before check-attr, ls-files, or a diff`, [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t181-names" }, async (service) => {
+      const { repo, oid } = indexRepo("t181-names");
+      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${repo.replaceAll("/", "\\")}\other`];
+      writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
+      await underTest("comparison");
+      const { repositoryId } = await service.register(repo);
+      const read = await readOk(service, repositoryId);
+      const results: object[] = [];
+      for (const path of names) {
+        for (const category of ["staged", "unstaged"] as const) {
+          const from = service.runner.calls.length;
+          const c = await compare(service, repositoryId, path, category, read);
+          const reads = service.runner.calls.slice(from).filter((x) => x.arguments.some((a) => PATH_READS.includes(a) || a.includes(path))).map((x) => x.arguments.find((a) => PATH_READS.includes(a)) ?? "other");
+          const ok = c.response.state === "succeeded";
+          results.push({ path, category, ...outcome(c.response), reason: ok ? support(c) : null, fileAction: ok ? fileAction(c) : null, hunks: c.hunkIds, reads });
+        }
+      }
+      expect(results).toEqual(names.flatMap((path) => (["staged", "unstaged"] as const).map((category) => ({ path, category, ...SUCCEEDED, reason: "path", fileAction: "path", hunks: [], reads: [] }))));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T181", `Windows path names: another index name with \\ or .. gets no file call, so it does not refuse an ordinary entry`, [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t181-others" }, async (service) => {
+      const { repo, oid } = indexRepo("t181-others");
+      put(repo, "abcd", "two\n");
+      // `..\x` has the component lengths of `abcd`. A file call on it reaches this link of `abcd` outside the worktree.
+      linkSync(join(repo, "abcd"), join(repo, "..", "x"));
+      writeIndex(join(repo, ".git", "index"), [{ name: "abcd", oid }, { name: String.raw`..\x`, oid }]);
+      await underTest("comparison");
+      const { repositoryId } = await service.register(repo);
+      const c = await compare(service, repositoryId, "abcd", "unstaged");
+      expect({ ...outcome(c.response), reason: support(c) }).toEqual({ ...SUCCEEDED, reason: "supported" });
     }),
     TIMEOUT_MS,
   );

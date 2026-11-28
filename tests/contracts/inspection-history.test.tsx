@@ -706,7 +706,7 @@ describe("generation and path refusals", () => {
   test("UNSUPPORTED_COMPARISON with the reason path shows the path text (plan.md D3)", async () => {
     const m = await loaded([{ path: "a.txt" }]);
     await answer(m.double.last("readCommitFile"), failed("UNSUPPORTED_COMPARISON", { reason: "path" }));
-    expect(text(diff(m.host))).toContain("Arbareto cannot pass this file name to Git, because it is not valid UTF-8.");
+    expect(text(diff(m.host))).toContain("This path name is not supported.");
   });
 
   test("no hunk count without hunks, and 1 hunk for one", async () => {

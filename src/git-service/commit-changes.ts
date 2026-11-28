@@ -5,6 +5,8 @@
 
 import type { ErrorCode } from "../contracts/errors";
 import { CANONICAL_DIFF_BYTES, COMMIT_CHANGES_RESULT_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { commitChangesArgs, commitNumstatArgs, commitPatchArgs, emptyTreeArgs, isObjectId, OID_HEX as OID, type ObjectFormat } from "./commands";
 import { parsePatch, unquote } from "./diff-parser";
 import { createCollector, exitKind, settleSteps, type Collector, type GitExit, type GitRunner } from "./git-runner";
@@ -505,6 +507,8 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
         }
       });
       if (names.some((n) => n === null)) return { result: "failed", code: "UNSUPPORTED_COMPARISON", value: { reason: "path" } };
+      // Contract Δ3 "Windows path names": on a Windows host without a WSL route, Git for Windows reads some names as path syntax and resolves them on disk.
+      if (isWindows && t.workspace.wsl === undefined && names.some((n) => windowsPathspecRefusal(n!))) return { result: "failed", code: "UNSUPPORTED_COMPARISON", value: { reason: "path" } };
       const paths = names as string[];
       const patchOut = createCollector({ maxBytes: CANONICAL_DIFF_BYTES + 1 });
       const numstatOut = createCollector({ maxBytes: STATUS_LISTING_BYTES });

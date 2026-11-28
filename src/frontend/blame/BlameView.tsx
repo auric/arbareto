@@ -36,7 +36,7 @@ const REFUSAL: Record<BlameUnavailableReason, (path?: string) => string> = {
   lines: () => "Arbareto does not blame a file with more than 100,000 lines.",
   "ignore-revs-file-missing": (path) => `Git cannot run blame. The file ${path ?? ""} that blame.ignoreRevsFile names does not exist.`,
   "no-previous": () => NO_PREVIOUS,
-  path: () => "Arbareto cannot pass this file name to Git, because it is not valid UTF-8.",
+  path: () => "This path name is not supported.",
 };
 const TOGGLES = [
   ["ignoreWhitespace", "Ignore whitespace"],

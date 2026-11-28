@@ -424,3 +424,29 @@ export function buildBranches(git: string, name: string): BranchesBuilt {
   g(["remote", "remove", "other"]);
   return { repo, origin, oids: o.oids };
 }
+
+// Contract "Windows path names": tree entry names that Git for Windows reads as path syntax, built with `git mktree -z`.
+// `names`: each name and a text file `other` in one root commit. `renamed[n]`: a root commit with `n`, then a commit that renames `n` to `other.txt` and changes line 7.
+// Git blame names `n` as `previous` of line 7. An absolute name or a drive prefix makes Git blame itself fail, so only the relative names get a chain.
+export function buildPathNames(git: string, name: string): { repo: string; names: string[]; commit: string; renamed: Record<string, string> } {
+  const repo = fixturePath(`${name}/repo`);
+  rmSync(repo, { recursive: true, force: true });
+  mkdirSync(repo, { recursive: true });
+  const g = (args: string[], input?: string) => runGit(git, FIXTURE_ROOT, repo, args, { ...(input === undefined ? {} : { input: Buffer.from(input) }), env: { ...FIXED_TIMESTAMPS, GIT_AUTHOR_NAME: "F", GIT_AUTHOR_EMAIL: "f@x.invalid", GIT_COMMITTER_NAME: "F", GIT_COMMITTER_EMAIL: "f@x.invalid" } }).toString().trim();
+  g(["init", "-q", "-b", "main"]);
+  const blob = (text: string) => g(["hash-object", "-w", "--stdin"], text);
+  const tree = (entries: [string, string][]) => g(["mktree", "-z"], entries.map(([n, oid]) => `100644 blob ${oid}\t${n}\0`).join(""));
+  const commit = (t: string, parent?: string) => g(["commit-tree", t, ...(parent === undefined ? [] : ["-p", parent]), "-m", "c"]);
+  const ten = (changed: number[]) => Array.from({ length: 10 }, (_, i) => (changed.includes(i + 1) ? `L${i + 1}` : `l${i + 1}`)).join("\n") + "\n";
+  const names = [String.raw`sub\b`, String.raw`x\..\other`, "..", ".", "C:other", String.raw`${repo.replaceAll("/", "\\")}\other`, String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`];
+  const plain = blob("one\n");
+  g(["update-ref", "refs/heads/main", commit(tree([["other", plain]]))]);
+  const named = commit(tree([["other", plain], ...names.map((n): [string, string] => [n, plain])]));
+  g(["update-ref", "refs/heads/names", named]);
+  const renamed: Record<string, string> = {};
+  for (const [i, n] of names.slice(0, 2).entries()) {
+    renamed[n] = commit(tree([["other.txt", blob(ten([3, 7]))]]), commit(tree([[n, blob(ten([3]))]])));
+    g(["update-ref", `refs/heads/renamed${i}`, renamed[n]!]);
+  }
+  return { repo, names, commit: named, renamed };
+}

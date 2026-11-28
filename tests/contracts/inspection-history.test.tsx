@@ -708,6 +708,63 @@ describe("generation and path refusals", () => {
     expect(labels(m.host)).toEqual(["a.txt, modified"]);
   });
 
+  // 012 T070: a workspace read in flight can hold the newer generation, so the one retry waits for `readsSettled`.
+  const VIEW = fixtureId(0x7001);
+  function waited() {
+    const double = inspectionDouble();
+    let generation = 9;
+    const waits: (() => void)[] = [];
+    const inspection = createInspection(double.bridge, () => ({ ...TARGET(), repositoryGeneration: generation }), () => new Promise<void>((resolve) => void waits.push(resolve)));
+    const sent = () => double.of("readCommitChanges").map((c) => (c.target as { repositoryGeneration: number }).repositoryGeneration);
+    const settleAll = (next: number) => {
+      generation = next;
+      for (const resolve of waits.splice(0)) resolve();
+    };
+    return { double, inspection, sent, settleAll, waits };
+  }
+
+  test("the retry waits until no workspace read is in flight and sends the current generation (T070)", async () => {
+    const { double, inspection, sent, settleAll } = waited();
+    const reading = inspection.readChanges(VIEW, fakeOid(2), 0);
+    await settle();
+    await answer(double.last("readCommitChanges"), failed("REPOSITORY_CHANGED"));
+    expect(sent()).toEqual([9]);
+    expect(inspection.getState().changes?.state).toBe("loading");
+    await act(async () => settleAll(10));
+    await settle();
+    expect(sent()).toEqual([9, 10]);
+    await answer(double.last("readCommitChanges"), succeeded(changesResult(VIEW, fakeOid(2), [{ path: "a.txt" }])));
+    await reading;
+    expect(inspection.getState().changes?.state).toBe("loaded");
+  });
+
+  test("a newer readChanges or a reset during the wait wins; the older read sends no retry (T070)", async () => {
+    const newer = waited();
+    const older = newer.inspection.readChanges(VIEW, fakeOid(2), 0);
+    await settle();
+    await answer(newer.double.last("readCommitChanges"), failed("REPOSITORY_CHANGED"));
+    const second = newer.inspection.readChanges(VIEW, fakeOid(3), 0);
+    await settle();
+    await act(async () => newer.settleAll(10));
+    await settle();
+    expect(newer.double.of("readCommitChanges").map((c) => c.payload.oid)).toEqual([fakeOid(2), fakeOid(3)]);
+    expect(newer.double.canceled).toEqual([]);
+    await answer(newer.double.last("readCommitChanges"), succeeded(changesResult(VIEW, fakeOid(3), [{ path: "b.txt" }])));
+    await Promise.all([older, second]);
+    expect(newer.inspection.getState().changes).toMatchObject({ oid: fakeOid(3), state: "loaded" });
+
+    const reset = waited();
+    const before = reset.inspection.readChanges(VIEW, fakeOid(2), 0);
+    await settle();
+    await answer(reset.double.last("readCommitChanges"), failed("REPOSITORY_CHANGED"));
+    await act(async () => reset.inspection.reset());
+    await act(async () => reset.settleAll(10));
+    await before;
+    await settle();
+    expect(reset.sent()).toEqual([9]);
+    expect(reset.inspection.getState().changes).toBeNull();
+  });
+
   test("UNSUPPORTED_COMPARISON with the reason path shows the path text (plan.md D3)", async () => {
     const m = await loaded([{ path: "a.txt" }]);
     await answer(m.double.last("readCommitFile"), failed("UNSUPPORTED_COMPARISON", { reason: "path" }));

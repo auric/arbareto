@@ -34,6 +34,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
   - `{action: "history-cherry-pick-lines", snapshotId, changesId, fileId, patchId, hunk, lines?}` with the `history-revert-lines` rules.
 - The 6 actions join `REVERT_ACTIONS` (`workbench-review.ts`). They have no trust class (Δ7). The 004 common refusals and the 008 frame apply: `OPERATION_IN_PROGRESS`, `unknown-operation`, `CONFLICTED`, `BUSY`, `LOCKED`.
 - Refusal order: plan.md D7.
+- Windows path names (005 Δ3, research.md R8): the listing reason `path` covers them. It refuses a row whose path or old path fails `namesOf` (`revert.ts`), before any Git process or file call on the row. On a Windows host, `namesOf` applies `isWindowsComponent`, which refuses every name that `windowsPathspecRefusal` refuses. The refusal is `UNSUPPORTED_COMPARISON` with reason `path` and the row path in `files`, also when only the old path fails.
 - Reads, in addition to the 008 reads:
   - The retained listing entry and the retained patch (dm §3). No Git process.
   - `ls-files -z --stage -v -- <paths>` for the entries and the tag letters (`parseIndexListing`). The 008 one-read rule for many paths applies.

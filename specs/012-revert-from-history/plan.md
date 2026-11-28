@@ -363,7 +363,7 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 
 B4 reading (T046): the run budget is the 008 SC-007 formula for every file of the run. The B3 cost is added only for the files that merge. A run without merged files has the 008 formula alone.
 
-B7 reading (T046): Run 0 takes the 008 first-run bound (008 research Decision A).
+B7 reading (T046): Run 0 of each app session takes the 008 first-run bound (008 research Decision A).
 
 ## Open items and reviewer defaults
 

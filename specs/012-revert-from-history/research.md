@@ -501,3 +501,12 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Changes: the six actions do not refresh History at their run end (spec FR-042, plan.md D10). A delete path is `reverted` only after a `deleted` reply (F2, data-model §9). The focus falls back to the file tree when the opener row is gone (F5). The confirm path lists are Tab stops with names. Cherry-pick and reset runs show their own running and expiry texts (plan.md D11). A staged rename outside the row's pair refuses for actions 1 and 3 and both line directions (T019, T062).
 - `bun run test:contracts`: 7263 pass, 0 fail. `bun run test:fast`: 7467 tests, exit 0. WP3 suites: 136 pass, 0 fail. 008 revert suites: 225 pass, 0 fail.
 - Controls: an unconditional `refreshHistory` gives 2 FR-042 tests red. A null focus fallback gives the F5 test red. An always-`reverted` delete gives the F2 test red. With the staged-rename check off, both rename tests are red.
+
+## R8 Windows path names (005 research R19)
+
+- Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.
+- 012 needs no new check. `listingReason` (`history-revert.ts`) refuses a row with reason `path` when `namesOf` fails on its path or old path. Only rows without a listing reason reach a Git process or a file call.
+- On a Windows host, `namesOf` applies `isWindowsComponent` (`windows-name.ts`). It refuses `\`, every `:`, and the empty, `.`, and `..` components. So it refuses every name that `windowsPathspecRefusal` refuses.
+- `namesOf` also applies these host rules on a WSL route. This is stricter than the hotfix rule, which exempts the WSL route. This round does not change it.
+- Evidence (T071): six crafted names and a rename from `sub\b` refuse `path` for the four file actions. No Git argv item, no stdin item, and no `fileFacts` call names them. With the `namesOf` check of `listingReason` off, 27 reviews give `GIT_FAILED` and the case is red.
+- The line actions need the shown patch of `readCommitFile`, which refuses these names (005 Δ3). Without a shown patch, `observeHistory` returns `STALE_SELECTION` before any Git process. This fact comes from a code read; T071 does not run it.

@@ -113,7 +113,7 @@ The WP3 and WP5 results of 2026-11-26 changed these points. They are main-sessio
 - The History actions bind the shown status read. Without a complete read, every action shows the 008 busy reason and sends no review (plan.md D10, tasks.md T029).
 - FR-025, FR-026, FR-063: actions 2 and 4 delete files of any size. The general path list of FR-009 names a delete above 1 MiB, which binds only the size and the last-write time. This point is on the tasks.md T066 user-review list.
 - FR-022a: a collapsed folder keeps the marks of the rows that it hides, as the Changes list does (004 multi-select rule). R or S on a visible marked row acts on all marked rows.
-- Control mutation 18 has a target only when the packaged composition gives keydowns with `isComposing` true (plan.md D13).
+- R, Shift+R, S, and Shift+S act only on a non-editable focus. Their IME evidence follows constitution 4.1.0 VI: no composition starts on that focus, and no control mutation applies (plan.md D13 item 18).
 
 ## User Scenarios & Testing *(mandatory)*
 

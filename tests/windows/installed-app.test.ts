@@ -15,6 +15,8 @@ import {
   InstalledAppRefusal,
   printSystemConfig,
   processRecords,
+  readAppFolder,
+  readUninstallEntry,
   startInstalledApp,
   spawnOwned,
   survivingRecords,
@@ -67,6 +69,28 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     expect(refusal(() => findInstalledApp(() => ({ installLocation: outside, mainBinaryName: "arbareto.exe" }), local))).toBe("ENTRY_INVALID");
     expect(refusal(() => findInstalledApp(() => ({ installLocation: `"${local}"`, mainBinaryName: "..\\elsewhere\\arbareto.exe" }), local))).toBe("ENTRY_INVALID");
     expect(refusal(() => findInstalledApp(() => ({ installLocation: `"${outside}"`, mainBinaryName: "arbareto.exe" }), local))).toBe("OUTSIDE_LOCALAPPDATA");
+  });
+
+  // Feature 012 T042: the app-folder override of the packaged tests.
+  test("readAppFolder gives the quoted ARBARETO_APP_DIR and arbareto.exe, and discovery returns that copy with its digest", () => {
+    const local = fixtureDir("local-copy");
+    const dir = join(local, "app-copy");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "arbareto.exe"), "copy");
+    expect(readAppFolder({ ARBARETO_APP_DIR: dir })).toEqual({ installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" });
+    expect(findInstalledApp(() => readAppFolder({ ARBARETO_APP_DIR: dir }), local)).toEqual({ app: { exe: join(dir, "arbareto.exe"), mainBinaryName: "arbareto.exe", sha256: new Bun.CryptoHasher("sha256").update("copy").digest("hex") } });
+  });
+
+  test("readAppFolder without ARBARETO_APP_DIR reads the uninstall entry", () => {
+    expect(readAppFolder({})).toEqual(readUninstallEntry());
+    expect(readAppFolder({ ARBARETO_APP_DIR: "" })).toEqual(readUninstallEntry());
+  });
+
+  test("an app folder outside LOCALAPPDATA refuses OUTSIDE_LOCALAPPDATA", () => {
+    const local = fixtureDir("local-copy-refuse");
+    const outside = fixtureDir("copy-elsewhere");
+    writeFileSync(join(outside, "arbareto.exe"), "copy");
+    expect(refusal(() => findInstalledApp(() => readAppFolder({ ARBARETO_APP_DIR: outside }), local))).toBe("OUTSIDE_LOCALAPPDATA");
   });
 
   test("the real discovery gives an app or a skip reason", () => {

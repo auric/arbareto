@@ -363,6 +363,8 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 
 B4 reading (T046): the run budget is the 008 SC-007 formula for every file of the run. The B3 cost is added only for the files that merge. A run without merged files has the 008 formula alone.
 
+B7 reading (T046): Run 0 takes the 008 first-run bound (008 research Decision A).
+
 ## Open items and reviewer defaults
 
 - The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). The D11 "Not shown (pending the user's review)" texts, the forward texts, the S and Shift+S keys, and the follow-up boards (T066) wait for the user's review.

@@ -13,7 +13,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
@@ -28,6 +28,7 @@ const caseTimeout = (steps: number, extraMs = 0) => steps * STEP_MS + 2 * PROBE_
 // "Warm, median of 10 runs" (008 research.md R12): one warm-up run, then the counted runs.
 const RUNS = 10;
 const STEP_LIMIT_MS = 60_000;
+const IDLE_POLL_MS = 10;
 const OPEN_WAIT_MS = 120_000;
 const SAMPLE_MS = 250;
 // The 008 memory method: the baseline and the retained value are medians of 5 s windows; the retained window ends 30 s after the run end.
@@ -55,6 +56,9 @@ const B6_STOP_MS = 1_000;
 const B6_OUTCOME_MS = 5_000;
 const B7_PEAK_BYTES = 320 * MIB;
 const B7_RETAINED_BYTES = 32 * MIB;
+// 008 research.md Decision A: the first revert after the app start (run 0) has its own bound. The values are those of 008 revert-perf.test.ts `LIMIT_FIRST_PEAK_BYTES` and `LIMIT_FIRST_RETAINED_BYTES` (008 research.md R15 T089).
+const B7_FIRST_PEAK_BYTES = 400 * MIB;
+const B7_FIRST_RETAINED_BYTES = 164 * MIB;
 const B8_MS = 30_000;
 const B8_SERVICE_BYTES = 64 * MIB;
 // 001 SC-005: the input targets during every review and run (spec FR-048).
@@ -408,13 +412,24 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
 
   // F5 after an external restore. A key during an incomplete read gives the busy reason, so the wait also needs SETTLED (plan.md D10, T029).
   // F5 also reopens History. history-view.ts `open()` ends with a `text: "none"` read of the kept commit, then selects it. A "none" row has no `subject` and no `textLimit` (contract Δ3).
+  // Contract §1 "Renderer request body": the `payload` of the JSON request of a call (as revert-perf.test.ts).
+  async function payloadOf<T>(s: Session, call: IpcCall): Promise<T | undefined> {
+    const { postData, base64Encoded } = (await s.c.send("Network.getRequestPostData", { requestId: call.requestId })) as { postData: string; base64Encoded?: boolean };
+    return (JSON.parse(Buffer.from(postData, base64Encoded ? "base64" : "utf8").toString("utf8")) as { payload?: T }).payload;
+  }
   async function refreshed(s: Session, label: string): Promise<void> {
     const kept = await s.c.evaluate<string | null>(selectedRow);
     if (kept === null || kept === WORKING_ROW || kept === INDEX_ROW) throw new Error(`F5 needs a selected commit to wait for the History reopen: ${kept}`);
-    const reads = s.ipc.finished("read_workspace").length;
+    const calls = s.ipc.calls();
+    let next = calls.length;
     const rowReads = s.ipc.finished("read_history_rows").length;
     await press(s.c, "F5");
-    await s.ipc.wait("read_workspace", reads + 1, STEP_LIMIT_MS);
+    // requests.ts `refresh`: only F5 sends `readWorkspace` with `refresh: true`. A change poll reply does not end this wait.
+    let f5: IpcTiming | undefined;
+    for (const end = performance.now() + STEP_LIMIT_MS; f5?.end == null; await Bun.sleep(IDLE_POLL_MS)) {
+      for (; f5 === undefined && next < calls.length; next++) if (calls[next]!.command === "read_workspace" && (await payloadOf<{ refresh?: unknown }>(s, calls[next]!))?.refresh === true) f5 = calls[next];
+      if (performance.now() >= end) throw new Error(`F5 ${label}: no refresh read_workspace reply within ${STEP_LIMIT_MS} ms`);
+    }
     const end = performance.now() + STEP_LIMIT_MS;
     for (let n = rowReads + 1; ; n++) {
       const call = (await s.ipc.wait("read_history_rows", n, Math.max(0, end - performance.now())))[n - 1]!;
@@ -558,7 +573,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   // ---- The limit: 10,000 files, memory (B7), and Cancel (B6) ----
 
   test.skipIf(reason !== null)(
-    `SC-010 B4, B6, B7: actions 1 and 3 on ${fmt.format(LIMIT_FILES)} files end within B4, the process tree rises by at most 320 MiB and keeps at most 32 MiB 30 s after each run, and Cancel shows ${js(RECONCILING)} within 1 s and the outcome within 5 s (median of ${RUNS})`,
+    `SC-010 B4, B6, B7: actions 1 and 3 on ${fmt.format(LIMIT_FILES)} files end within B4, the process tree rises by at most 320 MiB and keeps at most 32 MiB 30 s after each run (the first run: 400 MiB and 164 MiB), and Cancel shows ${js(RECONCILING)} within 1 s and the outcome within 5 s (median of ${RUNS})`,
     async () => {
       const w = build("perf-limit", LIMIT_FILES, false);
       const head = rev(w.repo, "HEAD");
@@ -577,11 +592,15 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             await target(s, a.commit(w), LIMIT_FILES);
             const r = await runOnce(s, a.key, 0, title, probe, clean, LIMIT_RUN_MS);
             const grown = await growth(sampler, r.confirmAt, r.endAt);
-            console.log(`OBSERVATION ${TASK}: B7 ${a.name} run ${run}: growth ${mib(grown.growth)} MiB, retained ${mib(grown.retained)} MiB`);
+            // The first revert of this app session is run 0 of the first action.
+            const first = run === 0 && a === ACTIONS[0];
+            const peak = first ? B7_FIRST_PEAK_BYTES : B7_PEAK_BYTES;
+            const retained = first ? B7_FIRST_RETAINED_BYTES : B7_RETAINED_BYTES;
+            console.log(`OBSERVATION ${TASK}: B7 ${a.name} run ${run}: growth ${mib(grown.growth)} MiB (budget ${mib(peak)} MiB), retained ${mib(grown.retained)} MiB (budget ${mib(retained)} MiB)`);
             if (r.inputs) {
               if (!inputsOk(r.inputs.review) || !inputsOk(r.inputs.run)) failures.push(`${a.name} limit: SC-005 ${js(r.inputs)}`);
             } else {
-              if (grown.growth > B7_PEAK_BYTES || grown.retained > B7_RETAINED_BYTES) failures.push(`${a.name} limit run ${run}: B7 growth ${mib(grown.growth)} MiB, retained ${mib(grown.retained)} MiB`);
+              if (grown.growth > peak || grown.retained > retained) failures.push(`${a.name} limit run ${run}: B7 growth ${mib(grown.growth)} MiB, retained ${mib(grown.retained)} MiB`);
               if (run > 0) ends.push(r.end);
             }
             restore(w);

@@ -203,12 +203,13 @@ description: "Task list for the Revert from History feature"
 ### Later cleanup (LOW)
 
 - [ ] T069 LOW lint cleanup: `tsc --noUnusedLocals` flags the unused `SLASH` (`src/git-service/revert.ts:126`), the unused `requests` (`src/frontend/app/Workbench.tsx:1581`), and unused names in 002 test files. Remove these names. Then `bun run typecheck` and `bun run test:contracts` stay green. No feature dependency; it blocks nothing.
+- [ ] T070 LOW History open retry (002 FR-008, 001 contract §9 rule, found by the T046 10,000-file run): F5 sent `openHistory` with the renderer generation while a change read held the newer one, so the one retry also got `REPOSITORY_CHANGED`. The retry in `src/frontend/state/history-view.ts` `open()` now waits for `readsSettled()` of `src/frontend/state/requests.ts` and sends the generation of the last workspace read reply. It keeps one retry and no timer. Test: `tests/contracts/history-view.test.tsx` "History open retry". Tick only with the green run recorded. No feature dependency; it blocks nothing.
 
 ---
 
 ## Dependencies and parallel work
 
-- WP0 (T001 to T005) blocks everything. T004 (mockup) blocks WP5 only. T066 (follow-up boards) blocks nothing. T069 (LOW lint cleanup) depends on nothing and blocks nothing.
+- WP0 (T001 to T005) blocks everything. T004 (mockup) blocks WP5 only. T066 (follow-up boards) blocks nothing. T069 (LOW lint cleanup) and T070 (LOW History open retry) depend on nothing and block nothing.
 - WPd0 (T053 to T055) follows WP0. WPd1 (T056 to T058) follows WP1 and T053.
 - WP1 (T006 to T008) and WPd1 block WP2 and WP5.
 - WP2 (T009 to T015) blocks WP3.

@@ -8,18 +8,22 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { createFake, oid, stubLayout, TARGET, type FakeOptions } from "./history-fake";
+import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
+import type { BridgeResponse } from "../../src/frontend/bridge";
+import { createFake, oid, stubLayout, TARGET, viewIdOf, type FakeOptions } from "./history-fake";
 import { hoverTooltip } from "./sync-fake";
 
 printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/HistoryView.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/history-view.ts", import.meta.dir);
+printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
 // `HistoryList.tsx` loads Base UI. Base UI must first evaluate with a DOM (tests/dom.ts).
 registerDom();
 const { createRoot } = await import("react-dom/client");
 const { HistoryList, fitChips } = await import("../../src/frontend/history/HistoryList");
 const { WORKING_ROW, INDEX_ROW } = await import("../../src/frontend/history/HistoryView");
 const { createHistoryView } = await import("../../src/frontend/state/history-view");
+const { createRequests } = await import("../../src/frontend/state/requests");
 
 let restore: () => void = () => {};
 beforeAll(() => void (restore = stubLayout(800)));
@@ -410,4 +414,111 @@ describe("Refresh and a newer keyboard selection", () => {
       expect(selectedRow(host)).toBe(oid(1));
     });
   }
+});
+
+// 012 T046 run: F5 sent `openHistory` while a workspace read held the newer generation. Feature 001 contract §9 rule: REPOSITORY_CHANGED sends one new request with the current generation.
+describe("History open retry", () => {
+  const ok = (result: unknown): BridgeResponse => ({ requestId: "r", state: "succeeded", result });
+  const workspace = (generation: number): WorkspaceSnapshot => ({
+    generation,
+    snapshotId: crypto.randomUUID(),
+    readKind: "full",
+    identity: { worktreeRoot: "C:\repo", gitDirectory: "C:\repo\.git", commonDirectory: "C:\repo\.git", indexPath: "C:\repo\.git\index", objectFormat: "sha1", refFormat: "files" },
+    head: { state: "branch", target: "refs/heads/main", oid: oid(0) },
+    operationState: "normal",
+    recoveryState: "ready",
+    completeness: { state: "complete" },
+    hunkEligibility: { eligible: true },
+    location: { kind: "native" },
+    submoduleNotice: { count: 0, paths: [], filter: "applied" },
+    entryCount: 0,
+    entries: [],
+    cursor: null,
+  });
+
+  // The real request store, wired as `Workbench.tsx` wires it. The test answers each workspace read. The service rejects an older generation.
+  async function opened() {
+    const fake = createFake({ total: 3, loaded: 3 });
+    const reads: ((response: BridgeResponse) => void)[] = [];
+    const never = () => new Promise<BridgeResponse>(() => {});
+    const requests = createRequests({
+      bridge: { restoreWorkspace: never, readWorkspace: () => new Promise((resolve) => void reads.push(resolve)), readEntries: never, readRefs: never, readComparison: never, cancel: () => Promise.resolve(ok({})) },
+      clock: { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {} },
+      focus: { hasFocus: () => false, subscribe: () => () => {} },
+    });
+    let service = 9;
+    const sent: number[] = [];
+    const view = createHistoryView(
+      {
+        ...fake.bridge,
+        openHistory: (target, payload, onProgress) => {
+          sent.push(target.repositoryGeneration);
+          const rejected = Promise.resolve<BridgeResponse>({ requestId: "r", state: "rejected", code: "REPOSITORY_CHANGED", repositoryGeneration: service });
+          return requests.track(target.repositoryGeneration < service ? rejected : fake.bridge.openHistory(target, payload, onProgress));
+        },
+      },
+      () => requests.target()!,
+      undefined,
+      requests.readsSettled,
+    );
+    const answer = (generation: number | null) =>
+      reads.shift()!(generation === null ? { requestId: "r", state: "failed", code: "GIT_FAILED" } : { ...ok(workspace(generation)), repositoryGeneration: generation });
+    requests.open({ repositoryId: TARGET().repositoryId, generation: 9, worktreeKey: "e".repeat(64) });
+    answer(9);
+    await settle();
+    await view.open("all", false);
+    view.select(oid(1), 1);
+    await settle();
+    // F5 sends a refresh read and the open together. A change read in flight already moved the service to generation 10.
+    service = 10;
+    requests.refresh();
+    requests.refresh();
+    return { fake, view, sent, answer, reads };
+  }
+
+  test("the retry waits until no workspace read is in flight and sends the generation of the last reply; the kept commit returns", async () => {
+    const { fake, view, sent, answer } = await opened();
+    const opening = view.open("all");
+    await settle();
+    expect(sent).toEqual([9, 9]);
+    expect(view.getState().opening).toBe(true);
+    answer(10);
+    await settle();
+    expect(sent).toEqual([9, 9]);
+    answer(10);
+    await opening;
+    await settle();
+    expect(sent).toEqual([9, 9, 10]);
+    expect(view.getState().openFailure).toBeNull();
+    expect(view.getState().view?.viewId).toBe(viewIdOf(2));
+    expect(fake.of("readHistoryRows")).toContainEqual(expect.objectContaining({ viewId: viewIdOf(2), at: { oid: oid(1) }, text: "none" }));
+    expect(view.getState().selection?.id).toBe(oid(1));
+  });
+
+  test("a retry that the service rejects again keeps openFailure", async () => {
+    const { view, sent, answer } = await opened();
+    const opening = view.open("all");
+    await settle();
+    answer(null);
+    answer(null);
+    await opening;
+    expect(sent).toEqual([9, 9, 9]);
+    expect(view.getState().openFailure?.code).toBe("REPOSITORY_CHANGED");
+  });
+
+  test("a newer open during the wait wins; the older open sends no retry", async () => {
+    const { view, sent, answer } = await opened();
+    const older = view.open("all");
+    await settle();
+    const newer = view.open("all");
+    await settle();
+    expect(sent).toEqual([9, 9, 9]);
+    answer(10);
+    answer(10);
+    await Promise.all([older, newer]);
+    await settle();
+    expect(sent).toEqual([9, 9, 9, 10]);
+    expect(view.getState().openFailure).toBeNull();
+    expect(view.getState().view?.viewId).toBe(viewIdOf(2));
+  });
 });

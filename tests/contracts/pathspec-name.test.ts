@@ -7,7 +7,7 @@ import { printOrigin } from "../origin";
 
 printOrigin("../../src/contracts/pathspec-name.ts", import.meta.dir);
 
-// Feature 014 contract Δ3 "Path names": `is_dir_sep` and `win32_has_dos_drive_prefix` of git-for-windows v2.56.0.windows.2.
+// 005 contract Δ3 "Windows path names" and 005 research R19: `is_dir_sep` and `win32_has_dos_drive_prefix` of git-for-windows v2.56.0.windows.2.
 describe("windowsPathspecRefusal", () => {
   test("a separator, a drive prefix, an empty component, . and .. refuse", () => {
     for (const name of ["C:\\x", "C:x", "a:b", "ä:x", "\\\\host\\share\\x", "\\\\.\\C:\\x", "\\\\?\\C:\\x", "\\x", "sub\\b", "..", ".", "a/../b", "/x", "x:", "a/", "a//b", ""]) {

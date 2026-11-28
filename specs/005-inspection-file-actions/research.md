@@ -877,3 +877,15 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
 - Git Extensions shows a selected submodule in the commit dialog and in the revision diff as a summary: the commit range, the commit counts, the commit subjects, and a dirty state of the submodule work tree.
 - Its file list marks a submodule with local edits, also when the commit is unchanged.
 - Arbareto takes the summary and the mark. It reads the facts from machine-readable output only.
+
+## R19 Windows path names (security audit of 2026-11-28)
+
+- Source: git-for-windows v2.56.0.windows.2. `is_xplatform_dir_sep` (git-compat-util.h:149) takes `/` and `\` as separators. compat/win32/path-utils.h:9 makes it `is_dir_sep`.
+- `win32_has_dos_drive_prefix` (compat/win32/path-utils.c:7) takes a drive prefix: one character and `:`.
+- `prefix_path_gently` (setup.c:117) calls `abspath_part_inside_repo` (setup.c:48) for an absolute pathspec item. That function resolves the name with `strbuf_realpath` before Git refuses it as "outside repository".
+- `--literal-pathspecs` does not stop this. Git reads `\`, a drive prefix, `\\.\`, `\\?\`, and per the source a UNC name as path syntax.
+- Repository content picks these names: a tree entry from `git mktree` or a crafted index entry.
+- The audit found `CreateFileW` and `lstat` calls on such names before the refusal. Its probes used only local names. A network contact for a UNC name is not proven.
+- Decision: on a Windows host without a WSL route, `windowsPathspecRefusal` (`src/contracts/pathspec-name.ts`) refuses such a name before any Git process or file call. It refuses `\`, a drive prefix, and an empty, `.`, or `..` component.
+- Scope in this feature: History diff (`readCommitFile`) and blame (every target, the previous path, and `filename`). Scope in 004: `readComparison`, `choose-side` or `mergetool`, and `applyFiles`. Contract Δ3 and 004 contract Δ4 hold the rule lines.
+- Known limit: Git blame itself follows a rename from such a name in history. An absolute name then makes Git fail, after Git resolved the name. Arbareto cannot stop that step.

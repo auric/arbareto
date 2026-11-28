@@ -44,7 +44,7 @@ export const TEXTS = {
   // Contract Δ9 reasons of both actions.
   reasons: {
     limit: "The path is too long for the Git command line.",
-    path: "The path is not valid UTF-8, so Arbareto cannot give it to Git.",
+    path: "This path name is not supported.",
   } as Readonly<Record<string, string>>,
   // Spec FR-092: a change before the start asks for a refresh.
   stale: "The file or its index stages changed. Select Refresh (F5) and try again.",

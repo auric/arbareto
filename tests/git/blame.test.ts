@@ -11,7 +11,12 @@ import { ReadBlameResult } from "../../src/contracts/envelope";
 import { BLAME_PROGRESS_EVENTS_PER_SECOND, GIT_PROCESS_DEADLINE_MS, HISTORY_PROCESS_DEADLINE_MS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { FIXTURE_HOME, FIXTURE_ROOT, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
-import { blameLarge, buildBlame, buildHistory, buildPatchBounds, buildShallowHistory, copyRepo, gitExit, runGit, type Built } from "./history-diff-fixtures";
+import { createBlameReader } from "../../src/git-service/blame";
+import type { GitRunner } from "../../src/git-service/git-runner";
+import type { Workspace } from "../../src/git-service/registration";
+import type { ReadInstallation } from "../../src/git-service/snapshot";
+import type { Trust } from "../../src/git-service/trust";
+import { blameLarge, buildBlame, buildHistory, buildPatchBounds, buildPathNames, buildShallowHistory, copyRepo, gitExit, runGit, type Built } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
 import { caseTest, openService, siblingDeadline, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
@@ -428,6 +433,67 @@ describe("sources (FR-053)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  // Only a native Windows route reads `\` and a drive prefix as path syntax. POSIX keeps them as name bytes.
+  const WINDOWS = process.platform === "win32";
+  const fileReads = (service: Service, from: number, name: string) =>
+    service.runner.calls.slice(from).filter((c) => ["blame", "ls-tree", "cat-file", "diff"].some((s) => c.arguments.includes(s)) || c.arguments.some((a) => a.includes(name)));
+
+  caseTest("T131", "contract Windows path names: a History source with \\, a drive prefix, an absolute name, ., or .. gives BLAME_UNAVAILABLE path, with no Git process of the file", SHELL, () =>
+    withService("t131-blame-names", async (service) => {
+      const built = buildPathNames(gitPath(), "t131-blame-names");
+      const v = await viewOf(service, built.repo);
+      const names = WINDOWS ? built.names : [];
+      const results: object[] = [];
+      for (const name of names) {
+        const source = await historySource(service, v, built.commit, name);
+        const from = service.runner.calls.length;
+        const blamed = await readBlame(service, v, source);
+        if (blamed.result !== undefined) fits(ReadBlameResult, blamed.result);
+        results.push({ name, state: blamed.state, code: blamed.code, reason: blamed.result?.reason, reads: fileReads(service, from, name).length });
+      }
+      expect(results).toEqual(names.map((name) => ({ name, state: "failed", code: "BLAME_UNAVAILABLE", reason: "path", reads: 0 })));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T131", "contract Windows path names: Blame before this commit refuses a previous path with \\ or .. before any Git process", SHELL, () =>
+    withService("t131-blame-previous", async (service) => {
+      const built = buildPathNames(gitPath(), "t131-blame-previous");
+      const v = await viewOf(service, built.repo);
+      const chains = WINDOWS ? Object.entries(built.renamed) : [];
+      const results: object[] = [];
+      for (const [name, oid] of chains) {
+        const first = await readBlame(service, v, await historySource(service, v, oid, "other.txt"));
+        expect({ name, state: first.state }).toEqual({ name, state: "succeeded" });
+        const at = first.result!.groups.find((g) => g.finalStart <= 7 && 7 < g.finalStart + g.count)!;
+        expect({ name, previous: first.result!.commits[at.commit]!.previous?.pathBytes }).toEqual({ name, previous: b64(name) });
+        const from = service.runner.calls.length;
+        const before = await readBlame(service, v, { blameId: first.result!.blameId, line: 7 });
+        results.push({ name, state: before.state, code: before.code, reason: before.result?.reason, reads: fileReads(service, from, name).length });
+      }
+      expect(results).toEqual(chains.map(([name]) => ({ name, state: "failed", code: "BLAME_UNAVAILABLE", reason: "path", reads: 0 })));
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Git blame cannot follow a refused name to a parent, so no Git output names one as `filename` with a `previous`. A stub runner stands in.
+  caseTest("T131", "contract Windows path names: Blame before this commit refuses a line filename with \\ or a drive prefix before any Git process", [], async () => {
+    let runs = 0;
+    const runner = { run: () => (runs++, Promise.reject(new Error("no Git process expected"))) } as unknown as GitRunner;
+    const reader = createBlameReader({ runner, trust: {} as unknown as Trust });
+    const target = { operationId: "t131", signal: new AbortController().signal, workspace: { objectFormat: "sha1" } as unknown as Workspace, installation: {} as unknown as ReadInstallation };
+    const bytes = (s: string) => new Uint8Array(Buffer.from(s));
+    const names = WINDOWS ? [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`] : [];
+    const results: object[] = [];
+    for (const name of names) {
+      const origin = { oid: "1".repeat(40), author: bytes("F"), authorMail: bytes("<f@x.invalid>"), authorTime: 0, authorTz: "+0000", summary: bytes("c"), boundary: false, previous: { oid: "2".repeat(40), path: bytes("a.txt") }, filename: bytes(name) };
+      const from = runs;
+      const outcome = await reader.readBefore(target, { origin, orig: 1 }, OFF, () => {}).catch((error: Error) => error.message);
+      results.push({ name, outcome, runs: runs - from });
+    }
+    expect(results).toEqual(names.map((name) => ({ name, outcome: { result: "failed", code: "BLAME_UNAVAILABLE", value: { reason: "path" } }, runs: 0 })));
+  });
 });
 
 describe("ignore list (FR-059, FR-060, plan.md D12 step 4, O-9)", () => {

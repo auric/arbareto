@@ -20,6 +20,8 @@ import {
   REGISTERED_DEADLINE_CAP_MS,
   SUBMODULE_WORK_PARALLEL,
 } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { attributeArgs, objectCheckArgs, statusArgs, updateIndexAddArgs, updateIndexInfoArgs } from "./commands";
 import { localFacts, rawRecord, wholeFileRemedy, workingParts } from "./comparison";
 import { createTailCollector } from "./discovery";
@@ -103,6 +105,15 @@ export interface MultiPublisherOptions extends HunkPublisherOptions, Publication
 }
 
 const pathOf = (e: Pick<ChangeEntry, "pathBytes">) => new Uint8Array(Buffer.from(e.pathBytes, "base64"));
+const windowsName = (path: Uint8Array) => {
+  let text: string;
+  try {
+    text = utf8.decode(path[path.length - 1] === SLASH[0] ? path.subarray(0, -1) : path);
+  } catch {
+    return false;
+  }
+  return windowsPathspecRefusal(text);
+};
 const startsWith = (bytes: Uint8Array, prefix: Uint8Array) => bytes.length > prefix.length && Buffer.compare(bytes.subarray(0, prefix.length), prefix) === 0;
 const refusalOrStop = (f: Failure | Stop): Refusal | Stop => (isStop(f) ? f : refusalOf(f));
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
@@ -445,6 +456,9 @@ export function createMultiPublisher(o: MultiPublisherOptions) {
   async function decide(ctx: PublishContext, request: ApplyFilesRequest, s: Snapshot, entries: readonly ChangeEntry[]): Promise<FileItem[] | Refusal | Stop> {
     const w = ctx.workspace;
     const { direction } = request.payload;
+    // 004 contract Δ4 "Windows path names": on a Windows host without a WSL route, Git for Windows reads such a name as path syntax. A folder record is checked without its last `/`.
+    const refused = isWindows && w.wsl === undefined ? entries.find((e) => windowsName(pathOf(e))) : undefined;
+    if (refused !== undefined) return { code: "UNSUPPORTED_COMPARISON", reason: "path", entryId: refused.entryId };
     const policy = await observePolicy(ctx, null);
     if (!("listing" in policy)) return refusalOrStop(policy);
     if (policy.gate !== null) return { code: policy.gate };

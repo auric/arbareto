@@ -193,6 +193,6 @@ Each section names its source. Field names are contract names. "001 data-model ย
 - Scope: a retained comparison or a multi-file item of a moved gitlink (plan D20 rule 2).
 - `head`: the full object ID that `rev-parse --verify -q HEAD` printed inside the submodule. The `readComparison` result carries it as `gitlink: {oid}`.
 - The binding of the 001 data-model ยง6 row "File approval" applies with `working: null`. `head` takes the place of the working-file values.
-- At the comparison read, a failed step 1, 2, or 3 binds no `head`. The decision gives reason `submodule-not-located`. A path that is no valid UTF-8 gives reason `path`.
+- At the comparison read, a failed step 1, 2, or 3 binds no `head`. The decision gives reason `submodule-not-located`. A path that is not valid UTF-8 gives reason `path`.
 - Checkpoints: plan D20 rule 2 steps 1 to 4 run again. Another `head` or a failed step gives `STALE_SELECTION`.
 - Lifetime: the lifetime of its comparison or of its multi-file request.

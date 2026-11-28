@@ -11,8 +11,8 @@ import { MULTI_FILE_ACTION_FILES, STATUS_LISTING_RECORDS } from "../../src/contr
 import { printOrigin } from "../origin";
 import { HOST_SCRIPT, type RecordedCall } from "./bun-runner";
 import { cachedF16Status } from "../windows/fixture-cache";
-import { useFixtureRoot } from "./fixture-root";
-import { buildF04Stage, put } from "./fixtures";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { buildF04Stage, put, writeIndex } from "./fixtures";
 import { indexEntries, rawIndexDigest, workingFileDigests } from "./git-oracle";
 import { candidateFiles, copyRepo, git, gitPath, gitPathOf, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
 import { CANCELED_BEFORE_MARKER, caseTest, heldFacts, keepConfigs, once, siblingDeadline, type Capability, type ChangeEntry, type HunkCheckpoint, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
@@ -232,6 +232,33 @@ describe("refusals stage nothing (spec FR-038 to FR-040)", () => {
       );
       expect((response.result as { entryId?: string }).entryId).toBe(ita);
       expect(callsOf(service, response.operationId!).filter((c) => subcommand(c.arguments) === "update-index")).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // 004 contract Δ4 "Windows path names". Repository content picks index names, so the case writes the index directly.
+  caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, or .. refuses the set with path before check-attr or a file call`, [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t181-multi-names" }, async (service) => {
+      const repo = join(fixtureDir("t181-multi-names"), "repo");
+      mkdirSync(repo, { recursive: true });
+      git(repo, ["init", "-q", "-b", "main"]);
+      const oid = gitText(repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from("one\n") }).trim();
+      put(repo, "ok", "two\n");
+      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${repo.replaceAll("/", "\\")}\other`];
+      writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
+      const { repositoryId } = await service.register(repo);
+      const read = await readOk(service, repositoryId);
+      const entries = await allEntries(service, repositoryId, read);
+      const [ok] = pick(entries, "unstaged", "ok");
+      const results: object[] = [];
+      for (const name of names) {
+        const [entry] = pick(entries, "unstaged", name);
+        // The ordinary entry comes first, so the check covers every entry of the set.
+        const response = await applyFiles(service, repositoryId, read, [ok!.entryId, entry!.entryId], "stage", "selected");
+        const reads = callsOf(service, response.operationId!).filter((c) => c.arguments.some((a) => a === "check-attr" || a === "update-index" || a.includes(name))).length;
+        results.push({ name, ...outcome(response), result: response.result, reads });
+      }
+      expect(results).toEqual(names.map((name) => ({ name, state: "rejected", code: "UNSUPPORTED_COMPARISON", result: { reason: "path", entryId: pick(entries, "unstaged", name)[0]!.entryId }, reads: 0 })));
     }),
     TIMEOUT_MS,
   );

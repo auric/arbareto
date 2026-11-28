@@ -390,7 +390,7 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
     // Feature 003 contract Δ4: a conflicted entry reads the working facts and the attributes for `decideResolve`, and no diff.
     const conflicted = e.category === "conflicted";
     const readable = text !== null && (e.sourcePathBytes === undefined || source !== null);
-    // Contract Δ4 "Windows path names": such a name gets reason `path` before any Git process or file call. A nested record is checked without its last `/`.
+    // Contract Δ4 "Windows path names": such a name gets reason `path` before any Git process or file call that takes the path. The trust listing runs first. A nested record is checked without its last `/`.
     const pathspecRefused = isWindows && w.wsl === undefined && text !== null && windowsPathspecRefusal(path[path.length - 1] === 0x2f ? text.slice(0, -1) : text);
 
     const headUnborn = t.snapshot.head.state === "unborn";

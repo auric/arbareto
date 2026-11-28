@@ -688,7 +688,8 @@ export function createBunRunner(options: BunRunnerOptions) {
     // Runs after each WSL process exits, before its exit reply.
     afterWslExit: null as ((call: GitCall) => Promise<void>) | null,
     // Each walk waits for this promise before it reads (contract §6 "Walks"). `kind` names the request type, such as `fileFacts` or `fileDelete`.
-    holdWalk: null as ((kind: string) => Promise<void>) | null,
+    // A `fileFacts` walk also gives its request. The call is synchronous from the `fileFacts` call.
+    holdWalk: null as ((kind: string, request?: FileFactsRequest) => Promise<void>) | null,
     // Bytes replace the process of a call. No process starts, and the bytes go to stdout in 64 KiB chunks. The exit code is 0, or null after abort, closeJob, or a limited stdout collector of a `read` or `search` call.
     stdout: undefined as ((call: { operationId: string; arguments: readonly string[]; input?: Uint8Array }) => Uint8Array | undefined) | undefined,
     // Bytes replace the process of a call and go to stderr in 64 KiB chunks. They count toward the operation stderr bound, which closes the Job (contract §5, §6).
@@ -1093,7 +1094,7 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Contract §6 "Walks": the walk deadline and an abort end the hold without a value. A Windows read stays synchronous, as in the shell, so no stop interrupts it.
   // A WSL read gets `stopped`, as `run_walk` gets the stop Event (src-tauri/src/wsl.rs:2144).
-  async function walk<T>(signal: AbortSignal, read: (stopped: Promise<WalkStop>) => T | Promise<T>, kind = "walk"): Promise<T | WalkStop> {
+  async function walk<T>(signal: AbortSignal, read: (stopped: Promise<WalkStop>) => T | Promise<T>, kind = "walk", request?: FileFactsRequest): Promise<T | WalkStop> {
     if (signal.aborted) return { stop: "canceled" };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let abort = () => {};
@@ -1104,7 +1105,7 @@ export function createBunRunner(options: BunRunnerOptions) {
       signal.addEventListener("abort", abort, { once: true });
     });
     try {
-      const stop = await Promise.race([(inject.holdWalk?.(kind) ?? Promise.resolve()).then(() => null), stopped]);
+      const stop = await Promise.race([(inject.holdWalk?.(kind, request) ?? Promise.resolve()).then(() => null), stopped]);
       return stop ?? (await read(stopped));
     } finally {
       clearTimeout(timer);
@@ -1996,6 +1997,7 @@ export function createBunRunner(options: BunRunnerOptions) {
           return facts;
         },
         "fileFacts",
+        request,
       );
     },
 

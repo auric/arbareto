@@ -811,25 +811,31 @@ describe("revert files: the reconcile reads the digests in parallel frames and t
     LONG_TIMEOUT_MS,
   );
 
-  caseTest("T083", `200 files: the reconcile runs 2 to ${MULTI_FILE_PROOF_CONCURRENCY} digest frames at once, and every other digest read runs one frame at a time`, SHELL, () =>
+  caseTest("T083", `200 files: the reconcile and the review target digest run 2 to ${MULTI_FILE_PROOF_CONCURRENCY} digest frames at once, and every other digest read runs one frame at a time`, SHELL, () =>
     withService({ name: "t083-lanes" }, async (service) => {
       const repo = changedFiles("lanes", FRAMED);
       const { r, read } = await open(service, repo);
-      const most = { reconcile: 0, other: 0 };
-      let active = 0;
-      // The walk reads after its hold, so each hold keeps one `fileFacts` call open for 50 ms.
-      service.runner.inject.holdWalk = async (kind) => {
-        if (kind !== "fileFacts") return;
-        const key = reconciling(service) ? "reconcile" : "other";
-        most[key] = Math.max(most[key], ++active);
-        await Bun.sleep(50);
-        active--;
+      const most = { reconcile: 0, target: 0, other: 0 };
+      const active = { reconcile: 0, target: 0, other: 0 };
+      // The lanes start their `fileFacts` calls in one synchronous turn, and the hold of each call ends in a later microtask. So the count of open holds needs no timer.
+      // Feature 012 T046: the review target digest (`targetFacts`) is the only `detail` read with `stream`.
+      service.runner.inject.holdWalk = (kind, request) => {
+        if (kind !== "fileFacts") return Promise.resolve();
+        const key = reconciling(service) ? "reconcile" : request?.detail === true && request.stream === true ? "target" : "other";
+        most[key] = Math.max(most[key], ++active[key]);
+        return Promise.resolve().then(() => void active[key]--);
       };
       try {
         const reviewed = await reviewOk(service, r, read, FRAMED.map((p) => idOf(read, p, "unstaged")));
         const done = await run(service, r, reviewed.workbenchToken);
-        const lanes = most.reconcile >= 2 && most.reconcile <= MULTI_FILE_PROOF_CONCURRENCY ? "2 to K" : most.reconcile;
-        expect({ ...outcome(done), counts: done.result?.counts, lanes, other: most.other }).toEqual({ ...SUCCEEDED, counts: { ...NONE, reverted: 200 }, lanes: "2 to K", other: 1 });
+        const lanes = (n: number) => (n >= 2 && n <= MULTI_FILE_PROOF_CONCURRENCY ? "2 to K" : n);
+        expect({ ...outcome(done), counts: done.result?.counts, reconcile: lanes(most.reconcile), target: lanes(most.target), other: most.other }).toEqual({
+          ...SUCCEEDED,
+          counts: { ...NONE, reverted: 200 },
+          reconcile: "2 to K",
+          target: "2 to K",
+          other: 1,
+        });
       } finally {
         service.runner.inject.holdWalk = null;
       }

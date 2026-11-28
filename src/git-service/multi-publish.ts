@@ -19,14 +19,13 @@ import {
   MULTI_FILE_STEP_MS_PER_FILE,
   REGISTERED_DEADLINE_CAP_MS,
   SUBMODULE_WORK_PARALLEL,
-  WINDOWS_COMMAND_LINE_UNITS,
 } from "../contracts/limits";
 import { attributeArgs, objectCheckArgs, statusArgs, updateIndexAddArgs, updateIndexInfoArgs } from "./commands";
 import { localFacts, rawRecord, wholeFileRemedy, workingParts } from "./comparison";
 import { createTailCollector } from "./discovery";
 import { hunkEligibility } from "./eligibility";
 import { blobProof, changedSet, headMoved, indexInfoInput, sameHead } from "./file-publish";
-import { createCollector, firstEnd, isDeadlineStop, RunnerRefusal, stepUnits } from "./git-runner";
+import { createCollector, firstEnd, isDeadlineStop, RunnerRefusal, stepUnits, unitBatches } from "./git-runner";
 import { ownedCandidate } from "./hunk-candidate";
 import {
   besideIndex,
@@ -187,14 +186,8 @@ export async function sameEntries(ctx: PublishContext, installation: ReadInstall
   const args = (batch: string[]) => [...statusArgs(), "--", ...batch];
   // Contract §6: each process stays inside the command-line bound.
   const units = (list: string[]) => stepUnits({ operationId: ctx.operationId, workspace: w, installation }, "read", args(list));
-  const batches: string[][] = [];
-  for (const group of groups) {
-    const texts = group.map((p) => utf8.decode(p));
-    const last = batches.at(-1);
-    if (last !== undefined && units([...last, ...texts]) <= WINDOWS_COMMAND_LINE_UNITS) last.push(...texts);
-    else if (units(texts) <= WINDOWS_COMMAND_LINE_UNITS) batches.push(texts);
-    else return { code: "WORKBENCH_UNAVAILABLE", reason: "path", entryId: a.items[groups.indexOf(group)]!.entry.entryId };
-  }
+  const batches = unitBatches(groups.map((group) => group.map((p) => utf8.decode(p))), units);
+  if (typeof batches === "number") return { code: "WORKBENCH_UNAVAILABLE", reason: "path", entryId: a.items[batches]!.entry.entryId };
   const fresh = new Set<string>();
   for (const batch of batches) {
     const parser = createStatusParser(w.objectFormat);

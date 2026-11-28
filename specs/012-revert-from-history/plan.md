@@ -361,6 +361,8 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 | B7 | Memory at 10,000 files | the 008 budgets: 320 MiB peak, 32 MiB retained |
 | B8 | Reset of one 1 GiB file (action 2 or action 4) | at most 30 s and at most +64 MiB service memory |
 
+B4 reading (T046): the run budget is the 008 SC-007 formula for every file of the run. The B3 cost is added only for the files that merge. A run without merged files has the 008 formula alone.
+
 ## Open items and reviewer defaults
 
 - The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). The D11 "Not shown (pending the user's review)" texts, the forward texts, the S and Shift+S keys, and the follow-up boards (T066) wait for the user's review.

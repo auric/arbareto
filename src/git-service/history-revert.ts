@@ -8,7 +8,7 @@
 import type { ChangeEntry } from "../contracts/envelope";
 import { filterReason } from "../contracts/file-action";
 import { COMPARED_RAW_VERSION_BYTES, MULTI_FILE_ACTION_FILES, MUTATION_RAW_INDEX_BYTES, REVERT_FILE_BYTES, STATUS_LISTING_BYTES, TRUST_DIGEST_FILE_BYTES } from "../contracts/limits";
-import { blobArgs, blobFilterProofArgs, blobWriteArgs, commitNumstatArgs, indexEntryPathArgs, mergeFileArgs, OID_HEX, rawBlobWriteArgs, renormalizeArgs } from "./commands";
+import { blobArgs, blobFilterProofArgs, blobWriteArgs, commitNumstatArgs, indexEntryArgs, indexEntryPathArgs, mergeFileArgs, OID_HEX, rawBlobWriteArgs, renormalizeArgs } from "./commands";
 import { numstatRecords, type Listing, type RawEntry } from "./commit-changes";
 import { parsePatch, type PatchHunk } from "./diff-parser";
 import { IndexFormatError } from "./eligibility";
@@ -127,6 +127,25 @@ async function outsideOf(ctx: WorkbenchContext, common: Common, commit: string):
 async function indexListing(ctx: WorkbenchContext, paths: readonly Uint8Array[]): Promise<Fact<ReturnType<typeof parseIndexListing> & object> | Refused> {
   const batches = pathBatches(ctx, paths, indexEntryPathArgs);
   if (batches === null) return unavailable("path");
+  // Contract Δ3, the 008 one-read rule: paths of more than one batch take one whole-index read. Above MUTATION_RAW_INDEX_BYTES, the batches read them.
+  if (batches.length > 1) {
+    const out = createCollector({ maxBytes: MUTATION_RAW_INDEX_BYTES });
+    const step = await stepOf(ctx, indexEntryArgs(), out);
+    if (!("exit" in step)) return step;
+    // Contract §6 `stop`: a read stops at its collector bound, so its exit code is null.
+    if (!out.limited) {
+      if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+      const parsed = parseIndexListing(out.take(), ctx.workspace.objectFormat);
+      if (parsed === null) return { code: "MALFORMED_GIT_OUTPUT" };
+      const wanted = new Set(paths.map(latin1));
+      // The entries of the literal pathspecs: a wanted path, or an entry below a wanted folder.
+      const listed = (key: string) => {
+        for (let at = key.length; at > 0; at = key.lastIndexOf("/", at - 1)) if (wanted.has(key.slice(0, at))) return true;
+        return false;
+      };
+      return { value: parsed.filter((e) => listed(latin1(e.path))) };
+    }
+  }
   const all: NonNullable<ReturnType<typeof parseIndexListing>> = [];
   for (const batch of batches) {
     const out = createCollector({ maxBytes: MUTATION_RAW_INDEX_BYTES });
@@ -683,11 +702,11 @@ export async function observeHistory(ctx: WorkbenchContext, p: Payload, common: 
 
   // The `checkout` sizes of the new index entries, for the deadlines of plan.md D5a.
   const all = byTree(planned.flatMap((x) => x.plans.map((pp) => ({ ...pp, path: pp.at.path }))));
-  const sources = await blobSizes(ctx, all.flatMap((pp) => (pp.plan.source === null ? [] : [pp.plan.source.oid])));
+  const sources = await blobSizes(ctx, all.flatMap((pp) => (pp.plan.source === null || sizes.value.has(pp.plan.source.oid) ? [] : [pp.plan.source.oid])));
   if (!("value" in sources)) return sources;
   for (const pp of all) {
     if (pp.plan.source === null) continue;
-    const size = sources.value.get(pp.plan.source.oid);
+    const size = sizes.value.get(pp.plan.source.oid) ?? sources.value.get(pp.plan.source.oid);
     if (typeof size !== "number") return { code: "MALFORMED_GIT_OUTPUT" };
     pp.plan.source.size = size;
   }

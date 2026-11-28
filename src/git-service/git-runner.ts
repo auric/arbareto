@@ -344,6 +344,26 @@ export function commandLineUnits(program: string, args: readonly string[]): numb
   return units;
 }
 
+// Contract §6: the groups in order, in batches within the command-line bound. A number is the index of the first group that fits no batch.
+// `units` must measure a fixed command line with the texts appended as arguments. `commandLineUnits` adds one term per argument, so a text adds the same units to any batch.
+export function unitBatches(groups: readonly (readonly string[])[], units: (texts: string[]) => number): string[][] | number {
+  const batches: string[][] = [];
+  let total = 0;
+  for (const [i, texts] of groups.entries()) {
+    const own = texts.reduce((n, text) => n + commandLineUnits("", [text]) - commandLineUnits("", []), 0);
+    const last = batches.at(-1);
+    if (last !== undefined && total + own <= WINDOWS_COMMAND_LINE_UNITS) {
+      last.push(...texts);
+      total += own;
+      continue;
+    }
+    total = units([...texts]);
+    if (total > WINDOWS_COMMAND_LINE_UNITS) return i;
+    batches.push([...texts]);
+  }
+  return batches;
+}
+
 // Contract §11 "Process launch": the `wsl.exe` program and the approved paths of a WSL Git.
 export interface WslLaunch {
   wslExecutable: string;

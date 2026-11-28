@@ -105,12 +105,13 @@ export interface MultiPublisherOptions extends HunkPublisherOptions, Publication
 }
 
 const pathOf = (e: Pick<ChangeEntry, "pathBytes">) => new Uint8Array(Buffer.from(e.pathBytes, "base64"));
+// Bytes that are not valid UTF-8 refuse too: `check-attr --stdin` takes raw bytes, and Git for Windows resolves them on disk.
 const windowsName = (path: Uint8Array) => {
   let text: string;
   try {
     text = utf8.decode(path[path.length - 1] === SLASH[0] ? path.subarray(0, -1) : path);
   } catch {
-    return false;
+    return true;
   }
   return windowsPathspecRefusal(text);
 };

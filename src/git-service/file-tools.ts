@@ -119,10 +119,12 @@ function discard(path: string, recursive = false): void {
   } catch {}
 }
 
-// Contract Δ7: the components of a Git listing path. Null: a component fails the channel `Component` schema, so a native join could leave the root.
-export function listingParts(rel: string): string[] | null {
+// Contract Δ7 and plan.md D5: the components of a Git listing path, checked for the route of the workspace, so a join cannot leave the root.
+// WSL: no component is empty, `.`, or `..`, and the path has an exact UNC form (`wslIdentityPath`). Native: each component passes the channel `Component` schema.
+export function listingParts(w: Pick<Workspace, "wsl">, rel: string): { parts: string[] } | { refused: "wsl" | "native" } {
   const parts = rel.split("/");
-  return parts.every((part) => Component.safeParse(part).success) ? parts : null;
+  if (w.wsl !== undefined) return parts.some((part) => part === "" || part === "." || part === "..") || wslIdentityPath(w.wsl.distro, `/${rel}`) === null ? { refused: "wsl" } : { parts };
+  return parts.every((part) => Component.safeParse(part).success) ? { parts } : { refused: "native" };
 }
 
 // The end of a process step. `null`: the step exited 0.
@@ -462,10 +464,9 @@ export function createFileTools(o: FileToolsOptions) {
         // git-status(1): a folder record ends with `/`. Plan.md D5: on WSL, a Linux name without an exact UNC form refuses `path`.
         const rel = text === null ? null : text.endsWith("/") ? text.slice(0, -1) : text;
         if (rel === null) return unavailable("path");
-        const parts = listingParts(rel);
-        if (parts === null) return { code: "UNKNOWN_TARGET", value: { reason: "path" } };
-        if (w.wsl !== undefined && wslIdentityPath(w.wsl.distro, `/${rel}`) === null) return unavailable("path");
-        target = { path: NATIVE.path.join(w.worktreeRoot, ...parts), repositoryId: w.repositoryId };
+        const checked = listingParts(w, rel);
+        if ("refused" in checked) return checked.refused === "wsl" ? unavailable("path") : { code: "UNKNOWN_TARGET", value: { reason: "path" } };
+        target = { path: NATIVE.path.join(w.worktreeRoot, ...checked.parts), repositoryId: w.repositoryId };
         return null;
       },
       async (r) => {

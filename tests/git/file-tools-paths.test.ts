@@ -4,11 +4,12 @@
 // T023: `revealPath` with the History source `{changesId, fileId}` (plan.md D10). The service resolves the path through the retained listing.
 // On `absent`, it retries once with the parent folder; a second `absent` gives the existing reason. The shell double shows nothing.
 
-import { describe, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { RevealPathResult } from "../../src/contracts/envelope";
-import { NATIVE } from "../../src/contracts/native-path";
+import { isWindows, NATIVE } from "../../src/contracts/native-path";
+import * as fileTools from "../../src/git-service/file-tools";
 import { printOrigin } from "../origin";
 import { idOfPath, listingOf, outcome, TIMEOUT_MS, tools, viewOf, withTools, type Listed, type Viewed } from "./file-tools-harness";
 import { useFixtureRoot } from "./fixture-root";
@@ -17,6 +18,7 @@ import { readOk } from "./hunk-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
+printOrigin("../../src/git-service/file-tools.ts", import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T023";
@@ -65,4 +67,32 @@ describe("revealPath History source (plan.md D10)", () => {
       expect({ ...outcome(unknown), frames: revealed(service, from) }).toEqual({ state: "rejected", code: "UNKNOWN_TARGET", result: undefined, frames: [] });
     });
   }, TIMEOUT_MS);
+});
+
+// Contract Δ7 and plan.md D5: each route checks a listing path with its own rule. WSL refuses `wsl` (WORKBENCH_UNAVAILABLE path for openFile).
+// The native Windows route refuses `native` (UNKNOWN_TARGET path).
+test("listingParts checks a listing path by route: the WSL rule on a WSL route, the native Component rule on the native route", () => {
+  const listingParts = fileTools.listingParts as unknown as (w: { wsl?: { distro: string } }, rel: string) => unknown;
+  const wsl = { wsl: { distro: "Ubuntu-26.04" } };
+  const native = {};
+  const cases: [object, string, unknown][] = [
+    [wsl, "dir/a.txt", { parts: ["dir", "a.txt"] }],
+    [wsl, "dir/aux", { parts: ["dir", "aux"] }],
+    [wsl, "trailing.", { parts: ["trailing."] }],
+    [wsl, "a\\..\\..\\y.exe", { refused: "wsl" }],
+    [wsl, "x:y", { refused: "wsl" }],
+    [wsl, "a/../b", { refused: "wsl" }],
+    [wsl, "a/./b", { refused: "wsl" }],
+    [wsl, "a//b", { refused: "wsl" }],
+    [native, "dir/a.txt", { parts: ["dir", "a.txt"] }],
+    [native, "a/../b", { refused: "native" }],
+    ...(isWindows
+      ? ([
+          [native, "a\\..\\..\\y.exe", { refused: "native" }],
+          [native, "dir/aux", { refused: "native" }],
+          [native, "trailing.", { refused: "native" }],
+        ] as [object, string, unknown][])
+      : []),
+  ];
+  for (const [w, rel, expected] of cases) expect({ route: "wsl" in w ? "wsl" : "native", rel, got: listingParts(w, rel) }).toEqual({ route: "wsl" in w ? "wsl" : "native", rel, got: expected });
 });

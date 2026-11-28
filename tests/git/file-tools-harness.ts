@@ -5,9 +5,10 @@
 // Every service gets `GIT_CONFIG_NOSYSTEM=1` and an empty owned `GIT_CONFIG_GLOBAL` (tasks.md "Harness and tick rules"). The only tools are the stub scripts.
 // No case starts a real diff tool, editor, or console tool, and the shell double opens and writes nothing.
 
-import { expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { expect, spyOn } from "bun:test";
+import * as fs from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { OpenDifftoolResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { fixtureDir, serviceEnv } from "./fixture-root";
@@ -20,7 +21,7 @@ printOrigin("../../src/git-service/file-tools.ts", import.meta.dir);
 export const TIMEOUT_MS = 180_000;
 let made = 0;
 
-// The stub of the harness rules: one block per call, written with one `printf`, so parallel children do not mix their records.
+// The stub of the harness rules: each call writes its block into its own file `<log>.<start ns>.<pid>`, so parallel children never mix their records.
 // Arguments: the log path, the mode, then LOCAL, REMOTE, and MERGED. A relative argument is a working-tree path; an absolute one is a Git temp file.
 // `save` writes REMOTE, which is the real working file in the working variants. `sleep` waits, so a Cancel or the ceiling must end it.
 const STUB = `#!/bin/sh
@@ -31,7 +32,7 @@ for p in "$@"; do
   if [ "$p" = /dev/null ]; then s=null; elif [ -f "$p" ]; then s=$(sha256sum < "$p"); s=\${s%% *}; else s=absent; fi
   out="$out""arg\\t$n\\t$s\\n"
 done
-printf '%b' "$out" >> "$log"
+printf '%b' "$out" > "$log.$(date +%s%N).$$"
 case "$mode" in
   save) printf 'saved by the stub\\n' > "$2" ;;
   sleep) sleep 120 ;;
@@ -58,7 +59,6 @@ export function tools(name: string, global = ""): Tools {
   const log = join(dir, "stub.log");
   const globalFile = join(dir, "global.gitconfig");
   writeFileSync(stub, STUB);
-  writeFileSync(log, "");
   writeFileSync(globalFile, global);
   return {
     dir,
@@ -85,10 +85,21 @@ export interface Side {
   sha256: string;
 }
 
-// Reads and empties the log. Each block holds the `call` record and one `arg` record per argument.
+// The call files of the stub log, in start order. The name starts with the start time in nanoseconds, which has a fixed width.
+const callFiles = (t: Tools) =>
+  readdirSync(dirname(t.log))
+    .filter((name) => name.startsWith(`${basename(t.log)}.`))
+    .sort()
+    .map((name) => join(dirname(t.log), name));
+
+// The number of stub calls that wrote their block.
+export const stubCount = (t: Tools) => callFiles(t).length;
+
+// Reads and removes the log. Each block holds the `call` record and one `arg` record per argument.
 export function stubCalls(t: Tools): Side[][] {
-  const text = readFileSync(t.log, "utf8");
-  writeFileSync(t.log, "");
+  const files = callFiles(t);
+  const text = files.map((file) => readFileSync(file, "utf8")).join("");
+  for (const file of files) rmSync(file);
   const calls: Side[][] = [];
   for (const line of text.split("\n")) {
     if (line === "") continue;
@@ -166,6 +177,51 @@ export async function until(what: string, check: () => boolean, timeoutMs = 60_0
     if (performance.now() > end) throw new Error(`${what}: not reached within ${timeoutMs} ms`);
     await Bun.sleep(25);
   }
+}
+
+// The files below `dir`, relative.
+export const filesBelow = (dir: string): string[] => readdirSync(dir, { recursive: true }).map(String).filter((p) => statSync(join(dir, p)).isFile());
+
+// A local fs fault of the service writes below `revisions` (contract Δ7). Each fault throws an errno of the research R8 table; `early-end` reads 0 bytes.
+export type LocalFault = "spool-open" | "spool-write" | "spool-close" | "read-open" | "read" | "early-end";
+export const FAULT_ERRORS: Record<LocalFault, string> = { "spool-open": "access-denied", "spool-write": "disk-full", "spool-close": "io-error", "read-open": "sharing-violation", read: "access-denied", "early-end": "other-error" };
+
+// Spies on the `node:fs` calls of the service. Only files below `revisions` get the fault; every other call passes through. Returns the restore.
+export function injectFault(revisions: string, fault: LocalFault): () => void {
+  const real = { openSync: fs.openSync, writeSync: fs.writeSync, closeSync: fs.closeSync, readSync: fs.readSync };
+  const written = new Set<number>();
+  const read = new Set<number>();
+  const fail = (code: string): never => {
+    throw Object.assign(new Error(`injected ${code}`), { code });
+  };
+  const below = (path: unknown) => typeof path === "string" && path.startsWith(revisions);
+  const spies = [
+    spyOn(fs, "openSync").mockImplementation(((path: fs.PathLike, flags?: fs.OpenMode, mode?: fs.Mode) => {
+      if (below(path) && flags === "wx" && fault === "spool-open") fail("EACCES");
+      if (below(path) && flags === "r" && fault === "read-open") fail("EBUSY");
+      const fd = real.openSync(path, flags ?? "r", mode);
+      if (below(path)) (flags === "wx" ? written : read).add(fd);
+      return fd;
+    }) as typeof fs.openSync),
+    spyOn(fs, "writeSync").mockImplementation(((fd: number, ...rest: unknown[]) => {
+      if (fault === "spool-write" && written.has(fd)) fail("ENOSPC");
+      return (real.writeSync as (...args: unknown[]) => number)(fd, ...rest);
+    }) as typeof fs.writeSync),
+    spyOn(fs, "closeSync").mockImplementation(((fd: number) => {
+      const ours = written.delete(fd);
+      read.delete(fd);
+      real.closeSync(fd);
+      if (fault === "spool-close" && ours) fail("EIO");
+    }) as typeof fs.closeSync),
+    spyOn(fs, "readSync").mockImplementation(((fd: number, ...rest: unknown[]) => {
+      if (read.has(fd) && fault === "read") fail("EPERM");
+      if (read.has(fd) && fault === "early-end") return 0;
+      return (real.readSync as (...args: unknown[]) => number)(fd, ...rest);
+    }) as typeof fs.readSync),
+  ];
+  return () => {
+    for (const spy of spies) spy.mockRestore();
+  };
 }
 
 export { g, init, listingOf, sha256, viewOf, type Listed, type Viewed };

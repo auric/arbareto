@@ -24,7 +24,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 1. Make a repository with commits C1 (adds `notes.txt` and `run.bat`) and C2 (changes `notes.txt`, renames `old.txt` to `new.txt`). Set a repository-local diff tool: `difftool.stub.cmd` and `diff.tool=stub`.
 2. In History, select C2. Focus `notes.txt` and press F3. Expected: the trust prompt names the diff tool keys. Approve. The tool opens with C1 on the left and C2 on the right. The status region shows "1 diff tool open".
 3. Press Alt+F3. Expected: C1 on the left, the working file on the right. Make the working file equal to C2 and press Shift+Alt+F3. Expected: no tool; "The versions are equal. Git opens no diff tool."
-4. Remove `diff.tool` and press F3. Expected: no process; "Set a diff tool in Settings."
+4. Remove `diff.tool` and press F3. Expected: no diff tool process; "Set a diff tool in Settings."
 5. Focus `run.bat` in the C1 list and press Shift+F4. Expected: nothing starts; "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." Press Ctrl+F3. Expected: nothing starts; "Windows marks this file type as unsafe to open. Use Save as… to get a copy." Press F4. Expected: the Windows edit program opens `run.bat`. In a second, untrusted fixture repository, the first open item shows the trust prompt; after the approval, the next one acts without it.
 6. Focus `notes.txt` in C1 and press Ctrl+F3. Expected: the C1 version opens from a private copy named `notes.txt`.
 7. Mark both C2 files and press Ctrl+S. Pick an empty folder outside the repository. Expected: both files exist below it in their folder layout. Repeat. Expected: `exists` lists both targets, and nothing changes. Repeat with a folder inside the working tree. Expected: "Save as does not write into this repository. Use Reset file to the version in this commit.", and nothing changes.
@@ -34,7 +34,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 
 ## Expected safety results
 
-- No tool, an invalid name, or an unknown tool starts no process (SC-002).
+- No tool, an invalid name, or an unknown tool starts no diff tool process (SC-002).
 - Every refusal of Rename and Stop tracking keeps the index digest and every working byte unchanged (SC-008).
 - No Save as replaces a target before a complete write, no Save as writes inside the repository, and no partial copy stays after a limit (SC-006, SC-007).
 - No `index.lock`, no `.arbareto-save` file, and no revision folder of an ended session stays after the next start.

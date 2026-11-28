@@ -129,7 +129,7 @@ type ReadResult =
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Feature 004 contract Δ3 `revealPath`: the native path of entry path bytes below the worktree root. A WSL root is its UNC form. Null: the bytes are no valid UTF-8.
-// Feature 013 contract Δ7: a component that fails the channel `Component` schema gives the UNKNOWN_TARGET value `path`.
+// Feature 013 contract Δ7: a component that fails the route check of `listingParts` gives the UNKNOWN_TARGET value `path`. Reveal has no WORKBENCH_UNAVAILABLE result.
 function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path" } | null {
   let text: string;
   try {
@@ -138,8 +138,8 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
     return null;
   }
   // git-status(1): a folder record ends with `/`.
-  const parts = listingParts(text.endsWith("/") ? text.slice(0, -1) : text);
-  return parts === null ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...parts);
+  const checked = listingParts(w, text.endsWith("/") ? text.slice(0, -1) : text);
+  return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
 export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {

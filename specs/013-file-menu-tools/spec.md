@@ -61,7 +61,7 @@ A developer selects files in the History commit file list and presses F3. Arbare
 1. **Given** a diff tool in the configuration and a modified file in the commit. **When** I press F3 on the file row. **Then** the tool opens with the parent version on the left and this commit's version on the right.
 2. **Given** the same file. **When** I press Alt+F3. **Then** the tool opens with the parent version on the left and the working file on the right. **When** I press Shift+Alt+F3. **Then** the tool opens with this commit's version on the left and the working file on the right.
 3. **Given** a working variant and a working file that equals the compared version. **When** I press the key. **Then** no tool opens, and the status region states "The versions are equal. Git opens no diff tool."
-4. **Given** no diff tool in any configuration scope. **When** I press F3. **Then** no process starts, and the reason states "Set a diff tool in Settings."
+4. **Given** no diff tool in any configuration scope. **When** I press F3. **Then** no diff tool process starts, and the reason states "Set a diff tool in Settings."
 5. **Given** a diff tool that only the repository configuration sets, in a repository that I do not trust yet. **When** I press F3. **Then** the trust prompt names the diff tool keys, and nothing runs until I approve.
 6. **Given** a renamed file. **When** I press F3. **Then** the tool compares the old path in the parent with the new path in the commit.
 7. **Given** a file that the commit added. **When** I press F3. **Then** the tool opens with an empty left side. **And** Alt+F3 is unavailable with its reason.
@@ -191,15 +191,15 @@ A developer uses the same items in a repository inside a WSL distro.
 
 1. **Given** a WSL repository with a diff tool in the distro configuration. **When** I press F3. **Then** the distro's Git starts the tool for the file.
 2. **Given** a WSL file. **When** I rename it. **Then** the file moves, an existing target stays, and the mode bits and the owner stay unchanged. **Given** that the old name cannot be removed after the new name exists. **When** the run ends. **Then** the result states that the file has both names (FR-057).
-3. **Given** a WSL file whose Linux name has no exact Windows form. **When** I open the menu. **Then** the Windows open items are unavailable with the reason `path`.
+3. **Given** a WSL file whose Linux name has no exact Windows form. **When** I open the menu. **Then** the Windows open items are unavailable with `WORKBENCH_UNAVAILABLE` and the reason `path`.
 4. **Given** a WSL repository. **When** I save a commit version. **Then** the bytes equal the distro Git's working form.
 
 ---
 
 ### Edge Cases
 
-- No diff tool is set, or the name holds a slash, a backslash, "." or "..". No process starts (FR-006, FR-007).
-- The tool name is set, but Git knows no tool of that name and no command is set. No process starts, and the reason names the tool (FR-008).
+- No diff tool is set, or the name holds a slash, a backslash, "." or "..". No diff tool process starts (FR-006, FR-007).
+- The tool name is set, but Git knows no tool of that name and no command is set. No diff tool process starts, and the reason names the tool (FR-008).
 - Git exits with an error code. The status region shows the last lines of Git's error output as plain text. Arbareto does not classify them (FR-020).
 - The diff tool exits with an error. Git reports success in this case. Arbareto states only that the tool ended.
 - More files are marked than the diff tool limit. The item is unavailable with the limit stated (FR-017).
@@ -297,7 +297,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-023**: "Open working file" (Shift+F4) MUST open the working file in the default Windows program of its type. "Open working file with…" (Ctrl+Shift+F4) MUST show the Windows "Open with" dialog for the working file.
 - **FR-024**: "Open working file", "Open working file with…", "Open this version", and "Open this version with…" MUST refuse with `dangerous` when Windows marks the file type as unsafe. Nothing MUST start. For the two working-file items, the text MUST be "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." For the two version items, the text MUST be "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
 - **FR-025**: "Edit working file" (F4) MUST start the Windows edit action of the file type. When the type has no edit action, it MUST refuse with `no-edit-verb`, and the reason MUST name "Open with…". Arbareto MUST NOT fall back to another action. Edit stays available for types that Windows marks as unsafe. Probe P5 showed that their edit actions start an editor on the reference PC (research.md R8).
-- **FR-026**: Each open item MUST refuse an absent path and a folder. It MUST refuse a name-surrogate reparse point (a symbolic link, a junction, or another reparse point whose tag has the name-surrogate bit) at any component of the path below its root (the working folder, or the private folder of the version copies), the final component included. Other reparse tags, such as a OneDrive placeholder or a WOF-compressed file, MUST NOT be refused for their tag at the final component. A reparse point of another tag at a folder component MUST refuse with `path`, as reveal does. At the final component it gets the fact of its type. A link or junction in the final component MUST refuse with `link`; one in a folder component MUST refuse with `path`. A WSL path whose Linux name has no exact Windows form MUST refuse with `path`. FR-028 adds the rules for the version items.
+- **FR-026**: Each open item MUST refuse an absent path and a folder. It MUST refuse a name-surrogate reparse point (a symbolic link, a junction, or another reparse point whose tag has the name-surrogate bit) at any component of the path below its root (the working folder, or the private folder of the version copies), the final component included. Other reparse tags, such as a OneDrive placeholder or a WOF-compressed file, MUST NOT be refused for their tag at the final component. A reparse point of another tag at a folder component MUST refuse with `path`, as reveal does. At the final component it gets the fact of its type. A link or junction in the final component MUST refuse with `link`; one in a folder component MUST refuse with `path`. A WSL path whose Linux name has no exact Windows form, or that holds an empty, `.`, or `..` component, MUST refuse with `WORKBENCH_UNAVAILABLE` and reason `path`. On the native Windows route, a listing path with a component that is no valid Windows file name MUST refuse with `UNKNOWN_TARGET` and reason `path`. FR-028 adds the rules for the version items.
 - **FR-027**: Arbareto MUST keep the Windows security zone checks on. It MUST NOT start the file with the repository folder as the working folder.
 - **FR-028**: "Open this version" MUST refuse a deleted file, a submodule, and a symbolic link. A name that is not valid strict UTF-8 or not a valid Windows file name MUST refuse with `name`. A version above the plan's size limit MUST refuse with the limit, and no partial copy MUST stay.
 - **FR-029**: Arbareto MUST remove the private folders of ended sessions at the next start. It MUST NOT remove the folder of a running session.
@@ -374,8 +374,8 @@ This feature changes these texts for builds that include it. Each earlier line g
 ### Measurable Outcomes
 
 - **SC-001**: In every diff tool fixture, the stub tool gets the expected sides for each variant. The fixtures cover modified, added, deleted, renamed, binary, root-commit, merge-parent, staged, and unstaged rows.
-- **SC-002**: In every fixture with no tool, an invalid tool name, or an unknown tool, no process starts.
-- **SC-003**: A diff tool, a filter, or a `core.fsmonitor` command from the repository configuration asks for trust in every fixture. The same keys from the global configuration do not ask. In an untrusted repository and in the trust state `changed`, every open item of FR-059 asks before it starts anything, and an approved repository does not ask. A denied prompt starts no process.
+- **SC-002**: In every fixture with no tool, an invalid tool name, or an unknown tool, no diff tool process starts, and the stub log stays empty.
+- **SC-003**: A diff tool, a filter, or a `core.fsmonitor` command from the repository configuration asks for trust in every fixture. The same keys from the global configuration do not ask. In an untrusted repository and in the trust state `changed`, every open item of FR-059 asks before it starts anything, and an approved repository does not ask. A denied prompt starts no diff tool process and no `cat-file` copy, and sends no `shellOpen`.
 - **SC-004**: After Close, and after the application closes, no diff tool process of the action stays after 5 s (001 SC-008).
 - **SC-005**: For each type that Windows marks as unsafe, the four open items of FR-024 start nothing. No open request turns off the Windows zone check. Absent, folder, and link paths start nothing.
 - **SC-006**: Every version copy and every saved file equals Git's own working-form output of that version, byte for byte. Above a limit, no partial file stays.

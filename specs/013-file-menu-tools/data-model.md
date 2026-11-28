@@ -75,14 +75,15 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 
 | Reason | Actions |
 |---|---|
-| `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable` | `openDifftool` |
+| `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable` (`WORKBENCH_UNAVAILABLE`) | `openDifftool` |
 | `path` (a row path that is no strict UTF-8, state `rejected`), `limit` (an argument array above the command-line bound, state `failed`) | `openDifftool` |
-| `UNKNOWN_TARGET` `path` (a listing path with a component that fails the channel `Component` schema) | `openFile` `working`, `revealPath` |
-| `no-difference` | `openDifftool` working variants |
+| `UNKNOWN_TARGET` `path` (native Windows route: a listing path with a component that fails the channel `Component` schema) | `openFile` `working`, `revealPath` |
+| `WORKBENCH_UNAVAILABLE` `path` (WSL route: an empty, `.`, or `..` component, or no exact UNC form) | `openFile` `working`; `revealPath` gives `UNKNOWN_TARGET` `path`, because reveal has no other refusal code |
+| `no-difference` (`WORKBENCH_UNAVAILABLE`) | `openDifftool` working variants |
 | `shallow`, `added`, `deleted`, `submodule`, `link`, `type-changed`, `untracked`, `conflicted` | `openDifftool`, `openFile` (`revision`), `saveFiles` as listed in plan D3, D6, D7 |
 | `dangerous` | `openFile` `open`, `openWith`, for `working` and `revision` (two texts, plan D12) |
 | `no-edit-verb` | `openFile` `edit` |
-| `absent`, `folder`, `path` | `openFile`, `revealPath` |
+| `absent`, `folder`, `path` (`WORKBENCH_UNAVAILABLE` for `openFile`; `UNKNOWN_TARGET` for `revealPath`) | `openFile`, `revealPath` |
 | `link` | `shellOpen` reply: a link or junction in the final component |
 | `name` | `openFile` `revision`, `saveFiles` |
 | `limit` (`OUTPUT_LIMIT`) | `openFile` `revision`, `saveFiles` |

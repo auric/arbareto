@@ -12,7 +12,7 @@ import { SaveFilesResult } from "../../src/contracts/envelope";
 import { INLINE_PROCESS_INPUT_BYTES } from "../../src/contracts/limits";
 import * as fileTools from "../../src/git-service/file-tools";
 import { printOrigin } from "../origin";
-import { g, listingOf, outcome, TIMEOUT_MS, tools, viewOf, withTools, type Listed, type Viewed } from "./file-tools-harness";
+import { FAULT_ERRORS, filesBelow, g, injectFault, listingOf, outcome, TIMEOUT_MS, tools, viewOf, withTools, type Listed, type LocalFault, type Viewed } from "./file-tools-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { commit, init, text } from "./history-revert-harness";
 import { readOk } from "./hunk-harness";
@@ -341,6 +341,42 @@ describe("Save as frames (contract Δ4)", () => {
         });
       },
       { revisionsFolder: join(blocker, "revisions") },
+    );
+  }, TIMEOUT_MS);
+
+  // Contract Δ7: each local fs fault after `ready` ends through one `saveClose cancel` with WORKBENCH_UNAVAILABLE {error, removed}. No spool stays.
+  caseTest(TASK, "each injected spool fault (open, write, close, read open, read, early end) gives {error, removed} through one saveClose cancel, with no saveWrite and no spool left", SHELL, async () => {
+    const t = tools("faults");
+    const { repo, c1 } = repoOf("faults");
+    const revisions = fixtureDir(`f013-save-faults-revisions-${crypto.randomUUID()}`);
+    await withTools(
+      "faults",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        const l = await listingOf(service, v, c1);
+        service.runner.inject.save = (frame) => (frame.type === "saveClose" ? { result: "removed", count: 1 } : undefined);
+        for (const fault of Object.keys(FAULT_ERRORS) as LocalFault[]) {
+          const before = service.runner.frames.length;
+          const restore = injectFault(revisions, fault);
+          let r;
+          try {
+            r = await save(service, v, l, ["a.txt", "b.txt"], folder());
+          } finally {
+            restore();
+          }
+          expect({ fault, ...outcome(r), frames: saveFrames(service, before).map((f) => [f.type, f.end]), left: filesBelow(revisions) }).toEqual({
+            fault,
+            state: "failed",
+            code: "WORKBENCH_UNAVAILABLE",
+            result: { error: FAULT_ERRORS[fault], removed: 1 },
+            frames: [["saveOpen", undefined], ["saveClose", "cancel"]],
+            left: [],
+          });
+        }
+        service.runner.inject.save = null;
+      },
+      { revisionsFolder: revisions },
     );
   }, TIMEOUT_MS);
 

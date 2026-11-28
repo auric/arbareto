@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { OpenFileResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
-import { g, listingOf, outcome, TIMEOUT_MS, tools, trusted, viewOf, withTools, type Listed } from "./file-tools-harness";
+import { g, injectFault, listingOf, outcome, TIMEOUT_MS, tools, trusted, viewOf, withTools, type Listed } from "./file-tools-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { commit, init, text } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
@@ -218,6 +218,39 @@ describe("revision copies (plan.md D6, SC-006)", () => {
         expect(service.runner.frames.slice(before).filter((f) => f.type === "shellOpen")).toEqual([]);
       },
       { revisionsFolder: join(blocker, "revisions") },
+    );
+  }, TIMEOUT_MS);
+
+  // Contract Δ7: a write fault of the revision copy gives WORKBENCH_UNAVAILABLE {error}, sends no shellOpen, and leaves no copy.
+  caseTest(TASK, "an injected ENOSPC write fault of the revision copy gives WORKBENCH_UNAVAILABLE {error: disk-full}, no shellOpen, and no copy left", SHELL, async () => {
+    const t = tools("write-fault");
+    const repo = init("f013-write-fault");
+    const c1 = commit(repo, { "a.txt": "a\n" }, "c1");
+    const revisionsFolder = fixtureDir("f013-write-fault-revisions");
+    await withTools(
+      "write-fault",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        await trusted(service, v.repositoryId, "open");
+        const l = await listingOf(service, v, c1);
+        const before = service.runner.frames.length;
+        const restore = injectFault(revisionsFolder, "spool-write");
+        let r;
+        try {
+          r = await openVersion(service, v.repositoryId, l, "a.txt");
+        } finally {
+          restore();
+        }
+        expect({ ...outcome(r), opens: service.runner.frames.slice(before).filter((f) => f.type === "shellOpen").length, left: filesBelow(revisionsFolder) }).toEqual({
+          state: "failed",
+          code: "WORKBENCH_UNAVAILABLE",
+          result: { error: "disk-full" },
+          opens: 0,
+          left: [],
+        });
+      },
+      { revisionsFolder },
     );
   }, TIMEOUT_MS);
 });

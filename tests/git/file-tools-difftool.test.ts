@@ -22,6 +22,7 @@ import {
   outcome,
   repoWithStubs,
   stubCalls,
+  stubCount,
   temp,
   TIMEOUT_MS,
   toolCalls,
@@ -390,7 +391,7 @@ describe("openDifftool ends (plan.md D3 and contract Δ7)", () => {
       const l = await listingOf(service, v, c2);
       const requestId = service.send("openDifftool", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileIds: [idOfPath(l, "a.txt"), idOfPath(l, "bin.dat")] }, variant: "parent-commit" });
       const operationId = await service.operationId(requestId);
-      await until("two running stubs", () => Bun.file(t.log).size > 0 && readFileSync(t.log, "utf8").split("call\t").length === 3);
+      await until("two running stubs", () => stubCount(t) === 2);
       expect(openCounts(service, operationId).slice(0, 2)).toEqual([1, 2]);
       await service.cancel(operationId);
       expect(outcome(await service.response(requestId))).toEqual({ state: "canceled", code: "CANCELED", result: undefined });
@@ -449,7 +450,7 @@ describe("openDifftool ends (plan.md D3 and contract Δ7)", () => {
       };
       const requestId = service.send("openDifftool", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileIds: [idOfPath(l, "a.txt"), idOfPath(l, "bin.dat")] }, variant: "parent-commit" });
       const operationId = await service.operationId(requestId);
-      await until("one running stub", () => Bun.file(t.log).size > 0);
+      await until("one running stub", () => stubCount(t) === 1);
       await service.cancel(operationId);
       const r = await service.response(requestId);
       service.runner.inject.stdout = undefined;

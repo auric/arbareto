@@ -397,7 +397,7 @@ description: "Task list for the History Inspection and Commit View File Actions 
 
 ### Windows path names (security audit of 2026-11-28)
 
-- [x] T131 [US1] Refuse a Windows path name in the History diff and in blame before any Git process (contract Δ3 "Windows path names", research.md R19). Stories: US1, US7. Target: the security hotfix on the v0.1.5 candidate. Source: the security audit of 2026-11-28. Apply `windowsPathspecRefusal` (`src/contracts/pathspec-name.ts`) on a Windows host without a WSL route. `readCommitFile` in `src/git-service/commit-changes.ts` checks the path and the old path. `textOf` in `src/git-service/blame.ts` checks every target path, and Blame before this commit checks the previous path and `filename` before its first Git process. The renderer text of reason `path` is "This path name is not supported." (plan.md D3 and D15 text lists). Tests first in `tests/git/commit-changes.test.ts` and `tests/git/blame.test.ts` with `git mktree` names (`buildPathNames` in `tests/git/history-diff-fixtures.ts`). Keep the red output and one control without the check. Agent: implementer. Follow-up 2026-11-28: spec.md FR-061 names the Windows path name and the new text. Green 2026-11-28: the four 005 and 004 suites 92 pass, 0 fail; `test:contracts` 7108 pass, 0 fail, 38 skip. Red on the old code: 7 of 7 new cases fail. Control without the check: 7 of 7 fail, and the audit names give `GIT_FAILED`.
+- [ ] T131 [US1] Refuse a Windows path name in the History diff and in blame before any Git process (contract Δ3 "Windows path names", research.md R19). Stories: US1, US7. Spec: FR-061, FR-010. Target: the security hotfix on the v0.1.5 candidate. Source: the security audit of 2026-11-28. Apply `windowsPathspecRefusal` (`src/contracts/pathspec-name.ts`) on a Windows host without a WSL route. `readCommitFile` in `src/git-service/commit-changes.ts` checks the path and the old path. `textOf` in `src/git-service/blame.ts` checks every target path, and Blame before this commit checks the previous path and `filename` before its first Git process. The renderer text of reason `path` is "This path name is not supported." (plan.md D3 and D15 text lists). Tests first in `tests/git/commit-changes.test.ts` and `tests/git/blame.test.ts` with `git mktree` names (`buildPathNames` in `tests/git/history-diff-fixtures.ts`). Keep the red output and one control without the check. Agent: implementer. Follow-up 2026-11-28: spec.md FR-061 names the Windows path name and the new text. Partial runs, 2026-11-28, on 8ca077fd plus this analyze change set (comment lines, docs, and the comparison case adds `.`, `C:other`, and `a//b`). Windows 10.0.26300.9974, Git 2.56.0.windows.2. ORIGIN lines: `src/git-service/blame.ts`, `commit-changes.ts`, `comparison.ts`, `resolve.ts`, and `multi-publish.ts` of this worktree. The 8 cases in 5 suites (`blame`, `commit-changes`, `comparison`, `resolve`, `multi-stage`): red with the fa096faa service files 0 pass, 8 fail; green 8 pass, 0 fail; control without the checks 0 pass, 8 fail. The audit names give `GIT_FAILED` in red and control. The five whole suites gave 109 pass, 0 fail, and `test:contracts` gave 7108 pass, 0 fail, 38 skip, both on the 8ca077fd code. Open: a green `test:all` on the tick build.
 
 ### Submodule change preview (user decisions of 2026-10-30 and 2026-10-31, WP9)
 
@@ -500,13 +500,13 @@ Then:          T027
 | Requirement | Tasks |
 | --- | --- |
 | FR-001 to FR-004 (common) | T002, T004, T013, T018, T021, T022, T030, T034, T035, T036, T061, T062 |
-| FR-005 to FR-014 (US1) | T016 to T019, T021, T023, T025, T043, T045, T051, T061, T068, T070, T077, T083, T105, T110 (FR-010) |
+| FR-005 to FR-014 (US1) | T016 to T019, T021, T023, T025, T043, T045, T051, T061, T068, T070, T077, T083, T105, T110 (FR-010), T131 |
 | FR-015 to FR-017 (US3) | T001, T003, T007, T010, T032, T034, T043, T048, T090 |
 | FR-018 to FR-019 (US4) | T012, T013, T015, T036, T038, T048, T052, T060, T092, T099 |
 | FR-020 to FR-033 (US2) | T012 to T014, T028 to T030, T032, T039, T048, T053, T059, T060, T073, T076, T078, T082 |
 | FR-034 to FR-046 (US5) | T013 to T015, T028 to T031, T033, T034, T037, T040, T041, T049, T054, T057, T059, T067, T074, T078, T079, T081, T086, T087, T093 to T098, T112, T128, T129 |
 | FR-047 to FR-052 (US6) | T013, T015, T030, T035, T042, T050, T055, T059, T060, T066 |
-| FR-053 to FR-063 (US7) | T016 to T018, T020, T022, T024, T026, T065, T044, T046, T048, T052, T061, T071, T072, T100 |
+| FR-053 to FR-063 (US7) | T016 to T018, T020, T022, T024, T026, T065, T044, T046, T048, T052, T061, T071, T072, T100, T131 |
 | FR-064 to FR-066 (US8, US9) | T006, T008, T009, T011, T018, T069, T075, T080 |
 | FR-067 | T008, T043, T044, T048 to T051, T056, T060, T072, T073, T079, T080 |
 | FR-068 | T043, T044, T049, T090 |

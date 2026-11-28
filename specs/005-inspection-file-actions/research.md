@@ -887,5 +887,5 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
 - Repository content picks these names: a tree entry from `git mktree` or a crafted index entry.
 - The audit found `CreateFileW` and `lstat` calls on such names before the refusal. Its probes used only local names. A network contact for a UNC name is not proven.
 - Decision: on a Windows host without a WSL route, `windowsPathspecRefusal` (`src/contracts/pathspec-name.ts`) refuses such a name before any Git process or file call. It refuses `\`, a drive prefix, and an empty, `.`, or `..` component.
-- Scope in this feature: History diff (`readCommitFile`) and blame (every target, the previous path, and `filename`). Scope in 004: `readComparison` and `choose-side` or `mergetool`. Contract Δ3 and 004 contract Δ4 hold the rule lines.
+- Scope in this feature: History diff (`readCommitFile`) and blame (every target, the previous path, and `filename`). Scope in 004: `readComparison`, `choose-side` or `mergetool`, and `applyFiles`. Contract Δ3 and 004 contract Δ4 hold the rule lines.
 - Known limit: Git blame itself follows a rename from such a name in history. An absolute name then makes Git fail, after Git resolved the name. Arbareto cannot stop that step.

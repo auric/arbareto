@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 014 contract Δ3 "Path names": the Git for Windows rule for a repository path that becomes a pathspec item.
+// 005 contract Δ3 "Windows path names" and 005 research R19: the Git for Windows rule for a repository path that becomes a pathspec item.
 // This module has no import and no `process`, so the renderer can load it.
 
 const COLON = 0x3a;

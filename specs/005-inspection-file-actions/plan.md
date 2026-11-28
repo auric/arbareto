@@ -192,6 +192,7 @@ Each step writes its tests first. P0.2 and P0.3 are the riskiest proofs and run 
   5. Section filter: a pathspec also matches every path below `<path>/` (gitglossary(7) "pathspec"). So a commit that replaces the file `a` with the folder `a/` gives sections for `a` and `a/x`. The service drops each patch and numstat section whose paths lie below `<path>/` or `<old path>/`. The kept sections must equal the listing entry exactly: its status and its paths, and two sections of one path for a type change. A section with another path, a missing section, or an extra section gives `MALFORMED_GIT_OUTPUT`. The P0.1 fixture holds this case (Q4).
   6. Binary: `parseNumstat` gives `binary` from `-` and `-` (git-diff(1) `--numstat`).
   7. Bounds: `CANONICAL_DIFF_BYTES` (4 MiB) and `CANONICAL_DIFF_LINES` (20,000), with the 001 limit texts.
+- Windows path names: `readCommitFile` and every blame read follow contract Δ3 "Windows path names". A refused path gives reason `path` before any Git process.
 - Parent picker (spec FR-008): a commit with two or more parents shows the radio group "Compare with". Each option reads "Parent <i> <short ID>", with `<i>` from 1 in Git order. Parent 1 starts selected. A change sends a new `readCommitChanges` with that index. The 002 bound of 64 parents per commit limits the options.
 - Texts (Main and HistoryStates boards):
   - Heading: "Changed files (<n>)", with the en-US thousands separator. A limited list shows the shown count.

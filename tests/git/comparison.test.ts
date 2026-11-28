@@ -479,10 +479,10 @@ describe("support decisions (data-model §5)", () => {
   };
   const PATH_READS = ["check-attr", "ls-files", "diff", "diff-files", "diff-index", "cat-file"];
 
-  caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, or .. gives path before check-attr, ls-files, or a diff`, [...SHELL, "windows-path-rules"], () =>
+  caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, ., .., or an empty component gives path before check-attr, ls-files, or a diff`, [...SHELL, "windows-path-rules"], () =>
     withService({ name: "t181-names" }, async (service) => {
       const { repo, oid } = indexRepo("t181-names");
-      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${repo.replaceAll("/", "\\")}\other`];
+      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", ".", "C:other", "a//b", String.raw`${repo.replaceAll("/", "\\")}\other`];
       writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
       await underTest("comparison");
       const { repositoryId } = await service.register(repo);

@@ -17,6 +17,8 @@ const session = createSession({
   },
   // Feature 006 contract Δ7: the shell starts the service in the launch directory.
   dictionaryFolder: join(process.cwd(), "dictionaries"),
+  // Feature 013 plan.md D6: the revision copies of each session.
+  revisionsFolder: join(process.cwd(), "revisions"),
 });
 
 for await (const incoming of readFrames(Bun.stdin.stream())) {

@@ -24,7 +24,11 @@ import {
   RevealReply,
   ResolveGitReply,
   RevokeReply,
+  SaveCloseReply,
+  SaveOpenReply,
+  SaveWriteReply,
   ShadowReply as ShadowReplySchema,
+  ShellOpenReply,
   StartedReply as StartedReplySchema,
   TempRemoveReply as TempRemoveReplySchema,
   TerminalReply as TerminalReplySchema,
@@ -56,6 +60,7 @@ import {
   stopsAtBound,
   type DestinationFactsReply,
   type FileDeleteReply,
+  type FileToolsRunner,
   type FileReplaceReply,
   type IndexPublishReply,
   type ShadowReply,
@@ -128,7 +133,7 @@ interface Pending {
   handle(kind: FrameKind, reply: Body): boolean;
 }
 
-export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner & SyncRunner & { receive(frame: Frame): boolean } {
+export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean } {
   const pending = new Map<string, Pending>();
   const diagnostics = createDiagnosticCounter();
 
@@ -557,6 +562,49 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
         const reply = IndexPublishReplySchema.safeParse(r);
         if (!reply.success) return undefined;
         if ("deadline" in reply.data) return DEADLINE;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // Feature 013 contract Δ4: the shell can show the Open with dialog, so the call waits for its one reply and has no cancel.
+    async shellOpen(request) {
+      checkSyncRequest("shellOpen", request);
+      return ask("process", { type: "shellOpen", ...request }, (r) => {
+        const reply = ShellOpenReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // Feature 013 contract Δ4 Save as frames. Each request gets exactly one reply. The service ends the action with `saveClose`, so no call has a cancel.
+    async saveOpen(request) {
+      checkSyncRequest("saveOpen", request);
+      return ask("process", { type: "saveOpen", ...structuredClone(request) }, (r) => {
+        const reply = SaveOpenReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    async saveWrite(request) {
+      checkSyncRequest("saveWrite", request);
+      return ask("process", { type: "saveWrite", ...request }, (r) => {
+        const reply = SaveWriteReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // `done` gets `saved`, and `cancel` gets `removed`.
+    async saveClose(request) {
+      checkSyncRequest("saveClose", request);
+      return ask("process", { type: "saveClose", ...request }, (r) => {
+        const reply = SaveCloseReply.safeParse(r);
+        if (!reply.success || reply.data.result !== (request.end === "done" ? "saved" : "removed")) return undefined;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;
       });

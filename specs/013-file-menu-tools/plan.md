@@ -272,7 +272,7 @@ WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device,
 
 ### D10 Reused items
 
-- Copy path(s) ▸: "Copy relative path(s)" gives repo-relative POSIX paths. "Copy full path(s)" gives `identity.worktreeRoot` plus native separators (UNC for WSL). "Copy WSL path(s)" shows for WSL only. It uses a pure `linuxPathOf(identityPath)` in `src/contracts/wsl-route.ts`, the inverse of `identityOf` (`trust.ts:511` does it inline). The paths are distinct and joined with `\n`. A non-UTF-8 path makes the item unavailable with reason `path`. Uses `useCopy`.
+- Copy path(s) ▸: "Copy relative path(s)" gives repo-relative POSIX paths. "Copy full path(s)" gives `identity.worktreeRoot` plus native separators (UNC for WSL). "Copy WSL path(s)" shows for WSL only. It uses a pure `linuxPathOf(identityPath)` in `src/contracts/wsl-route.ts`, the inverse of `wslIdentityPath` (`trust.ts:511` does it inline). The paths are distinct and joined with `\n`. A non-UTF-8 path makes the item unavailable with reason `path`. Uses `useCopy`.
 - Show in Explorer: `revealPath` gains the source `{changesId, fileId}`. The service resolves it through `commitChanges.entry` and `revealTarget` (`session.ts:126`). On `absent`, it retries once with the parent folder (the `folder` prefix rule, `session.ts:690-694`). A second `absent` gives the existing text.
 - Blame (B): reuses `onBlame({source:{changesId,fileId}, path, oid})` (`CommitChanges.tsx:285-289`) and the button's availability rules.
 - Find file…: focuses `historyFilesRef` and shows the key "Ctrl+F" (`Workbench.tsx:1592-1600`). No new key.

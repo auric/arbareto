@@ -447,6 +447,18 @@ export function blobFilterProofArgs(path: string, oid: string, objectFormat: Obj
   return read("cat-file", "--filters", `--path=${pathItem(path)}`, treeItem(oid, objectFormat));
 }
 
+// Feature 013 plan.md D3 table: one `git difftool` call per file. `--tool` and `--no-prompt` keep Git from choosing a tool or asking.
+// `revs` holds the base and the commit, or one of them. `cached` compares HEAD with the index. Only the unstaged Commit-view row takes neither, and no `-M`.
+export function difftoolArgs(tool: string, side: { revs: readonly string[] } | { cached: true } | null, paths: readonly string[]): string[] {
+  const form = side === null ? [] : "cached" in side ? ["--cached", "-M", "-l1000"] : ["-M", "-l1000", ...side.revs];
+  return read("difftool", `--tool=${tool}`, "--no-prompt", ...form, "--", ...pathItems(paths));
+}
+
+// Feature 013 plan.md D3 and git-diff(1) `--quiet`: exit 0 when the sides are equal, 1 when they differ.
+export function diffQuietArgs(rev: string, paths: readonly string[]): string[] {
+  return read("diff", "--quiet", "--no-ext-diff", "--no-textconv", "-M", "-l1000", rev, "--", ...pathItems(paths));
+}
+
 export function blobHashProofArgs(path: string): string[] {
   return read("hash-object", "--stdin", `--path=${pathItem(path)}`);
 }

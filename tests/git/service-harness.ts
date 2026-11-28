@@ -380,6 +380,10 @@ export interface ServiceSeams {
   fetch?: SessionOptions["fetch"];
   // The fake clock of the dictionary deadlines.
   dictionaryTimer?: SessionOptions["dictionaryTimer"];
+  // Feature 013 plan.md D6: the owned revisions folder. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
+  revisionsFolder?: string;
+  // Feature 013: lower bounds for a test (REVISION_FILE_BYTES, SAVE_TOTAL_BYTES).
+  fileToolLimits?: SessionOptions["fileToolLimits"];
 }
 
 // Contract §12 "Update protocol" step 5 and "Trust": `folder-check` comes before the folder check of a `reuse` row, `clone-check` before the clone check of a row,
@@ -696,6 +700,8 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.dictionaryTimer === undefined ? {} : { dictionaryTimer: options.dictionaryTimer }),
+    ...(options.revisionsFolder === undefined ? {} : { revisionsFolder: options.revisionsFolder }),
+    ...(options.fileToolLimits === undefined ? {} : { fileToolLimits: options.fileToolLimits }),
   };
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,

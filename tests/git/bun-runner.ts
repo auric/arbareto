@@ -48,6 +48,12 @@ import {
   type IndexedFileFactsRequest,
   type IndexPublishReply,
   type IndexPublishRequest,
+  type FileToolsRunner,
+  type SaveCloseRequest,
+  type SaveOpenRequest,
+  type SaveWriteRequest,
+  type ShellOpenRequest,
+  type ShellOpenResult,
   isChannelPath,
   RunnerRefusal,
   stopsAtBound,
@@ -730,6 +736,11 @@ export function createBunRunner(options: BunRunnerOptions) {
     cancelWaitMs: null as number | null,
     // Feature 008 T075: a failure NTSTATUS in place of the on-disk name query of each Windows `fileFacts` request with `detail`.
     exactNameStatus: null as number | null,
+    // Feature 013 contract Δ4: the `shellOpen` reply. The double opens nothing. Undefined gives `opened`.
+    shellOpen: null as ((request: ShellOpenRequest) => ShellOpenResult | undefined | Promise<ShellOpenResult | undefined>) | null,
+    // Feature 013 contract Δ4: the reply to a Save as frame. The double writes nothing. Undefined gives `ready`, `written`,
+    // and for `saveClose` either `saved` with the count of ended items or `removed` with 0.
+    save: null as ((frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>) => unknown | Promise<unknown>) | null,
   };
   // Each WSL identity reply with its UNC path, in order.
   const wslIdentityLog: { path: string; reply: WslIdentityReply }[] = [];
@@ -1898,7 +1909,16 @@ export function createBunRunner(options: BunRunnerOptions) {
     return anchor ? { ...exit, activeDescendants: (await anchor.ask())?.[0] ?? null } : exit;
   }
 
-  const runner: GitRunner & SyncRunner = {
+  // Feature 013: the ended items of each Save as action.
+  const saves = new Map<string, number>();
+  const saveReply = async <T>(frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>, fallback: () => T): Promise<T> => {
+    frames.push(structuredClone(frame));
+    if (inactive.has(String(frame.operationId))) throw unknownTarget();
+    const injected = await inject.save?.(frame);
+    return injected === undefined ? fallback() : (injected as T);
+  };
+
+  const runner: GitRunner & SyncRunner & FileToolsRunner = {
     async run(call: GitCall): Promise<GitExit> {
       const context: Record<string, unknown> = typeof call.context === "object" && call.context !== null ? call.context : {};
       const recorded: RecordedCall = {
@@ -2402,6 +2422,36 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (client === "git") throw new RunnerRefusal("INVALID_REQUEST", "terminal needs plink");
       if (!statSync(client.plink, { throwIfNoEntry: false })?.isFile()) return { result: "failed", reason: "missing", program: "plink", path: client.plink };
       return { result: "started" };
+    },
+
+    // Feature 013 contract Δ4 `shellOpen`, after the request checks. The double opens and starts nothing.
+    async shellOpen(request) {
+      checkSyncRequest("shellOpen", request);
+      frames.push({ type: "shellOpen", ...request });
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      return (await inject.shellOpen?.(request)) ?? { result: "opened" };
+    },
+
+    // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.
+    async saveOpen(request: SaveOpenRequest) {
+      checkSyncRequest("saveOpen", request);
+      saves.set(request.operationId, 0);
+      return saveReply({ type: "saveOpen", ...request }, () => ({ result: "ready" as const }));
+    },
+
+    async saveWrite(request: SaveWriteRequest) {
+      checkSyncRequest("saveWrite", request);
+      return saveReply({ type: "saveWrite", ...request }, () => {
+        if (request.end) saves.set(request.operationId, (saves.get(request.operationId) ?? 0) + 1);
+        return { result: "written" as const };
+      });
+    },
+
+    async saveClose(request: SaveCloseRequest) {
+      checkSyncRequest("saveClose", request);
+      const count = saves.get(request.operationId) ?? 0;
+      saves.delete(request.operationId);
+      return saveReply({ type: "saveClose", ...request }, () => (request.end === "done" ? { result: "saved" as const, count } : { result: "removed" as const, count: 0 }));
     },
 
     async trust(request) {

@@ -20,6 +20,10 @@ import {
   TrustCall,
   WslDistrosCall,
   WslProbeCall,
+  type SaveCloseReply as SaveCloseReplySchema,
+  type SaveOpenReply as SaveOpenReplySchema,
+  type SaveWriteReply as SaveWriteReplySchema,
+  type ShellOpenReply as ShellOpenReplySchema,
   type FILE_FACT_ERRORS,
   type REPLACE_ERRORS,
   type REPLACE_REFUSALS,
@@ -204,6 +208,17 @@ const SIZE_RULE_MS = 1000;
 export const sizeDeadlineMs = (bytes: number): number => GIT_PROCESS_DEADLINE_MS + Math.ceil(bytes / SIZE_RULE_BYTES) * SIZE_RULE_MS;
 export type ShadowRequest = FrameOf<"shadow">;
 export type ShadowReply = { shadowId: string } | { result: "error"; code: FileFactError };
+// Feature 013 contract Δ4: the `shellOpen` and Save as frames without `type` and `callId`, and their replies without them.
+type ReplyOf<S extends z.ZodType> = DistributiveOmit<z.infer<S>, "type" | "callId">;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+export type ShellOpenRequest = FrameOf<"shellOpen">;
+export type ShellOpenResult = ReplyOf<typeof ShellOpenReplySchema>;
+export type SaveOpenRequest = FrameOf<"saveOpen">;
+export type SaveOpenResult = ReplyOf<typeof SaveOpenReplySchema>;
+export type SaveWriteRequest = FrameOf<"saveWrite">;
+export type SaveWriteResult = ReplyOf<typeof SaveWriteReplySchema>;
+export type SaveCloseRequest = FrameOf<"saveClose">;
+export type SaveCloseResult = ReplyOf<typeof SaveCloseReplySchema>;
 // 001 contract §6 "Index publication" (T424). Only `published` renamed the lock over the index.
 export type IndexPublishRequest = FrameOf<"indexPublish">;
 export type IndexPublishReply = { result: "published" | "notOwned" } | { result: "error"; code: ReplaceError };
@@ -292,6 +307,14 @@ export interface TerminalRequest {
 export type TerminalReply = { result: "started" } | PuttyFailed;
 
 // Feature 003 contract Δ6: the private requests of `sync`, `clone`, and `connectInTerminal`. Only a Windows service sends `pageant` and `terminal`.
+// Feature 013 contract Δ4. Each request gets exactly one reply, and the service sends no `cancel` for them: Save as ends by `saveClose`.
+export interface FileToolsRunner {
+  shellOpen(request: ShellOpenRequest): Promise<ShellOpenResult>;
+  saveOpen(request: SaveOpenRequest): Promise<SaveOpenResult>;
+  saveWrite(request: SaveWriteRequest): Promise<SaveWriteResult>;
+  saveClose(request: SaveCloseRequest): Promise<SaveCloseResult>;
+}
+
 export interface SyncRunner {
   pageant(request: PageantRequest): Promise<PageantReply>;
   // Only the reply to the `worktreeAdd` form carries `path`.
@@ -396,7 +419,7 @@ export function workScriptUnits(ctx: { operationId: string; workspace: Pick<Work
 const CONTEXT_POLICIES: Record<ProcessContext["contextKind"], readonly EnvironmentPolicy[]> = {
   gitProbe: ["probe"],
   repositoryDiscovery: ["probe"],
-  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool"],
+  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"],
   clone: ["remote"],
   globalConfig: ["read", "integrate"],
   worktreeAdd: ["integrate"],
@@ -480,11 +503,12 @@ export function checkCall(call: GitCall): void {
   if (kind === "ignorePreview" && !shadowArrayFits(args, true) && !shadowArrayFits(args, false)) refuse("ignorePreview");
   if (kind === "registeredOperation" && call.script === undefined && runsBoundCommand(args)) refuse("bound command");
   if (input !== undefined && (!(input instanceof Uint8Array) || input.length > STREAMED_PROCESS_INPUT_BYTES)) refuse("input");
-  // Feature 004 contract Δ6: the shell gives a `mergetool` child a closed stdin pipe.
-  if (policy === "mergetool" && input !== undefined) refuse("input");
+  // Feature 004 contract Δ6 and feature 013 plan.md D3: the shell gives a `mergetool` or `difftool` child a closed stdin pipe.
+  const tool = policy === "mergetool" || policy === "difftool";
+  if (tool && input !== undefined) refuse("input");
   if (transaction !== undefined && !(policy === "mutation" && fits(Transaction, transaction))) refuse("transaction");
   // Contract §6 "Channel frames" `limits`. The WSL distro start cap waits for §11.
-  const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : policy === "mergetool" ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
+  const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : tool ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
   if (!fits(limits, call.limits)) refuse("limits");
   // Feature 008 contract Δ3: only the `checkout-index --temp` array of a registered operation takes the size-rule deadline above the cap.
   const deadline = (call.limits as { deadlineMs?: number }).deadlineMs;
@@ -612,7 +636,10 @@ export function checkTrust(request: TrustRequest): void {
 }
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
-export function checkSyncRequest(type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish", request: object): void {
+export function checkSyncRequest(
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose",
+  request: object,
+): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);
   if (!valid || !fits(ProcessRequest, { type, callId: crypto.randomUUID(), ...request })) refuse(type);
 }

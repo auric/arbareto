@@ -10,7 +10,7 @@ import { isIdentifier } from "../contracts/operations";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
 import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
-import { RunnerRefusal, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
+import { RunnerRefusal, type FileToolsRunner, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
 import { createApprovals } from "./approvals";
 import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
@@ -24,6 +24,7 @@ import { createCommitReviewer } from "./commit-review";
 import { createComparisonReader, rawRecord } from "./comparison";
 import { getEnvironment } from "./environment";
 import { createExclusion } from "./exclusion";
+import { createFileTools, type FileToolsOptions } from "./file-tools";
 import { createFilePublisher, fileApproval } from "./file-publish";
 import { createMultiPublisher } from "./multi-publish";
 import { failure, probeGit, revalidateSavedGit, type GitProbeResult } from "./git-installation";
@@ -74,7 +75,7 @@ type Handler<K extends ServiceOperation> = (request: Extract<ServiceRequest, { o
 
 export interface SessionOptions {
   writer: FrameWriter;
-  runner: GitRunner & WslRunner & SyncRunner & { receive(frame: Frame): boolean };
+  runner: GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean };
   // Called after a failed handshake reply, and when a deferred workspace release throws. The service then exits.
   fail(): void;
   // Contract §5 "Other Git process deadline" bounds the startup revalidation. Tests set a shorter value.
@@ -113,6 +114,10 @@ export interface SessionOptions {
   fetch?: DictionaryFetch;
   // Test seam only. The timer of the dictionary deadlines.
   dictionaryTimer?: DictionaryTimer;
+  // Feature 013 plan.md D6: `<launch directory>/revisions`. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
+  revisionsFolder?: string;
+  // Test seam only. Production uses REVISION_FILE_BYTES and SAVE_TOTAL_BYTES.
+  fileToolLimits?: FileToolsOptions["limits"];
 }
 
 // The outcome forms of the reads that `read-scheduler.ts` runs. `cause` goes only into the session log entry (contract §8).
@@ -135,7 +140,7 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | null {
   return NATIVE.path.join(w.worktreeRoot, ...(text.endsWith("/") ? text.slice(0, -1) : text).split("/"));
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -248,6 +253,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: commitChanges, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }) });
   // Feature 005 data-model §7: one preview base per workspace and target, dropped at the workspace release.
   const previews = createIgnorePreview({ runner, trust });
+  // Feature 013 contract Δ2: `openDifftool`, `openFile`, and `saveFiles` take no read slot and no workbench lock.
+  const fileTools = createFileTools({ runner, trust, reader, commits: commitChanges, registry, sessionId: () => sessionId, ...(revisionsFolder === undefined ? {} : { revisionsFolder }), ...(fileToolLimits === undefined ? {} : { limits: fileToolLimits }) });
   const submoduleReads = createSubmoduleReads({ runner, trust, environment, readDeadlineMs: readDeadlineMs ?? READ_DEADLINE_MS, ...(submoduleWorkPerTarget === undefined ? {} : { wslPerTarget: submoduleWorkPerTarget }) });
   const recovery = createRecovery({ runner, registry, trust, reader, publications: publisher.retained, commits: committer.retained, updates: updater.retained });
   // Plan.md "Freshness and reconciliation": the worktree, the worktree administration directory, and the common directory.
@@ -683,14 +690,21 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
 
   // Feature 004 contract Δ3 `revealPath`: the entry of the current read, then the private `reveal` request. It takes no read slot and starts no Git process.
   // `repositoryId` sits in the payload. An unknown repository or entry, and path bytes that are no valid UTF-8, give UNKNOWN_TARGET before any request.
+  // Feature 013 plan.md D10: or a file of a retained History listing, which the service resolves through `commitChanges.entry`.
   const revealPath: Handler<"revealPath"> = (request) => {
-    // Feature 013 T028 implements the History source form. Until then it gets the answer of an absent handler.
-    if (!("entryId" in request.payload)) return reject(request.requestId, "SERVICE_UNAVAILABLE");
-    const { repositoryId, entryId, folder } = request.payload;
+    const { repositoryId, folder } = request.payload;
     if (!registrations.has(repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
     const workspace = workspaceOf(repositoryId);
-    const entry = reader.currentEntry(repositoryId, entryId);
-    let bytes = entry === null ? null : Buffer.from(entry.pathBytes, "base64");
+    const source = "source" in request.payload ? request.payload.source : null;
+    let bytes: Buffer | null;
+    if (source !== null) {
+      const found = commitChanges.entry(source.changesId, source.fileId);
+      if ("refused" in found || found.listing.repositoryId !== repositoryId) return reject(request.requestId, "refused" in found ? found.refused : "UNKNOWN_TARGET");
+      bytes = Buffer.from(found.entry.path);
+    } else {
+      const entry = "entryId" in request.payload ? reader.currentEntry(repositoryId, request.payload.entryId) : null;
+      bytes = entry === null ? null : Buffer.from(entry.pathBytes, "base64");
+    }
     // Feature 005 contract Δ3 `revealPath`: `folder` is a proper prefix of the entry path that a `/` follows.
     if (bytes !== null && folder !== undefined) {
       const prefix = Buffer.from(folder, "base64");
@@ -705,11 +719,28 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       if (registry.get(operationId)?.state === "cancel-requested") return registry.apply(operationId, { type: "processes-stopped" });
       registry.apply(operationId, code === null ? { type: "read-complete", result: "succeeded" } : { type: "read-complete", result: "failed", code }, result);
     };
-    runner.reveal({ operationId, repositoryId, path }, signal).then(
-      // Contract Δ3: the reply `absent` gives UNKNOWN_TARGET with reason `absent`.
-      (reply) => (reply === "absent" ? finish("UNKNOWN_TARGET", { reason: "absent" }) : finish(reply === "shown" ? null : reply.stop === "deadline" ? "DEADLINE" : "CANCELED")),
-      (error: unknown) => finish(error instanceof RunnerRefusal ? error.code : "GIT_FAILED"),
-    );
+    // Feature 013 plan.md D10: the History source retries once with the parent folder. A top-level path has no parent below the worktree root.
+    const slash = source === null || bytes === null ? -1 : bytes.lastIndexOf(0x2f);
+    const parent = slash < 0 ? null : revealTarget(workspace, bytes!.subarray(0, slash));
+    const ask = (at: string, retry: string | null): void =>
+      void runner.reveal({ operationId, repositoryId, path: at }, signal).then(
+        (reply) => {
+          // Contract Δ3: the reply `absent` gives UNKNOWN_TARGET with reason `absent`.
+          if (reply === "absent") return retry === null ? void finish("UNKNOWN_TARGET", { reason: "absent" }) : ask(retry, null);
+          finish(reply === "shown" ? null : reply.stop === "deadline" ? "DEADLINE" : "CANCELED");
+        },
+        (error: unknown) => void finish(error instanceof RunnerRefusal ? error.code : "GIT_FAILED"),
+      );
+    ask(path, parent);
+  };
+
+  // Feature 013 contract Δ1: an unknown repository gives UNKNOWN_TARGET before any operation, as `revealPath` does.
+  const fileTool = (request: { requestId: string; payload: { repositoryId: string } }, run: (w: Workspace, installation: ReadInstallation) => void) => {
+    if (!registrations.has(request.payload.repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
+    const workspace = workspaceOf(request.payload.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    run(workspace, installation);
   };
 
   // Feature 003 contract Δ3 `reviewSync`: one read slot.
@@ -1230,10 +1261,10 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
-    // Feature 013 WP2 (T025, T027) implements these operations.
-    openDifftool: undefined,
-    openFile: undefined,
-    saveFiles: undefined,
+    // Feature 013 contract Δ1. `repositoryId` sits in the payload.
+    openDifftool: (request) => fileTool(request, (w, installation) => fileTools.openDifftool(request, w, installation)),
+    openFile: (request) => fileTool(request, (w, installation) => fileTools.openFile(request, w, installation)),
+    saveFiles: (request) => fileTool(request, (w, installation) => fileTools.saveFiles(request, w, installation)),
   };
 
   function receiveHandshake(frame: Fields) {

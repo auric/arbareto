@@ -269,7 +269,8 @@ const run = {
 const identity = { type: z.literal("identity"), ...call, operationId: Identifier, paths: z.array(ChannelPath).min(1).max(IDENTITY_PATHS) };
 
 // Contract §6 "File facts": one root and its name components. No entry holds an absolute path.
-const Component = z
+// Feature 013 data-model §6: the Save as layout check uses this schema too.
+export const Component = z
   .string()
   .min(1)
   .max(FILE_FACT_COMPONENT_UNITS)

@@ -28,7 +28,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 - One operation ID, one Job, 1 to 10 `git difftool` children.
 - Per file: the argument array of plan D3, the paths (`path`, `oldPath?`), and the equality result for working variants (`differ` from exit 1, `equal` from exit 0).
 - State for the status region: `{operationId, open: n}`. Close = Cancel of the operation.
-- Result: `{exits}` with the Git exit code per file in request order, `DEADLINE` at the 4-hour limit, or `GIT_FAILED` with `result: {outputTail}` (at most 20 lines, at most 4 KiB, shown as text; contract Δ7).
+- Result, in this order: Cancel gives `CANCELED`, and the 4-hour limit gives `DEADLINE`. Otherwise, any child exit other than 0 gives `GIT_FAILED` with the `outputTail` of the first failing child in file order (`result: {outputTail}`, at most 20 lines, at most 4 KiB, shown as text; contract Δ7). When every child exits 0, the result is `{exits}`, one 0 per file in request order. A success never holds another code.
 
 ## 4. Open request (service and shell)
 
@@ -98,7 +98,7 @@ Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`
 
 ## 9. Results
 
-- `openDifftool`: progress phase `difftool` with counter `open` while tools run; at the end `{exits}`, `DEADLINE` at the 4-hour limit, or `GIT_FAILED{outputTail}` (contract Δ7).
+- `openDifftool`: progress phase `difftool` with counter `open` while tools run. At the end: `CANCELED` after Cancel, `DEADLINE` at the 4-hour limit, else `GIT_FAILED{outputTail}` of the first failing child in file order, else `{exits}` with only zeros (contract Δ7).
 - `openFile`: no value on success \| `canceled` \| refusal `{reason}` \| `{win32}` (contract Δ7).
 - `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}` (contract Δ7).
 - `rename-file`: from a fresh read: `renamed` \| `index-only{reason or win32}` \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.

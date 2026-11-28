@@ -6,11 +6,11 @@
 
 import { expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { SUBMODULE_UPDATE_CEILING_MS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { FIXTURE_HOME, fixtureDir, useFixtureRoot } from "./fixture-root";
-import { put } from "./fixtures";
+import { put, writeIndex } from "./fixtures";
 import { nativeEnv } from "./remote-fixtures";
 import { workingFileDigests } from "./git-oracle";
 import { caseTest, keepConfigs, withPath, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
@@ -347,6 +347,26 @@ caseTest(TASK, "FR-093: without a merge.tool value, Open in merge tool gives no-
     const response = await service.request("reviewWorkbench", { action: "mergetool", ...at.entry }, { repositoryId: r.repositoryId, repositoryGeneration: at.generation });
     expect(refused(response)).toEqual(unavailable("no-merge-tool"));
     expect(gitCommands(service, from)).not.toContain("ls-files");
+  });
+}, TIMEOUT_MS);
+
+// Contract Δ9 "Windows path names". Repository content picks index names, so the case writes conflicted stages for them directly.
+caseTest("T181", "Windows path names: a conflicted index name with \\, a drive prefix, an absolute name, or .. gives path before the stage read", [...SHELL, "windows-path-rules"], async () => {
+  const f = build("merge");
+  const oid = git(f, ["hash-object", "-w", "--stdin"], [0], "one\n").stdout.toString().trim();
+  const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${f.dir.replaceAll("/", "\\")}\other`];
+  writeIndex(resolve(f.dir, text(f, ["rev-parse", "--git-path", "index"]).trim()), names.flatMap((name) => ([1, 2, 3] as const).map((stage) => ({ name, oid, stage }))));
+  await withSync("t181-resolve-names", async (service) => {
+    const r = await open(service, f);
+    const results: object[] = [];
+    for (const path of names) {
+      const at = await shown(service, r, path);
+      const from = service.runner.calls.length;
+      const response = await service.request("reviewWorkbench", { action: "choose-side", side: "ours", ...at.entry }, { repositoryId: r.repositoryId, repositoryGeneration: at.generation });
+      const reads = service.runner.calls.slice(from).filter((c) => c.arguments.some((a) => a === "ls-files" || a.includes(path))).length;
+      results.push({ path, ...refused(response), reads });
+    }
+    expect(results).toEqual(names.map((path) => ({ path, ...unavailable("path"), reads: 0 })));
   });
 }, TIMEOUT_MS);
 

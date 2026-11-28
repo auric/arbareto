@@ -7,13 +7,15 @@
 import { describe, expect } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { observeHistory } from "../../src/git-service/history-revert";
+import { registerHistoryRun } from "../../src/git-service/revert";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { withService } from "./hunk-harness";
-import { act, b64, commit, copyRepo, dirtyOracle, entryOf, g, init, lines, listingOf, oracle, put, refused, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
+import { subcommand, withService } from "./hunk-harness";
+import { act, b64, commit, copyRepo, dirtyOracle, entryOf, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
 import { caseTest, type Capability } from "./service-harness";
 
-for (const module of ["history-revert", "revert", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["history-revert", "revert", "multi-publish", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T016";
@@ -259,6 +261,76 @@ describe("action 1 on rows, commits, and sets (spec FR-009, FR-015 to FR-018, FR
       expect(deletes).toHaveLength(1);
       expect((ran.result as { counts: Record<string, number> }).counts).toMatchObject({ reverted: 0, "changed-outside": 1 });
       expect(entryOf(repo, "f.txt")).toBe("absent");
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// Feature 012 T046: the review reads of a large set (plan.md "Budgets" B2). Process counts and request overlap only, no timing.
+describe("review reads at scale (plan.md B2, contract Δ3)", () => {
+  const many = (n: number, name: (i: number) => string, text: string): Files => Object.fromEntries(Array.from({ length: n }, (_, i) => [name(i), text]));
+
+  caseTest("T046", "the review digests the targets in more than one file-facts request at once (contract Δ3 lanes)", SHELL, () =>
+    withService({ name: "t046-lanes" }, async (service) => {
+      const name = (i: number) => `f-${String(i).padStart(3, "0")}.txt`;
+      const { repo, c } = fixture("lanes", many(200, name, "p\n"), many(200, name, "c\n"));
+      const v = await viewOf(service, repo);
+      let running = 0;
+      let most = 0;
+      const restore = registerHistoryRun(ACTION, (ctx, p, common) => {
+        const runner = Object.create(ctx.runner) as typeof ctx.runner;
+        runner.fileFacts = async (request, signal) => {
+          most = Math.max(most, ++running);
+          try {
+            return await ctx.runner.fileFacts(request, signal);
+          } finally {
+            running--;
+          }
+        };
+        return observeHistory({ ...ctx, runner }, p, common);
+      });
+      try {
+        const l = await listingOf(service, v, c);
+        const read = await readOk(service, v.repositoryId);
+        const response = await review(service, v, await payloadOf(service, v, ACTION, l, Array.from({ length: 200 }, (_, i) => name(i)), read), read);
+        expect({ state: response.state, code: response.code, overlap: most > 1 }).toEqual({ state: "succeeded", code: undefined, overlap: true });
+      } finally {
+        restore();
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T046", "a review above one command line reads the index once and sizes no object twice; index folder and file conflicts still refuse in-the-way", SHELL, () =>
+    withService({ name: "t046-reads" }, async (service) => {
+      // 400 names of 88 units pass the 32,767-unit bound, so the path batches of the index read are more than one.
+      const name = (i: number) => `${"n".repeat(80)}-${String(i).padStart(3, "0")}.txt`;
+      const paths = Array.from({ length: 400 }, (_, i) => name(i));
+      const { repo, c } = fixture("reads", { ...many(400, name, "p\n"), "a/b.txt": BASE, "t.txt": BASE, "keep.txt": "k\n" }, { ...many(400, name, "c\n"), "a/b.txt": null, "t.txt": null });
+      // The index holds the file `a` and the folder `t.txt/`, and the disk holds neither, so only the index shows each conflict.
+      put(repo, { a: null });
+      commit(repo, { a: "a file now\n", "t.txt/inner.txt": "inner\n" }, "later");
+      rmSync(join(repo, "a"));
+      rmSync(join(repo, "t.txt"), { recursive: true });
+      const v = await viewOf(service, repo);
+      const reads = async (selected: string[]) => {
+        const l = await listingOf(service, v, c);
+        const read = await readOk(service, v.repositoryId);
+        const from = service.runner.calls.length;
+        const response = await review(service, v, await payloadOf(service, v, ACTION, l, selected, read), read);
+        const calls = service.runner.calls.slice(from);
+        const checks = calls.filter((x) => subcommand(x.arguments) === "cat-file" && x.arguments.includes("--batch-check")).map((x) => Buffer.from(x.input ?? new Uint8Array()).toString("latin1").split("\n").filter(Boolean));
+        const sized = checks.flat();
+        return { response, listings: calls.filter((x) => subcommand(x.arguments) === "ls-files").length, resized: sized.length - new Set(sized).size };
+      };
+      const refusedSet = await reads([...paths, "a/b.txt", "t.txt"]);
+      expect({ state: refusedSet.response.state, code: refusedSet.response.code, listings: refusedSet.listings }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", listings: 1 });
+      expect((refusedSet.response.result as unknown as { files: { path: string; reason: string }[] }).files).toEqual([
+        { path: b64("a/b.txt"), reason: "in-the-way" },
+        { path: b64("t.txt"), reason: "in-the-way" },
+      ]);
+      const done = await reads(paths);
+      expect({ state: done.response.state, code: done.response.code, listings: done.listings, resized: done.resized }).toEqual({ state: "succeeded", code: undefined, listings: 1, resized: 0 });
     }),
     TIMEOUT_MS,
   );

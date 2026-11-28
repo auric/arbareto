@@ -478,7 +478,7 @@ describe("refusals, progress, and stop (spec FR-060 to FR-063, US7-6 to US7-8)",
       [{ reason: "lines" }, "Arbareto does not blame a file with more than 100,000 lines."],
       [{ reason: "ignore-revs-file-missing", path: ".git-blame-ignore-revs" }, "Git cannot run blame. The file .git-blame-ignore-revs that blame.ignoreRevsFile names does not exist."],
       [{ reason: "no-previous" }, "Git names no earlier version of this line."],
-      [{ reason: "path" }, "Arbareto cannot pass this file name to Git, because it is not valid UTF-8."],
+      [{ reason: "path" }, "This path name is not supported."],
     ];
     for (const [result, expected] of cases) {
       const m = await mountBlame();

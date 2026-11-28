@@ -927,6 +927,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       },
       // The view opens only while a repository is open (`createRequests` `history.open`).
       () => requests.target()!,
+      undefined,
+      requests.readsSettled,
     );
     const store = createWorkbench({
       bridge: { readBranches: (target, onProgress) => bridge.readBranches(target, onProgress) },
@@ -943,6 +945,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         cancel: (payload) => bridge.cancel(payload),
       },
       () => requests.target()!,
+      requests.readsSettled,
     );
     // Feature 005 plan.md D15 "State": the ignore editor of the Commit view.
     const ignore = createIgnoreEditor({

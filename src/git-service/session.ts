@@ -1006,7 +1006,14 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     if (views.commitTarget(request.repositoryId, viewId, oid) === null) return reject(request.requestId, "UNKNOWN_TARGET");
     if (reveal !== undefined && reveal.split("/").length > FILE_TREE_REVEAL_DEPTH) return answered(request, { result: "failed", code: "OUTPUT_LIMIT", value: { reason: "FILE_TREE_REVEAL_DEPTH" } });
-    scheduleRead(request, (t) => trees.readTree({ ...t, workspace, installation }, viewId, oid, reveal), inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readTree");
+    const run = async (t: { operationId: string; signal: AbortSignal }): Promise<ReadResult> => {
+      const outcome = await trees.readTree({ ...t, workspace, installation }, viewId, oid, reveal);
+      // Contract Δ8: a view release during the listings drops the new tree.
+      if (views.commitTarget(request.repositoryId, viewId, oid) !== null) return outcome;
+      trees.dropView(viewId);
+      return { result: "failed", code: "UNKNOWN_TARGET" };
+    };
+    scheduleRead(request, run, inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readTree");
   };
 
   // Feature 014 contract Δ3 `readTreeFile`. The retained non-folder entry decides at acceptance. Contract Δ8: no generation check.

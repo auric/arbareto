@@ -4,6 +4,8 @@
 // Feature 005 contract Δ3 `readCommitChanges` and `readCommitFile`, Δ5 bounds, Δ8 retained listings, data-model §1 and §2, plan.md D2 and D3.
 
 import type { ErrorCode } from "../contracts/errors";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { CANONICAL_DIFF_BYTES, COMMIT_CHANGES_RESULT_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
 import { commitChangesArgs, commitNumstatArgs, commitPatchArgs, emptyTreeArgs, isObjectId, OID_HEX as OID, type ObjectFormat } from "./commands";
 import { parsePatch, unquote } from "./diff-parser";
@@ -521,6 +523,8 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
         }
       });
       if (names.some((n) => n === null)) return { result: "failed", code: "UNSUPPORTED_COMPARISON", value: { reason: "path" } };
+      // Feature 014 contract Δ3 "Path names": on a native Windows route, Git for Windows reads some names as path syntax and resolves them on disk.
+      if (isWindows && t.workspace.wsl === undefined && names.some((n) => windowsPathspecRefusal(n!))) return { result: "failed", code: "UNSUPPORTED_COMPARISON", value: { reason: "path" } };
       const paths = names as string[];
       const patchOut = createCollector({ maxBytes: CANONICAL_DIFF_BYTES + 1 });
       const numstatOut = createCollector({ maxBytes: STATUS_LISTING_BYTES });

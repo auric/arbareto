@@ -4,13 +4,14 @@
 // Feature 014 contract Δ3 `readTree` and `readTreeFile`, Δ5 bounds, Δ8 lifetime, data-model §4 to §6, plan.md D5.
 // No read gate: no command of these reads loads the index (005 plan.md D2), as for 005 `readBlame`.
 
-import { BLAME_FILE_BYTES, BLAME_FILE_LINES, COMMIT_CHANGES_RESULT_BYTES, FILE_TREE_RETAINED_RECORDS, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
+import { BLAME_FILE_BYTES, COMMIT_CHANGES_RESULT_BYTES, FILE_TREE_RETAINED_RECORDS, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
+import { repoPathRefusal } from "../contracts/repo-path";
 import { compareNames } from "../contracts/tree-order";
-import { blobSize, promisorFailure, treeHeader } from "./blame";
-import { countLines } from "./blame-parser";
-import { blameNumstatArgs, blobArgs, treeListArgs, type ObjectFormat } from "./commands";
-import { b64, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
-import { parseNumstat } from "./diff-parser";
+import { blobContent, blobSize, promisorFailure, treeHeader } from "./blame";
+import { treeListArgs, type ObjectFormat } from "./commands";
+import { b64, CLOSED, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
 import { createCollector, exitKind, type Collector, type GitExit, type GitRunner } from "./git-runner";
 import { encodedBytes, latin1, runRead, strictUtf8 } from "./read-steps";
 import type { Trust } from "./trust";
@@ -37,7 +38,6 @@ interface Folder {
 interface Tree {
   treeId: string;
   repositoryId: string;
-  viewId: string;
   commit: string;
   objectFormat: ObjectFormat;
   folders: Map<string, Folder>;
@@ -174,7 +174,7 @@ export function createCommitTrees({ runner, trust }: CommitTreesOptions) {
   async function readTree(t: InspectionTarget, viewId: string, commit: string, reveal?: string): Promise<InspectionOutcome> {
     drop(viewId);
     try {
-      const tree: Tree = { treeId: crypto.randomUUID(), repositoryId: t.workspace.repositoryId, viewId, commit, objectFormat: t.workspace.objectFormat, folders: new Map(), children: new Map(), records: 0 };
+      const tree: Tree = { treeId: crypto.randomUUID(), repositoryId: t.workspace.repositoryId, commit, objectFormat: t.workspace.objectFormat, folders: new Map(), children: new Map(), records: 0 };
       const result = newResult(tree);
       let folder = admit(tree, result, await listing(t, commit, tree.objectFormat), new Uint8Array(), null);
       let revealed: object | "absent" | undefined;
@@ -241,37 +241,22 @@ export function createCommitTrees({ runner, trust }: CommitTreesOptions) {
     const done = (rest: object): InspectionOutcome => ({ result: "succeeded", value: { commit, pathBytes: b64(path), kind: entry.kind, ...rest } });
     try {
       if (entry.kind === "submodule") return done({ reason: "submodule" });
-      // An argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path` before any Git process.
+      // An argv item is text, so a path that is no valid UTF-8, or that contract Δ3 "Path names" refuses, gets the 001 reason `path` before any Git process.
       let text: string;
       try {
         text = strictUtf8.decode(path);
       } catch {
         return done({ reason: "path" });
       }
+      if (repoPathRefusal(text) !== null || (isWindows && t.workspace.wsl === undefined && windowsPathspecRefusal(text))) return done({ reason: "path" });
       const size = await blobSize(run(t), entry.oid, fmt);
       if (size === "missing") return await promisorFailure(runner, trust, t);
       if (size > BLAME_FILE_BYTES) return done({ reason: "size" });
       // A link shows its target as text, so it skips the binary step.
-      if (entry.kind !== "link") {
-        const emptyTree = await emptyTreeOf(run(t), fmt);
-        const numstat = createCollector({ maxBytes: STATUS_LISTING_BYTES });
-        const exit = await step(t, blameNumstatArgs(emptyTree, commit, fmt, text), numstat);
-        if (numstat.limited) throw fail("MALFORMED_GIT_OUTPUT");
-        if (exit.exitCode !== 0) return await promisorFailure(runner, trust, t);
-        const binary = parseNumstat(numstat.take(), path, null);
-        if (!binary.ok) throw fail("MALFORMED_GIT_OUTPUT");
-        if (binary.binary) return done({ reason: "binary" });
-      }
-      const content = createCollector({ maxBytes: BLAME_FILE_BYTES });
-      const exit = await step(t, blobArgs(entry.oid, fmt), content);
-      if (content.limited) throw fail("MALFORMED_GIT_OUTPUT");
-      if (exit.exitCode !== 0) return await promisorFailure(runner, trust, t);
-      const bytes = content.take();
-      if (bytes.length !== size) throw fail("MALFORMED_GIT_OUTPUT");
-      const lines = countLines(bytes);
-      if (lines > BLAME_FILE_LINES) return done({ reason: "lines" });
+      const read = await blobContent(run(t), () => promisorFailure(runner, trust, t), { commit, path, text, oid: entry.oid, size, objectFormat: fmt, binaryStep: entry.kind !== "link" });
+      if (typeof read === "string") return done({ reason: read });
       if (t.signal.aborted) return { result: "canceled" };
-      return done({ content: b64(bytes), lines });
+      return done({ content: b64(read.bytes), lines: read.lines });
     } catch (error) {
       if (error instanceof Stop) return error.outcome;
       throw error;

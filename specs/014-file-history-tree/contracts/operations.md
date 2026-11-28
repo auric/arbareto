@@ -60,7 +60,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Payload: `{treeId, folderId, record}`. A dropped tree gives `UNKNOWN_TARGET`. The record must be a non-folder entry, else `UNKNOWN_TARGET`.
 - Submodule: reason `submodule`. No Git process.
-- A path that is not valid UTF-8 gives reason `path`. No Git process.
+- Path names: a path that is not valid UTF-8, or that the dm §1 `RepoPath` check refuses (`repoPathRefusal` gives `path` or `length`), gives reason `path`. On a native Windows route, a path that `windowsPathspecRefusal` (`src/contracts/pathspec-name.ts`) refuses also gives reason `path`: a `\` byte, the Git for Windows drive prefix, an empty component, or a `.` or `..` component. The rule copies git-for-windows v2.56.0.windows.2: `is_dir_sep` (git-compat-util.h:149) and `win32_has_dos_drive_prefix` (compat/win32/path-utils.c:7). Fact: Git for Windows resolves such a name on disk before it refuses it (`prefix_path_gently`, `abspath_part_inside_repo`, `strbuf_realpath`, `CreateFileW`), UNC names included (research R7). So a tree entry name from repository content could make Git read another path, look up a local path, or contact a server. Windows device names such as `aux.c` stay allowed, because Git reads them as repository paths. The WSL route keeps the Linux rule: `repoPathRefusal` only. The check runs after the submodule check and before any Git process.
 - Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check`, with `<blob oid>` and LF on stdin. The default output is `<oid> SP <type> SP <size> LF`; the line `<blob oid> SP missing LF` (git-cat-file(1) "BATCH OUTPUT") takes the 001 §7 "Missing objects" rule, as 005 `readBlame` does (`hasPromisor`): in a promisor repository `OBJECT_MISSING` with the 001 remedy, else `GIT_FAILED`. Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above 4 MiB (`BLAME_FILE_BYTES`): reason `size`, and no content read.
 - Binary: `--no-lazy-fetch --no-optional-locks --literal-pathspecs diff --numstat -z --no-textconv --no-ext-diff --no-relative --no-renames <empty tree> <commit> -- <p>` (005 `readBlame` step 2, `blameNumstatArgs`). `-` and `-` give reason `binary`. A link skips this step.
 - Read: `--no-lazy-fetch --no-optional-locks cat-file blob <blob oid>` (`blobArgs`). Raw bytes. Never `--filters`.
@@ -74,9 +74,13 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `source` gains `{treeId, folderId, record}` (`BlameTreeFile`). It gives the commit and the entry path of the retained tree. An unknown or dropped tree gives `UNKNOWN_TARGET`.
 - `BlameTreeFile` replaces step 1. No `ls-tree -l` runs on this path:
   - The retained record gives the kind and the blob OID. A submodule gives `BLAME_UNAVAILABLE` `submodule` with no Git process.
-  - An entry path that is not valid UTF-8 gives `BLAME_UNAVAILABLE` `path` with no Git process. This check runs before the size step.
+  - A folder record gives `BLAME_UNAVAILABLE` `no-history` with no Git process.
+  - The entry path takes the `readTreeFile` "Path names" rule. A refused path gives `BLAME_UNAVAILABLE` `path` with no Git process. This check runs before the size step.
   - Size: `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with `<blob oid>` and LF on stdin, as `readTreeFile`. The line `<blob oid> SP missing LF` takes the same `hasPromisor` rule: `OBJECT_MISSING` with the 001 remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Another type than `blob`, or another line form, gives `MALFORMED_GIT_OUTPUT`. Above `BLAME_FILE_BYTES` gives `BLAME_UNAVAILABLE` `size`.
   - Steps 2 to 6 then run unchanged.
+- Every 005 source takes the Windows part of the "Path names" rule (`windowsPathspecRefusal`) before step 1, not the `RepoPath` part. So does each path that `{blameId, line}` passes to Git from the blame output. A record that ends with `/` keeps `no-history`: the check reads it without that `/`. A refused path gives `BLAME_UNAVAILABLE` `path` with no Git process.
+- 005 `readCommitFile` takes the same Windows rule for the path and the old path, after the read gate and before any diff process. A refused path gives `UNSUPPORTED_COMPARISON` reason `path` (005 Δ9).
+- Steps 2 and 3 (binary and read) are one shared step for `readBlame` and `readTreeFile`, with the 005 numstat buffer of 64 KiB (`DIAGNOSTIC_RETAINED_BYTES_PER_STREAM`). An empty `--numstat` output for an existing entry gives `MALFORMED_GIT_OUTPUT`, never text.
 - The 005 sources, and `{blameId}` and `{blameId, line}` of a result, still run step 1 with `ls-tree -z -l` (`commands.ts:288`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it.
 
 ## Δ5 Finite bounds (001 §5)
@@ -103,6 +107,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - One outcome per case (spec FR-030, dm §4 lifetime):
   - `readTree {viewId, oid}` with a `repositoryGeneration` that is not the workspace generation: `REPOSITORY_CHANGED` at acceptance.
   - `readTree {viewId, oid}` on another view, a released view, or a commit that is no row of the view: `UNKNOWN_TARGET`.
+  - A view release while `readTree {viewId, oid}` lists: `UNKNOWN_TARGET`, and the service keeps no tree.
   - `readTree {treeId, …}`, `readTreeFile`, or `readBlame` `BlameTreeFile` on a tree that a view release, a new `readTree` of the view, or a Refresh that replaces the view dropped: `UNKNOWN_TARGET`. These reads check no generation, so they never give `REPOSITORY_CHANGED`.
   - This is the 005 generation rule (005 contracts/operations.md:17).
 - A canceled path search keeps the loaded rows and shows no final count (002 Δ8).
@@ -112,6 +117,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `UNSUPPORTED_FILTER_TEXT` gains the reasons `path` and `path-repeat`.
 - `OUTPUT_LIMIT` gains the reasons `FILE_TREE_RETAINED_RECORDS` and `FILE_TREE_REVEAL_DEPTH`. The `readTree` folder reasons are `STATUS_LISTING_BYTES`, `STATUS_LISTING_RECORDS`, `FILE_TREE_RETAINED_RECORDS`, and `COMMIT_CHANGES_RESULT_BYTES`, in this check order (Δ3). `FILE_TREE_REVEAL_DEPTH` refuses the request.
 - `readTreeFile` reasons: `binary`, `size`, `lines`, `path`, `submodule`.
+- No new reason for the Δ3 "Path names" rule: a refused path gives the `readTreeFile` reason `path`, `BLAME_UNAVAILABLE` reason `path` for `readBlame`, and `UNSUPPORTED_COMPARISON` reason `path` for 005 `readCommitFile`.
 
 ## Δ10 Required contract checks (001 §10)
 

@@ -118,7 +118,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 
 `BlameSource` gains `{treeId, folderId, record}` (title `BlameTreeFile`). It gives the commit and the entry path of §4. It replaces 005 step 1, and no `ls-tree -l` runs on this path:
 - The retained record gives the kind and the blob OID. A submodule gives the 005 reason `submodule` with no Git process.
-- An entry path that is not valid UTF-8 gives `BLAME_UNAVAILABLE` reason `path` with no Git process. This check runs before the size step.
+- An entry path that is not valid UTF-8, or that the contract Δ3 "Path names" rule refuses, gives `BLAME_UNAVAILABLE` reason `path` with no Git process. This check runs before the size step.
 - `cat-file --batch-check` with `--no-lazy-fetch` reads the size of the blob OID, as §6 does. The `<object> SP missing` line takes the same `hasPromisor` rule: `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED` (spec FR-002). Above 4 MiB gives the 005 reason `size`.
 - The 005 steps 2 to 6 then run unchanged.
 

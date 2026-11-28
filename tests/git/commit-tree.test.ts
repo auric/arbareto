@@ -19,7 +19,7 @@ import { sha256 } from "./git-oracle";
 import { buildHistory, buildPartialClone, buildPatchBounds, EMPTY_TREE, gitExit, gitVersion, runGit } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
 import { shortDeadline } from "./hunk-harness";
-import { caseTest, openService, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, once, openService, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
 
 printOrigin("../../src/git-service/commit-tree.ts", import.meta.dir);
@@ -205,6 +205,8 @@ function buildLoose(name: string): { repo: string; commit: string; folder: strin
   return { repo, commit, folder, blob: top };
 }
 const removeLoose = (repo: string, oid: string) => rmSync(join(repo, ".git", "objects", oid.slice(0, 2), oid.slice(2)));
+// git-cat-file(1) `-e`: exit 0 only when the object exists. `--no-lazy-fetch` keeps the check itself from a fetch.
+const stillMissing = (repo: string, oid: string) => gitExit(gitPath(), FIXTURE_ROOT, repo, ["--no-lazy-fetch", "cat-file", "-e", oid]).exitCode !== 0;
 
 // Plan.md D5 bound fixtures: one root commit per branch, built with `git mktree -z`. Every entry names one empty blob.
 let largeRepo: { repo: string; oids: Record<string, string> } | null = null;
@@ -270,7 +272,8 @@ describe("fact gate", () => {
       observed[source] = out.stdout.toString("latin1").startsWith("-\t-\t");
       console.log(`OBSERVATION T021: binary step attribute source=${source} binary=${observed[source]} git=${version} os=${process.platform}`);
     }
-    expect(observed.none).toBe(false);
+    // Research R7 finding (a): only the work-tree `.gitattributes` makes the file binary.
+    expect(observed).toEqual({ none: false, worktree: true, index: false, commit: false });
   });
 
   caseTest(TASK, "OBSERVATION T021: the existing 005 readBlame on a link at a commit", SHELL, () =>
@@ -605,6 +608,9 @@ describe("missing objects", () => {
       expect(calls(service, from).filter(isBlob)).toEqual([]);
       expect(calls(service, from).filter((c) => isLsTree(c) && c.arguments.includes("-l"))).toEqual([]);
       expect((service.runner.calls as Call[]).filter((c) => c.contextKind === "registeredOperation").every((c) => c.arguments[0] === "--no-lazy-fetch")).toBe(true);
+      // No fetch: the blob is still absent from the clone, and no call names `fetch`.
+      expect(stillMissing(repo, text(source.repo, ["rev-parse", `${source.oids.root}:a.txt`]).trim())).toBe(true);
+      expect((service.runner.calls as Call[]).filter((c) => c.arguments.includes("fetch"))).toEqual([]);
     }),
   TIMEOUT_MS);
 
@@ -617,6 +623,9 @@ describe("missing objects", () => {
       fits(ReadTreeResult, r.result);
       expect({ state: r.state, code: r.code, result: r.result }).toEqual({ state: "failed", code: "OBJECT_MISSING", result: { remedy: { text: OBJECT_MISSING_REMEDY } } as Tree });
       expect((service.runner.calls as Call[]).filter((c) => c.contextKind === "registeredOperation").every((c) => c.arguments[0] === "--no-lazy-fetch")).toBe(true);
+      // No fetch: the root tree is still absent from the clone, and no call names `fetch`.
+      expect(stillMissing(repo, text(source.repo, ["rev-parse", `${source.oids.root}^{tree}`]).trim())).toBe(true);
+      expect((service.runner.calls as Call[]).filter((c) => c.arguments.includes("fetch"))).toEqual([]);
     }),
   TIMEOUT_MS);
 
@@ -733,4 +742,219 @@ describe("Cancel, deadline, and logs", () => {
       }
     }),
   LARGE_TIMEOUT_MS);
+
+  caseTest(TASK, "the 30 s request deadline of readTree and readTreeFile ends a held read with DEADLINE and no live process", SHELL, async () => {
+    // A short request deadline (`readDeadlineMs` seam) below the per-process deadline, so only the request deadline can end the read.
+    const service = await openService({ git: gitPath(), name: "t021-request-deadline", watchHints: false, readDeadlineMs: 2_000, environment: serviceEnv({ GIT_CONFIG_NOSYSTEM: "1" }) });
+    try {
+      const built = importSteps("t021-request-deadline", [{ label: "tip", files: { "a.txt": file("a\n") } }]);
+      const v = await viewOf(service, built.repo);
+      const tree = (await commitTree(service, v, built.oids.tip!)).result!;
+      const at = entryAt(tree, root(tree), "a.txt");
+      for (const [what, match, send] of [
+        ["readTreeFile", isBlob, () => readFile(service, v, at)],
+        ["readTree", isLsTree, () => commitTree(service, v, built.oids.tip!)],
+      ] as const) {
+        const resume = service.runner.pauseStdout(once(match as (c: Call) => boolean));
+        try {
+          const r = await (send as () => Promise<ServiceResponse<unknown>>)();
+          await waitFor("no live process", () => service.runner.liveRecorded() === 0, 5_000);
+          expect({ what, state: r.state, code: r.code }).toEqual({ what, state: "failed", code: "DEADLINE" });
+        } finally {
+          resume();
+        }
+      }
+    } finally {
+      await service.dispose();
+    }
+  }, TIMEOUT_MS);
+});
+
+// ---- WP3 review fixes (contract Δ3 "Path names", Δ8, Δ9) ----
+
+// Tree entry names that Git for Windows reads as a separator, a parent, or a disk path. One text file `other` sits beside them.
+function buildNames(name: string): { repo: string; commit: string; names: string[] } {
+  const repo = fixturePath(`${name}/repo`);
+  rmSync(repo, { recursive: true, force: true });
+  mkdirSync(repo, { recursive: true });
+  git(repo, ["init", "-q", "-b", "main"]);
+  const hash = (data: Uint8Array) => git(repo, ["hash-object", "-w", "--stdin"], { input: data }).toString().trim();
+  const plain = hash(Buffer.from("one\n"));
+  const binary = hash(Uint8Array.from([0x61, 0, 0x62, 0x0a]));
+  // `C:\nonexist_zz9\x` and `\\.\C:\nonexist_zz9\x` name no file, so the old code hands Git an absent local path and no network path.
+  const names = ["sub\\b", "x\\..\\other", "..", ".", "C:other", `${repo.replaceAll("/", "\\")}\\other`, "C:\\nonexist_zz9\\x", "\\\\.\\C:\\nonexist_zz9\\x"];
+  const mktree = (lines: string[]) => git(repo, ["mktree", "-z"], { input: Buffer.from(lines.map((l) => `${l}\0`).join("")) }).toString().trim();
+  const commitOf = (tree: string, label: string) => git(repo, ["commit-tree", tree, "-m", label], { env: IDENT_ENV }).toString().trim();
+  // HEAD names a plain tree, so the workspace reads see no odd name. The odd tree is a branch row of the view.
+  git(repo, ["update-ref", "refs/heads/main", commitOf(mktree([`100644 blob ${plain}\tother`]), "plain")]);
+  const commit = commitOf(mktree([`100644 blob ${plain}\tother`, ...names.map((n) => `100644 blob ${binary}\t${n}`)]), "names");
+  git(repo, ["update-ref", "refs/heads/names", commit]);
+  return { repo, commit, names };
+}
+
+describe("WP3 review fixes", () => {
+  caseTest(TASK, "a name with \\, a drive prefix, an absolute name, ., or .. gives readTreeFile reason path and BlameTreeFile BLAME_UNAVAILABLE path, with no Git process", SHELL, () =>
+    withService("t021-names", async (service) => {
+      const built = buildNames("t021-names");
+      const v = await viewOf(service, built.repo);
+      const tree = (await commitTree(service, v, built.commit)).result!;
+      expect(root(tree).entries.length).toBe(built.names.length + 1);
+      // Only a native Windows route reads `\` and a drive prefix as path syntax. POSIX keeps them as name bytes.
+      const refused = process.platform === "win32" ? built.names : [".", ".."];
+      for (const name of refused) {
+        const at = entryAt(tree, root(tree), name);
+        const from = service.runner.calls.length;
+        const r = await readFile(service, v, at);
+        fits(ReadTreeFileResult, r.result);
+        const blamed = await readBlame(service, v, at);
+        fits(ReadBlameResult, blamed.result);
+        expect({ name, file: [r.state, r.result?.reason, r.result?.content], blame: [blamed.state, blamed.code, blamed.result], steps: steps(service, from) }).toEqual({
+          name,
+          file: ["succeeded", "path", undefined],
+          blame: ["failed", "BLAME_UNAVAILABLE", { reason: "path" }],
+          steps: [],
+        });
+      }
+      // The plain file beside them still reads.
+      expect((await readFile(service, v, entryAt(tree, root(tree), "other"))).result!.content).toBe(b64("one\n"));
+      // The 005 History diff and the 005 blame source of the same changed paths take the Windows rule (contract Δ3 "Path names").
+      const changes = await service.request<{ changesId: string; files: { fileId: number; pathBytes: string }[] }>("readCommitChanges", { viewId: v.viewId, oid: built.commit, parent: 0 }, envelope(v));
+      expect(changes.state).toBe("succeeded");
+      for (const name of process.platform === "win32" ? built.names : []) {
+        const changed = changes.result!.files.find((f) => f.pathBytes === b64(name));
+        expect({ name, listed: changed !== undefined }).toEqual({ name, listed: true });
+        const at = { changesId: changes.result!.changesId, fileId: changed!.fileId };
+        const from = service.runner.calls.length;
+        const diff = await service.request<Record<string, unknown>>("readCommitFile", at, envelope(v));
+        const blamed = await readBlame(service, v, at);
+        expect({ name, diff: [diff.state, diff.code, diff.result], blame: [blamed.state, blamed.code, blamed.result], reads: calls(service, from).filter((c) => ["diff", "blame", "cat-file", "ls-tree"].some((s) => c.arguments.includes(s))) }).toEqual({
+          name,
+          diff: ["failed", "UNSUPPORTED_COMPARISON", { reason: "path" }],
+          blame: ["failed", "BLAME_UNAVAILABLE", { reason: "path" }],
+          reads: [],
+        });
+      }
+    }),
+  TIMEOUT_MS);
+
+  caseTest(TASK, "an empty --numstat output for an existing entry gives MALFORMED_GIT_OUTPUT for readTreeFile and BlameTreeFile", SHELL, () =>
+    withService("t021-empty-numstat", async (service) => {
+      const built = buildKinds("t021-empty-numstat");
+      const v = await viewOf(service, built.repo);
+      const tree = (await commitTree(service, v, built.oids.tip!)).result!;
+      const at = entryAt(tree, root(tree), "a.txt");
+      service.runner.inject.stdout = (call) => (call.arguments.includes("--numstat") ? new Uint8Array() : undefined);
+      try {
+        const r = await readFile(service, v, at);
+        const blamed = await readBlame(service, v, at);
+        expect({ file: [r.state, r.code], blame: [blamed.state, blamed.code] }).toEqual({ file: ["failed", "MALFORMED_GIT_OUTPUT"], blame: ["failed", "MALFORMED_GIT_OUTPUT"] });
+      } finally {
+        service.runner.inject.stdout = undefined;
+      }
+    }),
+  TIMEOUT_MS);
+
+  caseTest(TASK, "a view release during the readTree listing gives UNKNOWN_TARGET and keeps no tree", SHELL, () =>
+    withService("t021-release-during", async (service) => {
+      const built = buildKinds("t021-release-during");
+      const v = await viewOf(service, built.repo);
+      const resume = service.runner.pauseStdout(once(isLsTree));
+      let request: string;
+      try {
+        request = service.send("readTree", { viewId: v.viewId, oid: built.oids.tip! }, envelope(v));
+        await waitFor("listing process", () => (service.runner.calls as (Call & { exit?: unknown })[]).some((c) => isLsTree(c) && c.exit === undefined), 60_000);
+        expect((await service.request("closeHistory", { viewId: v.viewId }, { repositoryId: v.repositoryId })).state).toBe("succeeded");
+      } finally {
+        resume();
+      }
+      const r = await service.response<Tree>(request);
+      expect({ state: r.state, code: r.code }).toEqual({ state: "failed", code: "UNKNOWN_TARGET" });
+    }),
+  TIMEOUT_MS);
+
+  caseTest(TASK, "a nonzero cat-file --batch-check exit gives GIT_FAILED; a non-blob type line gives MALFORMED_GIT_OUTPUT", SHELL, () =>
+    withService("t021-size-step", async (service) => {
+      const built = buildKinds("t021-size-step");
+      const v = await viewOf(service, built.repo);
+      const tree = (await commitTree(service, v, built.oids.tip!)).result!;
+      const at = entryAt(tree, root(tree), "a.txt");
+      const oid = text(built.repo, ["rev-parse", `${built.oids.tip}:a.txt`]).trim();
+      service.runner.inject.exit = (call) => (call.arguments.includes("--batch-check") ? 1 : undefined);
+      try {
+        for (const r of [await readFile(service, v, at), await readBlame(service, v, at)]) expect({ state: r.state, code: r.code }).toEqual({ state: "failed", code: "GIT_FAILED" });
+      } finally {
+        service.runner.inject.exit = undefined;
+      }
+      // The true size, so only the type decides.
+      const size = text(built.repo, ["cat-file", "-s", oid]).trim();
+      service.runner.inject.stdout = (call) => (call.arguments.includes("--batch-check") ? Buffer.from(`${oid} tree ${size}\n`) : undefined);
+      try {
+        for (const r of [await readFile(service, v, at), await readBlame(service, v, at)]) expect({ state: r.state, code: r.code }).toEqual({ state: "failed", code: "MALFORMED_GIT_OUTPUT" });
+      } finally {
+        service.runner.inject.stdout = undefined;
+      }
+    }),
+  TIMEOUT_MS);
+
+  caseTest(TASK, "a new readTree supersedes the unfinished one; a new readTreeFile supersedes the unfinished one; folder reads do not cancel each other", SHELL, () =>
+    withService("t021-supersede", async (service) => {
+      const built = buildKinds("t021-supersede");
+      const v = await viewOf(service, built.repo);
+      const live = (match: (c: Call) => boolean) => (service.runner.calls as (Call & { exit?: unknown })[]).some((c) => match(c) && c.exit === undefined);
+      // readTree.
+      let resume = service.runner.pauseStdout(once(isLsTree));
+      try {
+        const older = service.send("readTree", { viewId: v.viewId, oid: built.oids.tip! }, envelope(v));
+        await waitFor("held listing", () => live(isLsTree), 60_000);
+        expect((await commitTree(service, v, built.oids.tip!)).state).toBe("succeeded");
+        expect((await service.response(older)).state).toBe("canceled");
+      } finally {
+        resume();
+      }
+      const tree = (await commitTree(service, v, built.oids.tip!)).result!;
+      // readTreeFile.
+      resume = service.runner.pauseStdout(once(isBlob));
+      try {
+        const older = service.send("readTreeFile", entryAt(tree, root(tree), "a.txt"), envelope(v));
+        await waitFor("held content read", () => live(isBlob), 60_000);
+        expect((await readFile(service, v, entryAt(tree, root(tree), "B.txt"))).state).toBe("succeeded");
+        expect((await service.response(older)).state).toBe("canceled");
+      } finally {
+        resume();
+      }
+      // Two folder reads of one tree.
+      resume = service.runner.pauseStdout(once(isLsTree));
+      try {
+        const first = service.send("readTree", entryAt(tree, root(tree), "Zeta"), envelope(v));
+        await waitFor("held folder listing", () => live(isLsTree), 60_000);
+        expect((await readTree(service, v, entryAt(tree, root(tree), "alpha"))).state).toBe("succeeded");
+        resume();
+        expect((await service.response(first)).state).toBe("succeeded");
+      } finally {
+        resume();
+      }
+    }),
+  TIMEOUT_MS);
+
+  caseTest(TASK, "a new readTree drops the old tree even when it fails; a folder record as BlameTreeFile gives no-history; a submodule readTreeFile runs no Git process", SHELL, () =>
+    withService("t021-drop-on-fail", async (service) => {
+      const built = buildKinds("t021-drop-on-fail");
+      const v = await viewOf(service, built.repo);
+      const tree = (await commitTree(service, v, built.oids.tip!)).result!;
+      let from = service.runner.calls.length;
+      const folder = await readBlame(service, v, entryAt(tree, root(tree), "alpha"));
+      fits(ReadBlameResult, folder.result);
+      expect({ state: folder.state, code: folder.code, result: folder.result, steps: steps(service, from) }).toEqual({ state: "failed", code: "BLAME_UNAVAILABLE", result: { reason: "no-history" }, steps: [] });
+      from = service.runner.calls.length;
+      const sub = await readFile(service, v, entryAt(tree, root(tree), "lib"));
+      expect({ reason: sub.result?.reason, calls: calls(service, from) }).toEqual({ reason: "submodule", calls: [] });
+      service.runner.inject.exit = (call) => (call.arguments.includes("ls-tree") ? 128 : undefined);
+      try {
+        expect((await commitTree(service, v, built.oids.tip!)).state).toBe("failed");
+      } finally {
+        service.runner.inject.exit = undefined;
+      }
+      for (const r of [await readFile(service, v, entryAt(tree, root(tree), "a.txt")), await readTree(service, v, entryAt(tree, root(tree), "alpha"))]) expect(r.code).toBe("UNKNOWN_TARGET");
+    }),
+  TIMEOUT_MS);
 });

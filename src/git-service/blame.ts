@@ -18,10 +18,13 @@ import {
   GIT_PROCESS_DEADLINE_MS,
   HISTORY_PROCESS_DEADLINE_MS,
 } from "../contracts/limits";
-import { NATIVE } from "../contracts/native-path";
+import { isWindows, NATIVE } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
+import { repoPathRefusal } from "../contracts/repo-path";
 import { BlameStream, countLines, type ParsedBlame } from "./blame-parser";
 import { blameArgs, blameNumstatArgs, blameTreeArgs, blobArgs, blobDiffArgs, blobSizeArgs, ignoreRevsArgs, isObjectId, type BlameFlags, type ObjectFormat } from "./commands";
 import { b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
+import type { TreeKind } from "./commit-tree";
 import { parseNumstat } from "./diff-parser";
 import { createTailCollector } from "./discovery";
 import { createCollector, exitKind, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
@@ -43,7 +46,7 @@ export interface BlameTarget {
 
 // Feature 014 data-model §7: the kind and the blob OID of a retained tree entry.
 export interface TreeBlob {
-  kind: "folder" | "file" | "executable" | "link" | "submodule";
+  kind: TreeKind;
   oid: string;
 }
 
@@ -63,12 +66,16 @@ const PROGRESS_MS = 1000 / BLAME_PROGRESS_EVENTS_PER_SECOND;
 const NO_VALUE = 1;
 const unavailable = (reason: BlameReason, path?: string) => fail("BLAME_UNAVAILABLE", { reason, ...(path === undefined ? {} : { path }) });
 // An argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
-const textOf = (bytes: Uint8Array): string => {
+// Contract Δ3 "Path names": on a native Windows route, a name that Git for Windows reads as path syntax gets reason `path` too.
+const textOf = (w: { wsl?: unknown }, bytes: Uint8Array): string => {
+  let text: string;
   try {
-    return strictUtf8.decode(bytes);
+    text = strictUtf8.decode(bytes);
   } catch {
     throw unavailable("path");
   }
+  if (isWindows && w.wsl === undefined && windowsPathspecRefusal(text)) throw unavailable("path");
+  return text;
 };
 
 const SHORT_HEADER = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+)$/;
@@ -118,6 +125,35 @@ export async function promisorFailure(runner: GitRunner, trust: Trust, t: Inspec
   if (promisor === "canceled" || promisor === "deadline") throw new Stop({ result: promisor });
   if (promisor === true) throw fail("OBJECT_MISSING", { remedy: { text: OBJECT_MISSING_REMEDY } });
   throw fail("GIT_FAILED", value);
+}
+
+// Plan.md D12 steps 2 and 3, shared by 005 `readBlame` and 014 `readTreeFile` (contract Δ3): the binary step, the read, and the line bound.
+// `run` ends the read on a refusal, a deadline, or a cancel. `failed` maps a nonzero exit by the 001 §7 missing-object rule.
+export async function blobContent(
+  run: (args: string[], out: Collector, input?: Uint8Array) => Promise<GitExit>,
+  failed: () => Promise<never>,
+  blob: { commit: string; path: Uint8Array; text: string; oid: string; size: number; objectFormat: ObjectFormat; binaryStep: boolean },
+): Promise<"binary" | "lines" | { bytes: Uint8Array; lines: number }> {
+  if (blob.binaryStep) {
+    const emptyTree = await emptyTreeOf(run, blob.objectFormat);
+    const numstat = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+    const exit = await run(blameNumstatArgs(emptyTree, blob.commit, blob.objectFormat, blob.text), numstat);
+    if (numstat.limited) throw fail("MALFORMED_GIT_OUTPUT");
+    if (exit.exitCode !== 0) return failed();
+    const raw = numstat.take();
+    // The entry exists, so Git prints one record for it. An empty output is never text.
+    const binary = raw.length === 0 ? null : parseNumstat(raw, blob.path, null);
+    if (binary === null || !binary.ok) throw fail("MALFORMED_GIT_OUTPUT");
+    if (binary.binary) return "binary";
+  }
+  const content = createCollector({ maxBytes: BLAME_FILE_BYTES });
+  const exit = await run(blobArgs(blob.oid, blob.objectFormat), content);
+  if (content.limited) throw fail("MALFORMED_GIT_OUTPUT");
+  if (exit.exitCode !== 0) return failed();
+  const bytes = content.take();
+  if (bytes.length !== blob.size) throw fail("MALFORMED_GIT_OUTPUT");
+  const lines = countLines(bytes);
+  return lines > BLAME_FILE_LINES ? "lines" : { bytes, lines };
 }
 
 export interface BlameReaderOptions {
@@ -239,15 +275,19 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     // Feature 014 data-model §7: a tree entry replaces step 1. The retained record gives the kind and the blob OID.
     if (target.entry?.kind === "submodule") throw unavailable("submodule");
     if (target.entry?.kind === "folder") throw unavailable("no-history");
-    const path = textOf(target.path);
+    // A folder record ends with `/` (git-status(1)). A folder has no blame. The path check reads the record without that `/`.
+    const folderRecord = target.entry === undefined && target.path[target.path.length - 1] === SLASH;
+    const path = textOf(w, folderRecord ? target.path.subarray(0, -1) : target.path);
+    if (folderRecord) throw unavailable("no-history");
+    // Feature 014 data-model §1: a tree entry path also takes the `RepoPath` form and byte bound.
+    if (target.entry !== undefined && repoPathRefusal(path) !== null) throw unavailable("path");
+    const run = (args: string[], out: Collector, input?: Uint8Array) => step(t, args, out, { input });
     let blob: { oid: string; size: number };
     if (target.entry !== undefined) {
-      const size = await blobSize((args, out, input) => step(t, args, out, { input }), target.entry.oid, fmt);
+      const size = await blobSize(run, target.entry.oid, fmt);
       if (size === "missing") return failed(t);
       blob = { oid: target.entry.oid, size };
     } else {
-      // A folder record ends with `/` (git-status(1)). A folder has no blame.
-      if (target.path[target.path.length - 1] === SLASH) throw unavailable("no-history");
       const found = await blobOf(t, target.commit, path, target.path);
       if (found === "none" || found === "tree") throw unavailable("no-history");
       if (found === "commit") throw unavailable("submodule");
@@ -255,23 +295,9 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     }
     if (blob.size > BLAME_FILE_BYTES) throw unavailable("size");
 
-    const emptyTree = await emptyTreeOf((args, out, input) => step(t, args, out, { input }), fmt);
-    const numstat = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
-    const numstatExit = await step(t, blameNumstatArgs(emptyTree, target.commit, fmt, path), numstat);
-    if (numstat.limited) throw fail("MALFORMED_GIT_OUTPUT");
-    if (numstatExit.exitCode !== 0) return failed(t);
-    const binary = parseNumstat(numstat.take(), target.path, null);
-    if (!binary.ok) throw fail("MALFORMED_GIT_OUTPUT");
-    if (binary.binary) throw unavailable("binary");
-
-    const content = createCollector({ maxBytes: BLAME_FILE_BYTES });
-    const contentExit = await step(t, blobArgs(blob.oid, fmt), content);
-    if (content.limited) throw fail("MALFORMED_GIT_OUTPUT");
-    if (contentExit.exitCode !== 0) return failed(t);
-    const bytes = content.take();
-    if (bytes.length !== blob.size) throw fail("MALFORMED_GIT_OUTPUT");
-    const lines = countLines(bytes);
-    if (lines > BLAME_FILE_LINES) throw unavailable("lines");
+    const read = await blobContent(run, () => failed(t), { commit: target.commit, path: target.path, text: path, oid: blob.oid, size: blob.size, objectFormat: fmt, binaryStep: true });
+    if (typeof read === "string") throw unavailable(read);
+    const { bytes, lines } = read;
 
     const listed = await hasIgnoreList(t);
     const shallow = await shallowSet(t);
@@ -380,8 +406,10 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
       try {
         const previous = from.origin.previous!;
         const fmt = t.workspace.objectFormat;
+        // Contract Δ3 "Path names": both paths come from Git's blame output, so both take the rule before any Git process.
+        const [oldPath, newPath] = [textOf(t.workspace, previous.path), textOf(t.workspace, from.origin.filename)];
         const done = await blame(t, { commit: previous.oid, path: previous.path }, options, progress);
-        const [oldBlob, newBlob] = await both(blobOf(t, previous.oid, textOf(previous.path), previous.path), blobOf(t, from.origin.oid, textOf(from.origin.filename), from.origin.filename));
+        const [oldBlob, newBlob] = await both(blobOf(t, previous.oid, oldPath, previous.path), blobOf(t, from.origin.oid, newPath, from.origin.filename));
         // Git named both versions in its blame output, so each must be a blob.
         if (typeof oldBlob !== "object" || typeof newBlob !== "object") throw fail("MALFORMED_GIT_OUTPUT");
         const out = createCollector({ maxBytes: BLAME_OUTPUT_BYTES });

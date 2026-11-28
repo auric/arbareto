@@ -8,6 +8,7 @@ import { describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { ReadCommitChangesResult, ReadCommitFileResult } from "../../src/contracts/envelope";
 import { COMMIT_CHANGES_RESULT_BYTES, GIT_PROCESS_DEADLINE_MS, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
+import { recheckArgs } from "../../src/git-service/commands";
 import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import { printOrigin } from "../origin";
 import { once, siblingDeadline } from "./service-harness";
@@ -414,7 +415,8 @@ describe("readCommitFile (contract Δ3, plan.md D3)", () => {
         expect({ name, listed: file !== undefined }).toEqual({ name, listed: true });
         const from = service.runner.calls.length;
         const r = await readFile(service, v, changes.result!.changesId, file!.fileId);
-        const reads = service.runner.calls.slice(from).filter((c) => c.arguments.includes("diff-tree") || c.arguments.some((a) => a.includes(name))).length;
+        // A failed read runs only the data-model §7 re-read check (`recheckArgs`) after its result.
+        const reads = service.runner.calls.slice(from).filter((c) => !Bun.deepEquals(c.arguments, recheckArgs())).length;
         results.push({ name, state: r.state, code: r.code, reason: (r.result as { reason?: string } | undefined)?.reason, reads });
       }
       expect(results).toEqual(names.map((name) => ({ name, state: "failed", code: "UNSUPPORTED_COMPARISON", reason: "path", reads: 0 })));

@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { OpenSubmoduleResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { buildSubmodules, faGit, type FaFixture } from "./file-actions-fixtures";
-import { useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { writeIndex } from "./fixtures";
 import { approve, gitPath, outcome, readOk, SUCCEEDED, until, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
@@ -63,6 +64,26 @@ describe("the checks in plan.md D11 order", () => {
       symlinkSync(join(w.sup, "solo"), join(w.sup, "lnk"), "dir");
       const parent = await service.register(w.sup);
       expect(refusal(await openSubmodule(service, parent, w.sup, "lnk"))).toEqual(unavailable("path"));
+    }),
+    TIMEOUT_MS,
+  );
+
+  // 005 contract Δ3 "Windows path names". Repository content picks index names, so the case writes gitlink entries directly.
+  caseTest("T131", "Windows path names: a gitlink name with \\, a drive prefix, or an absolute name gives path before any Git process", [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t131-open-names" }, async (service) => {
+      const repo = join(fixtureDir("t131-open-names"), "repo");
+      mkdirSync(repo, { recursive: true });
+      git(repo, ["init", "-q", "-b", "main"]);
+      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "C:other", String.raw`${repo.replaceAll("/", "\\")}\other`];
+      writeIndex(join(repo, ".git", "index"), names.map((name) => ({ name, oid: "1".repeat(40), mode: 0o160000 })));
+      const parent = await service.register(repo);
+      const results: object[] = [];
+      for (const path of names) {
+        const from = service.runner.calls.length;
+        const response = await openSubmodule(service, parent, repo, path);
+        results.push({ path, ...refusal(response), calls: service.runner.calls.length - from });
+      }
+      expect(results).toEqual(names.map((path) => ({ path, ...unavailable("path"), calls: 0 })));
     }),
     TIMEOUT_MS,
   );

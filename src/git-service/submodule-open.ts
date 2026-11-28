@@ -6,12 +6,14 @@
 
 import type { ErrorCode, SubmoduleUnavailableReason } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { OID_HEX } from "./commands";
 import { createCollector, RunnerRefusal, type FileFact, type GitRunner } from "./git-runner";
 import { contextOf, runRead } from "./read-steps";
 import type { RegistrationOutcome, Workspace } from "./registration";
 import type { ReadInstallation } from "./snapshot";
-import type { Trust } from "./trust";
+import { isComponent, type Trust } from "./trust";
 
 export interface SubmoduleTarget {
   runner: GitRunner;
@@ -37,6 +39,8 @@ export function submoduleStageArgs(path: string): string[] {
 // Plan.md D11 steps 2 to 4. Null: the folder may be opened. The parent gate comes first, because `ls-files` loads the parent index (research R10).
 export async function checkSubmodule(t: SubmoduleTarget, path: string): Promise<SubmoduleRefusal | null> {
   const w = t.workspace;
+  // Contract §6 component rule and 005 contract Δ3 "Windows path names": the renderer sends `path`, so it reaches no Git process before these checks.
+  if (!path.split("/").every(isComponent) || (isWindows && w.wsl === undefined && windowsPathspecRefusal(path))) return refusal("path");
   const listed = await t.trust.listTrust({ operationId: t.operationId, signal: t.signal, workspace: w });
   if (!listed.ok) return { ok: false, code: "stop" in listed ? (listed.stop === "deadline" ? "DEADLINE" : "CANCELED") : listed.code };
   const gate = t.trust.gate(w, listed.listing, t.installation, "reads");

@@ -12,6 +12,7 @@ import { BLAME_PROGRESS_EVENTS_PER_SECOND, GIT_PROCESS_DEADLINE_MS, HISTORY_PROC
 import { printOrigin } from "../origin";
 import { FIXTURE_HOME, FIXTURE_ROOT, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
 import { createBlameReader } from "../../src/git-service/blame";
+import { recheckArgs } from "../../src/git-service/commands";
 import type { GitRunner } from "../../src/git-service/git-runner";
 import type { Workspace } from "../../src/git-service/registration";
 import type { ReadInstallation } from "../../src/git-service/snapshot";
@@ -435,9 +436,8 @@ describe("sources (FR-053)", () => {
   );
 
   // Only a native Windows route reads `\` and a drive prefix as path syntax. POSIX keeps them as name bytes.
+  // A failed read runs only the data-model §7 re-read check (`recheckArgs`) after its result.
   const WINDOWS = process.platform === "win32";
-  const fileReads = (service: Service, from: number, name: string) =>
-    service.runner.calls.slice(from).filter((c) => ["blame", "ls-tree", "cat-file", "diff"].some((s) => c.arguments.includes(s)) || c.arguments.some((a) => a.includes(name)));
 
   caseTest("T131", "contract Windows path names: a History source with \\, a drive prefix, an absolute name, ., or .. gives BLAME_UNAVAILABLE path, with no Git process of the file", SHELL, () =>
     withService("t131-blame-names", async (service) => {
@@ -450,7 +450,7 @@ describe("sources (FR-053)", () => {
         const from = service.runner.calls.length;
         const blamed = await readBlame(service, v, source);
         if (blamed.result !== undefined) fits(ReadBlameResult, blamed.result);
-        results.push({ name, state: blamed.state, code: blamed.code, reason: blamed.result?.reason, reads: fileReads(service, from, name).length });
+        results.push({ name, state: blamed.state, code: blamed.code, reason: blamed.result?.reason, reads: service.runner.calls.slice(from).filter((c) => !Bun.deepEquals(c.arguments, recheckArgs())).length });
       }
       expect(results).toEqual(names.map((name) => ({ name, state: "failed", code: "BLAME_UNAVAILABLE", reason: "path", reads: 0 })));
     }),
@@ -470,7 +470,7 @@ describe("sources (FR-053)", () => {
         expect({ name, previous: first.result!.commits[at.commit]!.previous?.pathBytes }).toEqual({ name, previous: b64(name) });
         const from = service.runner.calls.length;
         const before = await readBlame(service, v, { blameId: first.result!.blameId, line: 7 });
-        results.push({ name, state: before.state, code: before.code, reason: before.result?.reason, reads: fileReads(service, from, name).length });
+        results.push({ name, state: before.state, code: before.code, reason: before.result?.reason, reads: service.runner.calls.slice(from).filter((c) => !Bun.deepEquals(c.arguments, recheckArgs())).length });
       }
       expect(results).toEqual(chains.map(([name]) => ({ name, state: "failed", code: "BLAME_UNAVAILABLE", reason: "path", reads: 0 })));
     }),

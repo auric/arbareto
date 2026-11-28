@@ -13,9 +13,9 @@
 | total | bytes | The sum of the UTF-8 bytes of all paths is at most 16,384 (`HISTORY_FILTER_PATH_BYTES`). |
 
 Each check has one layer (plan.md D2):
-- Renderer: removes repeated paths; offers F and "Add <old> to the filter" only for 1 to 32 distinct paths; makes H, F, and T unavailable for a non-UTF-8 row path.
+- Renderer: removes repeated paths; offers F and "Add <old> to the filter" only for 1 to 32 distinct paths; makes H, F, and T unavailable for a non-UTF-8 row path; on a native Windows route, makes H and F unavailable for a row path that `windowsPathspecRefusal` refuses (contract Δ3 "Path names"). T stays available for such a row: the reveal compares tree entry names byte for byte and passes no pathspec.
 - Schema: an array of strings with 1 to 32 items; at least one of `text` and `paths`; no unknown field.
-- Service, before any Git process: the form rules of `RepoPath` (reason `path`), the repeats (reason `path-repeat`), and the byte bounds (reason `length`) (contract Δ3).
+- Service, before any Git process: the form rules of `RepoPath` (reason `path`), on a native Windows route the `windowsPathspecRefusal` rule (reason `path`), the repeats (reason `path-repeat`), and the byte bounds (reason `length`) (contract Δ3). The WSL route checks only `repoPathRefusal`.
 
 A path p is in the filter when p equals a filter path f, or p starts with the bytes of f followed by `/` (spec FR-020).
 
@@ -112,7 +112,7 @@ The entry has no size. The listing runs `ls-tree -z` without `-l`, because `-l` 
 | `kind` | §4.2 kind | `file`, `executable`, `link`, or `submodule`. |
 | `content` | base64, at most 4 MiB | Stored blob bytes. Absent with a reason. |
 | `lines` | integer | At most 100,000 (`BLAME_FILE_LINES`). |
-| `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. The size comes from `cat-file --batch-check` of the blob OID, before any content read. Its `<object> SP missing` line takes the 005 missing-object rule instead (`hasPromisor`): `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED`. `path`: the entry path is not valid UTF-8, so no pathspec argv item can carry it. |
+| `reason` | `binary`, `size`, `lines`, `path`, `submodule` | Why no content shows. The size comes from `cat-file --batch-check` of the blob OID, before any content read. Its `<object> SP missing` line takes the 005 missing-object rule instead (`hasPromisor`): `OBJECT_MISSING` with the remedy in a promisor repository, else `GIT_FAILED`. `path`: the entry path is not valid UTF-8, or the contract Δ3 "Path names" rule refuses it, so no pathspec argv item can carry it. The text is "This path name is not supported.". The WSL route checks only `repoPathRefusal`. |
 
 ## 7. Blame source (changes 005 dm §10)
 

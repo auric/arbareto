@@ -375,6 +375,8 @@ describe("path checks and the probe skip (FR-003, FR-004, FR-014, contract Δ3)"
           [["a/./b"], "path"],
           [["a/../b"], "path"],
           [["a/.."], "path"],
+          // Contract Δ3 "Path names": Git for Windows reads these as path syntax. The device form names no file, so no network path reaches Git.
+          ...(process.platform === "win32" ? ([[["x\\..\\other"], "path"], [["a:x"], "path"], [["dir", "\\\\.\\C:\\nonexist_zz9\\x"], "path"]] as [string[], string][]) : []),
           [["dir", "top.txt", "dir"], "path-repeat"],
           [["x".repeat(PATH_BYTES + 1)], "length"],
           [["é".repeat(PATH_BYTES / 2 + 1)], "length"],

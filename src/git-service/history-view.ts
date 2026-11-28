@@ -23,6 +23,8 @@ import {
 import { MATCHING_PROBE_RUNS } from "../contracts/matching-probe";
 import { NATIVE } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { batchCommandArgs, historyLoadArgs, historyRefsArgs, historySearchArgs, isObjectId, replaceRefsArgs, topologyPathArgs, type ObjectFormat } from "./commands";
 import { createCollector, exitKind, firstEnd, isChannelPath, isDeadlineStop, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
@@ -129,11 +131,13 @@ const STALE_PROBE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["MALFORMED
 // Contract Δ3: Git gets the start points on stdin, one per line.
 const startInput = (starts: readonly string[]) => (starts.length === 0 ? {} : { input: new TextEncoder().encode(starts.map((oid) => `${oid}\n`).join("")) });
 // Feature 014 data-model §1, the service layer: the `RepoPath` form and the bytes of each path, then the repeats and the total bytes.
-function pathRefusal(paths: readonly string[]): UnsupportedFilterTextReason | null {
+// Contract Δ3 "Path names": on a native Windows route, a path that Git for Windows reads as path syntax gives `path` too.
+function pathRefusal(paths: readonly string[], nativeWindows: boolean): UnsupportedFilterTextReason | null {
   let total = 0;
   for (const path of paths) {
     const refused = repoPathRefusal(path);
     if (refused !== null) return refused;
+    if (nativeWindows && windowsPathspecRefusal(path)) return "path";
     total += new TextEncoder().encode(path).length;
   }
   if (new Set(paths).size !== paths.length) return "path-repeat";
@@ -999,7 +1003,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       // Spec SC-009 and feature 014 FR-004: the text and path checks run before any Git process. The refusal carries the reason only (contract Δ9).
       const checked = text === undefined ? null : filterText(text, FILTER_TEXT_BYTES);
       if (checked !== null && checked.kind !== "search") return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, checked.kind === "refused" ? { reason: checked.reason } : {});
-      const refusedPath = paths === undefined ? null : pathRefusal(paths);
+      const refusedPath = paths === undefined ? null : pathRefusal(paths, isWindows && view.workspace.wsl === undefined);
       if (refusedPath !== null) return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, { reason: refusedPath });
       registry.apply(operationId, { type: "valid-read" });
       if (previous !== null) registry.cancel(previous.operationId);

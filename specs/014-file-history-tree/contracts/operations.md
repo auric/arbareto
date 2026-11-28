@@ -22,6 +22,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Payload (schema layer, dm §1): `text` is `string(min 1)` as today. `paths` is an array of 1 to 32 strings. At least one of the two is present, else `INVALID_REQUEST`. No unknown field.
 - The service refuses, before any Git process, with `UNSUPPORTED_FILTER_TEXT` (service layer, dm §1):
   - reason `path` for an empty path, a leading or trailing `/`, an empty, `.`, or `..` component, a NUL, or text that is not well-formed UTF-8;
+  - reason `path`, on a native Windows route only, for a path that `windowsPathspecRefusal` refuses (the `readTreeFile` "Path names" rule). Git for Windows reads such a path as path syntax: `rev-list --literal-pathspecs -- 'x\..\other'` returned the history of `other` (research R7). The WSL route keeps `repoPathRefusal` only;
   - reason `path-repeat` for a repeated path;
   - reason `length` for a path above 4,096 bytes or a total above 16,384 bytes.
 - The 002 text checks stay for `text`.
@@ -117,7 +118,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `UNSUPPORTED_FILTER_TEXT` gains the reasons `path` and `path-repeat`.
 - `OUTPUT_LIMIT` gains the reasons `FILE_TREE_RETAINED_RECORDS` and `FILE_TREE_REVEAL_DEPTH`. The `readTree` folder reasons are `STATUS_LISTING_BYTES`, `STATUS_LISTING_RECORDS`, `FILE_TREE_RETAINED_RECORDS`, and `COMMIT_CHANGES_RESULT_BYTES`, in this check order (Δ3). `FILE_TREE_REVEAL_DEPTH` refuses the request.
 - `readTreeFile` reasons: `binary`, `size`, `lines`, `path`, `submodule`.
-- No new reason for the Δ3 "Path names" rule: a refused path gives the `readTreeFile` reason `path`, `BLAME_UNAVAILABLE` reason `path` for `readBlame`, and `UNSUPPORTED_COMPARISON` reason `path` for 005 `readCommitFile`.
+- No new reason for the Δ3 "Path names" rule: a refused path gives `UNSUPPORTED_FILTER_TEXT` reason `path` for `searchHistory`, the `readTreeFile` reason `path`, `BLAME_UNAVAILABLE` reason `path` for `readBlame`, and `UNSUPPORTED_COMPARISON` reason `path` for 005 `readCommitFile`.
 
 ## Δ10 Required contract checks (001 §10)
 

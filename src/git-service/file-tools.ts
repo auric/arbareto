@@ -20,7 +20,8 @@ import {
   SUBMODULE_UPDATE_CEILING_MS,
   WINDOWS_COMMAND_LINE_UNITS,
 } from "../contracts/limits";
-import { NATIVE } from "../contracts/native-path";
+import { isWindows, NATIVE } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import { blobFilterProofArgs, diffQuietArgs, difftoolArgs } from "./commands";
 import type { CommitChanges, RawEntry } from "./commit-changes";
@@ -118,6 +119,10 @@ function discard(path: string, recursive = false): void {
     rmSync(path, { recursive, force: true });
   } catch {}
 }
+
+// 005 contract Δ3 "Windows path names": on the native Windows route, Git for Windows reads such a name as path syntax and resolves it on disk.
+// Every path of a Git listing that becomes an argv item, a `--path=`, or a stdin item passes this check before the process (contract Δ7 `path`).
+const pathspecRefused = (w: Pick<Workspace, "wsl">, paths: readonly string[]): boolean => isWindows && w.wsl === undefined && paths.some(windowsPathspecRefusal);
 
 // Contract Δ7 and plan.md D5: the components of a Git listing path, checked for the route of the workspace, so a join cannot leave the root.
 // WSL: no component is empty, `.`, or `..`, and the path has an exact UNC form (`wslIdentityPath`). Native: each component passes the channel `Component` schema.
@@ -271,6 +276,7 @@ export function createFileTools(o: FileToolsOptions) {
             if (path === null || old === null) return unavailable("path");
             // Spec FR-011: a variant that compares the parent pairs the rename. "This commit → working file" passes the new path only.
             const paths = payload.variant === "commit-working" || old === undefined ? [path] : [path, old];
+            if (pathspecRefused(w, paths)) return unavailable("path");
             const revs = payload.variant === "parent-commit" ? [base!, oid] : payload.variant === "parent-working" ? [base!] : [oid];
             files.push({ args: (tool) => difftoolArgs(tool, { revs }, paths), ...(payload.variant === "parent-commit" ? {} : { quiet: diffQuietArgs(revs[0]!, paths) }) });
           }
@@ -286,6 +292,7 @@ export function createFileTools(o: FileToolsOptions) {
           const source = list === "staged" && found.entry.sourcePathBytes !== undefined ? decode(new Uint8Array(Buffer.from(found.entry.sourcePathBytes, "base64"))) : undefined;
           if (path === null || source === null) return unavailable("path");
           const paths = source === undefined ? [path] : [path, source];
+          if (pathspecRefused(w, paths)) return unavailable("path");
           files.push({ args: (tool) => difftoolArgs(tool, list === "staged" ? { cached: true } : null, paths) });
         }
         return null;
@@ -451,6 +458,7 @@ export function createFileTools(o: FileToolsOptions) {
             const path = decode(bytes);
             const name = path?.split("/").at(-1);
             if (path === null || name === undefined || !Component.safeParse(name).success) return unavailable("name");
+            if (pathspecRefused(w, [path])) return unavailable("path");
             if (o.revisionsFolder === undefined || o.sessionId() === null) return { code: "SERVICE_UNAVAILABLE" };
             target = { blob: { path, oid: e.oids[1], name } };
             return null;
@@ -536,6 +544,7 @@ export function createFileTools(o: FileToolsOptions) {
           if (entry.kind === "link") return unavailable("link");
           const path = decode(entry.path);
           if (path === null) return unavailable("name");
+          if (pathspecRefused(w, [path])) return unavailable("path");
           items.push({ path, oid: entry.oids[1] });
           parts.push(path.split("/"));
         }

@@ -86,6 +86,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | `absent`, `folder`, `path` (`WORKBENCH_UNAVAILABLE` for `openFile`; `UNKNOWN_TARGET` for `revealPath`) | `openFile`, `revealPath` |
 | `link` | `shellOpen` reply: a link or junction in the final component |
 | `name` | `openFile` `revision`, `saveFiles` |
+| `path` (`WORKBENCH_UNAVAILABLE`; native Windows route: `windowsPathspecRefusal`, 005 contract Δ3 "Windows path names") | `openDifftool`, `openFile` `revision` (after `name`), `saveFiles` |
 | `limit` (`OUTPUT_LIMIT`) | `openFile` `revision`, `saveFiles` |
 | `exists` | `saveFiles` (several files) |
 | `in-repository`, `unreadable` | `saveFiles` (one file and several files), from the shell check of plan D7 and D13 |

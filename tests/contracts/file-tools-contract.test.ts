@@ -283,7 +283,7 @@ describe("data-model §9 results", () => {
     const R = V.SaveFilesResult;
     expect(ok(R, { saved: 3 })).toBe(true);
     expect(ok(R, { removed: 2 })).toBe(true);
-    for (const reason of ["in-repository", "unreadable", "name", "deleted", "submodule", "link"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: true });
+    for (const reason of ["in-repository", "unreadable", "name", "deleted", "submodule", "link", "path"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: true });
     for (const reason of ["dangerous", "no-difftool", "limit", "folder"]) expect({ reason, valid: ok(R, { reason }) }).toEqual({ reason, valid: false });
     expect(ok(R, { reason: "exists", paths: [b64("a.txt")], more: 0 })).toBe(true);
     expect(ok(R, { reason: "exists" })).toBe(false);

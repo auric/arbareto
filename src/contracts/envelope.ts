@@ -2632,7 +2632,7 @@ export const RevealPathResult = z.strictObject({ reason: z.enum(UNKNOWN_TARGET_R
 // Each list is a subset of WORKBENCH_UNAVAILABLE_REASONS. The code is WORKBENCH_UNAVAILABLE.
 const DIFFTOOL_REFUSALS = ["no-difftool", "difftool-name", "unknown-difftool", "unreadable", "no-difference", "shallow", "added", "deleted", "submodule", "link", "type-changed", "untracked", "conflicted", "path", "limit"] as const satisfies readonly WorkbenchUnavailableReason[];
 const OPEN_FILE_REFUSALS = ["dangerous", "no-edit-verb", "absent", "folder", "path", "link", "name", "deleted", "submodule"] as const satisfies readonly WorkbenchUnavailableReason[];
-const SAVE_REFUSALS = ["in-repository", "unreadable", "name", "deleted", "submodule", "link"] as const satisfies readonly WorkbenchUnavailableReason[];
+const SAVE_REFUSALS = ["in-repository", "unreadable", "name", "deleted", "submodule", "link", "path"] as const satisfies readonly WorkbenchUnavailableReason[];
 const DifftoolTail = Text.refine((tail) => new TextEncoder().encode(tail).length <= limits.DIFFTOOL_TAIL_BYTES && tailLines(tail) <= limits.DIFFTOOL_TAIL_LINES);
 // `exits` holds the Git exit code per file in request order. GIT_FAILED carries `outputTail`.
 export const OpenDifftoolResult = z

@@ -298,6 +298,16 @@ export function blobArgs(oid: string, objectFormat: ObjectFormat): string[] {
   return [NO_LAZY_FETCH, "--no-optional-locks", "cat-file", "blob", treeItem(oid, objectFormat)];
 }
 
+// Feature 014 contract Δ3 `readTree`: one folder in the default record form. No pathspec, and no `-l` (research.md R2 P4).
+export function treeListArgs(oid: string, objectFormat: ObjectFormat): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "ls-tree", "-z", treeItem(oid, objectFormat)];
+}
+
+// Feature 014 contract Δ3 `readTreeFile` and `BlameTreeFile`: the blob size, with the object ID on stdin. It names no pathspec.
+export function blobSizeArgs(): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "cat-file", "--batch-check"];
+}
+
 // Step 4: every `blame.ignoreRevsFile` value, as `git_config_pathname` expands it (builtin/config.c, builtin/blame.c). Exit 1 means no value.
 export function ignoreRevsArgs(): string[] {
   return [NO_LAZY_FETCH, "--no-optional-locks", "config", "get", "--all", "--type=path", "-z", "blame.ignoreRevsFile"];

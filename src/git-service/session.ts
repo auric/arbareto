@@ -5,8 +5,9 @@ import { Handshake } from "../contracts/channel";
 import { validateRequest, type ChangeEntry, type Response, type ServiceRequest } from "../contracts/envelope";
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
-import { GIT_PROCESS_DEADLINE_MS, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
+import { FILE_TREE_REVEAL_DEPTH, GIT_PROCESS_DEADLINE_MS, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
 import { isIdentifier } from "../contracts/operations";
+import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
 import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -15,6 +16,7 @@ import { createApprovals } from "./approvals";
 import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
 import { createCommitChanges } from "./commit-changes";
+import { createCommitTrees } from "./commit-tree";
 import { createCloner, type RouteTarget } from "./clone";
 import { createCommitter } from "./commit";
 import { createDictionaries, type DictionaryFetch, type DictionaryTimer } from "./dictionaries";
@@ -214,6 +216,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   // Feature 005 contract Δ8: a view release drops the retained commit listing of that view.
   const commitChanges = createCommitChanges({ runner, trust });
   const blames = createBlameReader({ runner, trust });
+  // Feature 014 contract Δ8: a view release drops the retained tree of that view.
+  const trees = createCommitTrees({ runner, trust });
   const views = createHistoryViews({
     runner,
     trust,
@@ -223,7 +227,10 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     viewCommits: historyViewCommits,
     ...(historyProbeRuns === undefined ? {} : { probeRuns: historyProbeRuns }),
     reject: (requestId, code) => reject(requestId, code),
-    onRelease: (viewId) => commitChanges.dropView(viewId),
+    onRelease: (viewId) => {
+      commitChanges.dropView(viewId);
+      trees.dropView(viewId);
+    },
   });
   const approvals = createApprovals(approvalClock);
   // Contract §5: comparison eviction invalidates its approvals. 008 contract Δ5: a comparison with a consumed approval is never kept.
@@ -267,6 +274,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       scheduler.release(workspace.repositoryId);
       views.releaseRepository(workspace.repositoryId);
       commitChanges.release(workspace.repositoryId);
+      trees.release(workspace.repositoryId);
       blames.release(workspace.repositoryId);
       reader.release(workspace.repositoryId);
       comparisons.release(workspace.repositoryId);
@@ -479,7 +487,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readIgnoreFile"
         | "previewIgnore"
         | "readSubmoduleChange"
-        | "readSubmoduleWork";
+        | "readSubmoduleWork"
+        | "readTree"
+        | "readTreeFile";
       repositoryId: string;
     },
     run: (target: { operationId: string; signal: AbortSignal }) => Promise<ReadResult>,
@@ -883,7 +893,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   // The re-read of a failed inspection read (data-model §7 read rows).
   const inspectionReread = (workspace: Workspace) => async (t: RereadTarget): Promise<ReadResult | null> => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" });
   // A read that ends at acceptance with a result and no Git process.
-  const answered = (request: { requestId: string; operation: "readBlame" }, outcome: ReadResult) => {
+  const answered = (request: { requestId: string; operation: "readBlame" | "readTree" }, outcome: ReadResult) => {
     const { operationId } = registry.start(request.operation, request.requestId);
     registry.apply(operationId, { type: "valid-read" });
     settleRead(operationId, outcome);
@@ -957,8 +967,11 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const target = { commit: head.oid, path: new Uint8Array(Buffer.from(found.entry.pathBytes, "base64")) };
       run = (t) => blames.readBlame({ ...t, workspace, installation }, target, options, progress(t.operationId));
     } else if ("treeId" in source) {
-      // Feature 014 contract Δ8: the service retains no tree before WP3, so every tree is unknown.
-      return reject(request.requestId, "UNKNOWN_TARGET");
+      // Feature 014 contract Δ3 `BlameTreeFile`: the retained entry replaces step 1. Contract Δ8: no generation check.
+      const found = trees.entry(request.repositoryId, source.treeId, source.folderId, source.record);
+      if (found === null) return reject(request.requestId, "UNKNOWN_TARGET");
+      const target = { commit: found.commit, path: found.path, entry: { kind: found.entry.kind, oid: found.entry.oid } };
+      run = (t) => blames.readBlame({ ...t, workspace, installation }, target, options, progress(t.operationId));
     } else if (!("line" in source)) {
       // Contract Δ3: the generation is not checked, as for `{blameId, line}`.
       const target = blames.rerun(request.repositoryId, source.blameId);
@@ -971,6 +984,40 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       run = (t) => blames.readBefore({ ...t, workspace, installation }, found, options, progress(t.operationId));
     }
     scheduleRead(request, run, inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readBlame");
+  };
+
+  // Feature 014 contract Δ3 `readTree`. Data-model §5: the `reveal` form decides first, then the generation, the row, and the depth. No Git process starts before the read.
+  const readTree: Handler<"readTree"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    const payload = request.payload;
+    if ("treeId" in payload) {
+      // Contract Δ8: a retained tree checks no generation. The record must be a folder entry.
+      const found = trees.entry(request.repositoryId, payload.treeId, payload.folderId, payload.record);
+      if (found === null || found.entry.kind !== "folder") return reject(request.requestId, "UNKNOWN_TARGET");
+      return scheduleRead(request, (t) => trees.readFolder({ ...t, workspace, installation }, payload.treeId, payload.folderId, payload.record), inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" });
+    }
+    const { viewId, oid, reveal } = payload;
+    if (reveal !== undefined && repoPathRefusal(reveal) !== null) return reject(request.requestId, "INVALID_REQUEST");
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readTree", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    if (views.commitTarget(request.repositoryId, viewId, oid) === null) return reject(request.requestId, "UNKNOWN_TARGET");
+    if (reveal !== undefined && reveal.split("/").length > FILE_TREE_REVEAL_DEPTH) return answered(request, { result: "failed", code: "OUTPUT_LIMIT", value: { reason: "FILE_TREE_REVEAL_DEPTH" } });
+    scheduleRead(request, (t) => trees.readTree({ ...t, workspace, installation }, viewId, oid, reveal), inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readTree");
+  };
+
+  // Feature 014 contract Δ3 `readTreeFile`. The retained non-folder entry decides at acceptance. Contract Δ8: no generation check.
+  const readTreeFile: Handler<"readTreeFile"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    const { treeId, folderId, record } = request.payload;
+    const found = trees.entry(request.repositoryId, treeId, folderId, record);
+    if (found === null || found.entry.kind === "folder") return reject(request.requestId, "UNKNOWN_TARGET");
+    scheduleRead(request, (t) => trees.readTreeFile({ ...t, workspace, installation }, found), inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readTreeFile");
   };
 
   // Feature 005 contract Δ3 `readIgnoreFile`: one read slot and no read gate, because no command loads the index.
@@ -1231,9 +1278,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
-    // Feature 014 WP3 adds the File tree reads.
-    readTree: undefined,
-    readTreeFile: undefined,
+    readTree,
+    readTreeFile,
   };
 
   function receiveHandshake(frame: Fields) {

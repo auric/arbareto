@@ -94,8 +94,8 @@ H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commi
 | WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in WP0, on the 013 T066 pattern: an app-folder copy built from this branch and a CDP `keydown` listener. The result is known before T035. T037 checks the delivery of the real action after T036. |
 | The T reveal spawn cost on Windows | T047 fixed B7 with the user on 2026-11-26, before T007. After the T038 gate, T037 measures depth 1, 8, and 64, cold and warm, and checks depth 8 against B7. |
 | File tree content shows stored bytes, with no `autocrlf`, `ident`, or encoding conversion | T021 fixtures with each attribute. |
-| The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. The T021 fact gate copies the `OBSERVATION T021` lines into R7 and updates plan.md D5 "Open check". |
-| The 005 blame accepts a link as Blame from the tree (spec FR-027 default) | T021 probes it and prints `OBSERVATION T021`. The fact gate copies the line into R7 and updates spec.md FR-027. A refusal stops the work for a main-session decision before T023. |
+| The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. Observed on 2026-11-28: only the work tree (R7). |
+| The 005 blame accepts a link as Blame from the tree (spec FR-027 default) | T021 probes it and prints `OBSERVATION T021`. Observed on 2026-11-28: the 005 blame accepts a link (R7, spec.md FR-027). |
 | A product source passes a `GIT_*_PATHSPECS` variable into the distro | The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`). T051 probes for another source. Without one, T051 records that in R7 and closes with no change. |
 | A packaged harness can drive an IME composition | T039 drives it through CDP `Input.imeSetComposition` with the focus on the file list, as features 012 and 013 do. No silent skip: when the harness cannot drive it, T039 stops and asks the user for a waiver. T050 runs control mutation 8 (plan.md D8) on a packaged build; a green case under the mutation stops and asks the user for a waiver. Plan.md row VI passes only with the T039 CDP IME evidence and a red mutation 8. Without both, it reads "VI not met: packaged IME unverified", and plan.md Complexity Tracking records the violation. Row VI not met blocks the 014 merge. Only the T039 CDP evidence with a red mutation 8, or a constitution amendment that the user approves, unblocks it. A waiver alone records the gap. "; user waiver recorded" appears only after a waiver exists, with its date in research.md R7. 012 and 013 use the same rule. |
 | 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (P4) | Open item for feature 005. 014 does not change 005. `BlameTreeFile` replaces step 1 with the `cat-file --batch-check` size step, so Blame from the File tree does not inherit the exposure. T021 asserts it in a blobless clone. T048 records the 005 follow-up. |
@@ -111,6 +111,20 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 ## R7 Evidence log
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, and T051 add `OBSERVATION` lines with the date and the versions.
+
+### 2026-11-28: File tree fact gate (T021)
+
+- Host: Windows 11 Pro 10.0.26300 with Git 2.56.0.windows.2 and Bun 1.4.4 (`tests/git/commit-tree.test.ts`, "fact gate").
+- Finding (a): the binary step (`blameNumstatArgs`) reads the `binary` attribute only from the work-tree `.gitattributes`. An index-only or a commit-only `.gitattributes` leaves the file text. Plan.md D5 records the closed check.
+- Finding (b): the existing 005 `readBlame` accepts a link at a commit and blames its target text. So `BlameTreeFile` keeps the 005 outcome for a link (spec FR-027). No main-session decision is needed.
+
+```text
+OBSERVATION T021: binary step attribute source=none binary=false git=git version 2.56.0.windows.2 os=win32
+OBSERVATION T021: binary step attribute source=worktree binary=true git=git version 2.56.0.windows.2 os=win32
+OBSERVATION T021: binary step attribute source=index binary=false git=git version 2.56.0.windows.2 os=win32
+OBSERVATION T021: binary step attribute source=commit binary=false git=git version 2.56.0.windows.2 os=win32
+OBSERVATION T021: 005 readBlame on a link state=succeeded code=none reason=none content="a.txt" git=git version 2.56.0.windows.2 os=win32
+```
 
 ### 2026-11-28: WP0 closure and task order (T001, T002, T006, T048)
 

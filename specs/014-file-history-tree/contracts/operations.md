@@ -84,7 +84,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 | Limit | Value |
 |---|---|
 | Paths per filter (`HISTORY_FILTER_PATHS`) | 32 |
-| Path bytes, all paths (`HISTORY_FILTER_PATH_BYTES`) | 16,384; each path at most 4,096 |
+| Path bytes, all paths (`HISTORY_FILTER_PATH_BYTES`) | 16,384; each path at most 4,096 (`REPO_PATH_BYTES`, also for `reveal`) |
 | Tree listing per folder | 100,000 records and 32 MiB (`STATUS_LISTING_*`) |
 | Retained tree records (`FILE_TREE_RETAINED_RECORDS`) | 100,000 per view, one commit |
 | Reveal depth (`FILE_TREE_REVEAL_DEPTH`) | 64 components of `reveal` (dm §5) |

@@ -374,6 +374,7 @@
                     "REGISTERED_DEADLINE_CAP_MS",
                     "REGISTERED_WORKSPACES",
                     "REGISTER_VERSION_BYTES",
+                    "REPO_PATH_BYTES",
                     "RETAINED_COMPARISONS",
                     "RETAINED_COMPARISON_BYTES",
                     "REVERT_FILE_BYTES",

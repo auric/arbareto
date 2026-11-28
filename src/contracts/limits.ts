@@ -223,6 +223,8 @@ export const REVERT_PROGRESS_EVENTS_PER_SECOND = 4;
 // Paths of one `searchHistory` path filter, and their UTF-8 bytes together. Plan.md D2: the total keeps the argv below WINDOWS_COMMAND_LINE_UNITS.
 export const HISTORY_FILTER_PATHS = 32;
 export const HISTORY_FILTER_PATH_BYTES = 16 * KIB;
+// Data-model §1 and §5: the UTF-8 bytes of one `RepoPath`, a filter path or a `reveal`.
+export const REPO_PATH_BYTES = 4 * KIB;
 // Retained tree records of one view, the root entries included.
 export const FILE_TREE_RETAINED_RECORDS = 100_000;
 // Data-model §5: the `/`-separated components of a `readTree` `reveal`.

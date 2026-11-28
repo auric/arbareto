@@ -23,6 +23,7 @@ import {
 import { MATCHING_PROBE_RUNS } from "../contracts/matching-probe";
 import { NATIVE } from "../contracts/native-path";
 import { buildRemedyCommand } from "../contracts/remedy-command";
+import { repoPathRefusal } from "../contracts/repo-path";
 import { batchCommandArgs, historyLoadArgs, historyRefsArgs, historySearchArgs, isObjectId, replaceRefsArgs, topologyPathArgs, type ObjectFormat } from "./commands";
 import { createCollector, exitKind, firstEnd, isChannelPath, isDeadlineStop, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
 import { captureHead, checkFailedRead, CLOSED, commitTextOf, DAMAGED_STORE_REMEDY, isStop, readShallow, readStep, sharedListing, small, type CommitText, type HistoryReaderOptions, type Shallow, type Stop } from "./history";
@@ -127,17 +128,13 @@ const failed = (code: ErrorCode, value: object = {}): ViewOutcome => ({ result: 
 const STALE_PROBE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["MALFORMED_GIT_OUTPUT", "GIT_FAILED", "OUTPUT_LIMIT"]);
 // Contract Δ3: Git gets the start points on stdin, one per line.
 const startInput = (starts: readonly string[]) => (starts.length === 0 ? {} : { input: new TextEncoder().encode(starts.map((oid) => `${oid}\n`).join("")) });
-// Feature 014 contract Δ5: the UTF-8 bytes of one filter path.
-const FILTER_PATH_BYTES = 4096;
-
-// Feature 014 data-model §1, the service layer: the `RepoPath` form, then the bytes of each path, the repeats, and the total bytes.
+// Feature 014 data-model §1, the service layer: the `RepoPath` form and the bytes of each path, then the repeats and the total bytes.
 function pathRefusal(paths: readonly string[]): UnsupportedFilterTextReason | null {
   let total = 0;
   for (const path of paths) {
-    if (!path.isWellFormed() || path.includes("\0") || path.split("/").some((c) => c === "" || c === "." || c === "..")) return "path";
-    const bytes = new TextEncoder().encode(path).length;
-    if (bytes > FILTER_PATH_BYTES) return "length";
-    total += bytes;
+    const refused = repoPathRefusal(path);
+    if (refused !== null) return refused;
+    total += new TextEncoder().encode(path).length;
   }
   if (new Set(paths).size !== paths.length) return "path-repeat";
   return total > HISTORY_FILTER_PATH_BYTES ? "length" : null;

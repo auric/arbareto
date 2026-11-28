@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 005 contract Δ3 `readBlame`, Δ5 bounds, data-model §10 and §11, plan.md D12 steps 1 to 6 and "Blame before this commit".
+// Feature 014 contract Δ3 `BlameTreeFile`: the size step of a retained tree entry replaces step 1.
 // No read gate: no command of this read loads the index (plan.md D2, research.md R13, F4).
 
 import type { BlameUnavailableReason } from "../contracts/errors";
@@ -19,7 +20,7 @@ import {
 } from "../contracts/limits";
 import { NATIVE } from "../contracts/native-path";
 import { BlameStream, countLines, type ParsedBlame } from "./blame-parser";
-import { blameArgs, blameNumstatArgs, blameTreeArgs, blobArgs, blobDiffArgs, ignoreRevsArgs, isObjectId, type BlameFlags, type ObjectFormat } from "./commands";
+import { blameArgs, blameNumstatArgs, blameTreeArgs, blobArgs, blobDiffArgs, blobSizeArgs, ignoreRevsArgs, isObjectId, type BlameFlags, type ObjectFormat } from "./commands";
 import { b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
 import { parseNumstat } from "./diff-parser";
 import { createTailCollector } from "./discovery";
@@ -38,6 +39,12 @@ export type BlameReason = BlameUnavailableReason;
 export interface BlameTarget {
   commit: string;
   path: Uint8Array;
+}
+
+// Feature 014 data-model §7: the kind and the blob OID of a retained tree entry.
+export interface TreeBlob {
+  kind: "folder" | "file" | "executable" | "link" | "submodule";
+  oid: string;
 }
 
 // Data-model §10: the latest result of a workspace, for "Blame before this commit".
@@ -64,17 +71,53 @@ const textOf = (bytes: Uint8Array): string => {
   }
 };
 
-// git-ls-tree(1) `--long`: `<mode> SP <type> SP <oid> SP <size> TAB <path> NUL`. builtin/ls-tree.c prints the size with `%7s`, and `-` for a tree or a gitlink.
+const SHORT_HEADER = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+)$/;
+const LONG_HEADER = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+) ( *)(-|0|[1-9][0-9]*)$/;
+
+// git-ls-tree(1): the record header `<mode> SP <type> SP <oid>` before the TAB. `--long` adds `SP <size>`.
+// builtin/ls-tree.c prints the size with `%7s`, and `-` for a tree or a gitlink.
+export function treeHeader(header: string, objectFormat: ObjectFormat, long: boolean): { mode: string; type: "blob" | "tree" | "commit"; oid: string; size: number | null } | null {
+  const m = (long ? LONG_HEADER : SHORT_HEADER).exec(header);
+  if (m === null || !isObjectId(m[3]!, objectFormat)) return null;
+  const type = m[2] as "blob" | "tree" | "commit";
+  if (!long) return { mode: m[1]!, type, oid: m[3]!, size: null };
+  if (m[4]!.length !== Math.max(0, 7 - m[5]!.length) || (type === "blob") === (m[5] === "-")) return null;
+  return { mode: m[1]!, type, oid: m[3]!, size: m[5] === "-" ? null : Number(m[5]) };
+}
+
+// Plan.md D12 step 1: one `--long` record of `path`.
 function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string; size: number | null } | "none" | null {
   if (out.length === 0) return "none";
   const tab = out.indexOf(0x09);
   if (tab < 0 || out[out.length - 1] !== NUL || out.indexOf(NUL) !== out.length - 1) return null;
-  const m = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+) ( *)(-|0|[1-9][0-9]*)$/.exec(latin1(out.subarray(0, tab)));
-  if (m === null || !isObjectId(m[3]!, objectFormat) || m[4]!.length !== Math.max(0, 7 - m[5]!.length)) return null;
-  if (Buffer.compare(out.subarray(tab + 1, -1), path) !== 0) return null;
-  const type = m[2] as "blob" | "tree" | "commit";
-  if ((type === "blob") === (m[5] === "-")) return null;
-  return { type, oid: m[3]!, size: m[5] === "-" ? null : Number(m[5]) };
+  const header = treeHeader(latin1(out.subarray(0, tab)), objectFormat, true);
+  if (header === null || Buffer.compare(out.subarray(tab + 1, -1), path) !== 0) return null;
+  return { type: header.type, oid: header.oid, size: header.size };
+}
+
+// Feature 014 contract Δ3 `readTreeFile` and `BlameTreeFile`: the size of one blob from `cat-file --batch-check`, or `missing`.
+// git-cat-file(1) "BATCH OUTPUT": `<oid> SP <type> SP <size> LF`, or `<object> SP missing LF`.
+export async function blobSize(run: (args: string[], out: Collector, input: Uint8Array) => Promise<GitExit>, oid: string, objectFormat: ObjectFormat): Promise<number | "missing"> {
+  const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const exit = await run(blobSizeArgs(), out, new TextEncoder().encode(`${oid}\n`));
+  if (out.limited) throw fail("MALFORMED_GIT_OUTPUT");
+  if (exit.exitCode !== 0) throw fail("GIT_FAILED");
+  const line = latin1(out.take());
+  if (line === `${oid} missing\n`) return "missing";
+  const m = /^([0-9a-f]+) blob (0|[1-9][0-9]*)\n$/.exec(line);
+  if (m === null || m[1] !== oid || !isObjectId(oid, objectFormat)) throw fail("MALFORMED_GIT_OUTPUT");
+  return Number(m[2]);
+}
+
+// Contract §7 "Missing objects": a failed step in a promisor repository gives OBJECT_MISSING with the 001 remedy. The read never fetches.
+export async function promisorFailure(runner: GitRunner, trust: Trust, t: InspectionTarget, value?: object): Promise<never> {
+  const listed = await trust.listTrust({ operationId: t.operationId, signal: t.signal, workspace: t.workspace });
+  if (!listed.ok) throw new Stop("stop" in listed ? { result: listed.stop } : { result: "failed", code: listed.code });
+  const promisor = await hasPromisor(listed.listing.entries, t.workspace, (paths) => runner.identities(t.operationId, contextOf(t.workspace), paths, t.signal));
+  if (t.signal.aborted) throw new Stop({ result: "canceled" });
+  if (promisor === "canceled" || promisor === "deadline") throw new Stop({ result: promisor });
+  if (promisor === true) throw fail("OBJECT_MISSING", { remedy: { text: OBJECT_MISSING_REMEDY } });
+  throw fail("GIT_FAILED", value);
 }
 
 export interface BlameReaderOptions {
@@ -112,16 +155,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     return exit;
   }
 
-  // Contract §7 "Missing objects": a failed step in a promisor repository gives OBJECT_MISSING with the 001 remedy. The read never fetches.
-  async function failed(t: InspectionTarget, value?: object): Promise<never> {
-    const listed = await trust.listTrust({ operationId: t.operationId, signal: t.signal, workspace: t.workspace });
-    if (!listed.ok) throw new Stop("stop" in listed ? { result: listed.stop } : { result: "failed", code: listed.code });
-    const promisor = await hasPromisor(listed.listing.entries, t.workspace, (paths) => runner.identities(t.operationId, contextOf(t.workspace), paths, t.signal));
-    if (t.signal.aborted) throw new Stop({ result: "canceled" });
-    if (promisor === "canceled" || promisor === "deadline") throw new Stop({ result: promisor });
-    if (promisor === true) throw fail("OBJECT_MISSING", { remedy: { text: OBJECT_MISSING_REMEDY } });
-    throw fail("GIT_FAILED", value);
-  }
+  const failed = (t: InspectionTarget, value?: object): Promise<never> => promisorFailure(runner, trust, t, value);
 
   // Plan.md D12 step 1: the blob of `path` at `commit`, or a refusal reason.
   async function blobOf(t: InspectionTarget, commit: string, path: string, pathBytes: Uint8Array): Promise<{ oid: string; size: number } | "none" | "tree" | "commit"> {
@@ -199,15 +233,26 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
   }
 
   // Plan.md D12 steps 1 to 6 for one target. `progress` sends the phase `blame` (contract Δ2).
-  async function blame(t: InspectionTarget, target: BlameTarget, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<{ value: Record<string, unknown>; record: Retained }> {
+  async function blame(t: InspectionTarget, target: BlameTarget & { entry?: TreeBlob }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<{ value: Record<string, unknown>; record: Retained }> {
     const w = t.workspace;
     const fmt = w.objectFormat;
+    // Feature 014 data-model §7: a tree entry replaces step 1. The retained record gives the kind and the blob OID.
+    if (target.entry?.kind === "submodule") throw unavailable("submodule");
+    if (target.entry?.kind === "folder") throw unavailable("no-history");
     const path = textOf(target.path);
-    // A folder record ends with `/` (git-status(1)). A folder has no blame.
-    if (target.path[target.path.length - 1] === SLASH) throw unavailable("no-history");
-    const blob = await blobOf(t, target.commit, path, target.path);
-    if (blob === "none" || blob === "tree") throw unavailable("no-history");
-    if (blob === "commit") throw unavailable("submodule");
+    let blob: { oid: string; size: number };
+    if (target.entry !== undefined) {
+      const size = await blobSize((args, out, input) => step(t, args, out, { input }), target.entry.oid, fmt);
+      if (size === "missing") return failed(t);
+      blob = { oid: target.entry.oid, size };
+    } else {
+      // A folder record ends with `/` (git-status(1)). A folder has no blame.
+      if (target.path[target.path.length - 1] === SLASH) throw unavailable("no-history");
+      const found = await blobOf(t, target.commit, path, target.path);
+      if (found === "none" || found === "tree") throw unavailable("no-history");
+      if (found === "commit") throw unavailable("submodule");
+      blob = found;
+    }
     if (blob.size > BLAME_FILE_BYTES) throw unavailable("size");
 
     const emptyTree = await emptyTreeOf((args, out, input) => step(t, args, out, { input }), fmt);
@@ -268,7 +313,8 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     if (exit.exitCode !== 0) return failed(t, { outputTail: tail.outputTail() });
     const parsed = stream.finish(lines);
     if (parsed === null) throw fail("MALFORMED_GIT_OUTPUT");
-    const record: Retained = { blameId: crypto.randomUUID(), repositoryId: w.repositoryId, target, lines, parsed };
+    // Contract Δ3: a `{blameId}` source of this result runs step 1 again, so the kept target holds no tree entry.
+    const record: Retained = { blameId: crypto.randomUUID(), repositoryId: w.repositoryId, target: { commit: target.commit, path: target.path }, lines, parsed };
     const value: Record<string, unknown> = {
       blameId: record.blameId,
       commit: target.commit,
@@ -300,7 +346,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
   };
 
   return {
-    async readBlame(t: InspectionTarget, target: BlameTarget, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<InspectionOutcome> {
+    async readBlame(t: InspectionTarget, target: BlameTarget & { entry?: TreeBlob }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<InspectionOutcome> {
       try {
         const done = await blame(t, target, options, progress);
         if (t.signal.aborted) return { result: "canceled" };

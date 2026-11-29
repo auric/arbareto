@@ -5,7 +5,6 @@
 // Spec FR-001, FR-003, FR-004, FR-009, FR-010, FR-011, FR-014, FR-017, FR-018, FR-054, SC-001, SC-003, SC-004, SC-013.
 
 import { describe, expect, spyOn } from "bun:test";
-import { join } from "node:path";
 import { HISTORY_BODY_BYTES } from "../../src/contracts/envelope";
 import { HISTORY_COMMIT_OBJECT_BYTES, HISTORY_LOAD_MARGIN, HISTORY_PAGE_BYTES, HISTORY_PROGRESS_EVENTS_PER_SECOND } from "../../src/contracts/limits";
 import { headTargetArgs, historyRefsArgs, topologyPathArgs } from "../../src/git-service/commands";

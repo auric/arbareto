@@ -12,7 +12,7 @@ import { registerHistoryRun } from "../../src/git-service/revert";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { withService } from "./hunk-harness";
-import { act, b64, blob, commit, copyRepo, entryOf, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, shownOf, stage, SUCCEEDED_RUN, TIMEOUT_MS, viewOf, visible, type Viewed } from "./history-revert-harness";
+import { act, b64, blob, commit, copyRepo, entryOf, fixture as historyFixture, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, shownOf, stage, SUCCEEDED_RUN, TIMEOUT_MS, viewOf, visible, type Viewed } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "line-patch", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -25,12 +25,7 @@ const P_TEXT = lines(20);
 const C_EDITS = { 5: "c5", 6: "c6", 7: "c7", 15: "c15" };
 const C_TEXT = lines(20, C_EDITS);
 
-function fixture(name: string): { repo: string; c: string } {
-  const repo = init(name);
-  commit(repo, { "f.txt": P_TEXT, "keep.txt": "k\n" }, "P");
-  const c = commit(repo, { "f.txt": C_TEXT }, "C");
-  return { repo, c };
-}
+const fixture = (name: string) => historyFixture(name, { "f.txt": P_TEXT, "keep.txt": "k\n" }, { "f.txt": C_TEXT });
 
 // The ordinals of the body lines of hunk `k` that equal `texts` (004 data-model §6).
 export function ordinals(patch: string, k: number, texts: string[]): number[] {

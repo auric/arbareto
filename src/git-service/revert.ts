@@ -123,7 +123,6 @@ type Snapshot = Extract<ReturnType<WorkbenchContext["reader"]["selection"]>, { o
 export type Candidate = { entry: ChangeEntry; path: Uint8Array; names: string[] | null };
 export type FileReason = { pathBytes: string; reason: string };
 
-const SLASH = 0x2f;
 // Contract Δ3 "Refusal value": the first 20 refused files in tree order. Data-model §9: a run result lists as many files.
 const REFUSED_FILES = DELETE_CONFIRMATION_PATHS;
 // Data-model §5: the first confirmation paths in tree order.

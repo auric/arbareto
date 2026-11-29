@@ -12,7 +12,7 @@ import { registerHistoryRun } from "../../src/git-service/revert";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { subcommand, withService } from "./hunk-harness";
-import { act, b64, commit, copyRepo, dirtyOracle, entryOf, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
+import { act, b64, commit, copyRepo, dirtyOracle, entryOf, fixture, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
 import { caseTest, type Capability } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "multi-publish", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -24,14 +24,6 @@ const ACTION = "history-revert-files";
 const REVERT = (c: string) => ["revert", "--no-commit", c];
 
 // P = `before`, C = `change`, then `later` commits and `local` working edits.
-function fixture(name: string, before: Files, change: Files, later: Files[] = [], config: [string, string][] = []): { repo: string; c: string } {
-  const repo = init(name, config);
-  commit(repo, before, "P");
-  const c = commit(repo, change, "C");
-  for (const files of later) commit(repo, files, "later");
-  return { repo, c };
-}
-
 const BASE = lines(20);
 const C_CHANGE = lines(20, { 5: "c five" });
 

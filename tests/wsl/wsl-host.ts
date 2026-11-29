@@ -456,7 +456,7 @@ export interface WslHost {
   folder: string;
 }
 
-export type WslCapability = "wsl" | "wsl2-distro" | "systemd-user-manager" | "setsid" | "distro-git-2.55" | "distro-git-below-2.55" | "wsl-fixture-fs-id" | "two-test-distros" | "ubuntu-distro" | "perl" | "non-root-user" | "distro-root" | "supplementary-group" | "user-xattr";
+export type WslCapability = "wsl" | "wsl2-distro" | "systemd-user-manager" | "setsid" | "distro-git-2.55" | "distro-git-below-2.55" | "wsl-fixture-fs-id" | "two-test-distros" | "ubuntu-distro" | "perl" | "non-root-user" | "distro-root" | "supplementary-group" | "user-xattr" | "foreign-group" | "acl-tools";
 
 function gitAtLeastFloor(version: string | null): boolean {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "");
@@ -531,6 +531,8 @@ export function missingCapability(needs: readonly WslCapability[] = []): WslCapa
     if (need === "distro-root" && rootId(host) !== "0") return need;
     if (need === "supplementary-group" && secondGroup(host) === null) return need;
     if (need === "user-xattr" && !userXattr(host)) return need;
+    if (need === "foreign-group" && foreignGroup(host) === null) return need;
+    if (need === "acl-tools" && !aclTools(host)) return need;
   }
   return null;
 }
@@ -600,6 +602,29 @@ export function secondGroup(host: Pick<WslHost, "distro">): number | null {
     second = groups.split(" ").map(Number).find((g) => g !== Number(own)) ?? null;
   }
   return second;
+}
+
+// Probe L5 of `revert-facts.test.ts`: the first of the groups 0 and 65534 that is no `id -G` group of the default distro user, or null.
+let foreign: number | null | undefined;
+export function foreignGroup(host: Pick<WslHost, "distro">): number | null {
+  if (foreign === undefined) {
+    const groups = inDistro(host.distro, ["/usr/bin/id", "-G"]).trim();
+    if (!/^\d+( \d+)*$/.test(groups)) throw new Error(`id output refused: ${JSON.stringify(groups)}`);
+    const mine = groups.split(" ").map(Number);
+    foreign = [0, 65534].find((g) => !mine.includes(g)) ?? null;
+  }
+  return foreign;
+}
+
+// Probe L6 of `revert-facts.test.ts`: `-x /usr/bin/setfacl` for the default distro user. test(1) exits 0 for true and 1 for false; any other exit throws.
+let setfacl: boolean | undefined;
+function aclTools(host: Pick<WslHost, "distro">): boolean {
+  if (setfacl === undefined) {
+    const r = wslExec(["--distribution", host.distro, "--cd", "/", "--exec", "/usr/bin/test", "-x", "/usr/bin/setfacl"], { timeoutMs: START_TIMEOUT_MS });
+    if (r.exitCode !== 0 && r.exitCode !== 1) throw new Error(`test -x probe exited ${r.exitCode}: ${r.stderr}`);
+    setfacl = r.exitCode === 0;
+  }
+  return setfacl;
 }
 
 // `SYS_setxattr` from `syscall.ph` sets `user.test`, as probe L6 does (research.md R15). The text exits 1 when the call fails.

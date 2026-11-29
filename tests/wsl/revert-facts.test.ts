@@ -10,7 +10,7 @@ import { obs, observationLine, type Observation } from "../git/fact-runner";
 import { gitRun } from "../git/remote-fixtures";
 import { factLines, REVERT_FACTS, revertGitVersion, type FileState, type RevertHost } from "../git/revert-facts";
 import { distroGitHost, sh } from "./fixtures";
-import { FACTS_TEXT, factsInput, inDistro, useWslFolder, WSL_ENV, WSL_EXE, WSL_FILES_TEXT, wslExec, wslHost, wslTest, type WslCapability, type WslHost } from "./wsl-host";
+import { FACTS_TEXT, factsInput, foreignGroup, inDistro, secondGroup, useWslFolder, WSL_ENV, WSL_EXE, WSL_FILES_TEXT, wslExec, wslHost, wslTest, type WslCapability, type WslHost } from "./wsl-host";
 import { printOrigin } from "../origin";
 
 printOrigin("../git/revert-facts.ts", import.meta.dir);
@@ -224,7 +224,7 @@ put('x.txt', "x\n");
 my ($path, $attr, $value) = ('x.txt', 'user.test', 'v');
 my $set = $NR{setxattr} ? syscall($NR{setxattr}, $path, $attr, $value, 1, 0) : -1;
 my $set_err = $set == 0 ? 0 : $! + 0;
-my $acl = -x '/usr/bin/setfacl' ? 1 : 0;
+my $acl = (defined $ARGV[0] && $ARGV[0] eq 'acl' && -x '/usr/bin/setfacl') ? 1 : 0;
 my $acl_exit = $acl ? system('/usr/bin/setfacl', '-m', "u:$<:r--", 'x.txt') : -1;
 my $buf = "\0" x 65536;
 my $n = $NR{llistxattr} ? syscall($NR{llistxattr}, $path, $buf, length($buf)) : -1;
@@ -327,31 +327,36 @@ wslTest("L4 mode bits after fchmod and rename; a second link", NEEDS, (w) => {
   print(w, observations);
 }, FACT_MS);
 
-wslTest("L5 the owner and group of the O_TMPFILE file; fchown of the group", NEEDS, (w) => {
+wslTest("L5 the owner and group of the O_TMPFILE file", NEEDS, (w) => {
   const r = perl(w, folder(w, "l5"), L5);
-  const observations = [obs("L5.effective-ids", { uid: r.euid, gid: r.egid }, { uid: r.uid, gid: r.gid })];
-  if (r.ownGroup === undefined) {
-    console.log(`SKIP ${TASK} L5 own group and setgid folder: missing capability second-group (unverified)`);
-  } else {
-    observations.push(obs("L5.fchown-own-group", { changed: 1, errno: 0, gidAfter: r.ownGroup.gid }, { changed: r.ownGroup.changed, errno: r.ownGroup.errno, gidAfter: r.ownGroup.gidAfter }));
-    observations.push(obs("L5.setgid-folder-gid", r.setgidFolder.folderGid, r.setgidFolder.fileGid));
-  }
-  // asm-generic/errno-base.h: EPERM is 1.
-  if (r.foreignGroup === undefined) console.log(`SKIP ${TASK} L5 foreign group: missing capability foreign-group (unverified)`);
-  else observations.push(obs("L5.fchown-foreign-group", { changed: 0, errno: 1 }, { changed: r.foreignGroup.changed, errno: r.foreignGroup.errno }));
-  print(w, observations);
+  print(w, [obs("L5.effective-ids", { uid: r.euid, gid: r.egid }, { uid: r.uid, gid: r.gid })]);
 }, FACT_MS);
 
-wslTest("L6 llistxattr lists user.test (and the ACL name with acl-tools)", NEEDS, (w) => {
+wslTest("L5 fchown of an own second group; the gid in a setgid folder", [...NEEDS, "supplementary-group"], (w) => {
+  const r = perl(w, folder(w, "l5-own"), L5);
+  expect(r.ownGroup?.gid).toBe(secondGroup(w));
+  print(w, [
+    obs("L5.fchown-own-group", { changed: 1, errno: 0, gidAfter: r.ownGroup.gid }, { changed: r.ownGroup.changed, errno: r.ownGroup.errno, gidAfter: r.ownGroup.gidAfter }),
+    obs("L5.setgid-folder-gid", r.setgidFolder.folderGid, r.setgidFolder.fileGid),
+  ]);
+}, FACT_MS);
+
+// asm-generic/errno-base.h: EPERM is 1.
+wslTest("L5 fchown of a foreign group", [...NEEDS, "foreign-group"], (w) => {
+  const r = perl(w, folder(w, "l5-foreign"), L5);
+  expect(r.foreignGroup?.gid).toBe(foreignGroup(w));
+  print(w, [obs("L5.fchown-foreign-group", { changed: 0, errno: 1 }, { changed: r.foreignGroup.changed, errno: r.foreignGroup.errno })]);
+}, FACT_MS);
+
+wslTest("L6 llistxattr lists user.test", NEEDS, (w) => {
   const r = perl(w, folder(w, "l6"), L6);
-  const observations = [obs("L6.syscalls", "record", { setxattr: r.setxattr, llistxattr: r.llistxattr }, true)];
-  if (r.acl === 1) {
-    observations.push(obs("L6.llistxattr", ["system.posix_acl_access", "user.test"], r.names));
-  } else {
-    console.log(`SKIP ${TASK} L6 system.posix_acl_access: missing capability acl-tools (unverified)`);
-    observations.push(obs("L6.llistxattr", ["user.test"], r.names));
-  }
-  print(w, observations);
+  print(w, [obs("L6.syscalls", "record", { setxattr: r.setxattr, llistxattr: r.llistxattr }, true), obs("L6.llistxattr", ["user.test"], r.names)]);
+}, FACT_MS);
+
+wslTest("L6 llistxattr lists user.test and the ACL name", [...NEEDS, "acl-tools"], (w) => {
+  const r = perl(w, folder(w, "l6-acl"), L6, ["acl"]);
+  expect(r.acl).toBe(1);
+  print(w, [obs("L6.llistxattr", ["system.posix_acl_access", "user.test"], r.names)]);
 }, FACT_MS);
 
 wslTest("L7 mkdir of a missing folder chain against git restore on a copy", NEEDS, (w) => {
@@ -397,7 +402,32 @@ function workingForm(tokens: string[] | null): string | null {
   return null;
 }
 
-wslTest("L8 replace_one without syscall.ph: the syscall.ph package, nrs(), a working replace, and the xattr check", NEEDS, (w) => {
+// Plan.md D9: no write without the `linkat` name and the `xattr` check. So each reply is typed, and the target keeps its state.
+const L8_SAFE = { typed: true, written: false, temps: [] };
+
+// A worktree folder for `replace_one` and its readers.
+function l8Folder(w: WslHost, name: string) {
+  const dir = folder(w, name);
+  inDistro(w.distro, ["/usr/bin/mkdir", "-p", "--", owned(w, `${dir}/.git`)]);
+  const roots = [dir, `${dir}/.git`, `${dir}/.git`];
+  const p = w.probe.paths;
+  const hex = Buffer.from("new\n").toString("hex");
+  const tokensOf = (tokens: string[]) => new TextEncoder().encode(tokens.map((t) => `${t}${NUL}`).join(""));
+  // GNU stat `%s %f %u %g %h` (`%f` is the raw `st_mode` in hex), then `sha256sum`: the data-model §3 `working` facts.
+  const facts = (file: string) => {
+    const r = sh(w, 'stat -c "%s %f %u %g %h" -- "$1" && sha256sum -- "$1"', [owned(w, `${dir}/${file}`)]);
+    const m = /^(\d+) ([0-9a-f]+) (\d+) (\d+) (\d+)\n([0-9a-f]{64}) /.exec(r.stdout);
+    if (m === null) throw new Error(`stat output refused: ${JSON.stringify(r.stdout)}`);
+    return [m[1]!, m[6]!, String(parseInt(m[2]!, 16)), m[3]!, m[4]!, m[5]!];
+  };
+  const content = (file: string) => sh(w, '[ -e "$1" ] || exit 3; cat -- "$1"', [owned(w, `${dir}/${file}`)], { allowExit: [0, 3] });
+  const temps = () => sh(w, 'find "$1" -maxdepth 1 -name ".arbareto-*" -printf "%f\\n"', [owned(w, dir)]).stdout.split("\n").filter((n) => n !== "");
+  // `wsl.rs` `working_command`: the bound, the path, `working`, the state, no folders, and the bytes.
+  const replace = (file: string, state: string[]) => withoutSyscallPh(w, WSL_FILES_TEXT, ["replace", ...roots, p.git!, p.sha256sum!], tokensOf(["0", "0", "1", file, "working", ...state, "0", "bytes", hex]));
+  return { dir, roots, replace, facts, content, temps };
+}
+
+wslTest("L8 replace_one without syscall.ph: the syscall.ph package, nrs(), and a working replace", NEEDS, (w) => {
   const observations: Observation[] = [];
   const release = inDistro(w.distro, ["/usr/bin/cat", "/etc/os-release"]);
   const pretty = /^PRETTY_NAME="?([^"\n]*)"?$/m.exec(release)?.[1] ?? null;
@@ -411,40 +441,12 @@ wslTest("L8 replace_one without syscall.ph: the syscall.ph package, nrs(), a wor
   const nrs = withoutSyscallPh(w, WSL_FILES_TEXT, [], new Uint8Array(), [L8_NRS]);
   observations.push(obs("L8.nrs", { exit: 0, nrs: "hidden=1" }, { exit: nrs.exitCode, nrs: nrs.stdout.trim() }));
 
-  const dir = folder(w, "l8/wt");
-  inDistro(w.distro, ["/usr/bin/mkdir", "-p", "--", owned(w, `${dir}/.git`)]);
-  const roots = [dir, `${dir}/.git`, `${dir}/.git`];
-  const p = w.probe.paths;
-  const hex = Buffer.from("new\n").toString("hex");
-  const tokensOf = (tokens: string[]) => new TextEncoder().encode(tokens.map((t) => `${t}${NUL}`).join(""));
-  // GNU stat `%s %f %u %g %h` (`%f` is the raw `st_mode` in hex), then `sha256sum`: the data-model §3 `working` facts.
-  const facts = (name: string) => {
-    const r = sh(w, 'stat -c "%s %f %u %g %h" -- "$1" && sha256sum -- "$1"', [owned(w, `${dir}/${name}`)]);
-    const m = /^(\d+) ([0-9a-f]+) (\d+) (\d+) (\d+)\n([0-9a-f]{64}) /.exec(r.stdout);
-    if (m === null) throw new Error(`stat output refused: ${JSON.stringify(r.stdout)}`);
-    return [m[1]!, m[6]!, String(parseInt(m[2]!, 16)), m[3]!, m[4]!, m[5]!];
-  };
-  const content = (name: string) => sh(w, '[ -e "$1" ] || exit 3; cat -- "$1"', [owned(w, `${dir}/${name}`)], { allowExit: [0, 3] });
-  const temps = () => sh(w, 'find "$1" -maxdepth 1 -name ".arbareto-*" -printf "%f\\n"', [owned(w, dir)]).stdout.split("\n").filter((n) => n !== "");
-  // `wsl.rs` `working_command`: the bound, the path, `working`, the state, no folders, and the bytes.
-  const replace = (name: string, state: string[]) => withoutSyscallPh(w, WSL_FILES_TEXT, ["replace", ...roots, p.git!, p.sha256sum!], tokensOf(["0", "0", "1", name, "working", ...state, "0", "bytes", hex]));
-  // Plan.md D9: no write without the `linkat` name and the `xattr` check. So each reply is typed, and the target keeps its state.
-  const safe = { typed: true, written: false, temps: [] };
+  const { dir, roots, replace, facts, content, temps } = l8Folder(w, "l8/wt");
 
   sh(w, 'printf "old\\n" > "$1"', [owned(w, `${dir}/plain.txt`)]);
   const plain = replace("plain.txt", ["present", ...facts("plain.txt")]);
   observations.push(obs("L8.working-present.reply", "record", workingForm(plain.tokens) ?? `interrupted exit=${plain.exitCode}`, true));
-  observations.push(obs("L8.working-present", safe, { typed: workingForm(plain.tokens) !== null, written: content("plain.txt").stdout !== "old\n", temps: temps() }));
-
-  sh(w, 'printf "old\\n" > "$1"', [owned(w, `${dir}/xattr.txt`)]);
-  const set = perl(w, dir, String.raw`my ($path, $attr, $value) = ('xattr.txt', 'user.test', 'v'); out({ set => ($NR{setxattr} && syscall($NR{setxattr}, $path, $attr, $value, 1, 0) == 0) ? 1 : 0 });`);
-  if (set.set !== 1) {
-    console.log(`SKIP ${L8_TASK} L8 xattr check: missing capability user-xattr (unverified)`);
-  } else {
-    const xattr = replace("xattr.txt", ["present", ...facts("xattr.txt")]);
-    observations.push(obs("L8.xattr-check.reply", "record", workingForm(xattr.tokens) ?? `interrupted exit=${xattr.exitCode}`, true));
-    observations.push(obs("L8.xattr-check", safe, { typed: workingForm(xattr.tokens) !== null, written: content("xattr.txt").stdout !== "old\n", temps: temps() }));
-  }
+  observations.push(obs("L8.working-present", L8_SAFE, { typed: workingForm(plain.tokens) !== null, written: content("plain.txt").stdout !== "old\n", temps: temps() }));
 
   // An absent target binds no `xattr` fact. Without `linkat`, it takes the 005 named temporary file and `link`, which fails on an existing name
   // (research.md R9, plan.md P0.3, orchestrator decision of 2026-11-01). So the file appears, and no temporary name stays.
@@ -457,6 +459,19 @@ wslTest("L8 replace_one without syscall.ph: the syscall.ph package, nrs(), a wor
   observations.push(obs("L8.detail-read", ["error", "1", "other-error"], detail.tokens));
 
   expect(observations.length).toBeGreaterThan(0);
+  for (const o of observations) console.log(observationLine(L8_TASK, o, versionOf(w)));
+}, FACT_MS);
+
+wslTest("L8 replace_one without syscall.ph: the xattr check", [...NEEDS, "user-xattr"], (w) => {
+  const { dir, replace, facts, content, temps } = l8Folder(w, "l8-xattr/wt");
+  sh(w, 'printf "old\\n" > "$1"', [owned(w, `${dir}/xattr.txt`)]);
+  const set = perl(w, dir, String.raw`my ($path, $attr, $value) = ('xattr.txt', 'user.test', 'v'); out({ set => ($NR{setxattr} && syscall($NR{setxattr}, $path, $attr, $value, 1, 0) == 0) ? 1 : 0 });`);
+  expect(set.set).toBe(1);
+  const xattr = replace("xattr.txt", ["present", ...facts("xattr.txt")]);
+  const observations = [
+    obs("L8.xattr-check.reply", "record", workingForm(xattr.tokens) ?? `interrupted exit=${xattr.exitCode}`, true),
+    obs("L8.xattr-check", L8_SAFE, { typed: workingForm(xattr.tokens) !== null, written: content("xattr.txt").stdout !== "old\n", temps: temps() }),
+  ];
   for (const o of observations) console.log(observationLine(L8_TASK, o, versionOf(w)));
 }, FACT_MS);
 

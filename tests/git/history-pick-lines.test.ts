@@ -12,7 +12,7 @@ import { registerHistoryRun } from "../../src/git-service/revert";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { withService } from "./hunk-harness";
-import { act, b64, blob, commit, copyRepo, entryOf, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, shownOf, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
+import { act, b64, blob, commit, copyRepo, entryOf, fixture as historyFixture, g, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, shownOf, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
 import { caseTest, type Capability } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "line-patch", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -25,14 +25,8 @@ const P_TEXT = lines(20);
 const C_EDITS = { 5: "c5", 6: "c6", 7: "c7", 15: "c15" };
 const C_TEXT = lines(20, C_EDITS);
 
-function fixture(name: string, extra: Files = {}, change: Files = {}): { repo: string; c: string } {
-  const repo = init(name);
-  commit(repo, { "f.txt": P_TEXT, "keep.txt": "k\n", ...extra }, "P");
-  g(repo, ["checkout", "-q", "-b", "side"]);
-  const c = commit(repo, { "f.txt": C_TEXT, ...change }, "C");
-  g(repo, ["checkout", "-q", "main"]);
-  return { repo, c };
-}
+// C lands on branch `side`, so the pick direction applies it to `main`.
+const fixture = (name: string, extra: Files = {}, change: Files = {}) => historyFixture(name, { "f.txt": P_TEXT, "keep.txt": "k\n", ...extra }, { "f.txt": C_TEXT, ...change }, [], [], "side");
 
 function ordinals(patch: string, k: number, texts: string[]): number[] {
   const hunks = Buffer.from(patch, "base64").toString("latin1").split(/\n(?=@@ )/).slice(1);

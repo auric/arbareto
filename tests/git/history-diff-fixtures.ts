@@ -7,7 +7,7 @@
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join, relative } from "node:path";
 import { acquireLock, builderDigest, PERF_CACHE_ROOT } from "../windows/perf-fixtures";
-import { FIXED_TIMESTAMPS, FIXTURE_ROOT, fixtureDir, fixtureEnv, fixturePath, ownedGit, ownedPath, removeTree } from "./fixture-root";
+import { FIXED_TIMESTAMPS, FIXTURE_ROOT, fixtureDir, fixtureEnv, fixturePath, ownedGit, ownedPath, removeTree, WINDOWS_NAME, windowsAbsoluteName } from "./fixture-root";
 import { fixtureGitPath } from "./git-binary";
 import { sha256 } from "./git-oracle";
 
@@ -438,7 +438,7 @@ export function buildPathNames(git: string, name: string): { repo: string; names
   const tree = (entries: [string, string][]) => g(["mktree", "-z"], entries.map(([n, oid]) => `100644 blob ${oid}\t${n}\0`).join(""));
   const commit = (t: string, parent?: string) => g(["commit-tree", t, ...(parent === undefined ? [] : ["-p", parent]), "-m", "c"]);
   const ten = (changed: number[]) => Array.from({ length: 10 }, (_, i) => (changed.includes(i + 1) ? `L${i + 1}` : `l${i + 1}`)).join("\n") + "\n";
-  const names = [String.raw`sub\b`, String.raw`x\..\other`, "..", ".", "C:other", String.raw`${repo.replaceAll("/", "\\")}\other`, String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`];
+  const names = [WINDOWS_NAME.backslash, WINDOWS_NAME.dotDot, "..", ".", WINDOWS_NAME.driveRelative, windowsAbsoluteName(repo), WINDOWS_NAME.drive, WINDOWS_NAME.device];
   const plain = blob("one\n");
   g(["update-ref", "refs/heads/main", commit(tree([["other", plain]]))]);
   const named = commit(tree([["other", plain], ...names.map((n): [string, string] => [n, plain])]));

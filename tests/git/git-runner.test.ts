@@ -131,8 +131,8 @@ describe("unitBatches (contract §6 \"Process fields\")", () => {
     return batches;
   }
   const routes: [string, (texts: string[]) => number][] = [
-    ["windows ls-files", (texts) => commandLineUnits("C:\Program Files\Git\cmd\git.exe", indexEntryPathArgs(texts))],
-    ["windows status", (texts) => commandLineUnits("C:\Program Files\Git\cmd\git.exe", [...statusArgs(), "--", ...texts])],
+    ["windows ls-files", (texts) => commandLineUnits(String.raw`C:\Program Files\Git\cmd\git.exe`, indexEntryPathArgs(texts))],
+    ["windows status", (texts) => commandLineUnits(String.raw`C:\Program Files\Git\cmd\git.exe`, [...statusArgs(), "--", ...texts])],
     ["wsl ls-files", (texts) => wslCommandLineUnits(LAUNCH, OPERATION, "read", "", ROOT, indexEntryPathArgs(texts))],
     ["wsl status", (texts) => wslCommandLineUnits({ ...LAUNCH, noexpand: false }, OPERATION, "read", "", ROOT, [...statusArgs(), "--", ...texts])],
   ];

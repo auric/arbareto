@@ -781,7 +781,12 @@ function foldFiles(paths: readonly FileOutcome[]): FileOutcome[] {
     if (group === undefined) byFile.set(o.entryId, [o]);
     else group.push(o);
   }
-  return [...byFile.values()].map((group) => (group.every((o) => o.outcome === "reverted") ? group[0]! : WORST.map((w) => group.find((o) => o.outcome === w)).find((o) => o !== undefined)!));
+  // Spec FR-039 and data-model §9: among the worst paths, the path with a reply code names the file. Tree order breaks a remaining tie.
+  return [...byFile.values()].map((group) => {
+    if (group.every((o) => o.outcome === "reverted")) return group[0]!;
+    const worst = group.filter((o) => o.outcome === WORST.find((w) => group.some((x) => x.outcome === w)));
+    return worst.find((o) => o.code !== undefined) ?? worst[0]!;
+  });
 }
 
 // Plan.md D5a step 2: the complete records `<temp> TAB <path> NUL` whose name is one path component in the worktree root and whose path is a batch path.
@@ -1058,7 +1063,7 @@ async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Pr
     await replace(0, request, line.sha256);
   }
 
-  for (let start = 0; line === null && start < count && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+  for (let start = 0; line === null && start < writable.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
     const batch = writable.slice(start, start + FILE_FACT_ENTRIES);
     const first = await indexState(batch);
     if (!("value" in first)) {

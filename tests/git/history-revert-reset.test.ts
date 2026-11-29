@@ -184,7 +184,8 @@ describe("action 2 on a 1 GiB file (plan.md B8)", () => {
         const started = performance.now();
         const { ran } = await act(service, v, ACTION, c, ["huge.bin"]);
         console.log(`OBSERVATION T017: 1 GiB reset ms=${Math.round(performance.now() - started)}`);
-        expect({ state: ran.state, entry: entryOf(repo, "huge.bin"), size: Bun.file(big).size }).toEqual({ state: "succeeded", entry: pEntry, size: GIB });
+        const hash = text(repo, ["hash-object", "--no-filters", "huge.bin"]).trim();
+        expect({ state: ran.state, entry: entryOf(repo, "huge.bin"), size: Bun.file(big).size, hash }).toEqual({ state: "succeeded", entry: pEntry, size: GIB, hash: (pEntry as { oid: string }).oid });
       }),
     1_200_000,
   );

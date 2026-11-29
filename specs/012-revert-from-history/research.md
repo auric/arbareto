@@ -637,6 +637,34 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Open (MEDIUM): code review finding F10 has no 012 record.
 - Open (LOW): T069 cites `Workbench.tsx:1581`. A `requests` binding is now at line 1584. This run did not prove that it is the unused name. The T020 text "a stale earlier write that blocks the deletes" predates the narrower SC-008 wording "stops the whole run". The checklist items "Written for non-technical stakeholders" and "Success criteria are technology-agnostic" stay open.
 
+### G1 test review (2026-11-29)
+
+- Source: the 012 test-code review behind analyze finding G1 ("T048 covered the product code only"). Base commit 014299ac. Task T074.
+- H1 (HIGH): the held-back delete of cf7df6f1 had tests on the `checkout` branch only.
+  - Premise fix: a rename row never takes a `bytes` write. `mergeRow` refuses `unstaged-changes` for a source with unstaged edits (`history-revert.ts:381`) and `in-the-way` for a present destination (`:383`). It always plans a delete and a `checkout` (`:463-470`). Only a row without a rename takes `bytes` (`:473`), and it plans no delete. `resetPath` plans only `checkout` or a delete. So `...byteWrites` in the `unwritten` set of `runRevert` never meets a delete.
+  - Fixed: the rename race cases of `tests/git/history-revert-races.test.ts` now cover `history-revert-files`, `history-reset-files`, and `history-cherry-pick-files`, each with a `stale` and an `error` reply. Each case checks `result.files`, the kept file digest, and the written path. The `error` reply matches the exact native path.
+- Product bug 1 (found by H1): after an `error` reply, both rename paths are `unstaged-only`. `foldFiles` took the first path in tree order, so for actions 1 and 2 (`new.txt` before `old.txt`) the file lost the code of the failed write. Spec FR-039, SC-008, and data-model §9 name that code. Fix: among the worst paths, a path with a code names the file; tree order breaks a remaining tie. A 008 file has one path, so 008 results do not change.
+- M3: Cancel at the `before-write` checkpoint of the second `bytes` write of 3 files. Each target holds its old or its new bytes (SHA-256). The result names `reverted` 1 and `unstaged-only` 2.
+- Product bug 2 (found by M3): the D5a checkout loop ran while `start < count`, and `count` includes the `bytes` writes and the deletes. A run without a `checkout` write sent one `checkout-index --temp` with an empty batch and two index reads. With the `revertCheckpoint` seam set, `plans[batch[0]].pathBytes` threw, and the run ended `unknown` with no write. Fix: the loop runs while `start < writable.length`. A 008 plan has `write: null` (`revert.ts:460`, `:749`), so its `count` equals `writable.length`, and the 008 loop is unchanged. The M3 case checks that a `bytes`-only run sends no `checkout-index`.
+- M2: the review-to-run stale changes (working file, index entry, HEAD, attribute) now run for actions 1 and 2 and for revert lines. Each gives `STALE_REVIEW` `revert-changed` with no index or working change. Action 2 binds no `merge` attribute (`targetFacts` with `merge` false), so its attribute change is `-diff`.
+- M4: the T083 lane test holds each `fileFacts` frame open until a macrotask, then asserts the exact peak: 4 frames at 200 files for the reconcile and the review target digest, 1 for the other reads. The cap of 8 needs more than 512 files; no such fixture is added.
+- M1: root access is the WSL capability `distro-root` (`tests/wsl/wsl-host.ts`, `wsl.exe --user root` prints uid 0). The owner cases of `history-revert-wsl.test.ts`, `revert-wsl.test.ts`, and `revert-wsl-files.test.ts` declare it and report a real skip without it. A failed `chown` now fails the case.
+- LOW fixes: the ident case asserts the `ident` refusal with unstaged edits; the 1 GiB reset compares `hash-object --no-filters` with the P blob; the stale-delete case checks `m.txt` and its outcome; the `installed-app` tautology test is deleted; `git-runner.test.ts` and `history-view.test.tsx` use `String.raw` for Windows paths.
+- Recorded only, as LOW tasks T075 to T082: M5 memory drift bound, M6 the Windows `fileDelete` gate test, M7 SC-010 budgets without a perf test, M8 B5 at a "Loading…" label, the perf `afterEach` cleanup, the 16 ms unmatched keydown, the warm-up `OBSERVATION`, and the two test-copy merges.
+- Not fixed, outside the scope: two more root-access "SKIP and pass" branches inside mixed cases (`revert-wsl.test.ts:317`, `revert-wsl-files.test.ts:381` and `:654`).
+- Controls (each restored; SHA-256 of `revert.ts` equal to the fixed file before and after):
+  - The tree-order-only fold: the 2 action 1 and action 2 rename `error` cases are red.
+  - H1: `...writable` removed from `unwritten`: all 6 rename cases are red.
+  - The loop bound `start < count`: the M3 case is red (the run ends `unknown`).
+- Runs, each behind the test gate, ORIGIN lines on this worktree:
+  - Before the fixes: `bun test ./tests/git/history-revert-races.test.ts` gave 24 pass, 3 fail (the 2 rename `error` cases and the M3 case). All M2 cases and the other new H1 cases were green.
+  - After the fixes, the same file: 27 pass, 0 fail.
+  - The 012 Git suites (`history-revert-facts`, `-files`, `-lines`, `-races`, `-refusal`, `-reset` with the 1 GiB case), `revert-files.test.ts`, and `git-runner.test.ts`: 161 pass, 0 fail.
+  - The 008 revert suites of `tests/groups.json` (`revert-bytes`, `revert-facts`, `revert-frame`, `revert-lines`, `revert-refusal`, `revert-staged`, `revert-write-kinds`, `revert-races`, `revert-unstaged`): 189 pass, 0 fail. Every 008 whole-file run takes the changed loop with an unchanged bound.
+  - `bun test ./tests/contracts/history-view.test.tsx`: 36 pass, 0 fail. `bun run test:contracts`: 7278 pass, 37 skip, 0 fail. `bun run typecheck`: exit 0.
+  - WSL, alone on the host, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`, Git 2.55.0: `history-revert-wsl`, `revert-wsl`, and `revert-wsl-files` give 42 pass, 0 fail, 0 skip. The owner cases ran with `distro-root`.
+- The T049 packaged evidence predates both fixes (tasks.md T049).
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

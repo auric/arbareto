@@ -213,7 +213,7 @@ const MIXED = TWELVE.replace("l2\n", "L2\n").replace("l5\n", "l5\nnew\n").replac
 const THIRTY = Array.from({ length: 30 }, (_, i) => `t${i + 1}\n`).join("");
 const TWO_HUNKS = THIRTY.replace("t3\n", "T3\nT3b\n").replace("t25\n", "");
 
-const W = (name: string, body: (w: WslHost) => Promise<void>) => wslTest(name, NEEDS, (w) => body(w), CASE_MS);
+const W = (name: string, body: (w: WslHost) => Promise<void>, needs: WslCapability[] = []) => wslTest(name, [...NEEDS, ...needs], (w) => body(w), CASE_MS);
 
 describe("T042 the revert actions in the distro equal Git's own commands on a copy (spec US5, SC-008, plan.md D9)", () => {
   W("US1 lines and a hunk: the working bytes equal git apply -R on a copy; the 0755 mode, owner, group, and link count stay; the index stays", async (w) => {
@@ -589,10 +589,7 @@ describe("T045 a stop between link and unlink without syscall.ph (research.md R1
 describe("T045 a file of another distro user is unavailable at the review (spec US5 scenario 2, data-model §7 `owner`)", () => {
   W("Revert file and Revert lines of a file that another distro user owns refuse at the review with owner", async (w) => {
     const repo = build(w, "owner-review", { "login.ts": TWELVE }, (r) => put(r, "login.ts", MIXED));
-    if (!asRoot(w, ["/usr/bin/chown", "0", "--", `${repo.dir}/login.ts`])) {
-      console.log("SKIP second-distro-user: no root access for a file of another distro user (unverified)");
-      return;
-    }
+    expect(asRoot(w, ["/usr/bin/chown", "0", "--", `${repo.dir}/login.ts`])).toBe(true);
     await withWsl(w, "t042-owner-review", async (s) => {
       const r = await s.register(uncPath(w, repo.dir));
       const read = await readOk(s, r.repositoryId);
@@ -604,5 +601,5 @@ describe("T045 a file of another distro user is unavailable at the review (spec 
         lines: { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "owner" } },
       });
     });
-  });
+  }, ["distro-root"]);
 });

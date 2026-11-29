@@ -248,7 +248,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 
 ## R7 Evidence log
 
-Tasks T010, T026, T028, T029, T040, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+Tasks T010, T026, T028, T029, T040, T041, T043, T048, T049, T050, T051, and T052 add their dated results here, with the host build and the versions.
 
 ### T010 Git fact gate (2026-11-25)
 
@@ -468,13 +468,122 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - B8, one 1 GiB file: action 2 median 14,292.0 ms, action 4 median 14,207.2 ms (budget 30,000 ms). The service growth stayed at or below 32.2 MiB in every run (budget 64 MiB).
 - SC-005 probe runs: every review and run kept p95 at or below 88 ms and the maximum at or below 88 ms (targets 100 ms and 500 ms).
 - Product finding: B2 misses at 1,000 files for actions 1 and 3 (about 4.7 s against 3 s). The budget stays; the finding goes to the user.
-- Product finding: at the limit of 10,000 marked files, the action 1 review fails with `review_workbench` state `failed`, code `DEADLINE`. The status bar shows "Revert this commit's change in 10,000 files is unavailable." Two runs gave the same result. B4, B6, and B7 at the limit, and action 3 at the limit, have no measurement yet.
+- Product finding: at the limit of 10,000 marked files, the action 1 review fails with `review_workbench` state `failed`, code `DEADLINE`. The status bar shows "Revert this commit's change in 10,000 files is unavailable." Two runs gave the same result. B4, B6, and B7 at the limit, and action 3 at the limit, have no measurement yet. Closed on 2026-11-29: after the B2 fix, R7 "T046 reruns after the harness fix" and "T049 packaged run" measure the limit.
 - B2 analysis (2026-11-28): at 1,000 files, the confirmation took 4.95 s after the T046 `git reset --hard` restore, and 1.5 s with no file rewritten. The `review_workbench` IPC time equals the confirmation time minus about 25 ms, so the renderer is not the cause.
 - B2 analysis: the cost per file is the first content read of a file that git.exe just wrote. One read at a time cost 2.3 to 3.4 ms per file. Parallel first reads cost 0.63 ms per file at 4 at a time, 0.46 ms at 8, and 0.28 ms at 16. The OS cause is unproven.
 - B2 analysis: the review digested its targets in one file-facts request at a time. At 10,000 files, the whole review passed the 30 s request read timer (`READ_DEADLINE_MS`), which gave `DEADLINE`. The timer stays, because no approved budget allows a review above 30 s.
-- B2 fix (T046): the review digests the targets in `MULTI_FILE_PROOF_CONCURRENCY` (8) requests at once, as the 008 run does. A set of more than one path batch reads the index once (contract Δ3, the 008 one-read rule). The path batches keep a running unit total. The second `cat-file --batch-check` asks only for object IDs that the first did not size. The packaged T046 rerun is open.
+- B2 fix (T046): the review digests the targets in `MULTI_FILE_PROOF_CONCURRENCY` (8) requests at once, as the 008 run does. A set of more than one path batch reads the index once (contract Δ3, the 008 one-read rule). The path batches keep a running unit total. The second `cat-file --batch-check` asks only for object IDs that the first did not size. The packaged T046 reruns passed on 2026-11-29 (R7 "T046 reruns after the harness fix").
 - Since 012 (2026-11-28), the review target digest runs up to 8 frames at once. The 008 review gets the same change. No 008 document states a one-frame rule for it, so the 008 T083 test now counts the target digest apart from the other digest reads.
 - Harness finding: an ArrowDown from the History Index row sometimes leaves no selected row, and the next ArrowDown selects a row two places further. The T046 walk starts again from Home and prints each walk as an OBSERVATION line. It is not diagnosed.
+
+### T046 harness faults (2026-11-29)
+
+- Source: a CDP probe on the app-folder copy (`arbareto.exe` SHA-256 FAA72C7C…), local scratch. Both faults come from the test harness, not from the 012 product code.
+- Fault 1, memory climb at 10,000 files: the test sends CDP `Network.enable` with 512 MiB and 256 MiB buffers and never sends `Network.disable`. Each of the 9,999 Shift+Down presses sends one `readCommitFile`. The WebView2 inspector keeps one entry per request until `Network.disable`.
+- OBSERVATION probe: with Network on, the renderer grew by 114 to 129 MiB per marks cycle (471, 586, 714 MiB). `Network.disable` freed 475 MiB (239 MiB after it). With Network off, the renderer stayed flat (271, 266, 278 MiB). The V8 heap (about 21 MiB used) and the DOM counters (1,200 nodes, 391 listeners) stayed flat in both modes.
+- Fix 1: before `target()`, each marks cycle sends `Network.disable`, then `Network.enable` with the same buffers. Each body that the test reads belongs to the current cycle: the F5 `readWorkspace` request body and the `readHistoryRows` replies of `refreshed()`, and the review and run replies of `runOnce()` and of the Cancel loop.
+- Fault 2, slow first inputs: the first non-empty text in the History filter costs one 60 to 200 ms style and layout pass, once per session. It also occurs with 1 file, so the 012 review is not the cause.
+- OBSERVATION probe, 1,000 files, action 1: cold, the first SC-005 window had p95 200 ms and max 200 ms. After one "x" and Escape, the next window had p95 32 ms and max 32 ms. The two long animation frames of about 200 ms were style and layout only, with no script.
+- Fix 2: after the History rows show, each app session types one "x" in the History filter and clears it with Escape. The budgets and the SC-005 windows stay unchanged. T072 traces the product cost.
+
+### T046 reruns after the harness fix (2026-11-29)
+
+- App-folder copy under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 faa72c7c6645610a385ced34ab274a4fe6a45063dbe07d8aa9d0f60581dbd46d, `arbareto-git.exe` SHA-256 4b86d25503bc72aa84253479a86d19d8e0d8a41184ef733b3db083e9ba8cc9cf. Each run printed `ORIGIN` with this SHA-256. Each run started through the test gate with `ARBARETO_APP_DIR`, `ARBARETO_PROFILE_ROOT`, and `ARBARETO_PERF_SAMPLES_DIR` in local scratch.
+- Commands: `bun test tests/windows/history-revert-perf.test.ts -t "on 1,000 files"`, then `-t "action 3 .* 10,000 files"`, then `-t "action 1 .* 10,000 files"`. Each run: 1 pass, 0 fail.
+- After each run, the installed 0.1.5 `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106.
+- 1,000 files, medians of 10 (ms): action 1 B1 7.7, B2 1,386.3 (3,000), B4 16,806.6 (30,000), B5 17,076.8. Action 3 B1 7.1, B2 1,354.5 (3,000), B4 16,598.6 (30,000), B5 16,862.9.
+- OBSERVATION T046: SC-005, 1,000 files: action 1 review 13 inputs, p95 40 ms, max 40 ms, first inputs 24 and 40 ms. Action 1 run 153 inputs, p95 16 ms, max 24 ms. Action 3 review 11 inputs, p95 32 ms, max 32 ms. Action 3 run 153 inputs, p95 16 ms, max 24 ms. The 2026-11-28 run before the fix had an action 1 review p95 of 112 ms.
+- 10,000 files, B4 medians of 10: action 3 213,208.8 ms, action 1 221,107.1 ms (budget 282,000 ms). B6 action 3: stop median 22.0 ms (1,000), outcome max 65.5 ms (5,000). B6 action 1: stop median 20.3 ms, outcome max 310.8 ms.
+- OBSERVATION T046: SC-005, 10,000 files: action 3 review 150 inputs, p95 16 ms, max 40 ms; run 1,899 inputs, p95 16 ms, max 24 ms. Action 1 review 151 inputs, p95 16 ms, max 40 ms; run 2,232 inputs, p95 16 ms, max 24 ms.
+- OBSERVATION T046: B7, process tree `before5sMedian` (MiB) for runs 0 to 11. Action 3: 1,310.0, 1,402.8, 1,446.5, 1,465.0, 1,598.6, 1,554.0, 1,529.5, 1,525.9, 1,552.9, 1,593.2, 1,590.3, 1,616.5. Action 1: 1,334.2, 1,366.9, 1,405.1, 1,526.0, 1,532.0, 1,606.0, 1,537.3, 1,541.9, 1,555.4, 1,630.3, 1,604.3, 1,608.2.
+- B7 growth from the median: action 3 61.0 to 214.9 MiB (run 0 214.9, budget 400), action 1 62.2 to 200.4 MiB (run 0 200.4, budget 400). Retained from the median: at most 12.7 MiB (budget 32; run 0 6.3 MiB, budget 164). Every run is within its B7 bound.
+- Result: the climb of the 2026-11-28 action 3 run (1,160 to 3,035 MiB) is gone. The base rises by about 290 MiB over the first 4 to 5 runs, then stays between about 1,525 and 1,630 MiB. The early rise is not diagnosed.
+- Not rerun on this build: the 1, 100, and 100 merged file cases. B8 passed on this build in a run of 2026-11-28 (local scratch), with no R7 record. T049 reran all cases on 2026-11-29 (R7 "T049 packaged run").
+
+### T048 independent review (2026-11-29)
+
+- Scope: the WP1 to WP7 diff up to 685c9ee0. The reviewer did not review the test bodies, the WSL, packaged, and perf tests, the schema files, or the contract deltas.
+- Result: no CRITICAL and no HIGH finding. 1 MEDIUM fixed, 2 LOW open, 3 LOW fixed. Task T073 holds finding 2 since 2026-11-29.
+- Finding 1 (MEDIUM, destructive path, fixed): a failed write of one path of a file did not stop the delete of the other path. Cause: `runRevert` in `revert.ts` stops the deletes only for a stopped run (`stopped`, `staleStop`). A per-file `stale`, `refused`, or `error` reply of `fileReplace` sets neither. Case: a reverted or reset rename writes the old path and deletes the new path. Another program creates the old path, the write replies `stale`, and the delete still removes the new path. No copy of the file stays, against spec SC-008.
+- Remedy 1: the delete loop sends no delete for an `entryId` whose `checkout` or `bytes` write has a reply other than `replaced`. The kept path keeps its bound bytes, and the fresh read gives `unstaged-only` (data-model §9). Data-model §9 gives no code to a delete that never went out without `staleStop`. When the blocking reply is `stale`, the old path differs from its bound facts, so the file folds to `changed-outside` and shows no delete code.
+- 008 impact of remedy 1: none. Only `history-revert.ts` `planOf` makes a `write: delete`. The 008 plans have `write: null`, so the 008 runs send no delete.
+- Finding 2 (LOW, open, for the T004 mockup follow-up): `CommitChanges.tsx` `hunkItems` can show a disabled "Revert 0 lines…" or "Cherry-pick 0 lines…" item when the selection holds only context lines.
+- Finding 3 (LOW, fixed): `history-revert.ts` `failureOf` turned a `WORKBENCH_UNAVAILABLE` without a reason into the reason `path`. That is a guess. It now returns `MALFORMED_GIT_OUTPUT`. No test: the only producer, `sameEntries` in `multi-publish.ts`, always sets the reason `path`, so no input reaches the branch today.
+- Known LOW, confirmed: `requests.reset` drops waiters.
+- Unverified: two overlapping `readCommitFile` calls on one listing can both keep a patch (`commit-changes.ts`, `listing.shown`). Contract Δ5 allows one patch per listing. The harm is small.
+- Test: `tests/git/history-revert-races.test.ts` "a stale write of the rename's old path keeps the new path" and "a error write …", for `history-revert-files` and `history-reset-files`. `stale` comes from a file that the test creates at the `before-write` checkpoint. `error` comes from the shell double reply `sharing-violation`. Each case checks the SHA-256 of the new path and `reverted: 0`.
+- OBSERVATION T048 red (fix off): `bun test tests/git/history-revert-races.test.ts`, 12 pass, 4 fail. Each of the 4 new cases failed only on the new path: the file was gone. `ORIGIN` named the `arbareto-l9` worktree.
+- OBSERVATION T048 green (fix on): the same file, 16 pass, 0 fail.
+- OBSERVATION T048 control (fix off again): 12 pass, 4 fail, with the same 4 cases. After the restore, the SHA-256 of `revert.ts` matched the copy from before the control.
+- OBSERVATION T048 suites (fix on): `bun test` on the 6 `tests/git/history-revert-*.test.ts` files and the 008 files `revert-files`, `revert-frame`, `revert-races`, `revert-bytes`, `revert-write-kinds`, and `revert-staged`: 236 pass, 0 fail. `bun run typecheck`: exit 0. `bun run test:contracts`: 7278 pass, 0 fail. Each run started through the test gate.
+
+### T049 packaged run (2026-11-29)
+
+- Build: cf7df6f1 plus the uncommitted step 0 doc changes in spec.md and data-model.md (no code change). `bun run build:service`, then `bun run package` (installer built, not run). Bun 1.4.4.
+- App-folder copy under `%LOCALAPPDATA%` (T041 method): `arbareto.exe` SHA-256 2bf52b8c6102ee1feae129a34c9f76a339fccaa61baecd306047a650ca83e644, `arbareto-git.exe` SHA-256 673bfce3cb08bf6434f0c027f32020a8226dbafef0193ed2510fd4d106d51998. The sidecar differs from the 685c9ee0 build (4b86d255…).
+- Environment: `ARBARETO_APP_DIR` (the copy), `ARBARETO_PROFILE_ROOT` and `ARBARETO_PERF_SAMPLES_DIR` in local scratch, `ARBARETO_PERF_CACHE` the persistent cache. `ARBARETO_LIVE_INPUT` unset. No OS input. Text size 100%.
+- Each test run started through the test gate and held the full-run lock. No other test ran on the host. The build ran without the lock.
+- Installed 0.1.5 app: before and after every run, `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106, and the uninstall entry kept every value.
+
+| Command | Result | Minutes |
+| --- | --- | --- |
+| `bun test tests/windows/installed-app.test.ts` | 17 pass, 0 fail | 0.2 |
+| `bun test tests/windows/history-revert-packaged.test.ts` | 12 pass, 0 fail, 2 skip | 1.8 |
+| `bun test tests/windows/history-revert-perf.test.ts` | 7 pass, 0 fail | 252.4 |
+| `bun test tests/windows/revert-packaged.test.ts` (008) | 8 pass, 0 fail, 4 skip | 1.6 |
+| `bun test tests/windows/revert-perf.test.ts` (008) | 5 pass, 1 fail | 126.0 |
+
+- `ORIGIN`: each app run printed `ORIGIN` with the copy and its SHA-256. `installed-app.test.ts` starts no app. Its real-discovery case reads the uninstall entry and printed `ORIGIN` of the installed app (read only).
+- Skips (capability, unverified): 012 text sizes 150% and 225%; 008 text sizes 150% and 225%, `full-volume`, `read-only-volume`.
+- T045 IME, WebView2 `Edg/158.0.4370.45`, Bun 1.4.4: OBSERVATION T045: R, Shift+R, S, and Shift+S with `Input.imeSetComposition` on "f.txt, modified": composition events none; keydown `key` "r", "r", "s", "s", `keyCode` 82, 82, 83, 83, `isComposing` false, target the row. The WebView2 major version is unchanged (158).
+- T046 medians of 10 (ms), budgets of plan.md "Budgets":
+
+| Case | B1 busy | B2/B3 confirmation | B4 run | B5 refreshed rows |
+| --- | --- | --- | --- | --- |
+| Action 1, 1 file | 7.4 | 332.3 (500) | 977.3 (2,028) | 1,137.3 (1,500) |
+| Action 3, 1 file | 6.6 | 333.4 (500) | 966.7 (2,028) | 1,126.5 (1,500) |
+| Action 1, 100 files | 7.4 | 577.6 | 2,449.1 (4,800) | 2,632.4 |
+| Action 3, 100 files | 6.9 | 570.4 | 2,361.6 (4,800) | 2,573.2 |
+| Action 1, 100 merged files | 7.8 | 4,944.6 (8,500) | 6,658.7 (13,300) | 6,826.1 |
+| Action 3, 100 merged files | 8.1 | 4,970.0 (8,500) | 6,659.4 (13,300) | 6,830.3 |
+| Action 1, 1,000 files | 8.2 | 1,402.6 (3,000) | 16,859.2 (30,000) | 17,147.5 |
+| Action 3, 1,000 files | 7.4 | 1,368.6 (3,000) | 16,825.7 (30,000) | 17,095.9 |
+| Action 1, 10,000 files | - | - | 232,635.6 (282,000) | - |
+| Action 3, 10,000 files | - | - | 239,589.3 (282,000) | - |
+
+- B6: action 1 stop median 20.0 ms (1,000), outcome median 34.9 ms, max 206.9 ms (5,000). Action 3 stop median 18.6 ms, outcome median 33.8 ms, max 39.8 ms.
+- B8, one 1 GiB file: action 2 median 14,564.1 ms, action 4 median 14,377.4 ms (30,000). Service growth from the median at most 31.3 MiB in every run (64 MiB).
+- OBSERVATION T046: B7, process tree `before5sMedian` (MiB) for runs 0 to 11 at 10,000 files. Action 1: 1,299.2, 1,369.4, 1,438.0, 1,468.8, 1,559.1, 1,509.1, 1,525.3, 1,533.1, 1,627.9, 1,549.4, 1,588.3, 1,599.6. Action 3: 1,423.4, 1,491.7, 1,488.7, 1,534.6, 1,538.4, 1,575.3, 1,571.0, 1,594.4, 1,593.8, 1,595.1, 1,709.3, 1,690.4.
+- B7 growth from the median: action 1 48.9 to 193.9 MiB (run 0 193.9, budget 400; runs 1 to 11 at most 184.6, budget 320). Action 3 64.6 to 168.4 MiB (run 0 119.9, budget 400). Retained from the median: at most 0.5 MiB (budget 32; run 0 budget 164). Every run is within its B7 bound.
+- OBSERVATION T046: SC-005, review and run p95 and max (ms). 1 file: action 1 16/16 and 24/24, action 3 16/16 and 24/24. 100 files: 32/32 and 24/24, 24/24 and 24/24. 100 merged files: 24/32 and 16/24, 24/24 and 24/24. 1,000 files: 40/40 and 16/24, 24/24 and 16/24. 10,000 files: 16/56 and 16/24, 24/40 and 16/24. B8: 16/24 and 16/16, 16/24 and 16/16. Targets: p95 100 ms, max 500 ms.
+- 008 `revert-perf.test.ts` medians within 008 SC-007: Revert file of 100 files 2,948.6 ms (4,800); all unstaged of 1,000 files confirmation 526.0 ms (3,000), run 16,340.5 ms (30,000); 10,000 files 223,049.3 ms (330,000); Cancel text 156.0 ms (1,000), outcome max 1,610.2 ms (5,000); 1 GiB binary 10,991.9 ms (30,000); WSL 1,000 files 234,361.8 ms (322,000). The limit case stayed within its memory bounds.
+- 008 red case: "SC-007, SC-011: on the 1 MiB file with a 2,000-line diff …". First failure: `closeWindow` at `revert-perf.test.ts:262`, `p95: false`. The probed hunk revert run had 8 inputs, durations 64, 24, 16, 160, 24, 16, 16, 16 ms: p95 160 ms against 100 ms. The max stayed within 500 ms. It is the second probed run window of the session. The cause is not diagnosed. The 008 file does not have the T046 History filter warm-up step (R7 "T046 harness faults", fault 2).
+
+### T050 WSL run (2026-11-29)
+
+- Commit: f2b451c9 on `012-revert-from-history`. WSL `Ubuntu-26.04`, Git 2.55.0. `ARBARETO_WSL_DISTRO=Ubuntu-26.04`. Alone on the host behind the test gate and the run lock.
+- Command: the serial step of `bun run test:all` for these files only: `bun test --reporter=junit --reporter-outfile=<scratch> ./tests/wsl/history-revert-wsl.test.ts ./tests/wsl/revert-wsl.test.ts ./tests/wsl/revert-wsl-files.test.ts ./tests/wsl/revert-facts.test.ts`.
+- `history-revert-wsl.test.ts`: 10 pass, 0 fail, 0 skip.
+- `revert-wsl.test.ts`: 13 pass, 0 fail, 0 skip.
+- `revert-wsl-files.test.ts`: 19 pass, 0 fail, 0 skip.
+- `revert-facts.test.ts`: 21 pass, 0 fail, 1 skip (`git-lfs` is absent in the distro).
+- Total: 63 pass, 1 skip, 0 fail, exit 0, 896 s.
+- ORIGIN: every line named the `012-revert-from-history` worktree, for example `src/git-service/history-revert.ts`, `src/git-service/revert.ts`, `src/git-service/wsl-files.ts`, and `tests/wsl/workbench-wsl-harness.ts`.
+
+### T049 008 revert-perf miss: investigation (2026-11-29)
+
+- The case is the 008 `revert-perf.test.ts` case "on the 1 MiB file with a 2,000-line diff", filtered with `-t`.
+- A/B ran on the copy 2bf52b8c (012) and the installed v0.1.5 cb12f5bb, three sessions each.
+- File-window maxima: 012 96, 104, 80 ms; v0.1.5 80, 96, 80 ms. One 012 session missed in the file window with 104 ms.
+- No session repeated the 160 ms hunk miss.
+- Probe loops of 32 windows per build: 012 had 80 ms in the first window only, and at most 56 ms after it. v0.1.5 had 72 ms, and at most 40 ms after it.
+- One traced 012 session: the slow input had 1 ms delay and 0 ms handlers. It waited about 80 ms for the next paint.
+- In that trace, a 144 ms long animation frame held no script and about 0 ms style and layout.
+- At the same time, the WebView2 GPU process ran a 130 ms raster flush. A Dawn worker task ran beside it, with GPU disk cache misses and stores.
+- Result: not a 012 regression. Both builds show the same first-session stall of 72 to 160 ms. The 100 ms target falls inside that range.
+- Unproven: that the Dawn task is a shader compile. Unproven: that the cause is the empty GPU cache of each new profile. Unproven: that it is specific to WebView2 158 (host runtime 158.0.4370.45).
+- Routing: 001 T425 (WebView2 158 input delay). T049 waits for a user waiver of this case.
+- Evidence: local scratch.
 
 ### T029 snapshot probe (2026-11-26)
 
@@ -501,6 +610,60 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Changes: the six actions do not refresh History at their run end (spec FR-042, plan.md D10). A delete path is `reverted` only after a `deleted` reply (F2, data-model §9). The focus falls back to the file tree when the opener row is gone (F5). The confirm path lists are Tab stops with names. Cherry-pick and reset runs show their own running and expiry texts (plan.md D11). A staged rename outside the row's pair refuses for actions 1 and 3 and both line directions (T019, T062).
 - `bun run test:contracts`: 7263 pass, 0 fail. `bun run test:fast`: 7467 tests, exit 0. WP3 suites: 136 pass, 0 fail. 008 revert suites: 225 pass, 0 fail.
 - Controls: an unconditional `refreshHistory` gives 2 FR-042 tests red. A null focus fallback gives the F5 test red. An always-`reverted` delete gives the F2 test red. With the staged-rename check off, both rename tests are red.
+
+### T051 converge (2026-11-29)
+
+- Commit f7a7e5a6. `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY` and `SPECIFY_FEATURE_NO_PERSIST=1`. No test and no app ran.
+- Inventory: FR-001 to FR-066 with FR-022a, SC-001 to SC-013, the plan.md touch points, and constitution 4.1.0. Each item maps to a ticked task with a recorded run, except T045, T049, T066, and the LOW tasks.
+- Not compared line by line: the plan.md D11 texts and `history-revert-text.ts`. The T033 and T040 runs cover the modal texts.
+- Code read: every data-model §8 reason is in `history-revert.ts`, `revert.ts`, or `errors.ts`. Every test file of the coverage table exists. The Git and contract files are in `tests/groups.json`; `test:windows` runs `tests/windows` by folder. The Rust gate accepts `Mutation::RevertFiles` for `permanent` only. The scope `commitFileList` exists.
+- Behavior claims rest on the recorded runs of T026, T040, T048, T049, and T050, not on a new run.
+- Result: one LOW gap, appended as T073 (FR-030, FR-062 partial; T048 finding 2).
+- Waiting for the user, not new tasks: T049 (the 008 revert-perf first-session stall on WebView2 158) and T045 (SC-012 at text sizes 150% and 225%; agents never change the Windows Text size).
+- Not appended: two overlapping `readCommitFile` calls on one listing (T048, unverified). The read scheduler cancels the older read of the same selection, so only a continuation after the cancel can keep a second patch. No run shows it.
+- Not appended: `requests.reset` drops the `readsSettled` waiters by design. A newer open or service session replaces their requests (`requests.ts`).
+- Not appended: R6 risks 1 and 3 stay unverified. In both cases Arbareto refuses where `ort` differs, so no data is at risk.
+- Open: code review finding F10 (R7 "Review fix round 901325be"). No 012 document states it, so converge cannot assess it.
+
+### T052 analyze (2026-11-29)
+
+- Commit f7a7e5a6 plus the T051 changes. Full `/speckit-analyze` of spec.md, plan.md, tasks.md, data-model.md, contracts/operations.md, quickstart.md, and research.md against constitution 4.1.0.
+- Result: no CRITICAL and no HIGH finding. Every FR and SC has at least one task.
+- Fixed (MEDIUM, doc consistency): plan.md row VI and its summary line still waited for the T049 runs. The open T045 said "Done". The T048 task line said that T046 and T047 stay open. "Open research.md fixes" said that R7 still gets the T045 rows. The coverage rows and the dependency list lacked T073. The organization line lacked Phase 10.
+- Fixed (MEDIUM, doc consistency): R7 "T045 and T046 packaged runs" and "T046 reruns after the harness fix" still named open reruns and limit measurements. Each now points to its later record. The T048 record now names T073.
+- Cross checks: plan.md "Budgets" B1 to B8, spec SC-010, and the R7 budget columns agree. The held-back delete rule of spec FR-039 and SC-008 agrees with data-model §9 and R7 "T048 independent review".
+- Open (MEDIUM): T048 covered the product code only, not the test bodies or the WSL, packaged, and perf tests (constitution "Delivery Gates", one independent review).
+- Open (MEDIUM): T055 stays unticked, but its analyze ran. spec.md "Session 2026-11-25 (analyze)" records its findings and decisions.
+- Open (MEDIUM): code review finding F10 has no 012 record.
+- Open (LOW): T069 cites `Workbench.tsx:1581`. A `requests` binding is now at line 1584. This run did not prove that it is the unused name. The T020 text "a stale earlier write that blocks the deletes" predates the narrower SC-008 wording "stops the whole run". The checklist items "Written for non-technical stakeholders" and "Success criteria are technology-agnostic" stay open.
+
+### G1 test review (2026-11-29)
+
+- Source: the 012 test-code review behind analyze finding G1 ("T048 covered the product code only"). Base commit 014299ac. Task T074.
+- H1 (HIGH): the held-back delete of cf7df6f1 had tests on the `checkout` branch only.
+  - Premise fix: a rename row never takes a `bytes` write. `mergeRow` refuses `unstaged-changes` for a source with unstaged edits (`history-revert.ts:381`) and `in-the-way` for a present destination (`:383`). It always plans a delete and a `checkout` (`:463-470`). Only a row without a rename takes `bytes` (`:473`), and it plans no delete. `resetPath` plans only `checkout` or a delete. So `...byteWrites` in the `unwritten` set of `runRevert` never meets a delete.
+  - Fixed: the rename race cases of `tests/git/history-revert-races.test.ts` now cover `history-revert-files`, `history-reset-files`, and `history-cherry-pick-files`, each with a `stale` and an `error` reply. Each case checks `result.files`, the kept file digest, and the written path. The `error` reply matches the exact native path.
+- Product bug 1 (found by H1): after an `error` reply, both rename paths are `unstaged-only`. `foldFiles` took the first path in tree order, so for actions 1 and 2 (`new.txt` before `old.txt`) the file lost the code of the failed write. Spec FR-039, SC-008, and data-model §9 name that code. Fix: among the worst paths, a path with a code names the file; tree order breaks a remaining tie. A 008 file has one path, so 008 results do not change.
+- M3: Cancel at the `before-write` checkpoint of the second `bytes` write of 3 files. Each target holds its old or its new bytes (SHA-256). The result names `reverted` 1 and `unstaged-only` 2.
+- Product bug 2 (found by M3): the D5a checkout loop ran while `start < count`, and `count` includes the `bytes` writes and the deletes. A run without a `checkout` write sent one `checkout-index --temp` with an empty batch and two index reads. With the `revertCheckpoint` seam set, `plans[batch[0]].pathBytes` threw, and the run ended `unknown` with no write. Fix: the loop runs while `start < writable.length`. A 008 plan has `write: null` (`revert.ts:460`, `:749`), so its `count` equals `writable.length`, and the 008 loop is unchanged. The M3 case checks that a `bytes`-only run sends no `checkout-index`.
+- M2: the review-to-run stale changes (working file, index entry, HEAD, attribute) now run for actions 1 and 2 and for revert lines. Each gives `STALE_REVIEW` `revert-changed` with no index or working change. Action 2 binds no `merge` attribute (`targetFacts` with `merge` false), so its attribute change is `-diff`.
+- M4: the T083 lane test holds each `fileFacts` frame open until a macrotask, then asserts the exact peak: 4 frames at 200 files for the reconcile and the review target digest, 1 for the other reads. The cap of 8 needs more than 512 files; no such fixture is added.
+- M1: root access is the WSL capability `distro-root` (`tests/wsl/wsl-host.ts`, `wsl.exe --user root` prints uid 0). The owner cases of `history-revert-wsl.test.ts`, `revert-wsl.test.ts`, and `revert-wsl-files.test.ts` declare it and report a real skip without it. A failed `chown` now fails the case.
+- LOW fixes: the ident case asserts the `ident` refusal with unstaged edits; the 1 GiB reset compares `hash-object --no-filters` with the P blob; the stale-delete case checks `m.txt` and its outcome; the `installed-app` tautology test is deleted; `git-runner.test.ts` and `history-view.test.tsx` use `String.raw` for Windows paths.
+- Recorded only, as LOW tasks T075 to T082: M5 memory drift bound, M6 the Windows `fileDelete` gate test, M7 SC-010 budgets without a perf test, M8 B5 at a "Loading…" label, the perf `afterEach` cleanup, the 16 ms unmatched keydown, the warm-up `OBSERVATION`, and the two test-copy merges.
+- Not fixed, outside the scope: two more root-access "SKIP and pass" branches inside mixed cases (`revert-wsl.test.ts:317`, `revert-wsl-files.test.ts:381` and `:654`).
+- Controls (each restored; SHA-256 of `revert.ts` equal to the fixed file before and after):
+  - The tree-order-only fold: the 2 action 1 and action 2 rename `error` cases are red.
+  - H1: `...writable` removed from `unwritten`: all 6 rename cases are red.
+  - The loop bound `start < count`: the M3 case is red (the run ends `unknown`).
+- Runs, each behind the test gate, ORIGIN lines on this worktree:
+  - Before the fixes: `bun test ./tests/git/history-revert-races.test.ts` gave 24 pass, 3 fail (the 2 rename `error` cases and the M3 case). All M2 cases and the other new H1 cases were green.
+  - After the fixes, the same file: 27 pass, 0 fail.
+  - The 012 Git suites (`history-revert-facts`, `-files`, `-lines`, `-races`, `-refusal`, `-reset` with the 1 GiB case), `revert-files.test.ts`, and `git-runner.test.ts`: 161 pass, 0 fail.
+  - The 008 revert suites of `tests/groups.json` (`revert-bytes`, `revert-facts`, `revert-frame`, `revert-lines`, `revert-refusal`, `revert-staged`, `revert-write-kinds`, `revert-races`, `revert-unstaged`): 189 pass, 0 fail. Every 008 whole-file run takes the changed loop with an unchanged bound.
+  - `bun test ./tests/contracts/history-view.test.tsx`: 36 pass, 0 fail. `bun run test:contracts`: 7278 pass, 37 skip, 0 fail. `bun run typecheck`: exit 0.
+  - WSL, alone on the host, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`, Git 2.55.0: `history-revert-wsl`, `revert-wsl`, and `revert-wsl-files` give 42 pass, 0 fail, 0 skip. The owner cases ran with `distro-root`.
+- The T049 packaged evidence predates both fixes (tasks.md T049).
 
 ## R8 Windows path names (005 research R19)
 

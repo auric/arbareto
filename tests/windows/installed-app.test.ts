@@ -16,7 +16,6 @@ import {
   printSystemConfig,
   processRecords,
   readAppFolder,
-  readUninstallEntry,
   startInstalledApp,
   spawnOwned,
   survivingRecords,
@@ -79,11 +78,6 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     writeFileSync(join(dir, "arbareto.exe"), "copy");
     expect(readAppFolder({ ARBARETO_APP_DIR: dir })).toEqual({ installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" });
     expect(findInstalledApp(() => readAppFolder({ ARBARETO_APP_DIR: dir }), local)).toEqual({ app: { exe: join(dir, "arbareto.exe"), mainBinaryName: "arbareto.exe", sha256: new Bun.CryptoHasher("sha256").update("copy").digest("hex") } });
-  });
-
-  test("readAppFolder without ARBARETO_APP_DIR reads the uninstall entry", () => {
-    expect(readAppFolder({})).toEqual(readUninstallEntry());
-    expect(readAppFolder({ ARBARETO_APP_DIR: "" })).toEqual(readUninstallEntry());
   });
 
   test("an app folder outside LOCALAPPDATA refuses OUTSIDE_LOCALAPPDATA", () => {

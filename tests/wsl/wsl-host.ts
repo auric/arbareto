@@ -456,7 +456,7 @@ export interface WslHost {
   folder: string;
 }
 
-export type WslCapability = "wsl" | "wsl2-distro" | "systemd-user-manager" | "setsid" | "distro-git-2.55" | "distro-git-below-2.55" | "wsl-fixture-fs-id" | "two-test-distros" | "ubuntu-distro" | "perl" | "non-root-user";
+export type WslCapability = "wsl" | "wsl2-distro" | "systemd-user-manager" | "setsid" | "distro-git-2.55" | "distro-git-below-2.55" | "wsl-fixture-fs-id" | "two-test-distros" | "ubuntu-distro" | "perl" | "non-root-user" | "distro-root";
 
 function gitAtLeastFloor(version: string | null): boolean {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "");
@@ -527,6 +527,8 @@ export function missingCapability(needs: readonly WslCapability[] = []): WslCapa
     if (need === "ubuntu-distro" && !isUbuntu(host.probe)) return need;
     // Root passes every permission check, so a mode-000 folder gives no `EACCES`.
     if (need === "non-root-user" && userId(host) === "0") return need;
+    // Fixture files of another user or group need a root start of the distro.
+    if (need === "distro-root" && rootId(host) !== "0") return need;
   }
   return null;
 }
@@ -575,6 +577,15 @@ let uid: string | undefined;
 function userId(host: Pick<WslHost, "distro">): string {
   uid ??= inDistro(host.distro, ["/usr/bin/id", "-u"]).trim();
   return uid;
+}
+// The `id -u` output of `wsl.exe --user root`, or "" when that start fails.
+let rootUid: string | undefined;
+function rootId(host: Pick<WslHost, "distro">): string {
+  if (rootUid === undefined) {
+    const r = wslExec(["--distribution", host.distro, "--user", "root", "--cd", "/", "--exec", "/usr/bin/id", "-u"], { timeoutMs: START_TIMEOUT_MS });
+    rootUid = r.exitCode === 0 ? r.stdout.trim() : "";
+  }
+  return rootUid;
 }
 
 function fixtureFileSystem(): string | null {

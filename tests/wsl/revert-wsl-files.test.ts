@@ -302,7 +302,7 @@ function gitTemp(w: WslHost, dir: string, path: string, committed: string, chang
   return { name: m[1]!, size: bytes.length, sha: sha256(bytes) };
 }
 
-const W = (name: string, body: (w: WslHost) => Promise<void>) => wslTest(name, NEEDS, (w) => body(w), CASE_MS);
+const W = (name: string, body: (w: WslHost) => Promise<void>, needs: WslCapability[] = []) => wslTest(name, [...NEEDS, ...needs], (w) => body(w), CASE_MS);
 
 describe("T015 wslFiles replace working and tempRemove through the wrapper (contract Δ11, plan.md D9)", () => {
   W("the mode bits 0644, 0755, 0600, 02755, and 04755 stay after the gid copy, the write, and fchmod; the new bytes land and no temporary name stays", async (w) => {
@@ -340,16 +340,13 @@ describe("T015 wslFiles replace working and tempRemove through the wrapper (cont
     const foreign = `${dir}/foreign.txt`;
     write(w, foreign, "old\n", "644");
     const uid = sh(w, "id -u").stdout.trim();
-    if (!asRoot(w, ["/usr/bin/chown", `${uid}:0`, "--", foreign])) {
-      console.log("SKIP distro-root: no root access for the foreign group fixture (unverified)");
-      return;
-    }
+    expect(asRoot(w, ["/usr/bin/chown", `${uid}:0`, "--", foreign])).toBe(true);
     const before = stateOf(w, foreign);
     expect(before.gid).toBe(0);
     const run = startFiles(w, "replace", dir, workingTokens(["foreign.txt"], before, [], { bytes: Buffer.from("new\n") }));
     expect(workingReply(await finish(run))).toBe("refused owner");
     expect({ bytes: read(w, foreign)?.toString(), temps: temps(w, dir) }).toEqual({ bytes: "old\n", temps: [] });
-  });
+  }, ["distro-root"]);
 
   W("another st_uid refuses with owner, an extended attribute with xattr, and a link count of 2 with hard-link; each target keeps its bytes", async (w) => {
     const dir = worktree(w, "refusals");

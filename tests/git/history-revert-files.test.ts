@@ -127,13 +127,17 @@ describe("action 1 with line-ending conversions and ident (research.md R2 P4, sp
         const { ran } = await act(service, v, ACTION, c, ["a.txt"]);
         expect(ran.state).toBe("succeeded");
         expect({ index: entryOf(repo, "a.txt"), file: visible(repo).files["a.txt"] }).toEqual({ index: entryOfIndex(clean.index, "a.txt"), file: clean.files["a.txt"] });
-        if (name.includes("ident")) return;
         // Method A: the clean form of the edited working file merges, then Git smudges the result.
         // The edit keeps the line ending of the checkout form, so the round-trip proof holds.
         const working = readFileSync(join(repo, "b.txt"), "latin1");
         const edited = working.replace(/line 18(\r?\n)/, "local 18$1");
         expect(edited).not.toBe(working);
         put(repo, { "b.txt": Buffer.from(edited, "latin1") });
+        // Research.md R4.3: a working file with edits and `ident` names no blob, so the review refuses `ident`.
+        if (name.includes("ident")) {
+          expect(await refused(service, v, repo, ACTION, c, ["b.txt"])).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "ident", files: [{ path: b64("b.txt"), reason: "ident" }], more: 0 } });
+          return;
+        }
         const expected = dirtyOracle(repo, REVERT(c), "b.txt");
         const second = await act(service, v, ACTION, c, ["b.txt"]);
         expect(second.ran.state).toBe("succeeded");

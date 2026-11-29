@@ -559,6 +559,32 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - 008 `revert-perf.test.ts` medians within 008 SC-007: Revert file of 100 files 2,948.6 ms (4,800); all unstaged of 1,000 files confirmation 526.0 ms (3,000), run 16,340.5 ms (30,000); 10,000 files 223,049.3 ms (330,000); Cancel text 156.0 ms (1,000), outcome max 1,610.2 ms (5,000); 1 GiB binary 10,991.9 ms (30,000); WSL 1,000 files 234,361.8 ms (322,000). The limit case stayed within its memory bounds.
 - 008 red case: "SC-007, SC-011: on the 1 MiB file with a 2,000-line diff …". First failure: `closeWindow` at `revert-perf.test.ts:262`, `p95: false`. The probed hunk revert run had 8 inputs, durations 64, 24, 16, 160, 24, 16, 16, 16 ms: p95 160 ms against 100 ms. The max stayed within 500 ms. It is the second probed run window of the session. The cause is not diagnosed. The 008 file does not have the T046 History filter warm-up step (R7 "T046 harness faults", fault 2).
 
+### T050 WSL run (2026-11-29)
+
+- Commit: f2b451c9 on `012-revert-from-history`. WSL `Ubuntu-26.04`, Git 2.55.0. `ARBARETO_WSL_DISTRO=Ubuntu-26.04`. Alone on the host behind the test gate and the run lock.
+- Command: the serial step of `bun run test:all` for these files only: `bun test --reporter=junit --reporter-outfile=<scratch> ./tests/wsl/history-revert-wsl.test.ts ./tests/wsl/revert-wsl.test.ts ./tests/wsl/revert-wsl-files.test.ts ./tests/wsl/revert-facts.test.ts`.
+- `history-revert-wsl.test.ts`: 10 pass, 0 fail, 0 skip.
+- `revert-wsl.test.ts`: 13 pass, 0 fail, 0 skip.
+- `revert-wsl-files.test.ts`: 19 pass, 0 fail, 0 skip.
+- `revert-facts.test.ts`: 21 pass, 0 fail, 1 skip (`git-lfs` is absent in the distro).
+- Total: 63 pass, 1 skip, 0 fail, exit 0, 896 s.
+- ORIGIN: every line named the `012-revert-from-history` worktree, for example `src/git-service/history-revert.ts`, `src/git-service/revert.ts`, `src/git-service/wsl-files.ts`, and `tests/wsl/workbench-wsl-harness.ts`.
+
+### T049 008 revert-perf miss: investigation (2026-11-29)
+
+- The case is the 008 `revert-perf.test.ts` case "on the 1 MiB file with a 2,000-line diff", filtered with `-t`.
+- A/B ran on the copy 2bf52b8c (012) and the installed v0.1.5 cb12f5bb, three sessions each.
+- File-window maxima: 012 96, 104, 80 ms; v0.1.5 80, 96, 80 ms. One 012 session missed in the file window with 104 ms.
+- No session repeated the 160 ms hunk miss.
+- Probe loops of 32 windows per build: 012 had 80 ms in the first window only, and at most 56 ms after it. v0.1.5 had 72 ms, and at most 40 ms after it.
+- One traced 012 session: the slow input had 1 ms delay and 0 ms handlers. It waited about 80 ms for the next paint.
+- In that trace, a 144 ms long animation frame held no script and about 0 ms style and layout.
+- At the same time, the WebView2 GPU process ran a 130 ms raster flush. A Dawn worker task ran beside it, with GPU disk cache misses and stores.
+- Result: not a 012 regression. Both builds show the same first-session stall of 72 to 160 ms. The 100 ms target falls inside that range.
+- Unproven: that the Dawn task is a shader compile. Unproven: that the cause is the empty GPU cache of each new profile. Unproven: that it is specific to WebView2 158 (host runtime 158.0.4370.45).
+- Routing: 001 T425 (WebView2 158 input delay). T049 waits for a user waiver of this case.
+- Evidence: local scratch.
+
 ### T029 snapshot probe (2026-11-26)
 
 - Commit fecbe41d. Result: the History view does not always hold a current `snapshotId`. The first status read can still run when the user presses R in History.

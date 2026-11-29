@@ -517,6 +517,48 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - OBSERVATION T048 control (fix off again): 12 pass, 4 fail, with the same 4 cases. After the restore, the SHA-256 of `revert.ts` matched the copy from before the control.
 - OBSERVATION T048 suites (fix on): `bun test` on the 6 `tests/git/history-revert-*.test.ts` files and the 008 files `revert-files`, `revert-frame`, `revert-races`, `revert-bytes`, `revert-write-kinds`, and `revert-staged`: 236 pass, 0 fail. `bun run typecheck`: exit 0. `bun run test:contracts`: 7278 pass, 0 fail. Each run started through the test gate.
 
+### T049 packaged run (2026-11-29)
+
+- Build: cf7df6f1 plus the uncommitted step 0 doc changes in spec.md and data-model.md (no code change). `bun run build:service`, then `bun run package` (installer built, not run). Bun 1.4.4.
+- App-folder copy under `%LOCALAPPDATA%` (T041 method): `arbareto.exe` SHA-256 2bf52b8c6102ee1feae129a34c9f76a339fccaa61baecd306047a650ca83e644, `arbareto-git.exe` SHA-256 673bfce3cb08bf6434f0c027f32020a8226dbafef0193ed2510fd4d106d51998. The sidecar differs from the 685c9ee0 build (4b86d255…).
+- Environment: `ARBARETO_APP_DIR` (the copy), `ARBARETO_PROFILE_ROOT` and `ARBARETO_PERF_SAMPLES_DIR` in local scratch, `ARBARETO_PERF_CACHE` the persistent cache. `ARBARETO_LIVE_INPUT` unset. No OS input. Text size 100%.
+- Each test run started through the test gate and held the full-run lock. No other test ran on the host. The build ran without the lock.
+- Installed 0.1.5 app: before and after every run, `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106, and the uninstall entry kept every value.
+
+| Command | Result | Minutes |
+| --- | --- | --- |
+| `bun test tests/windows/installed-app.test.ts` | 17 pass, 0 fail | 0.2 |
+| `bun test tests/windows/history-revert-packaged.test.ts` | 12 pass, 0 fail, 2 skip | 1.8 |
+| `bun test tests/windows/history-revert-perf.test.ts` | 7 pass, 0 fail | 252.4 |
+| `bun test tests/windows/revert-packaged.test.ts` (008) | 8 pass, 0 fail, 4 skip | 1.6 |
+| `bun test tests/windows/revert-perf.test.ts` (008) | 5 pass, 1 fail | 126.0 |
+
+- `ORIGIN`: each app run printed `ORIGIN` with the copy and its SHA-256. `installed-app.test.ts` starts no app. Its real-discovery case reads the uninstall entry and printed `ORIGIN` of the installed app (read only).
+- Skips (capability, unverified): 012 text sizes 150% and 225%; 008 text sizes 150% and 225%, `full-volume`, `read-only-volume`.
+- T045 IME, WebView2 `Edg/158.0.4370.45`, Bun 1.4.4: OBSERVATION T045: R, Shift+R, S, and Shift+S with `Input.imeSetComposition` on "f.txt, modified": composition events none; keydown `key` "r", "r", "s", "s", `keyCode` 82, 82, 83, 83, `isComposing` false, target the row. The WebView2 major version is unchanged (158).
+- T046 medians of 10 (ms), budgets of plan.md "Budgets":
+
+| Case | B1 busy | B2/B3 confirmation | B4 run | B5 refreshed rows |
+| --- | --- | --- | --- | --- |
+| Action 1, 1 file | 7.4 | 332.3 (500) | 977.3 (2,028) | 1,137.3 (1,500) |
+| Action 3, 1 file | 6.6 | 333.4 (500) | 966.7 (2,028) | 1,126.5 (1,500) |
+| Action 1, 100 files | 7.4 | 577.6 | 2,449.1 (4,800) | 2,632.4 |
+| Action 3, 100 files | 6.9 | 570.4 | 2,361.6 (4,800) | 2,573.2 |
+| Action 1, 100 merged files | 7.8 | 4,944.6 (8,500) | 6,658.7 (13,300) | 6,826.1 |
+| Action 3, 100 merged files | 8.1 | 4,970.0 (8,500) | 6,659.4 (13,300) | 6,830.3 |
+| Action 1, 1,000 files | 8.2 | 1,402.6 (3,000) | 16,859.2 (30,000) | 17,147.5 |
+| Action 3, 1,000 files | 7.4 | 1,368.6 (3,000) | 16,825.7 (30,000) | 17,095.9 |
+| Action 1, 10,000 files | - | - | 232,635.6 (282,000) | - |
+| Action 3, 10,000 files | - | - | 239,589.3 (282,000) | - |
+
+- B6: action 1 stop median 20.0 ms (1,000), outcome median 34.9 ms, max 206.9 ms (5,000). Action 3 stop median 18.6 ms, outcome median 33.8 ms, max 39.8 ms.
+- B8, one 1 GiB file: action 2 median 14,564.1 ms, action 4 median 14,377.4 ms (30,000). Service growth from the median at most 31.3 MiB in every run (64 MiB).
+- OBSERVATION T046: B7, process tree `before5sMedian` (MiB) for runs 0 to 11 at 10,000 files. Action 1: 1,299.2, 1,369.4, 1,438.0, 1,468.8, 1,559.1, 1,509.1, 1,525.3, 1,533.1, 1,627.9, 1,549.4, 1,588.3, 1,599.6. Action 3: 1,423.4, 1,491.7, 1,488.7, 1,534.6, 1,538.4, 1,575.3, 1,571.0, 1,594.4, 1,593.8, 1,595.1, 1,709.3, 1,690.4.
+- B7 growth from the median: action 1 48.9 to 193.9 MiB (run 0 193.9, budget 400; runs 1 to 11 at most 184.6, budget 320). Action 3 64.6 to 168.4 MiB (run 0 119.9, budget 400). Retained from the median: at most 0.5 MiB (budget 32; run 0 budget 164). Every run is within its B7 bound.
+- OBSERVATION T046: SC-005, review and run p95 and max (ms). 1 file: action 1 16/16 and 24/24, action 3 16/16 and 24/24. 100 files: 32/32 and 24/24, 24/24 and 24/24. 100 merged files: 24/32 and 16/24, 24/24 and 24/24. 1,000 files: 40/40 and 16/24, 24/24 and 16/24. 10,000 files: 16/56 and 16/24, 24/40 and 16/24. B8: 16/24 and 16/16, 16/24 and 16/16. Targets: p95 100 ms, max 500 ms.
+- 008 `revert-perf.test.ts` medians within 008 SC-007: Revert file of 100 files 2,948.6 ms (4,800); all unstaged of 1,000 files confirmation 526.0 ms (3,000), run 16,340.5 ms (30,000); 10,000 files 223,049.3 ms (330,000); Cancel text 156.0 ms (1,000), outcome max 1,610.2 ms (5,000); 1 GiB binary 10,991.9 ms (30,000); WSL 1,000 files 234,361.8 ms (322,000). The limit case stayed within its memory bounds.
+- 008 red case: "SC-007, SC-011: on the 1 MiB file with a 2,000-line diff …". First failure: `closeWindow` at `revert-perf.test.ts:262`, `p95: false`. The probed hunk revert run had 8 inputs, durations 64, 24, 16, 160, 24, 16, 16, 16 ms: p95 160 ms against 100 ms. The max stayed within 500 ms. It is the second probed run window of the session. The cause is not diagnosed. The 008 file does not have the T046 History filter warm-up step (R7 "T046 harness faults", fault 2).
+
 ### T029 snapshot probe (2026-11-26)
 
 - Commit fecbe41d. Result: the History view does not always hold a current `snapshotId`. The first status read can still run when the user presses R in History.

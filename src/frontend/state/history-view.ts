@@ -130,8 +130,8 @@ export function refsChanged(view: Pick<Opened, "refsDigest" | "head"> | null, re
 
 export type HistoryView = ReturnType<typeof createHistoryView>;
 
-/** One history view of one repository. `target` gives the repository of each request. */
-export function createHistoryView(bridge: HistoryBridge, target: () => { repositoryId: string; repositoryGeneration: number }, cacheLimit = HISTORY_RENDERER_CACHE_BYTES) {
+/** One history view of one repository. `target` gives the repository of each request. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
+export function createHistoryView(bridge: HistoryBridge, target: () => { repositoryId: string; repositoryGeneration: number }, cacheLimit = HISTORY_RENDERER_CACHE_BYTES, readsSettled: () => Promise<void> = () => Promise.resolve()) {
   let state: HistoryState = { ...INITIAL, scope: "all" };
   const listeners = new Set<() => void>();
   // LRU order: Map insertion order, oldest first.
@@ -448,7 +448,11 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const kept = state.selection;
     let response = await bridge.openHistory(target(), { scope });
     // Feature 001 contract §9 rule, kept by plan.md P7: REPOSITORY_CHANGED sends one new request with the current generation.
-    if (mine === epoch && response.code === "REPOSITORY_CHANGED") response = await bridge.openHistory(target(), { scope });
+    // A workspace read in flight can hold a newer generation, so the request waits for its reply.
+    if (mine === epoch && response.code === "REPOSITORY_CHANGED") {
+      await readsSettled();
+      if (mine === epoch) response = await bridge.openHistory(target(), { scope });
+    }
     if (mine !== epoch) return;
     const result = response.result as (Opened & Refusal) | undefined;
     if (response.state !== "succeeded" || result?.viewId === undefined) {
@@ -832,8 +836,8 @@ const failureOf = (response: BridgeResponse): Failure => {
   return { code: response.state === "succeeded" ? null : (response.code ?? response.state), ...(response.code === "OBJECT_MISSING" && typeof remedy?.text === "string" ? { remedy: { text: remedy.text } } : {}) };
 };
 
-/** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. */
-export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }) {
+/** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
+export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve()) {
   let state: InspectionState = { changes: null, file: null, blame: null };
   const listeners = new Set<() => void>();
   const set = (next: Partial<InspectionState>) => {
@@ -853,11 +857,17 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     if (!again && c !== null && c.viewId === viewId && c.oid === oid && c.parent === parent && c.state !== "failed") return;
     fileRead.drop();
     const key = { viewId, oid, parent };
-    set({ changes: { ...key, state: "loading" }, file: null });
+    const loading: ChangesRead = { ...key, state: "loading" };
+    set({ changes: loading, file: null });
     const send = () => changesRead.run((onProgress) => bridge.readCommitChanges(target(), key, onProgress));
     let response = await send();
     // Feature 001 contract §9 rule: REPOSITORY_CHANGED sends one new request with the current generation.
-    if (response?.code === "REPOSITORY_CHANGED") response = await send();
+    // A workspace read in flight can hold a newer generation, so the request waits for its reply. A newer read or `reset` during the wait wins.
+    if (response?.code === "REPOSITORY_CHANGED") {
+      await readsSettled();
+      if (state.changes !== loading) return;
+      response = await send();
+    }
     if (response === null) return;
     const result = response.result as CommitChanges | undefined;
     // Contract Δ3: a cut listing replies `limited` with `OUTPUT_LIMIT`, and its result holds the shown files.

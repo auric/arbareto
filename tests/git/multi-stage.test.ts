@@ -11,8 +11,8 @@ import { MULTI_FILE_ACTION_FILES, STATUS_LISTING_RECORDS } from "../../src/contr
 import { printOrigin } from "../origin";
 import { HOST_SCRIPT, type RecordedCall } from "./bun-runner";
 import { cachedF16Status } from "../windows/fixture-cache";
-import { useFixtureRoot } from "./fixture-root";
-import { buildF04Stage, put } from "./fixtures";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { buildF04Stage, put, writeIndex } from "./fixtures";
 import { indexEntries, rawIndexDigest, workingFileDigests } from "./git-oracle";
 import { candidateFiles, copyRepo, git, gitPath, gitPathOf, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
 import { CANCELED_BEFORE_MARKER, caseTest, heldFacts, keepConfigs, once, siblingDeadline, type Capability, type ChangeEntry, type HunkCheckpoint, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
@@ -232,6 +232,37 @@ describe("refusals stage nothing (spec FR-038 to FR-040)", () => {
       );
       expect((response.result as { entryId?: string }).entryId).toBe(ita);
       expect(callsOf(service, response.operationId!).filter((c) => subcommand(c.arguments) === "update-index")).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // 004 contract Δ4 "Windows path names". Repository content picks index names, so the case writes the index directly.
+  caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, .., or bytes that are not UTF-8 refuses the set with path before any Git process`, [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t181-multi-names" }, async (service) => {
+      const repo = join(fixtureDir("t181-multi-names"), "repo");
+      mkdirSync(repo, { recursive: true });
+      git(repo, ["init", "-q", "-b", "main"]);
+      const oid = gitText(repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from("one\n") }).trim();
+      put(repo, "ok", "two\n");
+      // The last name is no valid UTF-8. `check-attr --stdin` takes its raw bytes.
+      const names: Uint8Array[] = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${repo.replaceAll("/", "\\")}\other`].map((n) => Buffer.from(n));
+      names.push(Buffer.concat([Buffer.from(String.raw`C:\nonexist_zz9\zz`), Uint8Array.of(0xff)]));
+      writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
+      const { repositoryId } = await service.register(repo);
+      const read = await readOk(service, repositoryId);
+      const entries = await allEntries(service, repositoryId, read);
+      const [ok] = pick(entries, "unstaged", "ok");
+      const entryOf = (name: Uint8Array) => entries.find((e) => e.category === "unstaged" && e.pathBytes === Buffer.from(name).toString("base64"));
+      const results: object[] = [];
+      for (const name of names) {
+        const key = Buffer.from(name).toString("latin1");
+        const entry = entryOf(name);
+        expect({ key, listed: entry !== undefined }).toEqual({ key, listed: true });
+        // The ordinary entry comes first, so the check covers every entry of the set.
+        const response = await applyFiles(service, repositoryId, read, [ok!.entryId, entry!.entryId], "stage", "selected");
+        results.push({ key, ...outcome(response), result: response.result, calls: callsOf(service, response.operationId!).length });
+      }
+      expect(results).toEqual(names.map((name) => ({ key: Buffer.from(name).toString("latin1"), state: "rejected", code: "UNSUPPORTED_COMPARISON", result: { reason: "path", entryId: entryOf(name)!.entryId }, calls: 0 })));
     }),
     TIMEOUT_MS,
   );

@@ -21,7 +21,6 @@ import {
   REVERT_FILE_BYTES,
   REVERT_PROGRESS_EVENTS_PER_SECOND,
   TRUST_DIGEST_FILE_BYTES,
-  WINDOWS_COMMAND_LINE_UNITS,
 } from "../contracts/limits";
 import { NATIVE } from "../contracts/native-path";
 import { compareKeys, treeKey } from "../contracts/tree-order";
@@ -50,6 +49,7 @@ import {
   settleSteps,
   sizeDeadlineMs,
   stepUnits,
+  unitBatches,
   type DeleteEntryReply,
   type FileDeleteExpected,
   type FileDeleteReply,
@@ -200,16 +200,9 @@ export async function factsOf(ctx: WorkbenchContext, files: { root: "worktreeRoo
 
 // Contract Δ3: the paths after `--` in batches within the command-line bound of contract §6.
 export function pathBatches(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: (texts: string[]) => string[]): string[][] | null {
-  const batches: string[][] = [];
   const units = (texts: string[]) => stepUnits({ operationId: ctx.operationId, workspace: ctx.workspace, installation: ctx.installation }, "read", args(texts));
-  for (const path of paths) {
-    const text = strictUtf8.decode(path);
-    const last = batches.at(-1);
-    if (last !== undefined && units([...last, text]) <= WINDOWS_COMMAND_LINE_UNITS) last.push(text);
-    else if (units([text]) <= WINDOWS_COMMAND_LINE_UNITS) batches.push([text]);
-    else return null;
-  }
-  return batches;
+  const batches = unitBatches(paths.map((path) => [strictUtf8.decode(path)]), units);
+  return typeof batches === "number" ? null : batches;
 }
 
 // git-ls-files(1) `--stage -z`: `<mode> SP <object> SP <stage> TAB <file> NUL`. A literal pathspec also matches paths below a folder, so only exact paths count.
@@ -374,7 +367,7 @@ const supportOnly = ({ merge: _, ...rest }: Record<(typeof MERGE_ATTRIBUTES)[num
 // Each `names` must pass the contract §6 component rule (`namesOf`). Feature 012: `merge` adds the `merge` attribute to the same two reads.
 export async function targetFacts(ctx: WorkbenchContext, targets: readonly { path: Uint8Array; names: readonly string[]; write: boolean }[], merge = false): Promise<Fact<TargetFacts[]>> {
   const paths = targets.map((t) => t.path);
-  const facts = await factsOf(ctx, targets.map((t) => ({ root: "worktreeRoot", path: [...t.names] })), { digest: true, detail: true, stream: true });
+  const facts = await factsOf(ctx, targets.map((t) => ({ root: "worktreeRoot", path: [...t.names] })), { digest: true, detail: true, stream: true }, MULTI_FILE_PROOF_CONCURRENCY);
   if (!("value" in facts)) return facts;
   const absent = targets.map((t, i) => facts.value[i]!.kind === "absent" && t.write);
   const prefixes = targets.flatMap((t, i) => (absent[i] ? t.names.slice(0, -1).map((_, depth) => t.names.slice(0, depth + 1)) : []));

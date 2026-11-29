@@ -9,12 +9,13 @@ import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { PROFILE_TEXTS } from "../../src/git-service/hunk-publish";
 import { observeHistory } from "../../src/git-service/history-revert";
-import { registerHistoryRun } from "../../src/git-service/revert";
+import { namesOf, registerHistoryRun } from "../../src/git-service/revert";
+import { windowsPathspecRefusal } from "../../src/contracts/pathspec-name";
 import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { approve, subcommand, withService } from "./hunk-harness";
-import { act, b64, commit, g, gitPathOf, init, lines, listingOf, MIB, payloadOf, put, readOk, refused, review, TIMEOUT_MS, viewOf, visible, type Files, type HistoryAction } from "./history-revert-harness";
+import { act, b64, blob, commit, g, gitPathOf, init, lines, listingOf, MIB, payloadOf, put, readOk, refused, review, text, TIMEOUT_MS, viewOf, visible, type Files, type HistoryAction } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -183,6 +184,54 @@ describe("file refusals (plan.md D7 step 7)", () => {
     withService({ name: "t019-case" }, async (service) => {
       const { repo, c } = fixture("case", { "Readme.txt": BASE, "keep.txt": "k\n" }, { "Readme.txt": null }, [{ "README.txt": "other\n" }]);
       expect(await refusedOf(service, repo, c, ["Readme.txt"])).toEqual(unsupportedOf("path", "Readme.txt"));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T071", "005 contract Δ3 Windows path names: a commit name with \\, a drive prefix, or a . or .. component refuses path for every file action, and no Git process or file call takes the name", [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t071-names" }, async (service) => {
+      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", "C:other"];
+      expect(names.map((n) => ({ n, refused: windowsPathspecRefusal(n), names: namesOf(Buffer.from(n)) }))).toEqual(names.map((n) => ({ n, refused: true, names: null })));
+      const repo = init("win-names");
+      const p = commit(repo, { "f.txt": BASE }, "P");
+      const tree = (entries: [string, string][]) => g(repo, ["mktree", "-z"], entries.map(([n, oid]) => `100644 blob ${oid}\t${n}\0`).join("")).toString("utf8").trim();
+      const commitOf = (t: string, parent: string) => text(repo, ["commit-tree", t, "-p", parent, "-m", "c"]).trim();
+      const plain = blob(repo, "one\n");
+      const c = commitOf(tree([["f.txt", blob(repo, C_TEXT)], ...names.map((n): [string, string] => [n, plain])]), p);
+      // A rename from `sub\b` to `ren.txt`: the row path is valid, and its old path is not.
+      const x = commitOf(tree([["f.txt", blob(repo, BASE)], [names[2]!, plain]]), p);
+      const y = commitOf(tree([["f.txt", blob(repo, BASE)], ["ren.txt", plain]]), x);
+      g(repo, ["update-ref", "refs/heads/names", c]);
+      g(repo, ["update-ref", "refs/heads/renamed", y]);
+      const v = await viewOf(service, repo);
+      const touches = (name: string, from: number, facts: number) => ({
+        git: service.runner.calls.slice(from).filter((call) => call.arguments.some((a) => a === name || a.endsWith(`=${name}`)) || (call.input !== undefined && Buffer.from(call.input).toString("utf8").split(/[\0\n]/).includes(name))).length,
+        files: service.runner.fileFactCalls.slice(facts).filter((call) => call.files.some((f) => f.path.join("/") === name || f.path.includes(name))).length,
+      });
+      const review1 = async (oid: string, action: HistoryAction, path: string, checked: string) => {
+        const l = await listingOf(service, v, oid);
+        const read = await readOk(service, v.repositoryId);
+        const payload = await payloadOf(service, v, action, l, [path], read);
+        const [from, facts] = [service.runner.calls.length, service.runner.fileFactCalls.length];
+        const response = await review(service, v, payload, read);
+        return { action, path, refusal: { state: response.state, code: response.code, result: response.result }, ...touches(checked, from, facts) };
+      };
+      const actions: HistoryAction[] = ["history-revert-files", "history-cherry-pick-files", "history-reset-files", "history-reset-to-commit-files"];
+      const before = visible(repo);
+      const results: unknown[] = [];
+      const expected: unknown[] = [];
+      for (const action of actions) {
+        for (const n of names) {
+          results.push(await review1(c, action, n, n));
+          expected.push({ action, path: n, refusal: unsupportedOf("path", n), git: 0, files: 0 });
+        }
+        results.push(await review1(y, action, "ren.txt", names[2]!));
+        expected.push({ action, path: "ren.txt", refusal: unsupportedOf("path", "ren.txt"), git: 0, files: 0 });
+      }
+      expect(results).toEqual(expected);
+      expect(visible(repo)).toEqual(before);
+      // The plain row of the same commit reaches the plan.
+      expect((await review1(c, "history-cherry-pick-files", "f.txt", "f.txt")).refusal.state).toBe("succeeded");
     }),
     TIMEOUT_MS,
   );

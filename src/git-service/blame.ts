@@ -66,7 +66,7 @@ const PROGRESS_MS = 1000 / BLAME_PROGRESS_EVENTS_PER_SECOND;
 const NO_VALUE = 1;
 const unavailable = (reason: BlameReason, path?: string) => fail("BLAME_UNAVAILABLE", { reason, ...(path === undefined ? {} : { path }) });
 // An argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
-// Contract Δ3 "Path names": on a native Windows route, a name that Git for Windows reads as path syntax gets reason `path` too.
+// Contract Δ3 "Windows path names": on a Windows host without a WSL route, a name that Git for Windows reads as path syntax gets reason `path` too.
 const textOf = (w: { wsl?: unknown }, bytes: Uint8Array): string => {
   let text: string;
   try {

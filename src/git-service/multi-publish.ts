@@ -19,14 +19,15 @@ import {
   MULTI_FILE_STEP_MS_PER_FILE,
   REGISTERED_DEADLINE_CAP_MS,
   SUBMODULE_WORK_PARALLEL,
-  WINDOWS_COMMAND_LINE_UNITS,
 } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { attributeArgs, objectCheckArgs, statusArgs, updateIndexAddArgs, updateIndexInfoArgs } from "./commands";
 import { localFacts, rawRecord, wholeFileRemedy, workingParts } from "./comparison";
 import { createTailCollector } from "./discovery";
 import { hunkEligibility } from "./eligibility";
 import { blobProof, changedSet, headMoved, indexInfoInput, sameHead } from "./file-publish";
-import { createCollector, firstEnd, isDeadlineStop, RunnerRefusal, stepUnits } from "./git-runner";
+import { createCollector, firstEnd, isDeadlineStop, RunnerRefusal, stepUnits, unitBatches } from "./git-runner";
 import { ownedCandidate } from "./hunk-candidate";
 import {
   besideIndex,
@@ -104,6 +105,16 @@ export interface MultiPublisherOptions extends HunkPublisherOptions, Publication
 }
 
 const pathOf = (e: Pick<ChangeEntry, "pathBytes">) => new Uint8Array(Buffer.from(e.pathBytes, "base64"));
+// Bytes that are not valid UTF-8 refuse too: `check-attr --stdin` takes raw bytes, and Git for Windows resolves them on disk.
+const windowsName = (path: Uint8Array) => {
+  let text: string;
+  try {
+    text = utf8.decode(path[path.length - 1] === SLASH[0] ? path.subarray(0, -1) : path);
+  } catch {
+    return true;
+  }
+  return windowsPathspecRefusal(text);
+};
 const startsWith = (bytes: Uint8Array, prefix: Uint8Array) => bytes.length > prefix.length && Buffer.compare(bytes.subarray(0, prefix.length), prefix) === 0;
 const refusalOrStop = (f: Failure | Stop): Refusal | Stop => (isStop(f) ? f : refusalOf(f));
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
@@ -187,14 +198,8 @@ export async function sameEntries(ctx: PublishContext, installation: ReadInstall
   const args = (batch: string[]) => [...statusArgs(), "--", ...batch];
   // Contract §6: each process stays inside the command-line bound.
   const units = (list: string[]) => stepUnits({ operationId: ctx.operationId, workspace: w, installation }, "read", args(list));
-  const batches: string[][] = [];
-  for (const group of groups) {
-    const texts = group.map((p) => utf8.decode(p));
-    const last = batches.at(-1);
-    if (last !== undefined && units([...last, ...texts]) <= WINDOWS_COMMAND_LINE_UNITS) last.push(...texts);
-    else if (units(texts) <= WINDOWS_COMMAND_LINE_UNITS) batches.push(texts);
-    else return { code: "WORKBENCH_UNAVAILABLE", reason: "path", entryId: a.items[groups.indexOf(group)]!.entry.entryId };
-  }
+  const batches = unitBatches(groups.map((group) => group.map((p) => utf8.decode(p))), units);
+  if (typeof batches === "number") return { code: "WORKBENCH_UNAVAILABLE", reason: "path", entryId: a.items[batches]!.entry.entryId };
   const fresh = new Set<string>();
   for (const batch of batches) {
     const parser = createStatusParser(w.objectFormat);
@@ -452,6 +457,9 @@ export function createMultiPublisher(o: MultiPublisherOptions) {
   async function decide(ctx: PublishContext, request: ApplyFilesRequest, s: Snapshot, entries: readonly ChangeEntry[]): Promise<FileItem[] | Refusal | Stop> {
     const w = ctx.workspace;
     const { direction } = request.payload;
+    // 004 contract Δ4 "Windows path names": on a Windows host without a WSL route, Git for Windows reads such a name as path syntax. A folder record is checked without its last `/`.
+    const refused = isWindows && w.wsl === undefined ? entries.find((e) => windowsName(pathOf(e))) : undefined;
+    if (refused !== undefined) return { code: "UNSUPPORTED_COMPARISON", reason: "path", entryId: refused.entryId };
     const policy = await observePolicy(ctx, null);
     if (!("listing" in policy)) return refusalOrStop(policy);
     if (policy.gate !== null) return { code: policy.gate };

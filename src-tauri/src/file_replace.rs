@@ -137,7 +137,7 @@ fn failed(status: NTSTATUS) -> ReplaceResult {
 }
 
 /// Feature 008 contract Δ6: the reply code of a status. `disk-full` and `read-only-volume` add to the file fact codes.
-fn status_code(status: NTSTATUS) -> ErrorCode {
+pub(crate) fn status_code(status: NTSTATUS) -> ErrorCode {
     match status {
         STATUS_DISK_FULL => ErrorCode::DiskFull,
         STATUS_MEDIA_WRITE_PROTECTED => ErrorCode::ReadOnlyVolume,
@@ -146,7 +146,7 @@ fn status_code(status: NTSTATUS) -> ErrorCode {
 }
 
 /// The reply code of a Win32 error, as `status_code` maps the status of the same failure.
-fn win32_reply_code(error: &windows::core::Error) -> ErrorCode {
+pub(crate) fn win32_reply_code(error: &windows::core::Error) -> ErrorCode {
     match error.code() {
         code if code == ERROR_DISK_FULL.to_hresult() => ErrorCode::DiskFull,
         code if code == ERROR_WRITE_PROTECT.to_hresult() => ErrorCode::ReadOnlyVolume,
@@ -439,7 +439,7 @@ fn classic_fallback(error: u32) -> bool {
 }
 
 /// One POSIX rename of `handle` to `name` in `parent`, then one classic replace when `classic_fallback` allows it.
-fn posix_rename(
+pub(crate) fn posix_rename(
     parent: &OwnedHandle,
     handle: &OwnedHandle,
     name: &str,

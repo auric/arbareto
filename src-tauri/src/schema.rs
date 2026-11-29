@@ -1276,6 +1276,75 @@ pub mod reply {
         }))
     }
 
+    /// Feature 013 contract Δ4 `saveOpen`: `ready`, or a refusal of the checks before any write.
+    pub fn save_open(call_id: &str, opened: Result<(), &crate::save_as::Refusal>) -> Value {
+        use crate::save_as::Refusal as F;
+        use p::SaveOpenRefusedReason as R;
+        let refused = |reason| p::SaveOpenGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            result: "refused".into(),
+            type_: "saveOpen".into(),
+        };
+        encode(p::ProcessReply::SaveOpenGroup(match opened {
+            Ok(()) => p::SaveOpenGroup::Ready {
+                call_id: field(call_id),
+                result: p::SaveOpenReadyResult::Ready,
+                type_: "saveOpen".into(),
+            },
+            Err(F::InRepository) => refused(R::InRepository),
+            Err(F::Unreadable) => refused(R::Unreadable),
+            Err(F::Name) => refused(R::Name),
+            Err(F::Exists { paths, more }) => p::SaveOpenGroup::Exists {
+                call_id: field(call_id),
+                more: count(*more),
+                paths: paths
+                    .iter()
+                    .map(|path| field(&encode_base64(path.as_bytes())))
+                    .collect(),
+                reason: p::SaveOpenExistsReason::Exists,
+                result: "refused".into(),
+                type_: "saveOpen".into(),
+            },
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `saveWrite`: `written`, `limit`, or the error code of the failed write.
+    pub fn save_write(call_id: &str, written: Result<(), crate::save_as::WriteEnd>) -> Value {
+        use crate::save_as::WriteEnd as E;
+        encode(p::ProcessReply::SaveWriteGroup(match written {
+            Ok(()) => p::SaveWriteGroup::Written {
+                call_id: field(call_id),
+                type_: "saveWrite".into(),
+            },
+            Err(E::Limit) => p::SaveWriteGroup::Refused {
+                call_id: field(call_id),
+                reason: p::SaveWriteRefusedReason::Limit,
+                type_: "saveWrite".into(),
+            },
+            Err(E::Error(code)) => p::SaveWriteGroup::Error {
+                call_id: field(call_id),
+                code: field(&code.to_string()),
+                type_: "saveWrite".into(),
+            },
+            Err(E::Invalid) => return refused(call_id, p::RefusedCode::InvalidRequest),
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `saveClose`: `saved` with the saved files, or `removed` with the removed files and folders.
+    pub fn save_close(call_id: &str, saved: bool, number: usize) -> Value {
+        encode(p::ProcessReply::SaveCloseReply {
+            call_id: field(call_id),
+            count: count(number),
+            result: if saved {
+                p::SaveCloseReplyResult::Saved
+            } else {
+                p::SaveCloseReplyResult::Removed
+            },
+            type_: "saveClose".into(),
+        })
+    }
+
     /// Feature 003 contract Δ6 `terminal`: the console started.
     pub fn terminal_started(call_id: &str) -> Value {
         encode(p::ProcessReply::TerminalGroup(p::TerminalGroup::Started {

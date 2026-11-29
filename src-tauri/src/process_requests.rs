@@ -42,6 +42,7 @@ use crate::jobs::{Event, Supervisor, Tracker};
 use crate::putty;
 use crate::putty::Program;
 use crate::reveal;
+use crate::save_as;
 use crate::schema::mutation_request::StartedKind;
 use crate::schema::process_reply::{
     ActivityState, ExitDeadline, FileFactsReplyFactsItem as FactItem, OutputStream,
@@ -170,10 +171,6 @@ pub type RevealShow = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 
 /// Feature 013 contract Δ4 `shellOpen`: the end of one launch after the walk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the WP4a T040 launch constructs them")
-)]
 pub enum Launched {
     Opened,
     Canceled,
@@ -399,6 +396,23 @@ struct State {
     clones: HashMap<String, Vec<String>>,
     /// Feature 005 contract Δ6: the shadow folder of each preview operation, by `shadowId`. The folder goes when the operation ends.
     shadows: HashMap<String, Shadow>,
+    /// Feature 013 contract Δ4: the steps of each Save as action, by `operationId`, from `saveOpen` to `saveClose`.
+    /// A `closeJob` or a service exit drops the sender, and the worker then removes what the action created.
+    saves: HashMap<String, mpsc::Sender<SaveStep>>,
+}
+
+/// Feature 013 contract Δ4: one `saveWrite` or `saveClose` frame for the worker of its action.
+enum SaveStep {
+    Write {
+        call_id: String,
+        item: usize,
+        data: Vec<u8>,
+        end: bool,
+    },
+    Close {
+        call_id: String,
+        done: bool,
+    },
 }
 
 /// Feature 005 contract Δ6: one shadow folder bound to a preview operation.
@@ -577,10 +591,6 @@ impl ProcessRequests {
         })
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "WP4a T040 registers the Windows launch")
-    )]
     pub fn set_shell_launch(&self, launch: ShellLaunch) {
         let _ = self.shell_launch.set(launch);
     }
@@ -1051,6 +1061,9 @@ impl ProcessRequests {
             // Feature 013 contract Δ4.
             Some("shellOpen") => self.shell_open(&typed(request).ok_or(INVALID)?, call()?),
             Some("fileMove") => self.file_move(&typed(request).ok_or(INVALID)?, call()?),
+            Some("saveOpen") => self.save_open(&typed(request).ok_or(INVALID)?, call()?),
+            Some("saveWrite") => self.save_write(&typed(request).ok_or(INVALID)?, call()?),
+            Some("saveClose") => self.save_close(&typed(request).ok_or(INVALID)?, call()?),
             _ => Err(INVALID),
         }
     }
@@ -1595,6 +1608,164 @@ impl ProcessRequests {
             },
             || {},
         )
+    }
+
+    /// Feature 013 contract Δ4 `saveOpen`: one Save as action per operation. A worker thread owns the kept folder handle
+    /// and handles the later frames in order, so no file system call runs on the frame reader.
+    fn save_open(&self, request: &frame::SaveOpen, call_id: &str) -> Result<(), Code> {
+        let operation_id = request.operation_id.as_str();
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if state.saves.contains_key(operation_id) {
+            return Err(INVALID);
+        }
+        let registered = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let paths = &request.repository;
+        let repository = [
+            native_path(&paths.worktree_root)?,
+            native_path(&paths.git_directory)?,
+            native_path(&paths.common_directory)?,
+        ];
+        // The service names the folders of the registered repository only.
+        if repository
+            != [
+                registered.worktree_root.clone(),
+                registered.git_directory.clone(),
+                registered.common_directory.clone(),
+            ]
+        {
+            return Err(INVALID);
+        }
+        let (folder, place) = match (&request.target, &request.folder) {
+            (Some(target), None) if request.items.is_empty() => {
+                let target = native_path(target)?;
+                let name = target
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or(INVALID)?;
+                let place = save_as::Place::One(name.to_string());
+                (target.parent().ok_or(INVALID)?.to_path_buf(), place)
+            }
+            // Contract Δ4: 2 to `SAVE_FILES_PER_ACTION` items of at least one name. typify drops both bounds.
+            (None, Some(folder))
+                if (2..=save_as::SAVE_FILES_PER_ACTION).contains(&request.items.len())
+                    && request.items.iter().all(|item| !item.is_empty()) =>
+            {
+                let items = request
+                    .items
+                    .iter()
+                    .map(|item| item.iter().map(|name| name.to_string()).collect())
+                    .collect();
+                (native_path(folder)?, save_as::Place::Many(items))
+            }
+            _ => return Err(INVALID),
+        };
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (steps, received) = mpsc::channel();
+        state.saves.insert(operation_id.to_string(), steps);
+        drop(state);
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            me.save_worker(generation, &call, &folder, place, &repository, &received);
+        });
+        Ok(())
+    }
+
+    /// Replies to `saveOpen`, then to each step until `saveClose`. A closed channel is a `closeJob` or a service exit:
+    /// the drop of the action then removes every file and folder that it created.
+    fn save_worker(
+        &self,
+        generation: u64,
+        call_id: &str,
+        folder: &Path,
+        place: save_as::Place,
+        repository: &[PathBuf; 3],
+        steps: &mpsc::Receiver<SaveStep>,
+    ) {
+        let opened = save_as::Save::open(folder, place, repository);
+        self.send(
+            generation,
+            reply::save_open(call_id, opened.as_ref().map(|_| ())),
+        );
+        let mut save = opened.ok();
+        // The files and folders that a `limit` or an `error` reply removed, for the `saveClose` count.
+        let mut removed = 0;
+        while let Ok(step) = steps.recv() {
+            match step {
+                SaveStep::Write {
+                    call_id,
+                    item,
+                    data,
+                    end,
+                } => {
+                    let written = save
+                        .as_mut()
+                        .map_or(Err(save_as::WriteEnd::Invalid), |active| {
+                            active.write(item, &data, end)
+                        });
+                    if matches!(
+                        written,
+                        Err(save_as::WriteEnd::Limit | save_as::WriteEnd::Error(_))
+                    ) && let Some(mut ended) = save.take()
+                    {
+                        removed = ended.remove();
+                    }
+                    self.send(generation, reply::save_write(&call_id, written));
+                }
+                SaveStep::Close { call_id, done } => {
+                    let (saved, count) = save
+                        .take()
+                        .map_or((false, removed), |active| active.close(done));
+                    self.send(generation, reply::save_close(&call_id, saved, count));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Feature 013 contract Δ4 `saveWrite`: the shell, not the schema, bounds `data`, so the decode has no bound here.
+    fn save_write(&self, request: &frame::SaveWrite, call_id: &str) -> Result<(), Code> {
+        let data = STANDARD
+            .decode(request.data.as_str())
+            .map_err(|_| INVALID)?;
+        // The schema permits an empty `data` only in an `end` frame.
+        if data.is_empty() && !request.end {
+            return Err(INVALID);
+        }
+        let item = usize::try_from(request.item).map_err(|_| INVALID)?;
+        let state = self.state();
+        check_active(&state, request.operation_id.as_str())?;
+        let steps = state
+            .saves
+            .get(request.operation_id.as_str())
+            .ok_or(INVALID)?;
+        steps
+            .send(SaveStep::Write {
+                call_id: call_id.to_string(),
+                item,
+                data,
+                end: request.end,
+            })
+            .map_err(|_| INVALID)
+    }
+
+    /// Feature 013 contract Δ4 `saveClose`: the last frame of the action.
+    fn save_close(&self, request: &frame::SaveClose, call_id: &str) -> Result<(), Code> {
+        let mut state = self.state();
+        check_active(&state, request.operation_id.as_str())?;
+        let steps = state
+            .saves
+            .remove(request.operation_id.as_str())
+            .ok_or(INVALID)?;
+        steps
+            .send(SaveStep::Close {
+                call_id: call_id.to_string(),
+                done: matches!(request.end, frame::SaveCloseEnd::Done),
+            })
+            .map_err(|_| INVALID)
     }
 
     fn show(&self, path: &Path) -> bool {
@@ -2551,6 +2722,8 @@ impl ProcessRequests {
         }
         let scripted = script.is_some();
         let mutation = matches!(policy, EnvironmentPolicy::Mutation);
+        // Feature 013 spec FR-019: the close prompt counts the `git difftool` processes from start to exit.
+        let difftool = matches!(policy, EnvironmentPolicy::Difftool);
         // Contract §12: `network` serves only the update processes of the `updateSubmodules` mutation.
         // Feature 003 contract Δ3: `remote` and `integrate` serve only the steps of the `sync` mutation.
         // Feature 004 contract Δ6: `integrate` and `mergetool` also serve the steps of `runWorkbench` and `applyFiles`.
@@ -2873,6 +3046,9 @@ impl ProcessRequests {
                     // Contract §6: `stop` comes only after an `output` reply. So the call holds its process before the readers start.
                     if let Some(entry) = me.state().calls.get_mut(&call) {
                         entry.process = Some(Arc::clone(&process));
+                    }
+                    if let (true, Some(running)) = (difftool, me.running.get()) {
+                        running.tool_started(&call);
                     }
                     let exited = Arc::new(Mutex::new(false));
                     if let (Some(declared), Some(stdin)) = (declared, stdin) {
@@ -4632,6 +4808,8 @@ impl ProcessRequests {
             }
         }
         deactivate(&mut state, operation_id);
+        // Feature 013 contract Δ4: the worker of a Save as action removes what it created.
+        state.saves.remove(operation_id);
         // Feature 005 contract Δ6: a preview operation's shadow folder goes when the operation ends.
         let shadows = take_shadows_of(&mut state, operation_id);
         // Feature 003 contract Δ6: the end of a clone operation releases its contexts and its close prompt name.
@@ -4803,6 +4981,9 @@ impl ProcessRequests {
         }
         // Removing the call drops its input channel, so later `input`, `cancel`, and `stop` frames are dropped.
         self.state().calls.remove(&run.call_id);
+        if let Some(running) = self.running.get() {
+            running.tool_exited(&run.call_id);
+        }
         *lock(&run.exited) = true;
         // Contract §11 "Process launch": a WSL process that ended by itself without the start byte did not start in its scope.
         let reply = if run.wsl && !started && exit_code.is_some() && expired.is_none() {
@@ -17059,6 +17240,379 @@ pub(crate) mod tests {
         );
     }
 
+    /// Feature 013 T037 and T040: the registered `open_file::launch` refuses a dangerous type below the worktree root
+    /// and below the revisions folder, with no `ShellExecuteExW` and no `SHOpenWithDialog` call. Edit still launches.
+    #[test]
+    fn the_open_file_launch_refuses_a_dangerous_type_below_both_roots() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let win32 = Arc::new(crate::open_file::tests::Recorder {
+            dangerous: true,
+            ..crate::open_file::tests::Recorder::new()
+        });
+        let shell = Arc::clone(&win32);
+        harness
+            .requests
+            .set_shell_launch(Box::new(move |path: &Path, verb| {
+                crate::open_file::launch(&*shell, 0, path, verb)
+            }));
+        let session = uuid();
+        harness.requests.set_session(&session);
+        let working = workspace.worktree.join("run.bat");
+        let copy = harness
+            .requests
+            .config
+            .launch_directory
+            .join(REVISIONS)
+            .join(&session)
+            .join(uuid())
+            .join("run.bat");
+        std::fs::create_dir_all(copy.parent().expect("folder")).expect("copy folder");
+        for path in [&working, &copy] {
+            std::fs::write(path, "@echo off\r\n").expect("file");
+        }
+        for (repository, path) in [
+            (Some(workspace.repository.as_str()), &working),
+            (None, &copy),
+        ] {
+            for verb in ["open", "openWith"] {
+                let call = uuid();
+                harness.send(shell_open_body(&call, repository, path, verb));
+                assert_eq!(
+                    harness.reply(&call),
+                    shell_open_reply(&call, json!({ "result": "refused", "reason": "dangerous" })),
+                    "{verb} {}",
+                    path.display()
+                );
+            }
+        }
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            &working,
+            "edit",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            shell_open_reply(&call, json!({ "result": "opened" }))
+        );
+        let steps = win32.steps();
+        assert_eq!(
+            steps
+                .iter()
+                .filter(|step| step.starts_with("ShellExecuteExW")
+                    || step.starts_with("SHOpenWithDialog"))
+                .count(),
+            1,
+            "only Edit launches: {steps:?}"
+        );
+        harness.requests.service_exited();
+    }
+
+    // ---- Feature 013 T038: the Save as frames `saveOpen`, `saveWrite`, and `saveClose` (contract Δ4) ----
+
+    fn save_open_body(call: &str, operation: &str, workspace: &Workspace, place: Value) -> Value {
+        let git = workspace.worktree.join(".git");
+        let mut body = json!({
+            "type": "saveOpen", "callId": call, "operationId": operation, "repositoryId": workspace.repository,
+            "repository": { "worktreeRoot": workspace.worktree, "gitDirectory": git, "commonDirectory": git },
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(place.as_object().expect("place").clone());
+        body
+    }
+
+    /// Sends one frame and returns its reply without `callId`.
+    fn save(harness: &Harness, body: Value) -> Value {
+        let call = body["callId"].as_str().expect("call").to_string();
+        harness.send(body);
+        let mut reply = harness.reply(&call);
+        reply.as_object_mut().expect("object").remove("callId");
+        reply
+    }
+
+    fn save_write(
+        harness: &Harness,
+        operation: &str,
+        item: usize,
+        data: &[u8],
+        end: bool,
+    ) -> Value {
+        save(
+            harness,
+            json!({ "type": "saveWrite", "callId": uuid(), "operationId": operation, "item": item, "data": encode_base64(data), "end": end }),
+        )
+    }
+
+    fn save_close(harness: &Harness, operation: &str, end: &str) -> Value {
+        save(
+            harness,
+            json!({ "type": "saveClose", "callId": uuid(), "operationId": operation, "end": end }),
+        )
+    }
+
+    fn ready() -> Value {
+        json!({ "type": "saveOpen", "result": "ready" })
+    }
+
+    fn written() -> Value {
+        json!({ "type": "saveWrite", "result": "written" })
+    }
+
+    fn closed(result: &str, count: usize) -> Value {
+        json!({ "type": "saveClose", "result": result, "count": count })
+    }
+
+    /// Contract Δ4: each frame gets exactly one reply before the next frame. The writes go below the chosen folder.
+    #[test]
+    fn a_save_writes_one_file_or_several_files_and_replies_to_each_frame() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(&out).expect("out");
+        std::fs::write(out.join("a.txt"), "old").expect("target");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "target": out.join("a.txt") }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        assert_eq!(
+            save_write(&harness, &operation, 0, b"hello ", false),
+            written()
+        );
+        assert_eq!(std::fs::read(out.join("a.txt")).expect("target"), b"old");
+        assert_eq!(
+            save_write(&harness, &operation, 0, b"world", true),
+            written()
+        );
+        assert_eq!(save_close(&harness, &operation, "done"), closed("saved", 1));
+        assert_eq!(
+            std::fs::read(out.join("a.txt")).expect("target"),
+            b"hello world"
+        );
+        let several = harness.fixture.path("several");
+        std::fs::create_dir_all(&several).expect("several");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": several, "items": [["a.txt"], ["sub", "b.txt"]] }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        assert_eq!(
+            save_write(&harness, &operation, 0, b"", true),
+            written(),
+            "an empty file"
+        );
+        assert_eq!(save_write(&harness, &operation, 1, b"b", true), written());
+        assert_eq!(save_close(&harness, &operation, "done"), closed("saved", 2));
+        assert_eq!(std::fs::read(several.join("a.txt")).expect("a"), b"");
+        assert_eq!(
+            std::fs::read(several.join("sub").join("b.txt")).expect("b"),
+            b"b"
+        );
+    }
+
+    /// Contract Δ4: after a `refused` reply to `saveOpen` or `saveWrite`, `saveClose cancel` gives `removed` with the count.
+    #[test]
+    fn a_refusal_or_a_limit_ends_the_action_and_save_close_cancel_counts_what_it_removed() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "target": workspace.worktree.join("a.txt") }),
+        );
+        assert_eq!(
+            save(&harness, body),
+            json!({ "type": "saveOpen", "result": "refused", "reason": "in-repository" })
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 0)
+        );
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(&out).expect("out");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": out, "items": [["sub", "a.txt"], ["b.txt"]] }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        assert_eq!(save_write(&harness, &operation, 0, b"a", true), written());
+        assert_eq!(
+            save_write(
+                &harness,
+                &operation,
+                1,
+                &vec![0; save_as::FRAME_BYTES + 1],
+                false
+            ),
+            json!({ "type": "saveWrite", "result": "refused", "reason": "limit" })
+        );
+        assert_eq!(
+            std::fs::read_dir(&out).expect("out").count(),
+            0,
+            "removed at once"
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 2)
+        );
+        std::fs::write(out.join("b.txt"), "x").expect("existing");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": out, "items": [["a.txt"], ["b.txt"]] }),
+        );
+        assert_eq!(
+            save(&harness, body),
+            json!({ "type": "saveOpen", "result": "refused", "reason": "exists", "paths": [encode_base64(b"b.txt")], "more": 0 })
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 0)
+        );
+        assert_eq!(std::fs::read(out.join("b.txt")).expect("kept"), b"x");
+    }
+
+    /// Contract Δ4: a `closeJob` of the operation and a service exit remove every file and empty folder of the action.
+    #[test]
+    fn close_job_and_a_service_exit_remove_what_the_action_created() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (first, second) = (
+            harness.fixture.path("first"),
+            harness.fixture.path("second"),
+        );
+        for (folder, end) in [(&first, "closeJob"), (&second, "service exit")] {
+            std::fs::create_dir_all(folder).expect("folder");
+            let operation = uuid();
+            let body = save_open_body(
+                &uuid(),
+                &operation,
+                &workspace,
+                json!({ "folder": folder, "items": [["sub", "a.txt"], ["b.txt"]] }),
+            );
+            assert_eq!(save(&harness, body), ready(), "{end}");
+            assert_eq!(
+                save_write(&harness, &operation, 0, b"a", true),
+                written(),
+                "{end}"
+            );
+            assert_eq!(
+                save_write(&harness, &operation, 1, b"b", false),
+                written(),
+                "{end}"
+            );
+            assert!(folder.join("sub").join("a.txt").exists() && folder.join("b.txt").exists());
+            if end == "closeJob" {
+                harness.send(json!({ "type": "closeJob", "operationId": operation }));
+            } else {
+                harness.requests.service_exited();
+            }
+            assert!(
+                eventually(WAIT, || std::fs::read_dir(folder)
+                    .is_ok_and(|mut entries| entries.next().is_none())),
+                "{end}: every created file and folder goes"
+            );
+        }
+    }
+
+    /// The field rules: a registered repository with its own folders, one action per operation, and frames after `saveOpen`.
+    #[test]
+    fn a_save_frame_outside_its_rules_is_refused_before_any_file_access() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(&out).expect("out");
+        let place = json!({ "target": out.join("a.txt") });
+        let call = uuid();
+        let mut unknown = save_open_body(&call, &uuid(), &workspace, place.clone());
+        unknown["repositoryId"] = json!(uuid());
+        harness.send(unknown);
+        assert_eq!(harness.reply(&call), refused(&call, "UNKNOWN_TARGET"));
+        let call = uuid();
+        let mut other = save_open_body(&call, &uuid(), &workspace, place.clone());
+        other["repository"]["commonDirectory"] = json!(out);
+        harness.send(other);
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "another common directory"
+        );
+        // Contract Δ4 `items`: 2 to `SAVE_FILES_PER_ACTION` arrays of at least one name. typify drops both bounds.
+        let names = |count: usize| -> Vec<Value> {
+            (0..count)
+                .map(|index| json!([format!("f{index}.txt")]))
+                .collect()
+        };
+        for (items, case) in [
+            (json!([[], ["a.txt"]]), "an empty item"),
+            (json!(names(1_001)), "1,001 items"),
+        ] {
+            let call = uuid();
+            harness.send(save_open_body(
+                &call,
+                &uuid(),
+                &workspace,
+                json!({ "folder": out, "items": items }),
+            ));
+            assert_eq!(
+                harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{case}"
+            );
+        }
+        let operation = uuid();
+        let call = uuid();
+        harness.send(json!({ "type": "saveWrite", "callId": call, "operationId": operation, "item": 0, "data": "", "end": true }));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "no saveOpen"
+        );
+        assert_eq!(
+            save(
+                &harness,
+                save_open_body(&uuid(), &operation, &workspace, place.clone())
+            ),
+            ready()
+        );
+        let call = uuid();
+        harness.send(save_open_body(&call, &operation, &workspace, place));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "a second saveOpen"
+        );
+        // The schema permits an empty `data` only in an `end` frame.
+        let call = uuid();
+        harness.send(json!({ "type": "saveWrite", "callId": call, "operationId": operation, "item": 0, "data": "", "end": false }));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "an empty frame without end"
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 0)
+        );
+        assert_eq!(std::fs::read_dir(&out).expect("out").count(), 0);
+    }
+
     /// Contract Δ4: the cleanup removes the folder of each session whose mutex it can take, an abandoned one included.
     /// It keeps a held session, a folder with another name, and, after the hold ends, it removes that session too.
     #[test]
@@ -17295,5 +17849,41 @@ pub(crate) mod tests {
             set("environmentPolicy", json!("difftool")),
         )];
         expect_refusals(&harness, probe, cases, "INVALID_REQUEST");
+    }
+
+    /// Feature 013 spec FR-019: the close prompt counts each `difftool` process from its start to its exit. Other runs do not count.
+    #[test]
+    fn a_difftool_run_counts_as_an_open_diff_tool_until_its_process_exits() {
+        let harness = Harness::child();
+        let running = Arc::new(crate::close::Running::default());
+        harness.requests.set_running(Arc::clone(&running));
+        let workspace = harness.child_workspace("repo");
+        let (tool, read) = (uuid(), uuid());
+        let operations = [uuid(), uuid()];
+        harness.send(run_body(
+            &tool,
+            &operations[0],
+            &workspace,
+            &["sleep", "60000"],
+            "difftool",
+            ceiling(120_000),
+        ));
+        harness.send(run_body(
+            &read,
+            &operations[1],
+            &workspace,
+            &["sleep", "60000"],
+            "read",
+            json!({ "deadlineMs": 120_000 }),
+        ));
+        assert!(eventually(WAIT, || running.tools() == 1), "one diff tool");
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(running.tools(), 1, "the read run does not count");
+        for operation in &operations {
+            harness.send(json!({ "type": "closeJob", "operationId": operation }));
+        }
+        assert!(harness.exit(&tool, WAIT).is_some(), "the tool exits");
+        assert!(harness.exit(&read, WAIT).is_some(), "the read exits");
+        assert_eq!(running.tools(), 0, "the exit ends the count");
     }
 }

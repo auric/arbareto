@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
@@ -300,12 +300,19 @@ impl Mutation {
 /// The mutations from their `started` reply with a marker ID to `ended` (contract §6 "Recovery markers").
 /// A clone counts from the first request that owns its contexts to its `closeJob` (feature 003 contract Δ6).
 /// Lingering Jobs never enter it.
+/// Feature 013 spec FR-019: the `git difftool` runs that the shell started and that did not exit, by call ID.
 #[derive(Default)]
-pub struct Running(Mutex<HashMap<String, Mutation>>);
+pub struct Running(Mutex<HashMap<String, Mutation>>, Mutex<HashSet<String>>);
 
 impl Running {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Mutation>> {
         self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn tools_lock(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.1
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -318,9 +325,25 @@ impl Running {
         self.lock().remove(operation_id);
     }
 
+    /// A `run` with the `difftool` environment policy started its process.
+    pub fn tool_started(&self, call_id: &str) {
+        self.tools_lock().insert(call_id.to_string());
+    }
+
+    /// The process of a `run` exited. A call that is no diff tool changes nothing.
+    pub fn tool_exited(&self, call_id: &str) {
+        self.tools_lock().remove(call_id);
+    }
+
+    /// The open diff tools of the close prompt.
+    pub fn tools(&self) -> usize {
+        self.tools_lock().len()
+    }
+
     /// After a service exit, once the operation Jobs close. `ended` never arrives then.
     pub fn service_exited(&self) {
         self.lock().clear();
+        self.tools_lock().clear();
     }
 
     /// The running mutations, sorted and without repeats.
@@ -362,16 +385,50 @@ pub fn prompt(mutations: &[Mutation]) -> Confirmation {
     }
 }
 
-/// Decides one close request. Only the Interrupt and close button ID closes during a running mutation.
+/// Feature 013 spec FR-019: the diff tool line of the close prompt. The spec text has no singular form.
+fn tools_line(tools: usize) -> String {
+    format!("{tools} diff tools are open. Save your changes in them first.")
+}
+
+/// Feature 013 spec FR-019: the mutation prompt with the diff tool line, or the diff tool prompt alone.
+pub fn tools_prompt(mutations: &[Mutation], tools: usize) -> Confirmation {
+    if !mutations.is_empty() {
+        let mut confirmation = prompt(mutations);
+        if tools > 0 {
+            confirmation.text = format!("{}\n\n{}", confirmation.text, tools_line(tools));
+        }
+        return confirmation;
+    }
+    Confirmation {
+        instruction: None,
+        details: None,
+        text: tools_line(tools),
+        buttons: vec![
+            Button {
+                id: INTERRUPT,
+                label: "Close tools and exit",
+            },
+            Button {
+                id: STAY_OPEN,
+                label: "Stay open",
+            },
+        ],
+        default_button: STAY_OPEN,
+        accept_button: INTERRUPT,
+        shield: false,
+    }
+}
+
+/// Decides one close request. Only the accept button ID closes during a running mutation or with open diff tools.
 pub fn decide(request: Request, running: &Running, native: &dyn Native) -> Decision {
     if request == Request::Stay {
         return Decision::Stay;
     }
-    let mutations = running.mutations();
-    if mutations.is_empty() {
+    let (mutations, tools) = (running.mutations(), running.tools());
+    if mutations.is_empty() && tools == 0 {
         return Decision::Close;
     }
-    if native.confirm(&prompt(&mutations)) == Some(INTERRUPT) {
+    if native.confirm(&tools_prompt(&mutations, tools)) == Some(INTERRUPT) {
         Decision::Close
     } else {
         Decision::StayOpen
@@ -579,6 +636,107 @@ mod tests {
         );
         assert_eq!(prompt.accept_button, prompt.buttons[0].id);
         assert_ne!(prompt.accept_button, IDCANCEL.0);
+    }
+
+    const CLOSE_TOOLS: &str = "Close tools and exit";
+
+    fn tools(calls: &[&str]) -> Running {
+        let running = Running::default();
+        for call in calls {
+            running.tool_started(call);
+        }
+        running
+    }
+
+    /// Feature 013 spec FR-019: with only diff tools open, the prompt names their count. "Stay open" is the default.
+    #[test]
+    fn with_only_diff_tools_open_the_prompt_names_them_with_close_tools_and_exit_and_stay_open() {
+        for (count, text) in [
+            (1, "1 diff tools are open. Save your changes in them first."),
+            (3, "3 diff tools are open. Save your changes in them first."),
+        ] {
+            let prompt = tools_prompt(&[], count);
+            assert_eq!(prompt.text, text);
+            let labels: Vec<&str> = prompt.buttons.iter().map(|button| button.label).collect();
+            assert_eq!(labels, [CLOSE_TOOLS, STAY_OPEN]);
+            assert_eq!(
+                prompt.default_button, IDCANCEL.0,
+                "Stay open is the default"
+            );
+            assert_eq!(prompt.buttons[1].id, IDCANCEL.0);
+            assert_eq!(prompt.accept_button, prompt.buttons[0].id);
+            assert_eq!(
+                (prompt.instruction, prompt.details, prompt.shield),
+                (None, None, false)
+            );
+        }
+    }
+
+    /// Feature 013 spec FR-019: a running mutation keeps its prompt and its buttons and gains the diff tool line.
+    #[test]
+    fn with_a_running_mutation_and_open_diff_tools_the_mutation_prompt_adds_the_line() {
+        let alone = prompt(&[Mutation::Commit]);
+        let both = tools_prompt(&[Mutation::Commit], 2);
+        assert_eq!(
+            both.text,
+            format!(
+                "{}\n\n2 diff tools are open. Save your changes in them first.",
+                alone.text
+            )
+        );
+        assert_eq!(both.buttons, alone.buttons);
+        assert_eq!(both.default_button, alone.default_button);
+        assert_eq!(both.accept_button, alone.accept_button);
+        assert_eq!(
+            tools_prompt(&[Mutation::Commit], 0),
+            alone,
+            "no tools, no line"
+        );
+    }
+
+    /// Feature 013 spec FR-019: open diff tools prompt for each closing request. Only "Close tools and exit" closes.
+    #[test]
+    fn with_open_diff_tools_only_the_accept_button_closes() {
+        for request in CLOSING {
+            let running = tools(&[OPERATION]);
+            let native = Fake::pressing(&[Press::Label(CLOSE_TOOLS)]);
+            assert_eq!(
+                decide(request, &running, &native),
+                Decision::Close,
+                "{request:?}"
+            );
+            assert_eq!(*native.calls.borrow(), ["confirm"], "one prompt");
+            for press in STAYS {
+                let native = Fake::pressing(&[press]);
+                assert_eq!(
+                    decide(request, &running, &native),
+                    Decision::StayOpen,
+                    "{request:?}"
+                );
+            }
+            let mutation = running;
+            mutation.started(OTHER, Mutation::Commit);
+            let native = Fake::pressing(&[Press::Label(INTERRUPT)]);
+            assert_eq!(
+                decide(request, &mutation, &native),
+                Decision::Close,
+                "{request:?}"
+            );
+        }
+    }
+
+    /// A tool exit and a service exit remove the count. A call that is no diff tool changes nothing.
+    #[test]
+    fn the_diff_tool_count_follows_each_start_and_exit() {
+        let running = tools(&[OPERATION, OTHER]);
+        assert_eq!(running.tools(), 2);
+        running.tool_exited("0f0f0f0f-0000-4000-8000-000000000003");
+        running.tool_exited(OPERATION);
+        assert_eq!(running.tools(), 1);
+        running.service_exited();
+        assert_eq!(running.tools(), 0);
+        let native = no_prompt();
+        assert_eq!(decide(Request::Window, &running, &native), Decision::Close);
     }
 
     /// plan.md "Status and fallback texts" and feature 003 plan.md D12: the mutation names.

@@ -168,6 +168,39 @@ pub type TerminalStart = Box<dyn Fn(&putty::Terminal) -> Result<(), SpawnError> 
 /// Shows one path in Explorer. False when the shell cannot show it. Without it, `reveal::show` runs. Tests inject it.
 pub type RevealShow = Box<dyn Fn(&Path) -> bool + Send + Sync>;
 
+/// Feature 013 contract Δ4 `shellOpen`: the end of one launch after the walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the WP4a T040 launch constructs them")
+)]
+pub enum Launched {
+    Opened,
+    Canceled,
+    Dangerous,
+    NoEditVerb,
+    /// The HRESULT of the failed call.
+    Failed(u32),
+}
+
+/// Feature 013 plan.md D5: opens one walked file with its Windows program. The WP4a `open_file.rs` gives it.
+/// Without it, `shellOpen` gets `PROCESS_OWNERSHIP_FAILED` before the walk. Tests inject it.
+pub type ShellLaunch = Box<dyn Fn(&Path, frame::ShellOpenVerb) -> Launched + Send + Sync>;
+
+/// Feature 013 plan.md D6: the folder below the launch directory that holds the revision copies of each session.
+const REVISIONS: &str = "revisions";
+
+/// Feature 013 data-model §5: the named mutex that a running session holds.
+fn revisions_mutex(session_id: &str) -> String {
+    format!("Local\\Arbareto-revisions-{session_id}")
+}
+
+/// Feature 013 data-model §5: the revisions folder of the running service session. The drop of `_hold` ends the mutex hold.
+struct Session {
+    root: PathBuf,
+    _hold: mpsc::Sender<()>,
+}
+
 /// The main window handle for the Recycle Bin `SetOwnerWindow` (feature 005 plan.md D7). `None` before the window exists.
 pub type OwnerWindow = Box<dyn Fn() -> Option<isize> + Send + Sync>;
 
@@ -500,6 +533,9 @@ pub struct ProcessRequests {
     reveal_show: OnceLock<RevealShow>,
     /// Feature 005 plan.md D7: the main window handle for the Recycle Bin. Without it, the operation gets no owner window.
     owner_window: OnceLock<OwnerWindow>,
+    shell_launch: OnceLock<ShellLaunch>,
+    /// Feature 013: set while this shell holds the mutex of the service session. Without it, `shellOpen` has no revisions root.
+    session: Mutex<Option<Session>>,
 }
 
 impl ProcessRequests {
@@ -536,7 +572,76 @@ impl ProcessRequests {
             terminal_start: OnceLock::new(),
             reveal_show: OnceLock::new(),
             owner_window: OnceLock::new(),
+            shell_launch: OnceLock::new(),
+            session: Mutex::new(None),
         })
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "WP4a T040 registers the Windows launch")
+    )]
+    pub fn set_shell_launch(&self, launch: ShellLaunch) {
+        let _ = self.shell_launch.set(launch);
+    }
+
+    /// Feature 013 data-model §5: holds the named mutex of the session that the handshake gave, until the next service exit.
+    /// A failed take sets no revisions root, so `shellOpen` refuses a revision copy that a later start could remove.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the service handshake calls it after the WP4b review"
+        )
+    )]
+    pub fn set_session(&self, session_id: &str) {
+        if !is_identifier(session_id) {
+            return;
+        }
+        let name = revisions_mutex(session_id);
+        let (taken, taken_reply) = mpsc::channel();
+        let (hold, held) = mpsc::channel::<()>();
+        // A Windows mutex belongs to the thread that takes it. This thread holds it until `hold` drops, and runs no cleanup.
+        let holder = std::thread::Builder::new().spawn(move || {
+            let handle = crate::settings::take_mutex(&name).ok().flatten();
+            let _ = taken.send(handle.is_some());
+            if let Some(handle) = handle {
+                let _ = held.recv();
+                crate::settings::release_mutex(handle);
+            }
+        });
+        if holder.is_ok() && taken_reply.recv() == Ok(true) {
+            *lock(&self.session) = Some(Session {
+                root: self
+                    .config
+                    .launch_directory
+                    .join(REVISIONS)
+                    .join(session_id),
+                _hold: hold,
+            });
+        }
+    }
+
+    /// Feature 013 contract Δ4: at shell start, removes `<launch>/revisions/<sessionId>` for each session whose mutex this
+    /// thread can take. A running session holds its mutex on its own thread, so its folder stays. A failed take keeps it too.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the shell start calls it after the WP4b review")
+    )]
+    pub fn remove_ended_revisions(&self) {
+        let Ok(entries) = std::fs::read_dir(self.config.launch_directory.join(REVISIONS)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(id) = name.to_str().filter(|id| is_identifier(id)) else {
+                continue;
+            };
+            if let Ok(Some(handle)) = crate::settings::take_mutex(&revisions_mutex(id)) {
+                shadow::remove(&entry.path());
+                crate::settings::release_mutex(handle);
+            }
+        }
     }
 
     /// Feature 005 plan.md D7: binds the main window handle for the Recycle Bin operation.
@@ -812,6 +917,8 @@ impl ProcessRequests {
             .collect();
         *state = State::default();
         drop(state);
+        // Feature 013 data-model §5: the session ended, so its hold ends.
+        lock(&self.session).take();
         self.remove_shadows(shadows);
     }
 
@@ -952,6 +1059,9 @@ impl ProcessRequests {
             Some("tempRemove") => self.temp_remove(&typed(request).ok_or(INVALID)?, call()?),
             // 001 contract §6 "Index publication" (T424).
             Some("indexPublish") => self.index_publish(&typed(request).ok_or(INVALID)?, call()?),
+            // Feature 013 contract Δ4.
+            Some("shellOpen") => self.shell_open(&typed(request).ok_or(INVALID)?, call()?),
+            Some("fileMove") => self.file_move(&typed(request).ok_or(INVALID)?, call()?),
             _ => Err(INVALID),
         }
     }
@@ -1237,46 +1347,73 @@ impl ProcessRequests {
         let call = call_id.to_string();
         let components = names.len();
         // A link counts only as the entry itself, because each folder on the way opened without a reparse point.
-        let shown = {
-            let me = Arc::clone(&me);
-            move |fact: Option<&FactItem>| -> Finish {
-                let inside = match fact {
-                    Some(FactItem::File { .. } | FactItem::Directory { .. }) => true,
-                    Some(FactItem::Link { component, .. }) => {
-                        usize::try_from(*component) == Ok(components)
-                    }
-                    _ => false,
-                };
-                // Feature 005 contract Δ6 (D5): a walk that finds no entry replies `absent`, not `refused`.
-                let absent = matches!(fact, Some(FactItem::Absent) | None);
-                Box::new(move || {
-                    Some(if inside && me.show(&path) {
-                        reply::reveal(&call)
-                    } else if absent {
-                        reply::reveal_absent(&call)
-                    } else {
-                        reply::refused(&call, UNKNOWN)
-                    })
+        let shown = move |fact: Option<&FactItem>| -> Finish {
+            let inside = match fact {
+                Some(FactItem::File { .. } | FactItem::Directory { .. }) => true,
+                Some(FactItem::Link { component, .. }) => {
+                    usize::try_from(*component) == Ok(components)
+                }
+                _ => false,
+            };
+            // Feature 005 contract Δ6 (D5): a walk that finds no entry replies `absent`, not `refused`.
+            let absent = matches!(fact, Some(FactItem::Absent) | None);
+            Box::new(move || {
+                Some(if inside && me.show(&path) {
+                    reply::reveal(&call)
+                } else if absent {
+                    reply::reveal_absent(&call)
+                } else {
+                    reply::refused(&call, UNKNOWN)
                 })
-            }
+            })
         };
+        let reply = Reply::Walk(reveal_deadline);
+        self.walk_entry(
+            &mut state,
+            reply,
+            call_id,
+            operation_id,
+            read_at,
+            root,
+            names,
+            installation,
+            shown,
+        )
+    }
+
+    /// The walk of `reveal` and `shellOpen`: the fact of one entry below `root`, then `finish` of that fact.
+    /// A Windows root walks without a reparse point. A WSL root walks through the distro.
+    #[allow(clippy::too_many_arguments)]
+    fn walk_entry(
+        &self,
+        state: &mut State,
+        reply: Reply,
+        call_id: &str,
+        operation_id: &str,
+        read_at: Instant,
+        root: PathBuf,
+        names: Vec<String>,
+        installation: Option<wsl::Installation>,
+        finish: impl FnOnce(Option<&FactItem>) -> Finish + Send + 'static,
+    ) -> Result<(), Code> {
         let Some(installation) = installation else {
             return self.spawn_walk(
-                &mut state,
-                Reply::Walk(reveal_deadline),
+                state,
+                reply,
                 call_id,
                 operation_id,
                 read_at,
                 move |stop| {
                     let facts =
                         file_facts::walk([&root, &root, &root], false, &[(0, names)], &stop.flag);
-                    shown(facts.first())
+                    finish(facts.first())
                 },
                 || {},
             );
         };
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
         let linux = wsl::linux_path(&root, &installation.distro).ok_or(UNKNOWN)?;
-        let unit = wsl::unit_name(operation_id, Self::next_unit(&mut state, operation_id))?;
+        let unit = wsl::unit_name(operation_id, Self::next_unit(state, operation_id))?;
         let entries = [wsl::FactEntry {
             root: 0,
             path: names,
@@ -1295,8 +1432,8 @@ impl ProcessRequests {
         self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
         let (operation, deadline) = (operation_id.to_string(), self.walk_bound());
         self.spawn_walk(
-            &mut state,
-            Reply::Walk(reveal_deadline),
+            state,
+            reply,
             call_id,
             operation_id,
             read_at,
@@ -1315,7 +1452,157 @@ impl ProcessRequests {
                     file_facts::Read::default(),
                     None,
                 );
-                shown(facts.first())
+                finish(facts.first())
+            },
+            || {},
+        )
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: opens a file that the reveal walk finds below its root (plan.md D5, data-model §4).
+    /// The root is the worktree root of `repositoryId`, else the revisions folder of this session.
+    /// The launch runs in the finish, so a dialog never meets the walk deadline. Field and state refusals come before any walk.
+    fn shell_open(&self, request: &frame::ShellOpen, call_id: &str) -> Result<(), Code> {
+        let read_at = Instant::now();
+        let operation_id = request.operation_id.as_str();
+        let path = native_path(&request.path)?;
+        let verb = request.verb;
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if self.shell_launch.get().is_none() {
+            return Err(OWNERSHIP);
+        }
+        let (root, installation) = match &request.repository_id {
+            Some(id) => {
+                let repository = state.repositories.get(id.as_str()).ok_or(UNKNOWN)?;
+                let root = repository.worktree_root.clone();
+                match state
+                    .gits
+                    .get(&repository.git_installation_id)
+                    .ok_or(UNKNOWN)?
+                {
+                    Git::Windows { .. } if file_facts::is_wsl_path(&root) => return Err(UNKNOWN),
+                    Git::Windows { .. } => (root, None),
+                    Git::Wsl(installation) => (root, Some(installation.clone())),
+                }
+            }
+            None => (
+                lock(&self.session)
+                    .as_ref()
+                    .map(|session| session.root.clone())
+                    .ok_or(UNKNOWN)?,
+                None,
+            ),
+        };
+        let names = file_facts::below(&root, &path).ok_or(UNKNOWN)?;
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let call = call_id.to_string();
+        let components = names.len();
+        // Spec FR-026: a link at a folder component and any other non-file fact on the way refuse `path`.
+        let opened = move |fact: Option<&FactItem>| -> Finish {
+            use schema::process_reply::ShellOpenRefusedReason as R;
+            let refusal = match fact {
+                Some(FactItem::File { .. }) => None,
+                None | Some(FactItem::Absent) => {
+                    return Box::new(move || Some(reply::shell_open_absent(&call)));
+                }
+                Some(FactItem::Error { .. }) => {
+                    return Box::new(move || Some(reply::refused(&call, UNKNOWN)));
+                }
+                Some(FactItem::Link { component, .. })
+                    if usize::try_from(*component) == Ok(components) =>
+                {
+                    Some(R::Link)
+                }
+                Some(FactItem::Directory { .. }) => Some(R::Folder),
+                Some(FactItem::Link { .. } | FactItem::Other) => Some(R::Path),
+            };
+            Box::new(move || {
+                Some(match (refusal, me.shell_launch.get()) {
+                    (Some(reason), _) => reply::shell_open_refused(&call, reason),
+                    (None, Some(launch)) => reply::shell_open(&call, launch(&path, verb)),
+                    (None, None) => reply::refused(&call, OWNERSHIP),
+                })
+            })
+        };
+        let reply = Reply::Frame("process", file_tool_deadline);
+        self.walk_entry(
+            &mut state,
+            reply,
+            call_id,
+            operation_id,
+            read_at,
+            root,
+            names,
+            installation,
+            opened,
+        )
+    }
+
+    /// Feature 013 contract Δ4 `fileMove`: a Windows Git repository outside WSL, under a `started` `rename-file` marker.
+    /// Both paths lie below the worktree root and outside the Git directory. The check runs in the walk and the rename
+    /// without replace in the finish, so a deadline or a service exit moves nothing (plan.md D8).
+    fn file_move(&self, request: &frame::FileMove, call_id: &str) -> Result<(), Code> {
+        let read_at = Instant::now();
+        let operation_id = request.operation_id.as_str();
+        let (from, to) = (native_path(&request.from)?, native_path(&request.to)?);
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if !matches!(state.started.get(operation_id), Some(Mutation::RenameFile)) {
+            return Err(INVALID);
+        }
+        let repository = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let root = repository.worktree_root.clone();
+        let git = [
+            repository.git_directory.clone(),
+            repository.common_directory.clone(),
+        ];
+        match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. }
+                if ![&root, &git[0], &git[1]]
+                    .iter()
+                    .any(|r| file_facts::is_wsl_path(r)) => {}
+            _ => return Err(INVALID),
+        }
+        // The twin rule (`tests/git/bun-runner.ts` `insideGit`): a first name `.git` in any ASCII letter case.
+        // The identity guard of `check_move` covers the other names of the Git folder.
+        let below = |path: &Path| {
+            file_facts::below(&root, path).filter(|names| !names[0].eq_ignore_ascii_case(".git"))
+        };
+        let (Some(from), Some(to)) = (below(&from), below(&to)) else {
+            return Err(INVALID);
+        };
+        let identity = (
+            request.identity.volume_serial.to_string(),
+            request.identity.file_id.to_string(),
+        );
+        let call = call_id.to_string();
+        self.spawn_walk(
+            &mut state,
+            Reply::Frame("process", file_tool_deadline),
+            call_id,
+            operation_id,
+            read_at,
+            move |stop| {
+                let checked = file_replace::check_move(
+                    &root,
+                    &[&git[0], &git[1]],
+                    &from,
+                    &to,
+                    (&identity.0, &identity.1),
+                    &stop.flag,
+                );
+                Box::new(move || {
+                    let result =
+                        checked.map_or_else(|result| result, file_replace::MoveChecked::rename);
+                    Some(reply::file_move(&call, result))
+                })
             },
             || {},
         )
@@ -2338,8 +2625,10 @@ impl ProcessRequests {
             _ => return Err(INVALID),
         };
         // Feature 004 contract Δ6: a `mergetool` child gets a closed stdin pipe. Feature 013 plan.md D3: a `difftool` child too.
-        if matches!(policy, EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool)
-            && !matches!(input, RunInput::Closed)
+        if matches!(
+            policy,
+            EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool
+        ) && !matches!(input, RunInput::Closed)
         {
             return Err(INVALID);
         }
@@ -4670,11 +4959,13 @@ fn reverting(state: &State, operation_id: &str) -> bool {
 }
 
 /// 001 contract §6 "Index publication": a `started` marker of `applyHunk`, `applyFile`, `applyFiles`, or a revert action.
+/// Feature 013 contract Δ2 adds the actions `rename-file` and `stop-tracking`.
 fn publishing(state: &State, operation_id: &str) -> bool {
     use StartedKind::{ApplyFile, ApplyFiles, ApplyHunk};
     reverting(state, operation_id)
         || state.started.get(operation_id).is_some_and(|mutation| {
-            matches!(mutation.kind(), Some(ApplyHunk | ApplyFile | ApplyFiles))
+            matches!(mutation, Mutation::RenameFile | Mutation::StopTracking)
+                || matches!(mutation.kind(), Some(ApplyHunk | ApplyFile | ApplyFiles))
         })
 }
 
@@ -4784,8 +5075,10 @@ fn run_limits(
             })
         }
         Limits::Ceiling(ceiling)
-            if matches!(policy, EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool)
-                && ceiling <= CEILING_MS =>
+            if matches!(
+                policy,
+                EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool
+            ) && ceiling <= CEILING_MS =>
         {
             Ok(RunLimits {
                 wait: Duration::from_millis(ceiling),
@@ -4796,7 +5089,10 @@ fn run_limits(
         }
         Limits::Deadline(ms, stall_ms)
             if !network
-                && !matches!(policy, EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool) =>
+                && !matches!(
+                    policy,
+                    EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool
+                ) =>
         {
             let cap = match kind {
                 Kind::Bootstrap(_) => BOOTSTRAP_DEADLINE_MS,
@@ -4919,6 +5215,12 @@ fn worktree_add_fits(arguments: &[String], path: &str) -> bool {
 
 /// Feature 004 contract Δ3 `revealPath`: an error, the deadline included, gives `UNKNOWN_TARGET`.
 fn reveal_deadline(call_id: &str) -> Value {
+    reply::refused(call_id, UNKNOWN)
+}
+
+/// Feature 013 contract Δ4 gives `shellOpen` and `fileMove` no deadline reply. The walk deadline comes before the launch
+/// or the rename, so nothing opened and nothing moved.
+fn file_tool_deadline(call_id: &str) -> Value {
     reply::refused(call_id, UNKNOWN)
 }
 
@@ -13352,7 +13654,9 @@ pub(crate) mod tests {
             Limits::Network(1000, 1000, STALL_MS as f64),
             Limits::Deadline(1000, None),
         ] {
-            assert!(run_limits(limits, Kind::Registered, EnvironmentPolicy::Difftool, false).is_err());
+            assert!(
+                run_limits(limits, Kind::Registered, EnvironmentPolicy::Difftool, false).is_err()
+            );
         }
     }
 
@@ -15840,6 +16144,9 @@ pub(crate) mod tests {
             Mutation::RevertLines,
             Mutation::RevertFiles,
             Mutation::RevertUnstaged,
+            // Feature 013 contract Δ2 (T015 note of T044).
+            Mutation::RenameFile,
+            Mutation::StopTracking,
         ] {
             let (git, lock) = index_and_lock(&workspace);
             let operation = uuid();
@@ -15889,6 +16196,8 @@ pub(crate) mod tests {
             Mutation::DeleteFiles,
             Mutation::Reset,
             Mutation::Switch,
+            // Feature 013: a workbench action that publishes no index.
+            Mutation::MergeTool,
         ] {
             let operation = uuid();
             harness.started_as(&operation, mutation, &workspace);
@@ -16521,5 +16830,481 @@ pub(crate) mod tests {
             std::fs::read(shadow.join("keep.txt")).expect("checked out"),
             b"probe\n"
         );
+    }
+
+    // ---- Feature 013 T044: `shellOpen`, `fileMove`, the `difftool` policy, and the revisions cleanup (contract Δ4) ----
+
+    type Launches = Arc<Mutex<Vec<(PathBuf, frame::ShellOpenVerb)>>>;
+
+    /// Records each launch and answers the value of `answer` at that time.
+    fn record_launches(harness: &Harness, answer: &Arc<Mutex<Launched>>) -> Launches {
+        let launches: Launches = Arc::default();
+        let (record, answer) = (Arc::clone(&launches), Arc::clone(answer));
+        harness
+            .requests
+            .set_shell_launch(Box::new(move |path: &Path, verb| {
+                record
+                    .lock()
+                    .expect("launches")
+                    .push((path.to_path_buf(), verb));
+                *answer.lock().expect("answer")
+            }));
+        launches
+    }
+
+    fn shell_open_body(call: &str, repository: Option<&str>, path: &Path, verb: &str) -> Value {
+        let mut body = json!({ "type": "shellOpen", "callId": call, "operationId": uuid(), "path": path, "verb": verb });
+        if let Some(repository) = repository {
+            body["repositoryId"] = json!(repository);
+        }
+        body
+    }
+
+    fn shell_open_reply(call: &str, fields: Value) -> Value {
+        let mut reply = json!({ "type": "shellOpen", "callId": call });
+        reply
+            .as_object_mut()
+            .expect("object")
+            .extend(fields.as_object().expect("fields").clone());
+        reply
+    }
+
+    /// Spec FR-026 and plan.md D5: `shellOpen` walks as reveal does. Only a file below the root reaches the launch.
+    #[test]
+    fn a_shell_open_walks_as_reveal_does_and_launches_only_a_file() {
+        use frame::ShellOpenVerb as V;
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let answer = Arc::new(Mutex::new(Launched::Opened));
+        let launches = record_launches(&harness, &answer);
+        let source = workspace.worktree.join("src");
+        let file = source.join("a.ts");
+        std::fs::create_dir_all(&source).expect("src");
+        std::fs::write(&file, "x").expect("file");
+        let outside = harness.fixture.path("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::fs::write(outside.join("a.ts"), "x").expect("outside file");
+        let open = |path: &Path, verb: &str| {
+            let call = uuid();
+            harness.send(shell_open_body(
+                &call,
+                Some(&workspace.repository),
+                path,
+                verb,
+            ));
+            (call.clone(), harness.reply(&call))
+        };
+        for verb in ["open", "openWith", "edit"] {
+            let (call, reply) = open(&file, verb);
+            assert_eq!(
+                reply,
+                shell_open_reply(&call, json!({ "result": "opened" })),
+                "{verb}"
+            );
+        }
+        assert_eq!(
+            *launches.lock().expect("launches"),
+            vec![
+                (file.clone(), V::Open),
+                (file.clone(), V::OpenWith),
+                (file.clone(), V::Edit)
+            ]
+        );
+        let refusal = |reason: &str| json!({ "result": "refused", "reason": reason });
+        let mut cases = vec![
+            (source.clone(), refusal("folder")),
+            (
+                workspace.worktree.join("absent.ts"),
+                json!({ "result": "absent" }),
+            ),
+        ];
+        if junction(&workspace.worktree.join("linked"), &outside) {
+            cases.push((workspace.worktree.join("linked"), refusal("link")));
+            cases.push((
+                workspace.worktree.join("linked").join("a.ts"),
+                refusal("path"),
+            ));
+        } else {
+            println!("SKIP shellOpen junction: missing capability ntfs-junction (unverified)");
+        }
+        let (tagged_folder, tagged_file) = (
+            workspace.worktree.join("tagged"),
+            workspace.worktree.join("tagged.txt"),
+        );
+        std::fs::create_dir(&tagged_folder).expect("tagged folder");
+        std::fs::write(&tagged_file, "t").expect("tagged file");
+        let tagged = crate::file_facts::tests::set_private_tag(&tagged_folder)
+            && crate::file_facts::tests::set_private_tag(&tagged_file);
+        if tagged {
+            cases.push((tagged_folder.join("x.txt"), refusal("path")));
+        } else {
+            println!(
+                "SKIP shellOpen private reparse tag: missing capability reparse-tag (unverified)"
+            );
+        }
+        for (path, fields) in cases {
+            let (call, reply) = open(&path, "open");
+            assert_eq!(reply, shell_open_reply(&call, fields), "{}", path.display());
+        }
+        for path in [outside.join("a.ts"), workspace.worktree.clone()] {
+            let (call, reply) = open(&path, "open");
+            assert_eq!(
+                reply,
+                refused(&call, "UNKNOWN_TARGET"),
+                "{}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            launches.lock().expect("launches").len(),
+            3,
+            "no refused path launched"
+        );
+        // Spec FR-026: a tag without the name-surrogate bit at the final component gets the fact of its type.
+        if tagged {
+            let (call, reply) = open(&tagged_file, "open");
+            assert_eq!(
+                reply,
+                shell_open_reply(&call, json!({ "result": "opened" }))
+            );
+            assert_eq!(
+                launches.lock().expect("launches").last(),
+                Some(&(tagged_file.clone(), V::Open))
+            );
+        }
+        for (launched, fields) in [
+            (Launched::Canceled, json!({ "result": "canceled" })),
+            (Launched::Dangerous, refusal("dangerous")),
+            (Launched::NoEditVerb, refusal("no-edit-verb")),
+            (
+                Launched::Failed(0x8007_04C7),
+                json!({ "result": "failed", "hresult": 0x8007_04C7u32 }),
+            ),
+        ] {
+            *answer.lock().expect("answer") = launched;
+            let (call, reply) = open(&file, "open");
+            assert_eq!(reply, shell_open_reply(&call, fields), "{launched:?}");
+        }
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            Path::new(r"src\a.ts"),
+            "open",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "a relative path"
+        );
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            &file,
+            "run",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "contract Δ8: an unknown verb"
+        );
+        let call = uuid();
+        harness.send(shell_open_body(&call, Some(&uuid()), &file, "open"));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unknown repository"
+        );
+    }
+
+    /// Plan.md D6: without a launch, or without a held session, `shellOpen` refuses before the walk.
+    /// A held session gives the revisions root of that session only. A service exit ends it.
+    #[test]
+    fn a_shell_open_needs_a_launch_and_a_held_session_for_a_revision_copy() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        std::fs::write(workspace.worktree.join("a.txt"), "x").expect("file");
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            &workspace.worktree.join("a.txt"),
+            "open",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "PROCESS_OWNERSHIP_FAILED"),
+            "no launch"
+        );
+        let launches = record_launches(&harness, &Arc::new(Mutex::new(Launched::Opened)));
+        let revisions = harness.requests.config.launch_directory.join(REVISIONS);
+        let (session, other) = (uuid(), uuid());
+        let copy = revisions.join(&session).join(uuid()).join("a.txt");
+        let foreign = revisions.join(&other).join(uuid()).join("a.txt");
+        for path in [&copy, &foreign] {
+            std::fs::create_dir_all(path.parent().expect("folder")).expect("copy folder");
+            std::fs::write(path, "v").expect("copy");
+        }
+        let open = |path: &Path| {
+            let call = uuid();
+            harness.send(shell_open_body(&call, None, path, "open"));
+            (call.clone(), harness.reply(&call))
+        };
+        let (call, reply) = open(&copy);
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "no session");
+        harness.requests.set_session(&session);
+        let (call, reply) = open(&copy);
+        assert_eq!(
+            reply,
+            shell_open_reply(&call, json!({ "result": "opened" }))
+        );
+        let (call, reply) = open(&foreign);
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "another session");
+        harness.requests.service_exited();
+        let (call, reply) = open(&copy);
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "an ended session");
+        assert_eq!(
+            *launches.lock().expect("launches"),
+            vec![(copy, frame::ShellOpenVerb::Open)]
+        );
+    }
+
+    /// Contract Δ4: the cleanup removes the folder of each session whose mutex it can take, an abandoned one included.
+    /// It keeps a held session, a folder with another name, and, after the hold ends, it removes that session too.
+    #[test]
+    fn the_revisions_cleanup_removes_a_folder_whose_mutex_it_can_take_and_keeps_a_held_one() {
+        let harness = Harness::child();
+        let revisions = harness.requests.config.launch_directory.join(REVISIONS);
+        let (ended, abandoned, held) = (uuid(), uuid(), uuid());
+        for name in [
+            ended.as_str(),
+            abandoned.as_str(),
+            held.as_str(),
+            "not-a-session",
+        ] {
+            let folder = revisions.join(name).join(uuid());
+            std::fs::create_dir_all(&folder).expect("revision folder");
+            std::fs::write(folder.join("a.txt"), "v").expect("revision copy");
+        }
+        // A thread that ends while it owns a mutex abandons it, as a shell process that ended does.
+        let name = revisions_mutex(&abandoned);
+        std::thread::spawn(move || {
+            crate::settings::take_mutex(&name)
+                .expect("take")
+                .expect("free");
+        })
+        .join()
+        .expect("abandoning thread");
+        harness.requests.set_session(&held);
+        harness.requests.remove_ended_revisions();
+        assert!(!revisions.join(&ended).exists(), "an ended session");
+        assert!(!revisions.join(&abandoned).exists(), "an abandoned mutex");
+        assert!(revisions.join(&held).exists(), "a held session");
+        assert!(revisions.join("not-a-session").exists(), "another name");
+        harness.requests.service_exited();
+        let until = Instant::now() + Duration::from_secs(5);
+        while revisions.join(&held).exists() && Instant::now() < until {
+            harness.requests.remove_ended_revisions();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !revisions.join(&held).exists(),
+            "the hold ended with the service"
+        );
+    }
+
+    fn file_move_body(
+        call: &str,
+        operation: &str,
+        repository: &str,
+        from: &Path,
+        to: &Path,
+        identity: &(String, String),
+    ) -> Value {
+        json!({
+            "type": "fileMove", "callId": call, "operationId": operation, "repositoryId": repository,
+            "from": from, "to": to, "identity": { "volumeSerial": identity.0, "fileId": identity.1 },
+        })
+    }
+
+    fn file_move_reply(call: &str, fields: Value) -> Value {
+        let mut reply = json!({ "type": "fileMove", "callId": call });
+        reply
+            .as_object_mut()
+            .expect("object")
+            .extend(fields.as_object().expect("fields").clone());
+        reply
+    }
+
+    /// Plan.md D8 step 4: under a `rename-file` marker, the shell moves the checked handle and never replaces a target.
+    #[test]
+    fn a_file_move_under_rename_file_moves_the_checked_file_without_replace() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let root = &workspace.worktree;
+        std::fs::create_dir(root.join("sub")).expect("sub");
+        std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+        std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+        let (a, b) = (
+            read_identity(&root.join("a.txt")).expect("a").hex(),
+            read_identity(&root.join("b.txt")).expect("b").hex(),
+        );
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::RenameFile, &workspace);
+        let send = |from: &str, to: &str, identity: &(String, String)| {
+            let call = uuid();
+            harness.send(file_move_body(
+                &call,
+                &operation,
+                &workspace.repository,
+                &root.join(from),
+                &root.join(to),
+                identity,
+            ));
+            (call.clone(), harness.reply(&call))
+        };
+        let refusal = |reason: &str| json!({ "result": "refused", "reason": reason });
+        for (from, to, identity, fields) in [
+            ("a.txt", "b.txt", &a, refusal("target-exists")),
+            ("a.txt", "sub", &a, refusal("target-exists")),
+            ("a.txt", "A.txt", &a, refusal("case-only")),
+            ("a.txt", "c.txt", &b, refusal("identity")),
+            ("absent.txt", "c.txt", &a, refusal("identity")),
+            (
+                "a.txt",
+                r"missing\c.txt",
+                &a,
+                json!({ "result": "failed", "hresult": 0x8007_0002u32 }),
+            ),
+        ] {
+            let (call, reply) = send(from, to, identity);
+            assert_eq!(reply, file_move_reply(&call, fields), "{from} to {to}");
+        }
+        assert_eq!(std::fs::read(root.join("a.txt")).expect("a.txt"), b"a");
+        assert_eq!(std::fs::read(root.join("b.txt")).expect("b.txt"), b"b");
+        assert_eq!(read_identity(&root.join("b.txt")).expect("b").hex(), b);
+        assert!(!root.join("c.txt").exists());
+        let (call, reply) = send("a.txt", r"sub\c.txt", &a);
+        assert_eq!(reply, file_move_reply(&call, json!({ "result": "moved" })));
+        assert!(!root.join("a.txt").exists());
+        assert_eq!(
+            read_identity(&root.join("sub").join("c.txt"))
+                .expect("moved")
+                .hex(),
+            a
+        );
+    }
+
+    /// Contract Δ4 `fileMove`: only a `rename-file` marker, a Windows repository, and two paths below the worktree root
+    /// outside the Git folder pass. Each refusal moves nothing.
+    #[test]
+    fn a_file_move_refuses_another_marker_a_wsl_root_and_a_path_outside_the_worktree_or_in_the_git_folder()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let root = &workspace.worktree;
+        std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+        std::fs::write(root.join(".git").join("x"), b"x").expect(".git/x");
+        let outside = harness.fixture.path("outside.txt");
+        let a = read_identity(&root.join("a.txt")).expect("a").hex();
+        let send = |operation: &str, repository: &str, from: &Path, to: &Path| {
+            let call = uuid();
+            harness.send(file_move_body(&call, operation, repository, from, to, &a));
+            (call.clone(), harness.reply(&call))
+        };
+        let (from, to) = (root.join("a.txt"), root.join("c.txt"));
+        let (call, reply) = send(&uuid(), &workspace.repository, &from, &to);
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "no marker");
+        for mutation in [
+            Mutation::StopTracking,
+            Mutation::RevertFiles,
+            Mutation::Commit,
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let (call, reply) = send(&operation, &workspace.repository, &from, &to);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{mutation:?}");
+        }
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::RenameFile, &workspace);
+        let (call, reply) = send(&operation, &uuid(), &from, &to);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unbound repository"
+        );
+        let wsl_root = r"\\wsl.localhost\Arbareto-No-Distro\home\u\repo";
+        let wsl_git = format!(r"{wsl_root}\.git");
+        let wsl_roots = register_roots(&harness, [wsl_root, &wsl_git, &wsl_git]);
+        let (call, reply) = send(&operation, &wsl_roots.repository, &from, &to);
+        assert_eq!(
+            reply,
+            refused(&call, "INVALID_REQUEST"),
+            "a Windows Git with WSL roots"
+        );
+        for (from, to, case) in [
+            (outside.clone(), to.clone(), "a source outside"),
+            (from.clone(), outside.clone(), "a target outside"),
+            (
+                from.clone(),
+                root.join(".git").join("y"),
+                "a target in .git",
+            ),
+            (
+                from.clone(),
+                root.join(".GIT").join("y"),
+                "a target in .GIT",
+            ),
+            (root.join(".git").join("x"), to.clone(), "a source in .git"),
+            (from.clone(), PathBuf::from("c.txt"), "a relative target"),
+            (from.clone(), root.clone(), "the worktree root"),
+        ] {
+            let (call, reply) = send(&operation, &workspace.repository, &from, &to);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{case}");
+        }
+        let inactive = uuid();
+        harness.started_as(&inactive, Mutation::RenameFile, &workspace);
+        harness.send(json!({ "type": "closeJob", "operationId": inactive }));
+        let (call, reply) = send(&inactive, &workspace.repository, &from, &to);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an inactive operation"
+        );
+        assert_eq!(std::fs::read(root.join("a.txt")).expect("a.txt"), b"a");
+        assert!(!root.join("c.txt").exists() && !root.join(".git").join("y").exists());
+    }
+
+    /// Feature 013 plan.md D4: `policy_fits` admits `difftool` for a registered run and refuses it for a bootstrap run.
+    #[test]
+    fn the_difftool_policy_fits_a_registered_run_and_no_bootstrap_run() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let call = uuid();
+        harness.send(run_body(
+            &call,
+            &uuid(),
+            &workspace,
+            &["sleep", "10"],
+            "difftool",
+            ceiling(30_000),
+        ));
+        assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
+        let probe = |call: &str| {
+            let bootstrap = harness
+                .contexts
+                .create(ContextKind::GitProbe, &test_exe(), Instant::now())
+                .expect("context");
+            json!({
+                "type": "run", "callId": call, "operationId": uuid(), "contextKind": "gitProbe", "bootstrapId": bootstrap,
+                "arguments": ["version"], "environmentPolicy": "probe", "limits": { "deadlineMs": 30_000 },
+            })
+        };
+        let cases: Vec<(&str, Edit)> = vec![(
+            "probe with the difftool policy",
+            set("environmentPolicy", json!("difftool")),
+        )];
+        expect_refusals(&harness, probe, cases, "INVALID_REQUEST");
     }
 }

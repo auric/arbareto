@@ -20,10 +20,11 @@ use windows::Wdk::Storage::FileSystem::{
 };
 use windows::Wdk::System::SystemServices::FILE_ATTRIBUTE_TAG_INFORMATION;
 use windows::Win32::Foundation::{
-    ERROR_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
-    ERROR_WRITE_PROTECT, NTSTATUS, RtlNtStatusToDosError, STATUS_DISK_FULL,
-    STATUS_FILE_IS_A_DIRECTORY, STATUS_MEDIA_WRITE_PROTECTED, STATUS_OBJECT_NAME_COLLISION,
-    STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND, WIN32_ERROR,
+    ERROR_ALREADY_EXISTS, ERROR_DISK_FULL, ERROR_FILE_EXISTS, ERROR_INVALID_FUNCTION,
+    ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_WRITE_PROTECT, NTSTATUS,
+    RtlNtStatusToDosError, STATUS_DISK_FULL, STATUS_FILE_IS_A_DIRECTORY,
+    STATUS_MEDIA_WRITE_PROTECTED, STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_NOT_FOUND,
+    STATUS_OBJECT_PATH_NOT_FOUND, WIN32_ERROR,
 };
 use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_AUTO_INHERIT_REQ,
@@ -336,8 +337,10 @@ fn rename_as(
     let units: Vec<u16> = name.encode_utf16().collect();
     let name_bytes = units.len() * 2;
     let header = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
+    // A length below the size of the structure fails with Win32 24 (`ERROR_BAD_LENGTH`), as a 1-unit name gave (feature 013 T049).
+    let length = (header + name_bytes).max(size_of::<FILE_RENAME_INFORMATION>());
     // A `u64` buffer keeps the 8-byte alignment of `FILE_RENAME_INFORMATION`.
-    let mut buffer = vec![0u64; (header + name_bytes).div_ceil(8)];
+    let mut buffer = vec![0u64; length.div_ceil(8)];
     // SAFETY: the aligned buffer holds a `FILE_RENAME_INFORMATION` followed by the name, and `parent` keeps its handle open.
     unsafe {
         let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
@@ -357,7 +360,7 @@ fn rename_as(
             raw(handle),
             &raw mut io,
             buffer.as_ptr().cast(),
-            (header + name_bytes) as u32,
+            length as u32,
             class,
         )
     }
@@ -1133,6 +1136,132 @@ pub(crate) fn remove_temp(handle: OwnedHandle) -> TempResult {
     }
 }
 
+// ---- Feature 013 contract Δ4 `fileMove` (plan.md D8) ----
+
+/// The `fileMove` reply of one check and rename.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MoveResult {
+    Moved,
+    TargetExists,
+    Identity,
+    CaseOnly,
+    /// `HRESULT_FROM_WIN32` of the `RtlNtStatusToDosError` code of the failed status.
+    Failed(u32),
+    /// A folder of a path is the Git directory or the common directory by identity.
+    Invalid,
+}
+
+/// One `fileMove` after its check. It holds the verified source and the parent folder of the target.
+pub(crate) struct MoveChecked {
+    source: OwnedHandle,
+    parent: OwnedHandle,
+    name: String,
+}
+
+/// `HRESULT_FROM_WIN32` of the Win32 code of `status`.
+fn hresult(status: NTSTATUS) -> u32 {
+    // SAFETY: `RtlNtStatusToDosError` reads only its argument.
+    WIN32_ERROR(unsafe { RtlNtStatusToDosError(status) })
+        .to_hresult()
+        .0 as u32
+}
+
+/// Walks both paths below `root` without a reparse point and opens `from` with `DELETE`. It writes nothing and respects `stop`.
+/// A failed open or query of the source, a folder, a reparse point, or another `FileIdInfo` gives `Identity`.
+/// A failed open of a target folder gives `Failed`. A target that opens to the source gives `CaseOnly`.
+pub(crate) fn check_move(
+    root: &Path,
+    git: &[&Path],
+    from: &[String],
+    to: &[String],
+    identity: (&str, &str),
+    stop: &AtomicBool,
+) -> Result<MoveChecked, MoveResult> {
+    let ((source_name, source_folders), (target_name, target_folders)) = (
+        from.split_last().ok_or(MoveResult::Identity)?,
+        to.split_last().ok_or(MoveResult::Invalid)?,
+    );
+    let id_of = |handle: &OwnedHandle| {
+        query::<FILE_ID_INFORMATION>(handle, FileIdInformation, stop)
+            .map(|id| (id.VolumeSerialNumber, id.FileId.Identifier))
+    };
+    let guards = git
+        .iter()
+        .map(|path| open_root(path, stop).and_then(|handle| id_of(&handle)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|status| MoveResult::Failed(hresult(status)))?;
+    // The walk opens each folder without a reparse point. `failed` maps the status of a failed open or query.
+    let folder =
+        |names: &[String], failed: fn(NTSTATUS) -> MoveResult| -> Result<OwnedHandle, MoveResult> {
+            let mut parent = open_root(root, stop).map_err(failed)?;
+            for name in names.iter().map(Some).chain([None]) {
+                if guards.contains(&id_of(&parent).map_err(failed)?) {
+                    return Err(MoveResult::Invalid);
+                }
+                if let Some(name) = name {
+                    parent = open_relative(&parent, name, false, false, stop).map_err(failed)?;
+                }
+            }
+            Ok(parent)
+        };
+    let source_parent = folder(source_folders, |_| MoveResult::Identity)?;
+    let source = create_relative(
+        raw(&source_parent),
+        source_name,
+        DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        FILE_OPEN,
+        FILE_OPEN_REPARSE_POINT | FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+    )
+    .map_err(|_| MoveResult::Identity)?;
+    let tag = query::<FILE_ATTRIBUTE_TAG_INFORMATION>(&source, FileAttributeTagInformation, stop)
+        .map_err(|_| MoveResult::Identity)?;
+    if tag.ReparseTag != 0
+        || tag.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0) != 0
+    {
+        return Err(MoveResult::Identity);
+    }
+    let (volume_serial, file_id) = id_of(&source).map_err(|_| MoveResult::Identity)?;
+    let (volume_serial, file_id) = crate::bootstrap::Identity {
+        volume_serial,
+        file_id,
+    }
+    .hex();
+    if (volume_serial.as_str(), file_id.as_str()) != identity {
+        return Err(MoveResult::Identity);
+    }
+    let parent = folder(target_folders, |status| MoveResult::Failed(hresult(status)))?;
+    if same_file(&parent, target_name, &source) {
+        return Err(MoveResult::CaseOnly);
+    }
+    Ok(MoveChecked {
+        source,
+        parent,
+        name: target_name.clone(),
+    })
+}
+
+impl MoveChecked {
+    /// One classic rename without replace on the checked source handle (plan.md D8). It does not stop.
+    pub(crate) fn rename(self) -> MoveResult {
+        let status = rename_as(
+            &self.parent,
+            &self.source,
+            &self.name,
+            FileRenameInformation,
+            0,
+        );
+        if status.is_ok() {
+            return MoveResult::Moved;
+        }
+        // SAFETY: `RtlNtStatusToDosError` reads only its argument.
+        match WIN32_ERROR(unsafe { RtlNtStatusToDosError(status) }) {
+            ERROR_ALREADY_EXISTS | ERROR_FILE_EXISTS => MoveResult::TargetExists,
+            _ => MoveResult::Failed(hresult(status)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1734,6 +1863,250 @@ mod tests {
             drop(checked);
             assert_eq!(identity(&git.join("index")), lock);
             assert!(!git.join("index.lock").exists());
+        }
+    }
+
+    /// Feature 013 T046: the `fileMove` check and the rename without replace (contract Δ4, plan.md D8).
+    mod file_move {
+        use std::path::{Path, PathBuf};
+
+        use windows::Win32::Foundation::{
+            STATUS_ACCESS_DENIED, STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND,
+            STATUS_SHARING_VIOLATION,
+        };
+
+        use super::super::{MoveChecked, MoveResult, check_move, hresult};
+        use super::{RENAMES, RUN};
+        use crate::file_facts::tests::set_private_tag;
+        use crate::jobs::tests::Fixture;
+        use crate::process_requests::tests::junction;
+
+        /// A worktree root with a `.git` folder, and `a.txt` with the bytes `a`.
+        fn worktree() -> (Fixture, PathBuf) {
+            let fixture = Fixture::new();
+            let root = fixture.path("repo");
+            std::fs::create_dir_all(root.join(".git")).expect("Git directory");
+            std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+            (fixture, root)
+        }
+
+        fn identity(path: &Path) -> (String, String) {
+            crate::bootstrap::read_identity(path)
+                .expect("identity")
+                .hex()
+        }
+
+        fn names(path: &str) -> Vec<String> {
+            path.split('/').map(str::to_string).collect()
+        }
+
+        fn check(
+            root: &Path,
+            from: &str,
+            to: &str,
+            bound: &(String, String),
+        ) -> Result<MoveChecked, MoveResult> {
+            let git = root.join(".git");
+            check_move(
+                root,
+                &[&git, &git],
+                &names(from),
+                &names(to),
+                (&bound.0, &bound.1),
+                &RUN,
+            )
+        }
+
+        fn moved(root: &Path, from: &str, to: &str, bound: &(String, String)) -> MoveResult {
+            check(root, from, to, bound).map_or_else(|result| result, MoveChecked::rename)
+        }
+
+        /// Contract Δ4: `replace = false`. An existing file or folder at the target refuses `target-exists`, and both stay.
+        #[test]
+        fn a_move_without_replace_refuses_an_existing_target_and_keeps_both_files() {
+            let (_fixture, root) = worktree();
+            std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+            std::fs::create_dir(root.join("c")).expect("c");
+            let (a, b) = (identity(&root.join("a.txt")), identity(&root.join("b.txt")));
+            for target in ["b.txt", "c"] {
+                RENAMES.with(|count| count.set(0));
+                assert_eq!(
+                    moved(&root, "a.txt", target, &a),
+                    MoveResult::TargetExists,
+                    "{target}"
+                );
+                assert_eq!(
+                    RENAMES.with(std::cell::Cell::get),
+                    1,
+                    "one rename, {target}"
+                );
+            }
+            assert_eq!(std::fs::read(root.join("a.txt")).expect("a.txt"), b"a");
+            assert_eq!(std::fs::read(root.join("b.txt")).expect("b.txt"), b"b");
+            assert_eq!(identity(&root.join("a.txt")), a);
+            assert_eq!(identity(&root.join("b.txt")), b);
+            assert!(root.join("c").is_dir());
+        }
+
+        /// Plan.md D8: the checked handle moves into an existing folder, and the file keeps its ID and bytes.
+        #[test]
+        fn a_move_renames_the_checked_file_into_an_existing_folder() {
+            let (_fixture, root) = worktree();
+            std::fs::create_dir(root.join("sub")).expect("sub");
+            let a = identity(&root.join("a.txt"));
+            assert_eq!(moved(&root, "a.txt", "sub/x.txt", &a), MoveResult::Moved);
+            assert!(!root.join("a.txt").exists());
+            assert_eq!(identity(&root.join("sub").join("x.txt")), a);
+            assert_eq!(
+                std::fs::read(root.join("sub").join("x.txt")).expect("x.txt"),
+                b"a"
+            );
+            // A 1-unit name makes the shortest rename buffer.
+            assert_eq!(moved(&root, "sub/x.txt", "y", &a), MoveResult::Moved);
+            assert_eq!(identity(&root.join("y")), a);
+        }
+
+        /// Contract Δ4 `identity`: another file ID, a folder, a link, a tagged file, an absent source, or a reparse point
+        /// on the source path. Nothing moves.
+        #[test]
+        fn a_move_refuses_identity_for_another_file_a_folder_a_link_and_an_absent_source() {
+            let (fixture, root) = worktree();
+            std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+            std::fs::create_dir(root.join("folder")).expect("folder");
+            let outside = fixture.path("outside");
+            std::fs::create_dir(&outside).expect("outside");
+            std::fs::write(outside.join("a.txt"), b"o").expect("outside file");
+            let b = identity(&root.join("b.txt"));
+            let mut cases = vec![
+                ("a.txt", b.clone()),
+                ("folder", identity(&root.join("folder"))),
+                ("absent.txt", b.clone()),
+            ];
+            if junction(&root.join("linked"), &outside) {
+                cases.push(("linked", identity(&outside)));
+                cases.push(("linked/a.txt", identity(&outside.join("a.txt"))));
+            } else {
+                println!(
+                    "SKIP fileMove junction source: missing capability ntfs-junction (unverified)"
+                );
+            }
+            std::fs::write(root.join("tagged.txt"), b"t").expect("tagged");
+            let tagged = identity(&root.join("tagged.txt"));
+            if set_private_tag(&root.join("tagged.txt")) {
+                cases.push(("tagged.txt", tagged));
+            } else {
+                println!(
+                    "SKIP fileMove tagged source: missing capability reparse-tag (unverified)"
+                );
+            }
+            for (from, bound) in cases {
+                RENAMES.with(|count| count.set(0));
+                assert_eq!(
+                    moved(&root, from, "new.txt", &bound),
+                    MoveResult::Identity,
+                    "{from}"
+                );
+                assert_eq!(RENAMES.with(std::cell::Cell::get), 0, "no rename, {from}");
+            }
+            assert!(!root.join("new.txt").exists());
+            assert_eq!(
+                std::fs::read(outside.join("a.txt")).expect("outside file"),
+                b"o"
+            );
+        }
+
+        /// Plan.md D8 `case-only`: a target that opens to the source. Windows would rename the letter case, so nothing runs.
+        #[test]
+        fn a_target_that_opens_to_the_source_refuses_case_only() {
+            let (_fixture, root) = worktree();
+            std::fs::hard_link(root.join("a.txt"), root.join("h.txt")).expect("hard link");
+            let a = identity(&root.join("a.txt"));
+            for target in ["A.txt", "h.txt"] {
+                RENAMES.with(|count| count.set(0));
+                assert_eq!(
+                    moved(&root, "a.txt", target, &a),
+                    MoveResult::CaseOnly,
+                    "{target}"
+                );
+                assert_eq!(RENAMES.with(std::cell::Cell::get), 0, "no rename, {target}");
+            }
+            let mut listed: Vec<String> = std::fs::read_dir(&root)
+                .expect("listing")
+                .map(|entry| {
+                    entry
+                        .expect("entry")
+                        .file_name()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            listed.sort();
+            assert_eq!(
+                listed,
+                [".git", "a.txt", "h.txt"],
+                "the disk name keeps its letter case"
+            );
+        }
+
+        /// Contract Δ4 `failed{hresult}`: `HRESULT_FROM_WIN32` of the `RtlNtStatusToDosError` code.
+        /// Win32 5 and 32 are the measured statuses of `only_the_not_supported_codes_give_the_classic_replace`.
+        #[test]
+        fn a_failed_target_folder_or_rename_gives_the_hresult_of_its_status() {
+            for (status, expected) in [
+                (STATUS_ACCESS_DENIED, 0x8007_0005u32),
+                (STATUS_SHARING_VIOLATION, 0x8007_0020),
+                (STATUS_OBJECT_NAME_NOT_FOUND, 0x8007_0002),
+                (STATUS_OBJECT_PATH_NOT_FOUND, 0x8007_0003),
+            ] {
+                assert_eq!(hresult(status), expected, "{:#x}", status.0);
+            }
+            let (fixture, root) = worktree();
+            let a = identity(&root.join("a.txt"));
+            assert_eq!(
+                moved(&root, "a.txt", "missing/x.txt", &a),
+                MoveResult::Failed(hresult(STATUS_OBJECT_NAME_NOT_FOUND)),
+                "an absent target folder"
+            );
+            let outside = fixture.path("outside");
+            std::fs::create_dir(&outside).expect("outside");
+            if junction(&root.join("linked"), &outside) {
+                let result = moved(&root, "a.txt", "linked/x.txt", &a);
+                assert!(
+                    matches!(result, MoveResult::Failed(code) if code >> 16 == 0x8007),
+                    "a junction folder: {result:?}"
+                );
+                assert!(!outside.join("x.txt").exists());
+            } else {
+                println!(
+                    "SKIP fileMove junction target: missing capability ntfs-junction (unverified)"
+                );
+            }
+            // The removed folder stays open by the check, so the rename itself fails.
+            std::fs::create_dir(root.join("gone")).expect("gone");
+            let checked = check(&root, "a.txt", "gone/x.txt", &a).expect("check");
+            std::fs::remove_dir(root.join("gone")).expect("remove the target folder");
+            RENAMES.with(|count| count.set(0));
+            let result = checked.rename();
+            assert!(
+                matches!(result, MoveResult::Failed(code) if code >> 16 == 0x8007),
+                "a removed folder: {result:?}"
+            );
+            assert_eq!(RENAMES.with(std::cell::Cell::get), 1);
+            assert_eq!(identity(&root.join("a.txt")), a, "the source stays");
+        }
+
+        /// The check refuses a folder with the identity of the Git directory on either path, before any rename.
+        #[test]
+        fn a_git_folder_on_a_path_gives_invalid() {
+            let (_fixture, root) = worktree();
+            std::fs::write(root.join(".git").join("x"), b"x").expect(".git/x");
+            let a = identity(&root.join("a.txt"));
+            let x = identity(&root.join(".git").join("x"));
+            RENAMES.with(|count| count.set(0));
+            assert_eq!(moved(&root, "a.txt", ".git/y", &a), MoveResult::Invalid);
+            assert_eq!(moved(&root, ".git/x", "y.txt", &x), MoveResult::Invalid);
+            assert_eq!(RENAMES.with(std::cell::Cell::get), 0);
+            assert!(root.join("a.txt").exists() && root.join(".git").join("x").exists());
         }
     }
 

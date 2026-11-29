@@ -1205,6 +1205,77 @@ pub mod reply {
         })
     }
 
+    fn shell_open_result(call_id: &str, result: p::ShellOpenResultResult) -> Value {
+        encode(p::ProcessReply::ShellOpenGroup(p::ShellOpenGroup::Result {
+            call_id: field(call_id),
+            result,
+            type_: "shellOpen".into(),
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: the walk found no entry.
+    pub fn shell_open_absent(call_id: &str) -> Value {
+        shell_open_result(call_id, p::ShellOpenResultResult::Absent)
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: a refusal of the walk or of the launch.
+    pub fn shell_open_refused(call_id: &str, reason: p::ShellOpenRefusedReason) -> Value {
+        encode(p::ProcessReply::ShellOpenGroup(
+            p::ShellOpenGroup::Refused {
+                call_id: field(call_id),
+                reason,
+                result: "refused".into(),
+                type_: "shellOpen".into(),
+            },
+        ))
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: the end of the launch.
+    pub fn shell_open(call_id: &str, launched: crate::process_requests::Launched) -> Value {
+        use crate::process_requests::Launched as L;
+        use p::ShellOpenRefusedReason as R;
+        match launched {
+            L::Opened => shell_open_result(call_id, p::ShellOpenResultResult::Opened),
+            L::Canceled => shell_open_result(call_id, p::ShellOpenResultResult::Canceled),
+            L::Dangerous => shell_open_refused(call_id, R::Dangerous),
+            L::NoEditVerb => shell_open_refused(call_id, R::NoEditVerb),
+            L::Failed(hresult) => {
+                encode(p::ProcessReply::ShellOpenGroup(p::ShellOpenGroup::Failed {
+                    call_id: field(call_id),
+                    hresult,
+                    result: "failed".into(),
+                    type_: "shellOpen".into(),
+                }))
+            }
+        }
+    }
+
+    /// Feature 013 contract Δ4 `fileMove`. A Git folder on a path is a field refusal, not a reply reason.
+    pub fn file_move(call_id: &str, result: crate::file_replace::MoveResult) -> Value {
+        use crate::file_replace::MoveResult as V;
+        use p::FileMoveRefusedReason as R;
+        let reason = |reason| p::FileMoveGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            type_: "fileMove".into(),
+        };
+        encode(p::ProcessReply::FileMoveGroup(match result {
+            V::Moved => p::FileMoveGroup::Moved {
+                call_id: field(call_id),
+                type_: "fileMove".into(),
+            },
+            V::TargetExists => reason(R::TargetExists),
+            V::Identity => reason(R::Identity),
+            V::CaseOnly => reason(R::CaseOnly),
+            V::Failed(hresult) => p::FileMoveGroup::Failed {
+                call_id: field(call_id),
+                hresult,
+                type_: "fileMove".into(),
+            },
+            V::Invalid => return refused(call_id, p::RefusedCode::InvalidRequest),
+        }))
+    }
+
     /// Feature 003 contract Δ6 `terminal`: the console started.
     pub fn terminal_started(call_id: &str) -> Value {
         encode(p::ProcessReply::TerminalGroup(p::TerminalGroup::Started {

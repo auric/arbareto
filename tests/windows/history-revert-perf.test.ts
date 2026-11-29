@@ -82,6 +82,7 @@ const short = (oid: string) => oid.slice(0, 12);
 
 const KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = {
   Enter: { key: "Enter", code: "Enter", vk: 0x0d, text: "\r" },
+  Escape: { key: "Escape", code: "Escape", vk: 0x1b },
   Home: { key: "Home", code: "Home", vk: 0x24 },
   ArrowDown: { key: "ArrowDown", code: "ArrowDown", vk: 0x28 },
   F5: { key: "F5", code: "F5", vk: 0x74 },
@@ -288,6 +289,14 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
   type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog };
+  // CDP `Network.enable` keeps response bodies in a bounded buffer. A 10,000-file reply outgrows the default (revert-perf.test.ts).
+  const NETWORK_BUFFERS = { maxTotalBufferSize: 512 * MIB, maxResourceBufferSize: 256 * MIB };
+  // WebView2 keeps one inspector entry per request until `Network.disable` (research.md R7 "T046 harness faults"). Call it only between cycles: the test reads no body of an earlier cycle.
+  async function freshNetwork(s: Session): Promise<void> {
+    await s.c.send("Network.disable");
+    await s.c.send("Network.enable", NETWORK_BUFFERS);
+  }
+  const filterField = `document.querySelector('input[aria-label=${js(PROBE_FIELD)}]')`;
   let starts = 0;
   async function session(label: string, repo: string, head: string): Promise<Session> {
     if (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${repo}`);
@@ -303,8 +312,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     const c = await connectPage(port, MAX_WAIT_MS);
     sockets.add(c);
     const ipc = await watchIpc(c);
-    // CDP `Network.enable` keeps response bodies in a bounded buffer. A 10,000-file reply outgrows the default (revert-perf.test.ts).
-    await c.send("Network.enable", { maxTotalBufferSize: 512 * MIB, maxResourceBufferSize: 256 * MIB });
+    await c.send("Network.enable", NETWORK_BUFFERS);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(app.pid, "Select Folder", ControlType.Button, invoke);
@@ -317,6 +325,12 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     expect(await c.evaluate<boolean>(PAGE)).toBe(true);
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
     await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && !!document.querySelector('[data-history-list] [role=option][data-row-id="${head}"]')`, (v) => v, OPEN_WAIT_MS);
+    // The first non-empty filter text costs one style and layout pass of 60 to 200 ms per session (research.md R7 "T046 harness faults"). It must not fall into an SC-005 window.
+    await focusOn(c, filterField, "the History filter");
+    await press(c, "x");
+    await until<string>(c, "the x in the History filter", `${filterField}.value`, (v) => v === "x");
+    await press(c, "Escape");
+    await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
     return { app, c, ipc };
   }
   async function end(s: Session): Promise<void> {
@@ -470,6 +484,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             for (let run = 0; run <= RUNS + 1; run++) {
               step(`${a.key}-${size.n}-run-${run}`);
               const probe = run === RUNS + 1;
+              await freshNetwork(s);
               await target(s, a.commit(w), size.n);
               const r = await runOnce(s, a.key, 0, a.title(short(a.commit(w)), size.n, w), probe, clean);
               if (r.inputs) {
@@ -530,6 +545,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           for (let run = 0; run <= RUNS + 1; run++) {
             step(`${a.key}-limit-run-${run}`);
             const probe = run === RUNS + 1;
+            await freshNetwork(s);
             await target(s, a.commit(w), LIMIT_FILES);
             const r = await runOnce(s, a.key, 0, title, probe, clean, LIMIT_RUN_MS);
             const grown = await growth(sampler, r.confirmAt, r.endAt);
@@ -558,6 +574,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           for (let run = 0; run <= RUNS; run++) {
             step(`${a.key}-limit-cancel-${run}`);
             const runs = s.ipc.finished("run_workbench").length;
+            await freshNetwork(s);
             await target(s, a.commit(w), LIMIT_FILES);
             await press(s.c, a.key);
             await until<boolean>(s.c, "the review", reviewed, (v) => v, LIMIT_RUN_MS);

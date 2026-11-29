@@ -476,6 +476,30 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Since 012 (2026-11-28), the review target digest runs up to 8 frames at once. The 008 review gets the same change. No 008 document states a one-frame rule for it, so the 008 T083 test now counts the target digest apart from the other digest reads.
 - Harness finding: an ArrowDown from the History Index row sometimes leaves no selected row, and the next ArrowDown selects a row two places further. The T046 walk starts again from Home and prints each walk as an OBSERVATION line. It is not diagnosed.
 
+### T046 harness faults (2026-11-29)
+
+- Source: a CDP probe on the app-folder copy (`arbareto.exe` SHA-256 FAA72C7C…), local scratch. Both faults come from the test harness, not from the 012 product code.
+- Fault 1, memory climb at 10,000 files: the test sends CDP `Network.enable` with 512 MiB and 256 MiB buffers and never sends `Network.disable`. Each of the 9,999 Shift+Down presses sends one `readCommitFile`. The WebView2 inspector keeps one entry per request until `Network.disable`.
+- OBSERVATION probe: with Network on, the renderer grew by 114 to 129 MiB per marks cycle (471, 586, 714 MiB). `Network.disable` freed 475 MiB (239 MiB after it). With Network off, the renderer stayed flat (271, 266, 278 MiB). The V8 heap (about 21 MiB used) and the DOM counters (1,200 nodes, 391 listeners) stayed flat in both modes.
+- Fix 1: before `target()`, each marks cycle sends `Network.disable`, then `Network.enable` with the same buffers. Each body that the test reads belongs to the current cycle: the F5 `readWorkspace` request body and the `readHistoryRows` replies of `refreshed()`, and the review and run replies of `runOnce()` and of the Cancel loop.
+- Fault 2, slow first inputs: the first non-empty text in the History filter costs one 60 to 200 ms style and layout pass, once per session. It also occurs with 1 file, so the 012 review is not the cause.
+- OBSERVATION probe, 1,000 files, action 1: cold, the first SC-005 window had p95 200 ms and max 200 ms. After one "x" and Escape, the next window had p95 32 ms and max 32 ms. The two long animation frames of about 200 ms were style and layout only, with no script.
+- Fix 2: after the History rows show, each app session types one "x" in the History filter and clears it with Escape. The budgets and the SC-005 windows stay unchanged. T072 traces the product cost.
+
+### T046 reruns after the harness fix (2026-11-29)
+
+- App-folder copy under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 faa72c7c6645610a385ced34ab274a4fe6a45063dbe07d8aa9d0f60581dbd46d, `arbareto-git.exe` SHA-256 4b86d25503bc72aa84253479a86d19d8e0d8a41184ef733b3db083e9ba8cc9cf. Each run printed `ORIGIN` with this SHA-256. Each run started through the test gate with `ARBARETO_APP_DIR`, `ARBARETO_PROFILE_ROOT`, and `ARBARETO_PERF_SAMPLES_DIR` in local scratch.
+- Commands: `bun test tests/windows/history-revert-perf.test.ts -t "on 1,000 files"`, then `-t "action 3 .* 10,000 files"`, then `-t "action 1 .* 10,000 files"`. Each run: 1 pass, 0 fail.
+- After each run, the installed 0.1.5 `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106.
+- 1,000 files, medians of 10 (ms): action 1 B1 7.7, B2 1,386.3 (3,000), B4 16,806.6 (30,000), B5 17,076.8. Action 3 B1 7.1, B2 1,354.5 (3,000), B4 16,598.6 (30,000), B5 16,862.9.
+- OBSERVATION T046: SC-005, 1,000 files: action 1 review 13 inputs, p95 40 ms, max 40 ms, first inputs 24 and 40 ms. Action 1 run 153 inputs, p95 16 ms, max 24 ms. Action 3 review 11 inputs, p95 32 ms, max 32 ms. Action 3 run 153 inputs, p95 16 ms, max 24 ms. The 2026-11-28 run before the fix had an action 1 review p95 of 112 ms.
+- 10,000 files, B4 medians of 10: action 3 213,208.8 ms, action 1 221,107.1 ms (budget 282,000 ms). B6 action 3: stop median 22.0 ms (1,000), outcome max 65.5 ms (5,000). B6 action 1: stop median 20.3 ms, outcome max 310.8 ms.
+- OBSERVATION T046: SC-005, 10,000 files: action 3 review 150 inputs, p95 16 ms, max 40 ms; run 1,899 inputs, p95 16 ms, max 24 ms. Action 1 review 151 inputs, p95 16 ms, max 40 ms; run 2,232 inputs, p95 16 ms, max 24 ms.
+- OBSERVATION T046: B7, process tree `before5sMedian` (MiB) for runs 0 to 11. Action 3: 1,310.0, 1,402.8, 1,446.5, 1,465.0, 1,598.6, 1,554.0, 1,529.5, 1,525.9, 1,552.9, 1,593.2, 1,590.3, 1,616.5. Action 1: 1,334.2, 1,366.9, 1,405.1, 1,526.0, 1,532.0, 1,606.0, 1,537.3, 1,541.9, 1,555.4, 1,630.3, 1,604.3, 1,608.2.
+- B7 growth from the median: action 3 61.0 to 214.9 MiB (run 0 214.9, budget 400), action 1 62.2 to 200.4 MiB (run 0 200.4, budget 400). Retained from the median: at most 12.7 MiB (budget 32; run 0 6.3 MiB, budget 164). Every run is within its B7 bound.
+- Result: the climb of the 2026-11-28 action 3 run (1,160 to 3,035 MiB) is gone. The base rises by about 290 MiB over the first 4 to 5 runs, then stays between about 1,525 and 1,630 MiB. The early rise is not diagnosed.
+- Not rerun on this build: the 1, 100, and 100 merged file cases. B8 passed on this build in a run of 2026-11-28 (local scratch), with no R7 record.
+
 ### T029 snapshot probe (2026-11-26)
 
 - Commit fecbe41d. Result: the History view does not always hold a current `snapshotId`. The first status read can still run when the user presses R in History.

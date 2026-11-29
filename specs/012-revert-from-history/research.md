@@ -248,7 +248,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 
 ## R7 Evidence log
 
-Tasks T010, T026, T028, T029, T040, T041, T043, T048, T049, and T050 add their dated results here, with the host build and the versions.
+Tasks T010, T026, T028, T029, T040, T041, T043, T048, T049, T050, T051, and T052 add their dated results here, with the host build and the versions.
 
 ### T010 Git fact gate (2026-11-25)
 
@@ -468,11 +468,11 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - B8, one 1 GiB file: action 2 median 14,292.0 ms, action 4 median 14,207.2 ms (budget 30,000 ms). The service growth stayed at or below 32.2 MiB in every run (budget 64 MiB).
 - SC-005 probe runs: every review and run kept p95 at or below 88 ms and the maximum at or below 88 ms (targets 100 ms and 500 ms).
 - Product finding: B2 misses at 1,000 files for actions 1 and 3 (about 4.7 s against 3 s). The budget stays; the finding goes to the user.
-- Product finding: at the limit of 10,000 marked files, the action 1 review fails with `review_workbench` state `failed`, code `DEADLINE`. The status bar shows "Revert this commit's change in 10,000 files is unavailable." Two runs gave the same result. B4, B6, and B7 at the limit, and action 3 at the limit, have no measurement yet.
+- Product finding: at the limit of 10,000 marked files, the action 1 review fails with `review_workbench` state `failed`, code `DEADLINE`. The status bar shows "Revert this commit's change in 10,000 files is unavailable." Two runs gave the same result. B4, B6, and B7 at the limit, and action 3 at the limit, have no measurement yet. Closed on 2026-11-29: after the B2 fix, R7 "T046 reruns after the harness fix" and "T049 packaged run" measure the limit.
 - B2 analysis (2026-11-28): at 1,000 files, the confirmation took 4.95 s after the T046 `git reset --hard` restore, and 1.5 s with no file rewritten. The `review_workbench` IPC time equals the confirmation time minus about 25 ms, so the renderer is not the cause.
 - B2 analysis: the cost per file is the first content read of a file that git.exe just wrote. One read at a time cost 2.3 to 3.4 ms per file. Parallel first reads cost 0.63 ms per file at 4 at a time, 0.46 ms at 8, and 0.28 ms at 16. The OS cause is unproven.
 - B2 analysis: the review digested its targets in one file-facts request at a time. At 10,000 files, the whole review passed the 30 s request read timer (`READ_DEADLINE_MS`), which gave `DEADLINE`. The timer stays, because no approved budget allows a review above 30 s.
-- B2 fix (T046): the review digests the targets in `MULTI_FILE_PROOF_CONCURRENCY` (8) requests at once, as the 008 run does. A set of more than one path batch reads the index once (contract Δ3, the 008 one-read rule). The path batches keep a running unit total. The second `cat-file --batch-check` asks only for object IDs that the first did not size. The packaged T046 rerun is open.
+- B2 fix (T046): the review digests the targets in `MULTI_FILE_PROOF_CONCURRENCY` (8) requests at once, as the 008 run does. A set of more than one path batch reads the index once (contract Δ3, the 008 one-read rule). The path batches keep a running unit total. The second `cat-file --batch-check` asks only for object IDs that the first did not size. The packaged T046 reruns passed on 2026-11-29 (R7 "T046 reruns after the harness fix").
 - Since 012 (2026-11-28), the review target digest runs up to 8 frames at once. The 008 review gets the same change. No 008 document states a one-frame rule for it, so the 008 T083 test now counts the target digest apart from the other digest reads.
 - Harness finding: an ArrowDown from the History Index row sometimes leaves no selected row, and the next ArrowDown selects a row two places further. The T046 walk starts again from Home and prints each walk as an OBSERVATION line. It is not diagnosed.
 
@@ -498,12 +498,12 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - OBSERVATION T046: B7, process tree `before5sMedian` (MiB) for runs 0 to 11. Action 3: 1,310.0, 1,402.8, 1,446.5, 1,465.0, 1,598.6, 1,554.0, 1,529.5, 1,525.9, 1,552.9, 1,593.2, 1,590.3, 1,616.5. Action 1: 1,334.2, 1,366.9, 1,405.1, 1,526.0, 1,532.0, 1,606.0, 1,537.3, 1,541.9, 1,555.4, 1,630.3, 1,604.3, 1,608.2.
 - B7 growth from the median: action 3 61.0 to 214.9 MiB (run 0 214.9, budget 400), action 1 62.2 to 200.4 MiB (run 0 200.4, budget 400). Retained from the median: at most 12.7 MiB (budget 32; run 0 6.3 MiB, budget 164). Every run is within its B7 bound.
 - Result: the climb of the 2026-11-28 action 3 run (1,160 to 3,035 MiB) is gone. The base rises by about 290 MiB over the first 4 to 5 runs, then stays between about 1,525 and 1,630 MiB. The early rise is not diagnosed.
-- Not rerun on this build: the 1, 100, and 100 merged file cases. B8 passed on this build in a run of 2026-11-28 (local scratch), with no R7 record.
+- Not rerun on this build: the 1, 100, and 100 merged file cases. B8 passed on this build in a run of 2026-11-28 (local scratch), with no R7 record. T049 reran all cases on 2026-11-29 (R7 "T049 packaged run").
 
 ### T048 independent review (2026-11-29)
 
 - Scope: the WP1 to WP7 diff up to 685c9ee0. The reviewer did not review the test bodies, the WSL, packaged, and perf tests, the schema files, or the contract deltas.
-- Result: no CRITICAL and no HIGH finding. 1 MEDIUM fixed, 2 LOW open, 3 LOW fixed.
+- Result: no CRITICAL and no HIGH finding. 1 MEDIUM fixed, 2 LOW open, 3 LOW fixed. Task T073 holds finding 2 since 2026-11-29.
 - Finding 1 (MEDIUM, destructive path, fixed): a failed write of one path of a file did not stop the delete of the other path. Cause: `runRevert` in `revert.ts` stops the deletes only for a stopped run (`stopped`, `staleStop`). A per-file `stale`, `refused`, or `error` reply of `fileReplace` sets neither. Case: a reverted or reset rename writes the old path and deletes the new path. Another program creates the old path, the write replies `stale`, and the delete still removes the new path. No copy of the file stays, against spec SC-008.
 - Remedy 1: the delete loop sends no delete for an `entryId` whose `checkout` or `bytes` write has a reply other than `replaced`. The kept path keeps its bound bytes, and the fresh read gives `unstaged-only` (data-model §9). Data-model §9 gives no code to a delete that never went out without `staleStop`. When the blocking reply is `stale`, the old path differs from its bound facts, so the file folds to `changed-outside` and shows no delete code.
 - 008 impact of remedy 1: none. Only `history-revert.ts` `planOf` makes a `write: delete`. The 008 plans have `write: null`, so the 008 runs send no delete.
@@ -610,6 +610,32 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Changes: the six actions do not refresh History at their run end (spec FR-042, plan.md D10). A delete path is `reverted` only after a `deleted` reply (F2, data-model §9). The focus falls back to the file tree when the opener row is gone (F5). The confirm path lists are Tab stops with names. Cherry-pick and reset runs show their own running and expiry texts (plan.md D11). A staged rename outside the row's pair refuses for actions 1 and 3 and both line directions (T019, T062).
 - `bun run test:contracts`: 7263 pass, 0 fail. `bun run test:fast`: 7467 tests, exit 0. WP3 suites: 136 pass, 0 fail. 008 revert suites: 225 pass, 0 fail.
 - Controls: an unconditional `refreshHistory` gives 2 FR-042 tests red. A null focus fallback gives the F5 test red. An always-`reverted` delete gives the F2 test red. With the staged-rename check off, both rename tests are red.
+
+### T051 converge (2026-11-29)
+
+- Commit f7a7e5a6. `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY` and `SPECIFY_FEATURE_NO_PERSIST=1`. No test and no app ran.
+- Inventory: FR-001 to FR-066 with FR-022a, SC-001 to SC-013, the plan.md touch points, and constitution 4.1.0. Each item maps to a ticked task with a recorded run, except T045, T049, T066, and the LOW tasks.
+- Not compared line by line: the plan.md D11 texts and `history-revert-text.ts`. The T033 and T040 runs cover the modal texts.
+- Code read: every data-model §8 reason is in `history-revert.ts`, `revert.ts`, or `errors.ts`. Every test file of the coverage table exists. The Git and contract files are in `tests/groups.json`; `test:windows` runs `tests/windows` by folder. The Rust gate accepts `Mutation::RevertFiles` for `permanent` only. The scope `commitFileList` exists.
+- Behavior claims rest on the recorded runs of T026, T040, T048, T049, and T050, not on a new run.
+- Result: one LOW gap, appended as T073 (FR-030, FR-062 partial; T048 finding 2).
+- Waiting for the user, not new tasks: T049 (the 008 revert-perf first-session stall on WebView2 158) and T045 (SC-012 at text sizes 150% and 225%; agents never change the Windows Text size).
+- Not appended: two overlapping `readCommitFile` calls on one listing (T048, unverified). The read scheduler cancels the older read of the same selection, so only a continuation after the cancel can keep a second patch. No run shows it.
+- Not appended: `requests.reset` drops the `readsSettled` waiters by design. A newer open or service session replaces their requests (`requests.ts`).
+- Not appended: R6 risks 1 and 3 stay unverified. In both cases Arbareto refuses where `ort` differs, so no data is at risk.
+- Open: code review finding F10 (R7 "Review fix round 901325be"). No 012 document states it, so converge cannot assess it.
+
+### T052 analyze (2026-11-29)
+
+- Commit f7a7e5a6 plus the T051 changes. Full `/speckit-analyze` of spec.md, plan.md, tasks.md, data-model.md, contracts/operations.md, quickstart.md, and research.md against constitution 4.1.0.
+- Result: no CRITICAL and no HIGH finding. Every FR and SC has at least one task.
+- Fixed (MEDIUM, doc consistency): plan.md row VI and its summary line still waited for the T049 runs. The open T045 said "Done". The T048 task line said that T046 and T047 stay open. "Open research.md fixes" said that R7 still gets the T045 rows. The coverage rows and the dependency list lacked T073. The organization line lacked Phase 10.
+- Fixed (MEDIUM, doc consistency): R7 "T045 and T046 packaged runs" and "T046 reruns after the harness fix" still named open reruns and limit measurements. Each now points to its later record. The T048 record now names T073.
+- Cross checks: plan.md "Budgets" B1 to B8, spec SC-010, and the R7 budget columns agree. The held-back delete rule of spec FR-039 and SC-008 agrees with data-model §9 and R7 "T048 independent review".
+- Open (MEDIUM): T048 covered the product code only, not the test bodies or the WSL, packaged, and perf tests (constitution "Delivery Gates", one independent review).
+- Open (MEDIUM): T055 stays unticked, but its analyze ran. spec.md "Session 2026-11-25 (analyze)" records its findings and decisions.
+- Open (MEDIUM): code review finding F10 has no 012 record.
+- Open (LOW): T069 cites `Workbench.tsx:1581`. A `requests` binding is now at line 1584. This run did not prove that it is the unused name. The T020 text "a stale earlier write that blocks the deletes" predates the narrower SC-008 wording "stops the whole run". The checklist items "Written for non-technical stakeholders" and "Success criteria are technology-agnostic" stay open.
 
 ## R8 Windows path names (005 research R19)
 

@@ -149,6 +149,7 @@ Every argument array starts with the prefix `--no-lazy-fetch --no-optional-locks
 
 More rules:
 - Added and deleted sides pass Git's literal `/dev/null` side (R3 B5). They stay enabled.
+- Windows path names (005 contract Δ3, spec FR-060): on the native Windows route, every path of the argument array, old paths included, passes `windowsPathspecRefusal` (`pathspecRefused`, `file-tools.ts`) after the row refusals and before any Git process. A refused path gives `path`.
 - The two working variants first run `diff --quiet --no-ext-diff --no-textconv -M -l1000 <rev> -- <paths>`. Exit 0 refuses `no-difference`. Exit 1 launches. Any other exit gives `GIT_FAILED` (`git-diff(1)` `--exit-code`/`--quiet`). Probe P3 (T006) confirmed that Git runs the clean filter here and exits 0 when the cleaned working file equals the blob. So the clean filter is in the trust class `difftool`.
 - A type-changed row gives one helper call with the link target text as one side (probe P9, T011). The variants refuse it.
 - Git exits 0 when the tool exits 1. Arbareto does not pass `--trust-exit-code` (probe P10, T012), so a tool exit is not a Git failure. A child exit other than 0 is therefore a Git failure.
@@ -210,6 +211,7 @@ Contract:
 - Bytes: `cat-file --filters --path=<path> <blob>` (`blobFilterProofArgs`, `commands.ts:446-447`) under the `read` policy, gated by trust class `revision`. The output streams into a file opened with `wx`.
 - Size: `REVISION_FILE_BYTES` (512 MiB). Above it, `OUTPUT_LIMIT`, and the partial file is removed.
 - Refused rows: deleted, submodule, link.
+- Windows path names (005 contract Δ3, spec FR-060): the `name` check comes first. On the native Windows route, a valid name then passes `pathspecRefused` on the whole path before `cat-file`, else `path`.
 - Cleanup: at shell start, the shell tries a named mutex per `<sessionId>` (`take_mutex`, `settings.rs:1414-1424`). When it gets the mutex, the session is dead, and its folder goes. There is no cleanup at exit.
 
 ### D7 Save as… (Ctrl+S)
@@ -231,6 +233,7 @@ Contract:
 - One file: the shell creates a sibling `.<name>.<uuid>.arbareto-save` below the kept handle with create-new, writes the streamed bytes, then renames it over the target (the dialog prompt was the consent). Cancel or a failure removes the temp file, and the target stays unchanged.
 - Several files: the layout is the paths below the longest common folder, by component. Every component of each target passes `isComponent`, else the action refuses `name` before any write. Any existing target refuses the whole action with `exists` and lists the targets before any write. The shell writes through the no-reparse walk below the kept folder handle, with create-new, and creates folders. Cancel, or a failure to create a file or a folder, removes every file and empty folder that this action created.
 - Bytes and trust as in D6: class `revision`, the component rule, and refusals for submodule, link, and deleted rows. A folder row never reaches the service: the History listing runs `diff-tree -r` without `-t`, and the view makes Save as unavailable on a folder row.
+- Windows path names (005 contract Δ3, spec FR-060): `name` comes first, as for "Open this version". On the native Windows route, every item then passes `pathspecRefused` before `cat-file`, else `path`. This check alone decides for a one-file target and for a shared folder above the layout.
 - Limits: `SAVE_FILES_PER_ACTION` 1,000; `REVISION_FILE_BYTES` 512 MiB per file; `SAVE_TOTAL_BYTES` 2 GiB.
 - WSL: the bytes stream through the distro Git pipe.
 
@@ -247,7 +250,8 @@ Review refusals:
 - the target is strict UTF-8 (`path`), every component passes `isComponent` (`target-name`), and the target differs from the source (`same-path`). The `isComponent` rule also applies to WSL renames, because Windows reaches the WSL files through UNC paths (main-session decision of 2026-11-25);
 - `ls-files --stage -z -- <to>` lists no entry at the target or below it (`target-tracked`);
 - the target's parent chain holds only directories (`target-folder`), and the target does not exist (`target-exists`);
-- on Windows, a target that opens to the source's file ID refuses `case-only`.
+- on Windows, a target that opens to the source's file ID refuses `case-only`;
+- the row path takes the `revert.ts` `namesOf` check (012 R8, 005 contract Δ3). On a Windows host, `namesOf` applies `isWindowsComponent`, which refuses every name that `windowsPathspecRefusal` refuses. A failed check refuses `path` before any Git process.
 
 Staged and unstaged changes move with the file, and the dialog says so.
 
@@ -269,6 +273,7 @@ WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device,
 - Workbench action `stop-tracking {snapshotId, changesId, fileId}`.
 - The index entry must equal HEAD: no porcelain v2 record for the path, or X == `.`. Otherwise it refuses `staged` ("Unstage the file first."). This is stricter than `git rm --cached`.
 - Other refusals: no stage-0 entry (`untracked`), gitlink (`submodule`), index flags, unborn HEAD, unmerged, an unfinished operation, the index lock, and the 008 `index-change-hook` (spec FR-048).
+- The row path takes the `revert.ts` `namesOf` check, as in D8 (012 R8, 005 contract Δ3). A failed check refuses `path` before any Git process.
 - Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. An `update-index` exit other than 0 gives `GIT_FAILED` with `outputTail`, and nothing is published (as D8). The working file is never touched.
 - No confirmation.
 
@@ -335,6 +340,8 @@ Refusals:
 - `dangerous`, working file: "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." `dangerous`, version copy: "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
 - `no-edit-verb`: "Windows has no edit program for this file type. Use Open with…."
 - `absent`: "The working file does not exist." `folder`: "This is a folder." `path`: "Windows cannot open this path."
+- `path`, diff tool (non-UTF-8 path or Windows path name, spec FR-060): "This path name is not supported." (proposed, user review in T003).
+- `path`, Save as (Windows path name, spec FR-060): "This path name is not supported." (proposed, user review in T003).
 - `link` (reply of `shellOpen`): "This is a symbolic link or a junction. Arbareto does not open it."
 - `name`: "Windows cannot use this file name."
 - `limit`: "This version is larger than 512 MiB." / "Arbareto saves at most 1,000 files and 2 GiB at a time."

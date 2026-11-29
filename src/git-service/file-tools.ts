@@ -121,7 +121,7 @@ function discard(path: string, recursive = false): void {
 }
 
 // 005 contract Δ3 "Windows path names": on the native Windows route, Git for Windows reads such a name as path syntax and resolves it on disk.
-// Every path of a Git listing that becomes an argv item, a `--path=`, or a stdin item passes this check before the process (contract Δ7 `path`).
+// Every path of a Git listing that becomes an argv item or `--path=` passes this check before the process (contract Δ7 `path`).
 const pathspecRefused = (w: Pick<Workspace, "wsl">, paths: readonly string[]): boolean => isWindows && w.wsl === undefined && paths.some(windowsPathspecRefusal);
 
 // Contract Δ7 and plan.md D5: the components of a Git listing path, checked for the route of the workspace, so a join cannot leave the root.
@@ -544,7 +544,6 @@ export function createFileTools(o: FileToolsOptions) {
           if (entry.kind === "link") return unavailable("link");
           const path = decode(entry.path);
           if (path === null) return unavailable("name");
-          if (pathspecRefused(w, [path])) return unavailable("path");
           items.push({ path, oid: entry.oids[1] });
           parts.push(path.split("/"));
         }
@@ -555,6 +554,8 @@ export function createFileTools(o: FileToolsOptions) {
           if (below.some((p) => p.some((c) => !Component.safeParse(c).success))) return unavailable("name");
           place = { folder: payload.folder!, items: below };
         }
+        // Spec FR-033: `name` comes first. A one-file target and a shared folder above the layout get no component check.
+        if (pathspecRefused(w, items.map((i) => i.path))) return unavailable("path");
         if (o.revisionsFolder === undefined || o.sessionId() === null) return { code: "SERVICE_UNAVAILABLE" };
         return null;
       },

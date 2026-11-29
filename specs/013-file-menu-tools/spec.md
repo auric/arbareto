@@ -225,6 +225,7 @@ A developer uses the same items in a repository inside a WSL distro.
 - The index lock exists, or an unfinished operation runs. Rename and Stop tracking are unavailable with the 001 reason.
 - A WSL distro has no Linux GUI support. The distro diff tool cannot open a window. Git's error output shows as text.
 - The paths are not valid UTF-8. Copy path(s) and the Windows open items are unavailable with the reason `path`.
+- A commit or index name holds `\`, a drive prefix, or a `.` or `..` component, such as `sub\b` or `C:\x`. On Windows outside WSL, the diff tool, "Open this version", and Save as refuse before any Git process. "Open this version" refuses a bad file name with `name` first, and Save as of several files refuses a bad layout name with `name` first. Every other case refuses with `path` (FR-060, 005 contract Δ3 "Windows path names").
 
 ## Requirements *(mandatory)*
 
@@ -358,6 +359,10 @@ This feature changes these texts for builds that include it. Each earlier line g
 #### Trust for open items
 
 - **FR-059**: "Open working file", "Open working file with…", "Edit working file", "Open this version", and "Open this version with…" in the History file list, and "Edit file", "Open file", and "Open file with…" in the Commit view (FR-054), MUST follow the trust action `open` and the trust v2 state of the repository. A stored or a session approval MUST let the items act without the prompt. In a repository that the user has not trusted, and in the state `changed`, the item MUST show the existing 004 trust prompt, with the line "Arbareto opens files of this repository with their Windows programs.", before anything starts. A trust listing whose input hit its limit MUST refuse with the existing trust text, and nothing MUST start. FR-024 still applies after the approval. A denied prompt MUST start nothing.
+
+#### Windows path names
+
+- **FR-060**: On the native Windows route (a Windows host and no WSL route), a listing path that 005 contract Δ3 "Windows path names" refuses (`windowsPathspecRefusal`) MUST refuse with `path` before any Git process. This covers "Open with difftool" for History rows and Commit-view rows, old paths included, "Open this version", and each Save as item. "Open this version" checks `name` first (FR-028). Save as checks the layout names of FR-033 first. A WSL route keeps its own rules (FR-026).
 
 ### Key Entities *(include if feature involves data)*
 

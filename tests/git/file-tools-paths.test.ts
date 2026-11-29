@@ -11,10 +11,11 @@ import { RevealPathResult } from "../../src/contracts/envelope";
 import { isWindows, NATIVE } from "../../src/contracts/native-path";
 import * as fileTools from "../../src/git-service/file-tools";
 import { printOrigin } from "../origin";
-import { g, idOfPath, listingOf, outcome, repoWithStubs, stubCount, TIMEOUT_MS, tools, trusted, viewOf, withTools, type Listed, type Viewed } from "./file-tools-harness";
+import { commitViewTool, g, idOfPath, listingOf, outcome, repoWithStubs, stubCount, TIMEOUT_MS, tools, trusted, viewOf, withTools, type Listed, type Viewed } from "./file-tools-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { writeIndex } from "./fixtures";
 import { commit, init } from "./history-revert-harness";
-import { readOk } from "./hunk-harness";
+import { entryOf, readOk } from "./hunk-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
@@ -71,20 +72,34 @@ describe("revealPath History source (plan.md D10)", () => {
 
 // 005 contract Δ3 "Windows path names" and contract Δ7: on the native Windows route, a listing path that Git for Windows reads as path syntax refuses before any Git process.
 describe("Windows path names in the file tools (005 contract Δ3)", () => {
-  caseTest("T081", "a commit name with \\, a drive prefix, or a . or .. component refuses openDifftool, openFile, Save as, and reveal, and no Git process or stub tool takes the name", [...SHELL, "windows-path-rules"], async () => {
+  const NAMES = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", "C:other"];
+  const VARIANTS = ["parent-commit", "parent-working", "commit-working"] as const;
+  const refused = (code: string) => ({ state: "rejected", code, result: { reason: "path" } });
+  // The runner calls after `from` whose argv item, `--<x>=` value, or stdin record is `name`.
+  const named = (service: Service, name: string, from: number) =>
+    service.runner.calls.slice(from).filter((call) => call.arguments.some((a) => a === name || a.endsWith(`=${name}`)) || (call.input !== undefined && Buffer.from(call.input).toString("utf8").split(/[\0\n]/).includes(name))).length;
+  const shellFrames = (service: Service, from: number) => service.runner.frames.slice(from).filter((f) => ["shellOpen", "reveal", "saveOpen"].includes(String(f.type))).length;
+  const crafted = (repo: string) => {
+    const blobOf = (content: string) => g(repo, ["hash-object", "-w", "--no-filters", "--stdin"], content).toString("utf8").trim();
+    const tree = (entries: [string, string, string][]) => g(repo, ["mktree", "-z"], entries.map(([mode, oid, n]) => `${mode} ${mode === "040000" ? "tree" : "blob"} ${oid}\t${n}\0`).join("")).toString("utf8").trim();
+    const commitOf = (tr: string, parent: string) => g(repo, ["commit-tree", tr, "-p", parent, "-m", "c"]).toString("utf8").trim();
+    return { blobOf, tree, commitOf };
+  };
+
+  caseTest("T081", "a commit name with \\, a drive prefix, or a . or .. component refuses openDifftool in each variant, openFile, Save as, and reveal, and no Git process or stub tool takes the name", [...SHELL, "windows-path-rules"], async () => {
     const t = tools("win-names");
     const repo = repoWithStubs("win-names", t);
     const p = commit(repo, { "f.txt": "f\n" }, "p");
-    const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", "C:other"];
-    const blob = g(repo, ["hash-object", "-w", "--no-filters", "--stdin"], "one\n").toString("utf8").trim();
-    const tree = (entries: [string, string, string][]) => g(repo, ["mktree", "-z"], entries.map(([mode, oid, n]) => `${mode} ${mode === "040000" ? "tree" : "blob"} ${oid}\t${n}\0`).join("")).toString("utf8").trim();
-    const sub = (name: string) => tree([["100644", blob, name]]);
-    const commitOf = (tr: string, parent: string) => g(repo, ["commit-tree", tr, "-p", parent, "-m", "c"]).toString("utf8").trim();
+    const { blobOf, tree, commitOf } = crafted(repo);
     const fBlob = g(repo, ["rev-parse", `${p}:f.txt`]).toString("utf8").trim();
-    const c = commitOf(tree([["100644", fBlob, "f.txt"], ...names.map((n): [string, string, string] => ["100644", blob, n]), ["040000", sub("x"), "C:"], ["040000", sub("y"), String.raw`sub\c`]]), p);
+    // The parent holds every name with other bytes, so each row is `M` and every variant reaches the path check.
+    const treeOf = (b: string) =>
+      tree([["100644", fBlob, "f.txt"], ["100644", b, "ok.txt"], ...NAMES.map((n): [string, string, string] => ["100644", b, n]), ["040000", tree([["100644", b, "x"], ["100644", b, "z"]]), "C:"], ["040000", tree([["100644", b, "y"]]), String.raw`sub\c`]]);
+    const c = commitOf(treeOf(blobOf("one\n")), commitOf(treeOf(blobOf("zero\n")), p));
     // `C:/x` and `sub\c/y` have a valid last name, so only the whole-path check refuses them.
-    const all = [...names, "C:/x", String.raw`sub\c/y`];
+    const all = [...NAMES, "C:/x", String.raw`sub\c/y`];
     // A rename from `sub\b` to `ren.txt`: the row path is valid, and its old path is not.
+    const blob = blobOf("one\n");
     const x = commitOf(tree([["100644", fBlob, "f.txt"], ["100644", blob, String.raw`sub\b`]]), p);
     const y = commitOf(tree([["100644", fBlob, "f.txt"], ["100644", blob, "ren.txt"]]), x);
     g(repo, ["update-ref", "refs/heads/names", c]);
@@ -97,41 +112,92 @@ describe("Windows path names in the file tools (005 contract Δ3)", () => {
         await trusted(service, v.repositoryId, "difftool");
         await trusted(service, v.repositoryId, "open");
         const l = await listingOf(service, v, c);
-        const named = (name: string, from: number) =>
-          service.runner.calls.slice(from).filter((call) => call.arguments.some((a) => a === name || a.endsWith(`=${name}`)) || (call.input !== undefined && Buffer.from(call.input).toString("utf8").split(/[\0\n]/).includes(name))).length;
-        const refused = (code: string) => ({ state: "rejected", code, result: { reason: "path" } });
         const target = () => ({ target: join(fixtureDir(`f013-win-names-${crypto.randomUUID()}`), "picked.txt") });
+        const folder = () => ({ folder: fixtureDir(`f013-win-names-${crypto.randomUUID()}`) });
+        const save = async (paths: string[], where: { target: string } | { folder: string }) => outcome(await service.request("saveFiles", { repositoryId: v.repositoryId, changesId: l.changesId, fileIds: paths.map((path) => idOfPath(l, path)), ...where }));
         for (const name of all) {
           const fileId = idOfPath(l, name);
           const from = service.runner.calls.length;
           const frames = service.runner.frames.length;
+          const difftool: object[] = [];
+          for (const variant of VARIANTS) difftool.push(outcome(await service.request("openDifftool", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileIds: [fileId] }, variant })));
           const results = {
-            difftool: outcome(await service.request("openDifftool", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileIds: [fileId] }, variant: "parent-commit" })),
+            difftool,
             revision: outcome(await service.request("openFile", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileId }, version: "revision", verb: "open" })),
             working: outcome(await service.request("openFile", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileId }, version: "working", verb: "open" })),
-            save: outcome(await service.request("saveFiles", { repositoryId: v.repositoryId, changesId: l.changesId, fileIds: [fileId], ...target() })),
+            save: await save([name], target()),
             reveal: outcome(await service.request("revealPath", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileId } })),
           };
           const lastValid = name.includes("/");
-          expect({ name, ...results, git: named(name, from), shell: service.runner.frames.slice(frames).filter((f) => ["shellOpen", "reveal", "saveOpen"].includes(String(f.type))).length }).toEqual({
+          expect({ name, ...results, git: named(service, name, from), shell: shellFrames(service, frames) }).toEqual({
             name,
-            difftool: refused("WORKBENCH_UNAVAILABLE"),
+            difftool: VARIANTS.map(() => refused("WORKBENCH_UNAVAILABLE")),
             // "Open this version" checks the file name first (spec FR-028); a valid last name reaches the whole-path check.
             revision: lastValid ? refused("WORKBENCH_UNAVAILABLE") : { state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name" } },
             working: refused("UNKNOWN_TARGET"),
+            // A one-file target has no component check, so the whole-path check decides.
             save: refused("WORKBENCH_UNAVAILABLE"),
             reveal: refused("UNKNOWN_TARGET"),
             git: 0,
             shell: 0,
           });
         }
-        const r = await listingOf(service, v, y);
+        // Spec FR-033: Save as of several files checks the layout names first, as "Open this version" does (FR-028).
         const from = service.runner.calls.length;
-        expect(outcome(await service.request("openDifftool", { repositoryId: v.repositoryId, source: { changesId: r.changesId, fileIds: [idOfPath(r, "ren.txt")] }, variant: "parent-commit" }))).toEqual(refused("WORKBENCH_UNAVAILABLE"));
-        expect({ git: named(String.raw`sub\b`, from), stub: stubCount(t) }).toEqual({ git: 0, stub: 0 });
+        const frames = service.runner.frames.length;
+        expect({
+          save: await save(["ok.txt", String.raw`sub\b`], folder()),
+          revision: outcome(await service.request("openFile", { repositoryId: v.repositoryId, source: { changesId: l.changesId, fileId: idOfPath(l, String.raw`sub\b`) }, version: "revision", verb: "open" })),
+          // The shared folder `C:` is not in the layout, so the whole-path check refuses.
+          shared: await save(["C:/x", "C:/z"], folder()),
+          git: named(service, String.raw`sub\b`, from) + named(service, "C:/x", from) + named(service, "C:/z", from),
+          shell: shellFrames(service, frames),
+        }).toEqual({
+          save: { state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name" } },
+          revision: { state: "rejected", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name" } },
+          shared: refused("WORKBENCH_UNAVAILABLE"),
+          git: 0,
+          shell: 0,
+        });
+        const r = await listingOf(service, v, y);
+        const at = service.runner.calls.length;
+        // "This commit → working file" passes the new path only, so the old path never reaches Git there.
+        for (const variant of ["parent-commit", "parent-working"] as const)
+          expect({ variant, ...outcome(await service.request("openDifftool", { repositoryId: v.repositoryId, source: { changesId: r.changesId, fileIds: [idOfPath(r, "ren.txt")] }, variant })) }).toEqual({ variant, ...refused("WORKBENCH_UNAVAILABLE") });
+        expect({ git: named(service, String.raw`sub\b`, at), stub: stubCount(t) }).toEqual({ git: 0, stub: 0 });
       },
       { revisionsFolder: fixtureDir("f013-win-names-revisions") },
     );
+  }, TIMEOUT_MS);
+
+  // Repository content picks index names, so the case writes the index directly (004 T181, `writeIndex`).
+  caseTest("T081", "Commit-view rows: a staged row, an unstaged row, and a staged rename from sub\\b refuse openDifftool, and no Git process or stub tool takes the name", [...SHELL, "windows-path-rules"], async () => {
+    const t = tools("win-index");
+    const repo = repoWithStubs("win-index", t);
+    const p = commit(repo, { "f.txt": "f\n" }, "p");
+    const { blobOf, tree, commitOf } = crafted(repo);
+    const fBlob = g(repo, ["rev-parse", `${p}:f.txt`]).toString("utf8").trim();
+    // HEAD holds `sub\b`. The index holds `ren.txt` with its bytes, so the staged row is a rename from `sub\b`.
+    const moved = blobOf("moved\n");
+    g(repo, ["update-ref", "HEAD", commitOf(tree([["100644", fBlob, "f.txt"], ["100644", moved, String.raw`sub\b`]]), p)]);
+    // Each other name is new in the index and absent on disk: one staged row and one unstaged row.
+    const names = [...NAMES.filter((n) => n !== String.raw`sub\b`), "C:/x", String.raw`sub\c/y`];
+    const blob = blobOf("one\n");
+    writeIndex(join(repo, ".git", "index"), [{ name: "f.txt", oid: fBlob }, { name: "ren.txt", oid: moved }, ...names.map((name) => ({ name, oid: blob }))]);
+    await withTools("win-index", t, async (service) => {
+      const { repositoryId } = await service.register(repo);
+      await trusted(service, repositoryId, "difftool");
+      const read = await readOk(service, repositoryId);
+      const renamed = entryOf(read, "ren.txt", "staged") as { sourcePathBytes?: string };
+      expect(renamed.sourcePathBytes === undefined ? null : Buffer.from(renamed.sourcePathBytes, "base64").toString("utf8")).toBe(String.raw`sub\b`);
+      const rows: [string, "staged" | "unstaged", string][] = [...names.flatMap((name) => (["staged", "unstaged"] as const).map((list): [string, "staged" | "unstaged", string] => [name, list, name])), ["ren.txt", "staged", String.raw`sub\b`]];
+      for (const [path, list, name] of rows) {
+        const from = service.runner.calls.length;
+        const r = await commitViewTool(service, repositoryId, read.snapshotId, [entryOf(read, path, list).entryId], list);
+        expect({ path, list, ...outcome(r), git: named(service, name, from) }).toEqual({ path, list, ...refused("WORKBENCH_UNAVAILABLE"), git: 0 });
+      }
+      expect(stubCount(t)).toBe(0);
+    });
   }, TIMEOUT_MS);
 });
 

@@ -76,22 +76,22 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | Reason | Actions |
 |---|---|
 | `no-difftool`, `difftool-name`, `unknown-difftool`, `unreadable` (`WORKBENCH_UNAVAILABLE`) | `openDifftool` |
-| `path` (a row path that is no strict UTF-8, state `rejected`), `limit` (an argument array above the command-line bound, state `failed`) | `openDifftool` |
+| `path` (a row path that is no strict UTF-8, or a Windows path name on the native Windows route, state `rejected`), `limit` (an argument array above the command-line bound, state `failed`) | `openDifftool` |
 | `UNKNOWN_TARGET` `path` (native Windows route: a listing path with a component that fails the channel `Component` schema) | `openFile` `working`, `revealPath` |
 | `WORKBENCH_UNAVAILABLE` `path` (WSL route: an empty, `.`, or `..` component, or no exact UNC form) | `openFile` `working`; `revealPath` gives `UNKNOWN_TARGET` `path`, because reveal has no other refusal code |
 | `no-difference` (`WORKBENCH_UNAVAILABLE`) | `openDifftool` working variants |
 | `shallow`, `added`, `deleted`, `submodule`, `link`, `type-changed`, `untracked`, `conflicted` | `openDifftool`, `openFile` (`revision`), `saveFiles` as listed in plan D3, D6, D7 |
 | `dangerous` | `openFile` `open`, `openWith`, for `working` and `revision` (two texts, plan D12) |
 | `no-edit-verb` | `openFile` `edit` |
-| `absent`, `folder`, `path` (`WORKBENCH_UNAVAILABLE` for `openFile`; `UNKNOWN_TARGET` for `revealPath`) | `openFile`, `revealPath` |
+| `absent`, `folder`, `path` (shell replies: `WORKBENCH_UNAVAILABLE` for `openFile`; `UNKNOWN_TARGET` for `revealPath`) | `openFile`, `revealPath` |
 | `link` | `shellOpen` reply: a link or junction in the final component |
 | `name` | `openFile` `revision`, `saveFiles` |
-| `path` (`WORKBENCH_UNAVAILABLE`; native Windows route: `windowsPathspecRefusal`, 005 contract Δ3 "Windows path names") | `openDifftool`, `openFile` `revision` (after `name`), `saveFiles` |
+| `path` (`WORKBENCH_UNAVAILABLE`; native Windows route: `windowsPathspecRefusal`, 005 contract Δ3 "Windows path names") | `openDifftool`, `openFile` `revision` (after `name`), `saveFiles` (after `name`) |
 | `limit` (`OUTPUT_LIMIT`) | `openFile` `revision`, `saveFiles` |
 | `exists` | `saveFiles` (several files) |
 | `in-repository`, `unreadable` | `saveFiles` (one file and several files), from the shell check of plan D7 and D13 |
 | trust denied (004 trust result) | `openDifftool`, `openFile`, `saveFiles` |
-| `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path` (not strict UTF-8 only), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review |
+| `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path` (a target that is not strict UTF-8, or a row path that fails `namesOf`, plan D8), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review |
 | `target-exists`, `identity`, `case-only` | `fileMove` reply; `rename-file` result `index-only{reason}` |
 | `identity`, `both-names` | WSL move script reply; `both-names` is a `rename-file` result |
 | `untracked`, `staged`, `submodule`, `index-flag`, `unborn` | `stop-tracking` |

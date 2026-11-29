@@ -5,6 +5,7 @@
 // The run observes again and compares the bound with deepEquals before it applies any refusal, so a changed fact gives STALE_REVIEW `revert-changed`.
 
 import { describe, expect } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPROVAL_LIFETIME_MS } from "../../src/contracts/limits";
@@ -217,4 +218,30 @@ describe("tokens, patches, and checkpoints (spec FR-008, FR-039, FR-040)", () =>
       expect({ a: entryOf(repo, "a.txt"), aFile: existsSync(join(repo, "a.txt")) }).toEqual({ a: "absent", aFile: true });
     });
   }, TIMEOUT_MS);
+
+  // T048 finding 1 (spec SC-008): a failed write of the old path keeps the new path, so one copy of the file stays.
+  for (const action of ["history-revert-files", "history-reset-files"] as const)
+    for (const failure of ["stale", "error"] as const)
+      caseTest(TASK, `${action}: a ${failure} write of the rename's old path keeps the new path (spec SC-008)`, SHELL, () => {
+        let hook: ((c: RevertCheckpoint) => void) | null = null;
+        return withService({ name: "t048-rename", revertCheckpoint: (c: RevertCheckpoint) => hook?.(c) }, async (service) => {
+          const { repo, c } = fixture("rename-race", { "old.txt": lines(12), "keep.txt": "k\n" }, { "old.txt": null, "new.txt": lines(12, { 3: "c three" }) });
+          const v = await viewOf(service, repo);
+          const token = await reviewed(service, v, action, c, ["new.txt"]);
+          const digest = () => createHash("sha256").update(readFileSync(join(repo, "new.txt"))).digest("hex");
+          const before = digest();
+          // `stale`: another program creates the old path before its write. `error`: the shell double replies a failed write.
+          if (failure === "stale")
+            hook = (cp) => {
+              if (cp.step === "before-write" && Buffer.from(cp.path, "base64").toString() === "old.txt") put(repo, { "old.txt": "outside\n" });
+            };
+          else service.runner.inject.workingReply = (request) => (request.path.endsWith("old.txt") ? { result: "error", code: "sharing-violation" } : undefined);
+          try {
+            const response = await run(service, v, token);
+            expect({ state: response.state, reverted: response.result?.counts?.reverted, newFile: existsSync(join(repo, "new.txt")) && digest() }).toEqual({ state: "failed-with-effects", reverted: 0, newFile: before });
+          } finally {
+            service.runner.inject.workingReply = null;
+          }
+        });
+      }, TIMEOUT_MS);
 });

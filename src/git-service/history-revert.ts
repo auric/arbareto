@@ -80,7 +80,7 @@ const MAX_CONFLICTS = 127;
 const sideAt = (e: RawEntry, at: 0 | 1): Side => (e.modes[at] === ABSENT_MODE ? "absent" : { mode: e.modes[at], oid: e.oids[at] });
 const oldPathOf = (e: RawEntry) => e.oldPath ?? e.path;
 const same = (a: Uint8Array, b: Uint8Array) => Buffer.compare(a, b) === 0;
-const failureOf = (f: { code: string; reason?: string }): Refused | Failure => (f.code === "WORKBENCH_UNAVAILABLE" ? unavailable((f.reason ?? "path") as never) : ({ code: f.code, ...(f.reason === undefined ? {} : { reason: f.reason }) } as Failure));
+const failureOf = (f: { code: string; reason?: string }): Refused | Failure => (f.code === "WORKBENCH_UNAVAILABLE" ? (f.reason === undefined ? { code: "MALFORMED_GIT_OUTPUT" } : unavailable(f.reason as never)) : ({ code: f.code, ...(f.reason === undefined ? {} : { reason: f.reason }) } as Failure));
 
 // One path of a listing file, with its review facts.
 interface At {

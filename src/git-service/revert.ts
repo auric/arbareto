@@ -1166,9 +1166,12 @@ async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Pr
     await replace(i, request, write.sha256);
   }
 
+  // Spec SC-008: a file whose other write did not land keeps its delete path, so one copy of the file stays. The fresh read then gives §9 `unstaged-only`.
+  const unwritten = new Set([...writable, ...byteWrites].filter((i) => replies[i]?.result !== "replaced").map((i) => plans[i]!.entryId));
+  const sends = deletes.filter((i) => !unwritten.has(plans[i]!.entryId));
   // Feature 012 data-model §4 `write: delete`, after every write: permanent `fileDelete` requests of at most FILE_FACT_ENTRIES files, with the 005 deadline.
-  for (let start = 0; start < deletes.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
-    const batch = deletes.slice(start, start + FILE_FACT_ENTRIES);
+  for (let start = 0; start < sends.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+    const batch = sends.slice(start, start + FILE_FACT_ENTRIES);
     for (const i of batch) newSha[i] = "absent";
     const timeout = AbortSignal.timeout(stepDeadline(batch.length));
     let reply: FileDeleteReply | WalkStop;

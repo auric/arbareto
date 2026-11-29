@@ -500,6 +500,23 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Result: the climb of the 2026-11-28 action 3 run (1,160 to 3,035 MiB) is gone. The base rises by about 290 MiB over the first 4 to 5 runs, then stays between about 1,525 and 1,630 MiB. The early rise is not diagnosed.
 - Not rerun on this build: the 1, 100, and 100 merged file cases. B8 passed on this build in a run of 2026-11-28 (local scratch), with no R7 record.
 
+### T048 independent review (2026-11-29)
+
+- Scope: the WP1 to WP7 diff up to 685c9ee0. The reviewer did not review the test bodies, the WSL, packaged, and perf tests, the schema files, or the contract deltas.
+- Result: no CRITICAL and no HIGH finding. 1 MEDIUM fixed, 2 LOW open, 3 LOW fixed.
+- Finding 1 (MEDIUM, destructive path, fixed): a failed write of one path of a file did not stop the delete of the other path. Cause: `runRevert` in `revert.ts` stops the deletes only for a stopped run (`stopped`, `staleStop`). A per-file `stale`, `refused`, or `error` reply of `fileReplace` sets neither. Case: a reverted or reset rename writes the old path and deletes the new path. Another program creates the old path, the write replies `stale`, and the delete still removes the new path. No copy of the file stays, against spec SC-008.
+- Remedy 1: the delete loop sends no delete for an `entryId` whose `checkout` or `bytes` write has a reply other than `replaced`. The kept path keeps its bound bytes, and the fresh read gives `unstaged-only` (data-model §9). Data-model §9 gives no code to a delete that never went out without `staleStop`. When the blocking reply is `stale`, the old path differs from its bound facts, so the file folds to `changed-outside` and shows no delete code.
+- 008 impact of remedy 1: none. Only `history-revert.ts` `planOf` makes a `write: delete`. The 008 plans have `write: null`, so the 008 runs send no delete.
+- Finding 2 (LOW, open, for the T004 mockup follow-up): `CommitChanges.tsx` `hunkItems` can show a disabled "Revert 0 lines…" or "Cherry-pick 0 lines…" item when the selection holds only context lines.
+- Finding 3 (LOW, fixed): `history-revert.ts` `failureOf` turned a `WORKBENCH_UNAVAILABLE` without a reason into the reason `path`. That is a guess. It now returns `MALFORMED_GIT_OUTPUT`. No test: the only producer, `sameEntries` in `multi-publish.ts`, always sets the reason `path`, so no input reaches the branch today.
+- Known LOW, confirmed: `requests.reset` drops waiters.
+- Unverified: two overlapping `readCommitFile` calls on one listing can both keep a patch (`commit-changes.ts`, `listing.shown`). Contract Δ5 allows one patch per listing. The harm is small.
+- Test: `tests/git/history-revert-races.test.ts` "a stale write of the rename's old path keeps the new path" and "a error write …", for `history-revert-files` and `history-reset-files`. `stale` comes from a file that the test creates at the `before-write` checkpoint. `error` comes from the shell double reply `sharing-violation`. Each case checks the SHA-256 of the new path and `reverted: 0`.
+- OBSERVATION T048 red (fix off): `bun test tests/git/history-revert-races.test.ts`, 12 pass, 4 fail. Each of the 4 new cases failed only on the new path: the file was gone. `ORIGIN` named the `arbareto-l9` worktree.
+- OBSERVATION T048 green (fix on): the same file, 16 pass, 0 fail.
+- OBSERVATION T048 control (fix off again): 12 pass, 4 fail, with the same 4 cases. After the restore, the SHA-256 of `revert.ts` matched the copy from before the control.
+- OBSERVATION T048 suites (fix on): `bun test` on the 6 `tests/git/history-revert-*.test.ts` files and the 008 files `revert-files`, `revert-frame`, `revert-races`, `revert-bytes`, `revert-write-kinds`, and `revert-staged`: 236 pass, 0 fail. `bun run typecheck`: exit 0. `bun run test:contracts`: 7278 pass, 0 fail. Each run started through the test gate.
+
 ### T029 snapshot probe (2026-11-26)
 
 - Commit fecbe41d. Result: the History view does not always hold a current `snapshotId`. The first status read can still run when the user presses R in History.

@@ -113,6 +113,12 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, and T051 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-11-28: WP3 full verification (T020, T025)
+
+- Host: Windows 11 Pro 10.0.26300 with Git 2.56.0.windows.2 and Bun 1.4.4. HEAD 8d1143a8. `ARBARETO_PERF_CACHE` named the house perf cache. Each run started through the test gate, with no other test run on the host.
+- `bun run test:contracts`: 7381 pass, 37 skip, 0 fail, 7418 tests across 152 files, 745 s. All 170 distinct ORIGIN lines point into the l3 worktree.
+- `bun run test:git`: 3224 pass, 14 skip, 0 fail, 3238 tests across 159 files, 13,782 s. All 111 distinct ORIGIN lines point into the l3 worktree.
+
 ### 2026-11-28: path names on Git for Windows (WP3 review)
 
 - Host: Windows 11 Pro 10.0.26300 with Git 2.56.0.windows.2 and Bun 1.4.4. The probe built each tree with `git mktree` in local scratch and ran the 014 argv (`blameNumstatArgs`, 005 `blame`, `ls-tree -l`) with `--literal-pathspecs`.

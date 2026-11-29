@@ -11,6 +11,7 @@ import {
   FILE_FACT_ERRORS,
   FileDeleteReply as FileDeleteReplySchema,
   FileFactsReply,
+  FileMoveReply,
   FileReplaceReply as FileReplaceReplySchema,
   IdentityListReply,
   IndexPublishReply as IndexPublishReplySchema,
@@ -605,6 +606,17 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       return ask("process", { type: "saveClose", ...request }, (r) => {
         const reply = SaveCloseReply.safeParse(r);
         if (!reply.success || reply.data.result !== (request.end === "done" ? "saved" : "removed")) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // Feature 013 contract Δ4 `fileMove`: one rename, so the call waits for its one reply and has no cancel.
+    async fileMove(request) {
+      checkSyncRequest("fileMove", request);
+      return ask("process", { type: "fileMove", ...structuredClone(request) }, (r) => {
+        const reply = FileMoveReply.safeParse(r);
+        if (!reply.success) return undefined;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;
       });

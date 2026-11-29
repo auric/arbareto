@@ -134,6 +134,11 @@ export function publishIndexLock(): never {
   throw new Error("tests/git/linux.ts has no indexPublish");
 }
 
+// Feature 013 contract Δ4 `fileMove` exists only for a Windows repository. The double refuses the request before this call on Linux.
+export function moveFile(): never {
+  throw new Error("tests/git/linux.ts has no fileMove");
+}
+
 // proc(5) fields 4 and 22: the parent PID and the start time in clock ticks after boot. A zombie or a missing process gives null.
 function procStat(pid: number): { parent: number; created: bigint } | null {
   linux();

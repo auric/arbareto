@@ -242,25 +242,32 @@ Contract:
 Workbench action `rename-file {snapshotId, changesId, fileId, to: PathBytes}`, with `WORKBENCH_TRUST` null.
 
 Review refusals:
-- one stage-0 entry at the path, else `untracked` (`indexEntriesOf`, `revert.ts:164`);
+- one stage-0 entry at the path, else `untracked`. The source read is `ls-files -z --stage -v -- <path> <to>` (`indexListing`, `history-revert.ts`). The fresh read of the run uses `indexEntriesOf` (`revert.ts`);
 - mode 100644 or 100755, else `link` or `submodule`;
-- no intent-to-add, assume-unchanged, or skip-worktree flag (`index-flag`, `revert.ts:264`);
+- no intent-to-add, assume-unchanged, or skip-worktree flag (`index-flag`). `ls-files -v` gives assume-unchanged and skip-worktree. Intent-to-add comes from the index bytes on the native route, because status shows it as `.A` or `DA` and `ls-files -v` shows no tag (research R8). A WSL route reads no index bytes, so the snapshot flag decides there;
 - no unmerged entry and no unfinished operation;
-- the working source is a regular file, with its identity and digest bound (`factsOf`, `revert.ts:123`), else `absent` or `link`;
-- the target is strict UTF-8 (`path`), every component passes `isComponent` (`target-name`), and the target differs from the source (`same-path`). The `isComponent` rule also applies to WSL renames, because Windows reaches the WSL files through UNC paths (main-session decision of 2026-11-25);
+- the working source is a regular file, with its identity and digest bound (`factsOf` in `revert.ts` for the size and SHA-256, the shell `identity` walk for the file ID), else `absent` or `link`. A folder or another non-file source refuses `not-regular`;
+- the target is strict UTF-8 (the payload schema refuses any other `to` with `INVALID_REQUEST`, contract Δ8, so the review never reaches it), every component passes `isComponent` (`target-name`), and the target differs from the source (`same-path`). The `isComponent` rule also applies to WSL renames, because Windows reaches the WSL files through UNC paths (main-session decision of 2026-11-25);
 - `ls-files --stage -z -- <to>` lists no entry at the target or below it (`target-tracked`);
-- the target's parent chain holds only directories (`target-folder`), and the target does not exist (`target-exists`);
+- the target's parent chain holds only directories (`target-folder`), and the target does not exist (`target-exists`). An absent parent folder refuses `target-folder`, because `fileMove` creates no folder;
 - on Windows, a target that opens to the source's file ID refuses `case-only`;
 - the row path takes the `revert.ts` `namesOf` check (012 R8, 005 contract Δ3). On a Windows host, `namesOf` applies `isWindowsComponent`, which refuses every name that `windowsPathspecRefusal` refuses. A failed check refuses `path` before any Git process.
+
+Stated behaviour (main session, 2026-11-29, from the WP3 code):
+- The memory checks (`path`, `target-name`, `same-path`) run before any Git process.
+- A WSL route refuses `UNSUPPORTED_REPOSITORY` until T072 adds the move script.
+- A snapshot HEAD other than the HEAD of the review refuses `STALE_SELECTION` (D9 binds "equals HEAD" to the snapshot).
+- A source with hard links, or a source whose disk name differs in letter case, is not refused. An absent target below a parent folder whose disk name differs in letter case is not refused either (research R8, open item for T003).
+- `rename-file` and `stop-tracking` take the 008 review refusals at the run (`FACT_REFUSALS`): a changed bound fact gives `STALE_REVIEW`, and `LOCKED` keeps its guidance.
 
 Staged and unstaged changes move with the file, and the dialog says so.
 
 Run:
-1. `lockRefusal` (`revert.ts:247`).
-2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`. Git's path check refuses `.git` and protectNTFS names. An exit other than 0 gives `GIT_FAILED` with `outputTail` (spec FR-020, main-session decision M7). Nothing is published, and the exit is never classified as `path`.
-3. `publishPart` (`revert.ts:776`).
+1. `lockRefusal` (`revert.ts`), through the run's own observation.
+2. The candidate gets `update-index -z --index-info` with the lines `0 <zero-oid>\t<old>` and `<mode> <oid>\t<new>`, through the 008 `prepareFiles` (`unstage`). An exit other than 0 gives `GIT_FAILED` with `outputTail` (spec FR-020, main-session decision M7). Proposed (main session, 2026-11-29), awaiting the user: Git's index update ignores a `.git` or protectNTFS target with exit 0 (research R8). The 008 candidate compare (`changedSet`) then refuses the publication, so the result is `GIT_FAILED` with the cause `verification` and no `outputTail`. Nothing is published, and the exit is never classified as `path`.
+3. `publishIndexPart` (`revert.ts`), the publication part of `publishPart`. It reports the 008 phase `revert-index`.
 4. The shell `fileMove` = `rename_as(parent, handle, name, …, replace=false)` (`file_replace.rs:318-345`, `:459`) on the verified source handle. A failure gives "The index moved. The file did not move: <reason>." The `<reason>` is the D12 text of the reply `target-exists`, `identity`, or `case-only`, or the HRESULT of `failed`. The shell sends `HRESULT_FROM_WIN32` of the `RtlNtStatusToDosError` code of the rename status.
-5. A fresh read decides the outcome.
+5. A fresh read decides the outcome. After the publication, the run always sends `fileMove`, also after a Cancel, so a moved index always has a shell reply. A renamed file whose fresh SHA-256 differs from the bound SHA-256 gives `differing-effects`. A fresh state that matches no outcome of data-model §9 ends `unknown`, and the recovery marker stays.
 
 Dialog: a house dialog with the field "New path", prefilled. The inline checks only help; the service decides. Enter = Rename (not destructive). Esc cancels.
 
@@ -275,6 +282,7 @@ WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device,
 - Other refusals: no stage-0 entry (`untracked`), gitlink (`submodule`), index flags, unborn HEAD, unmerged, an unfinished operation, the index lock, and the 008 `index-change-hook` (spec FR-048).
 - The row path takes the `revert.ts` `namesOf` check, as in D8 (012 R8, 005 contract Δ3). A failed check refuses `path` before any Git process.
 - Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. An `update-index` exit other than 0 gives `GIT_FAILED` with `outputTail`, and nothing is published (as D8). The working file is never touched.
+- Stated behaviour (main session, 2026-11-29, from the WP3 code): the review reads no working file. The order is `untracked`, `submodule`, `index-flag`, `unborn`, `staged`. A rename record whose source is the path also counts for `staged`. A fresh read without the entry gives `untracked`; with the bound entry it gives `unchanged`; any other state ends `unknown`. On a WSL route, a `DA` intent-to-add entry refuses `staged`, not `index-flag` (research R8, precondition of T072).
 - No confirmation.
 
 ### D10 Reused items
@@ -392,7 +400,7 @@ Service tests (`tests/git`): `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an e
 - trust: a local cmd, smudge filter, or `diff.<x>.command` asks, a global one does not; the trust action `open` asks in the states `untrusted` and `changed` for each open item of both sources (`{changesId, fileId}` and `{entryId}`), does not ask after a stored or a session approval, and refuses on an input-limited listing;
 - revision streaming: `OUTPUT_LIMIT`, the `name` refusal for `CON.txt`, no partial file left;
 - save (service, through a fake native runner): the streamed bytes equal Git's working form; the shell refusals `in-repository`, `unreadable`, `exists`, and `name` reach the result with nothing streamed; Cancel stops the stream; the limits refuse;
-- rename and stop tracking: each refusal; the working-byte SHA-256 unchanged; the index entry's mode and oid moved; a `.git/x` target and the protectNTFS target `sub/git~1` (the fixture creates `sub/`, so the review passes and Git runs) give `GIT_FAILED` with nothing published; a reserved name gives `target-name`; publish fault injection.
+- rename and stop tracking: each refusal; the working-byte SHA-256 unchanged; the index entry's mode and oid moved; a `.git/x` target and the protectNTFS target `sub/git~1` (the fixture creates `sub/`, so the review passes and Git runs) give `GIT_FAILED` with nothing published (proposed (main session, 2026-11-29), awaiting the user: the cause is `verification` and there is no `outputTail`, because Git ignores such a path with exit 0; an injected exit other than 0 gives the tail); a reserved name gives `target-name`; publish fault injection.
 
 Oracles: Git's own `cat-file --filters --path=<p> <blob>` output for copies and saves; `ls-files --stage -z` before and after for the index; `git mv` on a copy for the index result of a rename (index bytes only); `git rm --cached` on a copy for Stop tracking.
 
@@ -425,7 +433,7 @@ Control mutations (each must turn its suite red):
 2. Drop `AssocIsDangerous`.
 3. Add `NOZONECHECKS`.
 4. `replace=true` in `fileMove`.
-5. Drop the staged check in Stop tracking.
+5. Drop the staged check in Stop tracking. `file-move.ts` is a new file with no committed version, so the restore is proven by the SHA-256 of a scratch backup.
 6. The page handler claims F3 inside `FILE_TOOL_SCOPE`.
 7. Drop the size bound.
 8. Not needed under constitution 4.1.0 VI. Every plan D11 key acts only on a non-editable focus, so the T068 CDP record is their IME evidence, and no control mutation applies. T075 runs no mutation 8. The `isComposing` check of the region handlers (D11) stays.

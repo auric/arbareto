@@ -91,7 +91,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | `exists` | `saveFiles` (several files) |
 | `in-repository`, `unreadable` | `saveFiles` (one file and several files), from the shell check of plan D7 and D13 |
 | trust denied (004 trust result) | `openDifftool`, `openFile`, `saveFiles` |
-| `untracked`, `link`, `submodule`, `index-flag`, `absent`, `same-path`, `path` (a target that is not strict UTF-8, or a row path that fails `namesOf`, plan D8), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review |
+| `untracked`, `link`, `submodule`, `index-flag`, `absent`, `not-regular` (a folder or another non-file source), `same-path`, `path` (a row path that fails `namesOf`, plan D8), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review. A `to` that is not valid UTF-8 gets `INVALID_REQUEST` from the payload schema (contract Δ8), before the review. |
 | `target-exists`, `identity`, `case-only` | `fileMove` reply; `rename-file` result `index-only{reason}` |
 | `identity`, `both-names` | WSL move script reply; `both-names` is a `rename-file` result |
 | `untracked`, `staged`, `submodule`, `index-flag`, `unborn` | `stop-tracking` |

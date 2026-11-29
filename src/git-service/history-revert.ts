@@ -124,7 +124,7 @@ async function outsideOf(ctx: WorkbenchContext, common: Common, commit: string):
 }
 
 // Contract Δ3: `ls-files -z --stage -v -- <paths>`. A literal pathspec also gives the entries below a folder of that name.
-async function indexListing(ctx: WorkbenchContext, paths: readonly Uint8Array[]): Promise<Fact<ReturnType<typeof parseIndexListing> & object> | Refused> {
+export async function indexListing(ctx: WorkbenchContext, paths: readonly Uint8Array[]): Promise<Fact<ReturnType<typeof parseIndexListing> & object> | Refused> {
   const batches = pathBatches(ctx, paths, indexEntryPathArgs);
   if (batches === null) return unavailable("path");
   // Contract Δ3, the 008 one-read rule: paths of more than one batch take one whole-index read. Above MUTATION_RAW_INDEX_BYTES, the batches read them.

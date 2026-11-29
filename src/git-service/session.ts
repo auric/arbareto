@@ -56,6 +56,7 @@ import { createSubmoduleReads, sideId, workPlan, workspaceIds } from "./submodul
 import "./file-delete";
 import "./revert";
 import "./history-revert";
+import "./file-move";
 import "./switch";
 import "./branch-ops";
 import "./merge-rebase";

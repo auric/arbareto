@@ -24,6 +24,7 @@ import {
   type SaveOpenReply as SaveOpenReplySchema,
   type SaveWriteReply as SaveWriteReplySchema,
   type ShellOpenReply as ShellOpenReplySchema,
+  type FileMoveReply as FileMoveReplySchema,
   type FILE_FACT_ERRORS,
   type REPLACE_ERRORS,
   type REPLACE_REFUSALS,
@@ -219,6 +220,8 @@ export type SaveWriteRequest = FrameOf<"saveWrite">;
 export type SaveWriteResult = ReplyOf<typeof SaveWriteReplySchema>;
 export type SaveCloseRequest = FrameOf<"saveClose">;
 export type SaveCloseResult = ReplyOf<typeof SaveCloseReplySchema>;
+export type FileMoveRequest = FrameOf<"fileMove">;
+export type FileMoveResult = ReplyOf<typeof FileMoveReplySchema>;
 // 001 contract §6 "Index publication" (T424). Only `published` renamed the lock over the index.
 export type IndexPublishRequest = FrameOf<"indexPublish">;
 export type IndexPublishReply = { result: "published" | "notOwned" } | { result: "error"; code: ReplaceError };
@@ -313,6 +316,7 @@ export interface FileToolsRunner {
   saveOpen(request: SaveOpenRequest): Promise<SaveOpenResult>;
   saveWrite(request: SaveWriteRequest): Promise<SaveWriteResult>;
   saveClose(request: SaveCloseRequest): Promise<SaveCloseResult>;
+  fileMove(request: FileMoveRequest): Promise<FileMoveResult>;
 }
 
 export interface SyncRunner {
@@ -657,7 +661,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

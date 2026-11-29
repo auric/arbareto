@@ -118,7 +118,7 @@ export interface RevertBound {
   history?: unknown;
 }
 
-type Snapshot = Extract<ReturnType<WorkbenchContext["reader"]["selection"]>, { ok: true }>["snapshot"];
+export type Snapshot = Extract<ReturnType<WorkbenchContext["reader"]["selection"]>, { ok: true }>["snapshot"];
 // A file of the review with its worktree-relative names. Null names: the path breaks the contract §6 component rule.
 export type Candidate = { entry: ChangeEntry; path: Uint8Array; names: string[] | null };
 export type FileReason = { pathBytes: string; reason: string };
@@ -207,7 +207,7 @@ export function pathBatches(ctx: WorkbenchContext, paths: readonly Uint8Array[],
 
 // git-ls-files(1) `--stage -z`: `<mode> SP <object> SP <stage> TAB <file> NUL`. A literal pathspec also matches paths below a folder, so only exact paths count.
 // `wholeIndex`: contracts Δ3 allows the whole-index read for the review and the reconcile reads only. The D5a batch reads stay batched.
-async function indexEntriesOf(ctx: WorkbenchContext, paths: readonly Uint8Array[], wholeIndex = false): Promise<Fact<Map<string, Entry>>> {
+export async function indexEntriesOf(ctx: WorkbenchContext, paths: readonly Uint8Array[], wholeIndex = false): Promise<Fact<Map<string, Entry>>> {
   const batches = pathBatches(ctx, paths, indexPathArgs);
   // A path above the command-line bound gives the reason `path` (as `applyFiles` does).
   if (batches === null) return { code: "WORKBENCH_UNAVAILABLE" };
@@ -245,7 +245,7 @@ async function indexEntriesOf(ctx: WorkbenchContext, paths: readonly Uint8Array[
 }
 
 // `check-attr` of both directions for every path (research.md R7), with the bound of `applyFiles`.
-async function attributesOf<N extends string = keyof SupportAttributes>(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: string[], names?: readonly N[]): Promise<Fact<Record<N, string>[]>> {
+export async function attributesOf<N extends string = keyof SupportAttributes>(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: string[], names?: readonly N[]): Promise<Fact<Record<N, string>[]>> {
   const out = createCollector({ maxBytes: MULTI_FILE_ATTRIBUTE_BYTES });
   const step = await stepOf(ctx, args, out, Buffer.concat(paths.flatMap((p) => [p, NUL])));
   if (!("exit" in step)) return step;
@@ -880,9 +880,12 @@ function indexPartOf(ctx: WorkbenchContext, p: RunPayload, bound: RevertBound, s
   return { pathBytes: bound.files.find((f) => partEntry(bound.action, f) !== null)!.pathBytes, prepare: (x) => prepareFiles(SILENT, admitted, x, ctx.installation) };
 }
 
+export type IndexPart = { pathBytes: string; prepare(x: PublicationSession): Promise<Refusal | Stop | null> };
+export type PartEnd = { ending: Ending; publishing: boolean; owned: boolean };
+
 // Plan.md D7: the index part. `owned` is false when an owned lock or candidate stays, or when a WSL `remove` left its ownership unknown (contract §8).
-async function publishPart(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Promise<{ ending: Ending; publishing: boolean; owned: boolean }> {
-  const { ctx, q } = r;
+async function publishPart(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Promise<PartEnd> {
+  const { ctx } = r;
   const w = ctx.workspace;
   const found = ctx.reader.selection(w.repositoryId, w.generation, bound.snapshotId);
   if (!found.ok) return { ending: { code: found.code }, publishing: false, owned: true };
@@ -890,6 +893,13 @@ async function publishPart(r: WorkbenchRun, p: RunPayload, bound: RevertBound): 
   const part = indexPartOf(ctx, p, bound, s);
   // The run observed the bound again just before, so a comparison that is gone now is a changed bound fact.
   if (part === null) return { ending: { code: "STALE_SELECTION" }, publishing: false, owned: true };
+  return publishIndexPart(r, s, part);
+}
+
+// Feature 013 plan.md D8 and D9: the publication of `part` against the index of snapshot `s`, as `publishPart` runs it.
+export async function publishIndexPart(r: WorkbenchRun, s: Snapshot, part: IndexPart): Promise<PartEnd> {
+  const { ctx, q } = r;
+  const w = ctx.workspace;
   const path = bytesOf(part.pathBytes);
   // Plan.md D7 "The claim": the workbench token is the single-use claim, so the publication claim always consumes.
   const session = indexSession(ctx, path, { consume: () => true, refusal: () => "UNKNOWN_TARGET" }, { repositoryId: w.repositoryId, before: s.indexFingerprint!.rawIndexDigest, candidate: null });

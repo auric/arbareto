@@ -49,6 +49,8 @@ import {
   type IndexPublishReply,
   type IndexPublishRequest,
   type FileToolsRunner,
+  type FileMoveRequest,
+  type FileMoveResult,
   type SaveCloseRequest,
   type SaveOpenRequest,
   type SaveWriteRequest,
@@ -112,7 +114,7 @@ type ReplaceSeam = "stop" | "crash" | "keep-source" | undefined;
 
 // The host module of the double. The generic harness loads it only through this path (tests/git/portable-imports.test.ts).
 export const HOST_SCRIPT = join(import.meta.dir, process.platform === "win32" ? "win32.ts" : "linux.ts");
-const { closePipe, createInboundPipe, ownTree, peekPipe, processCreationTime, publishIndexLock, readFileFacts, readIdentity, readPipe, terminateRecorded } = require(HOST_SCRIPT) as typeof import("./win32");
+const { closePipe, createInboundPipe, moveFile, ownTree, peekPipe, processCreationTime, publishIndexLock, readFileFacts, readIdentity, readPipe, terminateRecorded } = require(HOST_SCRIPT) as typeof import("./win32");
 
 printOrigin("../../src/contracts/git-environment.json", import.meta.dir);
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -742,6 +744,8 @@ export function createBunRunner(options: BunRunnerOptions) {
     // Feature 013 contract Δ4: the reply to a Save as frame. The double writes nothing. Undefined gives `ready`, `written`,
     // and for `saveClose` either `saved` with the count of ended items or `removed` with 0.
     save: null as ((frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>) => unknown | Promise<unknown>) | null,
+    // Feature 013 contract Δ4: a synthetic `fileMove` reply in place of the rename, after the request checks. Undefined renames.
+    fileMove: null as ((request: FileMoveRequest) => FileMoveResult | undefined) | null,
   };
   // Each WSL identity reply with its UNC path, in order.
   const wslIdentityLog: { path: string; reply: WslIdentityReply }[] = [];
@@ -885,9 +889,11 @@ export function createBunRunner(options: BunRunnerOptions) {
   type FileFactOf = Extract<FileFact, { kind: "file" }>;
   const REVERT_ACTIONS: readonly string[] = ["revert-lines", "revert-files", "revert-unstaged"];
   const revertMarked = (operationId: string) => [...markers.values()].some((m) => m.operationId === operationId && m.kind === "workbench" && REVERT_ACTIONS.includes(m.action ?? ""));
-  // 001 contract §6 "Index publication": a `started` marker of an action that publishes the index.
+  // 001 contract §6 "Index publication": a `started` marker of an action that publishes the index. Feature 013 contract Δ2 adds `rename-file` and `stop-tracking`.
   const INDEX_KINDS: readonly string[] = ["applyHunk", "applyFile", "applyFiles"];
-  const indexMarked = (operationId: string) => revertMarked(operationId) || [...markers.values()].some((m) => m.operationId === operationId && INDEX_KINDS.includes(m.kind));
+  const workbenchMarked = (operationId: string, actions: readonly string[]) => [...markers.values()].some((m) => m.operationId === operationId && m.kind === "workbench" && actions.includes(m.action ?? ""));
+  const indexMarked = (operationId: string) =>
+    revertMarked(operationId) || workbenchMarked(operationId, ["rename-file", "stop-tracking"]) || [...markers.values()].some((m) => m.operationId === operationId && INDEX_KINDS.includes(m.kind));
   // Each answered `indexPublish` request with its reply, in order. They stay out of `frames`, as the identity requests do.
   const indexPublishes: { request: IndexPublishRequest; reply: IndexPublishReply | WalkDeadline }[] = [];
   // Research.md R8: the write keeps hidden, system, and not-content-indexed. Archive and normal are no compared fact. Read-only and encrypted refuse by their own reason.
@@ -2432,6 +2438,24 @@ export function createBunRunner(options: BunRunnerOptions) {
       frames.push({ type: "shellOpen", ...request });
       if (inactive.has(request.operationId)) throw unknownTarget();
       return (await inject.shellOpen?.(request)) ?? { result: "opened" };
+    },
+
+    // Feature 013 contract Δ4 `fileMove`: a Windows Git repository outside WSL, under a `started` `rename-file` marker, with both paths below the worktree root.
+    async fileMove(request) {
+      checkSyncRequest("fileMove", request);
+      frames.push({ type: "fileMove", ...structuredClone(request) });
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      if (!workbenchMarked(request.operationId, ["rename-file"])) throw new RunnerRefusal("INVALID_REQUEST", "fileMove action");
+      const repository = repositories.get(request.repositoryId);
+      if (repository === undefined) throw unknownTarget();
+      if (process.platform !== "win32" || wslGits.has(repository.gitInstallationId) || ROOT_ORDER.some((name) => wslParts(repository[name]) !== null)) {
+        throw new RunnerRefusal("INVALID_REQUEST", "fileMove outside a Windows repository");
+      }
+      for (const path of [request.from, request.to]) {
+        const names = below(repository.worktreeRoot, path) ?? invalidRequest("fileMove path");
+        if (insideGit(repository, names)) throw new RunnerRefusal("INVALID_REQUEST", "fileMove Git directory");
+      }
+      return inject.fileMove?.(request) ?? moveFile(request.from, request.to, request.identity);
     },
 
     // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.

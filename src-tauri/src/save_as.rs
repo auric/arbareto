@@ -191,6 +191,10 @@ impl Save {
                 if items.iter().flatten().any(|name| !is_component(name)) {
                     return Err(Refusal::Name);
                 }
+                // Spec FR-032: the layout names come from the repository, so each existing folder on the way passes D7 too.
+                for item in items {
+                    check_walk(&handle, item, &repositories, &stop)?;
+                }
                 let existing: Vec<String> = items
                     .iter()
                     .filter(|item| exists(&handle, item, &stop))
@@ -396,6 +400,30 @@ fn write_all(file: &OwnedHandle, data: &[u8]) -> Result<(), WriteEnd> {
         .map_err(|error| WriteEnd::Error(win32_reply_code(&error)))?;
     if written as usize != data.len() {
         return Err(WriteEnd::Error(ErrorCode::OtherError));
+    }
+    Ok(())
+}
+
+/// The D7 check of each folder that the no-reparse walk below `folder` opens on the way to `item`.
+/// The walk stops at the first folder that does not open, because the write creates the rest or fails there.
+fn check_walk(
+    folder: &OwnedHandle,
+    item: &[String],
+    repositories: &[Forms],
+    stop: &AtomicBool,
+) -> Result<(), Refusal> {
+    let (_, middle) = item.split_last().expect("an item has a name");
+    let mut parent: Option<OwnedHandle> = None;
+    for name in middle {
+        let Ok(next) = open_relative(parent.as_ref().unwrap_or(folder), name, false, false, stop)
+        else {
+            return Ok(());
+        };
+        check(
+            &Forms::chosen(|volume| final_path(&next, volume)),
+            repositories,
+        )?;
+        parent = Some(next);
     }
     Ok(())
 }
@@ -821,6 +849,65 @@ mod tests {
         assert_eq!(save.remove(), 2, "new/a.txt and new");
         assert_eq!(std::fs::read(out.join("x")).expect("blocker"), b"file");
         assert!(!out.join("new").exists());
+    }
+
+    /// Every entry below `root`, as sorted relative paths.
+    fn listing(root: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder).expect("folder") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    folders.push(path.clone());
+                }
+                found.push(path.strip_prefix(root).expect("below").to_path_buf());
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// Spec FR-032 for several files: the layout walk checks each existing folder against the repository folders
+    /// by final path. A bare repository `proj.git` and a worktree `wt` lie in the chosen folder.
+    #[test]
+    fn a_layout_into_the_common_directory_or_the_worktree_refuses_in_repository_and_creates_nothing()
+     {
+        let fixture = Fixture::new();
+        let chosen = fixture.path("work");
+        let common = chosen.join("proj.git");
+        let worktree = chosen.join("wt");
+        let repository = [
+            worktree.clone(),
+            common.join("worktrees").join("wt"),
+            common.clone(),
+        ];
+        for folder in [
+            &repository[1],
+            &common.join("hooks"),
+            &worktree.join("src"),
+            &chosen.join("docs"),
+        ] {
+            std::fs::create_dir_all(folder).expect("fixture folder");
+        }
+        let before = listing(&chosen);
+        for items in [
+            ["proj.git/hooks/pre-commit", "notes.txt"],
+            ["wt/src/a.txt", "notes.txt"],
+            ["wt/new/a.txt", "notes.txt"],
+        ] {
+            assert_eq!(
+                refusal(Save::open(&chosen, many(&items), &repository)),
+                Refusal::InRepository,
+                "{items:?}"
+            );
+            assert_eq!(listing(&chosen), before, "{items:?}: nothing created");
+        }
+        let mut save = Save::open(&chosen, many(&["docs/a.txt", "notes.txt"]), &repository)
+            .expect("a folder outside the repository passes");
+        save.write(0, b"a", true).expect("written");
+        assert_eq!(save.close(false), (false, 1));
+        assert_eq!(listing(&chosen), before);
     }
 
     /// Spec FR-033: any existing target refuses the whole action before any write, with the first 20 and a count.

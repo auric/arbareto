@@ -5663,6 +5663,11 @@
                 "minimum": 0,
                 "maximum": 99999
               }
+            },
+            "defaultName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
             }
           },
           "required": [

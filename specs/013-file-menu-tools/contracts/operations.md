@@ -40,8 +40,10 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 ### `saveFiles`
 
 - Payload: dm §1. The shell adds `{target}` (one file) or `{folder}` (several files) from its dialog. Cancel answers `canceled` and forwards nothing.
+- `defaultName` (main-session decision of 2026-11-29, for the user's T003 review): optional, 1 to 255 UTF-16 units. The shell uses it only as the default name of the Save dialog of one file and ignores it when it fails the component rule. The written name is the dialog result. The forwarded request never carries it.
 - Bytes and trust class as `openFile` `revision`. Writes and checks: dm §6.
 - The service sends the paths of the worktree root, the Git directory, and the common directory in the private `saveOpen.repository` frame (Δ4), not in the forwarded request. The shell opens the chosen folder and these three folders, following links and junctions, and reads each normalized final path (`GetFinalPathNameByHandleW`): `VOLUME_NAME_GUID` first, `VOLUME_NAME_DOS` when that read fails. For the three repository folders, it reads both forms where each read succeeds. It compares only the same form, GUID against GUID and DOS against DOS. It refuses `in-repository` when one of the three equals the chosen folder's final path or is a component prefix of it. It refuses `unreadable` when an open fails or no form of a final path can be read (plan D7). WSL repositories use the rule of plan D13: the DOS final path of the opened chosen-folder handle selects it, and a folder in the repository's distro resolves with `realpath -e` before the identity probe. The renderer sends none of these values.
+- For several files, the shell also checks each existing folder that the no-reparse layout walk opens, with the same final-path rule, before any write (spec FR-032, plan D7). A match refuses `in-repository`.
 - The shell writes the files relative to the folder handle that it checked and kept open. The service only streams the bytes (Δ4).
 
 ### `revealPath` (005)
@@ -119,7 +121,7 @@ The `saveWrite` frame uses the existing `INLINE_PROCESS_INPUT_BYTES` (64 KiB) an
 Invalid vectors:
 - `openDifftool` with 0 or 11 file IDs, duplicate IDs, a `variant` on a Commit-view source, or a missing `variant` on a History source.
 - `openFile` with `edit` and `revision`, or `revision` with `{entryId}`.
-- `saveFiles` with 0 or 1,001 file IDs, any path field, or any repository path or identity field from the renderer.
+- `saveFiles` with 0 or 1,001 file IDs, any path field, or any repository path or identity field from the renderer; a `defaultName` that is empty, longer than 255 UTF-16 units, or no string; a forwarded `saveFiles` with `defaultName`.
 - `revealPath` with both `entryId` and `source`.
 - `rename-file` with an empty `to`, a `to` above 4,096 bytes, or invalid UTF-8.
 - `shellOpen` with an unknown verb.

@@ -1064,7 +1064,12 @@ fn prepare(
         // The service gets `target` for one file or `folder` for several files.
         "saveFiles" => {
             let files = payload["fileIds"].as_array().ok_or(INVALID)?.len();
-            let Some(path) = dialogs::choose_save_target(native, files)? else {
+            // Main-session decision of 2026-11-29 (plan.md D7): a `defaultName` outside the component rule presets nothing.
+            let name = payload["defaultName"]
+                .as_str()
+                .filter(|name| crate::file_facts::is_component(name))
+                .unwrap_or("");
+            let Some(path) = dialogs::choose_save_target(native, files, name)? else {
                 return Ok(None);
             };
             let mut forwarded = json!({ "repositoryId": payload["repositoryId"], "changesId": payload["changesId"], "fileIds": payload["fileIds"] });
@@ -3050,6 +3055,40 @@ mod tests {
             shell.prepare(&failed, "saveFiles", payload(2)),
             Err(Ended::Rejected("PICKER_FAILED"))
         );
+    }
+
+    /// Main-session decision of 2026-11-29 (plan.md D7): `defaultName` presets the Save dialog only when it passes the
+    /// component rule. The dialog result is the target, and the service never gets the name.
+    #[test]
+    fn save_files_presets_a_valid_default_name_and_ignores_an_invalid_one() {
+        let shell = Shell::new();
+        let target = shell.folder("out").join("chosen.txt");
+        let long = "x".repeat(256);
+        for (name, preset) in [
+            ("notes.txt", "notes.txt"),
+            ("a:b.txt", ""),
+            (r"sub\a.txt", ""),
+            ("sub/a.txt", ""),
+            ("CON", ""),
+            ("trail.", ""),
+            (long.as_str(), ""),
+        ] {
+            let native = Fake {
+                save: Some(target.clone()),
+                ..Fake::default()
+            };
+            let payload = json!({ "repositoryId": "0f0f0f0f-0000-4000-8000-000000000001", "changesId": "0f0f0f0f-0000-4000-8000-000000000002", "fileIds": ["f0"], "defaultName": name });
+            let forwarded = json!({ "repositoryId": "0f0f0f0f-0000-4000-8000-000000000001", "changesId": "0f0f0f0f-0000-4000-8000-000000000002", "fileIds": ["f0"], "target": target });
+            assert_eq!(
+                shell.prepare(&native, "saveFiles", payload),
+                Ok(Some(Prepared {
+                    payload: forwarded,
+                    path: None,
+                })),
+                "{name}"
+            );
+            assert_eq!(*native.names.borrow(), [preset], "{name}");
+        }
     }
 
     /// Feature 006 contract Δ3 `importDictionary`: the shell checks the ID against the embedded catalog before the picker.

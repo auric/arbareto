@@ -555,7 +555,12 @@ const OpenFile = op(
 );
 const saveFiles = { repositoryId: Identifier, changesId: Identifier, fileIds: z.array(ListingFileId).min(1).max(limits.SAVE_FILES_PER_ACTION) };
 // Contract Δ3: the renderer sends no path. Native-first: the shell shows its dialog first.
-const SaveFiles = op("saveFiles", {}, z.strictObject(saveFiles).refine((p) => uniqueIds(p.fileIds)));
+// `defaultName` only presets the Save dialog name. The shell ignores a name that fails the component rule.
+const SaveFiles = op(
+  "saveFiles",
+  {},
+  z.strictObject({ ...saveFiles, defaultName: z.string().min(1).max(limits.FILE_FACT_COMPONENT_UNITS).optional() }).refine((p) => uniqueIds(p.fileIds)),
+);
 // Contract Δ3: the shell adds `target` for one file, or `folder` for several files.
 const ForwardedSaveFiles = op(
   "saveFiles",

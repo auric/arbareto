@@ -156,6 +156,19 @@ describe("contract Δ3 payloads (data-model §1, Δ8 invalid requests)", () => {
     for (const field of ["target", "folder", "path", "worktreeRoot", "gitDirectory", "commonDirectory", "repository", "identity"]) expect(save([0], { [field]: abs("x") })).toBe("INVALID_REQUEST");
   });
 
+  // Main-session decision of 2026-11-29 (plan D7): `defaultName` presets the Save dialog only. The schema bounds its length.
+  // The shell applies the component rule and ignores a name that fails it, so a separator passes the schema.
+  test("saveFiles: an optional defaultName of 1 to 255 UTF-16 units, which the forwarded request never carries", () => {
+    const save = (defaultName: unknown) => renderer("saveFiles", { repositoryId, changesId, fileIds: [0], defaultName });
+    expect(save("a.txt")).toBe("ok");
+    expect(save("x".repeat(limits.FILE_FACT_COMPONENT_UNITS))).toBe("ok");
+    expect(save("a/b:c")).toBe("ok");
+    expect(save("")).toBe("INVALID_REQUEST");
+    expect(save("x".repeat(limits.FILE_FACT_COMPONENT_UNITS + 1))).toBe("INVALID_REQUEST");
+    expect(save(7)).toBe("INVALID_REQUEST");
+    expect(service("saveFiles", { repositoryId, changesId, fileIds: [0], target: abs("a.txt"), defaultName: "a.txt" })).toBe("INVALID_REQUEST");
+  });
+
   test("the forwarded saveFiles takes target for one file or folder for several files", () => {
     const save = (fileIds: number[], fields: Record<string, unknown>) => service("saveFiles", { repositoryId, changesId, fileIds, ...fields });
     expect(save([0], { target: abs("a.txt") })).toBe("ok");

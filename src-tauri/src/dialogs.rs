@@ -314,13 +314,14 @@ pub fn choose_worktree_folder(
 const SAVE_FOLDER_TITLE: &str = "Choose the folder for the saved files";
 
 /// Feature 013 contract Δ3 `saveFiles`: the target of one file, or the folder of several files, as a channel path.
-/// The renderer payload holds no name, so the Save dialog presets none. `Ok(None)` is Cancel.
+/// `default_name` presets the Save dialog of one file only (plan.md D7). The dialog result is the target. `Ok(None)` is Cancel.
 pub fn choose_save_target(
     native: &dyn Native,
     files: usize,
+    default_name: &str,
 ) -> Result<Option<String>, &'static str> {
     let picked = if files == 1 {
-        native.pick_save_file("")?
+        native.pick_save_file(default_name)?
     } else {
         native.pick_titled_folder(SAVE_FOLDER_TITLE)?
     };
@@ -2841,17 +2842,17 @@ pub(crate) mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            choose_save_target(&native, 1),
+            choose_save_target(&native, 1, ""),
             Ok(Some(target.to_str().expect("UTF-8").to_string()))
         );
         assert_eq!(native.calls(), ["pick_save_file"]);
-        assert_eq!(*native.names.borrow(), [""], "the payload holds no name");
+        assert_eq!(*native.names.borrow(), [""], "no default name");
         let native = Fake {
             folder: Some(fixture.path("out")),
             ..Fake::default()
         };
         assert_eq!(
-            choose_save_target(&native, 3),
+            choose_save_target(&native, 3, "a.txt"),
             Ok(Some(
                 fixture.path("out").to_str().expect("UTF-8").to_string()
             ))
@@ -2860,7 +2861,7 @@ pub(crate) mod tests {
         assert_eq!(*native.titles.borrow(), [SAVE_FOLDER_TITLE]);
         for files in [1, 2] {
             assert_eq!(
-                choose_save_target(&Fake::default(), files),
+                choose_save_target(&Fake::default(), files, ""),
                 Ok(None),
                 "Cancel"
             );
@@ -2868,14 +2869,14 @@ pub(crate) mod tests {
                 pick_failure: Some(PICKER_FAILED),
                 ..Fake::default()
             };
-            assert_eq!(choose_save_target(&failing, files), Err(PICKER_FAILED));
+            assert_eq!(choose_save_target(&failing, files, ""), Err(PICKER_FAILED));
         }
         let relative = Fake {
             save: Some(PathBuf::from("a.txt")),
             ..Fake::default()
         };
         assert_eq!(
-            choose_save_target(&relative, 1),
+            choose_save_target(&relative, 1, ""),
             Err(INVALID),
             "no channel path"
         );

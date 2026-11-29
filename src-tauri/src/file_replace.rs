@@ -2095,6 +2095,63 @@ mod tests {
             assert_eq!(identity(&root.join("a.txt")), a, "the source stays");
         }
 
+        /// `rename_as` with a 1-unit name, through the classic class (`fileMove`) and the POSIX class (the 008 `working`
+        /// rename and `indexPublish`). Feature 013 T083: a length below the size of the structure gave Win32 24.
+        #[test]
+        fn a_rename_to_a_one_unit_name_passes_through_both_classes() {
+            use windows::Wdk::Storage::FileSystem::{
+                FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_RENAME_POSIX_SEMANTICS,
+                FILE_SYNCHRONOUS_IO_NONALERT, FileRenameInformation, FileRenameInformationEx,
+            };
+            use windows::Win32::Storage::FileSystem::{
+                DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE,
+            };
+
+            use super::super::rename_as;
+            use crate::file_facts::{create_relative, open_root, raw};
+
+            let (_fixture, root) = worktree();
+            std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+            let cases = [
+                ("a.txt", "x", FileRenameInformation, 0),
+                (
+                    "b.txt",
+                    "y",
+                    FileRenameInformationEx,
+                    FILE_RENAME_POSIX_SEMANTICS,
+                ),
+            ];
+            let before: Vec<_> = cases
+                .iter()
+                .map(|(from, ..)| identity(&root.join(from)))
+                .collect();
+            // Each class runs, so a failure shows the status of both.
+            let statuses: Vec<String> = cases
+                .iter()
+                .map(|&(from, to, class, flags)| {
+                    let parent = open_root(&root, &RUN).expect("root");
+                    let file = create_relative(
+                        raw(&parent),
+                        from,
+                        DELETE | SYNCHRONIZE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_OPEN,
+                        FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                    )
+                    .expect("open the file");
+                    format!(
+                        "{from} to {to}: {:#x}",
+                        rename_as(&parent, &file, to, class, flags).0
+                    )
+                })
+                .collect();
+            assert_eq!(statuses, ["a.txt to x: 0x0", "b.txt to y: 0x0"]);
+            for ((from, to, ..), id) in cases.iter().zip(before) {
+                assert_eq!(identity(&root.join(to)), id, "{to}");
+                assert!(!root.join(from).exists(), "{from}");
+            }
+        }
+
         /// The check refuses a folder with the identity of the Git directory on either path, before any rename.
         #[test]
         fn a_git_folder_on_a_path_gives_invalid() {

@@ -587,13 +587,6 @@ impl ProcessRequests {
 
     /// Feature 013 data-model §5: holds the named mutex of the session that the handshake gave, until the next service exit.
     /// A failed take sets no revisions root, so `shellOpen` refuses a revision copy that a later start could remove.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the service handshake calls it after the WP4b review"
-        )
-    )]
     pub fn set_session(&self, session_id: &str) {
         if !is_identifier(session_id) {
             return;
@@ -624,10 +617,6 @@ impl ProcessRequests {
 
     /// Feature 013 contract Δ4: at shell start, removes `<launch>/revisions/<sessionId>` for each session whose mutex this
     /// thread can take. A running session holds its mutex on its own thread, so its folder stays. A failed take keeps it too.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the shell start calls it after the WP4b review")
-    )]
     pub fn remove_ended_revisions(&self) {
         let Ok(entries) = std::fs::read_dir(self.config.launch_directory.join(REVISIONS)) else {
             return;

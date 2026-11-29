@@ -138,6 +138,12 @@ impl Service {
             Arc::clone(&jobs),
             replies,
         );
+        // Feature 013 contract Δ4: the shell-start cleanup of ended sessions. A new thread owns no session mutex,
+        // and a large removal stays off the cold-start path. A later session of this shell holds its own mutex.
+        {
+            let requests = Arc::clone(&requests);
+            let _ = std::thread::Builder::new().spawn(move || requests.remove_ended_revisions());
+        }
         let service = Arc::new(Service {
             app: app.clone(),
             ipc: Arc::new(Ipc::new(forward)),
@@ -292,6 +298,7 @@ impl Service {
             // An exit after the reply already ran its cleanup, so this session never runs.
             if self.exits.load(Ordering::SeqCst) == exits {
                 *connected = true;
+                self.requests.set_session(&session_id);
                 self.ipc.set_session(Some(session_id));
                 return Ok(());
             }

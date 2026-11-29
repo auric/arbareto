@@ -41,7 +41,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 ## 5. Revision copy
 
 - Path: `<service cwd>/revisions/<sessionId>/<uuid>/<name>`.
-- `sessionId`: one per shell session, held by a named mutex while the session runs.
+- `sessionId`: one per service session, held by the named mutex `Local\Arbareto-revisions-<sessionId>` while the session runs. The shell takes it at the handshake on a holder thread (`ProcessRequests::set_session`) and releases it at the next service exit. Without the hold, `shellOpen` has no revisions root.
 - `name`: the last component of the entry path, strict UTF-8, valid by the native `isComponent` rule.
 - Bytes: `cat-file --filters --path=<path> <blob>`, streamed with `wx`, at most `REVISION_FILE_BYTES`.
 - Life: until the next shell start after the session ended.

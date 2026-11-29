@@ -457,7 +457,13 @@ Setup: Windows 11 build 26300.9974, AMD64, `git version 2.56.0.windows.2`, Bun 1
 - RUN WP3 `bun run typecheck` (2026-11-29, final tree): exit 0.
 - RUN WP3 `bun run test:contracts` (gated, 2026-11-29, final tree): 7397 pass, 37 skip, 0 fail, 151 files, 726 s. The groups test passes with `tests/git/file-move.test.ts` in `parallel`. All 463 ORIGIN lines name the l2 checkout.
 - STATUS WP3 (2026-11-29): T030 to T034 are done by the runs above. T035 stays open until the full `test:git` runs.
-- OWED T081 (2026-11-29): `bun run typecheck` after the 012 merge 2bdf28a6 is exit 0 on the WP3 tree. The full `test:git` after that merge stays owed. The main session schedules it with T035.
+- OWED T081 (2026-11-29): `bun run typecheck` after the 012 merge 2bdf28a6 is exit 0 on the WP3 tree. The full `test:git` after that merge stays owed. The main session schedules it with T035. Done: see "2026-11-29: T035 full test:git after the 012 merge (e0e72428)".
+
+### 2026-11-29: T035 full test:git after the 012 merge (e0e72428)
+
+- RUN after-merge checks (gated, 2026-11-29, HEAD e0e72428, clean tree): `bun run typecheck` exit 0, 5 s. `bun run export:schemas --check` exit 0 ("Schema files are current"). `bun test tests/contracts/groups.test.ts`: 1 pass, 0 fail.
+- RUN T035 full `bun run test:git` (gated, same tree, with the full-run lock): 3271 pass, 26 skip, 0 fail, 163 files, 13,532 s. All 1002 ORIGIN lines name the l2 checkout. Eight more lines are `GLOBAL_ORIGIN` lines of the fixture home `.gitconfig`. Every 008 and 012 suite is in this run.
+- STATUS T035 (2026-11-29): done by this run and by "CONTROL WP3 mutation 5" in the WP3 entry. The full `test:git` that T081 owed is this run.
 
 ### 2026-11-29: WP4b (T044 to T049)
 

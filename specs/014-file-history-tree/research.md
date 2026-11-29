@@ -111,7 +111,33 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 ## R7 Evidence log
 
-Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, and T051 add `OBSERVATION` lines with the date and the versions.
+Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
+
+### 2026-11-29: post-merge check of the 012 merge 46bd9e60
+
+- Host: Windows 11 Pro 10.0.26300 with Git 2.56.0.windows.2 and Bun 1.4.4. HEAD 46bd9e60. Each test run started through the test gate. Logs in local scratch.
+- `bun run typecheck`: no diagnostic. `bun run export:schemas --check`: "Schema files are current".
+- Groups test (`bun test ./tests/contracts/groups.test.ts`): 1 pass, 0 fail.
+- Targeted run, one `bun test` call with 22 files: 435 pass, 2 skip, 0 fail, 437 tests, 1,342 s. All 46 distinct ORIGIN lines point into the l3 worktree.
+- The 22 files: `tests/contracts/pathspec-name.test.ts`, `inspection-blame.test.tsx`, `inspection-history.test.tsx`, `history-view.test.tsx`; `tests/git/blame.test.ts`, `commit-changes.test.ts`, `commit-tree.test.ts`, `history-path.test.ts`, `history-path-argv.test.ts`, `history-path-facts.test.ts`, `history-revert-facts.test.ts`, `history-revert-files.test.ts`, `history-revert-lines.test.ts`, `history-revert-races.test.ts`, `history-revert-refusal.test.ts`, `history-revert-reset.test.ts`, `comparison.test.ts`, `multi-stage.test.ts`, `resolve.test.ts`, `submodule-open.test.ts`, `git-runner.test.ts`, `revert-files.test.ts`.
+- Control (005 T131): without the Windows path check in `readCommitFile`, `tests/git/commit-changes.test.ts` gave 18 pass, 1 fail. The failed case is "contract Windows path names": the refused names reached Git (4 reads, `MALFORMED_GIT_OUTPUT` and `GIT_FAILED`). The source file equals HEAD again.
+- Rule owner: 005 Δ3 "Windows path names" (005 research.md R19) now owns the Windows path rule of `readCommitFile` and of the 005 `readBlame` sources. The merge removed the 014 copy of the check in `readCommitFile`. The 005 check stays, and it runs before the trust gate. 014 contract Δ3 cites the 005 rule.
+- DECISION 2026-11-29 (main session): this targeted check stands for the merge 46bd9e60, as the 2026-11-28 step-0 decision did for 2cb01a04. T020 and T025 stay ticked. The next full `bun run test:git` runs at the WP6 verification.
+
+### 2026-11-29: Windows path names in the renderer (U1)
+
+- Fact: the renderer has no host-OS fact. `location.kind` is `native` or `wsl`, and the handshake gives `platformScope` and `osBuild`, but no host OS.
+- DEFAULT 2026-11-29 (main session; the user can change it): H and F stay available for every row path that is valid UTF-8. On a Windows host without a WSL route, the service refusal is the answer: `searchHistory` gives `UNSUPPORTED_FILTER_TEXT` reason `path`, and `readTreeFile` and `BlameTreeFile` give reason `path`. The renderer shows that refusal. It never infers the host from `location.kind` or `osBuild` (spec FR-005, plan.md D2, data-model §1, T031).
+
+### 2026-11-29: WP1 and WP4 verification records (T009, T027)
+
+- Source: the WP1 logs in local scratch and the body of commit 753b28b9 (2026-11-26 10:36). Host: Windows 11 Pro with Git 2.56.0.windows.2 and Bun 1.4.4. All ORIGIN lines in the logs point into the l3 worktree.
+- T009: `bun run test:contracts` 7286 pass, 37 skip, 0 fail, 7323 tests across 147 files (10:32). `bun run test:fast` 149 files: parallel step 7381 tests and serial step 109 tests, both exit 0, 0 fail (10:35). `bun run build` green (09:57). `cargo check` green (10:21).
+- T009 control: the `paths` maximum 33 in `envelope.ts`. The three contract files gave 1243 pass, 2 fail: the 33-paths case of `history-path-contract.test.ts` and the vector `invalid/history-path-33.json`. Restored: 1245 pass, 0 fail.
+- T009 gap: the WP1 logs hold no `bun run typecheck` and no `bun run export:schemas --check` run. Both ran on 2026-11-29 at HEAD 46bd9e60: typecheck exit 0, and "Schema files are current" with exit 0.
+- T027: `cargo test` 693 pass, 0 fail, 16 ignored (10:21). `cargo check` and `bun run build` as T009.
+- T027 control: without the `read_tree` grant in `capabilities/main.json`, `cargo test` gave 692 pass, 1 fail: `ipc::tests::each_contract_operation_has_its_handler_and_its_grant` ("grant of readTree").
+- Order note: the build log (09:57) comes before the last Rust edit (the red Rust run at 09:56, the green one at 10:17). No log ties the build to the committed tree. No `src-tauri` file changed after 753b28b9.
 
 ### 2026-11-28: WP3 full verification (T020, T025)
 

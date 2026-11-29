@@ -13,7 +13,7 @@
 | total | bytes | The sum of the UTF-8 bytes of all paths is at most 16,384 (`HISTORY_FILTER_PATH_BYTES`). |
 
 Each check has one layer (plan.md D2):
-- Renderer: removes repeated paths; offers F and "Add <old> to the filter" only for 1 to 32 distinct paths; makes H, F, and T unavailable for a non-UTF-8 row path; on a native Windows route, makes H and F unavailable for a row path that `windowsPathspecRefusal` refuses (contract Δ3 "Path names"). T stays available for such a row: the reveal compares tree entry names byte for byte and passes no pathspec.
+- Renderer: removes repeated paths; offers F and "Add <old> to the filter" only for 1 to 32 distinct paths; makes H, F, and T unavailable for a non-UTF-8 row path; keeps H and F available for a row path that `windowsPathspecRefusal` refuses, because it has no host-OS fact. On a Windows host without a WSL route, the service refusal with reason `path` is the answer (contract Δ3 "Path names"), and the renderer shows it. The renderer never infers the host from `location.kind` or `osBuild` (research.md R7). T stays available for such a row: the reveal compares tree entry names byte for byte and passes no pathspec.
 - Schema: an array of strings with 1 to 32 items; at least one of `text` and `paths`; no unknown field.
 - Service, before any Git process: the form rules of `RepoPath` (reason `path`), on a native Windows route the `windowsPathspecRefusal` rule (reason `path`), the repeats (reason `path-repeat`), and the byte bounds (reason `length`) (contract Δ3). The WSL route checks only `repoPathRefusal`.
 

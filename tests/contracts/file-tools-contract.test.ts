@@ -371,6 +371,40 @@ describe("contract Δ4 private frames", () => {
     expect(reply({ type: "fileMove", result: "failed", hresult: 5 })).toBe(true);
   });
 
+  // T072 (plan D13): a WSL move sends the WSL identity with the bound size; the WSL script adds two replies.
+  test("fileMove: the WSL identity comes with size and the Windows identity without it; both-names and error replies", () => {
+    const wsl = { distroGuid: "{c6d24ae9-40f2-40bf-b35d-bf0b6ca4ea00}", fileSystemId: "fedc9aa3bd65bc57", inode: "4242" };
+    const windows = { volumeSerial: "0".repeat(16), fileId: "1".repeat(32) };
+    const move = (fields: Record<string, unknown>) => ok(channel.ProcessRequest, { type: "fileMove", ...call, repositoryId: id(), from: abs("a.txt"), to: abs("b.txt"), ...fields });
+    expect(move({ identity: wsl, size: 0 })).toBe(true);
+    expect(move({ identity: wsl })).toBe(false);
+    expect(move({ identity: windows, size: 5 })).toBe(false);
+    expect(move({ identity: wsl, size: -1 })).toBe(false);
+    expect(reply({ type: "fileMove", result: "both-names" })).toBe(true);
+    for (const code of ["access-denied", "io-error", "other-error"]) expect(reply({ type: "fileMove", result: "error", code })).toBe(true);
+    expect(reply({ type: "fileMove", result: "error", code: "disk-full" })).toBe(false);
+    expect(reply({ type: "fileMove", result: "error" })).toBe(false);
+  });
+
+  // T072 (plan D2, D13): `test -f "$(git --exec-path)/mergetools/<name>"` in the distro.
+  test("wslFiles mode tool takes one Linux name and gives toolFile", () => {
+    const tool = (name: unknown) => ok(channel.ProcessRequest, { type: "wslFiles", ...call, contextKind: "registeredOperation", gitInstallationId: id(), repositoryId: id(), mode: "tool", name });
+    for (const name of ["vimdiff", "bc", "con", "a.", "x:y"]) expect({ name, ok: tool(name) }).toEqual({ name, ok: true });
+    for (const name of ["", ".", "..", "a/b", "a\0b", "x".repeat(256), 3]) expect({ name, ok: tool(name) }).toEqual({ name, ok: false });
+    expect(reply({ type: "wslFiles", results: [{ kind: "toolFile", regular: true }] })).toBe(true);
+    expect(reply({ type: "wslFiles", results: [{ kind: "toolFile" }] })).toBe(false);
+  });
+
+  // T072: `index-only` carries exactly one of `reason`, `hresult`, and the WSL `error` code.
+  test("the rename-file result index-only carries exactly one of reason, hresult, and error", () => {
+    const result = (value: Record<string, unknown>) => ok(envelope.RunWorkbenchResult, { action: "rename-file", ...value });
+    expect(result({ outcome: "index-only", error: "access-denied" })).toBe(true);
+    expect(result({ outcome: "index-only", error: "access-denied", reason: "identity" })).toBe(false);
+    expect(result({ outcome: "index-only", hresult: 5, error: "io-error" })).toBe(false);
+    expect(result({ outcome: "both-names" })).toBe(true);
+    expect(result({ outcome: "both-names", error: "io-error" })).toBe(false);
+  });
+
   test("saveOpen: one target, or a folder with 2 to 1,000 items of components", () => {
     const repository = { worktreeRoot: REPO, gitDirectory: abs(".git"), commonDirectory: abs(".git") };
     const open = (fields: Record<string, unknown>) => ok(channel.ProcessRequest, { type: "saveOpen", ...call, repositoryId: id(), repository, ...fields });

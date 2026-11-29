@@ -1552,6 +1552,14 @@
           "minimum": 0,
           "maximum": 4294967295
         },
+        "error": {
+          "type": "string",
+          "enum": [
+            "access-denied",
+            "io-error",
+            "other-error"
+          ]
+        },
         "outputTail": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"

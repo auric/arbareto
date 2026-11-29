@@ -5,7 +5,7 @@
 // The run publishes an index candidate through the 008 frame (`publishIndexPart`). Then `rename-file` sends `fileMove`, and the shell moves the working file.
 // No Git command writes a working file. A fresh read decides every outcome.
 
-import { FileIdentity } from "../contracts/channel";
+import { FileIdentity, PhysicalIdentity, WslIdentity } from "../contracts/channel";
 import type { ErrorCode } from "../contracts/errors";
 import { GITLINK } from "../contracts/git-mode";
 import { attributeArgs } from "./commands";
@@ -24,7 +24,7 @@ import { registerWorkbenchAction, type Common, type Observation, type PayloadOf,
 type Action = "rename-file" | "stop-tracking";
 type Payload = PayloadOf<Action>;
 type Attributes = Record<string, string>;
-type Working = { identity: FileIdentity; size: number; sha256: string };
+type Working = { identity: PhysicalIdentity; size: number; sha256: string };
 
 // Data-model §7: the facts that the run observes again and compares (`staleOf`).
 interface MoveBound {
@@ -93,9 +93,11 @@ async function frameOf(ctx: WorkbenchContext, p: Payload, common: Common, row: {
   if (!("value" in index)) return index;
   if (index.value.digest !== s.indexFingerprint.rawIndexDigest) return STALE;
   let eligibility;
-  // `ls-files -v` prints no intent-to-add tag. Status shows the flag only as `.A` (`status.ts` `intentToAdd`), and an entry that HEAD holds shows `DA`.
-  // The index bytes hold the exact flag. A WSL route reads no index bytes, so the snapshot flag decides there.
-  let intentToAdd = s.entries.some((e) => e.flags?.intentToAdd === true && same(bytesOf(e.pathBytes), row.path));
+  // `ls-files -v` prints no intent-to-add tag. The index bytes hold the exact flag. A WSL route reads no index bytes, so the status record decides there.
+  // Git v2.55.0: `wt_status_collect_changes_index` and `wt_status_collect_changes_worktree` (wt-status.c) set `ita_invisible_in_index`.
+  // `do_oneway_diff` then drops an intent-to-add entry, and `run_diff_files` (diff-lib.c) gives it an add with a null index side.
+  // So only an intent-to-add entry gives a porcelain v2 record with `mI` 000000 (`.A` and `DA`) while `ls-files` lists the path at stage 0.
+  let intentToAdd = s.entries.some((e) => e.modes?.[1] === "000000" && same(bytesOf(e.pathBytes), row.path));
   try {
     eligibility = revertEligibility(index.value.raw, w.objectFormat, common.listing, w.wsl !== undefined, true);
     const raw = index.value.raw;
@@ -117,7 +119,7 @@ async function frameOf(ctx: WorkbenchContext, p: Payload, common: Common, row: {
 }
 
 // Contract §6 "Process fields": the physical identity of each path. `absent` names a path that the open did not find.
-async function identitiesOf(ctx: WorkbenchContext, paths: readonly string[]): Promise<{ value: (FileIdentity | "absent")[] } | Refused | Failure | Stop> {
+async function identitiesOf(ctx: WorkbenchContext, paths: readonly string[]): Promise<{ value: (PhysicalIdentity | "absent")[] } | Refused | Failure | Stop> {
   let replies;
   try {
     replies = await ctx.runner.identities(ctx.operationId, contextOf(ctx.workspace), paths, ctx.signal);
@@ -127,10 +129,11 @@ async function identitiesOf(ctx: WorkbenchContext, paths: readonly string[]): Pr
   }
   if (!Array.isArray(replies)) return { stop: replies.stop };
   if (replies.length !== paths.length) return { code: "MALFORMED_GIT_OUTPUT" };
-  const value: (FileIdentity | "absent")[] = [];
+  const value: (PhysicalIdentity | "absent")[] = [];
   for (const reply of replies) {
-    const identity = FileIdentity.safeParse(reply);
-    if (identity.success && !NO_FILE.test(identity.data.fileId)) value.push(identity.data);
+    // A WSL route replies only the WSL form, and a Windows route only the Windows form.
+    const identity = ctx.workspace.wsl === undefined ? FileIdentity.safeParse(reply) : WslIdentity.safeParse(reply);
+    if (identity.success && !("fileId" in identity.data && NO_FILE.test(identity.data.fileId))) value.push(identity.data);
     else if (typeof reply === "object" && reply !== null && "reason" in reply && reply.reason === "absent") value.push("absent");
     else return { refused: "UNSUPPORTED_REPOSITORY" };
   }
@@ -148,8 +151,6 @@ async function observeRename(ctx: WorkbenchContext, p: PayloadOf<"rename-file">,
   const toNames = namesOf(to);
   if (toNames === null) return unavailable("target-name");
   if (same(to, row.path)) return unavailable("same-path");
-  // T072 adds the WSL move script (plan.md D13). Until then, no WSL route can move a working file.
-  if (w.wsl !== undefined) return { refused: "UNSUPPORTED_REPOSITORY" };
   const f = await frameOf(ctx, p, common, row, [to]);
   if (!("s" in f)) return f;
   if (f.entry.mode === SYMLINK) return unavailable("link");
@@ -175,13 +176,22 @@ async function observeRename(ctx: WorkbenchContext, p: PayloadOf<"rename-file">,
   if (parent !== undefined) return unavailable("target-folder");
   if (target.kind === "error") return unavailable("unreadable");
   if (target.kind !== "absent" && target.kind !== "file") return unavailable("target-exists");
-  const ids = await identitiesOf(ctx, [nativePath(w, f.names), ...(target.kind === "file" ? [nativePath(w, toNames)] : [])]);
+  // Plan.md D13: the WSL move script links within the file system of the worktree root, so a WSL review also reads the root identity.
+  const root = w.wsl === undefined ? [] : [w.worktreeRoot];
+  const ids = await identitiesOf(ctx, [nativePath(w, f.names), ...root, ...(target.kind === "file" ? [nativePath(w, toNames)] : [])]);
   if (!("value" in ids)) return ids;
-  const [identity, other] = ids.value;
+  const v = ids.value;
+  const identity = v[0]!;
+  const [top, other] = w.wsl === undefined ? [undefined, v[1]] : [v[1], v[2]];
   // The facts named a file at both paths, so an absent identity is a changed working tree.
-  if (identity === "absent" || other === "absent") return STALE;
-  // Plan.md D8: a target that opens to the source file differs from it only in letter case.
-  if (other !== undefined) return unavailable(other.volumeSerial === identity!.volumeSerial && other.fileId === identity!.fileId ? "case-only" : "target-exists");
+  if (identity === "absent" || other === "absent" || top === "absent") return STALE;
+  if (top !== undefined && !("fileSystemId" in identity && "fileSystemId" in top && top.fileSystemId === identity.fileSystemId)) return { refused: "UNSUPPORTED_REPOSITORY" };
+  // Plan.md D8: on Windows, a target that opens to the source file differs from it only in letter case.
+  // On WSL, the same inode under another name is also a hard link, so the reply names only the existing target.
+  if (other !== undefined) {
+    const sameFile = "fileId" in other && "fileId" in identity && other.volumeSerial === identity.volumeSerial && other.fileId === identity.fileId;
+    return unavailable(sameFile ? "case-only" : "target-exists");
+  }
 
   const attributes = await attributesOf(ctx, [f.path, to], attributeArgs());
   if (!("value" in attributes)) return attributes;
@@ -194,7 +204,7 @@ async function observeRename(ctx: WorkbenchContext, p: PayloadOf<"rename-file">,
     entry: { mode: f.entry.mode, oid: f.entry.oid },
     attributes: attributes.value,
     to: b64(to),
-    working: { identity: identity!, size: source.size, sha256: source.digest },
+    working: { identity, size: source.size, sha256: source.digest },
   };
   return { bound, plan: { from: bound.path, to: bound.to } };
 }
@@ -275,7 +285,9 @@ async function runMove(r: WorkbenchRun, p: Payload, b: MoveBound): Promise<void>
   // After the publication, the run always sends `fileMove`, so a Cancel cannot leave a moved index without a shell reply.
   if (to !== null && b.working !== null && !indexUnknown && "published" in ending) {
     try {
-      reply = await r.fileMove({ operationId: ctx.operationId, repositoryId: w.repositoryId, from: nativePath(w, namesOf(path)!), to: nativePath(w, namesOf(to)!), identity: b.working.identity });
+      // Plan.md D13: the WSL move script also compares the bound size.
+      const size = w.wsl === undefined ? {} : { size: b.working.size };
+      reply = await r.fileMove({ operationId: ctx.operationId, repositoryId: w.repositoryId, from: nativePath(w, namesOf(path)!), to: nativePath(w, namesOf(to)!), identity: b.working.identity, ...size });
     } catch (error) {
       if (!(error instanceof RunnerRefusal)) throw error;
       failure = error.code;
@@ -304,9 +316,14 @@ async function runMove(r: WorkbenchRun, p: Payload, b: MoveBound): Promise<void>
   if (to === null && oldEntry === "absent") return r.finish({ type: "intended-effects-confirmed" }, { ...result, outcome: "untracked" });
   if (to !== null && oldEntry === "absent" && sameEntry(newEntry!, b.entry)) {
     if (from!.kind === "absent" && at!.kind === "file") return r.finish({ type: at!.digest === b.working!.sha256 ? "intended-effects-confirmed" : "differing-effects" }, { ...result, outcome: "renamed" });
-    // Data-model §9 `index-only`: exactly one of the reply reason and the reply HRESULT.
-    if (fileSame && reply?.result === "refused") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", reason: reply.reason });
+    // Data-model §9 `index-only`: exactly one of the reply reason, the reply HRESULT, and the WSL reply code.
+    // A `target-exists` reply names a file that another program put at the new path, so only the old path decides there.
+    const kept = from!.kind === "file" && reply?.result === "refused" && reply.reason === "target-exists";
+    if ((fileSame || kept) && reply?.result === "refused") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", reason: reply.reason });
     if (fileSame && reply?.result === "failed") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", hresult: reply.hresult });
+    if (fileSame && reply?.result === "error") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", error: reply.code });
+    // Spec FR-057: the WSL `rm` failed after a good `ln`, so both names stay.
+    if (reply?.result === "both-names" && from!.kind === "file" && at!.kind === "file") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "both-names" });
   }
   // Another state than the plan and the unchanged state: no outcome of data-model §9 names it.
   if (!indexSame || !fileSame) return r.unknown({ code: failure ?? "GIT_FAILED" }, result);

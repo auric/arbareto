@@ -26,7 +26,7 @@ import { wslIdentityPath } from "../contracts/wsl-route";
 import { blobFilterProofArgs, diffQuietArgs, difftoolArgs } from "./commands";
 import type { CommitChanges, RawEntry } from "./commit-changes";
 import { createTailCollector } from "./discovery";
-import { createCollector, isDeadlineStop, RunnerRefusal, settleSteps, stepUnits, type Collector, type FileToolsRunner, type GitExit, type GitRunner, type ReplaceError } from "./git-runner";
+import { createCollector, isDeadlineStop, RunnerRefusal, settleSteps, stepUnits, type Collector, type FileToolsRunner, type GitExit, type GitRunner, type ReplaceError, type WslRunner } from "./git-runner";
 import type { OperationRegistry } from "./operations";
 import { contextOf, strictUtf8 } from "./read-steps";
 import type { Workspace } from "./registration";
@@ -141,7 +141,7 @@ function stepEnd(exit: GitExit, signal: AbortSignal): End | null {
 }
 
 export interface FileToolsOptions {
-  runner: GitRunner & FileToolsRunner;
+  runner: GitRunner & FileToolsRunner & Pick<WslRunner, "wslFiles">;
   trust: Trust;
   reader: Pick<WorkspaceReader, "entry" | "currentEntry">;
   commits: Pick<CommitChanges, "entry">;
@@ -301,23 +301,51 @@ export function createFileTools(o: FileToolsOptions) {
     );
   }
 
+  // Plan.md D2 and D13: `test -f "$(git --exec-path)/mergetools/<name>"` in the distro, through the `wslFiles` mode `tool`.
+  async function wslTool(r: Run, name: string): Promise<boolean | End> {
+    let results;
+    try {
+      results = await o.runner.wslFiles({ operationId: r.operationId, ...contextOf(r.w), mode: "tool", name }, r.signal);
+    } catch (error) {
+      if (error instanceof RunnerRefusal) return failed(error.code);
+      throw error;
+    }
+    if (!Array.isArray(results)) return results.stop === "canceled" ? { kind: "canceled" } : { kind: "deadline" };
+    const result = results[0];
+    // Contract Δ7: without the exec path of the distro Git, no tool fact exists.
+    return results.length === 1 && result?.kind === "toolFile" ? result.regular : failed("UNSUPPORTED_REPOSITORY");
+  }
+
   async function runDifftool(r: Run, files: readonly ToolFile[]): Promise<End> {
     const { w, installation, signal, operationId } = r;
     const listed = await listing(r);
     if (!("listing" in listed)) return listed;
-    // shortcut: a WSL repository checks the exec path with `test -f` in the distro (plan.md D13); T072 adds it, so until then only a command resolves there.
-    const execPath = w.wsl === undefined ? NATIVE.path.dirname(installation.executablePath) : null;
-    const builtin = (name: string) => execPath !== null && statSync(NATIVE.path.join(execPath, "mergetools", name), { throwIfNoEntry: false })?.isFile() === true;
-    const tool = resolveDifftool(listed.listing.entries, (name) => {
-      try {
-        return builtin(name);
-      } catch {
-        // `test -f` is false when the stat fails.
-        return false;
+    let builtin: (name: string) => boolean;
+    if (w.wsl === undefined) {
+      const execPath = NATIVE.path.dirname(installation.executablePath);
+      builtin = (name) => {
+        try {
+          return statSync(NATIVE.path.join(execPath, "mergetools", name), { throwIfNoEntry: false })?.isFile() === true;
+        } catch {
+          // `test -f` is false when the stat fails.
+          return false;
+        }
+      };
+    } else {
+      // Plan.md D13: the distro answers `test -f`. A first pass that answers false collects the names that `setup_tool` tries.
+      const asked: string[] = [];
+      resolveDifftool(listed.listing.entries, (name) => (asked.push(name), false));
+      const regular = new Set<string>();
+      // An empty, `.`, or `..` name names the `mergetools` folder or a parent, so `test -f` is false.
+      for (const name of asked.filter((n) => n !== "" && n !== "." && n !== "..")) {
+        const found = await wslTool(r, name);
+        if (typeof found !== "boolean") return found;
+        if (found) regular.add(name);
       }
-    });
-    // A WSL repository has no exec-path fact yet, so a name without a command is unknown there, not unknown to Git.
-    if ("refused" in tool) return tool.refused === "unknown-difftool" && execPath === null ? failed("UNSUPPORTED_REPOSITORY") : failed("WORKBENCH_UNAVAILABLE", { reason: tool.refused });
+      builtin = (name) => regular.has(name);
+    }
+    const tool = resolveDifftool(listed.listing.entries, builtin);
+    if ("refused" in tool) return failed("WORKBENCH_UNAVAILABLE", { reason: tool.refused });
     const calls = files.map((f) => f.args(tool.name));
     // Contract §6 command-line bound, measured for the route of each process (contract Δ7 `limit`).
     const ctx = { operationId, workspace: w, installation };

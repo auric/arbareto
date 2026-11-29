@@ -1276,6 +1276,36 @@ pub mod reply {
         }))
     }
 
+    /// Feature 013 contract Δ4 "WSL move script": the reply of the `move` record. `None`: the process ended without a
+    /// record, so the outcome is unknown. It gets the frame of the walk deadline, and a fresh read decides.
+    pub fn file_move_wsl(call_id: &str, moved: Option<crate::wsl::Moved>) -> Value {
+        use crate::wsl::Moved as M;
+        use p::FileMoveRefusedReason as R;
+        let reason = |reason| p::FileMoveGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            type_: "fileMove".into(),
+        };
+        encode(p::ProcessReply::FileMoveGroup(match moved {
+            Some(M::Moved) => p::FileMoveGroup::Moved {
+                call_id: field(call_id),
+                type_: "fileMove".into(),
+            },
+            Some(M::TargetExists) => reason(R::TargetExists),
+            Some(M::Identity) => reason(R::Identity),
+            Some(M::BothNames) => p::FileMoveGroup::BothNames {
+                call_id: field(call_id),
+                type_: "fileMove".into(),
+            },
+            Some(M::Error(code)) => p::FileMoveGroup::Error {
+                call_id: field(call_id),
+                code: field(code),
+                type_: "fileMove".into(),
+            },
+            None => return refused(call_id, p::RefusedCode::UnknownTarget),
+        }))
+    }
+
     /// Feature 013 contract Δ4 `saveOpen`: `ready`, or a refusal of the checks before any write.
     pub fn save_open(call_id: &str, opened: Result<(), &crate::save_as::Refusal>) -> Value {
         use crate::save_as::Refusal as F;

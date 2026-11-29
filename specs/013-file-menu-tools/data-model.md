@@ -59,7 +59,7 @@ The renderer sends only identifiers. The service resolves every path, object, an
 
 Rename review (bound until the run):
 - source: `{path, mode: 100644 | 100755, oid}` from `ls-files --stage -z`;
-- working: `{identity, sha256, size}` from the shell facts; on WSL, `identity` is the device and inode from `stat`;
+- working: `{identity, sha256, size}` from the shell facts; on WSL, `identity` is the WSL identity (file-system ID and inode) of the identity probe, and the source must lie on the file system of the worktree root (T072);
 - target: `{path, parentChainFolders: true, exists: false, tracked: false}`;
 - HEAD, operation state, index digest.
 
@@ -93,7 +93,7 @@ Run plan: candidate line `0 <zero-oid>\t<path>`; an `update-index` exit other th
 | trust denied (004 trust result) | `openDifftool`, `openFile`, `saveFiles` |
 | `untracked`, `link`, `submodule`, `index-flag`, `absent`, `not-regular` (a folder or another non-file source), `same-path`, `path` (a row path that fails `namesOf`, plan D8), `target-name`, `target-tracked`, `target-folder`, `target-exists`, `case-only` | `rename-file` review. A `to` that is not valid UTF-8 gets `INVALID_REQUEST` from the payload schema (contract Δ8), before the review. |
 | `target-exists`, `identity`, `case-only` | `fileMove` reply; `rename-file` result `index-only{reason}` |
-| `identity`, `both-names` | WSL move script reply; `both-names` is a `rename-file` result |
+| `identity`, `both-names`, `error{code}` | WSL move script reply; `both-names` is a `rename-file` result, and `error` gives `index-only{error}` |
 | `untracked`, `staged`, `submodule`, `index-flag`, `unborn` | `stop-tracking` |
 | 001 codes `OPERATION_IN_PROGRESS`, `CONFLICTED`, `LOCKED`; 008 `index-change-hook` | `rename-file`, `stop-tracking` |
 | `GIT_FAILED{outputTail}` (not a reason; never classified) | `openDifftool`; `update-index` exit other than 0 in `rename-file` and `stop-tracking` |
@@ -105,7 +105,7 @@ Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`
 - `openDifftool`: progress phase `difftool` with counter `open` while tools run. At the end: `CANCELED` after Cancel, `DEADLINE` at the 4-hour limit, else `GIT_FAILED{outputTail}` of the first failing child in file order, else `{exits}` with only zeros (contract Δ7).
 - `openFile`: no value on success \| `canceled` \| refusal `{reason}` \| `{hresult}` \| `{error}` for a local write failure of the revision copy (contract Δ7).
 - `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}`. Cancel after `saveClose done` gives `canceled` with `{saved}`. A local write failure gives `{error, removed}` (contract Δ7).
-- `rename-file`: from a fresh read: `renamed` \| `index-only{reason or hresult}` \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
+- `rename-file`: from a fresh read: `renamed` \| `index-only{reason, hresult, or error}` (`error` only on WSL) \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 - `stop-tracking`: from a fresh read: `untracked` \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 
 ## 10. View state (renderer)

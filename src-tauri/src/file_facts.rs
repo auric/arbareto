@@ -335,6 +335,14 @@ pub(crate) fn wsl_files_request<'a>(
             };
             files("remove", only(bound, FileBound::Index)?, vec![], fields)
         }
+        // Feature 013 plan.md D13: one Linux name. The mode reads no file bytes, so the first token is the unused compared bound.
+        G::Tool { name, .. } => {
+            let name = name.to_string();
+            if name.is_empty() || name.contains(['/', '\0']) || name == "." || name == ".." {
+                return Err(INVALID);
+            }
+            files("tool", FileBound::Compared, vec![], vec![name])
+        }
     };
     Ok((ids, request))
 }

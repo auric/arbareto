@@ -225,7 +225,8 @@ export function gitForm(path: string, wsl: Pick<WslInstallation, "distro"> | und
 
 // Mirrors `RETAINED_BYTES` of `src-tauri/src/wsl.rs`: the shell parses at most 64 KiB of probe output.
 const WSL_PROBE_RETAINED_BYTES = 64 * 1024;
-const WSL_PROBED = ["git", "systemd-run", "systemctl", "setsid", "stat", "env", "perl", "sha256sum"];
+// Feature 013 contract Δ6: `realpath` is pinned but not required. Only the shell Save as check reads it.
+const WSL_PROBED = ["git", "systemd-run", "systemctl", "setsid", "stat", "env", "perl", "sha256sum", "realpath"];
 const WSL_PROBE_FACTS = ["pathenv", "osid", "version", "gitfs", "gitfile", "scope", "selfs", "selino", "selstat", "noexpand", "verbatim"];
 const WSL_FLOOR = [2n, 55n, 0n];
 // Contract §11 "Process launch": the wrapper writes this byte to stdout inside a started scope, before the program starts.
@@ -313,6 +314,17 @@ function wslWorkingReply(out: WslOut, folders: readonly string[]): WorkingReplac
   if (kind === "refused" && rest.length === 2 && WORKING_REFUSALS.includes(rest[0]!)) return { result: "refused", reason: rest[0] as Extract<WorkingReplaceReply, { result: "refused" }>["reason"], ...created };
   if (kind === "error" && rest.length === 2 && WSL_FACT_ERRORS.includes(rest[0]!)) return { result: "error", code: rest[0] as FileFactError, ...created };
   return interrupted;
+}
+
+// Mirrors `src-tauri/src/wsl.rs` `MOVE_OUTPUT_BYTES`, `move_reply`, and `schema.rs` `file_move_wsl` (feature 013 plan.md D13).
+// Another form leaves the outcome unknown, so the shell gives the walk deadline frame: a `RunnerRefusal` with UNKNOWN_TARGET.
+const WSL_MOVE_OUTPUT_BYTES = 64;
+function wslMoveReply(out: WslOut): FileMoveResult {
+  const t = wslRecords(out, WSL_MOVE_OUTPUT_BYTES);
+  if (t?.length === 1 && (t[0] === "moved" || t[0] === "both-names")) return { result: t[0] };
+  if (t?.length === 2 && t[0] === "refused" && (t[1] === "target-exists" || t[1] === "identity")) return { result: "refused", reason: t[1] };
+  if (t?.length === 2 && t[0] === "error" && WSL_FACT_ERRORS.includes(t[1]!)) return { result: "error", code: t[1] as "access-denied" | "io-error" | "other-error" };
+  throw new RunnerRefusal("UNKNOWN_TARGET", "fileMove outcome");
 }
 
 // Mirrors `src-tauri/src/wsl.rs` `DESTINATION_OUTPUT_BYTES` and `destination_reply`: one record of a kind, or `error 0 <code>`.
@@ -1403,7 +1415,7 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Mirrors `src-tauri/src/wsl.rs:1805` `files_perl`: the `wslFiles` text in `mode` through the wrapper in mode `probe`, the three Linux roots,
   // the Git and `sha256sum` programs, and NUL-ended tokens on stdin. A request checks the command line (process_requests.rs:1407); an internal run does not.
-  function wslFilesCommand(inst: WslInstallation, operationId: string, mode: "delete" | "replace" | "scratch" | "destination" | "tempRemove", roots: readonly string[], tokens: readonly string[], request = true): { args: string[]; input: Uint8Array } {
+  function wslFilesCommand(inst: WslInstallation, operationId: string, mode: "delete" | "replace" | "scratch" | "destination" | "tempRemove" | "move", roots: readonly string[], tokens: readonly string[], request = true): { args: string[]; input: Uint8Array } {
     const args = wslWrapped(inst, operationId, "probe", "", WSL_PERL, ["-e", WSL_FILES_TEXT, "--", mode, ...roots, inst.git, inject.wslSha256sum ?? inst.sha256sum]);
     if (request && commandLineUnits(WSL_EXE, args) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
     return { args, input: Buffer.from(tokens.map((token) => `${token}\0`).join("")) };
@@ -2440,7 +2452,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       return (await inject.shellOpen?.(request)) ?? { result: "opened" };
     },
 
-    // Feature 013 contract Δ4 `fileMove`: a Windows Git repository outside WSL, under a `started` `rename-file` marker, with both paths below the worktree root.
+    // Feature 013 contract Δ4 `fileMove`, under a `started` `rename-file` marker, with both paths below the worktree root.
+    // A Windows Git outside WSL renames on the host. A WSL Git runs the `wslFiles` mode `move` (plan.md D13), as `process_requests.rs` `file_move` does.
     async fileMove(request) {
       checkSyncRequest("fileMove", request);
       frames.push({ type: "fileMove", ...structuredClone(request) });
@@ -2448,14 +2461,27 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (!workbenchMarked(request.operationId, ["rename-file"])) throw new RunnerRefusal("INVALID_REQUEST", "fileMove action");
       const repository = repositories.get(request.repositoryId);
       if (repository === undefined) throw unknownTarget();
-      if (process.platform !== "win32" || wslGits.has(repository.gitInstallationId) || ROOT_ORDER.some((name) => wslParts(repository[name]) !== null)) {
+      const wsl = wslGits.get(repository.gitInstallationId);
+      if (wsl === undefined && (process.platform !== "win32" || ROOT_ORDER.some((name) => wslParts(repository[name]) !== null))) {
         throw new RunnerRefusal("INVALID_REQUEST", "fileMove outside a Windows repository");
       }
-      for (const path of [request.from, request.to]) {
+      const [from, to] = [request.from, request.to].map((path) => {
         const names = below(repository.worktreeRoot, path) ?? invalidRequest("fileMove path");
         if (insideGit(repository, names)) throw new RunnerRefusal("INVALID_REQUEST", "fileMove Git directory");
+        return names;
+      });
+      if (wsl === undefined) {
+        if (!("fileId" in request.identity) || request.size !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "fileMove identity");
+        return inject.fileMove?.(request) ?? moveFile(request.from, request.to, request.identity);
       }
-      return inject.fileMove?.(request) ?? moveFile(request.from, request.to, request.identity);
+      if (!("inode" in request.identity) || request.identity.distroGuid !== wsl.guid || request.size === undefined) throw new RunnerRefusal("INVALID_REQUEST", "fileMove identity");
+      const injected = inject.fileMove?.(request);
+      if (injected !== undefined) return injected;
+      const { gitInstallationId: _git, ...roots } = repository;
+      const linux = linuxRoots(wsl, roots) ?? invalidRequest("WSL roots");
+      const tokens = [request.identity.inode, String(request.size), String(from!.length), ...from!, String(to!.length), ...to!];
+      const command = wslFilesCommand(wsl, request.operationId, "move", linux, tokens);
+      return wslMoveReply(await wslRun(request.operationId, command, null, walkBoundMs()));
     },
 
     // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.

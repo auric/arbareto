@@ -417,6 +417,12 @@ export const WslFilesGroup = z
       })
       .refine((r) => (r.token !== undefined && r.candidate === undefined && r.expected === undefined) || (r.lock === undefined && r.token === undefined && r.candidate !== undefined && r.expected !== undefined))
       .meta({ title: "WslFilesRemove" }),
+    // Feature 013 plan.md D2 and D13: `test -f "$(git --exec-path)/mergetools/<name>"` in the distro. The mode reads no file bytes.
+    // `name` is one Linux name: no `/`, no NUL, and not `.` or `..`.
+    z
+      .strictObject({ ...wslFiles, mode: z.literal("tool"), name: z.string().min(1).max(255) })
+      .refine((r) => typeof r.name === "string" && !/[/\0]/.test(r.name) && r.name !== "." && r.name !== "..")
+      .meta({ title: "WslFilesTool" }),
   ])
   .meta({ title: "WslFilesGroup" });
 type WslFilesFrame = z.infer<typeof WslFilesGroup>;
@@ -560,7 +566,13 @@ export const ProcessRequest = z.xor([
   // Feature 013 contract Δ4. Without `repositoryId`, the root is the revisions folder of this session.
   named("ShellOpen", z.strictObject({ type: z.literal("shellOpen"), ...call, operationId: Identifier, repositoryId: Identifier.optional(), path: ChannelPath, verb: z.enum(["open", "openWith", "edit"]) })),
   // Feature 013 contract Δ4: only under a `started` `rename-file` marker. The shell never replaces a target.
-  named("FileMove", z.strictObject({ type: z.literal("fileMove"), ...call, operationId: Identifier, repositoryId: Identifier, from: ChannelPath, to: ChannelPath, identity: FileIdentity })),
+  // A WSL repository sends the WSL identity and the bound size of the source (plan.md D13).
+  named(
+    "FileMove",
+    z
+      .strictObject({ type: z.literal("fileMove"), ...call, operationId: Identifier, repositoryId: Identifier, from: ChannelPath, to: ChannelPath, identity: PhysicalIdentity, size: Count.optional() })
+      .refine((r) => typeof r.identity !== "object" || r.identity === null || ("distroGuid" in r.identity) === (r.size !== undefined)),
+  ),
   // Feature 013 contract Δ4 Save as frames. `target` for one file, or `folder` with 2 to SAVE_FILES_PER_ACTION items below it.
   named(
     "SaveOpen",
@@ -793,6 +805,8 @@ export const WslFileResult = z.union([
   z.strictObject({ kind: z.literal("mismatch") }).meta({ title: "WslFileMismatch" }),
   z.strictObject({ kind: z.literal("notOwned") }).meta({ title: "WslFileNotOwned" }),
   z.strictObject({ kind: z.literal("removed") }).meta({ title: "WslFileRemoved" }),
+  // Mode `tool`: `test -f` of the tool file.
+  z.strictObject({ kind: z.literal("toolFile"), regular: z.boolean() }).meta({ title: "WslFileToolFile" }),
 ]);
 export type WslFileResult = z.infer<typeof WslFileResult>;
 export const WslFilesReply = z.union([
@@ -894,6 +908,9 @@ export const FileMoveReply = z.union([
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.enum(["moved"]) }).meta({ title: "FileMoveResult" }),
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("refused"), reason: z.enum(["target-exists", "identity", "case-only"]) }).meta({ title: "FileMoveRefused" }),
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("failed"), hresult: Hresult }).meta({ title: "FileMoveFailed" }),
+  // WSL move script (plan.md D13): `both-names` after a good `ln` and a failed `rm`; `error` with nothing moved.
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("both-names") }).meta({ title: "FileMoveBothNames" }),
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("error"), code: z.enum(WSL_FILE_ERRORS) }).meta({ title: "FileMoveError" }),
 ]);
 // Feature 005 contract Δ5 "Delete confirmation paths": 20 paths, plus a count. It is no output bound, so `limits.ts` does not list it.
 // Feature 008 data-model §9 and contract Δ3 "Refusal value" use the same count. The revert service cuts its file lists to it. 013 `exists` uses it too.

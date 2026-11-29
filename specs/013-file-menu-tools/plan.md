@@ -131,7 +131,7 @@ A name is usable when it matches one of Git's `setup_tool` branches (lib:245-257
 - `<exec-path>/mergetools/<name>` or `<exec-path>/mergetools/<name without its last digit>` (for `bc3`) is a regular file.
 - Else the action refuses `unknown-difftool`.
 
-This matches the 004 presets (`presets.ts:6-31`; 004 R21 F24). The exec path comes from the installation probe (`git-installation.ts:189`). WSL runs `test -f` in the distro.
+This matches the 004 presets (`presets.ts:6-31`; 004 R21 F24). The exec path comes from the installation probe (`git-installation.ts:189`). WSL runs `test -f "$(git --exec-path)/mergetools/<name>"` in the distro through the `wslFiles` mode `tool` (T072), as `git-mergetool--lib` does.
 
 The real safety comes from `--tool`: with `GIT_DIFF_TOOL` set, the helper skips the guess (helper:69-76) and exits before a launch when `initialize_merge_tool` fails (helper:88). Probe P2 (T005, research.md R8) confirmed this: `--tool=nosuch` and `--tool=tortoisemerge` launched no tool: Git exited 128, the stub log stayed empty, and the Windows Job counted 16 and 19 processes against 38 for the stub control (research.md R7). The Job gives counts, not image names, so "no process other than Git and its helper starts" stays unverified. `tortoisemerge` passes the exec-path check, because its `mergetools` file exists, but Git refuses it as a diff tool. Arbareto shows that error as text (`GIT_FAILED`). A Git exit other than 0 shows its `outputTail` as text and is never classified.
 
@@ -257,7 +257,8 @@ Review refusals:
 
 Stated behaviour (main session, 2026-11-29, from the WP3 code):
 - The memory checks (`path`, `target-name`, `same-path`) run before any Git process.
-- A WSL route refuses `UNSUPPORTED_REPOSITORY` until T072 adds the move script.
+- A WSL route binds the WSL identity of the source (file-system ID and inode, from the identity probe) and its size. A source on another file system than the worktree root refuses `UNSUPPORTED_REPOSITORY`, because the move script links only within that file system (T072).
+- The intent-to-add flag comes from the index bytes on the native route. A WSL route reads no index bytes, so the porcelain v2 record decides there: `mI` `000000` while `ls-files` lists the path at stage 0 (`wt-status.c` and `diff-lib.c` of Git v2.55.0, research R8, T072).
 - A snapshot HEAD other than the HEAD of the review refuses `STALE_SELECTION` (D9 binds "equals HEAD" to the snapshot).
 - A source with hard links, or a source whose disk name differs in letter case, is not refused. An absent target below a parent folder whose disk name differs in letter case is not refused either (research R8, open item for T003).
 - `rename-file` and `stop-tracking` take the 008 review refusals at the run (`FACT_REFUSALS`): a changed bound fact gives `STALE_REVIEW`, and `LOCKED` keeps its guidance.
@@ -273,7 +274,7 @@ Run:
 
 Dialog: a house dialog with the field "New path", prefilled. The inline checks only help; the service decides. Enter = Rename (not destructive). Esc cancels.
 
-WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device, inode, and size that the review bound, and exits with `identity` on a difference. Then it runs `ln -- old new` (`link()` fails with `EEXIST`, so nothing moves) and `rm -- old`. When `rm` fails, both names exist with the same inode, and the reply is `both-names` (spec FR-057). A fresh read decides the outcome.
+WSL (T072): the shell runs the `wslFiles` Perl mode `move` with the bound inode and size. It walks to both parent folders below the worktree root without a link and outside the Git directory and the common directory, as the 008 `replace` mode does. The source `lstat` must be a regular file with the bound inode and size, on the device of the worktree root, else `identity`. Then `link(old, new)` runs; `EEXIST` gives `target-exists`, and nothing moves. A new name with another inode is removed again and gives `identity`. Then `unlink(old)` runs. When it fails, or the old name holds another file, both names exist and the reply is `both-names` (spec FR-057). Another failure before the link gives `error` with its POSIX code, and nothing moves. A fresh read decides the outcome. GNU `ln` and `rm` are not used: `ln` follows a link in a parent folder and links into an existing folder.
 
 `git mv` is rejected (research R6.6).
 
@@ -284,7 +285,7 @@ WSL: the move script first compares `stat -c '%d %i %s' -- old` with the device,
 - Other refusals: no stage-0 entry (`untracked`), gitlink (`submodule`), index flags, unborn HEAD, unmerged, an unfinished operation, the index lock, and the 008 `index-change-hook` (spec FR-048).
 - The row path takes the `revert.ts` `namesOf` check, as in D8 (012 R8, 005 contract Δ3). A failed check refuses `path` before any Git process.
 - Run: the candidate gets `0 <zero-oid>\t<path>`, then the publication, then a fresh read. An `update-index` exit other than 0 gives `GIT_FAILED` with `outputTail`, and nothing is published (as D8). The working file is never touched.
-- Stated behaviour (main session, 2026-11-29, from the WP3 code): the review reads no working file. The order is `untracked`, `submodule`, `index-flag`, `unborn`, `staged`. A rename record whose source is the path also counts for `staged`. A fresh read without the entry gives `untracked`; with the bound entry it gives `unchanged`; any other state ends `unknown`. On a WSL route, a `DA` intent-to-add entry refuses `staged`, not `index-flag` (research R8, precondition of T072).
+- Stated behaviour (main session, 2026-11-29, from the WP3 code): the review reads no working file. The order is `untracked`, `submodule`, `index-flag`, `unborn`, `staged`. A rename record whose source is the path also counts for `staged`. A fresh read without the entry gives `untracked`; with the bound entry it gives `unchanged`; any other state ends `unknown`. On a WSL route, the porcelain v2 rule of D8 gives the intent-to-add flag, so a `DA` and a `.A` entry refuse `index-flag` (T072). An intent-to-add entry without its working file shows its index mode in `mI`, so it still refuses `staged` there.
 - No confirmation.
 
 ### D10 Reused items
@@ -378,18 +379,19 @@ Trust dialog lines: "Git runs them when you open a diff tool." and "Git runs the
 ### D13 WSL
 
 - Run the distro `git difftool`, as 004 does for `mergetool`: a new `Mode::Difftool` beside `Mode::Mergetool` (`wsl.rs`) and `difftool) export GIT_EDITOR=: ;;` beside the `mergetool` line (`wsl-process.json`). WP1 (a8612475) added both. The tool then needs WSLg or interop (unverified, T071).
-- The exec-path check uses `test -f` in the distro.
-- Rename: the `stat` identity check, `ln -- old new`, then `rm -- old`, with the `both-names` result (D8).
+- The exec-path check uses `test -f` in the distro: the `wslFiles` mode `tool` runs the approved Git with `--exec-path` and tests `<exec-path>/mergetools/<name>` with Perl `-f` (D2).
+- Rename: the `wslFiles` Perl mode `move` with the bound inode and size, `link`, then `unlink`, with the `both-names` result (D8).
 - Revision copies and Save as: bytes through the distro Git pipe.
 - The `in-repository` check for a WSL repository:
   - The shell opens the chosen folder as D7 does and keeps the handle. It selects the rule from the final path of that opened handle (`GetFinalPathNameByHandleW`), never from the dialog text. A Windows directory symlink or junction to the WSL share thus selects the WSL rule.
   - P11 facts (T079, research R8, 2026-11-27): on the WSL share, `VOLUME_NAME_GUID` fails with Win32 error 3, and `VOLUME_NAME_DOS` gives the UNC form. Windows does not follow a distro directory symlink over the WSL share: the open fails with Win32 error 3, for a relative and for an absolute target. A Windows directory symlink to the share root of the distro resolves to the share root.
   - Rule selection: the WSL rule applies when the DOS final path of the chosen folder (the D7 fallback read) is a UNC path that `wslIdentityPath` gives in the repository's distro (`wsl-route.ts`). The shell then resolves its Linux path in the distro with `realpath -e --` (an OS fact; argument array, literal path). A new small `canonical` script of `src/contracts/wsl-process.json` does this step, and only the Save as WSL check uses it. The shared `identity` script and its other callers stay unchanged. `canonical` runs through the wrapper in `probe` mode with the pinned `realpath` path and the Linux path as arguments, and runs `<realpath> -e -- <path>`. The `canonical` script itself writes the `canon ` prefix before the `realpath` output; `realpath` writes only the path. Its whole output must be exactly one line `canon <path>`, with a NUL-free absolute path. Any other output, or an exit other than 0, refuses `unreadable`. The `probe` script pins `realpath` as it pins `stat` (`:87-90`): `found realpath "$(readlink -f -- /usr/bin/realpath)"`, with `realpath` added to `PROBED` (`wsl.rs`), else `bind_probe` rejects the unknown name. `bind_probe` stores the pinned path as an optional `realpath` field of `Installation` (`wsl.rs`), beside the pinned `sha256sum`; the shell reads it from there for `canonical`. `realpath` stays out of the required programs (the `stat`, `env`, `perl`, and `sha256sum` check of `bind_probe`). An absent or non-ELF `realpath` therefore binds no `realpath` path: the probe does not fail, it never gives `no-coreutils`, and no other WSL repository fact changes. Only Save as into a folder of the distro then refuses `unreadable`. The shell then runs the existing 001 §11 identity probe (`id <inode> <type>:<fsid>` through `stat --dereference`), unchanged, on the canonical path and on each of its parent folders. A match of any of these with the identity of the worktree root, the Git directory, or the common directory refuses `in-repository`. An identity reply of `mixed-location` or `no-fs-uuid` for one of these paths (another file system, for example tmpfs) counts as no match for that path, and the check still compares its parents (001 contracts/operations.md:1663). An absent `realpath` pin, a `canonical` exit other than 0, a `canonical` reply other than one `canon` line, an identity reply without an `id` line, or a failed probe refuses `unreadable`.
-  - Owner: T072. It adds the WSL rule selection on the chosen-folder handle that T041 opens and keeps (`save_as::Save` in `src-tauri/src/save_as.rs`, held by the action worker in `src-tauri/src/process_requests.rs`), the `canonical` step, the unchanged identity probe call on the canonical path and its parents (`ProcessRequests::wsl_identity` in `src-tauri/src/process_requests.rs`, and `wsl::identities`, `src-tauri/src/wsl.rs`), the `found realpath` line of the `probe` script, and the new `canonical` script (`src/contracts/wsl-process.json`). It does not change the `identity` script.
+  - Owner: T072. It adds the WSL rule selection on the chosen-folder handle that T041 opens and keeps (`save_as::Save` in `src-tauri/src/save_as.rs`, held by the action worker in `src-tauri/src/process_requests.rs`), the `canonical` step, the unchanged identity probe call on the canonical path and its parents (`wsl::save_check` and `wsl::identities` in `src-tauri/src/wsl.rs`; `ProcessRequests::wsl_identity` replies to a frame, so the check calls `wsl::identities`), the `found realpath` line of the `probe` script, and the new `canonical` script (`src/contracts/wsl-process.json`). It does not change the `identity` script.
+  - As built (T072): the shell strips the `\\?\UNC\` prefix of the DOS final path and maps the rest with `wsl::linux_path`, the shell twin of `wslIdentityPath`. A share path of the distro without an exact Linux path refuses `unreadable`. One identity probe reads the canonical path, its parents, and the three repository roots, which must each give an identity, else `unreadable`. A WSL repository opens no repository folder on the Windows side. The several-file layout walk applies the same rule to each folder that it opens.
   - A distro symlink in the chosen path: Windows cannot open a path through it (P11). The D7 open of the chosen folder fails, so Save as refuses `unreadable` with a typed refusal, and nothing is written. The `canonical` step still resolves the chosen folder inside the distro before the identity probe.
   - A Windows directory symlink to the share root of the distro resolves to the share root (P11), so a chosen folder below it follows the share rule above.
   - Any other final path is outside the repository. The final path follows every Windows link and junction, so a Windows path that leads into the distro share has a `wslIdentityPath` form, and the WSL roots lie on ext4 in the distro (001 contracts/operations.md:1663).
-  - T070 tests these cases.
+  - T070 tests these cases. The shell check is Rust code, so the real distro cases are the cargo test `wsl::tests::the_real_save_as_check_selects_the_distro_rule_and_refuses_the_repository_folders`, and the reply forms are `wsl::tests` cases on a fake host.
 - Windows open items: the exact UNC form of the path, else `path`.
 - "Copy WSL path(s)": `linuxPathOf`.
 
@@ -430,7 +432,7 @@ Packaged tests (app-folder copy, UIA/CDP):
 - Every plan D11 key on each non-editable focus where its handler acts: the History file list (`commitFileList`: F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, B), the History diff body and the comparison body (`diff`: F3), the Commit-view changes list (`changesList`) and the staged list (`stagedList`: F3, F4, Shift+F4, Ctrl+Shift+F4). T068 drives CDP `Input.imeSetComposition` on the app-folder copy, never on an editable field. For each focus, the record has its own line that `Input.imeSetComposition` starts no composition. For each key on each focus where its handler acts, the record has its own line that the key arrives with `isComposing` false. The record cites the engine source. (constitution 4.1.0 VI, note N-5). No control mutation applies.
 - Keys P7 (T066, WP0) on an app-folder copy built from this branch; the packaged test repeats the key delivery on the 013 build.
 
-WSL (`Ubuntu-26.04`): the difftool stub, the `ln`/`rm` rename, the distro `cat-file`, and the Copy WSL path text.
+WSL (`Ubuntu-26.04`): the difftool stub, the `link`/`unlink` rename of the `wslFiles` mode `move`, the distro `cat-file`, and the Copy WSL path text.
 
 Control mutations (each must turn its suite red):
 1. Drop `--tool`.
@@ -509,7 +511,7 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 | WP5a | `keyboard/shortcuts.ts`, `components/action-menu.tsx` (submenus, radio items), new `history/file-menu.ts` + tests | WP1, T003, T066 (P7); 012 T037 (scope `commitFileList`) | frontend-implementer |
 | WP5b | `history/CommitChanges.tsx`, `changes/ChangesPane.tsx`, `app/Workbench.tsx`, `trust/ask.ts`, new `history/RenameDialog.tsx`, new `history/file-tools-text.ts` + tests | WP5a, WP2, WP3; 012 WP5 (T040) | frontend-implementer |
 | WP6 | `tests/windows/file-tools-{packaged,perf}.test.ts` | WP2 to WP5b; 012 T044 (`readAppFolder`) | implementer writes; scout runs |
-| WP7 | WSL: `wsl.rs`, `wsl-process.json`, the WSL branches (including the D13 `in-repository` check in `service.rs` and `process_requests.rs`), `tests/wsl` | WP3, WP4b | implementer-xhigh |
+| WP7 | WSL: `wsl.rs`, `wsl-process.json`, the WSL branches (including the D13 `in-repository` check in `save_as.rs`, `process_requests.rs`, and `wsl.rs` `save_check`), `tests/wsl` | WP3, WP4b | implementer-xhigh |
 | WP8 | review, packaged run, WSL run, converge, analyze | all | reviewer; implementer (T075); scout (T076) |
 
 WP2, WP4a, and WP5a can run in parallel. WP3 and WP4b can run in parallel.

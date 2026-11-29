@@ -2034,6 +2034,60 @@
           ],
           "additionalProperties": false,
           "title": "WslFilesRemove"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "wslFiles"
+            },
+            "callId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "operationId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "contextKind": {
+              "type": "string",
+              "const": "registeredOperation"
+            },
+            "gitInstallationId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "repositoryId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "mode": {
+              "type": "string",
+              "const": "tool"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "type",
+            "callId",
+            "operationId",
+            "contextKind",
+            "gitInstallationId",
+            "repositoryId",
+            "mode",
+            "name"
+          ],
+          "additionalProperties": false,
+          "title": "WslFilesTool"
         }
       ],
       "title": "WslFilesGroup"
@@ -2696,23 +2750,56 @@
           "pattern": "^[^\\u0000]*$"
         },
         "identity": {
-          "type": "object",
-          "properties": {
-            "volumeSerial": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{16}$"
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "volumeSerial": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{16}$"
+                },
+                "fileId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{32}$"
+                }
+              },
+              "required": [
+                "volumeSerial",
+                "fileId"
+              ],
+              "additionalProperties": false,
+              "title": "FileIdentity"
             },
-            "fileId": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{32}$"
+            {
+              "type": "object",
+              "properties": {
+                "distroGuid": {
+                  "type": "string",
+                  "pattern": "^\\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\}$"
+                },
+                "fileSystemId": {
+                  "type": "string",
+                  "pattern": "^[1-9a-f][0-9a-f]{0,15}$"
+                },
+                "inode": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                }
+              },
+              "required": [
+                "distroGuid",
+                "fileSystemId",
+                "inode"
+              ],
+              "additionalProperties": false,
+              "title": "WslIdentity"
             }
-          },
-          "required": [
-            "volumeSerial",
-            "fileId"
-          ],
-          "additionalProperties": false,
-          "title": "FileIdentity"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [

@@ -602,6 +602,7 @@ const MODE_KINDS: Record<WslFilesCall["mode"], readonly string[]> = {
   candidate: ["candidate", "absent", "bound", "error"],
   publish: ["published", "mismatch", "notOwned", "error"],
   remove: ["removed", "notOwned", "error"],
+  tool: ["toolFile", "error"],
 };
 
 // The rules between a request and its results that the reply schema cannot state.
@@ -613,7 +614,7 @@ export function wslResultsFit(request: WslFilesCall, results: readonly WslFileRe
     const components = entries[i]?.path.length ?? 0;
     if (result.kind === "error") return result.component <= components;
     if (result.kind === "link") return result.component >= 1 && result.component <= components && (result.targetBytes !== undefined) === (result.component === components);
-    if (result.kind === "file") return result.bound === undefined ? request.mode === "digest" : result.bound === request.bound;
+    if (result.kind === "file") return result.bound === undefined ? request.mode === "digest" : "bound" in request && result.bound === request.bound;
     if (result.kind === "index") return indexFits(result, request.mode === "indexDigest" ? request.sharedIndex : undefined);
     return true;
   });

@@ -121,6 +121,55 @@ pub(crate) fn check(chosen: &Forms, repositories: &[Forms]) -> Result<(), Refusa
     Ok(())
 }
 
+/// The repository check of each folder final path: plan.md D7 for a Windows repository, D13 for a WSL repository.
+pub(crate) enum Rule<'a> {
+    /// The final paths of the worktree root, the Git directory, and the common directory.
+    Paths(Vec<Forms>),
+    /// The distro of a WSL repository and its check of one Linux path (`canonical`, then the identity probe).
+    Wsl {
+        distro: &'a str,
+        check: &'a dyn Fn(&str) -> Result<(), Refusal>,
+    },
+}
+
+impl Rule<'_> {
+    pub(crate) fn check(&self, folder: &Forms) -> Result<(), Refusal> {
+        match self {
+            Rule::Paths(repositories) => check(folder, repositories),
+            // Plan.md D13: only a DOS final path on the share of the distro selects the distro check. Any other lies outside.
+            Rule::Wsl { distro, check } => {
+                match folder
+                    .dos
+                    .as_deref()
+                    .and_then(|dos| share_path(dos, distro))
+                {
+                    Some(Some(linux)) => check(&linux),
+                    Some(None) => Err(Refusal::Unreadable),
+                    None if folder.is_empty() => Err(Refusal::Unreadable),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+}
+
+/// A DOS final path on the share of `distro`: `None` for another path, `Some(None)` for a share path without an exact
+/// Linux path (`wsl::linux_path`). `GetFinalPathNameByHandleW` gives a share path as `\\?\UNC\<server>\<share>\…`.
+pub(crate) fn share_path(dos: &[u16], distro: &str) -> Option<Option<String>> {
+    const UNC: &str = r"\\?\UNC\";
+    let text = String::from_utf16_lossy(dos);
+    let mut parts = text.strip_prefix(UNC)?.splitn(3, '\\');
+    let (server, share) = (parts.next()?, parts.next()?);
+    let wsl = server.eq_ignore_ascii_case("wsl$") || server.eq_ignore_ascii_case("wsl.localhost");
+    if !wsl || !share.eq_ignore_ascii_case(distro) {
+        return None;
+    }
+    let exact = String::from_utf16(dos).ok();
+    Some(exact.and_then(|text| {
+        crate::wsl::linux_path(Path::new(&format!(r"\\{}", &text[UNC.len()..])), distro)
+    }))
+}
+
 /// `path` equals `root` or lies below it at a component boundary. The compare is exact, by UTF-16 code units.
 fn below(root: &[u16], path: &[u16]) -> bool {
     path.starts_with(root)
@@ -170,20 +219,28 @@ pub(crate) struct Save {
 impl Save {
     /// Contract Δ4 `saveOpen`: the checks before any write. `repository` holds the worktree root, the Git directory,
     /// and the common directory. Each open follows links and junctions, as a write through the path would.
-    pub(crate) fn open(
+    /// `wsl`: the distro rule of a WSL repository (plan.md D13), which replaces the final paths of `repository`.
+    pub(crate) fn open_for(
         folder: &Path,
         place: Place,
         repository: &[PathBuf; 3],
+        wsl: Option<(&str, &dyn Fn(&str) -> Result<(), Refusal>)>,
     ) -> Result<Save, Refusal> {
         let stop = AtomicBool::new(false);
         let handle = open_root(folder, &stop).map_err(|_| Refusal::Unreadable)?;
         let chosen = Forms::chosen(|volume| final_path(&handle, volume));
-        let mut repositories = Vec::new();
-        for path in repository {
-            let opened = open_root(path, &stop).map_err(|_| Refusal::Unreadable)?;
-            repositories.push(Forms::repository(|volume| final_path(&opened, volume)));
-        }
-        check(&chosen, &repositories)?;
+        let rule = match wsl {
+            Some((distro, check)) => Rule::Wsl { distro, check },
+            None => {
+                let mut repositories = Vec::new();
+                for path in repository {
+                    let opened = open_root(path, &stop).map_err(|_| Refusal::Unreadable)?;
+                    repositories.push(Forms::repository(|volume| final_path(&opened, volume)));
+                }
+                Rule::Paths(repositories)
+            }
+        };
+        rule.check(&chosen)?;
         match &place {
             Place::One(name) if !is_component(name) => return Err(Refusal::Name),
             Place::One(_) => {}
@@ -193,7 +250,7 @@ impl Save {
                 }
                 // Spec FR-032: the layout names come from the repository, so each existing folder on the way passes D7 too.
                 for item in items {
-                    check_walk(&handle, item, &repositories, &stop)?;
+                    check_walk(&handle, item, &rule, &stop)?;
                 }
                 let existing: Vec<String> = items
                     .iter()
@@ -219,6 +276,16 @@ impl Save {
             item_bytes: 0,
             total_bytes: 0,
         })
+    }
+
+    /// The D7 check of a Windows repository.
+    #[cfg(test)]
+    pub(crate) fn open(
+        folder: &Path,
+        place: Place,
+        repository: &[PathBuf; 3],
+    ) -> Result<Save, Refusal> {
+        Self::open_for(folder, place, repository, None)
     }
 
     fn count(&self) -> usize {
@@ -404,12 +471,12 @@ fn write_all(file: &OwnedHandle, data: &[u8]) -> Result<(), WriteEnd> {
     Ok(())
 }
 
-/// The D7 check of each folder that the no-reparse walk below `folder` opens on the way to `item`.
+/// The D7 or D13 check of each folder that the no-reparse walk below `folder` opens on the way to `item`.
 /// The walk stops at the first folder that does not open, because the write creates the rest or fails there.
 fn check_walk(
     folder: &OwnedHandle,
     item: &[String],
-    repositories: &[Forms],
+    rule: &Rule<'_>,
     stop: &AtomicBool,
 ) -> Result<(), Refusal> {
     let (_, middle) = item.split_last().expect("an item has a name");
@@ -419,10 +486,7 @@ fn check_walk(
         else {
             return Ok(());
         };
-        check(
-            &Forms::chosen(|volume| final_path(&next, volume)),
-            repositories,
-        )?;
+        rule.check(&Forms::chosen(|volume| final_path(&next, volume)))?;
         parent = Some(next);
     }
     Ok(())

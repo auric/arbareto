@@ -40,6 +40,7 @@
     "tests/git/workbench-facts.test.ts": "builds or reads the 100,000-file untracked fixture",
     "tests/wsl/commit-actions-wsl.test.ts": "WSL commit actions in the distro",
     "tests/wsl/file-tools-facts.test.ts": "runs Git fact cases inside the distro",
+    "tests/wsl/file-tools-wsl.test.ts": "WSL file tools in the distro",
     "tests/wsl/history-revert-facts.test.ts": "runs Git fact cases inside the distro",
     "tests/wsl/history-revert-wsl.test.ts": "WSL revert in the distro",
     "tests/wsl/history-wsl.test.ts": "builds or reads H200K",

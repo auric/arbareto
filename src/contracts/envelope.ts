@@ -2338,17 +2338,18 @@ export const RunWorkbenchResult = z
     z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
-    // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries the `fileMove` refusal or its HRESULT.
-    // An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
+    // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries exactly one of the `fileMove` refusal,
+    // its HRESULT, and the POSIX code of the WSL move script. An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
     z
       .strictObject({
         action: z.literal("rename-file"),
         outcome: z.enum(["renamed", "index-only", "both-names", "unchanged"]),
         reason: z.enum(["target-exists", "identity", "case-only"]).optional(),
         hresult: z.int().min(0).max(0xffff_ffff).optional(),
+        error: z.enum(["access-denied", "io-error", "other-error"]).optional(),
         outputTail: OutputTail.optional(),
       })
-      .refine((r) => (r.outcome === "index-only") === ((r.reason !== undefined) !== (r.hresult !== undefined)) && (r.reason === undefined || r.hresult === undefined) && (r.outputTail === undefined || r.outcome === "unchanged"))
+      .refine((r) => [r.reason, r.hresult, r.error].filter((x) => x !== undefined).length === (r.outcome === "index-only" ? 1 : 0) && (r.outputTail === undefined || r.outcome === "unchanged"))
       .meta({ title: "RenameFileRun" }),
     z
       .strictObject({ action: z.literal("stop-tracking"), outcome: z.enum(["untracked", "unchanged"]), outputTail: OutputTail.optional() })

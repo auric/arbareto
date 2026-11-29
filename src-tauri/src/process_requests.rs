@@ -1540,9 +1540,9 @@ impl ProcessRequests {
         )
     }
 
-    /// Feature 013 contract Δ4 `fileMove`: a Windows Git repository outside WSL, under a `started` `rename-file` marker.
-    /// Both paths lie below the worktree root and outside the Git directory. The check runs in the walk and the rename
-    /// without replace in the finish, so a deadline or a service exit moves nothing (plan.md D8).
+    /// Feature 013 contract Δ4 `fileMove`, under a `started` `rename-file` marker. Both paths lie below the worktree root
+    /// and outside the Git directory. A Windows Git outside WSL runs the check in the walk and the rename without replace
+    /// in the finish, so a deadline or a service exit moves nothing (plan.md D8). A WSL Git runs the move script (D13).
     fn file_move(&self, request: &frame::FileMove, call_id: &str) -> Result<(), Code> {
         let read_at = Instant::now();
         let operation_id = request.operation_id.as_str();
@@ -1561,7 +1561,7 @@ impl ProcessRequests {
             repository.git_directory.clone(),
             repository.common_directory.clone(),
         ];
-        match state
+        let installation = match state
             .gits
             .get(&repository.git_installation_id)
             .ok_or(UNKNOWN)?
@@ -1569,22 +1569,81 @@ impl ProcessRequests {
             Git::Windows { .. }
                 if ![&root, &git[0], &git[1]]
                     .iter()
-                    .any(|r| file_facts::is_wsl_path(r)) => {}
-            _ => return Err(INVALID),
-        }
+                    .any(|r| file_facts::is_wsl_path(r)) =>
+            {
+                None
+            }
+            Git::Wsl(installation) => Some(installation.clone()),
+            Git::Windows { .. } => return Err(INVALID),
+        };
         // The twin rule (`tests/git/bun-runner.ts` `insideGit`): a first name `.git` in any ASCII letter case.
-        // The identity guard of `check_move` covers the other names of the Git folder.
+        // The identity guard of `check_move` and of the move script covers the other names of the Git folder.
         let below = |path: &Path| {
             file_facts::below(&root, path).filter(|names| !names[0].eq_ignore_ascii_case(".git"))
         };
         let (Some(from), Some(to)) = (below(&from), below(&to)) else {
             return Err(INVALID);
         };
-        let identity = (
-            request.identity.volume_serial.to_string(),
-            request.identity.file_id.to_string(),
-        );
         let call = call_id.to_string();
+        if let Some(installation) = installation {
+            // Plan.md D13: the distro identity of the review and the bound size, in the distro of this Git.
+            let bound = match (&request.identity, request.size) {
+                (
+                    frame::FileMoveIdentity::WslIdentity {
+                        distro_guid, inode, ..
+                    },
+                    Some(size),
+                ) if distro_guid.to_string() == installation.guid => {
+                    // typify drops the `Count` minimum.
+                    (inode.to_string(), u64::try_from(size).map_err(|_| INVALID)?)
+                }
+                _ => return Err(INVALID),
+            };
+            let linux: [String; 3] = [&root, &git[0], &git[1]]
+                .map(|path| wsl::linux_path(path, &installation.distro).unwrap_or_default());
+            if linux.iter().any(String::is_empty) {
+                return Err(INVALID);
+            }
+            let unit = wsl::unit_name(operation_id, Self::next_unit(&mut state, operation_id))?;
+            let command = wsl::move_command(
+                &installation,
+                &unit,
+                &linux,
+                &from,
+                &to,
+                (&bound.0, bound.1),
+                &self.config.base_environment,
+            );
+            command_line(&command.program, &command.arguments).map_err(|_| INVALID)?;
+            self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
+            let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+            let (operation, deadline) = (operation_id.to_string(), self.walk_bound());
+            // The script links and unlinks inside the walk, so a stop can leave both names. A fresh read decides.
+            return self.spawn_walk(
+                &mut state,
+                Reply::Frame("process", file_tool_deadline),
+                call_id,
+                operation_id,
+                read_at,
+                move |stop| {
+                    let host = me.wsl_host(&operation);
+                    let ended =
+                        host.run_walk(&command, wsl::MOVE_OUTPUT_BYTES + 2, deadline, stop.event.0);
+                    reply_with(reply::file_move_wsl(&call, wsl::move_reply(ended.output)))
+                },
+                || {},
+            );
+        }
+        let identity = match (&request.identity, request.size) {
+            (
+                frame::FileMoveIdentity::FileIdentity {
+                    file_id,
+                    volume_serial,
+                },
+                None,
+            ) => (volume_serial.to_string(), file_id.to_string()),
+            _ => return Err(INVALID),
+        };
         self.spawn_walk(
             &mut state,
             Reply::Frame("process", file_tool_deadline),
@@ -1639,6 +1698,23 @@ impl ProcessRequests {
         {
             return Err(INVALID);
         }
+        // Plan.md D13: a WSL repository takes the distro rule with its three Linux roots.
+        let wsl = match state
+            .gits
+            .get(&registered.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Wsl(installation) => {
+                let roots = repository
+                    .clone()
+                    .map(|path| wsl::linux_path(&path, &installation.distro).unwrap_or_default());
+                if roots.iter().any(String::is_empty) {
+                    return Err(INVALID);
+                }
+                Some((installation.clone(), roots))
+            }
+            Git::Windows { .. } => None,
+        };
         let (folder, place) = match (&request.target, &request.folder) {
             (Some(target), None) if request.items.is_empty() => {
                 let target = native_path(target)?;
@@ -1664,28 +1740,89 @@ impl ProcessRequests {
             _ => return Err(INVALID),
         };
         let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        if wsl.is_some() {
+            self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
+        }
         let (steps, received) = mpsc::channel();
         state.saves.insert(operation_id.to_string(), steps);
         drop(state);
-        let (generation, call) = (self.current(), call_id.to_string());
+        let (generation, call, operation) = (
+            self.current(),
+            call_id.to_string(),
+            operation_id.to_string(),
+        );
         std::thread::spawn(move || {
-            me.save_worker(generation, &call, &folder, place, &repository, &received);
+            let wsl = wsl
+                .as_ref()
+                .map(|(installation, roots)| (installation, roots));
+            me.save_worker(
+                generation,
+                &call,
+                &operation,
+                &folder,
+                place,
+                &repository,
+                wsl,
+                &received,
+            );
         });
         Ok(())
     }
 
+    /// Plan.md D13: the distro check of one Linux path on the share, in two units of the operation.
+    fn wsl_save_check(
+        &self,
+        installation: &wsl::Installation,
+        operation_id: &str,
+        roots: &[String; 3],
+        linux: &str,
+    ) -> Result<(), save_as::Refusal> {
+        let units = [(); 2].map(|()| Self::next_unit(&mut self.state(), operation_id));
+        let host = self.wsl_host(operation_id);
+        let base = &self.config.base_environment;
+        match wsl::save_check(
+            &*host,
+            installation,
+            operation_id,
+            units,
+            roots,
+            linux,
+            base,
+        ) {
+            Some(false) => Ok(()),
+            Some(true) => Err(save_as::Refusal::InRepository),
+            None => Err(save_as::Refusal::Unreadable),
+        }
+    }
+
     /// Replies to `saveOpen`, then to each step until `saveClose`. A closed channel is a `closeJob` or a service exit:
     /// the drop of the action then removes every file and folder that it created.
+    /// `wsl`: the Git and the three Linux roots of a WSL repository (plan.md D13).
+    #[allow(clippy::too_many_arguments)]
     fn save_worker(
         &self,
         generation: u64,
         call_id: &str,
+        operation_id: &str,
         folder: &Path,
         place: save_as::Place,
         repository: &[PathBuf; 3],
+        wsl: Option<(&wsl::Installation, &[String; 3])>,
         steps: &mpsc::Receiver<SaveStep>,
     ) {
-        let opened = save_as::Save::open(folder, place, repository);
+        let opened = match wsl {
+            Some((installation, roots)) => {
+                let check =
+                    |linux: &str| self.wsl_save_check(installation, operation_id, roots, linux);
+                save_as::Save::open_for(
+                    folder,
+                    place,
+                    repository,
+                    Some((installation.distro.as_str(), &check)),
+                )
+            }
+            None => save_as::Save::open_for(folder, place, repository, None),
+        };
         self.send(
             generation,
             reply::save_open(call_id, opened.as_ref().map(|_| ())),
@@ -17817,6 +17954,151 @@ pub(crate) mod tests {
         );
         assert_eq!(std::fs::read(root.join("a.txt")).expect("a.txt"), b"a");
         assert!(!root.join("c.txt").exists() && !root.join(".git").join("y").exists());
+    }
+
+    /// Feature 013 plan.md D13: a WSL Git runs the `move` mode with the bound inode and size, and each record maps to
+    /// its reply. A broken record leaves the outcome unknown. A request that breaks a field rule starts no process.
+    #[test]
+    fn a_wsl_file_move_runs_the_move_script_and_maps_each_record() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let operation = uuid();
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::RenameFile,
+            PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4242".to_string(),
+            }),
+        );
+        let identity =
+            json!({ "distroGuid": WSL_GUID, "fileSystemId": "fedc9aa3bd65bc57", "inode": "77" });
+        let send = |to: &str, identity: &Value, size: Option<u64>| {
+            let call = uuid();
+            let mut body = json!({
+                "type": "fileMove", "callId": call, "operationId": operation, "repositoryId": repository,
+                "from": format!(r"{WSL_PATH}\sub\a.txt"), "to": format!(r"{WSL_PATH}\{to}"), "identity": identity,
+            });
+            if let Some(size) = size {
+                body["size"] = json!(size);
+            }
+            wsl.harness.send(body);
+            (call.clone(), wsl.harness.reply(&call))
+        };
+        for (stdout, fields) in [
+            (&b"Smoved\0"[..], json!({ "result": "moved" })),
+            (b"Sboth-names\0", json!({ "result": "both-names" })),
+            (
+                b"Srefused\0target-exists\0",
+                json!({ "result": "refused", "reason": "target-exists" }),
+            ),
+            (
+                b"Srefused\0identity\0",
+                json!({ "result": "refused", "reason": "identity" }),
+            ),
+            (
+                b"Serror\0access-denied\0",
+                json!({ "result": "error", "code": "access-denied" }),
+            ),
+        ] {
+            wsl.host.push(0, stdout);
+            let (call, reply) = send("b.txt", &identity, Some(5));
+            assert_eq!(reply, file_move_reply(&call, fields.clone()), "{fields}");
+        }
+        let probe = wsl.host.commands().last().expect("move").clone();
+        assert_eq!(
+            stdin_of(&probe),
+            b"77\x005\x002\x00sub\x00a.txt\x001\x00b.txt\x00"
+        );
+        assert!(probe.arguments.iter().any(|a| a == "move"));
+        wsl.host.push(0, b"Smoved");
+        let (call, reply) = send("b.txt", &identity, Some(5));
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "a broken record");
+        let count = wsl.host.commands().len();
+        let windows = json!({ "volumeSerial": "0".repeat(16), "fileId": "0".repeat(32) });
+        let other = json!({ "distroGuid": "{8f51b15e-5f05-4b6d-8d78-5765530f558a}", "fileSystemId": "fedc9aa3bd65bc57", "inode": "77" });
+        for (to, identity, size) in [
+            ("b.txt", &windows, None),
+            ("b.txt", &identity, None),
+            ("b.txt", &other, Some(5)),
+            (r".git\x", &identity, Some(5)),
+        ] {
+            let (call, reply) = send(to, identity, size);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{to} {identity}");
+        }
+        assert_eq!(
+            wsl.host.commands().len(),
+            count,
+            "no process for a refused field"
+        );
+    }
+
+    /// Feature 013 analyze M3: a WSL `shellOpen` walks through the distro as reveal does, and only a file reaches the
+    /// launch, with its UNC path.
+    #[test]
+    fn a_wsl_shell_open_walks_through_the_distro_and_launches_only_a_file() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let answer = Arc::new(Mutex::new(Launched::Opened));
+        let launches = record_launches(&wsl.harness, &answer);
+        let path = PathBuf::from(format!(r"{WSL_PATH}\src\a.ts"));
+        let open = |stdout: &[u8]| {
+            wsl.host.push(0, stdout);
+            let call = uuid();
+            wsl.harness
+                .send(shell_open_body(&call, Some(&repository), &path, "open"));
+            (call.clone(), wsl.harness.reply(&call))
+        };
+        let (call, reply) = open(b"Sfile\x001\x001000000000\x000\x000\x00none\0");
+        assert_eq!(
+            reply,
+            shell_open_reply(&call, json!({ "result": "opened" }))
+        );
+        let probe = wsl.host.commands().last().expect("Perl probe").clone();
+        assert_eq!(stdin_of(&probe), b"0\x002\x00src\x00a.ts\x00");
+        let refusal = |reason: &str| json!({ "result": "refused", "reason": reason });
+        for (stdout, fields) in [
+            (&b"Sabsent\0"[..], json!({ "result": "absent" })),
+            (b"Sdirectory\x000\0", refusal("folder")),
+            (b"Slink\x002\x001\x00x", refusal("link")),
+            (b"Slink\x001\x001\x00x", refusal("path")),
+            (b"Sother\0", refusal("path")),
+        ] {
+            let (call, reply) = open(stdout);
+            assert_eq!(reply, shell_open_reply(&call, fields.clone()), "{fields}");
+        }
+        assert_eq!(
+            *launches.lock().expect("launches"),
+            vec![(path.clone(), frame::ShellOpenVerb::Open)]
+        );
+    }
+
+    /// Plan.md D13 (T072): a WSL repository takes the distro rule in `save_open`. A Windows folder lies outside it, so
+    /// the shell opens no repository folder over the share and starts no distro process.
+    #[test]
+    fn a_wsl_save_into_a_windows_folder_is_ready_without_a_distro_process() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let count = wsl.host.commands().len();
+        let out = wsl.harness.fixture.path("wsl-save-out");
+        std::fs::create_dir_all(&out).expect("out");
+        let (operation, git) = (uuid(), format!(r"{WSL_PATH}\.git"));
+        let open = json!({
+            "type": "saveOpen", "callId": uuid(), "operationId": operation, "repositoryId": repository,
+            "repository": { "worktreeRoot": WSL_PATH, "gitDirectory": git, "commonDirectory": git },
+            "target": out.join("a.txt"),
+        });
+        assert_eq!(
+            save(&wsl.harness, open),
+            json!({ "type": "saveOpen", "result": "ready" })
+        );
+        assert_eq!(wsl.host.commands().len(), count, "no distro process");
+        let close = json!({ "type": "saveClose", "callId": uuid(), "operationId": operation, "end": "cancel" });
+        assert_eq!(
+            save(&wsl.harness, close),
+            json!({ "type": "saveClose", "result": "removed", "count": 0 })
+        );
     }
 
     /// Feature 013 plan.md D4: `policy_fits` admits `difftool` for a registered run and refuses it for a bootstrap run.

@@ -59,6 +59,17 @@ export function commit(repo: string, files: Files, message = "c"): string {
   return text(repo, ["rev-parse", "HEAD"]).trim();
 }
 
+// P = `before`, C = `change`, then `later` commits on `main`. With `branch`, C lands on that branch, and `main` stays at P.
+export function fixture(name: string, before: Files, change: Files, later: Files[] = [], config: [string, string][] = [], branch?: string): { repo: string; c: string } {
+  const repo = init(name, config);
+  commit(repo, before, "P");
+  if (branch !== undefined) g(repo, ["checkout", "-q", "-b", branch]);
+  const c = commit(repo, change, "C");
+  if (branch !== undefined) g(repo, ["checkout", "-q", "main"]);
+  for (const files of later) commit(repo, files, "later");
+  return { repo, c };
+}
+
 export const put = (repo: string, files: Files) => {
   for (const [path, content] of Object.entries(files)) {
     if (content === null) rmSync(join(repo, ...path.split("/")), { force: true, recursive: true });

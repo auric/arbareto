@@ -13,9 +13,9 @@ import { namesOf, registerHistoryRun } from "../../src/git-service/revert";
 import { windowsPathspecRefusal } from "../../src/contracts/pathspec-name";
 import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import { printOrigin } from "../origin";
-import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot, WINDOWS_NAME, WINDOWS_PATH_NAMES } from "./fixture-root";
 import { approve, subcommand, withService } from "./hunk-harness";
-import { act, b64, blob, commit, g, gitPathOf, init, lines, listingOf, MIB, payloadOf, put, readOk, refused, review, text, TIMEOUT_MS, viewOf, visible, type Files, type HistoryAction } from "./history-revert-harness";
+import { act, b64, blob, commit, fixture, g, gitPathOf, init, lines, listingOf, MIB, payloadOf, put, readOk, refused, review, text, TIMEOUT_MS, viewOf, visible, type Files, type HistoryAction } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -31,14 +31,6 @@ const unavailableOf = (reason: string, path?: string) => ({ state: "failed", cod
 const unsupportedOf = (reason: string, path: string) => ({ state: "failed", code: "UNSUPPORTED_COMPARISON", result: { reason, files: [{ path: b64(path), reason }], more: 0 } });
 const calls = (service: Service, from = 0) => service.runner.calls.slice(from).map((c) => [...c.arguments]);
 const ran = (service: Service, name: string, from = 0) => calls(service, from).some((a) => subcommand(a) === name);
-
-function fixture(name: string, before: Files, change: Files, later: Files[] = [], config: [string, string][] = []): { repo: string; c: string } {
-  const repo = init(name, config);
-  commit(repo, before, "P");
-  const c = commit(repo, change, "C");
-  for (const files of later) commit(repo, files, "later");
-  return { repo, c };
-}
 
 async function refusedOf(service: Service, repo: string, c: string, paths: string[], action: HistoryAction = ACTION, line?: { hunk: number }) {
   const v = await viewOf(service, repo);
@@ -190,7 +182,7 @@ describe("file refusals (plan.md D7 step 7)", () => {
 
   caseTest("T071", "005 contract Δ3 Windows path names: a commit name with \\, a drive prefix, or a . or .. component refuses path for every file action, and no Git process or file call takes the name", [...SHELL, "windows-path-rules"], () =>
     withService({ name: "t071-names" }, async (service) => {
-      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", "C:other"];
+      const names = [...WINDOWS_PATH_NAMES, WINDOWS_NAME.dotDot, "..", WINDOWS_NAME.driveRelative];
       expect(names.map((n) => ({ n, refused: windowsPathspecRefusal(n), names: namesOf(Buffer.from(n)) }))).toEqual(names.map((n) => ({ n, refused: true, names: null })));
       const repo = init("win-names");
       const p = commit(repo, { "f.txt": BASE }, "P");

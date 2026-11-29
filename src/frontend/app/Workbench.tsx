@@ -1581,7 +1581,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   useEffect(() => {
     const handle = createShortcutHandler();
     const onKey = (event: KeyboardEvent) => {
-      const { requests, menuOpen, modalOpen, switcherOpen } = live.current;
+      const { menuOpen, modalOpen, switcherOpen } = live.current;
       // The commit tray handles Ctrl+Enter.
       const action = handle(event, { messageField: null, comparisonPane: comparisonPane.current, modalOpen, menuOpen: menuOpen !== null || switcherOpen, commitEnabled: false });
       if (!action) return;

@@ -13,7 +13,7 @@ import type { RevertCheckpoint } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { subcommand, withService } from "./hunk-harness";
-import { blob, commit, entryOf, g, init, lines, listingOf, NONE, payloadOf, put, readOk, review, run, shownOf, stage, state, TIMEOUT_MS, viewOf, type Files, type HistoryAction, type Viewed } from "./history-revert-harness";
+import { blob, commit, entryOf, fixture, g, init, lines, listingOf, NONE, payloadOf, put, readOk, review, run, shownOf, stage, state, TIMEOUT_MS, viewOf, type HistoryAction, type Viewed } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "multi-publish", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -24,14 +24,6 @@ const SHELL: Capability[] = ["shell-double"];
 const BASE = lines(20);
 const C_TEXT = lines(20, { 5: "c five" });
 const STALE_RUN = (action: string) => ({ state: "failed", code: "STALE_REVIEW", result: { action, reason: "revert-changed" } });
-
-function fixture(name: string, before: Files, change: Files, later: Files[] = []): { repo: string; c: string } {
-  const repo = init(name);
-  commit(repo, before, "P");
-  const c = commit(repo, change, "C");
-  for (const files of later) commit(repo, files, "later");
-  return { repo, c };
-}
 
 // A successful review of `paths`, without the run.
 async function reviewed(service: Service, v: Viewed, action: HistoryAction, c: string, paths: string[], line?: { hunk: number }): Promise<string> {

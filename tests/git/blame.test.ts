@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ReadBlameResult } from "../../src/contracts/envelope";
 import { BLAME_PROGRESS_EVENTS_PER_SECOND, GIT_PROCESS_DEADLINE_MS, HISTORY_PROCESS_DEADLINE_MS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
-import { FIXTURE_HOME, FIXTURE_ROOT, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
+import { FIXTURE_HOME, FIXTURE_ROOT, fixturePath, serviceEnv, useFixtureRoot, WINDOWS_PATH_NAMES } from "./fixture-root";
 import { createBlameReader } from "../../src/git-service/blame";
 import { recheckArgs } from "../../src/git-service/commands";
 import type { GitRunner } from "../../src/git-service/git-runner";
@@ -484,7 +484,7 @@ describe("sources (FR-053)", () => {
     const reader = createBlameReader({ runner, trust: {} as unknown as Trust });
     const target = { operationId: "t131", signal: new AbortController().signal, workspace: { objectFormat: "sha1" } as unknown as Workspace, installation: {} as unknown as ReadInstallation };
     const bytes = (s: string) => new Uint8Array(Buffer.from(s));
-    const names = WINDOWS ? [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`] : [];
+    const names = WINDOWS ? [...WINDOWS_PATH_NAMES] : [];
     const results: object[] = [];
     for (const name of names) {
       const origin = { oid: "1".repeat(40), author: bytes("F"), authorMail: bytes("<f@x.invalid>"), authorTime: 0, authorTz: "+0000", summary: bytes("c"), boundary: false, previous: { oid: "2".repeat(40), path: bytes("a.txt") }, filename: bytes(name) };

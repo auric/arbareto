@@ -456,7 +456,7 @@ export interface WslHost {
   folder: string;
 }
 
-export type WslCapability = "wsl" | "wsl2-distro" | "systemd-user-manager" | "setsid" | "distro-git-2.55" | "distro-git-below-2.55" | "wsl-fixture-fs-id" | "two-test-distros" | "ubuntu-distro" | "perl" | "non-root-user" | "distro-root";
+export type WslCapability = "wsl" | "wsl2-distro" | "systemd-user-manager" | "setsid" | "distro-git-2.55" | "distro-git-below-2.55" | "wsl-fixture-fs-id" | "two-test-distros" | "ubuntu-distro" | "perl" | "non-root-user" | "distro-root" | "supplementary-group" | "user-xattr";
 
 function gitAtLeastFloor(version: string | null): boolean {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? "");
@@ -529,6 +529,8 @@ export function missingCapability(needs: readonly WslCapability[] = []): WslCapa
     if (need === "non-root-user" && userId(host) === "0") return need;
     // Fixture files of another user or group need a root start of the distro.
     if (need === "distro-root" && rootId(host) !== "0") return need;
+    if (need === "supplementary-group" && secondGroup(host) === null) return need;
+    if (need === "user-xattr" && !userXattr(host)) return need;
   }
   return null;
 }
@@ -586,6 +588,38 @@ function rootId(host: Pick<WslHost, "distro">): string {
     rootUid = r.exitCode === 0 ? r.stdout.trim() : "";
   }
   return rootUid;
+}
+
+// The first `id -G` group of the default distro user that is not its `id -g` group, or null.
+let second: number | null | undefined;
+export function secondGroup(host: Pick<WslHost, "distro">): number | null {
+  if (second === undefined) {
+    const groups = inDistro(host.distro, ["/usr/bin/id", "-G"]).trim();
+    const own = inDistro(host.distro, ["/usr/bin/id", "-g"]).trim();
+    if (!/^\d+( \d+)*$/.test(groups) || !/^\d+$/.test(own)) throw new Error(`id output refused: ${JSON.stringify([groups, own])}`);
+    second = groups.split(" ").map(Number).find((g) => g !== Number(own)) ?? null;
+  }
+  return second;
+}
+
+// `SYS_setxattr` from `syscall.ph` sets `user.test`, as probe L6 does (research.md R15). The text exits 1 when the call fails.
+export const SET_USER_TEST = 'require "syscall.ph"; my ($path, $name, $value) = (@ARGV, "user.test", "v"); syscall(main::SYS_setxattr(), $path, $name, $value, 1, 0) == 0 or exit 1';
+// True when `SET_USER_TEST` succeeds on a file in the owned folder. Any exit other than 0 or 1 throws.
+let xattrSet: boolean | undefined;
+function userXattr(host: WslHost): boolean {
+  if (xattrSet !== undefined) return xattrSet;
+  if (!host.probe.paths.perl) return (xattrSet = false);
+  createOwnedFolder(host);
+  try {
+    const file = `${host.folder}/xattr-probe`;
+    inDistro(host.distro, ["/usr/bin/touch", "--", file]);
+    const r = wslExec(["--distribution", host.distro, "--cd", "/", "--exec", host.probe.paths.perl, "-e", SET_USER_TEST, "--", file]);
+    if (r.exitCode !== 0 && r.exitCode !== 1) throw new Error(`setxattr probe exited ${r.exitCode}: ${r.stderr}`);
+    xattrSet = r.exitCode === 0;
+  } finally {
+    removeOwnedFolder(host);
+  }
+  return xattrSet;
 }
 
 function fixtureFileSystem(): string | null {

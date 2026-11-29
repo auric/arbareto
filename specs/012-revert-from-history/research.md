@@ -663,6 +663,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
   - The 008 revert suites of `tests/groups.json` (`revert-bytes`, `revert-facts`, `revert-frame`, `revert-lines`, `revert-refusal`, `revert-staged`, `revert-write-kinds`, `revert-races`, `revert-unstaged`): 189 pass, 0 fail. Every 008 whole-file run takes the changed loop with an unchanged bound.
   - `bun test ./tests/contracts/history-view.test.tsx`: 36 pass, 0 fail. `bun run test:contracts`: 7278 pass, 37 skip, 0 fail. `bun run typecheck`: exit 0.
   - WSL, alone on the host, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`, Git 2.55.0: `history-revert-wsl`, `revert-wsl`, and `revert-wsl-files` give 42 pass, 0 fail, 0 skip. The owner cases ran with `distro-root`.
+- Follow-up: the WSL capabilities `supplementary-group` (`id -G`) and `user-xattr` (the `SET_USER_TEST` setxattr exit code) replace the remaining "SKIP and pass" branches, and those cases also declare `distro-root`. The run of `revert-wsl` and `revert-wsl-files`, alone on Ubuntu-26.04, gave 32 pass, 0 fail, 0 skip. A flipped xattr assertion turned its case red.
 - The T049 packaged evidence predates both fixes (tasks.md T049).
 
 ## R8 Windows path names (005 research R19)

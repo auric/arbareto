@@ -7,7 +7,7 @@
 // Page timing: the time from the `timeStamp` of the key event to the first animation frame whose page holds the result. It leaves out the OS input path and the compositor.
 // The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input and never move the pointer.
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
@@ -17,8 +17,9 @@ import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcCall, type IpcL
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
+import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 
-for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "../wsl/wsl-host.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/history/CommitChanges.tsx", "../../src/frontend/history/history-revert-text.ts"]) printOrigin(source, import.meta.dir);
 
 const TASK = "T046";
@@ -31,8 +32,12 @@ const IDLE_POLL_MS = 10;
 const OPEN_WAIT_MS = 120_000;
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
+// W3C Event Timing §3.9 "Dispatch pending Event Timing entries": each rendering update handles the pending entries in order and queues only a duration of at least 16 ms.
+// So after the entry of a later key arrives, a key without an entry took less than 16 ms. The checks use 16 ms as its upper bound.
 const EVENT_THRESHOLD_MS = 16;
+// The flush key: its listener blocks the page for FLUSH_BLOCK_MS, so its own entry passes the threshold. No product shortcut uses F24.
+const FLUSH_KEY = "F24";
+const FLUSH_BLOCK_MS = 50;
 // The 001 probe interval during a workload (001 plan.md "Responsiveness metrics").
 const PROBE_INTERVAL_MS = 100;
 // A bound of the test step, not a budget. It lies above B4 at the limit.
@@ -46,6 +51,8 @@ const B2_CONFIRM_1000_MS = 3_000;
 const b3Merge = (merged: number) => 500 + 80 * merged;
 // B3 applies only when the run merges files.
 const b4Run = (files: number, merged: number) => 2_000 + 28 * files + (merged > 0 ? b3Merge(merged) : 0);
+const b3MergeWsl = (merged: number) => 2_000 + 640 * merged;
+const b4RunWsl = (files: number, merged: number) => 2_000 + 320 * files + (merged > 0 ? b3MergeWsl(merged) : 0);
 const B5_REFRESH_MS = 1_500;
 const B6_STOP_MS = 1_000;
 const B6_OUTCOME_MS = 5_000;
@@ -54,6 +61,8 @@ const B7_RETAINED_BYTES = 32 * MIB;
 // 008 research.md Decision A: the first revert after the app start (run 0) has its own bound. The values are those of 008 revert-perf.test.ts `LIMIT_FIRST_PEAK_BYTES` and `LIMIT_FIRST_RETAINED_BYTES` (008 research.md R15 T089).
 const B7_FIRST_PEAK_BYTES = 400 * MIB;
 const B7_FIRST_RETAINED_BYTES = 164 * MIB;
+// T075 test bound, not a budget: the last-run `before5sMedian` minus the run 0 value. Rule: the highest recorded drift (306.5 MiB, research.md R7 "T046 reruns after the harness fix") plus one B7 retained budget (32 MiB), rounded up to whole MiB.
+const DRIFT_BYTES = 339 * MIB;
 const B8_MS = 30_000;
 const B8_SERVICE_BYTES = 64 * MIB;
 // 001 SC-005: the input targets during every review and run (spec FR-048).
@@ -86,6 +95,8 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
   Home: { key: "Home", code: "Home", vk: 0x24 },
   ArrowDown: { key: "ArrowDown", code: "ArrowDown", vk: 0x28 },
   F5: { key: "F5", code: "F5", vk: 0x74 },
+  F10: { key: "F10", code: "F10", vk: 0x79 },
+  [FLUSH_KEY]: { key: FLUSH_KEY, code: FLUSH_KEY, vk: 0x87 },
   r: { key: "r", code: "KeyR", vk: 0x52, text: "r" },
   s: { key: "s", code: "KeyS", vk: 0x53, text: "s" },
   x: { key: "x", code: "KeyX", vk: 0x58, text: "x" },
@@ -134,7 +145,12 @@ const PAGE = `(() => {
   if (window.__t046 !== undefined) return true;
   window.__t046Keys = [];
   window.__t046Events = [];
-  addEventListener('keydown', (e) => window.__t046Keys.push(e.timeStamp), { capture: true });
+  window.__t046Flush = null;
+  addEventListener('keydown', (e) => {
+    if (e.key !== ${js(FLUSH_KEY)}) return void window.__t046Keys.push(e.timeStamp);
+    window.__t046Flush = e.timeStamp;
+    for (const end = performance.now() + ${FLUSH_BLOCK_MS}; performance.now() < end; );
+  }, { capture: true });
   new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t046Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   window.__t046 = {
     arm(checks, limit) {
@@ -185,13 +201,20 @@ function record(what: string, runs: number[], budget?: number): number {
 
 // ---- 001 SC-005 inputs (W3C Event Timing) ----
 
-async function closeWindow(c: Cdp, label: string): Promise<{ p95: number; max: number }> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
+// The Event Timing durations of the recorded keys, after the entry of one flush key. A key without an entry gets null: it took less than 16 ms.
+async function keyDurations(c: Cdp): Promise<(number | null)[]> {
+  await press(c, FLUSH_KEY);
+  const flushed = `window.__t046Flush !== null && window.__t046Events.some((e) => e.start === window.__t046Flush)`;
+  await until<boolean>(c, "the Event Timing entry of the flush key", flushed, (v) => v, 10_000);
   const { keys, events } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[] }>("({ keys: window.__t046Keys, events: window.__t046Events })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
-  if (durations.length === 0) throw new Error(`${label}: no probe input`);
+  return keys.map((k) => events.find((e) => e.start === k)?.duration ?? null);
+}
+async function closeWindow(c: Cdp, label: string): Promise<{ p95: number; max: number }> {
+  const measured = await keyDurations(c);
+  if (measured.length === 0) throw new Error(`${label}: no probe input`);
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
   const r = { p95: p95(durations), max: Math.max(...durations) };
-  console.log(`OBSERVATION ${TASK}: SC-005 ${label}: ${durations.length} inputs, p95 ${r.p95} ms, max ${r.max} ms, durations ${js(durations)}`);
+  console.log(`OBSERVATION ${TASK}: SC-005 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), p95 at most ${r.p95} ms, max at most ${r.max} ms, durations ${js(measured)}`);
   return r;
 }
 // `trigger` starts the review or the run. Then a probe key goes to the History filter field every 100 ms until `finish` resolves.
@@ -223,11 +246,22 @@ type RunReply = { state: string; code?: string; result?: { counts?: Record<strin
 describe.skipIf(process.platform !== "win32")("T046 packaged History revert budgets", () => {
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
-  afterAll(() => {
+  // Tasks.md T079: a case that fails before `end()` must not leave its app for the next case. Bun 1.4.4 runs `afterAll` hooks in declaration order, so this one comes before the fixture root removal.
+  const stopOwned = async () => {
     for (const c of sockets) c.close();
-    for (const app of owned) app.stop();
+    sockets.clear();
+    for (const app of owned) {
+      owned.delete(app);
+      app.stop();
+      if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
+      console.log(`STOPPED ${TASK}: ${app.pid}`);
+    }
+  };
+  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterAll(async () => {
+    await stopOwned();
     close();
-  });
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
   console.log(`OBSERVATION ${TASK}: the fixtures go below ${FIXTURE_ROOT}`);
 
@@ -298,9 +332,14 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   }
   const filterField = `document.querySelector('input[aria-label=${js(PROBE_FIELD)}]')`;
   let starts = 0;
-  async function session(label: string, repo: string, head: string): Promise<Session> {
-    if (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${repo}`);
-    const top = g(repo, ["rev-parse", "--show-toplevel"]).trim();
+  // `wsl`: `repo` is the UNC path of a distro repository. Its switcher label is not fixed by a 001 text, so the wait takes a label that names the folder (as revert-perf.test.ts).
+  async function session(label: string, repo: string, head: string, wsl = false): Promise<Session> {
+    if (!wsl && (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith(".."))) throw new Error(`the repository is outside the fixture root: ${repo}`);
+    // One app instance at a time (OS process records).
+    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
+    const top = wsl ? null : g(repo, ["rev-parse", "--show-toplevel"]).trim();
+    const shown = (v: string | null) => (top === null ? v !== null && v.startsWith(`${basename(repo)}, `) : v === `${basename(top)}, ${top}`);
     const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
     const port = freePort();
     env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
@@ -316,8 +355,10 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
     await uia(app.pid, "Select Folder", ControlType.Button, invoke);
+    // A WSL folder asks for its distro Git in a native confirmation (src-tauri/src/dialogs.rs `wsl_git_confirmation`).
+    if (wsl) await uia(app.pid, "Use this Git", undefined, invoke);
     try {
-      await until<string | null>(c, "the open repository", `document.querySelector('button[aria-keyshortcuts="Control+R"]')?.getAttribute('aria-label') ?? null`, (v) => v === `${basename(top)}, ${top}`, OPEN_WAIT_MS);
+      await until<string | null>(c, "the open repository", `document.querySelector('button[aria-keyshortcuts="Control+R"]')?.getAttribute('aria-label') ?? null`, shown, OPEN_WAIT_MS);
     } catch (e) {
       throw new Error(`${(e as Error).message} tree=${js(descendants(app.pid).map((r) => `${r.pid} ${r.name}`))}`);
     }
@@ -327,10 +368,14 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && !!document.querySelector('[data-history-list] [role=option][data-row-id="${head}"]')`, (v) => v, OPEN_WAIT_MS);
     // The first non-empty filter text costs one style and layout pass of 60 to 200 ms per session (research.md R7 "T046 harness faults"). It must not fall into an SC-005 window.
     await focusOn(c, filterField, "the History filter");
+    await c.evaluate("(window.__t046Keys = [], window.__t046Events = [], true)");
     await press(c, "x");
     await until<string>(c, "the x in the History filter", `${filterField}.value`, (v) => v === "x");
     await press(c, "Escape");
     await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
+    // Tasks.md T081: log the warm-up cost until T072 closes. Null means below 16 ms.
+    const [first, escape] = await keyDurations(c);
+    console.log(`OBSERVATION ${TASK}: History filter warm-up ${label}: the first key ${js(first)} ms, Escape ${js(escape)} ms (Event Timing duration)`);
     return { app, c, ipc };
   }
   async function end(s: Session): Promise<void> {
@@ -424,7 +469,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   }
   type Run = { busy: number; confirm: number; end: number; refresh: number; reply: RunReply; confirmAt: number; endAt: number };
   // The key, then the danger button. The modal title names the target count (plan.md D11).
-  async function runOnce(s: Session, key: string, mods: number, title: string, probe: boolean, clean: string, limit = STEP_LIMIT_MS): Promise<Run & { inputs?: { review: { p95: number; max: number }; run: { p95: number; max: number } } }> {
+  // `after` is the exact Working directory and Index label after the run. A label that is only different from the clean one also matches "Loading…" (tasks.md T078).
+  async function runOnce(s: Session, key: string, mods: number, title: string, probe: boolean, after: string, limit = STEP_LIMIT_MS): Promise<Run & { inputs?: { review: { p95: number; max: number }; run: { p95: number; max: number } } }> {
     const runs = s.ipc.finished("run_workbench").length;
     let busyMs = 0;
     let confirmMs = 0;
@@ -445,7 +491,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     let refreshMs = 0;
     let run: { p95: number; max: number } | undefined;
     if (probe) run = await probing(s.c, "a run", () => press(s.c, "Enter"), () => until<boolean>(s.c, "the run", ended, (v) => v, limit));
-    else [endMs, refreshMs] = await timed(s.c, "confirm-to-end", [ended, `(${working}) !== ${js(clean)}`], () => press(s.c, "Enter"), limit);
+    else [endMs, refreshMs] = await timed(s.c, "confirm-to-end", [ended, `(${working}) === ${js(after)}`], () => press(s.c, "Enter"), limit);
     const endAt = Date.now();
     const calls = await s.ipc.wait("run_workbench", runs + 1, limit);
     const reply = await s.ipc.body<RunReply>(calls[runs]!);
@@ -453,6 +499,16 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     return { busy: busyMs, confirm: confirmMs, end: endMs, refresh: refreshMs, reply, confirmAt, endAt, ...(review && run ? { inputs: { review, run } } : {}) };
   }
   const fmt = new Intl.NumberFormat("en-US");
+  // HistoryView.tsx `specialParts`: a run that writes the index and the working file alike leaves `n` staged entries and no working change.
+  const CLEAN_LABEL = "Working directory, Working tree clean | Index, 0 staged";
+  const stagedLabel = (n: number) => `Working directory, Working tree clean | Index, ${n} staged`;
+  // The Git check of the label: `n` index changes and no working change.
+  const expectStaged = (git: (args: string[]) => string, n: number) => {
+    const names = (args: string[]) => git(args).split("\0").filter((x) => x !== "").length;
+    expect({ staged: names(["diff", "--cached", "--name-only", "-z", "--no-renames"]), working: names(["diff", "--name-only", "-z", "--no-renames"]) }).toEqual({ staged: n, working: 0 });
+  };
+  const winGit = (w: World) => (args: string[]) => g(w.repo, args);
+  const cleanRow = (s: Session) => until<string>(s.c, "the clean working row", working, (v) => v === CLEAN_LABEL);
   const inputsOk = (x: { p95: number; max: number }) => x.p95 <= INPUT_P95_MS && x.max <= INPUT_MAX_MS;
 
   // ---- Actions 1 and 3 at 1, 100, 1,000, and 10,000 files, and with merges (B1 to B5, SC-005) ----
@@ -477,7 +533,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
         const s = await session(`perf-${size.n}`, w.repo, head);
         const failures: string[] = [];
         try {
-          const clean = await until<string>(s.c, "the working row", working, (v) => v.startsWith("Working directory, Working tree clean | Index, ") && !v.includes("Loading…"));
+          const clean = await cleanRow(s);
           for (const a of ACTIONS) {
             const merged = size.merged ? size.n : 0;
             const series = { busy: [] as number[], confirm: [] as number[], end: [] as number[], refresh: [] as number[] };
@@ -486,7 +542,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
               const probe = run === RUNS + 1;
               await freshNetwork(s);
               await target(s, a.commit(w), size.n);
-              const r = await runOnce(s, a.key, 0, a.title(short(a.commit(w)), size.n, w), probe, clean);
+              const r = await runOnce(s, a.key, 0, a.title(short(a.commit(w)), size.n, w), probe, stagedLabel(size.n));
+              expectStaged(winGit(w), size.n);
               if (r.inputs) {
                 if (!inputsOk(r.inputs.review) || !inputsOk(r.inputs.run)) failures.push(`${a.name}: SC-005 ${js(r.inputs)}`);
               } else if (run > 0) {
@@ -521,6 +578,218 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     );
   }
 
+  // ---- Tasks.md T077: the SC-010 budgets that had no perf case ----
+
+  let oneWorld: World | undefined;
+  const oneFixture = () => (oneWorld ??= build("perf-t077", 1, false));
+  // Plan.md D10 row menu (tests/windows/history-revert-packaged.test.ts `ITEM`).
+  const FOCUSED_ITEM = `document.activeElement?.closest('[role=menuitem]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
+  const MENU_ITEMS: Record<string, string> = { r: "Revert this commit's change…", s: "Cherry-pick this commit's change…" };
+
+  test.skipIf(reason !== null)(
+    `SC-010 B1, B2: the row menu items of actions 1 and 3 on 1 file show the busy state within 100 ms and the confirmation within 500 ms (median of ${RUNS})`,
+    async () => {
+      const w = oneFixture();
+      restore(w);
+      const s = await session("perf-menu", w.repo, rev(w.repo, "HEAD"));
+      const failures: string[] = [];
+      try {
+        await cleanRow(s);
+        for (const a of ACTIONS) {
+          const series = { busy: [] as number[], confirm: [] as number[] };
+          const item = MENU_ITEMS[a.key]!;
+          for (let run = 0; run <= RUNS; run++) {
+            step(`menu-${a.key}-run-${run}`);
+            await freshNetwork(s);
+            await target(s, a.commit(w), 1);
+            await press(s.c, "F10", MOD.Shift);
+            await until<string | null>(s.c, "the focus on the first menu item", FOCUSED_ITEM, (v) => v === "Copy path");
+            for (let i = 0; i < 12 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== item; i++) await press(s.c, "ArrowDown");
+            await until<string | null>(s.c, `the focus on ${item}`, FOCUSED_ITEM, (v) => v === item);
+            const [busyMs, confirmMs] = await timed(s.c, `menu-${a.key}-to-review`, [busy, `!!(${dialog})`], () => press(s.c, "Enter"));
+            const title = await s.c.evaluate<string | null>(`(${dialog}).querySelector('[data-slot=dialog-title]')?.textContent ?? null`);
+            expect(title).toBe(a.title(short(a.commit(w)), 1, w));
+            await press(s.c, "Escape");
+            await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+            if (run > 0) {
+              series.busy.push(busyMs!);
+              series.confirm.push(confirmMs!);
+            }
+          }
+          const busyM = record(`B1 ${a.name} menu item, 1 file: Enter on the item to the busy state`, series.busy, B1_BUSY_MS);
+          const confirmM = record(`B2 ${a.name} menu item, 1 file: Enter on the item to the confirmation`, series.confirm, B2_CONFIRM_1_MS);
+          if (busyM > B1_BUSY_MS) failures.push(`${a.name} menu: B1 ${busyM.toFixed(1)} ms`);
+          if (confirmM > B2_CONFIRM_1_MS) failures.push(`${a.name} menu: B2 ${confirmM.toFixed(1)} ms`);
+        }
+        expect(await s.c.evaluate<number>("document.querySelectorAll('[role=alertdialog]').length")).toBe(0);
+        expect(s.ipc.finished("run_workbench").length + s.ipc.pending("run_workbench").length).toBe(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60, 2 * (RUNS + 1) * 3 * STEP_LIMIT_MS),
+  );
+
+  test.skipIf(reason !== null)(
+    `SC-010 B1, B2: S on the HEAD commit's own file refuses nothing-to-revert; the busy state shows within 100 ms and the refusal within 500 ms (median of ${RUNS})`,
+    async () => {
+      const w = oneFixture();
+      restore(w);
+      const s = await session("perf-refusal", w.repo, rev(w.repo, "HEAD"));
+      const failures: string[] = [];
+      try {
+        await cleanRow(s);
+        // Data-model §5 exact shortcut: ours = C, so the action 3 review of the HEAD commit refuses `nothing-to-revert`.
+        const checking = `${statusText}.startsWith(${js(CHECKING)})`;
+        const refusal = `(() => { const c = ${checking}; if (c) window.__t077Checked = true; return window.__t077Checked === true && !c && ${refused}; })()`;
+        const series = { busy: [] as number[], refusal: [] as number[] };
+        for (let run = 0; run <= RUNS; run++) {
+          step(`refusal-run-${run}`);
+          await freshNetwork(s);
+          await target(s, w.c, 1);
+          const reviews = s.ipc.finished("review_workbench").length;
+          await s.c.evaluate("(window.__t077Checked = false, true)");
+          const [busyMs, refusalMs] = await timed(s.c, "s-to-refusal", [checking, refusal], () => press(s.c, "s"));
+          const calls = await s.ipc.wait("review_workbench", reviews + 1, STEP_LIMIT_MS);
+          const reply = await s.ipc.body<{ state?: string; code?: string; result?: { reason?: string } }>(calls[reviews]!);
+          expect({ state: reply.state, code: reply.code, reason: reply.result?.reason }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", reason: "nothing-to-revert" });
+          expect(await s.c.evaluate<boolean>(`!!(${dialog})`)).toBe(false);
+          if (run > 0) {
+            series.busy.push(busyMs!);
+            series.refusal.push(refusalMs!);
+          }
+        }
+        const busyM = record("B1 action 3 (S) refusal, 1 file: the key to the busy state", series.busy, B1_BUSY_MS);
+        const refusalM = record("B2 action 3 (S) refusal, 1 file: the key to the refusal", series.refusal, B2_CONFIRM_1_MS);
+        if (busyM > B1_BUSY_MS) failures.push(`refusal: B1 ${busyM.toFixed(1)} ms`);
+        if (refusalM > B2_CONFIRM_1_MS) failures.push(`refusal: B2 ${refusalM.toFixed(1)} ms`);
+        expect(s.ipc.finished("run_workbench").length + s.ipc.pending("run_workbench").length).toBe(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60, (RUNS + 1) * 3 * STEP_LIMIT_MS),
+  );
+
+  test.skipIf(reason !== null)(
+    `SC-010 B5, FR-048: R on 2 selected lines in the History diff refreshes the working row within 1.5 s, and the SC-005 input targets hold (median of ${RUNS})`,
+    async () => {
+      const w = oneFixture();
+      restore(w);
+      const s = await session("perf-lines", w.repo, rev(w.repo, "HEAD"));
+      const failures: string[] = [];
+      try {
+        const clean = await cleanRow(s);
+        const diffBody = `document.querySelector('[data-section=historyDiff] [data-slot=diff-body]')`;
+        const title = `Revert 2 lines of ${short(w.c)} in ${w.paths.revert[0]}?`;
+        const series = { busy: [] as number[], confirm: [] as number[], end: [] as number[], refresh: [] as number[] };
+        for (let run = 0; run <= RUNS + 1; run++) {
+          step(`lines-run-${run}`);
+          const probe = run === RUNS + 1;
+          await freshNetwork(s);
+          await target(s, w.c, 1);
+          await focusOn(s.c, diffBody, "the diff body");
+          await until<number>(s.c, "the hunk buttons", `document.querySelectorAll('[data-section=historyDiff] button[aria-label="More actions"]').length`, (v) => v > 0);
+          // Shift+Down from no selection selects the first change row; the next adds the added row (hunk-mapping.ts `stepRange`).
+          for (let i = 0; i < 2; i++) await press(s.c, "ArrowDown", MOD.Shift);
+          const r = await runOnce(s, "r", 0, title, probe, stagedLabel(1));
+          expectStaged(winGit(w), 1);
+          if (r.inputs) {
+            if (!inputsOk(r.inputs.review) || !inputsOk(r.inputs.run)) failures.push(`lines: SC-005 ${js(r.inputs)}`);
+          } else if (run > 0) {
+            series.busy.push(r.busy);
+            series.confirm.push(r.confirm);
+            series.end.push(r.end);
+            series.refresh.push(r.refresh);
+          }
+          restore(w);
+          await refreshed(s, clean);
+        }
+        record("B1 revert lines, 2 lines: the key to the busy state", series.busy, B1_BUSY_MS);
+        record("B2 revert lines, 2 lines: the key to the confirmation", series.confirm, B2_CONFIRM_1_MS);
+        record("B4 revert lines, 2 lines: the danger button to the end", series.end, b4Run(1, 0));
+        const m = record("B5 revert lines, 2 lines: the danger button to the refreshed working row", series.refresh, B5_REFRESH_MS);
+        if (median(series.busy) > B1_BUSY_MS) failures.push(`lines: B1 ${median(series.busy).toFixed(1)} ms`);
+        if (median(series.confirm) > B2_CONFIRM_1_MS) failures.push(`lines: B2 ${median(series.confirm).toFixed(1)} ms`);
+        if (median(series.end) > b4Run(1, 0)) failures.push(`lines: B4 ${median(series.end).toFixed(1)} ms`);
+        if (m > B5_REFRESH_MS) failures.push(`lines: B5 ${m.toFixed(1)} ms`);
+        expect(failures).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60, (RUNS + 2) * 4 * STEP_LIMIT_MS),
+  );
+
+  // WSL B3 and B4: the 100 merged file fixture in the owned Ubuntu-26.04 folder, measured from the Windows package (as revert-perf.test.ts).
+  const host = reason === null ? wslHost() : null;
+  const wslMissing = reason === null ? missingCapability(["wsl-fixture-fs-id", "distro-git-2.55"]) : null;
+  const wslReason = reason ?? wslMissing ?? (host?.distro === "Ubuntu-26.04" ? null : `ubuntu-26.04: the test distro is ${host?.distro ?? "absent"}`);
+  if (wslReason !== null) console.log(`SKIP ${TASK} WSL: ${wslReason}`);
+  // WSL detection starts the distro, so it runs only when the cases can run.
+  if (reason === null) useWslFolder();
+  const TAR = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+  function toDistro(from: string, entry: string, linuxDir: string): void {
+    const tar = Bun.spawnSync([TAR, "--no-acls", "--no-xattrs", "--no-fflags", "-c", "-f", "-", "-C", from, entry], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 300_000 });
+    if (tar.exitCode !== 0) throw new Error(`tar -c of ${from} exited ${tar.exitCode}: ${tar.stderr.toString()}`);
+    const x = wslExec(["--distribution", host!.distro, "--cd", "/", "--exec", "/usr/bin/tar", "-x", "-f", "-", "-C", linuxDir], { input: new Uint8Array(tar.stdout), timeoutMs: 300_000 });
+    if (x.exitCode !== 0) throw new Error(`tar -x into ${linuxDir} exited ${x.exitCode}: ${x.stderr}`);
+  }
+  const WSL_FILES = 100;
+  test.skipIf(wslReason !== null)(
+    `SC-010 B1, B3, B4 on WSL: actions 1 and 3 on ${WSL_FILES} merged files in Ubuntu-26.04: the confirmation within B3 (2 s + 640 ms per merged file) and the run within B4 (2 s + 320 ms per file plus B3) (median of ${RUNS})`,
+    async () => {
+      const w = build("perf-wsl", WSL_FILES, true);
+      const linuxRoot = `${host!.folder}/t077`;
+      inDistro(host!.distro, ["/usr/bin/mkdir", "--", linuxRoot]);
+      toDistro(join(w.repo, ".."), "repo", linuxRoot);
+      const linuxRepo = `${linuxRoot}/repo`;
+      const dgit = (args: string[], allowExit = [0]) => inDistro(host!.distro, ["/usr/bin/git", "-C", linuxRepo, ...args], { allowExit, timeoutMs: 300_000 });
+      // Git for Windows writes these keys at `init`, so the distro copy drops them (as revert-perf.test.ts).
+      for (const key of ["core.symlinks", "core.ignorecase", "core.filemode"]) dgit(["config", "--local", "--unset", key], [0, 5]);
+      dgit(["update-index", "-q", "--refresh"], [0, 1]);
+      const head = dgit(["rev-parse", "--verify", "HEAD^{commit}"]).trim();
+      const s = await session("perf-wsl", uncPath(host!, linuxRepo), head, true);
+      const failures: string[] = [];
+      try {
+        const clean = await cleanRow(s);
+        for (const a of ACTIONS) {
+          const series = { busy: [] as number[], confirm: [] as number[], end: [] as number[] };
+          for (let run = 0; run <= RUNS + 1; run++) {
+            step(`wsl-${a.key}-run-${run}`);
+            const probe = run === RUNS + 1;
+            await freshNetwork(s);
+            await target(s, a.commit(w), WSL_FILES);
+            const r = await runOnce(s, a.key, 0, a.title(short(a.commit(w)), WSL_FILES, w), probe, stagedLabel(WSL_FILES), LIMIT_RUN_MS);
+            expectStaged(dgit, WSL_FILES);
+            if (r.inputs) {
+              if (!inputsOk(r.inputs.review) || !inputsOk(r.inputs.run)) failures.push(`${a.name} WSL: SC-005 ${js(r.inputs)}`);
+            } else if (run > 0) {
+              series.busy.push(r.busy);
+              series.confirm.push(r.confirm);
+              series.end.push(r.end);
+            }
+            dgit(["reset", "-q", "--hard", "HEAD"]);
+            await refreshed(s, clean);
+          }
+          const what = `${a.name} on WSL, ${WSL_FILES} merged files`;
+          const busyM = record(`B1 ${what}: the key to the busy state`, series.busy, B1_BUSY_MS);
+          const confirmM = record(`B3 ${what}: the key to the confirmation`, series.confirm, b3MergeWsl(WSL_FILES));
+          const endM = record(`B4 ${what}: the danger button to the end`, series.end, b4RunWsl(WSL_FILES, WSL_FILES));
+          if (busyM > B1_BUSY_MS) failures.push(`${what}: B1 ${busyM.toFixed(1)} ms`);
+          if (confirmM > b3MergeWsl(WSL_FILES)) failures.push(`${what}: B3 ${confirmM.toFixed(1)} ms`);
+          if (endM > b4RunWsl(WSL_FILES, WSL_FILES)) failures.push(`${what}: B4 ${endM.toFixed(1)} ms`);
+        }
+        expect(failures).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60, 2 * (RUNS + 2) * (2 * b4RunWsl(WSL_FILES, WSL_FILES) + 3 * STEP_LIMIT_MS)),
+  );
+
   // ---- The limit: 10,000 files, memory (B7), and Cancel (B6) ----
 
   // One fixture for both actions. Each action runs in its own app session, as one 008 series per session.
@@ -539,16 +808,20 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
         const failures: string[] = [];
         try {
           await fullWindow(sampler);
-          const clean = await until<string>(s.c, "the working row", working, (v) => v.startsWith("Working directory, Working tree clean | Index, ") && !v.includes("Loading…"));
+          const clean = await cleanRow(s);
           const title = a.title(short(a.commit(w)), LIMIT_FILES, w);
           const ends: number[] = [];
+          const baselines: number[] = [];
           for (let run = 0; run <= RUNS + 1; run++) {
             step(`${a.key}-limit-run-${run}`);
             const probe = run === RUNS + 1;
             await freshNetwork(s);
             await target(s, a.commit(w), LIMIT_FILES);
-            const r = await runOnce(s, a.key, 0, title, probe, clean, LIMIT_RUN_MS);
+            const r = await runOnce(s, a.key, 0, title, probe, stagedLabel(LIMIT_FILES), LIMIT_RUN_MS);
             const grown = await growth(sampler, r.confirmAt, r.endAt);
+            // After `growth()`: a `git diff` can refresh the index, which must stay out of the retained window.
+            expectStaged(winGit(w), LIMIT_FILES);
+            baselines.push(grown.before5sMedian);
             // Plan.md B7 reading: run 0 is the first action after the app start (008 research.md Decision A).
             const first = run === 0;
             const peak = first ? B7_FIRST_PEAK_BYTES : B7_PEAK_BYTES;
@@ -564,6 +837,10 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             restore(w);
             await refreshed(s, clean);
           }
+          // Tasks.md T075: the baseline drift over the session. Research.md R7 holds an undiagnosed rise of about 290 MiB over the first 4 to 5 runs; this bound does not explain it.
+          const drift = baselines.at(-1)! - baselines[0]!;
+          console.log(`OBSERVATION ${TASK}: T075 ${a.name} limit: before5sMedian drift run ${baselines.length - 1} minus run 0 ${mib(drift)} MiB, test bound ${mib(DRIFT_BYTES)} MiB, baselines MiB ${js(baselines.map((b) => Number(mib(b))))}`);
+          if (drift > DRIFT_BYTES) failures.push(`${a.name} limit: T075 drift ${mib(drift)} MiB`);
           const m = record(`B4 ${a.name}, ${fmt.format(LIMIT_FILES)} files: the danger button to the end`, ends, b4Run(LIMIT_FILES, 0));
           if (m > b4Run(LIMIT_FILES, 0)) failures.push(`${a.name} limit: B4 ${m.toFixed(1)} ms`);
 
@@ -651,7 +928,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
         const writeSamples = samplesWriter("t046-gib");
         try {
           await fullWindow(sampler);
-          const clean = await until<string>(s.c, "the working row", working, (v) => v.startsWith("Working directory, Working tree clean | Index, ") && !v.includes("Loading…"));
+          const clean = await cleanRow(s);
           const RESETS = [
             { name: "action 2 (Shift+R)", key: "r", commit: c, title: `Reset ${path} to the version before ${short(c)}?` },
             { name: "action 4 (Shift+S)", key: "s", commit: t, title: `Reset ${path} to the version in ${short(t)}?` },
@@ -662,8 +939,9 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
               step(`gib-${a.key}-run-${run}`);
               const probe = run === RUNS + 1;
               await target(s, a.commit, 1);
-              const r = await runOnce(s, a.key, MOD.Shift, a.title, probe, clean);
+              const r = await runOnce(s, a.key, MOD.Shift, a.title, probe, stagedLabel(1));
               const grown = await growth(sampler, r.confirmAt, r.endAt);
+              expectStaged(winGit(w), 1);
               writeSamples(sampler, run, "confirm", r.confirmAt, r.endAt, grown);
               console.log(memoryLine(`B8 ${a.name}, service tree`, run, grown, B8_SERVICE_BYTES));
               console.log(`OBSERVATION ${TASK}: B8 ${a.name} run ${run}: service growth ${mib(grown.growth)} MiB${probe ? "" : `, ${(1024 / (r.end / 1000)).toFixed(1)} MiB/s`}`);

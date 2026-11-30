@@ -686,3 +686,40 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - 2026-11-29, `bun run test:contracts`: 7278 pass, 37 skip, 0 fail in 728 s.
 - 2026-11-29, control: `WINDOWS_NAME.backslash` set to the legal name `sub/b`. `history-revert-refusal.test.ts` gave 22 pass, 1 fail (the T071 case). After the restore from a scratch copy, the SHA-256 values are equal, and the file gave 23 pass, 0 fail.
 - 2026-11-29, T083 WSL run on `Ubuntu-26.04`, Git 2.55.0, alone on the host: `revert-facts.test.ts` gave 24 pass, 2 skip, 0 fail in 181 s. The L5 own group, L5 foreign group, and L8 xattr cases ran and asserted their facts. The skips are `acl-tools` (no `/usr/bin/setfacl`) and `git-lfs`. The `acl-tools` case is unverified.
+
+### T075 to T081 runs (2026-11-30)
+
+- Build: 3a82d7a4 plus the T075 to T081 test changes (no product change). `bun run build:service`, then `bun run package` (installer built, not run). App-folder copy A under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 14b6fb516009f7c812583976ee65937b059e986edfaf8e17f073867a083c9b22, `arbareto-git.exe` SHA-256 0fd22d73ecf63ab608f48820a5cffaccad8859387a77b2ca32355b5d3d887092.
+- Environment: `ARBARETO_APP_DIR` (copy A unless named), `ARBARETO_PROFILE_ROOT` and `ARBARETO_PERF_SAMPLES_DIR` in local scratch, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`. `ARBARETO_LIVE_INPUT` unset. No OS input. Text size 100%. WebView2 158.
+- Each test run started through the test gate and held the full-run lock. Each run printed `ORIGIN` with the copy and its SHA-256, and `ORIGIN` lines of the l9 worktree for the helpers.
+- Installed 0.1.5 app: before and after every run, `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106.
+- T076: `history-revert-packaged.test.ts` gains the case "R on an added file deletes it through the shell fileDelete gate". Commit c2 adds `n.txt`. R on its row runs action 1, which deletes `n.txt` through `fileDelete` `permanent` under the `revert-files` marker. The case compares the index, the working files, and the absence of `n.txt` with `git revert --no-commit` on a copy.
+- T076 green, copy A, `-t "added file deletes it"`: 1 pass, 0 fail. Run reply `succeeded`, counts `reverted` 1.
+- T076 control (plan.md D13 mutation 8): the gate in `process_requests.rs` accepts only `Mutation::DeleteFiles`. Copy B of that build: `arbareto.exe` SHA-256 02165c7314e10f223911285e1e04a38afd81c1177639600af280bd41a67e6a85. The case is red: run reply `failed-with-effects`, the file `unstaged-only`. After the restore, `process_requests.rs` has its SHA-256 from before the control (8b1ce1de…).
+- T078: B5 could stop at a "Loading…" label. `HistoryViewMount` passes null entries while the workspace completeness is not `complete` (for example `limited` `WORKTREE_CHANGING`). `specialParts` then shows "Loading…", and that label differs from the clean label. The check now waits for the exact label `Working directory, Working tree clean | Index, <n> staged` (`HistoryView.tsx` `specialParts`). After each run, `git diff --cached --name-only -z` gives n paths and `git diff --name-only -z` gives none.
+- T078 control: the expected label names n + 1 staged files. The 1-file case is red: "a check did not hold within the limit".
+- T079: the perf file has an `afterEach` that stops each owned app and waits for its exit. `session()` refuses to start while an `arbareto.exe` process record exists (one app instance).
+- T079 proof: a failure injected into `session()` of the menu case, after the app start. The menu case is red; the log shows `STOPPED T046: 488` from `afterEach`; the next case starts and passes (1 pass, 1 fail).
+- T079 control: the same injection without `afterEach`. The next case is red: "another-instance: arbareto.exe runs as PID 30688" (0 pass, 2 fail). `afterAll` stopped that PID at the end.
+- T080: a key without an Event Timing entry no longer counts as 16 ms without proof. W3C Event Timing §3.9 "Dispatch pending Event Timing entries" handles the pending entries in order at each rendering update and queues only a duration of at least 16 ms. Each window ends with one F24 flush key. Its listener blocks the page for 50 ms, so its entry passes the threshold. The window waits up to 10 s for that entry. After it, a key without an entry took less than 16 ms. The line prints that key as `null` and counts it as its upper bound 16 ms. A missing flush entry fails the case. The Chromium source was not checked for this order.
+- T080 control: the flush key without the 50 ms block. The lines case is red: "the Event Timing entry of the flush key did not happen within 10000 ms". The refusal case has no probe window and passed; at session start, the flush entry still arrived without the block.
+- Limit (T080): an input below 16 ms has no real time in the Event Timing API. The same 16 ms fallback stays in `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, and `spelling-perf`. This round does not change them.
+- T081: each session logs the Event Timing duration of the first History filter key and of the Escape after it. Runs: first key 72 to 88 ms, Escape 48 to 80 ms. The line is an observation only, so no control applies.
+- T077: new perf cases for the budgets that had no case. B1 and B2 from the row menu items of actions 1 and 3 (Shift+F10, Down, Enter). B1 and B2 to a refusal: S on the HEAD commit's own file. The review reply must be `failed`, `WORKBENCH_UNAVAILABLE`, `nothing-to-revert` (data-model §5 exact shortcut), and no confirmation opens. B5 after a revert of 2 selected lines in the History diff, with the SC-005 probe run. WSL B3 and B4: actions 1 and 3 on 100 merged files in the owned `Ubuntu-26.04` folder, with the SC-005 probe run.
+- T077 sizes: B2 has numbers only for 1 file and for 1,000 files without merges. The new Windows cases use 1 file. The WSL case uses 100 merged files; B3 and B4 give a number for any count.
+- Fast perf run, copy A, `-t "on 1 files|row menu items|own file refuses|2 selected lines"`: 4 pass, 0 fail, 136.5 s. Medians of 10 (ms):
+
+| Case | B1 | B2 | B4 | B5 |
+| --- | --- | --- | --- | --- |
+| Action 1, 1 file | 6.6 | 359.4 (500) | 1,012.5 (2,028) | 1,175.7 (1,500) |
+| Action 3, 1 file | 6.6 | 352.2 (500) | 1,005.1 (2,028) | 1,164.4 (1,500) |
+| Action 1 menu item | 11.1 | 329.4 (500) | - | - |
+| Action 3 menu item | 10.8 | 325.2 (500) | - | - |
+| Action 3 refusal | 10.4 | 323.5 (500) | - | - |
+| Revert 2 lines | 9.6 | 428.5 (500) | 1,073.1 (2,028) | 1,250.8 (1,500) |
+
+- WSL run, copy A, `-t "on WSL"`: 1 pass, 0 fail, 1,909.7 s. Medians of 10 (ms): action 1 B1 8.9, B3 23,336.2 (66,000), B4 49,078.8 (100,000). Action 3 B1 9.0, B3 23,829.6 (66,000), B4 49,245.7 (100,000). SC-005: review p95 at most 24 ms and max at most 40 ms; run p95 at most 16 ms and max at most 40 ms.
+- T077 controls: B1 set to 5 ms. The menu, refusal, and lines cases are red, each with its B1 line (`-t` run of the 4 fast cases: 0 pass, 4 fail; the 1-file case is red on the T078 control in the same run). WSL control (B3 set to 2 s + 64 ms per merged file, RUNS set to 1): not run. Its driver waited 240 min at the test gate for runs of another worktree, then stopped. T077 stays open for this control.
+- T075: the limit case logs the `before5sMedian` of every run and asserts run 11 minus run 0 against a test bound, not a budget. Rule: the highest recorded drift plus one B7 retained budget (32 MiB), rounded up to whole MiB. Recorded drifts (R7 "T046 reruns after the harness fix" and "T049 packaged run"): action 3 306.5 and 267.0 MiB, action 1 274.0 and 300.4 MiB. Bound: 339 MiB. The bound needs a user decision. It does not explain the undiagnosed rise of about 290 MiB over the first 4 to 5 runs (R7).
+- T075 run: not run. The limit runs and the control (no `freshNetwork` before each marks cycle, RUNS 2) waited behind the same gate and did not start. T075 stays open.
+- The limit and B8 loops call the Git label check after `growth()`, so a `git diff` index refresh stays out of the retained window. The 100, 100 merged, 1,000, limit, and B8 cases carry the exact-label wait of T078 but had no green run in this round.

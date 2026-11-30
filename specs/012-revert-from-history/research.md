@@ -245,7 +245,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | `merge-file` is symmetric in ours and theirs, so control mutation 1a (the argument swap) is an equivalent mutant | checked (R7 "WP3 findings"): both orders give the same object ID. Known limit: no test can catch the swap. Mutation 1 targets the exact shortcut instead | T026 done |
 | A partial line selection in a replaced block keeps the 004 `subHunk` order | checked (R7 "WP3 findings"): T018 iii and T061 pin the bytes against `git apply` of the literal sub-hunk (spec FR-031) | T026 done |
 | The 008 WSL revert suites stay green after WP2 and WP3 in `Ubuntu-26.04` | checked (R7 "T026 WP3 verification"): 32 pass, 0 fail, 0 skip | T026 done |
-| WebView2 158 (Chromium) dispatches pending Event Timing entries in order, as W3C Event Timing §3.9 states, so a key without an entry before the flush key entry took less than 16 ms (T080) | unverified: only the W3C spec is read. Check: read the Chromium `WindowPerformance` code that reports event timings, or run a page probe with two slow keys of known block times and assert the entry order | T080 |
+| WebView2 158 (Chromium) dispatches pending Event Timing entries in order, as W3C Event Timing §3.9 states, so a key without an entry before the flush key entry took less than 16 ms (T080) | unverified: only the W3C spec is read. Check: read the Chromium `WindowPerformance` code that reports event timings, or run a page probe with two slow keys of known block times and assert the entry order | T080 (depends on it), T085 (check) |
 
 ## R7 Evidence log
 
@@ -638,6 +638,17 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Open (MEDIUM): code review finding F10 has no 012 record.
 - Open (LOW): T069 cites `Workbench.tsx:1581`. A `requests` binding is now at line 1584. This run did not prove that it is the unused name. The T020 text "a stale earlier write that blocks the deletes" predates the narrower SC-008 wording "stops the whole run". The checklist items "Written for non-technical stakeholders" and "Success criteria are technology-agnostic" stay open.
 
+### Analyze of f3575f7f (2026-11-30)
+
+- E1: closed by tasks.md T084.
+- F1: closed by the "F1 (analyze 2026-11-30)" bullet of R7 "T075 to T081 runs" round 2.
+- F2: closed by the round 2 controls of R7 "T075 to T081 runs", each run alone.
+- C1: closed by the move of the R7 and R8 sections.
+- C2: closed by the R6 Event Timing row. T085 owns the check.
+- C3: closed by tasks.md T085.
+- C4: closed by the symbol names in tasks.md T078 and T080.
+- C5: closed by the tasks.md coverage row "FR-048, SC-010 (budgets)".
+
 ### G1 test review (2026-11-29)
 
 - Source: the 012 test-code review behind analyze finding G1 ("T048 covered the product code only"). Base commit 014299ac. Task T074.
@@ -695,7 +706,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - T079 control: the same injection without `afterEach`. The next case is red: "another-instance: arbareto.exe runs as PID 30688" (0 pass, 2 fail). `afterAll` stopped that PID at the end.
 - T080: a key without an Event Timing entry no longer counts as 16 ms without proof. W3C Event Timing §3.9 "Dispatch pending Event Timing entries" handles the pending entries in order at each rendering update and queues only a duration of at least 16 ms. Each window ends with one F24 flush key. Its listener blocks the page for 50 ms, so its entry passes the threshold. The window waits up to 10 s for that entry. After it, a key without an entry took less than 16 ms. The line prints that key as `null` and counts it as its upper bound 16 ms. A missing flush entry fails the case. The Chromium source was not checked for this order.
 - T080 control: the flush key without the 50 ms block. The lines case is red: "the Event Timing entry of the flush key did not happen within 10000 ms". The refusal case has no probe window and passed; at session start, the flush entry still arrived without the block.
-- Limit (T080): an input below 16 ms has no real time in the Event Timing API. The same 16 ms fallback stays in `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, and `spelling-perf`. This round does not change them.
+- Limit (T080): an input below 16 ms has no real time in the Event Timing API. The same 16 ms fallback stays in `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, and `spelling-perf`. This round does not change them. T085 tracks the port.
 - T081: each session logs the Event Timing duration of the first History filter key and of the Escape after it. Runs: first key 72 to 88 ms, Escape 48 to 80 ms. The line is an observation only, so no control applies.
 - T077: new perf cases for the budgets that had no case. B1 and B2 from the row menu items of actions 1 and 3 (Shift+F10, Down, Enter). B1 and B2 to a refusal: S on the HEAD commit's own file. The review reply must be `failed`, `WORKBENCH_UNAVAILABLE`, `nothing-to-revert` (data-model §5 exact shortcut), and no confirmation opens. B5 after a revert of 2 selected lines in the History diff, with the SC-005 probe run. WSL B3 and B4: actions 1 and 3 on 100 merged files in the owned `Ubuntu-26.04` folder, with the SC-005 probe run.
 - T077 sizes: B2 has numbers only for 1 file and for 1,000 files without merges. The new Windows cases use 1 file. The WSL case uses 100 merged files; B3 and B4 give a number for any count.
@@ -712,7 +723,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 
 - WSL run, copy A, `-t "on WSL"`: 1 pass, 0 fail, 1,909.7 s. Medians of 10 (ms): action 1 B1 8.9, B3 23,336.2 (66,000), B4 49,078.8 (100,000). Action 3 B1 9.0, B3 23,829.6 (66,000), B4 49,245.7 (100,000). SC-005: review p95 at most 24 ms and max at most 40 ms; run p95 at most 16 ms and max at most 40 ms.
 - T077 controls, first round: B1 set to 5 ms and the T078 control ran in the same `-t` run (0 pass, 4 fail). Round 2 below repeats each control alone.
-- T075: the limit case logs the `before5sMedian` of every run and asserts run 11 minus run 0 against a test bound, not a budget. Rule: the highest recorded drift plus one B7 retained budget (32 MiB), rounded up to whole MiB. Recorded drifts before this round (R7 "T046 reruns after the harness fix" and "T049 packaged run"): action 3 306.5 and 267.0 MiB, action 1 274.0 and 300.4 MiB. Bound: 339 MiB. The bound waits for a user decision. It does not explain the undiagnosed rise of about 290 MiB over the first 4 to 5 runs (R7).
+- T075: the limit case logs the `before5sMedian` of every run and asserts run 11 minus run 0 against a test bound, not a budget. Rule: the highest drift recorded before round 2 plus one B7 retained budget (32 MiB), rounded up to whole MiB. Recorded drifts before this round (R7 "T046 reruns after the harness fix" and "T049 packaged run"): action 3 306.5 and 267.0 MiB, action 1 274.0 and 300.4 MiB. Bound: 339 MiB. The bound waits for a user decision. It does not explain the undiagnosed rise of about 290 MiB over the first 4 to 5 runs (R7).
 - The limit and B8 loops call the Git label check after `growth()`, so a `git diff` index refresh stays out of the retained window.
 
 Round 2 (2026-11-30, after commit f3575f7f):

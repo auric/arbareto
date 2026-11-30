@@ -61,7 +61,7 @@ const B7_RETAINED_BYTES = 32 * MIB;
 // 008 research.md Decision A: the first revert after the app start (run 0) has its own bound. The values are those of 008 revert-perf.test.ts `LIMIT_FIRST_PEAK_BYTES` and `LIMIT_FIRST_RETAINED_BYTES` (008 research.md R15 T089).
 const B7_FIRST_PEAK_BYTES = 400 * MIB;
 const B7_FIRST_RETAINED_BYTES = 164 * MIB;
-// T075 test bound, not a budget: the last-run `before5sMedian` minus the run 0 value. Rule: the highest recorded drift (306.5 MiB, research.md R7 "T046 reruns after the harness fix") plus one B7 retained budget (32 MiB), rounded up to whole MiB.
+// T075 test bound, not a budget: the last-run `before5sMedian` minus the run 0 value. Rule: the highest drift recorded before round 2 of 2026-11-30 (306.5 MiB, research.md R7 "T046 reruns after the harness fix") plus one B7 retained budget (32 MiB), rounded up to whole MiB.
 const DRIFT_BYTES = 339 * MIB;
 const B8_MS = 30_000;
 const B8_SERVICE_BYTES = 64 * MIB;

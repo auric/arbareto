@@ -156,7 +156,7 @@ Data-model §5.5. Action 2 with target C: `M` and `A` set the C entry and check 
 7. Per file, in this order:
    - from the listing: `submodule`, `symlink`, `type`, `path`; forward lines also `new-file` for status `A`;
    - from the snapshot entry: the 008 support reasons;
-   - tag letters: `index-flag`;
+   - tag letters: `index-flag`. Superseded in part by 013 (2026-11-30): a `.D` intent-to-add entry gets the flag from the raw index bytes (native) or the snapshot HEAD tree (WSL) (013 T097).;
    - `filter` and `LFS`;
    - `attributes`, then `encoding` (actions 1 and 3, and lines in both directions). The `check-attr` reads of the `merge` attribute run here too, but `merge-attribute` refuses only at the merge step below;
    - file-fact reasons, `in-the-way`, `nested-repository`;

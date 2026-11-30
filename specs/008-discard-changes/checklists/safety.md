@@ -56,7 +56,7 @@
 
 - [ ] CHK030 Are the cases of a link, a junction, or a folder that replaces the file between the review and the run covered? [Edge Case, Spec §FR-034, Edge Cases]
 - [ ] CHK031 Are path case mismatches on a case-insensitive volume covered? [Edge Case, Spec Edge Cases]
-- [ ] CHK032 Is the case of an intent-to-add entry inside Revert all unstaged changes covered? [Edge Case, Spec §FR-029, §FR-038]
+- [x] CHK032 Is the case of an intent-to-add entry inside Revert all unstaged changes covered? [Edge Case, Spec §FR-029, §FR-038] — spec FR-038 applies the 001 `index-flag` reason (001 contract §3: intent-to-add), and FR-029 makes the action unavailable; data-model row "001 support reasons" and contracts/operations.md "Reads of every action" add the `.D` intent-to-add read (013 T097).
 - [ ] CHK033 Is the case of a `.gitattributes` change that gives other attribute values covered for the `.gitattributes` file itself? [Edge Case, Spec Edge Cases]
 
 ## Non-Functional Requirements

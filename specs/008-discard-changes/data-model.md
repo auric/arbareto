@@ -99,7 +99,7 @@ Cases for the G5 probe and the unit vectors of `tests/git/revert-bytes.test.ts`:
 
 | Reason | Applies to | Source fact |
 | --- | --- | --- |
-| 001 support reasons (`rename`, `mode`, `type`, `symlink`, `submodule`, `LFS`, `filter`, `state`, `index-flag`, `path`) | all | `decideSupport` and the status record; also `type` for a `directory` fact of the target (spec Edge Cases "The working file is a folder now"), and `path` for a Windows `file` fact with `exactName: false` (plan D8) |
+| 001 support reasons (`rename`, `mode`, `type`, `symlink`, `submodule`, `LFS`, `filter`, `state`, `index-flag`, `path`) | all | `decideSupport` and the status record; also `type` for a `directory` fact of the target (spec Edge Cases "The working file is a folder now"), and `path` for a Windows `file` fact with `exactName: false` (plan D8). Superseded in part by 013 (2026-11-30): a `.D` intent-to-add entry gets the flag from the raw index bytes (native) or the snapshot HEAD tree (WSL) (013 T097). |
 | `binary`, `encoding`, `size`, `line-endings` | lines | `decideSupport`, `revert-bytes.ts` proof |
 | `ident` | lines | `check-attr` `ident` = `set` |
 | `context-only`, `several-hunks`, `deleted-file`, `new-file`, `eof-newline` | lines | `subHunk`, the renderer mapping; in the renderer, `deleted-file` and `new-file` come from the comparison field `fileChange` (contract Δ3 `readComparison`); a type change `T` gives `null`, and the renderer refuses |

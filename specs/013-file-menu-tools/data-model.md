@@ -104,7 +104,7 @@ Existing names in `WORKBENCH_UNAVAILABLE_REASONS` win: `unborn`, `limit`, `path`
 
 - `openDifftool`: progress phase `difftool` with counter `open` while tools run. At the end: `CANCELED` after Cancel, `DEADLINE` at the 4-hour limit, else `GIT_FAILED{outputTail}` of the first failing child in file order, else `{exits}` with only zeros (contract Δ7).
 - `openFile`: no value on success \| `canceled` \| refusal `{reason}` \| `{hresult}` \| `{error}` for a local write failure of the revision copy (contract Δ7).
-- `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}`. Cancel after `saveClose done` gives `canceled` with `{saved}`. A local write failure gives `{error, removed}` (contract Δ7).
+- `saveFiles`: `{saved: n}` \| `canceled` \| refusal `{reason}` \| `{error, removed}`. Cancel during the write: state `canceled` with `{removed: n}`. Cancel during `saveOpen`: state `canceled` with `{removed}` (proposed, T093). Cancel after `saveClose done` gives `canceled` with `{saved}`. A local write failure gives `{error, removed}` (contract Δ7).
 - `rename-file`: from a fresh read: `renamed` \| `index-only{reason, hresult, error, or code}` (`error` only on WSL; `code` is the `REFUSED_CODES` value of a generic shell refusal, such as the walk deadline, a WSL run without a record, or `INVALID_REQUEST`, when the fresh read shows the moved index and the file at the old path; main-session decision of 2026-11-30) \| `both-names` (WSL) \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 - `stop-tracking`: from a fresh read: `untracked` \| `unchanged` \| `GIT_FAILED` with `unchanged` and `outputTail`.
 

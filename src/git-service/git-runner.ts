@@ -232,7 +232,7 @@ export type FileFactsRequest = Omit<Extract<z.infer<typeof ProcessRequest>, { ty
 export type IndexedFileFactsRequest = FileFactsRequest & { index: { sharedIndex?: string } };
 export type { WslFileResult, WslFilesCall, WslIndexResult };
 
-// Contract §6 "Walks": an `identity` or `fileFacts` call without its value.
+// Contract §6 "Walks": an `identity`, `fileFacts`, or `saveOpen` call without its value.
 // `deadline`: the walk passed its §5 deadline. `canceled`: the signal aborted the call, and the service sent `cancel`.
 export type WalkStop = { stop: "canceled" | "deadline" };
 // Contract §6 "Walks" (T314): a `lingeringCount`, `register`, `resolveGit`, `started`, `revoke`, or `indexPublish` call past its deadline.
@@ -310,7 +310,7 @@ export interface TerminalRequest {
 export type TerminalReply = { result: "started" } | PuttyFailed;
 
 // Feature 003 contract Δ6: the private requests of `sync`, `clone`, and `connectInTerminal`. Only a Windows service sends `pageant` and `terminal`.
-// Feature 013 contract Δ4. Each request gets exactly one reply, and Save as ends by `saveClose`.
+// Feature 013 contract Δ4. Each request gets at most one reply. A `saveOpen` that a `cancel` or a `closeJob` stops gets no reply (T093, proposed). Save as ends by `saveClose`.
 // T093: an abort of `signal` sends `cancel` for `saveOpen`, which stops the layout walk with no reply (contract §6 "Walks").
 export interface FileToolsRunner {
   shellOpen(request: ShellOpenRequest): Promise<ShellOpenResult>;

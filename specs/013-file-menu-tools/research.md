@@ -633,3 +633,11 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - DOC T090: the `.git` first-name guard of `fileMove` stays (`src-tauri/src/process_requests.rs`, commit e60b9d90). Its comment names Git `verify_path` (`verify_dotfile`, read-cache.c :944; see the SOURCE line of the T085 to T095 fixes above). No behavior change, so no test and no run.
 - GAP C1 (T096): no test covers the T089 write-time check under `Rule::Wsl` (see TEST T089).
 - GAP C3 (T097): the snapshot does not flag an intent-to-add `.D` entry without the path in HEAD (see GAP T082). Only WSL Stop tracking reads HEAD (T095).
+
+### 2026-11-30: regression after the intent-to-add change (78ee47da)
+
+- RUN (gated, with the full-run lock, HEAD 78ee47da): `bun run typecheck` exit 0. `bun run export:schemas --check` exit 0. The groups test gives 1 pass and 0 fail.
+- RUN `bun run test:git`: 3273 pass, 0 fail, 26 skip, 13,366 s. A replacement driver took over the run at 07:49 and did not start the process, so the exit code is not known. The log has no fail line.
+- RUN `bun run test:contracts`: 7406 pass, 0 fail, 37 skip, 731 s, exit 0. The `child> (fail) focus` line comes from the planned child run of `tests/contracts/dom-inspect.test.ts`.
+- RUN WSL (`Ubuntu-26.04`): `tests/wsl/file-tools-wsl.test.ts` gives 10 pass and 0 fail in 235 s. `tests/wsl/workbench-wsl-staging.test.ts` gives 12 pass and 0 fail in 557 s. Only these two `tests/wsl` files make an intent-to-add entry.
+- Every ORIGIN line of these runs names the l2 worktree.

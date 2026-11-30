@@ -226,7 +226,7 @@ Setup: `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL` = an empty scratch file, rep
 | P4 | "Parent → working file" on a rename pairs the old and the new path. | T007, case of T013 | Tracked test green on Windows and in Ubuntu-26.04 (R8, 2026-11-27); same result on both hosts. |
 | P5 | `AssocIsDangerous` and the edit verb for `.bat .cmd .exe .lnk .url .js .ps1 .hta .txt .docm`. Whether the edit verb of an unsafe type opens an editor. | T008 | Tracked test green (R8, 2026-11-27): all 12 types match the scratch run; every edit verb of an unsafe type names an editor. |
 | P6 | The Cancel HRESULT of `SHOpenWithDialog` and of a zone prompt. | T009 (Open with only) | Unverified (2026-11-27). The Open with case did not run: `SHOpenWithDialog` with `OAIF_EXEC` opens the file for any choice but Cancel, and a handler can start outside a Job, so no case can exclude an open (R8). Zone prompt: unverified and not probed, because `ShellExecuteExW` opens the file when no prompt shows. The shell handles both through fakes (T037, T040). T037 maps `HRESULT_FROM_WIN32(ERROR_CANCELLED)` (`0x800704C7`) to `canceled` and every other failure HRESULT to `failed{hresult}`. `IModalWindow::Show` documents `0x800704C7` for Cancel; `SHOpenWithDialog` does not, so this mapping stays unverified for it. |
-| P7 | WebView2 key delivery of F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, the F4 family, Ctrl+S, F2, and B. | T066 (WP0, an app-folder copy built from this branch, before T050) | Open. |
+| P7 | WebView2 key delivery of F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, the F4 family, Ctrl+S, F2, and B. | T066 (WP0, an app-folder copy built from this branch, before T050) | CDP path done (R8, 2026-11-30): all 12 keys reach the page as `keydown`. Real keyboard input is unverified. |
 | P8 | An inherited `GIT_DIFFTOOL_EXTCMD` hijacks the helper. | T010, case of T013 | Tracked test green on Windows and in Ubuntu-26.04 (R8, 2026-11-27); same result on both hosts. |
 | P9 | A type-changed row gives 1 or 2 helper calls. | T011, case of T013 | Tracked test green on Windows and in Ubuntu-26.04 (R8, 2026-11-27); same result on both hosts. One call. |
 | P10 | The `git difftool` exit when the helper exits 1. | T012, case of T013 | Tracked test green on Windows and in Ubuntu-26.04 (R8, 2026-11-27); same result on both hosts. Exit 0 without `--trust-exit-code`. |
@@ -681,3 +681,25 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - RUN `bun run test:git` (gated, with the full-run lock, cap 300 min): 3275 pass, 0 fail, 26 skip, 163 files, 13,465 s, exit 0 (18:46 to 22:30). All 1002 ORIGIN lines name the l2 worktree.
 - RUN (2026-11-30 22:39 to 22:41, gated): `cargo test --locked` in `src-tauri` with `ARBARETO_WSL_DISTRO=Ubuntu-26.04`: 760 pass, 0 fail, 16 ignored, 82 s (102 s with the build), exit 0. ORIGIN: the l2 test binary `src-tauri/target/debug/deps/arbareto_lib-919ee5f19cf545d8`.
 - STATUS (2026-11-30): T093, T096, and T097 are done by the records above. The `saveOpen` cancel stays proposed in contract Δ4. The user can veto it.
+
+### 2026-11-30: probe P7, WebView2 key delivery through CDP (T066)
+
+- Build (gated, with the full-run lock): HEAD 81face69. `bun run build:service` and `bun run package` exit 0. The app-folder copy under `%LOCALAPPDATA%` holds `arbareto.exe` SHA-256 9cc261639d4888537e0e356f0895496f366c98393a7e7e10b4873f7318729960 and `arbareto-git.exe` SHA-256 a50ee140461479e1152dbc8cac0e22553c4cc1d3862259942dd17b6a428b40c5. The `ORIGIN` line of the probe names the copy with the same SHA-256.
+- Versions: app 0.1.5 (file version of the copy). WebView2 runtime `Edg/158.0.4370.45` (CDP `/json/version`). Windows 11 build 26300. Bun 1.4.4. Git 2.56.0.windows.2.
+- Method: the copy ran alone, with `ARBARETO_PROFILE_ROOT` in local scratch and no `ARBARETO_LIVE_INPUT`. The page showed the boot view. A capture `keydown` listener on `window` recorded each event. Each key went as CDP `Input.dispatchKeyEvent`: `rawKeyDown` for each modifier, `rawKeyDown` and `keyUp` for the key, then `keyUp` for each modifier. Each event set `windowsVirtualKeyCode` and `nativeVirtualKeyCode` (winuser.h). No OS input and no UIA call ran. The probe removed the listener and ended the app Job. No `arbareto.exe` or `arbareto-git.exe` stayed.
+- OBSERVATION T066: F3: keydown, `key` F3, no modifier, `repeat` false.
+- OBSERVATION T066: Shift+F3: keydown, `key` F3, `shiftKey`, `repeat` false.
+- OBSERVATION T066: Alt+F3: keydown, `key` F3, `altKey`, `repeat` false.
+- OBSERVATION T066: Shift+Alt+F3: keydown, `key` F3, `shiftKey` and `altKey`, `repeat` false.
+- OBSERVATION T066: Ctrl+F3: keydown, `key` F3, `ctrlKey`, `repeat` false.
+- OBSERVATION T066: Ctrl+Shift+F3: keydown, `key` F3, `ctrlKey` and `shiftKey`, `repeat` false.
+- OBSERVATION T066: F4: keydown, `key` F4, no modifier, `repeat` false.
+- OBSERVATION T066: Shift+F4: keydown, `key` F4, `shiftKey`, `repeat` false.
+- OBSERVATION T066: Ctrl+Shift+F4: keydown, `key` F4, `ctrlKey` and `shiftKey`, `repeat` false.
+- OBSERVATION T066: Ctrl+S: keydown, `key` s, `ctrlKey`, `repeat` false.
+- OBSERVATION T066: F2: keydown, `key` F2, no modifier, `repeat` false.
+- OBSERVATION T066: B: keydown, `key` b, no modifier, `repeat` false.
+- Every event had `isTrusted` true. `key`, `code`, the modifier flags, and `repeat` repeat the CDP parameters. Only the arrival is an observation.
+- Authority: Chromium `content/browser/devtools/protocol/input_handler.cc` (`DispatchKeyEvent`, main branch, read 2026-11-30) builds an `os_event` when the event has `nativeVirtualKeyCode` and the client is trusted. Otherwise it sets `skip_if_unhandled`. A remote-debugging client is trusted (`DevToolsAgentHostClient::IsTrusted` returns true). `RenderWidgetHostImpl::ForwardKeyboardEventWithCommands` calls the delegate `PreHandleKeyboardEvent` only when `skip_if_unhandled` is false. So these events passed the Chromium browser pre-handle step.
+- Authority gap: Microsoft Learn (`ICoreWebView2Controller::add_AcceleratorKeyPressed`, `ICoreWebView2Settings3::put_AreBrowserAcceleratorKeysEnabled`) does not state whether CDP input raises `AcceleratorKeyPressed` or meets the browser accelerator keys. The WebView2 host code is closed. Result: CDP path only; real keyboard input unverified.
+- Not checked: the real system-key path of Alt+F3 and Shift+Alt+F3 (`WM_SYSKEYDOWN`), held keys (`repeat` true), `key` for B under a non-Latin layout, and a focus inside the History file list.

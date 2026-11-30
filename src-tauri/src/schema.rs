@@ -1339,19 +1339,24 @@ pub mod reply {
         }))
     }
 
-    /// Feature 013 contract Δ4 `saveWrite`: `written`, `limit`, or the error code of the failed write.
+    /// Feature 013 contract Δ4 `saveWrite`: `written`, `limit`, the plan.md D7 check of an opened folder, or the error code of the failed write.
     pub fn save_write(call_id: &str, written: Result<(), crate::save_as::WriteEnd>) -> Value {
-        use crate::save_as::WriteEnd as E;
+        use crate::save_as::{Refusal as F, WriteEnd as E};
+        use p::SaveWriteRefusedReason as R;
+        let declined = |reason| p::SaveWriteGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            type_: "saveWrite".into(),
+        };
         encode(p::ProcessReply::SaveWriteGroup(match written {
             Ok(()) => p::SaveWriteGroup::Written {
                 call_id: field(call_id),
                 type_: "saveWrite".into(),
             },
-            Err(E::Limit) => p::SaveWriteGroup::Refused {
-                call_id: field(call_id),
-                reason: p::SaveWriteRefusedReason::Limit,
-                type_: "saveWrite".into(),
-            },
+            Err(E::Limit) => declined(R::Limit),
+            Err(E::Refused(F::InRepository)) => declined(R::InRepository),
+            // `Rule::check` gives only `InRepository` and `Unreadable`.
+            Err(E::Refused(F::Unreadable | F::Name | F::Exists { .. })) => declined(R::Unreadable),
             Err(E::Error(code)) => p::SaveWriteGroup::Error {
                 call_id: field(call_id),
                 code: field(&code.to_string()),

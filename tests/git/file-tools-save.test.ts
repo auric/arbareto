@@ -249,6 +249,9 @@ describe("Save as frames (contract Δ4)", () => {
         for (const [reply, expected] of [
           [{ result: "refused", reason: "limit" }, { state: "failed", code: "OUTPUT_LIMIT", result: undefined }],
           [{ result: "error", code: "disk-full" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { error: "disk-full", removed: 2 } }],
+          // T089: the plan.md D7 check of a folder that the write opens.
+          [{ result: "refused", reason: "in-repository" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "in-repository" } }],
+          [{ result: "refused", reason: "unreadable" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "unreadable" } }],
         ] as const) {
           service.runner.inject.save = (frame) => (frame.type === "saveWrite" ? reply : frame.type === "saveClose" ? { result: "removed", count: 2 } : undefined);
           const before = service.runner.frames.length;

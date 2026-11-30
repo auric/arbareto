@@ -1577,6 +1577,7 @@ impl ProcessRequests {
             Git::Windows { .. } => return Err(INVALID),
         };
         // The twin rule (`tests/git/bun-runner.ts` `insideGit`): a first name `.git` in any ASCII letter case.
+        // It mirrors the `.git` component rule of Git `verify_path` (`verify_dotfile`, read-cache.c) for the first name.
         // The identity guard of `check_move` and of the move script covers the other names of the Git folder.
         let below = |path: &Path| {
             file_facts::below(&root, path).filter(|names| !names[0].eq_ignore_ascii_case(".git"))
@@ -1810,19 +1811,16 @@ impl ProcessRequests {
         wsl: Option<(&wsl::Installation, &[String; 3])>,
         steps: &mpsc::Receiver<SaveStep>,
     ) {
-        let opened = match wsl {
+        // The action keeps the rule until `saveClose`, because each write checks the folders that it opens.
+        let check;
+        let rule: Option<(&str, &dyn Fn(&str) -> Result<(), save_as::Refusal>)> = match wsl {
             Some((installation, roots)) => {
-                let check =
-                    |linux: &str| self.wsl_save_check(installation, operation_id, roots, linux);
-                save_as::Save::open_for(
-                    folder,
-                    place,
-                    repository,
-                    Some((installation.distro.as_str(), &check)),
-                )
+                check = |linux: &str| self.wsl_save_check(installation, operation_id, roots, linux);
+                Some((installation.distro.as_str(), &check))
             }
-            None => save_as::Save::open_for(folder, place, repository, None),
+            None => None,
         };
+        let opened = save_as::Save::open_for(folder, place, repository, rule);
         self.send(
             generation,
             reply::save_open(call_id, opened.as_ref().map(|_| ())),
@@ -1845,7 +1843,9 @@ impl ProcessRequests {
                         });
                     if matches!(
                         written,
-                        Err(save_as::WriteEnd::Limit | save_as::WriteEnd::Error(_))
+                        Err(save_as::WriteEnd::Limit
+                            | save_as::WriteEnd::Error(_)
+                            | save_as::WriteEnd::Refused(_))
                     ) && let Some(mut ended) = save.take()
                     {
                         removed = ended.remove();
@@ -17623,6 +17623,53 @@ pub(crate) mod tests {
             closed("removed", 0)
         );
         assert_eq!(std::fs::read(out.join("b.txt")).expect("kept"), b"x");
+    }
+
+    /// Plan.md D7 (T089): an existing folder that the write opens in the worktree refuses that `saveWrite` with
+    /// `in-repository`. The shell removes what the action created, and `saveClose cancel` counts it.
+    /// Windows refuses to rename a folder that holds a created file, so the chosen folder moves before the first write.
+    #[test]
+    fn a_layout_folder_in_the_worktree_at_write_time_refuses_the_write_and_removes_the_created_files()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(out.join("sub")).expect("sub");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": out, "items": [["a.txt"], ["sub", "b.txt"]] }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        let inside = workspace.worktree.join("out");
+        std::fs::rename(&out, &inside).expect("the open folder moves into the worktree");
+        // The kept handle of the chosen folder takes the write (plan.md D7).
+        assert_eq!(save_write(&harness, &operation, 0, b"a", true), written());
+        assert_eq!(
+            save_write(&harness, &operation, 1, b"b", true),
+            json!({ "type": "saveWrite", "result": "refused", "reason": "in-repository" })
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 1)
+        );
+        let left: Vec<String> = std::fs::read_dir(&inside)
+            .expect("inside")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(left, ["sub"]);
+        assert_eq!(
+            std::fs::read_dir(inside.join("sub")).expect("sub").count(),
+            0
+        );
     }
 
     /// Contract Δ4: a `closeJob` of the operation and a service exit remove every file and empty folder of the action.

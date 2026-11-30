@@ -77,6 +77,11 @@ export function statusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--find-renames", "--ignore-submodules=dirty");
 }
 
+// Feature 013 plan.md D8: `statusArgs` without rename detection. Git v2.55.0 `cmd_status` (builtin/commit.c): `--find-renames` wins over `--no-renames`.
+export function statusNoRenamesArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty");
+}
+
 // Contract §8 "Watcher hints": git-check-ignore(1) reads the paths on stdin and loads the index. It refuses `--literal-pathspecs` with exit 128
 // (builtin/check-ignore.c `parse_pathspec` allows no magic except `top`; feature 004 research R21 F1).
 export function hintIgnoreArgs(): string[] {

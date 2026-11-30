@@ -924,7 +924,8 @@ export const SaveOpenReply = z.union([
 ]);
 export const SaveWriteReply = z.union([
   z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.enum(["written"]) }).meta({ title: "SaveWritten" }),
-  z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.literal("refused"), reason: z.enum(["limit"]) }).meta({ title: "SaveWriteRefused" }),
+  // Contract Δ4 (proposed, T089): `in-repository` and `unreadable` come from the plan.md D7 check of a folder that the write opens.
+  z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.literal("refused"), reason: z.enum(["limit", "in-repository", "unreadable"]) }).meta({ title: "SaveWriteRefused" }),
   z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.literal("error"), code: z.enum(REPLACE_ERRORS) }).meta({ title: "SaveWriteError" }),
 ]);
 export const SaveCloseReply = z.strictObject({ type: z.literal("saveClose"), ...call, result: z.enum(["saved", "removed"]), count: Count }).meta({ title: "SaveCloseReply" });

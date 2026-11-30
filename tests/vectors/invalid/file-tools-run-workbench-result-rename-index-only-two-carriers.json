@@ -1,0 +1,8 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"rename-file\",\"outcome\":\"index-only\",\"code\":\"UNKNOWN_TARGET\",\"hresult\":5}",
+  "repair": {
+    "hresult": null
+  }
+}

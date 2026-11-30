@@ -12,7 +12,10 @@ use windows::Wdk::Storage::FileSystem::{
     FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
     FILE_SYNCHRONOUS_IO_NONALERT,
 };
-use windows::Win32::Foundation::{HANDLE, STATUS_OBJECT_NAME_COLLISION};
+use windows::Win32::Foundation::{
+    HANDLE, STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_NOT_FOUND,
+    STATUS_OBJECT_PATH_NOT_FOUND,
+};
 use windows::Win32::Storage::FileSystem::{
     DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DISPOSITION_INFO, FILE_LIST_DIRECTORY,
     FILE_NAME_NORMALIZED, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
@@ -96,11 +99,13 @@ pub(crate) enum Refusal {
 }
 
 /// The end of a `saveWrite` other than `written`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum WriteEnd {
     /// A frame, an item, or the action above its byte bound.
     Limit,
     Error(ErrorCode),
+    /// The `Rule` check of an existing folder that the write opened: `InRepository` or `Unreadable`.
+    Refused(Refusal),
     /// An item out of order. The action stays as it is.
     Invalid,
 }
@@ -133,20 +138,26 @@ pub(crate) enum Rule<'a> {
 }
 
 impl Rule<'_> {
+    /// The final paths of one folder that this rule compares. Plan.md D13 selects by the DOS form, so it always reads it.
+    pub(crate) fn read(&self, read: impl Fn(Volume) -> Option<Vec<u16>>) -> Forms {
+        match self {
+            Rule::Paths(_) => Forms::chosen(read),
+            Rule::Wsl { .. } => Forms {
+                guid: None,
+                dos: read(Volume::Dos),
+            },
+        }
+    }
+
     pub(crate) fn check(&self, folder: &Forms) -> Result<(), Refusal> {
         match self {
             Rule::Paths(repositories) => check(folder, repositories),
             // Plan.md D13: only a DOS final path on the share of the distro selects the distro check. Any other lies outside.
             Rule::Wsl { distro, check } => {
-                match folder
-                    .dos
-                    .as_deref()
-                    .and_then(|dos| share_path(dos, distro))
-                {
-                    Some(Some(linux)) => check(&linux),
-                    Some(None) => Err(Refusal::Unreadable),
-                    None if folder.is_empty() => Err(Refusal::Unreadable),
-                    None => Ok(()),
+                match folder.dos.as_deref().map(|dos| share_path(dos, distro)) {
+                    Some(Some(Some(linux))) => check(&linux),
+                    Some(None) => Ok(()),
+                    Some(Some(None)) | None => Err(Refusal::Unreadable),
                 }
             }
         }
@@ -200,10 +211,12 @@ pub(crate) enum Place {
 }
 
 /// One Save as action from `ready` to its end. Its drop removes every file and folder that it created.
-pub(crate) struct Save {
+pub(crate) struct Save<'a> {
     /// The chosen folder. It stays open until the action ends, and every write is relative to it.
     folder: OwnedHandle,
     place: Place,
+    /// The check of `saveOpen`. The write runs it again on each existing folder that it opens.
+    rule: Rule<'a>,
     /// `REVISION_FILE_BYTES` and `SAVE_TOTAL_BYTES`. Tests lower them.
     bounds: [u64; 2],
     /// The files and folders that this action created, in creation order. The last one is the file of an open item.
@@ -216,7 +229,7 @@ pub(crate) struct Save {
     total_bytes: u64,
 }
 
-impl Save {
+impl<'a> Save<'a> {
     /// Contract Δ4 `saveOpen`: the checks before any write. `repository` holds the worktree root, the Git directory,
     /// and the common directory. Each open follows links and junctions, as a write through the path would.
     /// `wsl`: the distro rule of a WSL repository (plan.md D13), which replaces the final paths of `repository`.
@@ -224,11 +237,10 @@ impl Save {
         folder: &Path,
         place: Place,
         repository: &[PathBuf; 3],
-        wsl: Option<(&str, &dyn Fn(&str) -> Result<(), Refusal>)>,
-    ) -> Result<Save, Refusal> {
+        wsl: Option<(&'a str, &'a dyn Fn(&str) -> Result<(), Refusal>)>,
+    ) -> Result<Save<'a>, Refusal> {
         let stop = AtomicBool::new(false);
         let handle = open_root(folder, &stop).map_err(|_| Refusal::Unreadable)?;
-        let chosen = Forms::chosen(|volume| final_path(&handle, volume));
         let rule = match wsl {
             Some((distro, check)) => Rule::Wsl { distro, check },
             None => {
@@ -240,7 +252,7 @@ impl Save {
                 Rule::Paths(repositories)
             }
         };
-        rule.check(&chosen)?;
+        rule.check(&rule.read(|volume| final_path(&handle, volume)))?;
         match &place {
             Place::One(name) if !is_component(name) => return Err(Refusal::Name),
             Place::One(_) => {}
@@ -269,6 +281,7 @@ impl Save {
         Ok(Save {
             folder: handle,
             place,
+            rule,
             bounds: [REVISION_FILE_BYTES, SAVE_TOTAL_BYTES],
             created: Vec::new(),
             next: 0,
@@ -284,7 +297,7 @@ impl Save {
         folder: &Path,
         place: Place,
         repository: &[PathBuf; 3],
-    ) -> Result<Save, Refusal> {
+    ) -> Result<Save<'a>, Refusal> {
         Self::open_for(folder, place, repository, None)
     }
 
@@ -342,10 +355,11 @@ impl Save {
     fn create(&mut self, item: usize) -> Result<(), WriteEnd> {
         let failed = |status| WriteEnd::Error(status_code(status));
         let (parent, name) = match &self.place {
-            Place::One(name) => {
+            Place::One(_) => {
                 let id = crate::settings::random_id()
                     .map_err(|_| WriteEnd::Error(ErrorCode::OtherError))?;
-                (raw(&self.folder), format!(".{name}.{id}.arbareto-save"))
+                // The name has a fixed length of 51 units, so a target name of up to 255 units still saves.
+                (raw(&self.folder), format!(".{id}.arbareto-save"))
             }
             Place::Many(items) => {
                 let (last, middle) = items[item].split_last().expect("an item has a name");
@@ -359,8 +373,13 @@ impl Save {
                             self.created.last().expect("pushed")
                         }
                         Err(STATUS_OBJECT_NAME_COLLISION) => {
-                            existing
-                                .push(create_folder(parent, folder, FILE_OPEN).map_err(failed)?);
+                            let opened =
+                                create_folder(parent, folder, FILE_OPEN).map_err(failed)?;
+                            // Plan.md D7: the folder handle that the write uses passes the `saveOpen` check again.
+                            self.rule
+                                .check(&self.rule.read(|volume| final_path(&opened, volume)))
+                                .map_err(WriteEnd::Refused)?;
+                            existing.push(opened);
                             existing.last().expect("pushed")
                         }
                         Err(status) => return Err(failed(status)),
@@ -416,7 +435,7 @@ impl Save {
     }
 }
 
-impl Drop for Save {
+impl Drop for Save<'_> {
     fn drop(&mut self) {
         self.remove();
     }
@@ -472,7 +491,7 @@ fn write_all(file: &OwnedHandle, data: &[u8]) -> Result<(), WriteEnd> {
 }
 
 /// The D7 or D13 check of each folder that the no-reparse walk below `folder` opens on the way to `item`.
-/// The walk stops at the first folder that does not open, because the write creates the rest or fails there.
+/// The walk stops at the first absent folder, because the write creates the rest. Any other failed open refuses.
 fn check_walk(
     folder: &OwnedHandle,
     item: &[String],
@@ -482,11 +501,13 @@ fn check_walk(
     let (_, middle) = item.split_last().expect("an item has a name");
     let mut parent: Option<OwnedHandle> = None;
     for name in middle {
-        let Ok(next) = open_relative(parent.as_ref().unwrap_or(folder), name, false, false, stop)
-        else {
-            return Ok(());
+        let next = match open_relative(parent.as_ref().unwrap_or(folder), name, false, false, stop)
+        {
+            Ok(next) => next,
+            Err(STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND) => return Ok(()),
+            Err(_) => return Err(Refusal::Unreadable),
         };
-        rule.check(&Forms::chosen(|volume| final_path(&next, volume)))?;
+        rule.check(&rule.read(|volume| final_path(&next, volume)))?;
         parent = Some(next);
     }
     Ok(())
@@ -792,8 +813,9 @@ mod tests {
             .iter()
             .find(|name| *name != "a.txt")
             .expect("a temporary file");
+        // T092: `.<uuid>.arbareto-save`, 51 units, without the target name.
         assert!(
-            temp.starts_with(".a.txt.") && temp.ends_with(".arbareto-save"),
+            temp.starts_with('.') && temp.ends_with(".arbareto-save") && temp.len() == 51,
             "{temp}"
         );
         assert_eq!(
@@ -1043,5 +1065,100 @@ mod tests {
         );
         assert_eq!(save.close(false), (false, 1), "the complete item goes too");
         assert_eq!(std::fs::read_dir(&out).expect("out").count(), 0);
+    }
+
+    /// Plan.md D13 (T087): the distro rule reads only the DOS form of each folder. A folder without it refuses `unreadable`.
+    #[test]
+    fn the_wsl_rule_reads_the_dos_form_of_each_folder_and_refuses_a_folder_without_it() {
+        let checked = std::cell::RefCell::new(Vec::new());
+        let check = |linux: &str| {
+            checked.borrow_mut().push(linux.to_string());
+            Err(Refusal::InRepository)
+        };
+        let rule = Rule::Wsl {
+            distro: "Ubuntu-26.04",
+            check: &check,
+        };
+        let reads = std::cell::RefCell::new(Vec::new());
+        let forms = rule.read(|volume| {
+            reads.borrow_mut().push(volume);
+            Some(units(r"\\?\C:\out"))
+        });
+        assert_eq!(forms, dos(r"\\?\C:\out"), "a local folder");
+        assert_eq!(reads.take(), [Volume::Dos], "no GUID read");
+        assert_eq!(
+            rule.check(&guid(&on_volume(r"\out"))),
+            Err(Refusal::Unreadable),
+            "a GUID form alone"
+        );
+        assert_eq!(rule.check(&Forms::default()), Err(Refusal::Unreadable));
+        assert_eq!(
+            rule.check(&dos(r"\\?\C:\out")),
+            Ok(()),
+            "outside the distro"
+        );
+        assert_eq!(
+            rule.check(&dos(r"\\?\UNC\wsl.localhost\Ubuntu-26.04\home\u\repo")),
+            Err(Refusal::InRepository)
+        );
+        assert_eq!(checked.take(), ["/home/u/repo"]);
+    }
+
+    /// Spec FR-032 (T089): the layout walk passes only an absent folder. A folder that the walk cannot open refuses `unreadable`.
+    #[test]
+    fn a_layout_folder_that_the_walk_cannot_open_refuses_unreadable() {
+        let layout = layout();
+        let out = layout.fixture.path("out");
+        let elsewhere = layout.fixture.path("elsewhere");
+        std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+        if !junction(&out.join("j"), &elsewhere) {
+            println!("SKIP Save as layout junction: missing capability ntfs-junction (unverified)");
+            return;
+        }
+        assert_eq!(
+            refusal(Save::open(
+                &out,
+                many(&["j/a.txt", "n.txt"]),
+                &layout.repository
+            )),
+            Refusal::Unreadable,
+            "the no-reparse walk stops at the junction"
+        );
+        assert!(
+            Save::open(&out, many(&["new/a.txt", "n.txt"]), &layout.repository).is_ok(),
+            "an absent folder"
+        );
+        assert_eq!(listing(&elsewhere), Vec::<PathBuf>::new());
+    }
+
+    /// Plan.md D7 (T089): the write checks each existing folder that it opens, so a chosen folder that moved into the
+    /// worktree after `saveOpen` refuses `in-repository`, and nothing is written there.
+    #[test]
+    fn a_layout_folder_that_moved_into_the_repository_after_the_check_refuses_the_write() {
+        let layout = layout();
+        let out = layout.fixture.path("out");
+        std::fs::create_dir_all(out.join("sub")).expect("sub");
+        let mut save =
+            Save::open(&out, many(&["sub/a.txt", "b.txt"]), &layout.repository).expect("ready");
+        let inside = layout.repository[0].join("out");
+        std::fs::rename(&out, &inside).expect("the open folder moves below the worktree root");
+        assert_eq!(
+            save.write(0, b"a", true),
+            Err(WriteEnd::Refused(Refusal::InRepository))
+        );
+        assert_eq!(save.remove(), 0);
+        assert_eq!(listing(&inside), [PathBuf::from("sub")]);
+    }
+
+    /// Plan.md D7 (T092): the temporary name has a fixed length, so a one-file target name of 255 units saves.
+    #[test]
+    fn a_one_file_target_name_of_255_units_saves() {
+        let layout = layout();
+        let out = layout.fixture.path("out");
+        let name = format!("{}.txt", "n".repeat(251));
+        let mut save = Save::open(&out, one(&name), &layout.repository).expect("ready");
+        save.write(0, b"bytes", true).expect("written");
+        assert_eq!(save.close(true), (true, 1));
+        assert_eq!(std::fs::read(out.join(&name)).expect("target"), b"bytes");
     }
 }

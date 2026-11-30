@@ -2879,7 +2879,9 @@
             "reason": {
               "type": "string",
               "enum": [
-                "limit"
+                "limit",
+                "in-repository",
+                "unreadable"
               ]
             }
           },

@@ -7002,9 +7002,28 @@ mod tests {
     /// Feature 013 plan.md D13 on the real share: the shell opens each chosen folder, selects the distro rule from its DOS
     /// final path, and `canonical` and the identity probe decide. The fixtures live in an owned folder of the distro home,
     /// because only `ef53` gives a root identity. The tmpfs case mounts as the distro root and skips without it.
+    /// The test writes into the distro and mounts as root, so it runs only in the distro of `ARBARETO_WSL_DISTRO` (T091).
     #[test]
     fn the_real_save_as_check_selects_the_distro_rule_and_refuses_the_repository_folders() {
         use crate::save_as::{Place, Refusal as F, Save};
+        /// Runs its step once: at `done`, or at its drop, also on a panic.
+        struct Undo<S: FnMut() -> bool>(Option<S>);
+        impl<S: FnMut() -> bool> Undo<S> {
+            fn done(mut self) -> bool {
+                self.0.take().is_some_and(|mut step| step())
+            }
+        }
+        impl<S: FnMut() -> bool> Drop for Undo<S> {
+            fn drop(&mut self) {
+                if let Some(mut step) = self.0.take() {
+                    step();
+                }
+            }
+        }
+        if std::env::var_os("ARBARETO_WSL_DISTRO").is_none() {
+            skip("named-test-distro");
+            return;
+        }
         let Some(reference) = reference() else {
             return;
         };
@@ -7061,6 +7080,8 @@ mod tests {
             "\"$git\" -C wt -c user.name=a -c user.email=a@a commit -q --allow-empty -m a; ",
             "\"$git\" -C wt worktree add -q ../lw; mkdir lw/sub lw/mnt other; ln -s lw rel; ln -s \"$r/lw\" abs"
         );
+        // The guards drop in reverse order, so an unmount runs before this removal.
+        let cleanup = Undo(Some(|| shell("rm -rf -- \"$1\"", &[&root]).is_some()));
         assert!(shell(made, &[&root, &inst.git]).is_some(), "fixture");
         let share = format!(r"\\wsl.localhost\{}", reference.distro);
         let unc = |linux: &str| PathBuf::from(format!("{share}{}", linux.replace('/', r"\")));
@@ -7070,7 +7091,7 @@ mod tests {
             format!("{root}/wt/.git"),
         ];
         let repository = roots.clone().map(|path| unc(&path));
-        let open = |installation: &Installation, folder: &Path| {
+        let open_in = |installation: &Installation, folder: &Path, place: Place| {
             let check = |linux: &str| {
                 let units = [unit(), unit()];
                 match save_check(
@@ -7089,7 +7110,10 @@ mod tests {
             };
             let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
                 Some((installation.distro.as_str(), &check));
-            Save::open_for(folder, Place::One("a.txt".to_string()), &repository, wsl).err()
+            Save::open_for(folder, place, &repository, wsl).err()
+        };
+        let open = |installation: &Installation, folder: &Path| {
+            open_in(installation, folder, Place::One("a.txt".to_string()))
         };
         let temp = std::env::temp_dir();
         let mut found: Vec<(String, Option<F>, Option<F>)> = Vec::new();
@@ -7114,6 +7138,31 @@ mod tests {
             symlinks.push((name.to_string(), n.get() == units));
         }
         found.push(("windows".to_string(), open(&inst, &temp), None));
+        // T089: the layout walk on the share. An absent folder passes, and an existing Git directory refuses.
+        let layout = |first: &[&str]| {
+            Place::Many(vec![
+                first.iter().map(|name| name.to_string()).collect(),
+                vec!["b.txt".to_string()],
+            ])
+        };
+        found.push((
+            "other layout absent".to_string(),
+            open_in(
+                &inst,
+                &unc(&format!("{root}/other")),
+                layout(&["new", "a.txt"]),
+            ),
+            None,
+        ));
+        found.push((
+            "wt layout .git".to_string(),
+            open_in(
+                &inst,
+                &unc(&format!("{root}/wt")),
+                layout(&[".git", "new", "a.txt"]),
+            ),
+            inside.clone(),
+        ));
         let unpinned = Installation {
             realpath: None,
             ..inst.clone()
@@ -7125,10 +7174,13 @@ mod tests {
             Some(F::Unreadable),
         ));
         found.push(("unpinned windows".to_string(), open(&unpinned, &temp), None));
-        // P11: a Windows directory symlink to the share root resolves to the share root.
-        let link = temp.join(format!("arbareto-share-{}", std::process::id()));
+        // P11: a Windows directory symlink to the share root resolves to the share root. The link lives in a test-owned
+        // folder, and its guard removes the link itself before the folder goes.
+        let owned = crate::jobs::tests::Fixture::new();
+        let link = owned.path("share");
         match std::os::windows::fs::symlink_dir(format!(r"{share}\"), &link) {
             Ok(()) => {
+                let unlink = Undo(Some(|| std::fs::remove_dir(&link).is_ok()));
                 let below = link.join(
                     format!("{root}/lw")
                         .trim_start_matches('/')
@@ -7139,7 +7191,7 @@ mod tests {
                     open(&inst, &below),
                     inside.clone(),
                 ));
-                std::fs::remove_dir(&link).expect("remove the symlink");
+                assert!(unlink.done(), "remove the symlink");
             }
             Err(error) => {
                 println!("OBSERVATION T070: windows symlink not created: {error}");
@@ -7149,16 +7201,17 @@ mod tests {
         // 001 contracts/operations.md:1663: a tmpfs below the worktree root is no match itself, and its parents compare.
         let mount = format!("{root}/lw/mnt");
         if as_root("/usr/bin/mount", &["-t", "tmpfs", "tmpfs", &mount]) {
+            let unmount = Undo(Some(|| as_root("/usr/bin/umount", &[&mount])));
             found.push((
                 "tmpfs".to_string(),
                 open(&inst, &unc(&mount)),
                 inside.clone(),
             ));
-            assert!(as_root("/usr/bin/umount", &[&mount]), "umount");
+            assert!(unmount.done(), "umount");
         } else {
             skip("distro-root");
         }
-        assert!(shell("rm -rf -- \"$1\"", &[&root]).is_some(), "cleanup");
+        assert!(cleanup.done(), "cleanup");
         for (name, got, expected) in &found {
             println!("OBSERVATION T070: save-as {name} {got:?}");
             assert_eq!(got, expected, "{name}");

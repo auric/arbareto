@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
-import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
 import {
   BLAME_UNAVAILABLE_REASONS,
@@ -2339,7 +2339,7 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
     // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries exactly one of the `fileMove` refusal,
-    // its HRESULT, and the POSIX code of the WSL move script. An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
+    // its HRESULT, the POSIX code of the WSL move script, and the 001 code of a generic shell refusal. An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
     z
       .strictObject({
         action: z.literal("rename-file"),
@@ -2347,9 +2347,10 @@ export const RunWorkbenchResult = z
         reason: z.enum(["target-exists", "identity", "case-only"]).optional(),
         hresult: z.int().min(0).max(0xffff_ffff).optional(),
         error: z.enum(["access-denied", "io-error", "other-error"]).optional(),
+        code: z.enum(REFUSED_CODES).optional(),
         outputTail: OutputTail.optional(),
       })
-      .refine((r) => [r.reason, r.hresult, r.error].filter((x) => x !== undefined).length === (r.outcome === "index-only" ? 1 : 0) && (r.outputTail === undefined || r.outcome === "unchanged"))
+      .refine((r) => [r.reason, r.hresult, r.error, r.code].filter((x) => x !== undefined).length === (r.outcome === "index-only" ? 1 : 0) && (r.outputTail === undefined || r.outcome === "unchanged"))
       .meta({ title: "RenameFileRun" }),
     z
       .strictObject({ action: z.literal("stop-tracking"), outcome: z.enum(["untracked", "unchanged"]), outputTail: OutputTail.optional() })

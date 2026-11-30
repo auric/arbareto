@@ -258,6 +258,24 @@ describe("T070 the file tools in the distro (spec US7, SC-011)", () => {
     });
   });
 
+  W("stop-tracking and rename-file refuse an intent-to-add entry that status pairs with a deleted path as a rename (T085)", async (w) => {
+    // HEAD holds a.txt and b.txt. b.txt becomes an intent-to-add entry with the bytes of a.txt, and a.txt leaves the working tree.
+    const same = "same content line\nsecond line\n";
+    const { r, oids } = build(w, "ita-rename", { "a.txt": same, "b.txt": "b old\n", "keep.txt": "k\n" }, {});
+    git(r, ["rm", "-q", "--cached", "--", "b.txt"]);
+    put(r, "b.txt", same);
+    git(r, ["add", "-N", "--", "b.txt"]);
+    sh(w, 'rm -- "$1"', [owned(r, `${r.dir}/a.txt`)]);
+    // The precondition: the snapshot read pairs both paths, and `mI` holds the source mode, not 000000.
+    const status = gitOut(r.h, r.dir, ["status", "--porcelain=v2", "-z", "--find-renames"]);
+    expect(nul(status).filter((rec) => rec.startsWith("2 ")).map((rec) => `${rec.slice(2, 4)} ${rec.split(" ")[4]}`)).toEqual(["DR 100644"]);
+    await withTools(w, "t085-ita-rename", async (s) => {
+      const v = await viewOf(s, r);
+      expect(outcome(await reviewOf(s, v, oids[0], stopTracking("b.txt")))).toMatchObject(unavailable("index-flag"));
+      expect(outcome(await reviewOf(s, v, oids[0], rename("b.txt", "new-b.txt")))).toMatchObject(unavailable("index-flag"));
+    });
+  });
+
   W("openDifftool: the stub gets each variant's sides from the distro Git with GIT_EDITOR=:, and the exec-path check uses test -f", async (w) => {
     const P = "one\ntwo\n";
     const C = "one\nTWO\n";
@@ -364,7 +382,8 @@ describe("T070 the file tools in the distro (spec US7, SC-011)", () => {
     expect(filtered(r, oids[0], "c.flt").toString("utf8")).toBe("SMUDGE ME\r\n");
   });
 
-  W("path forms: a Linux name without an exact Windows form refuses openFile and revealPath with path; aux and a trailing dot reach shellOpen; Copy WSL path gives the Linux path", async (w) => {
+  // Spec FR-026 (T086): Windows reaches these files through UNC paths, so a name that fails the Windows component rule (aux, a trailing dot) also refuses.
+  W("path forms: a Linux name without an exact Windows form, aux, and a trailing dot refuse openFile and revealPath with path before any shell frame; Copy WSL path gives the Linux path", async (w) => {
     const { r, oids } = build(w, "names", { "a:b.txt": "c\n", aux: "x\n", "dot.": "d\n", "sub/x.txt": "x\n" }, {});
     await withTools(w, "t070-names", async (s) => {
       const v = await viewOf(s, r);
@@ -372,15 +391,11 @@ describe("T070 the file tools in the distro (spec US7, SC-011)", () => {
       const l = await listingOf(s, v, oids[0]);
       const source = (path: string) => ({ changesId: l.changesId, fileId: idOf(l, path) });
       const from = s.runner.frames.length;
-      expect(outcome(await call(s, v, "openFile", { source: source("a:b.txt"), version: "working", verb: "open" }))).toMatchObject({ code: "WORKBENCH_UNAVAILABLE", result: { reason: "path" } });
-      expect(outcome(await call(s, v, "revealPath", { source: source("a:b.txt") }))).toMatchObject({ code: "UNKNOWN_TARGET", result: { reason: "path" } });
-      expect(s.runner.frames.slice(from).filter((f) => f.type === "shellOpen" || f.type === "reveal")).toEqual([]);
-      for (const path of ["aux", "dot."]) {
-        const before = s.runner.frames.length;
-        expect({ path, ...outcome(await call(s, v, "openFile", { source: source(path), version: "working", verb: "open" })) }).toEqual({ path, state: "succeeded", code: undefined, result: undefined });
-        const opened = s.runner.frames.slice(before).find((f) => f.type === "shellOpen") as { path: string };
-        expect({ path, opened: opened.path }).toEqual({ path, opened: uncPath(w, `${r.dir}/${path}`) });
+      for (const path of ["a:b.txt", "aux", "dot."]) {
+        expect({ path, ...outcome(await call(s, v, "openFile", { source: source(path), version: "working", verb: "open" })) }).toMatchObject({ path, code: "WORKBENCH_UNAVAILABLE", result: { reason: "path" } });
+        expect({ path, ...outcome(await call(s, v, "revealPath", { source: source(path) })) }).toMatchObject({ path, code: "UNKNOWN_TARGET", result: { reason: "path" } });
       }
+      expect(s.runner.frames.slice(from).filter((f) => f.type === "shellOpen" || f.type === "reveal")).toEqual([]);
     });
     expect(linuxPathOf(uncPath(w, `${r.dir}/sub/x.txt`))).toBe(`${r.dir}/sub/x.txt`);
     expect(linuxPathOf(`${uncPath(w, r.dir)}\\ab.txt`)).toBeNull();

@@ -8,17 +8,19 @@
 import { FileIdentity, PhysicalIdentity, WslIdentity } from "../contracts/channel";
 import type { ErrorCode } from "../contracts/errors";
 import { GITLINK } from "../contracts/git-mode";
-import { attributeArgs } from "./commands";
+import { attributeArgs, statusNoRenamesArgs } from "./commands";
 import { IndexFormatError, rawIndexEntries } from "./eligibility";
 import { RunnerRefusal, type FileFact, type FileMoveResult } from "./git-runner";
 import { indexListing } from "./history-revert";
-import { canonicalIndex, isStop, PROFILE_TEXTS, settled, type Failure, type PrepareOptions, type Stop } from "./hunk-publish";
+import { canonicalIndex, isStop, PROFILE_TEXTS, settled, stepOf, type Fact, type Failure, type PrepareOptions, type Stop } from "./hunk-publish";
 import { NO_FILE } from "./identity";
 import { prepareFiles, type Admitted, type FileItem } from "./multi-publish";
 import { contextOf, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
-import { attributesOf, b64, bytesOf, factsOf, indexEntriesOf, lockRefusal, namesOf, nativePath, publishIndexPart, revertEligibility, sameEntry, STALE, type Entry, type PartEnd, type Snapshot } from "./revert";
+import { attributesOf, b64, bytesOf, factsOf, indexEntriesOf, lockRefusal, namesOf, nativePath, pathBatches, publishIndexPart, revertEligibility, sameEntry, STALE, type Entry, type PartEnd, type Snapshot } from "./revert";
+import type { LimitName } from "./snapshot";
 import { policyOf, type parseIndexListing } from "./status";
+import { createStatusParser, statusCollector } from "./status-parser";
 import { registerWorkbenchAction, type Common, type Observation, type PayloadOf, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
 type Action = "rename-file" | "stop-tracking";
@@ -93,11 +95,8 @@ async function frameOf(ctx: WorkbenchContext, p: Payload, common: Common, row: {
   if (!("value" in index)) return index;
   if (index.value.digest !== s.indexFingerprint.rawIndexDigest) return STALE;
   let eligibility;
-  // `ls-files -v` prints no intent-to-add tag. The index bytes hold the exact flag. A WSL route reads no index bytes, so the status record decides there.
-  // Git v2.55.0: `wt_status_collect_changes_index` and `wt_status_collect_changes_worktree` (wt-status.c) set `ita_invisible_in_index`.
-  // `do_oneway_diff` then drops an intent-to-add entry, and `run_diff_files` (diff-lib.c) gives it an add with a null index side.
-  // So only an intent-to-add entry gives a porcelain v2 record with `mI` 000000 (`.A` and `DA`) while `ls-files` lists the path at stage 0.
-  let intentToAdd = s.entries.some((e) => e.modes?.[1] === "000000" && same(bytesOf(e.pathBytes), row.path));
+  // `ls-files -v` prints no intent-to-add tag. The index bytes hold the exact flag. Without them (a WSL route), `intentToAddOf` decides.
+  let intentToAdd: boolean | undefined;
   try {
     eligibility = revertEligibility(index.value.raw, w.objectFormat, common.listing, w.wsl !== undefined, true);
     const raw = index.value.raw;
@@ -115,7 +114,31 @@ async function frameOf(ctx: WorkbenchContext, p: Payload, common: Common, row: {
   if (own.length === 0) return unavailable("untracked");
   // The snapshot refused unmerged paths, so an entry above stage 0 is a changed index.
   if (own.length !== 1 || own[0]!.stage !== 0) return STALE;
+  if (intentToAdd === undefined) {
+    const read = await intentToAddOf(ctx, row.path);
+    if (!("value" in read)) return read;
+    intentToAdd = read.value;
+  }
   return { s, path: row.path, names: row.names, entry: own[0]!, listed: listed.value, index: index.value.digest, policyFingerprint, intentToAdd };
+}
+
+// The intent-to-add flag of a stage-0 entry from a status record of its path, without rename detection.
+// Git v2.55.0: `wt_status_collect_changes_index` and `wt_status_collect_changes_worktree` (wt-status.c) set `ita_invisible_in_index`.
+// `do_oneway_diff` then drops an intent-to-add entry, and `run_diff_files` (diff-lib.c) gives it an add with a null index side.
+// So only an intent-to-add entry gives a porcelain v2 record with `mI` 000000 (`.A` and `DA`) while `ls-files` lists the path at stage 0.
+// Rename detection pairs that add with a deleted path, and `wt_status_collect_changed_cb` then puts the source mode in `mI` (`.R`, `DR`).
+async function intentToAddOf(ctx: WorkbenchContext, path: Uint8Array): Promise<Fact<boolean> | Refused> {
+  const args = (texts: string[]) => [...statusNoRenamesArgs(), "--", ...texts];
+  const batch = pathBatches(ctx, [path], args)?.[0];
+  if (batch === undefined) return unavailable("path");
+  const parser = createStatusParser(ctx.workspace.objectFormat);
+  const step = await stepOf(ctx, args(batch), statusCollector(parser));
+  if (!("exit" in step)) return step;
+  const parsed = parser.end();
+  if (parsed.state === "limited") return { code: "OUTPUT_LIMIT", reason: parsed.reason as LimitName };
+  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  if (parsed.state === "failed") return { code: "MALFORMED_GIT_OUTPUT" };
+  return { value: parsed.records.some((r) => r.kind === "ordinary" && r.modes[1] === "000000" && same(r.path.bytes, path)) };
 }
 
 // Contract §6 "Process fields": the physical identity of each path. `absent` names a path that the open did not find.
@@ -316,12 +339,13 @@ async function runMove(r: WorkbenchRun, p: Payload, b: MoveBound): Promise<void>
   if (to === null && oldEntry === "absent") return r.finish({ type: "intended-effects-confirmed" }, { ...result, outcome: "untracked" });
   if (to !== null && oldEntry === "absent" && sameEntry(newEntry!, b.entry)) {
     if (from!.kind === "absent" && at!.kind === "file") return r.finish({ type: at!.digest === b.working!.sha256 ? "intended-effects-confirmed" : "differing-effects" }, { ...result, outcome: "renamed" });
-    // Data-model §9 `index-only`: exactly one of the reply reason, the reply HRESULT, and the WSL reply code.
+    // Data-model §9 `index-only`: exactly one of the reply reason, the reply HRESULT, the WSL reply code, and the 001 code of a generic shell refusal.
     // A `target-exists` reply names a file that another program put at the new path, so only the old path decides there.
     const kept = from!.kind === "file" && reply?.result === "refused" && reply.reason === "target-exists";
     if ((fileSame || kept) && reply?.result === "refused") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", reason: reply.reason });
     if (fileSame && reply?.result === "failed") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", hresult: reply.hresult });
     if (fileSame && reply?.result === "error") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", error: reply.code });
+    if (fileSame && failure !== null) return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "index-only", code: failure });
     // Spec FR-057: the WSL `rm` failed after a good `ln`, so both names stay.
     if (reply?.result === "both-names" && from!.kind === "file" && at!.kind === "file") return r.finish({ type: "failed-with-effects" }, { ...result, outcome: "both-names" });
   }

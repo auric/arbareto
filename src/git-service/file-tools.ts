@@ -125,11 +125,13 @@ function discard(path: string, recursive = false): void {
 const pathspecRefused = (w: Pick<Workspace, "wsl">, paths: readonly string[]): boolean => isWindows && w.wsl === undefined && paths.some(windowsPathspecRefusal);
 
 // Contract Δ7 and plan.md D5: the components of a Git listing path, checked for the route of the workspace, so a join cannot leave the root.
-// WSL: no component is empty, `.`, or `..`, and the path has an exact UNC form (`wslIdentityPath`). Native: each component passes the channel `Component` schema.
+// Each component passes the channel `Component` schema. Windows reaches WSL files through UNC paths, so a WSL route takes that rule too (spec FR-026).
+// A WSL path also needs an exact UNC form (`wslIdentityPath`).
 export function listingParts(w: Pick<Workspace, "wsl">, rel: string): { parts: string[] } | { refused: "wsl" | "native" } {
   const parts = rel.split("/");
-  if (w.wsl !== undefined) return parts.some((part) => part === "" || part === "." || part === "..") || wslIdentityPath(w.wsl.distro, `/${rel}`) === null ? { refused: "wsl" } : { parts };
-  return parts.every((part) => Component.safeParse(part).success) ? { parts } : { refused: "native" };
+  const named = parts.every((part) => Component.safeParse(part).success);
+  if (w.wsl !== undefined) return named && wslIdentityPath(w.wsl.distro, `/${rel}`) !== null ? { parts } : { refused: "wsl" };
+  return named ? { parts } : { refused: "native" };
 }
 
 // The end of a process step. `null`: the step exited 0.
@@ -655,7 +657,7 @@ export function createFileTools(o: FileToolsOptions) {
         if (size > 0 && n === 0) return local("other-error");
         at += n;
         const reply = await o.runner.saveWrite({ operationId: r.operationId, item, data: chunk.subarray(0, n).toString("base64"), end: at >= size });
-        if (reply.result === "refused") return failed("OUTPUT_LIMIT");
+        if (reply.result === "refused") return reply.reason === "limit" ? failed("OUTPUT_LIMIT") : failed("WORKBENCH_UNAVAILABLE", { reason: reply.reason });
         if (reply.result === "error") return failed("WORKBENCH_UNAVAILABLE", { error: reply.code });
         if (at >= size) return null;
       }

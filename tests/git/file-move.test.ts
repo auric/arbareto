@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
+import { RunnerRefusal } from "../../src/git-service/git-runner";
 import { PROFILE_TEXTS } from "../../src/git-service/hunk-publish";
 import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import type { RevertCheckpoint } from "../../src/git-service/workbench-review";
@@ -303,6 +304,28 @@ describe("rename-file run (plan.md D8, spec FR-039, FR-040)", () => {
         try {
           const { ran } = await act(service, repo, c, rename("f.txt", "n.txt"));
           expect(refusal(ran)).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "rename-file", outcome: "index-only", ...value } });
+        } finally {
+          service.runner.inject.fileMove = null;
+        }
+        expect({ old: entryOf(repo, "f.txt"), moved: entryOf(repo, "n.txt"), files: workingFileDigests(repo) }).toEqual({ old: "absent", moved: entry, files });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // T074 early review M1: the walk deadline frame, a WSL run without a record, and INVALID_REQUEST reach the run as a generic shell refusal.
+  caseTest("T088", "a generic fileMove refusal after the publication gives index-only with its 001 code; the index moved, and the working file stayed", WINDOWS, () =>
+    withService({ name: "t088-index-only-code" }, async (service) => {
+      for (const code of ["UNKNOWN_TARGET", "INVALID_REQUEST"] as const) {
+        const { repo, c } = fixture("index-only-code");
+        const entry = entryOf(repo, "f.txt");
+        const files = workingFileDigests(repo);
+        service.runner.inject.fileMove = () => {
+          throw new RunnerRefusal(code, "injected generic refusal");
+        };
+        try {
+          const { ran } = await act(service, repo, c, rename("f.txt", "n.txt"));
+          expect({ injected: code, ...refusal(ran) }).toEqual({ injected: code, state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action: "rename-file", outcome: "index-only", code } });
         } finally {
           service.runner.inject.fileMove = null;
         }

@@ -405,6 +405,15 @@ describe("contract Δ4 private frames", () => {
     expect(result({ outcome: "both-names", error: "io-error" })).toBe(false);
   });
 
+  // T074 early review M1: a generic shell refusal of `fileMove` after the publication gives `index-only` with its 001 code (`REFUSED_CODES`).
+  test("the rename-file result index-only carries the code of a generic shell refusal as its only carrier", () => {
+    const result = (value: Record<string, unknown>) => ok(envelope.RunWorkbenchResult, { action: "rename-file", ...value });
+    for (const code of channel.REFUSED_CODES) expect({ code, ok: result({ outcome: "index-only", code }) }).toEqual({ code, ok: true });
+    expect(result({ outcome: "index-only", code: "GIT_FAILED" })).toBe(false);
+    expect(result({ outcome: "index-only", code: "UNKNOWN_TARGET", hresult: 5 })).toBe(false);
+    expect(result({ outcome: "renamed", code: "UNKNOWN_TARGET" })).toBe(false);
+  });
+
   test("saveOpen: one target, or a folder with 2 to 1,000 items of components", () => {
     const repository = { worktreeRoot: REPO, gitDirectory: abs(".git"), commonDirectory: abs(".git") };
     const open = (fields: Record<string, unknown>) => ok(channel.ProcessRequest, { type: "saveOpen", ...call, repositoryId: id(), repository, ...fields });
@@ -442,6 +451,8 @@ describe("contract Δ4 private frames", () => {
     expect(reply({ type: "saveWrite", result: "refused", reason: "limit" })).toBe(true);
     expect(reply({ type: "saveWrite", result: "refused", reason: "exists" })).toBe(false);
     expect(reply({ type: "saveWrite", result: "error", code: "access-denied" })).toBe(true);
+    // T089 (proposed): the plan.md D7 check of a folder that the write opens.
+    for (const reason of ["in-repository", "unreadable"]) expect({ reason, ok: reply({ type: "saveWrite", result: "refused", reason }) }).toEqual({ reason, ok: true });
   });
 
   test("saveClose: done or cancel; replies count the saved or removed entries", () => {

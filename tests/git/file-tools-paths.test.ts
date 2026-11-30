@@ -201,16 +201,14 @@ describe("Windows path names in the file tools (005 contract Δ3)", () => {
   }, TIMEOUT_MS);
 });
 
-// Contract Δ7 and plan.md D5: each route checks a listing path with its own rule. WSL refuses `wsl` (WORKBENCH_UNAVAILABLE path for openFile).
-// The native Windows route refuses `native` (UNKNOWN_TARGET path).
-test("listingParts checks a listing path by route: the WSL rule on a WSL route, the native Component rule on the native route", () => {
+// Contract Δ7 and plan.md D5: each route checks a listing path with the `Component` rule. WSL refuses `wsl` (WORKBENCH_UNAVAILABLE path for openFile),
+// also for a path without an exact UNC form. The native Windows route refuses `native` (UNKNOWN_TARGET path). `Component` takes the host rule.
+test("listingParts checks a listing path by route: the Component rule and the UNC form on a WSL route, the Component rule on the native route", () => {
   const listingParts = fileTools.listingParts as unknown as (w: { wsl?: { distro: string } }, rel: string) => unknown;
   const wsl = { wsl: { distro: "Ubuntu-26.04" } };
   const native = {};
   const cases: [object, string, unknown][] = [
     [wsl, "dir/a.txt", { parts: ["dir", "a.txt"] }],
-    [wsl, "dir/aux", { parts: ["dir", "aux"] }],
-    [wsl, "trailing.", { parts: ["trailing."] }],
     [wsl, "a\\..\\..\\y.exe", { refused: "wsl" }],
     [wsl, "x:y", { refused: "wsl" }],
     [wsl, "a/../b", { refused: "wsl" }],
@@ -220,6 +218,9 @@ test("listingParts checks a listing path by route: the WSL rule on a WSL route, 
     [native, "a/../b", { refused: "native" }],
     ...(isWindows
       ? ([
+          // Spec FR-026 (T086): Windows reaches WSL files through UNC paths.
+          [wsl, "dir/aux", { refused: "wsl" }],
+          [wsl, "trailing.", { refused: "wsl" }],
           [native, "a\\..\\..\\y.exe", { refused: "native" }],
           [native, "dir/aux", { refused: "native" }],
           [native, "trailing.", { refused: "native" }],

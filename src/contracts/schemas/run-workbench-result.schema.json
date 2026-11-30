@@ -1560,6 +1560,15 @@
             "other-error"
           ]
         },
+        "code": {
+          "type": "string",
+          "enum": [
+            "INVALID_REQUEST",
+            "UNKNOWN_TARGET",
+            "GIT_CHANGED",
+            "PROCESS_OWNERSHIP_FAILED"
+          ]
+        },
         "outputTail": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"

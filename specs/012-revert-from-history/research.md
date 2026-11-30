@@ -245,6 +245,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | `merge-file` is symmetric in ours and theirs, so control mutation 1a (the argument swap) is an equivalent mutant | checked (R7 "WP3 findings"): both orders give the same object ID. Known limit: no test can catch the swap. Mutation 1 targets the exact shortcut instead | T026 done |
 | A partial line selection in a replaced block keeps the 004 `subHunk` order | checked (R7 "WP3 findings"): T018 iii and T061 pin the bytes against `git apply` of the literal sub-hunk (spec FR-031) | T026 done |
 | The 008 WSL revert suites stay green after WP2 and WP3 in `Ubuntu-26.04` | checked (R7 "T026 WP3 verification"): 32 pass, 0 fail, 0 skip | T026 done |
+| WebView2 158 (Chromium) dispatches pending Event Timing entries in order, as W3C Event Timing §3.9 states, so a key without an entry before the flush key entry took less than 16 ms (T080) | unverified: only the W3C spec is read. Check: read the Chromium `WindowPerformance` code that reports event timings, or run a page probe with two slow keys of known block times and assert the entry order | T080 |
 
 ## R7 Evidence log
 
@@ -666,15 +667,6 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Follow-up: the WSL capabilities `supplementary-group` (`id -G`) and `user-xattr` (the `SET_USER_TEST` setxattr exit code) replace the remaining "SKIP and pass" branches, and those cases also declare `distro-root`. The run of `revert-wsl` and `revert-wsl-files`, alone on Ubuntu-26.04, gave 32 pass, 0 fail, 0 skip. A flipped xattr assertion turned its case red.
 - The T049 packaged evidence predates both fixes (tasks.md T049).
 
-## R8 Windows path names (005 research R19)
-
-- Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.
-- 012 needs no new check. `listingReason` (`history-revert.ts`) refuses a row with reason `path` when `namesOf` fails on its path or old path. Only rows without a listing reason reach a Git process or a file call.
-- On a Windows host, `namesOf` applies `isWindowsComponent` (`windows-name.ts`). It refuses `\`, every `:`, and the empty, `.`, and `..` components. So it refuses every name that `windowsPathspecRefusal` refuses.
-- `namesOf` also applies these host rules on a WSL route. This is stricter than the hotfix rule, which exempts the WSL route. This round does not change it.
-- Evidence (T071): six crafted names and a rename from `sub\b` refuse `path` for the four file actions. No Git argv item, no stdin item, and no `fileFacts` call names them. With the `namesOf` check of `listingReason` off, 27 reviews give `GIT_FAILED` and the case is red.
-- The line actions need the shown patch of `readCommitFile`, which refuses these names (005 Δ3). Without a shown patch, `observeHistory` returns `STALE_SELECTION` before any Git process. This fact comes from a code read; T071 does not run it.
-
 ### T069, T082, and T083 runs (2026-11-29)
 
 - T069 scope: `SLASH`, `requests`, and the names in the test files that a "feature 002" commit added (`history-stale.test.ts` `trust`, `history-view.test.ts` `join`). The `readTrust` call stays; only its binding goes.
@@ -719,7 +711,36 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 | Revert 2 lines | 9.6 | 428.5 (500) | 1,073.1 (2,028) | 1,250.8 (1,500) |
 
 - WSL run, copy A, `-t "on WSL"`: 1 pass, 0 fail, 1,909.7 s. Medians of 10 (ms): action 1 B1 8.9, B3 23,336.2 (66,000), B4 49,078.8 (100,000). Action 3 B1 9.0, B3 23,829.6 (66,000), B4 49,245.7 (100,000). SC-005: review p95 at most 24 ms and max at most 40 ms; run p95 at most 16 ms and max at most 40 ms.
-- T077 controls: B1 set to 5 ms. The menu, refusal, and lines cases are red, each with its B1 line (`-t` run of the 4 fast cases: 0 pass, 4 fail; the 1-file case is red on the T078 control in the same run). WSL control (B3 set to 2 s + 64 ms per merged file, RUNS set to 1): not run. Its driver waited 240 min at the test gate for runs of another worktree, then stopped. T077 stays open for this control.
-- T075: the limit case logs the `before5sMedian` of every run and asserts run 11 minus run 0 against a test bound, not a budget. Rule: the highest recorded drift plus one B7 retained budget (32 MiB), rounded up to whole MiB. Recorded drifts (R7 "T046 reruns after the harness fix" and "T049 packaged run"): action 3 306.5 and 267.0 MiB, action 1 274.0 and 300.4 MiB. Bound: 339 MiB. The bound needs a user decision. It does not explain the undiagnosed rise of about 290 MiB over the first 4 to 5 runs (R7).
-- T075 run: not run. The limit runs and the control (no `freshNetwork` before each marks cycle, RUNS 2) waited behind the same gate and did not start. T075 stays open.
-- The limit and B8 loops call the Git label check after `growth()`, so a `git diff` index refresh stays out of the retained window. The 100, 100 merged, 1,000, limit, and B8 cases carry the exact-label wait of T078 but had no green run in this round.
+- T077 controls, first round: B1 set to 5 ms and the T078 control ran in the same `-t` run (0 pass, 4 fail). Round 2 below repeats each control alone.
+- T075: the limit case logs the `before5sMedian` of every run and asserts run 11 minus run 0 against a test bound, not a budget. Rule: the highest recorded drift plus one B7 retained budget (32 MiB), rounded up to whole MiB. Recorded drifts before this round (R7 "T046 reruns after the harness fix" and "T049 packaged run"): action 3 306.5 and 267.0 MiB, action 1 274.0 and 300.4 MiB. Bound: 339 MiB. The bound waits for a user decision. It does not explain the undiagnosed rise of about 290 MiB over the first 4 to 5 runs (R7).
+- The limit and B8 loops call the Git label check after `growth()`, so a `git diff` index refresh stays out of the retained window.
+
+Round 2 (2026-11-30, after commit f3575f7f):
+
+- Test edits before the run (analyze 2026-11-30 E1, task T084): the B8 loop records `r.busy` and asserts B1 for Shift+R and Shift+S. A new 1-file case measures B1 and B2 for Shift+R and Shift+S and closes each confirmation with Escape. B2 covers files up to 1 MiB, so the 1 GiB B8 file has no B2 check.
+- Build: f3575f7f, `bun run build:service`, then `bun run package`. The build replaced the mutation 8 binary in `target`. App-folder copy C under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 19559c545dc230e4e41092112ca452c6653836cac466f352160d8ee6530d794d, `arbareto-git.exe` SHA-256 0fd22d73ecf63ab608f48820a5cffaccad8859387a77b2ca32355b5d3d887092. Copy A is deleted.
+- One gate wait, then one full-run lock for all six runs below. No other test ran on the host. Each run printed `ORIGIN` with copy C. The installed 0.1.5 `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+- Full run, `bun test tests/windows/history-revert-perf.test.ts` (no filter): 11 pass, 1 fail, 17,269 s. The fail is the action 3 limit case on the T075 drift only (354.4 MiB, bound 339 MiB). Every other check of that case held.
+- Medians of 10 (ms): 1 file B1 7.3 and 6.7, B2 355.3 and 341.6 (500), B4 977.0 and 985.1 (2,028), B5 1,139.8 and 1,145.5 (1,500). 100 files B4 2,424.3 and 2,397.3 (4,800). 100 merged files B3 4,887.4 and 4,933.0 (8,500), B4 6,584.5 and 6,572.8 (13,300). 1,000 files B2 1,367.5 and 1,352.1 (3,000), B4 16,772.8 and 16,544.5 (30,000). 10,000 files B4 229,357.1 and 234,074.1 (282,000). The first value is action 1, the second action 3.
+- Medians of 10 (ms), T077 and T084 cases: menu items B1 11.8 and 11.5, B2 329.1 and 322.5. Refusal B1 10.3, B2 317.8. Shift+R and Shift+S on 1 file B1 10.7 and 10.6, B2 330.2 and 322.6 (500). Lines B1 10.0, B2 414.7, B4 1,064.9, B5 1,220.5 (1,500). WSL 100 merged files B1 9.0 and 9.3, B3 22,968.4 and 23,012.8 (66,000), B4 48,659.4 and 48,490.9 (100,000).
+- B6: action 1 stop median 20.9 ms (1,000), outcome max 315.3 ms (5,000). Action 3 stop median 18.3 ms, outcome max 41.0 ms.
+- B7: growth from the median per run, action 1 79.9 to 171.4 MiB, action 3 69.4 to 181.3 MiB (run 0 budget 400, later runs 320). Retained from the median at most 11.7 MiB (budget 32). Every run is within its B7 bound.
+- B8: action 2 median 14,236.2 ms, action 4 13,935.2 ms (30,000). Service growth at most 32.3 and 37.7 MiB (64). B1 on the 1 GiB file 7.3 and 7.6 ms (100).
+- SC-005: 30 probe windows, p95 at most 40 ms and max at most 40 ms (targets 100 and 500). History filter warm-up: first key 80 to 96 ms, Escape 64 to 80 ms.
+- T075 drift (`before5sMedian` run 11 minus run 0): action 1 217.9 MiB (baselines 1,380.0 to 1,597.9 MiB). Action 3 354.4 MiB (baselines 1,433.0 to 1,787.4 MiB); run 11 alone rose 117.1 MiB over run 10. Action 3 misses the 339 MiB test bound. The cause is not diagnosed. T075 stays open: the bound and this miss wait for a user decision.
+- T075 control: no `freshNetwork` before each marks cycle (limit run loop) and RUNS 2. Action 3 limit case red: "action 3 (S) limit: T075 drift 431.6 MiB" after 3 cycles (baselines 1,328.1, 1,514.2, 1,635.0, 1,759.8 MiB).
+- T077 WSL control: `b3MergeWsl` 2 s + 64 ms per merged file and RUNS 1. The WSL case is red: "action 1 (R) on WSL, 100 merged files: B3 23811.5 ms" and the same for action 3 (the B4 lines follow, because B4 includes B3).
+- T078 control alone: the 1-file case of `SIZES` waits for `stagedLabel(size.n + 1)`. Red: "a timed step is not valid: … a check did not hold within the limit".
+- T077 control alone: `B1_BUSY_MS` 5. Red: "action 1 (R) menu: B1 12.3 ms", "action 3 (S) menu: B1 11.2 ms", "refusal: B1 10.1 ms", "lines: B1 9.7 ms" (0 pass, 3 fail).
+- T084 control: `B1_BUSY_MS` 5. Red: the 1-file case "action 2 (Shift+R): B1 11.8 ms", "action 4 (Shift+S): B1 10.3 ms"; the B8 case "action 2 (Shift+R): B1 7.7 ms", "action 4 (Shift+S): B1 7.8 ms" (0 pass, 2 fail).
+- After each control the perf file had its SHA-256 from before the control (6589db0e…).
+- F1 (analyze 2026-11-30): the exact-label wait of T078 and the flush key of T080 ran green in every case of the full run: 1, 100, 100 merged, and 1,000 files, the limit cases of both actions, B8, and the T077 and T084 cases. The red action 3 limit case passed every label wait and every flush wait; only the T075 assertion failed.
+
+## R8 Windows path names (005 research R19)
+
+- Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.
+- 012 needs no new check. `listingReason` (`history-revert.ts`) refuses a row with reason `path` when `namesOf` fails on its path or old path. Only rows without a listing reason reach a Git process or a file call.
+- On a Windows host, `namesOf` applies `isWindowsComponent` (`windows-name.ts`). It refuses `\`, every `:`, and the empty, `.`, and `..` components. So it refuses every name that `windowsPathspecRefusal` refuses.
+- `namesOf` also applies these host rules on a WSL route. This is stricter than the hotfix rule, which exempts the WSL route. This round does not change it.
+- Evidence (T071): six crafted names and a rename from `sub\b` refuse `path` for the four file actions. No Git argv item, no stdin item, and no `fileFacts` call names them. With the `namesOf` check of `listingReason` off, 27 reviews give `GIT_FAILED` and the case is red.
+- The line actions need the shown patch of `readCommitFile`, which refuses these names (005 Δ3). Without a shown patch, `observeHistory` returns `STALE_SELECTION` before any Git process. This fact comes from a code read; T071 does not run it.

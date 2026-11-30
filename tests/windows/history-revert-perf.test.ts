@@ -673,6 +673,49 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     caseTimeout(60, (RUNS + 1) * 3 * STEP_LIMIT_MS),
   );
 
+  // Tasks.md T084: B1 and B2 of actions 2 and 4 on 1 file. The case closes each confirmation with Escape, so no run starts.
+  const RESET_KEYS = [
+    { name: "action 2 (Shift+R)", key: "r", commit: (w: World) => w.c, title: (w: World) => `Reset ${w.paths.revert[0]} to the version before ${short(w.c)}?` },
+    { name: "action 4 (Shift+S)", key: "s", commit: (w: World) => w.t, title: (w: World) => `Reset ${w.paths.pick[0]} to the version in ${short(w.t)}?` },
+  ];
+  test.skipIf(reason !== null)(
+    `SC-010 B1, B2: Shift+R and Shift+S on 1 file show the busy state within 100 ms and the confirmation within 500 ms (median of ${RUNS})`,
+    async () => {
+      const w = oneFixture();
+      restore(w);
+      const s = await session("perf-reset-keys", w.repo, rev(w.repo, "HEAD"));
+      const failures: string[] = [];
+      try {
+        await cleanRow(s);
+        for (const a of RESET_KEYS) {
+          const series = { busy: [] as number[], confirm: [] as number[] };
+          for (let run = 0; run <= RUNS; run++) {
+            step(`reset-${a.key}-run-${run}`);
+            await freshNetwork(s);
+            await target(s, a.commit(w), 1);
+            const [busyMs, confirmMs] = await timed(s.c, `shift-${a.key}-to-review`, [busy, `!!(${dialog})`], () => press(s.c, a.key, MOD.Shift));
+            expect(await s.c.evaluate<string | null>(`(${dialog}).querySelector('[data-slot=dialog-title]')?.textContent ?? null`)).toBe(a.title(w));
+            await press(s.c, "Escape");
+            await until<boolean>(s.c, "the closed confirmation", `!(${dialog})`, (v) => v);
+            if (run > 0) {
+              series.busy.push(busyMs!);
+              series.confirm.push(confirmMs!);
+            }
+          }
+          const busyM = record(`B1 ${a.name}, 1 file: the key to the busy state`, series.busy, B1_BUSY_MS);
+          const confirmM = record(`B2 ${a.name}, 1 file: the key to the confirmation`, series.confirm, B2_CONFIRM_1_MS);
+          if (busyM > B1_BUSY_MS) failures.push(`${a.name}: B1 ${busyM.toFixed(1)} ms`);
+          if (confirmM > B2_CONFIRM_1_MS) failures.push(`${a.name}: B2 ${confirmM.toFixed(1)} ms`);
+        }
+        expect(s.ipc.finished("run_workbench").length + s.ipc.pending("run_workbench").length).toBe(0);
+        expect(failures).toEqual([]);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(60, 2 * (RUNS + 1) * 3 * STEP_LIMIT_MS),
+  );
+
   test.skipIf(reason !== null)(
     `SC-010 B5, FR-048: R on 2 selected lines in the History diff refreshes the working row within 1.5 s, and the SC-005 input targets hold (median of ${RUNS})`,
     async () => {
@@ -935,6 +978,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           ];
           for (const a of RESETS) {
             const ends: number[] = [];
+            const busies: number[] = [];
             for (let run = 0; run <= RUNS + 1; run++) {
               step(`gib-${a.key}-run-${run}`);
               const probe = run === RUNS + 1;
@@ -949,11 +993,17 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
                 if (!inputsOk(r.inputs.review) || !inputsOk(r.inputs.run)) failures.push(`${a.name}: SC-005 ${js(r.inputs)}`);
               } else {
                 if (grown.growth > B8_SERVICE_BYTES) failures.push(`${a.name} run ${run}: B8 service growth ${mib(grown.growth)} MiB`);
-                if (run > 0) ends.push(r.end);
+                if (run > 0) {
+                  ends.push(r.end);
+                  busies.push(r.busy);
+                }
               }
               restore(w);
               await refreshed(s, clean);
             }
+            // Spec SC-010: Shift+R and Shift+S show the busy state within 100 ms. B2 covers files up to 1 MiB only, so this 1 GiB file has no B2 check.
+            const busyM = record(`B1 ${a.name}, 1 GiB file: the key to the busy state`, busies, B1_BUSY_MS);
+            if (busyM > B1_BUSY_MS) failures.push(`${a.name}: B1 ${busyM.toFixed(1)} ms`);
             const m = record(`B8 ${a.name}: the danger button to the end`, ends, B8_MS);
             if (m > B8_MS) failures.push(`${a.name}: B8 ${m.toFixed(1)} ms`);
           }

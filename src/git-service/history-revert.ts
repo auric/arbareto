@@ -44,6 +44,7 @@ import {
   supportReason,
   targetFacts,
   unsupported,
+  withIntentToAdd,
   workingOf,
   type Entry,
   type FilePlan,
@@ -623,10 +624,14 @@ export async function observeHistory(ctx: WorkbenchContext, p: Payload, common: 
       if (e.flags === undefined || e.modes === undefined || e.oids === undefined) return { code: "MALFORMED_GIT_OUTPUT" };
       for (const key of [e.pathBytes, ...(e.sourcePathBytes === undefined ? [] : [e.sourcePathBytes])].map((x) => latin1(bytesOf(x)))) byPath.set(key, [...(byPath.get(key) ?? []), e]);
     }
+    // One `withIntentToAdd` read for the shown entries of every target.
+    const flagged = await withIntentToAdd(ctx, [...new Set(targets.flatMap((t) => byPath.get(latin1(t.path)) ?? []))], s.head, index.value.raw);
+    if (!("value" in flagged)) return flagged;
+    const byId = new Map(flagged.value.map((e) => [e.entryId, e]));
     for (const [i, t] of targets.entries()) {
       const key = latin1(t.path);
       const found = stage0.get(key);
-      const shown = byPath.get(key) ?? [];
+      const shown = (byPath.get(key) ?? []).map((e) => byId.get(e.entryId) ?? e);
       const names = namesOf(t.path)!;
       const prefix = `${key}/`;
       const conflict = found === undefined && (names.slice(0, -1).some((_, d) => stage0.has(latin1(Buffer.from(names.slice(0, d + 1).join("/"))))) || keys.some((k) => k.startsWith(prefix)));

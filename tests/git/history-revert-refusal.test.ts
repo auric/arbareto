@@ -157,6 +157,28 @@ describe("file refusals (plan.md D7 step 7)", () => {
     TIMEOUT_MS,
   );
 
+  // 013 T097: an intent-to-add entry without its working file and without a HEAD file shows `.D`, as a deleted empty file of HEAD does.
+  caseTest("T097", "an intent-to-add entry without its working file refuses index-flag for revert and reset; a deleted empty file of HEAD does not", SHELL, () =>
+    withService({ name: "t097-ita-deleted" }, async (service) => {
+      const { repo, c } = fixture("ita-deleted", { "z.txt": "z\n", "e.txt": "", "keep.txt": "k\n" }, { "z.txt": null, "e.txt": null });
+      put(repo, { "z.txt": "z\n", "e.txt": "" });
+      g(repo, ["--literal-pathspecs", "add", "-N", "--", "z.txt"]);
+      g(repo, ["--literal-pathspecs", "add", "--", "e.txt"]);
+      g(repo, ["commit", "-q", "--no-verify", "-m", "e"]);
+      rmSync(join(repo, "z.txt"));
+      rmSync(join(repo, "e.txt"));
+      const fields = (path: string) => text(repo, ["status", "--porcelain=v2", "--no-renames", "--", path]).split(" ").slice(1, 8).join(" ");
+      expect({ same: fields("z.txt") === fields("e.txt"), xy: fields("z.txt").slice(0, 2) }).toEqual({ same: true, xy: ".D" });
+      const v = await viewOf(service, repo);
+      for (const action of [ACTION, "history-reset-files"] as const) {
+        expect({ action, refusal: await refused(service, v, repo, action, c, ["z.txt"]) }).toEqual({ action, refusal: unsupportedOf("index-flag", "z.txt") });
+        const twin = (await refused(service, v, repo, action, c, ["e.txt"])).result as { reason?: string } | undefined;
+        expect({ action, twin: twin?.reason === "index-flag" }).toEqual({ action, twin: false });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
   caseTest(TASK, "a nested .git in an existing parent folder refuses nested-repository; an index folder and file conflict refuses in-the-way (spec FR-036)", SHELL, () =>
     withService({ name: "t019-nested" }, async (service) => {
       const nested = fixture("nested", { "sub/x.txt": BASE, "keep.txt": "k\n" }, { "sub/x.txt": null }, [{ "sub/y.txt": "y\n" }]);

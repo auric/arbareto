@@ -82,6 +82,7 @@ import {
   type WslRunner,
   type IdentityReply,
   type RegisterReply,
+  type SaveOpenResult,
   type StartedReply,
   type TrustReply,
   type WalkDeadline,
@@ -579,15 +580,16 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       });
     },
 
-    // Feature 013 contract Δ4 Save as frames. Each request gets exactly one reply. The service ends the action with `saveClose`, so no call has a cancel.
-    async saveOpen(request) {
+    // Feature 013 contract Δ4 Save as frames. The service ends the action with `saveClose`. Only `saveOpen` has a cancel (T093).
+    async saveOpen(request, signal) {
       checkSyncRequest("saveOpen", request);
-      return ask("process", { type: "saveOpen", ...structuredClone(request) }, (r) => {
+      const parse = (r: Body): SaveOpenResult | WalkStop | undefined => {
         const reply = SaveOpenReply.safeParse(r);
         if (!reply.success) return undefined;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;
-      });
+      };
+      return ask("process", { type: "saveOpen", ...structuredClone(request) }, parse, { signal, value: CANCELED });
     },
 
     async saveWrite(request) {

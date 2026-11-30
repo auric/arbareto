@@ -360,6 +360,20 @@ describe("revert refusals: the 001 support reasons (data-model §7, spec FR-038)
     paths: ALL_FIVE("n.txt", "b.txt"),
   });
 
+  // 013 T097: an intent-to-add entry without its working file and without a HEAD file shows `.D`, as a deleted file does.
+  refusalCase({
+    name: "ita-deleted",
+    reason: "index-flag",
+    code: "UNSUPPORTED_COMPARISON",
+    files: KEEP,
+    after: (repo) => {
+      write(repo, "n.txt", "n\n");
+      g(repo, ["--literal-pathspecs", "add", "-N", "--", "n.txt"]);
+      rmSync(join(repo, "n.txt"));
+    },
+    paths: { files: "n.txt", unstaged: "n.txt" },
+  });
+
   // An index path that is no UTF-8 text. Status lists it as added in the index and deleted in the worktree.
   const BAD = Buffer.from("bad\xff.txt", "latin1");
   refusalCase({

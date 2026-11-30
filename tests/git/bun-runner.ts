@@ -2485,10 +2485,21 @@ export function createBunRunner(options: BunRunnerOptions) {
     },
 
     // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.
-    async saveOpen(request: SaveOpenRequest) {
+    // `native-runner.ts` `ask`: an abort resolves the stop at once, and an aborted signal sends nothing.
+    async saveOpen(request: SaveOpenRequest, signal: AbortSignal) {
       checkSyncRequest("saveOpen", request);
+      if (signal.aborted) return { stop: "canceled" as const };
       saves.set(request.operationId, 0);
-      return saveReply({ type: "saveOpen", ...request }, () => ({ result: "ready" as const }));
+      let abort = () => {};
+      const stopped = new Promise<WalkStop>((resolve) => {
+        abort = () => resolve({ stop: "canceled" });
+        signal.addEventListener("abort", abort, { once: true });
+      });
+      try {
+        return await Promise.race([saveReply({ type: "saveOpen", ...request }, () => ({ result: "ready" as const })), stopped]);
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
     },
 
     async saveWrite(request: SaveWriteRequest) {

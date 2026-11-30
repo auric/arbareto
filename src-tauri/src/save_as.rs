@@ -4,6 +4,7 @@
 //! Feature 013 plan.md D7 and contract Δ4: the shell side of Save as. The shell checks the chosen folder against the
 //! repository folders by final path, keeps the folder handle, and writes each file relative to it.
 
+use std::collections::HashSet;
 use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -233,20 +234,21 @@ impl<'a> Save<'a> {
     /// Contract Δ4 `saveOpen`: the checks before any write. `repository` holds the worktree root, the Git directory,
     /// and the common directory. Each open follows links and junctions, as a write through the path would.
     /// `wsl`: the distro rule of a WSL repository (plan.md D13), which replaces the final paths of `repository`.
+    /// A set `stop` fails each later open of the walk, so no later folder runs the rule.
     pub(crate) fn open_for(
         folder: &Path,
         place: Place,
         repository: &[PathBuf; 3],
         wsl: Option<(&'a str, &'a dyn Fn(&str) -> Result<(), Refusal>)>,
+        stop: &AtomicBool,
     ) -> Result<Save<'a>, Refusal> {
-        let stop = AtomicBool::new(false);
-        let handle = open_root(folder, &stop).map_err(|_| Refusal::Unreadable)?;
+        let handle = open_root(folder, stop).map_err(|_| Refusal::Unreadable)?;
         let rule = match wsl {
             Some((distro, check)) => Rule::Wsl { distro, check },
             None => {
                 let mut repositories = Vec::new();
                 for path in repository {
-                    let opened = open_root(path, &stop).map_err(|_| Refusal::Unreadable)?;
+                    let opened = open_root(path, stop).map_err(|_| Refusal::Unreadable)?;
                     repositories.push(Forms::repository(|volume| final_path(&opened, volume)));
                 }
                 Rule::Paths(repositories)
@@ -261,12 +263,13 @@ impl<'a> Save<'a> {
                     return Err(Refusal::Name);
                 }
                 // Spec FR-032: the layout names come from the repository, so each existing folder on the way passes D7 too.
+                let mut checked = HashSet::new();
                 for item in items {
-                    check_walk(&handle, item, &rule, &stop)?;
+                    check_walk(&handle, item, &rule, &mut checked, stop)?;
                 }
                 let existing: Vec<String> = items
                     .iter()
-                    .filter(|item| exists(&handle, item, &stop))
+                    .filter(|item| exists(&handle, item, stop))
                     .map(|item| item.join("/"))
                     .collect();
                 if !existing.is_empty() {
@@ -298,7 +301,7 @@ impl<'a> Save<'a> {
         place: Place,
         repository: &[PathBuf; 3],
     ) -> Result<Save<'a>, Refusal> {
-        Self::open_for(folder, place, repository, None)
+        Self::open_for(folder, place, repository, None, &AtomicBool::new(false))
     }
 
     fn count(&self) -> usize {
@@ -492,22 +495,27 @@ fn write_all(file: &OwnedHandle, data: &[u8]) -> Result<(), WriteEnd> {
 
 /// The D7 or D13 check of each folder that the no-reparse walk below `folder` opens on the way to `item`.
 /// The walk stops at the first absent folder, because the write creates the rest. Any other failed open refuses.
-fn check_walk(
+/// `checked` holds the layout paths that passed in this `saveOpen`; only the rule check of such a path is skipped.
+fn check_walk<'p>(
     folder: &OwnedHandle,
-    item: &[String],
+    item: &'p [String],
     rule: &Rule<'_>,
+    checked: &mut HashSet<&'p [String]>,
     stop: &AtomicBool,
 ) -> Result<(), Refusal> {
     let (_, middle) = item.split_last().expect("an item has a name");
     let mut parent: Option<OwnedHandle> = None;
-    for name in middle {
+    for (depth, name) in middle.iter().enumerate() {
         let next = match open_relative(parent.as_ref().unwrap_or(folder), name, false, false, stop)
         {
             Ok(next) => next,
             Err(STATUS_OBJECT_NAME_NOT_FOUND | STATUS_OBJECT_PATH_NOT_FOUND) => return Ok(()),
             Err(_) => return Err(Refusal::Unreadable),
         };
-        rule.check(&rule.read(|volume| final_path(&next, volume)))?;
+        if !checked.contains(&middle[..=depth]) {
+            rule.check(&rule.read(|volume| final_path(&next, volume)))?;
+            checked.insert(&middle[..=depth]);
+        }
         parent = Some(next);
     }
     Ok(())

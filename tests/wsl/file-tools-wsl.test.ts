@@ -22,7 +22,7 @@ import { globalConfig, sh } from "./fixtures";
 import { hostOf, nul, open, type Repo, request, RESPONSE_MS, useWorkbenchWsl, W, WITH_EFFECTS } from "./workbench-wsl-harness";
 import { listScopes, uncPath, type WslHost } from "./wsl-host";
 
-for (const module of ["file-move", "file-tools", "wsl-files", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["file-move", "file-tools", "wsl-files", "workbench-review", "revert", "history-revert"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 printOrigin("../../src/contracts/wsl-route.ts", import.meta.dir);
 printOrigin("./file-tools-wsl.test.ts", import.meta.dir);
 useWorkbenchWsl();
@@ -291,6 +291,49 @@ describe("T070 the file tools in the distro (spec US7, SC-011)", () => {
       const v = await viewOf(s, r);
       for (const path of ["z.txt", "x.txt"]) expect({ path, stop: outcome(await reviewOf(s, v, oids[0], stopTracking(path))) }).toMatchObject({ path, stop: unavailable("index-flag") });
       expect(outcome(await reviewOf(s, v, oids[0], stopTracking("e.txt")))).toMatchObject({ state: "succeeded", code: undefined });
+    });
+  });
+
+  W("Discard and History reset refuse an intent-to-add entry without its working file with index-flag, and keep a deleted empty file of HEAD (T097)", async (w) => {
+    // C deleted z.txt, so its intent-to-add entry shows `.D`. e.txt is an empty file of HEAD with the same `.D` fields.
+    const { r, oids } = build(w, "ita-discard", { "z.txt": "z\n", "e.txt": "", "keep.txt": "k\n" }, { "z.txt": null });
+    put(r, "z.txt", "z\n");
+    git(r, ["add", "-N", "--", "z.txt"]);
+    sh(w, 'rm -- "$1" "$2"', ["e.txt", "z.txt"].map((p) => owned(r, `${r.dir}/${p}`)));
+    const status = gitOut(r.h, r.dir, ["status", "--porcelain=v2", "-z", "--no-renames"]);
+    const fields = Object.fromEntries(nul(status).filter((rec) => rec.startsWith("1 ")).map((rec) => [rec.split(" ").at(-1)!, rec.split(" ").slice(1, 8).join(" ")]));
+    expect({ same: fields["e.txt"] === fields["z.txt"], z: fields["z.txt"]?.slice(0, 2) }).toEqual({ same: true, z: ".D" });
+    const discardOf = async (s: Service, v: Viewed, path: string) => {
+      const read = await readOk(s, v.repositoryId);
+      const entry = read.entries.find((e) => e.pathBytes === b64(path) && e.category === "unstaged")!;
+      return outcome(await request(s, "reviewWorkbench", { snapshotId: read.snapshotId, action: "revert-files", entryIds: [entry.entryId] }, { repositoryId: v.repositoryId, repositoryGeneration: read.generation }));
+    };
+    const reset = (path: string) => (l: Listed) => ({ action: "history-reset-files", changesId: l.changesId, fileIds: [idOf(l, path)] });
+    const flagged = { state: "failed", code: "UNSUPPORTED_COMPARISON", result: { reason: "index-flag", files: [{ path: b64("z.txt"), reason: "index-flag" }], more: 0 } };
+    await withTools(w, "t097-ita-discard", async (s) => {
+      const v = await viewOf(s, r);
+      expect(await discardOf(s, v, "z.txt")).toEqual(flagged);
+      expect(outcome(await reviewOf(s, v, oids[0], reset("z.txt")))).toEqual(flagged);
+      expect(await discardOf(s, v, "e.txt")).toMatchObject({ state: "succeeded", code: undefined });
+      expect(outcome(await reviewOf(s, v, oids[0], reset("e.txt")))).toMatchObject({ state: "succeeded", code: undefined });
+    });
+    expect({ entry: entryOf(r, "z.txt").length > 0, z: digestOf(r, "z.txt"), e: digestOf(r, "e.txt") }).toEqual({ entry: true, z: "absent", e: "absent" });
+  });
+
+  W("Discard all of 50 intent-to-add entries without working files reads the HEAD tree once, in one ls-tree batch (T097)", async (w) => {
+    const names = Array.from({ length: 50 }, (_, i) => `n${String(i).padStart(2, "0")}.txt`);
+    const { r } = build(w, "ita-many", { "keep.txt": "k\n" }, { "keep.txt": "k2\n" });
+    sh(w, 'cd -- "$1" && shift && for p in "$@"; do printf x > "$p"; done', [owned(r, r.dir), ...names]);
+    git(r, ["add", "-N", "--", ...names]);
+    sh(w, 'cd -- "$1" && shift && rm -- "$@"', [owned(r, r.dir), ...names]);
+    await withTools(w, "t097-ita-many", async (s) => {
+      const v = await viewOf(s, r);
+      const read = await readOk(s, v.repositoryId);
+      const from = s.runner.calls.length;
+      const res = outcome(await request(s, "reviewWorkbench", { snapshotId: read.snapshotId, action: "revert-unstaged" }, { repositoryId: v.repositoryId, repositoryGeneration: read.generation }));
+      const listed = res.result as { reason?: string; files?: { reason: string }[]; more?: number };
+      const trees = s.runner.calls.slice(from).filter((x) => x.arguments.includes("ls-tree")).length;
+      expect({ code: res.code, reason: listed.reason, count: (listed.files?.length ?? 0) + (listed.more ?? 0), trees }).toEqual({ code: "UNSUPPORTED_COMPARISON", reason: "index-flag", count: 50, trees: 1 });
     });
   });
 

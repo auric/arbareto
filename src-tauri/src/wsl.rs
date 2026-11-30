@@ -7005,7 +7005,8 @@ mod tests {
     /// The test writes into the distro and mounts as root, so it runs only in the distro of `ARBARETO_WSL_DISTRO` (T091).
     #[test]
     fn the_real_save_as_check_selects_the_distro_rule_and_refuses_the_repository_folders() {
-        use crate::save_as::{Place, Refusal as F, Save};
+        use crate::save_as::{Place, Refusal as F, Save, WriteEnd};
+        use std::sync::atomic::{AtomicBool, Ordering};
         /// Runs its step once: at `done`, or at its drop, also on a panic.
         struct Undo<S: FnMut() -> bool>(Option<S>);
         impl<S: FnMut() -> bool> Undo<S> {
@@ -7078,7 +7079,8 @@ mod tests {
             "set -e; r=$1 git=$2; rm -rf -- \"$r\"; mkdir -p -- \"$r\"; cd -- \"$r\"; ",
             "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; \"$git\" init -q wt; ",
             "\"$git\" -C wt -c user.name=a -c user.email=a@a commit -q --allow-empty -m a; ",
-            "\"$git\" -C wt worktree add -q ../lw; mkdir lw/sub lw/mnt other; ln -s lw rel; ln -s \"$r/lw\" abs"
+            "\"$git\" -C wt worktree add -q ../lw; mkdir lw/sub lw/mnt other; ln -s lw rel; ln -s \"$r/lw\" abs; ",
+            "mkdir -p other/d/e moving/sub staying/sub leaving/sub"
         );
         // The guards drop in reverse order, so an unmount runs before this removal.
         let cleanup = Undo(Some(|| shell("rm -rf -- \"$1\"", &[&root]).is_some()));
@@ -7091,26 +7093,27 @@ mod tests {
             format!("{root}/wt/.git"),
         ];
         let repository = roots.clone().map(|path| unc(&path));
+        let check = |installation: &Installation, linux: &str| {
+            let units = [unit(), unit()];
+            match save_check(
+                &host,
+                installation,
+                &operation,
+                units,
+                &roots,
+                linux,
+                &environment,
+            ) {
+                Some(false) => Ok(()),
+                Some(true) => Err(F::InRepository),
+                None => Err(F::Unreadable),
+            }
+        };
         let open_in = |installation: &Installation, folder: &Path, place: Place| {
-            let check = |linux: &str| {
-                let units = [unit(), unit()];
-                match save_check(
-                    &host,
-                    installation,
-                    &operation,
-                    units,
-                    &roots,
-                    linux,
-                    &environment,
-                ) {
-                    Some(false) => Ok(()),
-                    Some(true) => Err(F::InRepository),
-                    None => Err(F::Unreadable),
-                }
-            };
+            let check = |linux: &str| check(installation, linux);
             let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
                 Some((installation.distro.as_str(), &check));
-            Save::open_for(folder, place, &repository, wsl).err()
+            Save::open_for(folder, place, &repository, wsl, &AtomicBool::new(false)).err()
         };
         let open = |installation: &Installation, folder: &Path| {
             open_in(installation, folder, Place::One("a.txt".to_string()))
@@ -7163,6 +7166,70 @@ mod tests {
             ),
             inside.clone(),
         ));
+        // T093: one rule check per layout folder path. `stop_at` sets the stop in that check, as `cancel` or `closeJob` does.
+        let counted = |stop_at: Option<u32>| {
+            let (calls, stop) = (std::cell::Cell::new(0u32), AtomicBool::new(false));
+            let check = |linux: &str| {
+                calls.set(calls.get() + 1);
+                if stop_at == Some(calls.get()) {
+                    stop.store(true, Ordering::SeqCst);
+                }
+                check(&inst, linux)
+            };
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((inst.distro.as_str(), &check));
+            let items = [&["d", "a.txt"][..], &["d", "b.txt"], &["d", "e", "c.txt"]];
+            let place = Place::Many(
+                items
+                    .iter()
+                    .map(|item| item.iter().map(|name| name.to_string()).collect())
+                    .collect(),
+            );
+            let folder = unc(&format!("{root}/other"));
+            let got = Save::open_for(&folder, place, &repository, wsl, &stop).err();
+            (got, calls.get())
+        };
+        let dedupe = counted(None);
+        let stopped = counted(Some(2));
+        // T096: the write runs the `Rule::Wsl` check again on each existing folder that it opens. The chosen folder moves
+        // into the worktree over the share after `saveOpen`, while the action holds its handle.
+        // The twin: the same layout into an existing share folder that does not move writes both files.
+        let staying = {
+            let place = Place::Many(vec![
+                vec!["sub".to_string(), "a.txt".to_string()],
+                vec!["b.txt".to_string()],
+            ]);
+            let check = |linux: &str| check(&inst, linux);
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((inst.distro.as_str(), &check));
+            let folder = unc(&format!("{root}/staying"));
+            let stop = AtomicBool::new(false);
+            let mut save = Save::open_for(&folder, place, &repository, wsl, &stop).expect("ready");
+            let written = [save.write(0, b"a", true), save.write(1, b"b", true)];
+            (written, save.remove())
+        };
+        let move_to = |from: &str, to: &str| {
+            let place = Place::Many(vec![
+                vec!["sub".to_string(), "a.txt".to_string()],
+                vec!["b.txt".to_string()],
+            ]);
+            let check = |linux: &str| check(&inst, linux);
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((inst.distro.as_str(), &check));
+            let folder = unc(&format!("{root}/{from}"));
+            let stop = AtomicBool::new(false);
+            let mut save = Save::open_for(&folder, place, &repository, wsl, &stop).expect("ready");
+            // A move inside the distro fails the relative open of the write with STATUS_OBJECT_PATH_NOT_FOUND (research R8).
+            std::fs::rename(&folder, unc(&format!("{root}/{to}"))).expect("move over the share");
+            let written = save.write(0, b"a", true);
+            let removed = save.remove();
+            drop(save);
+            let left = shell("find \"$1/$2\" -mindepth 1 -printf '%P\n'", &[&root, to])
+                .map(|out| String::from_utf8_lossy(&out).into_owned());
+            (written, removed, left)
+        };
+        let moved = move_to("moving", "lw/moved");
+        let left_out = move_to("leaving", "other/left");
         let unpinned = Installation {
             realpath: None,
             ..inst.clone()
@@ -7216,6 +7283,46 @@ mod tests {
             println!("OBSERVATION T070: save-as {name} {got:?}");
             assert_eq!(got, expected, "{name}");
         }
+        println!("OBSERVATION T093: save-as dedupe {dedupe:?} stopped {stopped:?}");
+        assert_eq!(
+            dedupe,
+            (None, 3),
+            "the chosen folder, d, and d/e run one check each"
+        );
+        assert_eq!(
+            stopped,
+            (Some(F::Unreadable), 2),
+            "the stop fails the next open"
+        );
+        println!(
+            "OBSERVATION T096: save-as staying {staying:?} moved {moved:?} outside {left_out:?}"
+        );
+        assert_eq!(
+            staying,
+            ([Ok(()), Ok(())], 2),
+            "an existing share folder takes the write"
+        );
+        assert!(
+            matches!(
+                moved.0,
+                Err(WriteEnd::Refused(F::InRepository | F::Unreadable))
+            ),
+            "the write refuses the moved folder"
+        );
+        assert_eq!(
+            left_out,
+            (
+                Err(WriteEnd::Refused(F::Unreadable)),
+                0,
+                Some("sub\n".to_string())
+            ),
+            "a move outside the repository also fails closed"
+        );
+        assert_eq!(
+            (moved.1, moved.2.as_deref()),
+            (0, Some("sub\n")),
+            "nothing is written"
+        );
         let quiet: Vec<&(String, bool)> = symlinks
             .iter()
             .filter(|(name, _)| name == "rel" || name == "abs")

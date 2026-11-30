@@ -82,6 +82,23 @@ export function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: Obje
   return { type, oid: m[3]!, size: m[5] === "-" ? null : Number(m[5]) };
 }
 
+// The `-z -l` records of a multi-path `ls-tree`, by the latin1 key of each path. Null: a record that `treeRecord` refuses.
+export function treeRecords(out: Uint8Array, objectFormat: ObjectFormat): Map<string, "blob" | "tree" | "commit"> | null {
+  const found = new Map<string, "blob" | "tree" | "commit">();
+  for (let at = 0; at < out.length; ) {
+    const end = out.indexOf(NUL, at);
+    const record = out.subarray(at, end + 1);
+    const tab = record.indexOf(0x09);
+    if (end < 0 || tab < 0) return null;
+    const path = record.subarray(tab + 1, -1);
+    const parsed = treeRecord(record, path, objectFormat);
+    if (parsed === null || parsed === "none") return null;
+    found.set(latin1(path), parsed.type);
+    at = end + 1;
+  }
+  return found;
+}
+
 export interface BlameReaderOptions {
   runner: GitRunner;
   trust: Trust;

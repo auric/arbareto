@@ -26,6 +26,7 @@ import { NATIVE } from "../contracts/native-path";
 import { compareKeys, treeKey } from "../contracts/tree-order";
 import {
   attributeArgs,
+  blameTreeArgs,
   blobArgs,
   blobFilterProofArgs,
   blobHashProofArgs,
@@ -40,6 +41,7 @@ import {
   OID_HEX,
   statusArgs,
 } from "./commands";
+import { treeRecords } from "./blame";
 import { parsePatch, type PatchHunk } from "./diff-parser";
 import { HUNK_REFUSAL_REASONS, hunkEligibility, IndexFormatError, rawIndexEntries, type RawIndexEntry } from "./eligibility";
 import {
@@ -68,7 +70,7 @@ import { contextOf, latin1, readBounded, strictUtf8 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
 import { autocrlfOf, blobId, restoreEol, reverseLines } from "./revert-bytes";
-import type { LimitName } from "./snapshot";
+import type { Head, LimitName } from "./snapshot";
 import { policyOf } from "./status";
 import { createStatusParser, statusCollector } from "./status-parser";
 import { parseAttributes, parseEolListing, SUPPORT_ATTRIBUTES, SUPPORT_REASONS, type EolInfo, type SupportAttributes } from "./support";
@@ -393,10 +395,60 @@ export async function targetFacts(ctx: WorkbenchContext, targets: readonly { pat
   };
 }
 
+// Research R8 GAP T082 (T097): an intent-to-add entry without its working file and without a HEAD file shows `.D`, as a deleted file does.
+// The raw index bytes hold the exact flag. Without them, an ordinary `.D` record is intent-to-add exactly when the HEAD of its read is unborn,
+// or when that HEAD tree has no blob or gitlink at the path: Git v2.55.0 gives every other visible stage-0 entry X `A` or `R`
+// (`do_oneway_diff`, diff-lib.c :453-459; `wt_status_collect_changes_initial`, wt-status.c :742, :755). One `ls-tree` runs per path batch.
+// Only a path with valid names reaches a pathspec (005 contract Δ3).
+export async function withIntentToAdd(ctx: WorkbenchContext, entries: readonly ChangeEntry[], head: Head, raw: unknown): Promise<Fact<ChangeEntry[]> | Refused> {
+  const open = new Set(entries.filter((e) => e.xy === ".D" && e.flags?.intentToAdd === false && namesOf(bytesOf(e.pathBytes)) !== null));
+  if (open.size === 0) return { value: [...entries] };
+  const keyOf = (e: ChangeEntry) => latin1(bytesOf(e.pathBytes));
+  let flagged: Set<string>;
+  if (raw instanceof Uint8Array) {
+    try {
+      flagged = new Set(rawIndexEntries(raw, ctx.workspace.objectFormat).entries.flatMap((e) => (e.intentToAdd ? [latin1(e.path)] : [])));
+    } catch (error) {
+      if (error instanceof IndexFormatError) return { code: "MALFORMED_GIT_OUTPUT" };
+      throw error;
+    }
+  } else if (head.state === "unborn") flagged = new Set([...open].map(keyOf));
+  else {
+    const files = await headFiles(ctx, head.oid, [...open].map((e) => bytesOf(e.pathBytes)));
+    if (!("value" in files)) return files;
+    flagged = new Set([...open].map(keyOf).filter((key) => !files.value.has(key)));
+  }
+  return { value: entries.map((e) => (open.has(e) && flagged.has(keyOf(e)) ? { ...e, flags: { ...e.flags!, intentToAdd: true } } : e)) };
+}
+
+// git-ls-tree(1) `-z -l` of `paths` in the tree of `oid`: the paths that hold a blob or a gitlink. A batch prints at most one record per path.
+async function headFiles(ctx: WorkbenchContext, oid: string, paths: readonly Uint8Array[]): Promise<Fact<Set<string>> | Refused> {
+  const objectFormat = ctx.workspace.objectFormat;
+  const args = (texts: string[]) => blameTreeArgs(oid, objectFormat, ...texts);
+  const batches = pathBatches(ctx, paths, args);
+  if (batches === null) return unavailable("path");
+  const files = new Set<string>();
+  for (const batch of batches) {
+    const out = createCollector({ maxBytes: MUTATION_RAW_INDEX_BYTES });
+    const step = await stepOf(ctx, args(batch), out);
+    if (!("exit" in step)) return step;
+    if (out.limited) return { code: "OUTPUT_LIMIT", reason: "MUTATION_RAW_INDEX_BYTES" };
+    if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+    const records = treeRecords(out.take(), objectFormat);
+    if (records === null) return { code: "MALFORMED_GIT_OUTPUT" };
+    for (const [key, type] of records) if (type !== "tree") files.add(key);
+  }
+  return { value: files };
+}
+
 // Data-model §2 and §3, plan.md D5 and D6: the whole-file plans of `entries`, with the D2 refusal order per file.
-async function wholeFiles(ctx: WorkbenchContext, common: Common, entries: readonly ChangeEntry[], source: "index" | "head"): Promise<{ files: FilePlan[]; attributes: RevertBound["attributes"] } | Refused | Failure | Stop> {
+// `head` and `raw`: the HEAD of the shown read and the raw index bytes of the review, for `withIntentToAdd`.
+async function wholeFiles(ctx: WorkbenchContext, common: Common, shown: readonly ChangeEntry[], source: "index" | "head", head: Head, raw: unknown): Promise<{ files: FilePlan[]; attributes: RevertBound["attributes"] } | Refused | Failure | Stop> {
   // Contract §4 "Comparison limits": a snapshot with a fingerprint keeps the index flags of every tracked entry.
-  if (entries.some((e) => e.flags === undefined || e.modes === undefined || e.oids === undefined)) return { code: "MALFORMED_GIT_OUTPUT" };
+  if (shown.some((e) => e.flags === undefined || e.modes === undefined || e.oids === undefined)) return { code: "MALFORMED_GIT_OUTPUT" };
+  const flagged = await withIntentToAdd(ctx, shown, head, raw);
+  if (!("value" in flagged)) return flagged;
+  const entries = flagged.value;
   // Data-model §3 `source`: the entry that `checkout-index --temp` writes. A staged new file has none, so its working file stays (spec FR-021).
   const candidates = byTree(entries.map((entry) => ({ entry, path: bytesOf(entry.pathBytes), names: namesOf(bytesOf(entry.pathBytes)), src: entryAt(entry, source === "head" ? 0 : 1) })));
   const readable = candidates.filter((c) => c.names !== null);
@@ -561,7 +613,7 @@ async function observeRevert(ctx: WorkbenchContext, p: Payload, common: Common):
     }
   }
   if (entries.length + reasons.length > MULTI_FILE_ACTION_FILES) return unavailable("limit");
-  const planned = await wholeFiles(ctx, common, entries, p.action === "revert-files" ? "head" : "index");
+  const planned = await wholeFiles(ctx, common, entries, p.action === "revert-files" ? "head" : "index", s.head, index.value.raw);
   if (!("files" in planned)) {
     if (reasons.length === 0 || !("refused" in planned) || planned.result?.files === undefined) return reasons.length === 0 ? planned : fileRefusal(reasons, []);
     return fileRefusal(reasons, planned.result.files as { path: string; reason: string }[]);

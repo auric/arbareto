@@ -290,7 +290,8 @@ describe("Save as frames (contract Δ4)", () => {
   }, TIMEOUT_MS);
 
   // Contract Δ7: Cancel before `saveClose done` gives `{removed}`; Cancel after `saveClose done` went out gives `{saved}`, because the files exist.
-  caseTest(TASK, "Cancel at the last saveWrite sends saveClose cancel and gives canceled {removed}; Cancel during saveClose done gives canceled {saved}", SHELL, async () => {
+  // T093: Cancel while `saveOpen` waits ends the wait at once (the shell stops its layout walk), and the action ends by `saveClose cancel`.
+  caseTest(TASK, "Cancel during saveOpen or at the last saveWrite sends saveClose cancel and gives canceled {removed}; Cancel during saveClose done gives canceled {saved}", SHELL, async () => {
     const t = tools("cancel-end");
     const { repo, c1 } = repoOf("cancel-end");
     await withTools(
@@ -300,6 +301,7 @@ describe("Save as frames (contract Δ4)", () => {
         const v = await viewOf(service, repo);
         const l = await listingOf(service, v, c1);
         for (const [at, expected, close] of [
+          ["open", { removed: 2 }, "cancel"],
           ["last-write", { removed: 2 }, "cancel"],
           ["close", { saved: 2 }, "done"],
         ] as const) {
@@ -309,12 +311,18 @@ describe("Save as frames (contract Δ4)", () => {
           service.runner.inject.save = async (frame) => {
             const last = frame.type === "saveWrite" && frame.item === 1 && frame.end === true;
             if ((at === "last-write" && last) || (at === "close" && frame.type === "saveClose")) await service.cancel(operationId);
+            if (at === "open" && frame.type === "saveOpen") {
+              await service.cancel(operationId);
+              // The shell sends no `saveOpen` reply after a stop.
+              return new Promise(() => {});
+            }
             if (frame.type !== "saveClose") return undefined;
             return frame.end === "done" ? { result: "saved", count: 2 } : { result: "removed", count: 2 };
           };
           const r = checked(await service.response(requestId));
           service.runner.inject.save = null;
-          expect({ at, ...outcome(r), close: saveFrames(service, before).filter((f) => f.type === "saveClose").map((f) => f.end) }).toEqual({ at, state: "canceled", code: "CANCELED", result: expected, close: [close] });
+          const frames = saveFrames(service, before);
+          expect({ at, ...outcome(r), close: frames.filter((f) => f.type === "saveClose").map((f) => f.end), writes: frames.some((f) => f.type === "saveWrite") }).toEqual({ at, state: "canceled", code: "CANCELED", result: expected, close: [close], writes: at !== "open" });
         }
       },
       extra(),

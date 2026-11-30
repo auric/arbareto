@@ -398,7 +398,16 @@ struct State {
     shadows: HashMap<String, Shadow>,
     /// Feature 013 contract Δ4: the steps of each Save as action, by `operationId`, from `saveOpen` to `saveClose`.
     /// A `closeJob` or a service exit drops the sender, and the worker then removes what the action created.
-    saves: HashMap<String, mpsc::Sender<SaveStep>>,
+    saves: HashMap<String, SaveAction>,
+}
+
+/// Feature 013 contract Δ4: the frame side of one Save as action.
+struct SaveAction {
+    steps: mpsc::Sender<SaveStep>,
+    /// The `callId` of `saveOpen`. A `cancel` of it sets `stop`.
+    open_call: String,
+    /// Contract §6 "Walks": `cancel` and `closeJob` stop the layout walk of `saveOpen`, and no `saveOpen` reply follows.
+    stop: Arc<AtomicBool>,
 }
 
 /// Feature 013 contract Δ4: one `saveWrite` or `saveClose` frame for the worker of its action.
@@ -1745,7 +1754,15 @@ impl ProcessRequests {
             self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
         }
         let (steps, received) = mpsc::channel();
-        state.saves.insert(operation_id.to_string(), steps);
+        let stop = Arc::new(AtomicBool::new(false));
+        state.saves.insert(
+            operation_id.to_string(),
+            SaveAction {
+                steps,
+                open_call: call_id.to_string(),
+                stop: Arc::clone(&stop),
+            },
+        );
         drop(state);
         let (generation, call, operation) = (
             self.current(),
@@ -1765,6 +1782,7 @@ impl ProcessRequests {
                 &repository,
                 wsl,
                 &received,
+                &stop,
             );
         });
         Ok(())
@@ -1810,6 +1828,7 @@ impl ProcessRequests {
         repository: &[PathBuf; 3],
         wsl: Option<(&wsl::Installation, &[String; 3])>,
         steps: &mpsc::Receiver<SaveStep>,
+        stop: &AtomicBool,
     ) {
         // The action keeps the rule until `saveClose`, because each write checks the folders that it opens.
         let check;
@@ -1820,12 +1839,15 @@ impl ProcessRequests {
             }
             None => None,
         };
-        let opened = save_as::Save::open_for(folder, place, repository, rule);
-        self.send(
-            generation,
-            reply::save_open(call_id, opened.as_ref().map(|_| ())),
-        );
-        let mut save = opened.ok();
+        let opened = save_as::Save::open_for(folder, place, repository, rule, stop);
+        let mut save = None;
+        if !stop.load(Ordering::SeqCst) {
+            self.send(
+                generation,
+                reply::save_open(call_id, opened.as_ref().map(|_| ())),
+            );
+            save = opened.ok();
+        }
         // The files and folders that a `limit` or an `error` reply removed, for the `saveClose` count.
         let mut removed = 0;
         while let Ok(step) = steps.recv() {
@@ -1875,11 +1897,12 @@ impl ProcessRequests {
         let item = usize::try_from(request.item).map_err(|_| INVALID)?;
         let state = self.state();
         check_active(&state, request.operation_id.as_str())?;
-        let steps = state
+        let action = state
             .saves
             .get(request.operation_id.as_str())
             .ok_or(INVALID)?;
-        steps
+        action
+            .steps
             .send(SaveStep::Write {
                 call_id: call_id.to_string(),
                 item,
@@ -1893,11 +1916,12 @@ impl ProcessRequests {
     fn save_close(&self, request: &frame::SaveClose, call_id: &str) -> Result<(), Code> {
         let mut state = self.state();
         check_active(&state, request.operation_id.as_str())?;
-        let steps = state
+        let action = state
             .saves
             .remove(request.operation_id.as_str())
             .ok_or(INVALID)?;
-        steps
+        action
+            .steps
             .send(SaveStep::Close {
                 call_id: call_id.to_string(),
                 done: matches!(request.end, frame::SaveCloseEnd::Done),
@@ -3581,6 +3605,9 @@ impl ProcessRequests {
         if let Some(walk) = state.walks.get(call_id).filter(|walk| walk.stoppable) {
             let _ = walk.events.send(WalkEvent::Stop);
         }
+        if let Some(save) = state.saves.values().find(|save| save.open_call == call_id) {
+            save.stop.store(true, Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -4946,7 +4973,9 @@ impl ProcessRequests {
         }
         deactivate(&mut state, operation_id);
         // Feature 013 contract Δ4: the worker of a Save as action removes what it created.
-        state.saves.remove(operation_id);
+        if let Some(save) = state.saves.remove(operation_id) {
+            save.stop.store(true, Ordering::SeqCst);
+        }
         // Feature 005 contract Δ6: a preview operation's shadow folder goes when the operation ends.
         let shadows = take_shadows_of(&mut state, operation_id);
         // Feature 003 contract Δ6: the end of a clone operation releases its contexts and its close prompt name.
@@ -18145,6 +18174,49 @@ pub(crate) mod tests {
         assert_eq!(
             save(&wsl.harness, close),
             json!({ "type": "saveClose", "result": "removed", "count": 0 })
+        );
+    }
+
+    /// T093: a `cancel` or `closeJob` sets the stop of the action. A walk that ends stopped sends no `saveOpen` reply
+    /// (001 §6 "Walks"), and a later `saveClose cancel` gives `removed` 0.
+    #[test]
+    fn a_stopped_save_open_sends_no_reply_and_save_close_cancel_removes_nothing() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("stopped-save-out");
+        std::fs::create_dir_all(out.join("sub")).expect("out");
+        let git = workspace.worktree.join(".git");
+        let repository = [workspace.worktree.clone(), git.clone(), git];
+        let place = save_as::Place::Many(vec![
+            vec!["sub".to_string(), "a.txt".to_string()],
+            vec!["b.txt".to_string()],
+        ]);
+        let (open, close) = (uuid(), uuid());
+        let (steps, received) = mpsc::channel();
+        steps
+            .send(SaveStep::Close {
+                call_id: close.clone(),
+                done: false,
+            })
+            .expect("queued");
+        let generation = harness.requests.current();
+        harness.requests.save_worker(
+            generation,
+            &open,
+            &uuid(),
+            &out,
+            place,
+            &repository,
+            None,
+            &received,
+            &AtomicBool::new(true),
+        );
+        let mut reply = harness.reply(&close);
+        reply.as_object_mut().expect("object").remove("callId");
+        assert_eq!(reply, closed("removed", 0));
+        assert!(
+            harness.replies_for(&open).is_empty(),
+            "a stopped saveOpen gets no reply"
         );
     }
 

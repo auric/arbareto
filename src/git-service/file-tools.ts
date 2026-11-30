@@ -600,7 +600,10 @@ export function createFileTools(o: FileToolsOptions) {
           if (end.kind === "failed" && end.code === "WORKBENCH_UNAVAILABLE" && "error" in (end.value as object)) return failed("WORKBENCH_UNAVAILABLE", { ...(end.value as object), removed: closed.count });
           return end;
         };
-        const opened = await o.runner.saveOpen({ operationId: r.operationId, repositoryId: w.repositoryId, repository: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory }, ...place! });
+        // `ask` sends no `saveOpen` for an aborted signal, so the shell holds no action. Nothing runs between this check and the send.
+        if (r.signal.aborted) return { kind: "canceled", value: { removed: 0 } };
+        const opened = await o.runner.saveOpen({ operationId: r.operationId, repositoryId: w.repositoryId, repository: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory }, ...place! }, r.signal);
+        if ("stop" in opened) return await cancel({ kind: "canceled" });
         if (opened.result === "refused") return await cancel(opened.reason === "limit" ? failed("OUTPUT_LIMIT") : failed("WORKBENCH_UNAVAILABLE", opened.reason === "exists" ? { reason: "exists", paths: opened.paths, more: opened.more } : { reason: opened.reason }));
         if (opened.result === "error") return await cancel(local(opened.code));
         let folder: string;

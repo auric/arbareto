@@ -310,10 +310,11 @@ export interface TerminalRequest {
 export type TerminalReply = { result: "started" } | PuttyFailed;
 
 // Feature 003 contract Δ6: the private requests of `sync`, `clone`, and `connectInTerminal`. Only a Windows service sends `pageant` and `terminal`.
-// Feature 013 contract Δ4. Each request gets exactly one reply, and the service sends no `cancel` for them: Save as ends by `saveClose`.
+// Feature 013 contract Δ4. Each request gets exactly one reply, and Save as ends by `saveClose`.
+// T093: an abort of `signal` sends `cancel` for `saveOpen`, which stops the layout walk with no reply (contract §6 "Walks").
 export interface FileToolsRunner {
   shellOpen(request: ShellOpenRequest): Promise<ShellOpenResult>;
-  saveOpen(request: SaveOpenRequest): Promise<SaveOpenResult>;
+  saveOpen(request: SaveOpenRequest, signal: AbortSignal): Promise<SaveOpenResult | WalkStop>;
   saveWrite(request: SaveWriteRequest): Promise<SaveWriteResult>;
   saveClose(request: SaveCloseRequest): Promise<SaveCloseResult>;
   fileMove(request: FileMoveRequest): Promise<FileMoveResult>;

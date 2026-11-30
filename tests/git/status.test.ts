@@ -351,6 +351,41 @@ describe("F10 conflicts and index flags", () => {
       }),
     TIMEOUT_MS,
   );
+
+  // 013 T082: Git v2.55.0 hides an intent-to-add entry from the HEAD-to-index diff and adds it in the index-to-worktree diff.
+  caseTest(
+    "T082",
+    "F10 intent-to-add forms DA and DD carry the flag of the index bytes, and .R keeps its rename remedy",
+    ["shell-double"],
+    () =>
+      withService("t082-ita-forms", async (service) => {
+        const git = gitPath();
+        const repo = f(buildF10(git, "t082-ita-forms", "flags"));
+        const same = "rename source line\nsecond line\nthird line\n";
+        put(repo, "da.txt", "da\n");
+        put(repo, "dd.txt", "dd\n");
+        put(repo, "src.txt", same);
+        ownedGit(git, FIXTURE_ROOT, repo, ["add", "--", "da.txt", "dd.txt", "src.txt"]);
+        ownedGit(git, FIXTURE_ROOT, repo, ["commit", "-q", "--no-verify", "-m", "forms"]);
+        ownedGit(git, FIXTURE_ROOT, repo, ["rm", "-q", "--cached", "--", "da.txt", "dd.txt"]);
+        ownedGit(git, FIXTURE_ROOT, repo, ["add", "-N", "--", "da.txt", "dd.txt"]);
+        rmSync(join(repo, "dd.txt"));
+        renameSync(join(repo, "src.txt"), join(repo, "dst.txt"));
+        ownedGit(git, FIXTURE_ROOT, repo, ["add", "-N", "--", "dst.txt"]);
+        const result = await readSucceeded(service, repo);
+        const xy = (path: string) => [...new Set(result.entries.filter((e) => e.path === path).map((e) => e.xy))];
+        expect({ da: xy("da.txt"), dd: xy("dd.txt"), dst: xy("dst.txt") }).toEqual({ da: ["DA"], dd: ["DD"], dst: [".R"] });
+        const oracle = new Map(indexEntries(git, repo).filter((e) => e.stage === 0).map((e) => [b64(e.path), e.intentToAdd]));
+        expect(["da.txt", "dd.txt", "dst.txt"].map((p) => oracle.get(b64(p)))).toEqual([true, true, true]);
+        // The worktree rename `.R` keeps the 001 add remedy (comparison.test.ts T093), so the snapshot leaves its flag unset.
+        for (const e of result.entries) {
+          if (!oracle.has(e.pathBytes)) continue;
+          const want = e.path === "dst.txt" ? false : oracle.get(e.pathBytes)!;
+          expect({ path: e.path, ita: e.flags.intentToAdd }).toEqual({ path: e.path, ita: want });
+        }
+      }),
+    TIMEOUT_MS,
+  );
 });
 
 describe("F05 submodules (contract §7)", () => {

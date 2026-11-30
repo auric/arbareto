@@ -70,7 +70,7 @@ const textOf = (w: { wsl?: unknown }, bytes: Uint8Array): string => {
 };
 
 // git-ls-tree(1) `--long`: `<mode> SP <type> SP <oid> SP <size> TAB <path> NUL`. builtin/ls-tree.c prints the size with `%7s`, and `-` for a tree or a gitlink.
-function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string; size: number | null } | "none" | null {
+export function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string; size: number | null } | "none" | null {
   if (out.length === 0) return "none";
   const tab = out.indexOf(0x09);
   if (tab < 0 || out[out.length - 1] !== NUL || out.indexOf(NUL) !== out.length - 1) return null;

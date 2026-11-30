@@ -390,14 +390,13 @@ describe("stop-tracking (plan.md D9, spec FR-041, FR-042)", () => {
       g(repo, ["commit", "-q", "--no-verify", "-m", "C"]);
       expect(await refusedMove(service, repo, text(repo, ["rev-parse", "HEAD"]).trim(), stopTracking("sm"))).toEqual(unavailableOf("submodule"));
 
-      // `DA`: intent-to-add for a path that HEAD holds. The native route reads the flag from the index bytes.
-      // The snapshot record has X = `D`, so a WSL route, which reads no index bytes, refuses `staged` (research R8, T082).
+      // `DA`: intent-to-add for a path that HEAD holds. The native route reads the flag from the index bytes, and the snapshot reads it from X = `D` (T082).
       const da = fixture("stop-da");
       g(da.repo, ["rm", "-q", "--cached", "--", "f.txt"]);
       g(da.repo, ["add", "-N", "--", "f.txt"]);
       expect(await refusedMove(service, da.repo, da.c, stopTracking("f.txt"))).toEqual(unavailableOf("index-flag"));
       const records = (await readOk(service, (await service.register(da.repo)).repositoryId)).entries.filter((e) => e.pathBytes === b64("f.txt"));
-      expect({ records: records.length > 0, x: [...new Set(records.map((e) => e.xy?.[0]))], flag: records.some((e) => e.flags.intentToAdd) }).toEqual({ records: true, x: ["D"], flag: false });
+      expect({ records: records.length > 0, x: [...new Set(records.map((e) => e.xy?.[0]))], flag: records.some((e) => e.flags.intentToAdd) }).toEqual({ records: true, x: ["D"], flag: true });
 
       const flags = fixture("stop-flags");
       g(flags.repo, ["update-index", "--assume-unchanged", "--", "f.txt"]);

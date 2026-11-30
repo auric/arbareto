@@ -8,9 +8,11 @@
 import { FileIdentity, PhysicalIdentity, WslIdentity } from "../contracts/channel";
 import type { ErrorCode } from "../contracts/errors";
 import { GITLINK } from "../contracts/git-mode";
-import { attributeArgs, statusNoRenamesArgs } from "./commands";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
+import { treeRecord } from "./blame";
+import { attributeArgs, blameTreeArgs, statusNoRenamesArgs } from "./commands";
 import { IndexFormatError, rawIndexEntries } from "./eligibility";
-import { RunnerRefusal, type FileFact, type FileMoveResult } from "./git-runner";
+import { createCollector, RunnerRefusal, type FileFact, type FileMoveResult } from "./git-runner";
 import { indexListing } from "./history-revert";
 import { canonicalIndex, isStop, PROFILE_TEXTS, settled, stepOf, type Fact, type Failure, type PrepareOptions, type Stop } from "./hunk-publish";
 import { NO_FILE } from "./identity";
@@ -18,8 +20,8 @@ import { prepareFiles, type Admitted, type FileItem } from "./multi-publish";
 import { contextOf, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import { attributesOf, b64, bytesOf, factsOf, indexEntriesOf, lockRefusal, namesOf, nativePath, pathBatches, publishIndexPart, revertEligibility, sameEntry, STALE, type Entry, type PartEnd, type Snapshot } from "./revert";
-import type { LimitName } from "./snapshot";
-import { policyOf, type parseIndexListing } from "./status";
+import type { Head, LimitName } from "./snapshot";
+import { intentToAddRecord, policyOf, type parseIndexListing } from "./status";
 import { createStatusParser, statusCollector } from "./status-parser";
 import { registerWorkbenchAction, type Common, type Observation, type PayloadOf, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
@@ -115,30 +117,39 @@ async function frameOf(ctx: WorkbenchContext, p: Payload, common: Common, row: {
   // The snapshot refused unmerged paths, so an entry above stage 0 is a changed index.
   if (own.length !== 1 || own[0]!.stage !== 0) return STALE;
   if (intentToAdd === undefined) {
-    const read = await intentToAddOf(ctx, row.path);
+    const read = await intentToAddOf(ctx, row.path, common.head);
     if (!("value" in read)) return read;
     intentToAdd = read.value;
   }
   return { s, path: row.path, names: row.names, entry: own[0]!, listed: listed.value, index: index.value.digest, policyFingerprint, intentToAdd };
 }
 
-// The intent-to-add flag of a stage-0 entry from a status record of its path, without rename detection.
-// Git v2.55.0: `wt_status_collect_changes_index` and `wt_status_collect_changes_worktree` (wt-status.c) set `ita_invisible_in_index`.
-// `do_oneway_diff` then drops an intent-to-add entry, and `run_diff_files` (diff-lib.c) gives it an add with a null index side.
-// So only an intent-to-add entry gives a porcelain v2 record with `mI` 000000 (`.A` and `DA`) while `ls-files` lists the path at stage 0.
-// Rename detection pairs that add with a deleted path, and `wt_status_collect_changed_cb` then puts the source mode in `mI` (`.R`, `DR`).
-async function intentToAddOf(ctx: WorkbenchContext, path: Uint8Array): Promise<Fact<boolean> | Refused> {
+// The intent-to-add flag of a stage-0 entry from a status record of its path, without rename detection (`intentToAddRecord`).
+// A `.D` record also needs the HEAD tree: Git v2.55.0 gives a visible stage-0 entry without a non-tree HEAD entry X `A`.
+// Sources: `do_oneway_diff` (diff-lib.c :453-459) and `wt_status_collect_changes_initial` (wt-status.c :742, :755) for an unborn HEAD.
+async function intentToAddOf(ctx: WorkbenchContext, path: Uint8Array, head: Head): Promise<Fact<boolean> | Refused> {
+  const objectFormat = ctx.workspace.objectFormat;
   const args = (texts: string[]) => [...statusNoRenamesArgs(), "--", ...texts];
   const batch = pathBatches(ctx, [path], args)?.[0];
   if (batch === undefined) return unavailable("path");
-  const parser = createStatusParser(ctx.workspace.objectFormat);
+  const parser = createStatusParser(objectFormat);
   const step = await stepOf(ctx, args(batch), statusCollector(parser));
   if (!("exit" in step)) return step;
   const parsed = parser.end();
   if (parsed.state === "limited") return { code: "OUTPUT_LIMIT", reason: parsed.reason as LimitName };
   if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
   if (parsed.state === "failed") return { code: "MALFORMED_GIT_OUTPUT" };
-  return { value: parsed.records.some((r) => r.kind === "ordinary" && r.modes[1] === "000000" && same(r.path.bytes, path)) };
+  const record = parsed.records.find((r) => r.kind === "ordinary" && same(r.path.bytes, path));
+  if (record?.kind !== "ordinary") return { value: false };
+  if (record.xy !== ".D") return { value: intentToAddRecord(record) };
+  if (head.state === "unborn") return { value: true };
+  const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const tree = await stepOf(ctx, blameTreeArgs(head.oid, objectFormat, batch[0]!), out);
+  if (!("exit" in tree)) return tree;
+  if (tree.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const entry = out.limited ? null : treeRecord(out.take(), path, objectFormat);
+  if (entry === null) return { code: "MALFORMED_GIT_OUTPUT" };
+  return { value: entry === "none" || entry.type === "tree" };
 }
 
 // Contract §6 "Process fields": the physical identity of each path. `absent` names a path that the open did not find.

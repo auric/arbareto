@@ -199,7 +199,7 @@ Feature 001 rules stay in force unless a requirement here replaces them. FR-008 
 - **FR-037**: Next match and Previous match MUST move the selection across the whole history. This includes rows that did not load yet. They MUST load the rows up to the target with visible progress and Cancel.
 - **FR-038**: At the first or the last match, Previous match or Next match MUST keep the selection. The view MUST state that no earlier or later match exists. The selection MUST NOT wrap.
 - **FR-039**: While the search runs, the match count MUST state that more matches can follow. When the search ends, the count MUST become final and state that.
-- **FR-040**: Next match and Previous match MUST have keyboard shortcuts and accessible names.
+- **FR-040**: Next match and Previous match MUST have keyboard shortcuts and accessible names. Superseded in part by 013 (2026-11-25): F3 and Shift+F3 keep the match meaning outside the file-list and diff scopes of 013 FR-021. In those scopes, F3 opens the diff tool, and Shift+F3 does nothing.
 
 #### Modes and selection
 

@@ -276,6 +276,24 @@ describe("T070 the file tools in the distro (spec US7, SC-011)", () => {
     });
   });
 
+  W("stop-tracking refuses an intent-to-add entry without its working file with index-flag, and keeps a deleted empty file of HEAD (T095)", async (w) => {
+    // C deleted z.txt, so its intent-to-add entry shows `.D`. HEAD holds x.txt, so its entry shows `DD`. e.txt is an empty file of HEAD.
+    const { r, oids } = build(w, "ita-deleted", { "z.txt": "z\n", "x.txt": "x\n", "e.txt": "", "keep.txt": "k\n" }, { "z.txt": null });
+    put(r, "z.txt", "z\n");
+    git(r, ["rm", "-q", "--cached", "--", "x.txt"]);
+    git(r, ["add", "-N", "--", "x.txt", "z.txt"]);
+    sh(w, 'rm -- "$1" "$2" "$3"', ["e.txt", "x.txt", "z.txt"].map((p) => owned(r, `${r.dir}/${p}`)));
+    // The precondition: status gives the entry of z.txt and the entry of e.txt the same fields.
+    const status = gitOut(r.h, r.dir, ["status", "--porcelain=v2", "-z", "--no-renames"]);
+    const fields = Object.fromEntries(nul(status).filter((rec) => rec.startsWith("1 ")).map((rec) => [rec.split(" ").at(-1)!, rec.split(" ").slice(1, 8).join(" ")]));
+    expect({ same: fields["e.txt"] === fields["z.txt"], e: fields["e.txt"]?.slice(0, 2), x: fields["x.txt"]?.slice(0, 2) }).toEqual({ same: true, e: ".D", x: "DD" });
+    await withTools(w, "t095-ita-deleted", async (s) => {
+      const v = await viewOf(s, r);
+      for (const path of ["z.txt", "x.txt"]) expect({ path, stop: outcome(await reviewOf(s, v, oids[0], stopTracking(path))) }).toMatchObject({ path, stop: unavailable("index-flag") });
+      expect(outcome(await reviewOf(s, v, oids[0], stopTracking("e.txt")))).toMatchObject({ state: "succeeded", code: undefined });
+    });
+  });
+
   W("openDifftool: the stub gets each variant's sides from the distro Git with GIT_EDITOR=:, and the exec-path check uses test -f", async (w) => {
     const P = "one\ntwo\n";
     const C = "one\nTWO\n";

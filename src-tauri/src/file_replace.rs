@@ -1177,6 +1177,7 @@ pub(crate) fn check_move(
     identity: (&str, &str),
     stop: &AtomicBool,
 ) -> Result<MoveChecked, MoveResult> {
+    // `file_move` gives the names of `file_facts::below`, which are never empty. So neither `ok_or` arm runs.
     let ((source_name, source_folders), (target_name, target_folders)) = (
         from.split_last().ok_or(MoveResult::Identity)?,
         to.split_last().ok_or(MoveResult::Invalid)?,

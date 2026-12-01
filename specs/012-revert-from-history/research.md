@@ -1045,6 +1045,70 @@ Controls:
 - The old `readUninstallEntry()` in `locateInstalledApp`: the new case is red at the `locateInstalledApp()` check.
 - After each restore, `installed-app.ts` and `sync-harness.ts` had their SHA-256 from before the controls (b6b619a0… and 75b9d379…).
 
+### T090, T092, and T073 (2026-12-01)
+
+Decision for T090 (main session, 2026-12-01; the user may veto it): option (a), applied as far as it goes. 5 diff lines do not fit at 720x480 while the list keeps one row and the file list keeps its 50% cap. So the rule gives the diff the most height that option (a) allows: 3.7 lines on M-R. The file list cap and the minimum window size do not change.
+
+Rule (`Workbench.tsx`, constrained branch, Changes tab open): the History section keeps `height` = heading + `historyFit` list minimum. It also gets `maxHeight: calc(100% - changesDockMin)` and `minHeight` = heading + one row. CSS `min-height` wins over `max-height`, so the list never goes below one row.
+
+- `changesDockMin` (`profiles.ts` `metrics`) = 1 + `paneHeading` + `dockTabRow` + 2 × (`paneHeading` + 5 × `diffLine`) = 329 DIPs in compact density at 100% text. The 1 is the Dock top border. The file list can take half of the Dock body, so the diff heading and the 5 lines count twice.
+- `dockTabRow` = 32: the `h-8` tab list of `src/frontend/components/ui/tabs.tsx`. The root font size stays 16 px at every text scale.
+- `diffLine` = 20: the `--diffs-line-height` fallback of the `@pierre/diffs` style. The app does not set that variable.
+- At 720 DIPs wide, 5 lines fit from a window height of about 533 px (derived from the 720x480 column read).
+
+T092 (`Workbench.tsx`): `detailsInDock` now includes the blame view while it shows the details of its selected line. The Commit-tab rule of T089 applies there: the History section (it holds the blame view) keeps its list minimum, and the Dock becomes `flex: 0 1 auto`. `changesOpen` excludes the blame view.
+
+T073 (`CommitChanges.tsx` `hunkItems`, user decision 2026-12-01: hide): a selection of context lines only gets no line item. A selection that does not map (`changeRows` null) keeps the old item with its reason.
+
+Packaged case `inspection-packaged.test.ts` "012 T088" (CDP, compact, text scale 1). The 900x760 and Commit-tab checks are unchanged. T090 sizes: 720x480; 720 × the height where the list sits between one row and its minimum (630, from the 720x480 column read and the metrics); 960x799 (one DIP below the narrow floor). T092: the blame view of the 200-line message commit at 900x760.
+
+History / Dock / diff scroller in px:
+
+| Size | Commit | fix3 | fix4 | fix5 |
+| --- | --- | --- | --- | --- |
+| 720x480 | M-R | 252 / 82.4 / 0 | 58 / 276.4 / 73.8 (3.7 lines) | same as fix4 |
+| 720x480 | 2,000 lines | 252 / 82.4 / 0 | 58 / 276.4 / 76.8 (3.8 lines) | same as fix4 |
+| 720x630 | M-R | 252 / 232.8 / 52.0 | 155.8 / 329.0 / 100.1 (5.0 lines) | same as fix4 |
+| 720x630 | 2,000 lines | 252 / 232.8 / 52.0 | 155.8 / 329.0 / 129.4 | same as fix4 |
+| 960x799 | M-R | 252 / 401.6 / 136.4 | same as fix3 | same as fix3 |
+| 960x799 | 2,000 lines | 252 / 401.6 / 202.0 | same as fix3 | same as fix3 |
+| 900x760 | M-R | 252 / 362.4 / 116.8 | same as fix3 | same as fix3 |
+| 900x760 | 2,000 lines | 252 / 362.4 / 162.8 | same as fix3 | same as fix3 |
+
+T092 blame view with the 200-line message (900x760): fix4 History 0 px, Dock 3,820.8 px, body not scrollable. fix5 History 252 px, Dock 362.4 px, the body scrolls to line 200. The document stays 760/760 on both.
+
+Runs (one gate wait and one full-run lock per drive; a dry run with a filter that matched no case printed `ORIGIN` with the expected copy before each copy's runs; each run had the guard on the first app `ORIGIN` line; no OS input; scratch profile; no WSL; installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after):
+
+- "012 T088": red on fix3 (0 pass, 1 fail; T090 sizes), green on fix4 (1 pass). Red on fix4 (0 pass, 1 fail; T092), green on fix5 (1 pass).
+- Style case `workbench-mount.test.tsx` "T088, T089, T090": 1 pass. Control (the two T090 bounds removed): 0 pass, 1 fail. `Workbench.tsx` SHA-256 after the restore equals the one before (4983413d…).
+- Style case "T092" (blame view styles): 1 pass. Control (the old `detailsInDock`): 0 pass, 1 fail. SHA-256 equal after the restore (b0000238…).
+- `history-revert-menus.test.tsx` "the revert items, then the cherry-pick items" (T073): 1 pass. Control (the hide line removed): 0 pass, 1 fail; the menu shows "Revert 0 lines…" and "Cherry-pick 0 lines…". SHA-256 of `CommitChanges.tsx` equal after the restore (e7936f94…).
+- fix5 whole files: `history-revert-packaged.test.ts` 13 pass, 2 skip, 0 fail. `revert-packaged.test.ts` 8 pass, 4 skip, 0 fail. The skips are the same as on fix2.
+- `commit-menu-perf -t "SC-010d, SC-011 on M-R"`: fix5, then copy R as a fresh control. Both 1 pass, 1 skip (WSL record case, no distro set).
+
+| Run | Hard | Cherry-pick | Revert | Abort | Continue | Detached checkout | SC-011 p95 / max at most |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fix5 | 3,673 | 747 | 687 | 451 | 819 | 2,080 | 48 / 88 ms |
+| R (fresh) | 3,406 | 760 | 704 | 542 | 809 | 2,121 | 96 / 112 ms |
+
+- The fix5 Hard median includes one 5,375 ms run of ten. The budget is 4,000 ms; the case is green. The T090 to T073 changes touch only the constrained layout and the hunk menu, not the wide-profile M-R path.
+
+Copies: fix4 is l9 fa2859e2 (T090). `arbareto.exe` SHA-256 302678b3…, `arbareto-git.exe` 0fd22d73… (unchanged). fix5 is fix4 plus T092 and T073. `arbareto.exe` SHA-256 f4643d24…, `arbareto-git.exe` 0fd22d73… (unchanged).
+
+Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,281 pass, 37 skip, 0 fail.
+
+Not checked: comfortable density, 150% and 225% text (the diff line height does not grow with the text scale), forced colours, the Light theme, and WSL.
+
+### User decisions (2026-12-01)
+
+- T049: waived as a constitution VII trade-off. 001 T425 takes the fix of the 008 revert-perf first-session stall.
+- T075: option (b). The 339 MiB bound stays. The rise is diagnosed first, after the v0.1.5 gate. T075 stays open.
+- F10 (code review finding of R7 "Review fix round 901325be"): dropped by the user. No task records it.
+- 8c: the default layout is accepted: option 1 for the Changes tab (T088) and the T089 Commit-tab rule.
+- 8e: the Commit and Changes tab survives a remount (T088 side effect). Accepted.
+- T073: hide the line item (see above).
+- T045: stays open. The user runs the cases at 150% and 225% Text size.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

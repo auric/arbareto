@@ -29,6 +29,10 @@ The user gave these answers on 2026-11-25. The quoted questions and answers are 
 - Q: "Close prompt labels with open diff tools?" → A: "Close tools and exit" / "Stay open". "Stay open" stays the default button (FR-019).
 - Mockup: the 013 boards 10 to 15 are published on the same canvas as 012. The user has not approved them yet, so tasks.md T003 stays open.
 
+### Session 2026-11-26
+
+- The user fixed the budgets B1 to B8 of plan.md "Budgets" as proposed ("Approve all as proposed"; M8, SC-010, tasks.md T065).
+
 ### Main-session decisions of 2026-11-25
 
 The main session made these decisions. They are not user answers. "Defaults chosen" lists each one, so the user can see it.
@@ -260,7 +264,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **004 FR-069, FR-070, and FR-097** (spec.md:537, :538, :469): The trust prompt also covers the diff tool keys and the filters that the diff tool and the version copies run, with the text "Git runs them when you open a diff tool." It also covers the open items through the trust action `open` (FR-059).
 - **004 FR-062** (spec.md:527): The diff tool presets also serve "Open with difftool".
 - **004 FR-087** (spec.md:580): B acts only while the History file list has focus. FR-087 stays unchanged and covers B.
-- **001 contracts/operations.md** §5 (finite bounds), §6 (private native process requests), and §7 (the value display allowlist at :1045 and the repository-controlled resolution at :1097) gain the 013 limits, requests, and keys.
+- **001 contracts/operations.md** §5 (finite bounds), §6 (private native process requests), and §7 (the value display allowlist at :1045 and the repository-controlled resolution at :1097) gain the 013 limits, requests, and keys. §11 (the bootstrap probe) gains the `found realpath` line. An absent `realpath` refuses only the WSL Save as check (contract Δ6).
 - **012 plan.md D10 and tasks.md T032**, after the 012 scope update: The 012 "Copy path" group in the History row menu gives way to the 013 group with Show in Explorer, Copy path(s), Blame, and Find file….
 
 ### Functional Requirements
@@ -429,7 +433,6 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - A rename target with a component that fails the component rule refuses with `target-name`. A target that Git's index update refuses gives `GIT_FAILED` (M7, FR-038). Proposed (main session, 2026-11-29), awaiting the user: for a `.git` or protectNTFS target, Git ignores the path with exit 0, so the result has no output text.
 - A WSL rename that leaves both names gives `both-names` (FR-057).
 - A diff tool that reaches the 4-hour process limit ends with a stated text (FR-018).
-- The user fixed the budgets B1 to B8 on 2026-11-26, before WP1 starts (M8, SC-010).
 - Save as keeps within 1,000 files, 512 MiB per file, and 2 GiB in total (FR-034, plan proposals).
 - Rename moves staged and unstaged changes with the file (FR-036).
 - Rename refuses a target folder that does not exist. It creates no folder (FR-038).

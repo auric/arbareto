@@ -127,7 +127,7 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
 ### 2026-11-29: Windows path names in the renderer (U1)
 
 - Fact: the renderer has no host-OS fact. `location.kind` is `native` or `wsl`, and the handshake gives `platformScope` and `osBuild`, but no host OS.
-- DEFAULT 2026-11-29 (main session; the user can change it): H and F stay available for every row path that is valid UTF-8. On a Windows host without a WSL route, the service refusal is the answer: `searchHistory` gives `UNSUPPORTED_FILTER_TEXT` reason `path`, and `readTreeFile` and `BlameTreeFile` give reason `path`. The renderer shows that refusal. It never infers the host from `location.kind` or `osBuild` (spec FR-005, plan.md D2, data-model §1, T031).
+- DEFAULT 2026-11-29 (main session; accepted by the user 2026-12-01): H and F stay available for every row path that is valid UTF-8. On a Windows host without a WSL route, the service refusal is the answer: `searchHistory` gives `UNSUPPORTED_FILTER_TEXT` reason `path`, and `readTreeFile` and `BlameTreeFile` give reason `path`. The renderer shows that refusal. It never infers the host from `location.kind` or `osBuild` (spec FR-005, plan.md D2, data-model §1, T031).
 
 ### 2026-11-29: WP1 and WP4 verification records (T009, T027)
 

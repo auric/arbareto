@@ -482,7 +482,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   );
 
   test.skipIf(reason !== null)(
-    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; the Commit tab gives the list the rest",
+    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock",
     async () => {
       const repo = copyMr(GIT!, ensureMr(GIT!), "t088-mr");
       const tip = git(repo, ["rev-parse", "HEAD"]).trim();
@@ -493,6 +493,10 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       write(repo, "t088-long.txt", lines("new"));
       git(repo, ["commit", "-q", "--no-verify", "-a", "-m", "t088 one long hunk"]);
       const long = git(repo, ["rev-parse", "HEAD"]).trim();
+      write(repo, "t089.txt", "t089\n");
+      git(repo, ["--literal-pathspecs", "add", "--", "t089.txt"]);
+      git(repo, ["commit", "-q", "--no-verify", "-m", `t089 long message\n\n${Array.from({ length: 200 }, (_, i) => `body line ${i + 1}`).join("\n")}`]);
+      const message = git(repo, ["rev-parse", "HEAD"]).trim();
       const s = await session("t088", repo);
       try {
         const c = s.c;
@@ -545,16 +549,29 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           expect({ name, history: Math.abs(g.hist.height - expected(g, { width: 900, height: 760 })) <= 1, ...inWindow(g), contain: g.contain, last: done(last) }).toEqual({ name, history: true, dockInWindow: true, documentScrolls: false, contain: "strict", last: true });
         }
         expect(Math.abs(heights[0]! - heights[1]!)).toBeLessThanOrEqual(1);
-        // 001 plan.md "Constrained sizes": the Commit tab keeps the content-height Dock, and the list takes the rest.
+        // 001 plan.md "Constrained sizes" (T089): with a short message, the Commit tab keeps the content-height Dock, and the list takes the rest.
         await c.evaluate(`(${tab("Commit")}).click(); true`);
         await settle(c);
         const commit = await c.evaluate<Geometry>(GEOMETRY);
+        const listFloor = expected(commit, { width: 900, height: 760 });
         console.log(`T088_GEOMETRY Commit tab: ${js(commit)}`);
-        expect({ histFlex: commit.histFlex, dockFlex: commit.dockFlex, rest: Math.abs(commit.hist.height + commit.dock.height - commit.column.height) <= 1, ...inWindow(commit) }).toEqual({ histFlex: "1 1 0px", dockFlex: "0 0 auto", rest: true, dockInWindow: true, documentScrolls: false });
-        // The smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM), and 900 DIPs wide at one DIP below the narrow floor at 960 DIPs.
+        expect({ listFloor: commit.hist.height >= listFloor - 1, rest: Math.abs(commit.hist.height + commit.dock.height - commit.column.height) <= 1, ...inWindow(commit) }).toEqual({ listFloor: true, rest: true, dockInWindow: true, documentScrolls: false });
+        // T089: a 200-line message. The list keeps its minimum, and the message body scrolls inside the Dock to its last line.
+        await select(message, "the 200-line message");
+        await c.evaluate(`(${tab("Commit")}).click(); true`);
+        await settle(c);
+        const body = `document.querySelector('[data-section=commitDetails] [data-slot=commit-details-body]')`;
+        await until<boolean>(c, "the 200-line message", `!!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
+        const tall = await c.evaluate<Geometry>(GEOMETRY);
+        const end = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+          return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
+        console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
+        expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
+        await select(long, "2,000 lines");
+        // The smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM), and 960 DIPs wide at one DIP below the narrow floor, where the height alone selects the constrained profile.
         await c.evaluate(`(${tab("Changes")}).click(); true`);
         const floor = layoutFloor("narrow", commit.scale, commit.density, headerRows(960, commit.scale));
-        for (const size of [NATIVE_MINIMUM, { width: 900, height: floor - 1 }]) {
+        for (const size of [NATIVE_MINIMUM, { width: 960, height: floor - 1 }]) {
           await c.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 0, mobile: false });
           await until<Geometry>(c, `the ${size.width}x${size.height} layout`, GEOMETRY, (v) => v.w === size.width && v.h === size.height && v.profile === "constrained");
           await settle(c);
@@ -562,6 +579,8 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           const fit = historyFit({ client: size, textScale: g.scale, density: g.density, bandRows: 0, statusArea: 0 });
           console.log(`T088_GEOMETRY ${size.width}x${size.height}: ${js(g)} listMin=${fit.listMin} scrolls=${fit.scrolls}`);
           expect({ size, history: Math.abs(g.hist.height - expected(g, size)) <= 1, dockMin: g.dock.height >= metrics(g.density, g.scale).reducedPaneMin - 0.5, ...inWindow(g) }).toEqual({ size, history: true, dockMin: true, dockInWindow: true, documentScrolls: false });
+          // T090 holds the 0 px diff at the native minimum. At the floor size, line 2,000 stays reachable.
+          if (size.width === 960) expect(await c.poll<Last>(LAST, (v) => v !== null && v.end && v.visibleMax === 2000, ACTION_WAIT_MS)).toEqual({ end: true, visibleMax: 2000 });
         }
       } finally {
         await end(s);

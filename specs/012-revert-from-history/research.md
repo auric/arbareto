@@ -826,7 +826,7 @@ A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
 T085 stays open:
 
 - `spelling-perf` has no copy D run yet; T086 fixed the app resolution.
-- Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
+- Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone; fixed by T087, green on the fix copy and on fix2, R7 "T087 root cause and fix" and "T088"), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
 - After T087, copy D no longer represents the product. The open T085 runs use a copy with the T087 fix.
 - Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` suggestion-list window, because an earlier window of the same case failed. `history-revert-perf` ran only its 5 fast cases after the helper change.
 
@@ -860,7 +860,7 @@ Root cause:
 
 Fix: `PatchView.tsx` gives the `Virtualizer` outer div `style={{ contain: "strict" }}`. The parent layout sets the size of this div.
 
-Result (2026-12-01): the fix recovers M-R. The removed fix (copy D) is red. The constrained profile result below keeps T087 open.
+Result (2026-12-01): the fix recovers M-R. The removed fix (copy D) is red. The constrained profile result below keeps T087 open. T087 has two controls: "containment removed" is the recorded copy D run of 2026-12-01; "layout fix removed, containment kept" is the T088 packaged case, red on the fix copy.
 
 - Guard: `tests/contracts/static-frame.test.ts` "the diff scroller has strict containment" reads the `Virtualizer` line of `PatchView.tsx`. No DOM test renders Pierre, because Pierre needs the Vite build. The packaged CDP read below checks the computed value.
 - Guard control: without the style, the case is red (7 pass, 1 fail). After the restore, `PatchView.tsx` had its SHA-256 from before the control (4edf41dc…).
@@ -895,7 +895,7 @@ Rendering checks on the fix copy, through CDP page input only, with copy D run t
 - Commit view: scroller 992x500 at 288,92.
 - Every value above is equal on copy D. These checks ran in the wide profile at the default window size.
 - The rendered row count did not change with the pane height (100 rows at the top of the long diff). The pass criterion is viewport coverage at deep scroll offsets, not a changed row range.
-- Not checked: forced colours, the Light theme, and WSL. `CommitChanges.tsx` renders its `PatchView` without hunk actions only when `revert` is undefined. Workbench passes `historyRevert`, which is undefined only without an open repository; then no diff shows.
+- Narrow profile: read on fix2 under T088 (the scroller equals its parent, and line 2,000 is reachable). Not checked here: forced colours, the Light theme, and WSL. `CommitChanges.tsx` renders its `PatchView` without hunk actions only when `revert` is undefined. Workbench passes `historyRevert`, which is undefined only without an open repository; then no diff shows.
 
 Constrained profile (CDP `Emulation.setDeviceMetricsOverride` 900x760, History "Changes" tab, fix and copy D):
 
@@ -912,7 +912,66 @@ Functional packaged files on the fix copy (all cases, `ORIGIN` names the fix cop
 
 Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,279 pass, 37 skip, 0 fail.
 
-The T087 text asks for a new copy R run as a control. This round uses the recorded A/B run R1 of 2026-12-01 instead, on the same host and WebView2.
+The T087 copy R control is a fresh run of 2026-12-01 on copy R: see R7 "T088", `commit-menu-perf` table.
+
+### T088: constrained History Dock height while the Changes tab is open (2026-12-01)
+
+Facts:
+
+- `chooseProfile` (`profiles.ts`) selects the constrained profile below 960 DIPs width, for an unmeasured header, or below `layoutFloor(...)`.
+- In that profile, the History Dock was `flex: 0 0 auto` with `minHeight: reducedPaneMin`. The History section took the rest. So the Dock took its content height.
+- RC (copy R): with the "Changes" tab open, the Dock grew to the full diff height, the History list got 0 px, and lower diff rows were out of reach. On 933a6ad4 (T087 `contain: strict`) the diff was bounded but had no designed size: the scroller was (file list height − 32) / 2, 165 px on M-R and 35 px on the 2,000-line diff. The History list then varied by commit: 155 and 415 px.
+- `historyFit` (`profiles.ts`) computes the 220 DIP list minimum. Its result went into the pane props (`historyListMin`), but nothing read it.
+- Plan text: 001 plan.md "Constrained sizes" row: each pane keeps its minimum and scrolls inside its own bounds; the work area never grows to the full diff height. 001 plan.md: the History list takes the rest, at least 220 DIPs, then shrinks to one row. 005 plan.md D3 gave the Changes tab no height.
+
+Decision (main session default; the user can veto it): only while the constrained Dock shows the History "Changes" tab, the History section gets `flex: 0 0 auto` and the height `paneHeading + historyFit(...).listMin`. The Dock gets `flex: 1 1 0` and keeps `minHeight: reducedPaneMin`. Every other constrained state keeps the old styles: the Commit tab, blame, and the docked integrate and add-worktree panels. The wide and narrow profiles, the Commit view, and the file list `max-h-[50%]` cap do not change. 005 plan.md D3 "Layout" records the rule.
+
+Shape: `Workbench.tsx` holds the tab in `detailsTab` and passes `tab` and `onTab` to `ViewCommitDetails`, as it already does for `width` and `onWidth`. The `Tabs` root is controlled. Effect: the open tab now stays across a remount of the tabs (a blame round trip, a non-commit row, a profile switch). Before, the tabs reset to "Commit". No contract test pinned that reset. The unused `historyListMin` pane prop stays as it was.
+
+Tests:
+
+- `tests/contracts/workbench-mount.test.tsx` "T088": at 960x640 (constrained), Commit tab, then Changes tab, then Commit tab. It checks the inline `flex`, `height`, and `minHeight` values of both sections. Control: with the old Dock style restored, the case is red (0 pass, 1 fail). After the restore, `Workbench.tsx` had its SHA-256 from before the control (9ac41df5…).
+- `tests/windows/inspection-packaged.test.ts` "012 T088": this file holds the 005 History packaged cases (the constrained tab manual line, T105 diff scrolling). The case builds M-R with `ensureMr` and `copyMr` (`commit-menu-fixture.ts`) and adds a 2,000-line commit. The expected History height comes from `metrics` and `historyFit` of `src/frontend/layout/profiles.ts` with the page density and text scale.
+
+Copies and environment: fix2 is built from l9 at 933a6ad4 plus the T088 change. `arbareto.exe` SHA-256 c61634b6…, `arbareto-git.exe` SHA-256 0fd22d73… (unchanged). One gate wait and one full-run lock for the build and all runs. A dry run with a filter that matched no case printed `ORIGIN` with the expected copy before each copy's runs; each run had the guard on the first app `ORIGIN` line. `ARBARETO_LIVE_INPUT` unset, no OS input, scratch profile, no WSL. Installed 0.1.5 app: `arbareto.exe` kept SHA-256 cb12f5bb… before and after. Logs in local scratch.
+
+Packaged case (CDP `Emulation.setDeviceMetricsOverride` 900x760, compact, text scale 1, expected History height 32 + 220 = 252 px):
+
+- Control "layout fix removed, containment kept" (fix copy, 933a6ad4): red. M-R: History 154.8 px, Dock 459.6 px, scroller 165.4 px, `contain: strict`. The case stops at the first commit.
+- fix2: green (1 pass). M-R: History 252 px, Dock 362.4 px, scroller 116.8 px, end reached. 2,000 lines: History 252 px, scroller 162.8 px, line 2,000 visible after a scroll to the end. Dock bottom 728 px (status bar below), document 760/760 on both.
+- fix2 Commit tab: History `1 1 0px` 328.1 px plus Dock `0 0 auto` 286.3 px equal the column (614.4 px).
+- Short windows on fix2 (in the case): 720x480 (src-tauri `min_inner_size`, `NATIVE_MINIMUM`): History 252 px, Dock 82.4 px, document 480/480. 900x799 (one DIP below `layoutFloor("narrow", 1, compact, 1)` = 800): History 252 px, Dock 401.6 px, scroller 202 px, document 799/799. At both sizes `historyFit` keeps 220, because compact at 100% text leaves room. No supported compact size at 100% text reaches the shrink.
+
+Recorded CDP reads on fix2 (scratch case, not tracked):
+
+- Shrink below the supported minimum: 720x400 History 198 px (32 + 166, `historyFit`), Dock 58 px; 720x340 History 138 px (32 + 106), Dock 58 px. Document equal to the window in both.
+- 720x480 with References expanded: the references section 58 px, History 252 px, Dock 58 px, Dock bottom 449 px against the column bottom 448 px (1 px under the status bar). `historyFit` budgets the collapsed references row only.
+- Narrow profile (1000x900, 004 plan.md narrow profile): the scroller equals its parent (180x226 px), and line 2,000 is visible after a scroll to the end.
+- Constrained wide-line diff (900x760): scroll width 5,770 px for a client width of 885 px; `scrollLeft` reached 4,884.8 px (the end). The scroller stays inside the Dock.
+- Constrained Commit tab with a 200-line commit message: red. The Dock is 4,167 px high, the History list 0 px, and the body bottom is 4,280 px in a 760 px window. The body has `overflow: auto`, but its scroll height equals its client height, so it does not scroll. The Commit tab keeps the old Dock style by the decision, so the same result holds on 933a6ad4 and RC. This needs a user decision.
+- At 720x480 the Changes tab diff scroller is 0 px high: the Dock holds the tab row and the file list only.
+- Computed `contain` is `strict` on the scroller in History and in the Commit view.
+
+`commit-menu-perf -t "SC-010d, SC-011 on M-R"` (fix2, then copy R as a fresh control). Medians in ms; budgets Hard and the detached checkout 4,000, the others 2,000. Without `ARBARETO_WSL_DISTRO`, the WSL record case skips.
+
+| Run | Result | Hard | Cherry-pick | Revert | Abort | Continue | Detached checkout | Minutes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| fix2 | 1 pass, 1 skip, 0 fail | 3,394 | 730 | 660 | 457 | 787 | 2,020 | 7.8 |
+| R (fresh) | 1 pass, 1 skip, 0 fail | 3,459 | 787 | 717 | 483 | 822 | 2,034 | 7.9 |
+
+- Gap medians from the reply end to the `open_history` send, Hard, Cherry-pick, Revert, Abort, Continue: fix2 20.3, 17.8, 18.2, 24.8, 22.3 ms; R 38.3, 66.5, 63.9, 58.8, 47.6 ms.
+- SC-011 (p95 100 ms, max 500 ms per window): fix2 p95 at most 56 ms, max at most 88 ms; R p95 at most 56 ms, max at most 88 ms.
+
+Whole files and constrained cases on fix2:
+
+- `history-revert-packaged.test.ts`: 13 pass, 2 skip, 0 fail. `revert-packaged.test.ts`: 8 pass, 4 skip, 0 fail. The skips are the same as on the fix copy.
+- A grep of `tests/windows` for the constrained profile or the History Dock found: `inspection-packaged` "012 T088" (above), `submodule-tree-packaged` "T164 (1)" (constrained 960x640 sidebar), and `workbench-packaged` "004 plan Top bar row" (the 900 CSS px header control). Both ran: 1 pass each. `spelling-packaged` uses the constrained branch only at 225% text; it did not run.
+
+Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,280 pass, 37 skip, 0 fail. The packaged cases ran from the l9 tree with the comment-only edits made after the runs.
+
+Not checked: comfortable density, 150% and 225% text, forced colours, the Light theme, and WSL.
+
+Result: T088 stays open. The Changes tab layout passes every check. The constrained Commit tab read is red and keeps the old style by the decision.
 
 ### T086: app resolution under ARBARETO_APP_DIR (2026-12-01)
 

@@ -1999,6 +1999,30 @@ describe("keys in the tree mount", () => {
     });
   }
 
+  // 012 tasks.md T088, 005 plan.md D3 "Layout": the open Changes tab gives the Dock the height below the history list minimum. The Commit tab keeps the content-height Dock.
+  test("T088: in the constrained profile, the Changes tab gives the History section its heading and the historyFit list minimum, and the Dock the rest", async () => {
+    const { historyFit, metrics } = await import("../../src/frontend/layout/profiles");
+    await sized(CONSTRAINED[0], CONSTRAINED[1], async () => {
+      const double = await listed();
+      await selectRow(HEAD);
+      await serveHistory(double);
+      const m = metrics(DEFAULT_PREFERENCES.density, 1);
+      const list = historyFit({ client: { width: CONSTRAINED[0], height: CONSTRAINED[1] }, textScale: 1, density: DEFAULT_PREFERENCES.density, bandRows: 0, statusArea: 0 }).listMin;
+      const styles = () => {
+        const history = document.querySelector<HTMLElement>('section[aria-label="History"]')!.style;
+        const dock = document.querySelector<HTMLElement>('section[aria-label="Dock"]')!.style;
+        return { history: [history.flex, history.height], dock: [dock.flex, dock.minHeight] };
+      };
+      const tab = (name: string) => [...commitDetails()!.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+      expect(styles()).toEqual({ history: ["1 1 0px", ""], dock: ["0 0 auto", `${m.reducedPaneMin}px`] });
+      await act(async () => tab("Changes").click());
+      expect(tab("Changes").getAttribute("aria-selected")).toBe("true");
+      expect(styles()).toEqual({ history: ["0 0 auto", `${m.paneHeading + list}px`], dock: ["1 1 0px", `${m.reducedPaneMin}px`] });
+      await act(async () => tab("Commit").click());
+      expect(styles()).toEqual({ history: ["1 1 0px", ""], dock: ["0 0 auto", `${m.reducedPaneMin}px`] });
+    });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

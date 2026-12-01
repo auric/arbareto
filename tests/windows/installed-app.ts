@@ -121,11 +121,18 @@ if ($null -eq $k) { 'null' } else { ConvertTo-Json -Compress -InputObject @{ ins
   ) as UninstallEntry | null;
 }
 
+// Feature 012 T044: `ARBARETO_APP_DIR` names a copied app folder (research.md R7 T041). It holds `arbareto.exe` and its `arbareto-git.exe` sidecar, as the installer does.
+export function readAppFolder(env: Record<string, string | undefined> = process.env): UninstallEntry | null {
+  const dir = env.ARBARETO_APP_DIR;
+  return dir ? { installLocation: `"${dir}"`, mainBinaryName: "arbareto.exe" } : readUninstallEntry();
+}
+
 const fold = (path: string) => path.toLowerCase();
 const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 
 // The template writes `InstallLocation` as `"$INSTDIR"` and `MainBinaryName` as `${MAINBINARYNAME}.exe`.
-export function findInstalledApp(read: () => UninstallEntry | null = readUninstallEntry, localAppData = process.env.LOCALAPPDATA): Discovery {
+// The default honors `ARBARETO_APP_DIR`, so no packaged test starts the installed app while it is set (T086).
+export function findInstalledApp(read: () => UninstallEntry | null = readAppFolder, localAppData = process.env.LOCALAPPDATA): Discovery {
   if (process.platform !== "win32") return { skip: "the installed package exists only on Windows" };
   const entry = read();
   if (entry === null) return { skip: `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}` };

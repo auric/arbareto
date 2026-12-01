@@ -171,7 +171,7 @@ Each step writes its tests first. P0.2 and P0.3 are the riskiest proofs and run 
 
 ### D3 History diff of the selected commit
 
-- Layout (spec FR-005, Main board). The "Selected commit" dock region holds three regions with splitters: Commit details, "Changed files (<n>)", and the diff. The constrained profile shows two tabs, "Commit" and "Changes" (HistoryStates board, cell 8). The Changes tab holds the file list above the diff.
+- Layout (spec FR-005, Main board). The "Selected commit" dock region holds three regions with splitters: Commit details, "Changed files (<n>)", and the diff. The constrained profile shows two tabs, "Commit" and "Changes" (HistoryStates board, cell 8). The Changes tab holds the file list above the diff. While the Changes tab is open in the constrained profile, the History section keeps its heading and the `historyFit` list minimum, and the dock takes the rest, at least the reduced pane minimum (012 T088; this amends 001 plan.md "Constrained sizes" for this tab).
 - Selection: a commit row selection sends `readCommitChanges {viewId, oid, parent: 0}`. The first file in tree order (D4) then sends `readCommitFile`. A move in the list sends `readCommitFile` for that file. Each read is latest-wins by the 001 pending-read rule, so a fast move cancels the earlier read.
 - `readCommitChanges` service steps:
   1. `find(repositoryId, viewId)` (`history-view.ts:282`) gives the view, else `UNKNOWN_TARGET`. `topology.rowOf(oid)` (`history-topology.ts:190`) gives the row, else `UNKNOWN_TARGET`. The parents are `topology.parents(row)` in Git order (`history-topology.ts:143`). The renderer never sends a parent OID.

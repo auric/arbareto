@@ -1050,6 +1050,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const historyFilesRef = useRef<HTMLInputElement>(null);
   // The details width and the Changed files width and layout stay while the blame view replaces the dock content.
   const [historyPanes, setHistoryPanes] = useState({ details: DETAILS_WIDTH, ...HISTORY_PANES });
+  const [detailsTab, setDetailsTab] = useState("commit");
   const [preferences, setPreferences] = useState(storedPreferences);
   const client = useClientSize();
   const profile: Profile = chooseProfile(client, textScale, preferences.density);
@@ -2127,6 +2128,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             profile={profile}
             width={historyPanes.details}
             onWidth={(details) => setHistoryPanes((p) => ({ ...p, details }))}
+            tab={detailsTab}
+            onTab={setDetailsTab}
             changes={
               <CommitChanges
                 inspection={inspection}
@@ -2175,6 +2178,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     );
   // 001 plan.md "References sidebar": the constrained section collapses to its heading row, so the group scrolls with the references there.
   const constrained = profile === "constrained";
+  // 005 plan.md D3 "Layout" (012 T088): the open constrained Changes tab gets the height below the history list minimum, so the diff has a definite height.
+  const changesOpen = constrained && !docked && !blameOpen && panel === "details" && kept !== null && pushPanel === null && detailsTab === "changes";
   const refsSidebar = (
     <SidebarAfter
       value={
@@ -2233,13 +2238,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {/* Plan D20 "Keyboard": each null holds the slot of a wide splitter. So React keeps the History and Dock sections across the switch. */}
         {null}
         <div className="flex min-h-0 flex-1 flex-col">
-          <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={{ flex: "1 1 0" }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
+          <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: m.paneHeading + history.listMin } : { flex: "1 1 0" }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
             <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack}>
               <HistoryView {...pane} />
             </HistoryListSlot>
           </section>
           {null}
-          <section aria-label="Dock" className="flex min-h-0 flex-col border-t border-divider" style={{ flex: "0 0 auto", minHeight: m.reducedPaneMin, maxHeight: docked ? dockedMax : undefined }}>
+          <section aria-label="Dock" className="flex min-h-0 flex-col border-t border-divider" style={{ flex: changesOpen ? "1 1 0" : "0 0 auto", minHeight: m.reducedPaneMin, maxHeight: docked ? dockedMax : undefined }}>
             {dock}
           </section>
         </div>

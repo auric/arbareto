@@ -336,8 +336,10 @@ fn rename_as(
     let units: Vec<u16> = name.encode_utf16().collect();
     let name_bytes = units.len() * 2;
     let header = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
+    // A length below the size of the structure fails with STATUS_INFO_LENGTH_MISMATCH, as a 1-unit name gave.
+    let length = (header + name_bytes).max(size_of::<FILE_RENAME_INFORMATION>());
     // A `u64` buffer keeps the 8-byte alignment of `FILE_RENAME_INFORMATION`.
-    let mut buffer = vec![0u64; (header + name_bytes).div_ceil(8)];
+    let mut buffer = vec![0u64; length.div_ceil(8)];
     // SAFETY: the aligned buffer holds a `FILE_RENAME_INFORMATION` followed by the name, and `parent` keeps its handle open.
     unsafe {
         let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
@@ -357,7 +359,7 @@ fn rename_as(
             raw(handle),
             &raw mut io,
             buffer.as_ptr().cast(),
-            (header + name_bytes) as u32,
+            length as u32,
             class,
         )
     }
@@ -1563,6 +1565,65 @@ mod tests {
             assert_eq!(std::fs::read(git.join("index")).expect("index"), OLD);
             assert_eq!(std::fs::read(git.join("index.lock")).expect("lock"), NEW);
             assert_eq!(identity(&git.join("index.lock")), *lock);
+        }
+
+        /// `rename_as` with a 1-unit name, through the classic class and the POSIX class (the 008 `working` rename and
+        /// `indexPublish`). A length below the size of the structure gave STATUS_INFO_LENGTH_MISMATCH.
+        #[test]
+        fn a_rename_to_a_one_unit_name_passes_through_both_classes() {
+            use windows::Wdk::Storage::FileSystem::{
+                FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_RENAME_POSIX_SEMANTICS,
+                FILE_SYNCHRONOUS_IO_NONALERT, FileRenameInformationEx,
+            };
+            use windows::Win32::Storage::FileSystem::{
+                DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE,
+            };
+
+            use crate::file_facts::{create_relative, open_root, raw};
+
+            let fixture = Fixture::new();
+            let root = fixture.path("w");
+            std::fs::create_dir_all(&root).expect("root");
+            std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+            std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+            let cases = [
+                ("a.txt", "x", FileRenameInformation, 0),
+                (
+                    "b.txt",
+                    "y",
+                    FileRenameInformationEx,
+                    FILE_RENAME_POSIX_SEMANTICS,
+                ),
+            ];
+            let before: Vec<_> = cases
+                .iter()
+                .map(|(from, ..)| identity(&root.join(from)))
+                .collect();
+            // Each class runs, so a failure shows the status of both.
+            let statuses: Vec<String> = cases
+                .iter()
+                .map(|&(from, to, class, flags)| {
+                    let parent = open_root(&root, &RUN).expect("root");
+                    let file = create_relative(
+                        raw(&parent),
+                        from,
+                        DELETE | SYNCHRONIZE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_OPEN,
+                        FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                    )
+                    .expect("open the file");
+                    format!(
+                        "{from} to {to}: {:#x}",
+                        rename_as(&parent, &file, to, class, flags).0
+                    )
+                })
+                .collect();
+            assert_eq!(statuses, ["a.txt to x: 0x0", "b.txt to y: 0x0"]);
+            for ((from, to, ..), id) in cases.iter().zip(before) {
+                assert_eq!(identity(&root.join(to)), id, "{to}");
+                assert!(!root.join(from).exists(), "{from}");
+            }
         }
 
         /// MS-FSCC 2.4.42: the POSIX rename replaces a target that a reader holds with delete sharing and a mapped view.

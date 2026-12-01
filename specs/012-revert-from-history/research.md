@@ -860,7 +860,7 @@ Root cause:
 
 Fix: `PatchView.tsx` gives the `Virtualizer` outer div `style={{ contain: "strict" }}`. The parent layout sets the size of this div.
 
-Result (2026-12-01): the fix recovers M-R. The removed fix (copy D) is red. The constrained profile result below keeps T087 open. T087 control: copy D (containment removed). T088 control: the packaged case, red on the 933a6ad4 copy.
+Result (2026-12-01): the fix recovers M-R. The removed fix (copy D) is red. The constrained profile result below kept T087 open until T089. T087 control: copy D (containment removed). T088 control: the packaged case, red on the 933a6ad4 copy.
 
 - Guard: `tests/contracts/static-frame.test.ts` "the diff scroller has strict containment" reads the `Virtualizer` line of `PatchView.tsx`. No DOM test renders Pierre, because Pierre needs the Vite build. The packaged CDP read below checks the computed value.
 - Guard control: without the style, the case is red (7 pass, 1 fail). After the restore, `PatchView.tsx` had its SHA-256 from before the control (4edf41dc…).
@@ -903,7 +903,7 @@ Constrained profile (CDP `Emulation.setDeviceMetricsOverride` 900x760, History "
 - Fix: the scroller is 165 px high on M-R, 35 px on the 2,000-line diff, and 43 px on the wide-line diff. It scrolls, and the rows cover its viewport.
 - Copy D: the scroller takes its full content height, 1,214 px on M-R and 80,034 px on the 2,000-line diff (4,000 line numbers rendered), past the 760 px window. The root does not scroll, so rows below the window are out of reach. Copy D then missed a later History step ("the HEAD row … did not happen within 60000 ms").
 - Commit view in this profile: 900x350 on both copies.
-- Result: the fix changes the constrained History diff from an unbounded height to a small, scrolling one. Neither is a designed size. T087 stays open for this decision.
+- Result: the fix changes the constrained History diff from an unbounded height to a small, scrolling one. Neither is a designed size. This decision kept T087 open until T089.
 
 Functional packaged files on the fix copy (all cases, `ORIGIN` names the fix copy, SHA-256 b7deac2d…):
 
@@ -924,7 +924,7 @@ Facts:
 - `historyFit` (`profiles.ts`) computes the 220 DIP list minimum. Its result went into the pane props (`historyListMin`), but nothing read it.
 - Plan text: 001 plan.md "Constrained sizes" row: each pane keeps its minimum and scrolls inside its own bounds; the work area never grows to the full diff height. 001 plan.md: the History list takes the rest, at least 220 DIPs, then shrinks to one row. 005 plan.md D3 gave the Changes tab no height.
 
-Decision (main session default; the user can veto it): only while the constrained Dock shows the History "Changes" tab, the History section gets `flex: 0 0 auto` and the height `paneHeading + historyFit(...).listMin`. The Dock gets `flex: 1 1 0` and keeps `minHeight: reducedPaneMin`. Every other constrained state keeps the old styles: the Commit tab, blame, and the docked integrate and add-worktree panels. The wide and narrow profiles, the Commit view, and the file list `max-h-[50%]` cap do not change. 005 plan.md D3 "Layout" records the rule.
+Decision (main session default; the user can veto it): only while the constrained Dock shows the History "Changes" tab, the History section gets `flex: 0 0 auto` and the height `paneHeading + historyFit(...).listMin`. The Dock gets `flex: 1 1 0` and keeps `minHeight: reducedPaneMin`. Every other constrained state keeps the old styles: the Commit tab, blame, and the docked integrate and add-worktree panels. T089 later changed the Commit tab (see "T089"). The wide and narrow profiles, the Commit view, and the file list `max-h-[50%]` cap do not change. 005 plan.md D3 "Layout" records the rule.
 
 Side effect, open to user veto: the details tab now survives a remount (see below). Shape: `Workbench.tsx` holds the tab in `detailsTab` and passes `tab` and `onTab` to `ViewCommitDetails`, as it already does for `width` and `onWidth`. The `Tabs` root is controlled. Effect: the open tab now stays across a remount of the tabs (a blame round trip, a non-commit row, a profile switch). Before, the tabs reset to "Commit". No contract test pinned that reset. The unused `historyListMin` pane prop stays as it was.
 

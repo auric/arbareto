@@ -218,12 +218,13 @@ description: "Task list for the Revert from History feature"
 - [x] T083 LOW G1 follow-up: `tests/wsl/revert-facts.test.ts` prints a SKIP line and passes when the L5 own group, the L5 foreign group, the L6 ACL tool, or the L8 `user.test` xattr is absent. Give each part its own case with a WSL capability of `tests/wsl/wsl-host.ts` (`supplementary-group`, the new `foreign-group`, the new `acl-tools`, `user-xattr`). A case asserts its fact or reports a real skip. Needs a WSL run on `Ubuntu-26.04`. No feature dependency; it blocks nothing. Done on 2026-11-29. Evidence: research.md R7 "T069, T082, and T083 runs".
 - [x] T084 LOW SC-010 B1 for Shift+R and Shift+S (analyze 2026-11-30 E1): the B8 loop of `tests/windows/history-revert-perf.test.ts` records and asserts `r.busy` against `B1_BUSY_MS`. A new 1-file case measures B1 and B2 (500 ms) for Shift+R and Shift+S and closes each confirmation with Escape. B2 does not apply to the 1 GiB B8 file, because B2 covers files up to 1 MiB. Needs a packaged rerun and a control. No feature dependency; it blocks nothing. Done on 2026-11-30: both cases green in the round 2 full run; `B1_BUSY_MS` 5 turns both red. Evidence: research.md R7 "T075 to T081 runs" round 2.
 - [ ] T085 LOW Port the T080 flush-key method (a key without an Event Timing entry counts only after the entry of a later slow key) to `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, and `spelling-perf` in `tests/windows` (analyze 2026-11-30 C3). Before the port, check the Event Timing entry order: read the Chromium `WindowPerformance` code, or run a page probe with two slow keys of known block times. Record the result in R6. Each file still counts a missing entry as 16 ms. Needs packaged reruns. No feature dependency; it blocks nothing.
+- [x] T086 LOW Harness: with `ARBARETO_APP_DIR` set, every packaged test resolves the app-folder copy (incident 2026-11-30: three perf runs started the installed app). No feature dependency; it blocks nothing. Done on 2026-12-01: the `findInstalledApp` default and `locateInstalledApp` read `readAppFolder`; the new `installed-app.test.ts` case is green, and the old default turns it red. Evidence: research.md R7 "T086: app resolution under ARBARETO_APP_DIR (2026-12-01)".
 
 ---
 
 ## Dependencies and parallel work
 
-- WP0 (T001 to T005) blocks everything. T004 (mockup) blocks WP5 only. T066 (follow-up boards) blocks nothing. T069 (LOW lint cleanup), T070 (LOW History open retry), T071 (LOW Windows path names), T072 (LOW History filter first key), T073 (LOW empty line item), T074 (G1 test review fixes), T075 to T083 (G1 LOW follow-ups), T084, and T085 depend on nothing and block nothing.
+- WP0 (T001 to T005) blocks everything. T004 (mockup) blocks WP5 only. T066 (follow-up boards) blocks nothing. T069 (LOW lint cleanup), T070 (LOW History open retry), T071 (LOW Windows path names), T072 (LOW History filter first key), T073 (LOW empty line item), T074 (G1 test review fixes), T075 to T083 (G1 LOW follow-ups), T084, T085, and T086 depend on nothing and block nothing.
 - WPd0 (T053 to T055) follows WP0. WPd1 (T056 to T058) follows WP1 and T053.
 - WP1 (T006 to T008) and WPd1 block WP2 and WP5.
 - WP2 (T009 to T015) blocks WP3.
@@ -233,7 +234,7 @@ description: "Task list for the Revert from History feature"
 - WP5 (T029 to T040) runs beside WP2 and WP3 after T008 and T004. It blocks WP6.
 - WP6 (T041 to T046) and WP7 (T047) block Phase 9.
 - Parallel groups: T011 and T012; T016 to T020 and T059 to T062; T027 beside WP1 to WP3; T030 to T033; T037 and T038; T045 and T046.
-- WSL tasks (T026, T047, T050, T067), the T045 recording run, and packaged runs (T049, T075 to T077, T084, T085), and the T083 WSL tests run alone on the host.
+- WSL tasks (T026, T047, T050, T067), the T045 recording run, packaged runs (T049, T075 to T077, T084, T085), and the T083 WSL tests run alone on the host.
 - `tests/groups.json`: T006, T009, T013, T021, T035, T047, and T056 each add lines. When two work packages run at the same time, the orchestrator merges these one-line additions. Otherwise run them in sequence.
 
 ## Open research.md fixes (after WP2)

@@ -16,7 +16,7 @@ import {
   PROBE_TIMEOUT_MS,
   powershellJson,
   processRecords,
-  readUninstallEntry,
+  readAppFolder,
   WAIT_MS,
   waitExit,
   type AppEnv,
@@ -49,7 +49,7 @@ const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileS
 // `findInstalledApp` without the hash, so a cold run does not read the executable before its start. The checks are the same.
 export function locateInstalledApp(localAppData = process.env.LOCALAPPDATA): { app: InstalledApp } | { skip: string } {
   if (process.platform !== "win32") return { skip: "the installed package exists only on Windows" };
-  const entry = readUninstallEntry();
+  const entry = readAppFolder();
   if (entry === null) return { skip: `no uninstall entry HKCU\\...\\Uninstall\\${tauri.productName}` };
   const { installLocation: location, mainBinaryName: name } = entry;
   if (typeof location !== "string" || location.length < 3 || !location.startsWith('"') || !location.endsWith('"')) {

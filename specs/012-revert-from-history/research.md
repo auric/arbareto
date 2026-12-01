@@ -804,6 +804,24 @@ Runs:
 - `commit-menu-perf` M-R rerun alone: red again, so the miss repeats. Medians: Hard 3,389.1 ms (4,000), Cherry-pick 1,526.5 ms (2,000), Revert 7,318.7 ms (max 56,460.8 ms), Abort 8,741.2 ms (max 52,930.6 ms). The Continue step then missed the 60 s step limit ("a check did not hold within the limit"). SC-011 Revert run 10 and Continue run 4: p95 920 ms, max 1,480 ms; Abort run 1: p95 976 ms. The WSL M-R record case also missed the 60 s step limit at a Revert step. `late` 0 in 77 windows.
 - `revert-perf` 1 MiB case: the refresh wait failed in the step right after the new flush press, in 1 of 2 runs. No A/B run excludes the port for that wait.
 - Numbers that moved: `late` was 0 in every window of every run, on both apps. No SC-005 number moved because the 16 ms fallback is gone.
+- 6d6925e9 changes only a comment of the perf file (`history-revert-perf.test.ts` SHA-256 6589db0e… → 1ba94c98…).
+
+A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
+
+- Copy R: the RC build of 2157e842, copied read-only from the l5 build output. `arbareto.exe` SHA-256 b6d18b46…, `arbareto-git.exe` SHA-256 d7948511….
+- Copy D: 6d6925e9. `arbareto.exe` SHA-256 8ae8d968…, `arbareto-git.exe` SHA-256 0fd22d73….
+- Both copies ran on WebView2 158.0.4370.45 with harness be277bd5, on the same host with the same fixtures. Order: R, D, R.
+- Medians in ms (budget 2,000; Hard 4,000):
+
+| Run | Result | Hard | Cherry-pick | Revert | Abort | Continue |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | pass | 3,365 | 784 | 705 | 483 | 850 |
+| D | fail | 3,370 | 1,349 | 2,066 | 1,360 | 2,628 |
+| R3 | pass | 3,407 | 766 | 679 | 474 | 843 |
+
+- Gap from the `run_workbench` or `sync` reply end to the `open_history` send: R 32 to 99 ms median per action. D: Cherry-pick 662 ms, Revert 1,423 ms, Abort 900 ms, Continue 1,664 ms (max 3,370 ms). Hard: about 24 to 53 ms on both copies.
+- Result: the M-R miss comes from the 012 product code, not from WebView2 .45 or the host. The page and the service sidecar differ between R and D, so they count as one variable.
+- Root cause: open. An investigation runs.
 
 T085 stays open:
 
@@ -815,6 +833,39 @@ Control (shared helper):
 
 - Mutation: the flush listener without the 50 ms block. `revert-perf`, `-t "Revert file of 100 files"`, copy D: 0 pass, 1 fail, "the Event Timing entry of the flush key did not happen within 10000 ms" (`closeWindow`, `revert-perf.test.ts:255`).
 - After the restore, `event-timing.ts` had its SHA-256 from before the control (a54e432a…).
+
+### T086: app resolution under ARBARETO_APP_DIR (2026-12-01)
+
+Incident (2026-11-30):
+
+- Three perf runs ignored `ARBARETO_APP_DIR` and started the installed app: `inspection-perf` 8 starts, `spelling-perf` 265 starts, `remote-delete-perf` 7 starts.
+- Each session used a scratch profile from `appEnv`.
+- The installed `arbareto.exe` kept SHA-256 cb12f5bb…. From 23:10 to 01:40, the default config, data, WebView2 data, and install folders got no write.
+
+Cause: 13 files resolved the app only through the uninstall entry (at be277bd5):
+
+- `findInstalledApp()` without `readAppFolder`: `capture.test.ts`, `inspection-packaged.test.ts`, `keys-cdp.test.ts`, `native-facts.test.ts`, `no-network.test.ts`, `remote-delete-packaged.test.ts`, `submodule-tree-packaged.test.ts`, `submodule-update-packaged.test.ts`, `text-scale-packaged.test.ts`, `uia.test.ts`, `workbench-packaged.test.ts`, `spelling-app.ts` (`packaged()`), and `sync-harness.ts` (`liveGate`).
+- `sync-harness.ts` `locateInstalledApp` read `readUninstallEntry()` directly.
+- The `--launch` command of `installed-app.ts` also called `findInstalledApp()`.
+
+Change (tests only, no call site edit):
+
+- `installed-app.ts`: the `findInstalledApp` default reader is now `readAppFolder`. `readAppFolder` falls back to `readUninstallEntry` when `ARBARETO_APP_DIR` is not set, so the 001 qualification of the installed app stays the same.
+- `sync-harness.ts`: `locateInstalledApp` reads `readAppFolder()`.
+- This covers the 13 files and `--launch`. Callers that pass `readAppFolder` stay the same.
+- New case in `installed-app.test.ts`: "with ARBARETO_APP_DIR set, the default discovery and locateInstalledApp use the app folder". It sets `ARBARETO_APP_DIR` to a missing local scratch folder and expects the missing-file skip of that folder from both functions. It restores the variable in `finally`. It starts no app.
+
+Run (gate count 0, `ARBARETO_APP_DIR` not set in the parent):
+
+- `bun run typecheck`: exit 0.
+- `bun test ./tests/windows/installed-app.test.ts`: 17 pass, 0 fail, 13 s. No `arbareto.exe` process appeared during the run (100 ms poll).
+- `ORIGIN` lines name the l9 checkout `tests/windows/installed-app.ts`. The existing case "the real discovery gives an app or a skip reason" still names the installed `arbareto.exe` (SHA-256 cb12f5bb…), as before.
+
+Controls:
+
+- The old default (`readUninstallEntry`) in `findInstalledApp`: the new case is red at the `findInstalledApp()` check. It got the installed app, not the skip.
+- The old `readUninstallEntry()` in `locateInstalledApp`: the new case is red at the `locateInstalledApp()` check.
+- After each restore, `installed-app.ts` and `sync-harness.ts` had their SHA-256 from before the controls (b6b619a0… and 75b9d379…).
 
 ## R8 Windows path names (005 research R19)
 

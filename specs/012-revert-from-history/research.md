@@ -624,7 +624,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Not appended: two overlapping `readCommitFile` calls on one listing (T048, unverified). The read scheduler cancels the older read of the same selection, so only a continuation after the cancel can keep a second patch. No run shows it.
 - Not appended: `requests.reset` drops the `readsSettled` waiters by design. A newer open or service session replaces their requests (`requests.ts`).
 - Not appended: R6 risks 1 and 3 stay unverified. In both cases Arbareto refuses where `ort` differs, so no data is at risk.
-- Open: code review finding F10 (R7 "Review fix round 901325be"). No 012 document states it, so converge cannot assess it.
+- Open: code review finding F10 (R7 "Review fix round 901325be"). No 012 document states it, so converge cannot assess it. Superseded 2026-12-01: the user dropped F10 (R7 "User decisions (2026-12-01)").
 
 ### T052 analyze (2026-11-29)
 
@@ -635,7 +635,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Cross checks: plan.md "Budgets" B1 to B8, spec SC-010, and the R7 budget columns agree. The held-back delete rule of spec FR-039 and SC-008 agrees with data-model §9 and R7 "T048 independent review".
 - Open (MEDIUM): T048 covered the product code only, not the test bodies or the WSL, packaged, and perf tests (constitution "Delivery Gates", one independent review).
 - Open (MEDIUM): T055 stays unticked, but its analyze ran. spec.md "Session 2026-11-25 (analyze)" records its findings and decisions.
-- Open (MEDIUM): code review finding F10 has no 012 record.
+- Open (MEDIUM): code review finding F10 has no 012 record. Superseded 2026-12-01: the user dropped F10 (R7 "User decisions (2026-12-01)").
 - Open (LOW): T069 cites `Workbench.tsx:1581`. A `requests` binding is now at line 1584. This run did not prove that it is the unused name. The T020 text "a stale earlier write that blocks the deletes" predates the narrower SC-008 wording "stops the whole run". The checklist items "Written for non-technical stakeholders" and "Success criteria are technology-agnostic" stay open.
 
 ### Analyze of f3575f7f (2026-11-30)

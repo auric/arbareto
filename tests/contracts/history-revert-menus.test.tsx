@@ -166,6 +166,10 @@ describe("the hunk More actions group (spec FR-030, FR-032, FR-062)", () => {
     await closeMenu();
     await act(async () => pierre.onLines?.({ start: 2, side: "additions", end: 2 }));
     expect((await moreItems()).map(([label]) => label)).toEqual(["Revert hunk…", "Revert line…", "Cherry-pick hunk…", "Cherry-pick line…"]);
+    // T073 (user decision 2026-12-01): a selection of context lines only hides the line items.
+    await closeMenu();
+    await act(async () => pierre.onLines?.({ start: 4, side: "additions", end: 5 }));
+    expect((await moreItems()).map(([label]) => label)).toEqual(["Revert hunk…", "Cherry-pick hunk…"]);
   });
 
   for (const [status, revertText, pickText] of [

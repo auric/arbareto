@@ -865,8 +865,11 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: {
       const start = (hunk: number, lines: number[] | null) => lineActions?.start(action, { hunk, lines, opener: opener.current ?? document.body, clear });
       items.push({ ...base, label: hunkItem(action, null), reason: block, onSelect: () => start(index, null) });
       if (!touched) continue;
+      const changed = changeRows(rows!, range!);
+      // 012 T073 (user decision 2026-12-01): a selection of context lines only gets no line item.
+      if (changed?.length === 0) continue;
       const pick = pickOf(action);
-      items.push({ ...base, label: hunkItem(action, changeRows(rows!, range!)?.length ?? 0), reason: block ?? pickReason(pick), onSelect: () => pick?.ok === true && start(pick.hunk, pick.lines) });
+      items.push({ ...base, label: hunkItem(action, changed?.length ?? 0), reason: block ?? pickReason(pick), onSelect: () => pick?.ok === true && start(pick.hunk, pick.lines) });
     }
     return items;
   }

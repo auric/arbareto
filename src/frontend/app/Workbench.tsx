@@ -2206,6 +2206,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // 001 plan.md "References sidebar": the constrained section collapses to its heading row, so the group scrolls with the references there.
   const constrained = profile === "constrained";
   // 005 plan.md D3 "Layout" (012 T088): the open constrained Changes tab gets the height below the history list minimum, so the diff has a definite height.
+  // 012 T090: the list then shrinks toward one row while the Dock is below `changesDockMin`. CSS `min-height` wins over `max-height`.
   // 001 plan.md "Constrained sizes" (012 T089): with the Commit tab, the Dock keeps its content height until the list reaches that minimum.
   const detailsInDock = constrained && !docked && !blameOpen && panel === "details" && kept !== null && pushPanel === null;
   const changesOpen = detailsInDock && detailsTab === "changes";
@@ -2268,7 +2269,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {/* Plan D20 "Keyboard": each null holds the slot of a wide splitter. So React keeps the History and Dock sections across the switch. */}
         {null}
         <div className="flex min-h-0 flex-1 flex-col">
-          <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
+          <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
             <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack}>
               <HistoryView {...pane} />
             </HistoryListSlot>

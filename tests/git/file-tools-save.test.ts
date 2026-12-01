@@ -262,7 +262,7 @@ describe("Save as frames (contract Δ4)", () => {
     );
   }, TIMEOUT_MS);
 
-  // Contract Δ4 `saveClose`: after a `saveOpen` refusal, the service sends `saveClose cancel`. Only `{error, removed}` of `saveWrite` carries the count.
+  // Contract Δ4 `saveClose`: after a `saveOpen` refusal, the service sends `saveClose cancel`. Only the result `{error, removed}` carries the count; the refusal results keep their shapes.
   caseTest(TASK, "after a saveOpen refused reply, the service sends saveClose cancel", SHELL, async () => {
     const t = tools("open-replies");
     const { repo, c1 } = repoOf("open-replies");

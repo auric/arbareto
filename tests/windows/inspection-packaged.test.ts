@@ -567,21 +567,40 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
         expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
-        await select(long, "2,000 lines");
-        // The smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM), and 960 DIPs wide at one DIP below the narrow floor, where the height alone selects the constrained profile.
-        await c.evaluate(`(${tab("Changes")}).click(); true`);
+        // 012 T090: the list shrinks from its minimum toward one row so the diff keeps 5 lines. With one row and fewer than 5 lines, the diff takes the rest.
+        // Sizes: the smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM); a 720 DIP wide window where the list sits between one row and its minimum; 960 DIPs wide at one DIP below the narrow floor, where the height alone selects the constrained profile.
+        const m = metrics(commit.density, commit.scale);
+        const oneRow = m.paneHeading + m.row;
         const floor = layoutFloor("narrow", commit.scale, commit.density, headerRows(960, commit.scale));
-        for (const size of [NATIVE_MINIMUM, { width: 960, height: floor - 1 }]) {
+        // The between height comes from the native minimum read: at one width, the column grows 1:1 with the window height.
+        let between = 0;
+        const sizes: Size[] = [NATIVE_MINIMUM];
+        // Every size and commit runs before the one assertion, so a red run logs all reads.
+        const checks: { size: string; name: string; ok: Record<string, boolean> }[] = [];
+        const done2000 = (v: Last) => v !== null && v.end && v.visibleMax === 2000;
+        for (let i = 0; i < 3; i++) {
+          const size = sizes[i]!;
           await c.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 0, mobile: false });
           await until<Geometry>(c, `the ${size.width}x${size.height} layout`, GEOMETRY, (v) => v.w === size.width && v.h === size.height && v.profile === "constrained");
-          await settle(c);
-          const g = await c.evaluate<Geometry>(GEOMETRY);
-          const fit = historyFit({ client: size, textScale: g.scale, density: g.density, bandRows: 0, statusArea: 0 });
-          console.log(`T088_GEOMETRY ${size.width}x${size.height}: ${js(g)} listMin=${fit.listMin} scrolls=${fit.scrolls}`);
-          expect({ size, history: Math.abs(g.hist.height - expected(g, size)) <= 1, dockMin: g.dock.height >= metrics(g.density, g.scale).reducedPaneMin - 0.5, ...inWindow(g) }).toEqual({ size, history: true, dockMin: true, dockInWindow: true, documentScrolls: false });
-          // T090 holds the 0 px diff at the native minimum. At the floor size, line 2,000 stays reachable.
-          if (size.width === 960) expect(await c.poll<Last>(LAST, (v) => v !== null && v.end && v.visibleMax === 2000, ACTION_WAIT_MS)).toEqual({ end: true, visibleMax: 2000 });
+          for (const [name, oid] of [["M-R", tip], ["2,000 lines", long]] as const) {
+            await select(oid, name);
+            const g = await c.evaluate<Geometry>(GEOMETRY);
+            const top = expected(g, size);
+            const want = Math.max(oneRow, Math.min(top, g.column.height - m.changesDockMin));
+            const lines = (g.vz?.height ?? 0) / m.diffLine;
+            console.log(`T090_GEOMETRY ${size.width}x${size.height} ${name}: ${js(g)} floor=${top} oneRow=${oneRow} want=${want} lines=${lines.toFixed(2)}`);
+            const ok: Record<string, boolean> = { history: Math.abs(g.hist.height - want) <= 1, dockMin: g.dock.height >= m.reducedPaneMin - 0.5, dockInWindow: inWindow(g).dockInWindow, noDocumentScroll: !inWindow(g).documentScrolls };
+            if (size === NATIVE_MINIMUM) Object.assign(ok, { oneRow: Math.abs(g.hist.height - oneRow) <= 1, threeLines: lines >= 3 });
+            else ok.fiveLines = lines >= 5;
+            if (size.height === between) ok.between = g.hist.height > oneRow + 1 && g.hist.height < top - 1;
+            // At the floor size, line 2,000 stays reachable.
+            if (size.width === 960 && oid === long) ok.line2000 = done2000(await c.poll<Last>(LAST, done2000, ACTION_WAIT_MS));
+            checks.push({ size: `${size.width}x${size.height}`, name, ok });
+            if (i === 0 && oid === long) between = Math.round(NATIVE_MINIMUM.height + m.changesDockMin + (oneRow + top) / 2 - g.column.height);
+          }
+          if (i === 0) sizes.push({ width: NATIVE_MINIMUM.width, height: between }, { width: 960, height: floor - 1 });
         }
+        expect(checks).toEqual(checks.map((x) => ({ ...x, ok: Object.fromEntries(Object.keys(x.ok).map((k) => [k, true])) })));
       } finally {
         await end(s);
       }

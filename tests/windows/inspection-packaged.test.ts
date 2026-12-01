@@ -482,7 +482,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   );
 
   test.skipIf(reason !== null)(
-    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock",
+    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock; 012 T092: the same holds in the blame view; 012 T090: at short sizes the list shrinks toward one row so the diff keeps 5 lines",
     async () => {
       const repo = copyMr(GIT!, ensureMr(GIT!), "t088-mr");
       const tip = git(repo, ["rev-parse", "HEAD"]).trim();
@@ -567,6 +567,20 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
         expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
+        // 012 T092: the blame view shows the details of its selected line in the Dock. The T089 rule applies: the list keeps its minimum, and the message scrolls.
+        await select(message, "the 200-line message");
+        const blameButton = `[...document.querySelectorAll('[data-slot=history-diff] button')].find((b) => b.getBoundingClientRect().height > 0 && b.textContent.trim() === 'Blame')`;
+        await until<boolean>(c, "the Blame button", `!!(${blameButton})`, (v) => v, ACTION_WAIT_MS);
+        await c.evaluate(`(${blameButton}).click(); true`);
+        await until<boolean>(c, "the blame view with the 200-line message", `!!document.querySelector('section[data-slot=blame-view]') && !!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
+        await settle(c);
+        const blamed = await c.evaluate<Geometry>(GEOMETRY);
+        const blamedEnd = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+          return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
+        console.log(`T092_GEOMETRY blame, 200-line message: ${js(blamed)} body=${js(blamedEnd)} floor=${listFloor}`);
+        expect({ listFloor: blamed.hist.height >= listFloor - 1, ...inWindow(blamed), ...blamedEnd }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
+        await c.evaluate(`document.querySelector('section[data-slot=blame-view] button[aria-label="Back"]').click(); true`);
+        await until<boolean>(c, "the History list after Back", `!document.querySelector('section[data-slot=blame-view]') && !!${list}`, (v) => v, ACTION_WAIT_MS);
         // 012 T090: the list shrinks from its minimum toward one row so the diff keeps 5 lines. With one row and fewer than 5 lines, the diff takes the rest.
         // Sizes: the smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM); a 720 DIP wide window where the list sits between one row and its minimum; 960 DIPs wide at one DIP below the narrow floor, where the height alone selects the constrained profile.
         const m = metrics(commit.density, commit.scale);

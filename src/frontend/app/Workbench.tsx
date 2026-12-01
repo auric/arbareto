@@ -2208,8 +2208,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // 005 plan.md D3 "Layout" (012 T088): the open constrained Changes tab gets the height below the history list minimum, so the diff has a definite height.
   // 012 T090: the list then shrinks toward one row while the Dock is below `changesDockMin`. CSS `min-height` wins over `max-height`.
   // 001 plan.md "Constrained sizes" (012 T089): with the Commit tab, the Dock keeps its content height until the list reaches that minimum.
-  const detailsInDock = constrained && !docked && !blameOpen && panel === "details" && kept !== null && pushPanel === null;
-  const changesOpen = detailsInDock && detailsTab === "changes";
+  // 012 T092: the blame view shows the details of the selected blame line in the Dock, so the T089 rule applies there too.
+  const detailsInDock = constrained && !docked && pushPanel === null && (blameOpen ? lineOid !== null : panel === "details" && kept !== null);
+  const changesOpen = detailsInDock && !blameOpen && detailsTab === "changes";
   const listFloor = m.paneHeading + history.listMin;
   const refsSidebar = (
     <SidebarAfter

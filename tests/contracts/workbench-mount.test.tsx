@@ -2031,6 +2031,42 @@ describe("keys in the tree mount", () => {
     });
   });
 
+  // 012 T092: the blame view shows the details of its selected line in the Dock, so the T089 rule applies there too.
+  test("T092: in the constrained profile, the blame view keeps the History section its list minimum and lets the Dock shrink down to it", async () => {
+    const { historyFit, metrics } = await import("../../src/frontend/layout/profiles");
+    await sized(CONSTRAINED[0], CONSTRAINED[1], async () => {
+      const double = await listed();
+      const m = metrics(DEFAULT_PREFERENCES.density, 1);
+      const floor = `${m.paneHeading + historyFit({ client: { width: CONSTRAINED[0], height: CONSTRAINED[1] }, textScale: 1, density: DEFAULT_PREFERENCES.density, bandRows: 0, statusArea: 0 }).listMin}px`;
+      const styles = () => {
+        const history = document.querySelector<HTMLElement>('section[aria-label="History"]')!.style;
+        const dock = document.querySelector<HTMLElement>('section[aria-label="Dock"]')!.style;
+        return { history: [history.flex, history.minHeight], dock: dock.flex };
+      };
+      await selectRow(HEAD);
+      await serveHistory(double);
+      const tab = [...commitDetails()!.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Changes")!;
+      await act(async () => tab.click());
+      await settle();
+      const changes = latest(double, "readCommitChanges");
+      const { viewId } = changes.args[1] as { viewId: string };
+      const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+      const changesId = fixtureId(0x7092);
+      const patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n";
+      await resolve(changes, succeeded({ changesId, viewId, oid: HEAD, parents: [], base: { kind: "empty" }, files: [{ fileId: 0, status: "modified", pathBytes: b64("a.txt"), kind: "file" }], completeness: { state: "complete" } }));
+      await resolve(latest(double, "readCommitFile"), succeeded({ changesId, fileId: 0, facts: {}, binary: false, patch: b64(patch), completeness: { state: "complete" } }));
+      const blame = [...document.querySelectorAll<HTMLElement>('[data-slot="history-diff"] button')].find((b) => b.textContent === "Blame")!;
+      await act(async () => blame.click());
+      await settle();
+      const person = { author: b64("A"), authorMail: b64("<a@example.invalid>"), authorTime: 1_700_000_000, authorTz: "+0000", summary: b64("First"), previous: null, filenameBytes: b64("a.txt"), shallow: false };
+      await resolve(latest(double, "readBlame"), succeeded({ blameId: fixtureId(0x7093), commit: HEAD, pathBytes: b64("a.txt"), content: b64("new\n"), lines: 1, ignoreList: "none", groups: [{ commit: 0, origStart: 1, finalStart: 1, count: 1, ignored: false, unblamable: false }], commits: [{ oid: HEAD, ...person }] }));
+      await serveHistory(double);
+      expect(document.querySelector('section[data-slot="blame-view"]') !== null).toBe(true);
+      expect(commitDetails() !== null).toBe(true);
+      expect(styles()).toEqual({ history: ["1 1 0px", floor], dock: "0 1 auto" });
+    });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

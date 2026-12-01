@@ -14,12 +14,13 @@ import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixtu
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 
-for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "../wsl/wsl-host.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./event-timing.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "../wsl/wsl-host.ts"]) printOrigin(helper, import.meta.dir);
 for (const source of ["../../src/frontend/history/CommitChanges.tsx", "../../src/frontend/history/history-revert-text.ts"]) printOrigin(source, import.meta.dir);
 
 const TASK = "T046";
@@ -32,12 +33,6 @@ const IDLE_POLL_MS = 10;
 const OPEN_WAIT_MS = 120_000;
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
-// W3C Event Timing §3.9 "Dispatch pending Event Timing entries": each rendering update handles the pending entries in order and queues only a duration of at least 16 ms.
-// So after the entry of a later key arrives, a key without an entry took less than 16 ms. The checks use 16 ms as its upper bound.
-const EVENT_THRESHOLD_MS = 16;
-// The flush key: its listener blocks the page for FLUSH_BLOCK_MS, so its own entry passes the threshold. No product shortcut uses F24.
-const FLUSH_KEY = "F24";
-const FLUSH_BLOCK_MS = 50;
 // The 001 probe interval during a workload (001 plan.md "Responsiveness metrics").
 const PROBE_INTERVAL_MS = 100;
 // A bound of the test step, not a budget. It lies above B4 at the limit.
@@ -96,7 +91,6 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
   ArrowDown: { key: "ArrowDown", code: "ArrowDown", vk: 0x28 },
   F5: { key: "F5", code: "F5", vk: 0x74 },
   F10: { key: "F10", code: "F10", vk: 0x79 },
-  [FLUSH_KEY]: { key: FLUSH_KEY, code: FLUSH_KEY, vk: 0x87 },
   r: { key: "r", code: "KeyR", vk: 0x52, text: "r" },
   s: { key: "s", code: "KeyS", vk: 0x53, text: "s" },
   x: { key: "x", code: "KeyX", vk: 0x58, text: "x" },
@@ -143,15 +137,9 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
 
 const PAGE = `(() => {
   if (window.__t046 !== undefined) return true;
+  ${eventTimingPage("__t046")}
   window.__t046Keys = [];
-  window.__t046Events = [];
-  window.__t046Flush = null;
-  addEventListener('keydown', (e) => {
-    if (e.key !== ${js(FLUSH_KEY)}) return void window.__t046Keys.push(e.timeStamp);
-    window.__t046Flush = e.timeStamp;
-    for (const end = performance.now() + ${FLUSH_BLOCK_MS}; performance.now() < end; );
-  }, { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t046Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
+  addEventListener('keydown', (e) => window.__t046Keys.push(e.timeStamp), { capture: true });
   window.__t046 = {
     arm(checks, limit) {
       const armed = performance.now();
@@ -199,22 +187,14 @@ function record(what: string, runs: number[], budget?: number): number {
   return m;
 }
 
-// ---- 001 SC-005 inputs (W3C Event Timing) ----
+// ---- 001 SC-005 inputs (W3C Event Timing, event-timing.ts) ----
 
-// The Event Timing durations of the recorded keys, after the entry of one flush key. A key without an entry gets null: it took less than 16 ms.
-async function keyDurations(c: Cdp): Promise<(number | null)[]> {
-  await press(c, FLUSH_KEY);
-  const flushed = `window.__t046Flush !== null && window.__t046Events.some((e) => e.start === window.__t046Flush)`;
-  await until<boolean>(c, "the Event Timing entry of the flush key", flushed, (v) => v, 10_000);
-  const { keys, events } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[] }>("({ keys: window.__t046Keys, events: window.__t046Events })");
-  return keys.map((k) => events.find((e) => e.start === k)?.duration ?? null);
-}
 async function closeWindow(c: Cdp, label: string): Promise<{ p95: number; max: number }> {
-  const measured = await keyDurations(c);
+  const { durations: measured, late } = await keyDurations(c, "__t046");
   if (measured.length === 0) throw new Error(`${label}: no probe input`);
   const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
   const r = { p95: p95(durations), max: Math.max(...durations) };
-  console.log(`OBSERVATION ${TASK}: SC-005 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), p95 at most ${r.p95} ms, max at most ${r.max} ms, durations ${js(measured)}`);
+  console.log(`OBSERVATION ${TASK}: SC-005 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 at most ${r.p95} ms, max at most ${r.max} ms, durations ${js(measured)}`);
   return r;
 }
 // `trigger` starts the review or the run. Then a probe key goes to the History filter field every 100 ms until `finish` resolves.
@@ -374,7 +354,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     await press(c, "Escape");
     await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
     // Tasks.md T081: log the warm-up cost until T072 closes. Null means below 16 ms.
-    const [first, escape] = await keyDurations(c);
+    const [first, escape] = (await keyDurations(c, "__t046")).durations;
     console.log(`OBSERVATION ${TASK}: History filter warm-up ${label}: the first key ${js(first)} ms, Escape ${js(escape)} ms (Event Timing duration)`);
     return { app, c, ipc };
   }

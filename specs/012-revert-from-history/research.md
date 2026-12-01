@@ -245,7 +245,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | `merge-file` is symmetric in ours and theirs, so control mutation 1a (the argument swap) is an equivalent mutant | checked (R7 "WP3 findings"): both orders give the same object ID. Known limit: no test can catch the swap. Mutation 1 targets the exact shortcut instead | T026 done |
 | A partial line selection in a replaced block keeps the 004 `subHunk` order | checked (R7 "WP3 findings"): T018 iii and T061 pin the bytes against `git apply` of the literal sub-hunk (spec FR-031) | T026 done |
 | The 008 WSL revert suites stay green after WP2 and WP3 in `Ubuntu-26.04` | checked (R7 "T026 WP3 verification"): 32 pass, 0 fail, 0 skip | T026 done |
-| WebView2 158 (Chromium) dispatches pending Event Timing entries in order, as W3C Event Timing §3.9 states, so a key without an entry before the flush key entry took less than 16 ms (T080) | unverified: only the W3C spec is read. Check: read the Chromium `WindowPerformance` code that reports event timings, or run a page probe with two slow keys of known block times and assert the entry order | T080 (depends on it), T085 (check) |
+| WebView2 158 (Chromium) dispatches pending Event Timing entries in order, as W3C Event Timing §3.9 states, so a key without an entry before the flush key entry took less than 16 ms (T080) | checked (R7 "T085 runs"): the Chromium source of branch 8127 (158.0.8127.107) and of main (160.0.8195.0) holds the order. `WindowPerformance::TryFlushEventTimingQueue` reports entries from the front of a dispatch-order queue only. The Edge changes to its Chromium fork are not public, so they are not read | T080 (depends on it), T085 (check done) |
 
 ## R7 Evidence log
 
@@ -746,6 +746,75 @@ Round 2 (2026-11-30, after commit f3575f7f):
 - T084 control: `B1_BUSY_MS` 5. Red: the 1-file case "action 2 (Shift+R): B1 11.8 ms", "action 4 (Shift+S): B1 10.3 ms"; the B8 case "action 2 (Shift+R): B1 7.7 ms", "action 4 (Shift+S): B1 7.8 ms" (0 pass, 2 fail).
 - After each control the perf file had its SHA-256 from before the control (6589db0e…).
 - F1 (analyze 2026-11-30): the exact-label wait of T078 and the flush key of T080 ran green in every case of the full run: 1, 100, 100 merged, and 1,000 files, the limit cases of both actions, B8, and the T077 and T084 cases. The red action 3 limit case passed every label wait and every flush wait; only the T075 assertion failed.
+
+### T085 runs (2026-11-30 to 2026-12-01)
+
+R6 check (source read, no page probe):
+
+- Source: Chromium `third_party/blink/renderer/core/timing/`, branch 8127 (M158, 158.0.8127.107; chromiumdash milestone 158) and main (160.0.8195.0). Both have the same chain. The host WebView2 runtime is 158.0.4370.45.
+- `WindowPerformance::EventTimingProcessingStart` appends each entry to `event_timing_entries_` at processing start, so the queue holds the dispatch order. Each entry gets the current `frame_index`, which only grows.
+- `WindowPerformance::TryFlushEventTimingQueue` reports from the front of the queue only. It takes the entries of the first frame index, stops if one of them is not ready, and erases them after the report.
+- `WindowPerformance::FlushEventTiming` rounds each duration to 8 ms. `ReportEventTimingToPerformanceTimeline` then calls `Performance::NotifyObserversOfEntry` for each entry.
+- `PerformanceObserver::CanObserve` passes an `event` entry only when its duration is at least `max(16, durationThreshold)`. `EnqueuePerformanceEntry` appends it, and `Deliver` hands over the whole queue.
+- `EventTimingProcessingStart` sets the creation time from `event.PlatformTimeStamp()`. Both branches state that this time must match `event.timeStamp` exactly, so the `e.start === timeStamp` match is exact.
+- Result: when the flush key entry arrives, every earlier key entry is already reported. A key without an entry has a rounded duration below 16 ms, so its real duration is below 12 ms. The 16 ms upper bound holds.
+- Limit: Edge does not publish its changes to the Chromium fork, so this check does not cover them.
+
+Port:
+
+- New helper `tests/windows/event-timing.ts`, taken from the T080 code of `history-revert-perf.test.ts`. It holds the page statements (keydown observer and F24 flush listener), the CDP F24 press, and the 10 s flush wait. A missing flush entry fails the case.
+- The flush listener runs first and stops the F24 event, so no key log, `arm` step, or product listener sees it.
+- Before the flush press, the helper waits two animation frames and 50 ms. So no probe key shares the F24 frame and its presentation time.
+- Each SC-005 line prints the `null` count and a `late` count: keys whose entry arrived only after that wait. A late key is one whose number moved, because the old code counted it as 16 ms.
+- Users: `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, `spelling-perf`, and `history-revert-perf`. Each prints an `ORIGIN` line for the helper.
+- `inspection-perf` and `remote-delete-perf` now read `ARBARETO_APP_DIR` (`findInstalledApp(readAppFolder)`, the b0a89a11 change of `commit-menu-perf`). `spelling-perf` gets its app from `spelling-app.ts`, which still reads only the uninstall entry.
+
+Build and environment:
+
+- Build: 6d6925e9 plus the T085 test edits (no product change). `bun run build:service`, then `bun run package`. App-folder copy D under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 8ae8d96865a36620384d788fbaddf8d1e1a965e7116d7aaa85707ff490ea6669, `arbareto-git.exe` SHA-256 0fd22d73ecf63ab608f48820a5cffaccad8859387a77b2ca32355b5d3d887092.
+- `ARBARETO_APP_DIR` copy D, `ARBARETO_PROFILE_ROOT` and `ARBARETO_PERF_SAMPLES_DIR` in local scratch, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`, `ARBARETO_PERF_CACHE` and `ARBARETO_DICTIONARY_CACHE` the persistent caches. `ARBARETO_LIVE_INPUT` unset. No OS input. The text size was not read. One gate wait and one full-run lock for all runs up to the `revert-perf` rerun; the `commit-menu-perf` M-R rerun had its own gate wait and lock.
+- During the full `commit-menu-perf` run, a `tsc --noEmit` and a recursive listing of the profile folders ran on the host. By the SC-011 line count, both ran before the M-R case.
+- Installed 0.1.5 app: `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+
+Runs:
+
+| Command | App | Result | Minutes |
+| --- | --- | --- | --- |
+| `history-revert-perf`, `-t "on 1 files\|row menu items\|own file refuses\|Shift\+R and Shift\+S on 1 file\|2 selected lines"` | copy D | 5 pass, 0 fail | 2.6 |
+| `inspection-perf` (full) | installed cb12f5bb | 9 pass, 1 skip, 1 fail | 14.6 |
+| `spelling-perf` (full) | installed cb12f5bb | 87 pass, 1 skip, 2 fail | 115.5 |
+| `remote-delete-perf` (full) | installed cb12f5bb | 7 pass, 0 fail | 14.4 |
+| `commit-menu-perf` (full) | copy D | 7 pass, 1 fail | 58.1 |
+| `revert-perf` (full) | copy D | 5 pass, 1 fail | 128.0 |
+| `inspection-perf` (full), after the `ARBARETO_APP_DIR` fix | copy D | 9 pass, 1 skip, 1 fail | 13.3 |
+| `remote-delete-perf` (full), after the `ARBARETO_APP_DIR` fix | copy D | 7 pass, 0 fail | 14.0 |
+| `revert-perf`, `-t "on the 1 MiB file with a 2,000-line diff"` | copy D | 1 pass, 0 fail | 2.6 |
+| `commit-menu-perf`, `-t "SC-010d, SC-011 on M-R"` (also matches the WSL M-R record case) | copy D | 0 pass, 2 fail | 28.6 |
+
+- Fault: `inspection-perf`, `spelling-perf`, and `remote-delete-perf` ignored `ARBARETO_APP_DIR` and started the installed app (8, 265, and 7 starts). Each session used its own `appEnv` profile root. The installed folder and the default profile folders got no write in the run window. These three runs do not count for T085. Before the copy reruns, a run with a filter that matches no case printed `ORIGIN` with copy D for both fixed files and started no app. Each copy rerun also had a guard that stops the run when the first app `ORIGIN` line does not name copy D.
+- Copy D rerun of `inspection-perf`: the same Q32 window is red: 19 inputs, 5 null, 0 late, p95 200 ms, max 200 ms (first input 200 ms). Every other case held.
+- Copy D rerun of `remote-delete-perf`: green. SC-009a p95 14.1 ms (100). SC-009b medians 242.0 and 288.8 ms (500). SC-009c 670.3 ms (1,500), SC-009d 836.9 ms (2,000). SC-009e windows p95 at most 56 ms, max at most 96 ms, `late` 0 in 48 windows.
+- `history-revert-perf` fast cases: SC-005 windows p95 at most 24 ms, max at most 24 ms. First History filter key 72 to 88 ms, Escape 64 to 80 ms. `late` 0 in every window.
+- `inspection-perf` (installed app) red: Q32 SC-009 "the name-case preview": 19 inputs, 11 null, 0 late, p95 176 ms (target 100), max 176 ms. The 176 ms is the first input and has a real entry. The f017 run of the same binary had 160 ms in this window (005 research.md "T108 and T124 in f017", 001 research.md "WebView2 158 input delay (T425)"). The "open of 100,000 untracked rows" window did not run, because this window failed first.
+- `spelling-perf` (installed app, not rerun on copy D) red: Q27 FR-028 "a 64 KiB round": 1 input, 128 ms (target p95 100 ms). "A Ukrainian load": 8 inputs, 5 null, 0 late, p95 312 ms, max 312 ms. f017 had 224 ms and 280 ms in the same windows (006 research.md "v0.1.5 full run f017"). The suggestion-list window did not run, because the round window failed first.
+- `remote-delete-perf` (installed app): every SC-009e window held, p95 at most 56 ms, max at most 104 ms. `late` 0 in 48 windows.
+- `commit-menu-perf` red: "SC-010d, SC-011 on M-R". Medians (budget 2,000 ms): Cherry-pick 2,794.9 ms (every-run max 12,423.3 ms), Revert 4,937.8 ms (warm-up 43,787.3 ms, 63.9 CPU s), Abort 2,026.8 ms, Continue 3,317.0 ms. Hard 3,802.3 ms (4,000) and the detached checkout 2,017.8 ms (4,000) held. SC-011 Cherry-pick run 9: p95 504 ms, max 728 ms; Revert run 1: p95 184 ms. Every other case held, among them SC-010a p95 21.9 ms (100), SC-010b medians 21.6 to 251.3 ms (300), SC-010c 726.8 ms (1,000), and the M SC-010d medians 581.9 to 659.9 ms. The cause is not diagnosed. No A/B run against the code before the port was made, so the port is not excluded for these medians. Nearly every M-R input has an entry (at most 1 null per window), so the 16 ms bound plays no part. `late` 0 in 202 windows.
+- `revert-perf` red: "SC-007, SC-011: on the 1 MiB file with a 2,000-line diff". After the probed lines run, the test wrote the HEAD bytes of `rv/a/big.txt`, and the row did not leave within 60 s, also after F5 ("the clean text file did not happen within 60000 ms"). The read replies succeeded, and the status line showed "The file changed outside Arbareto. The view shows the new version." The cause is not diagnosed. It is not the T049 SC-011 miss: every SC-011 window of the case held (p95 at most 80 ms). The case alone on copy D passed: 1 pass, SC-011 p95 at most 96 ms, `late` 0 in 8 windows.
+- `revert-perf` held cases, medians of 10: Revert file of 100 files 2,936.3 ms (4,800); all unstaged of 1,000 files confirmation 543.1 ms (3,000), run 16,422.6 ms (30,000); 10,000 files 218,243.5 ms (330,000); Cancel text 144.9 to 175.7 ms, outcome max 1,631.6 ms (5,000); 1 GiB binary 11,614.8 ms (30,000); WSL 1,000 files 237,222.0 ms (322,000). Limit growth: run 0 peak 300.1 MiB (400), retained 61.4 MiB (164); later runs peak at most 154.2 MiB (320). SC-011: every window held, p95 at most 96 ms, max at most 200 ms. `late` 0 in 18 windows.
+- `commit-menu-perf` M-R rerun alone: red again, so the miss repeats. Medians: Hard 3,389.1 ms (4,000), Cherry-pick 1,526.5 ms (2,000), Revert 7,318.7 ms (max 56,460.8 ms), Abort 8,741.2 ms (max 52,930.6 ms). The Continue step then missed the 60 s step limit ("a check did not hold within the limit"). SC-011 Revert run 10 and Continue run 4: p95 920 ms, max 1,480 ms; Abort run 1: p95 976 ms. The WSL M-R record case also missed the 60 s step limit at a Revert step. `late` 0 in 77 windows.
+- `revert-perf` 1 MiB case: the refresh wait failed in the step right after the new flush press, in 1 of 2 runs. No A/B run excludes the port for that wait.
+- Numbers that moved: `late` was 0 in every window of every run, on both apps. No SC-005 number moved because the 16 ms fallback is gone.
+
+T085 stays open:
+
+- `spelling-perf` has no copy D run: `spelling-app.ts` reads only the uninstall entry, and T085 does not cover that file.
+- Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
+- Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` suggestion-list window, because an earlier window of the same case failed. `history-revert-perf` ran only its 5 fast cases after the helper change.
+
+Control (shared helper):
+
+- Mutation: the flush listener without the 50 ms block. `revert-perf`, `-t "Revert file of 100 files"`, copy D: 0 pass, 1 fail, "the Event Timing entry of the flush key did not happen within 10000 ms" (`closeWindow`, `revert-perf.test.ts:255`).
+- After the restore, `event-timing.ts` had its SHA-256 from before the control (a54e432a…).
 
 ## R8 Windows path names (005 research R19)
 

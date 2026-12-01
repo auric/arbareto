@@ -23,12 +23,13 @@ import { printOrigin } from "../origin";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { copyMr, ensureMr, MR_CHANGED_PATHS, MR_FILES_PER_COMMIT, type MrFacts } from "./commit-menu-fixture";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { copyPerfFixture, ensurePerfFixture, PERF_CACHE_ROOT, PERF_L, PERF_M, type CachedPerfFixture } from "./perf-fixtures";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-fixtures.ts", "./commit-menu-fixture.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./event-timing.ts", "./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-fixtures.ts", "./commit-menu-fixture.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the installed binary and its SHA-256.
 for (const source of ["../../src/frontend/history/CommitActions.tsx", "../../src/frontend/history/commit-texts.ts", "../../src/frontend/history/HistoryList.tsx", "../../src/git-service/commit-actions.ts"]) printOrigin(source, import.meta.dir);
 
@@ -47,8 +48,6 @@ const IDLE_POLL_MS = 10;
 const MIN_INPUTS = 20;
 // The probe timer period. The loop does not wait for CDP replies, so the 20-input minimum also holds for runs near 400 ms.
 const PROBE_INTERVAL_MS = 10;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
-const EVENT_THRESHOLD_MS = 16;
 // One keyboard walk ends after this many presses. Target row 100 of M-R lies about 104 rows down.
 const WALK = 200;
 
@@ -179,10 +178,9 @@ const filterField = `document.querySelector(${js(`input[aria-label="${FILTER_LAB
 const DONE_BINDING = "__t018Done";
 const PAGE = `(() => {
   if (window.__t018 !== undefined) return true;
+  ${eventTimingPage("__t018")}
   window.__t018Keys = [];
-  window.__t018Events = [];
   addEventListener('keydown', (e) => { if (e.target?.getAttribute?.('aria-label') === ${js(FILTER_LABEL)}) window.__t018Keys.push(e.timeStamp); }, { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t018Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   window.__t018 = {
     changed: new Set(),
     observer: null,
@@ -394,15 +392,15 @@ function cold(name: string, ms: number, budget: number): { name: string; cold: b
 
 type Inputs = { label: string; count: number; p95: number; max: number };
 async function inputs(c: Cdp, label: string): Promise<Inputs> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
-  const { keys, events, start } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[]; start: number }>("({ keys: window.__t018Keys, events: window.__t018Events, start: window.__t018.value.start })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
+  const { keys, durations: measured, late } = await keyDurations(c, "__t018");
+  const start = await c.evaluate<number>("window.__t018.value.start");
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
   const r = { label, count: durations.length, p95: durations.length === 0 ? 0 : p95(durations), max: durations.length === 0 ? 0 : Math.max(...durations) };
-  // Offsets count from the `timeStamp` of the run press. `measured` lists each input at or above the Event Timing threshold as [offset, duration].
+  // Offsets count from the `timeStamp` of the run press. `above` lists each input at or above the Event Timing threshold as [offset, duration].
   const offset = (k: number) => r1(k - start);
   const spacing = keys.length < 2 ? null : r1(median(keys.slice(1).map((k, i) => k - keys[i]!)));
-  const measured = keys.flatMap((k) => events.filter((e) => e.start === k).map((e) => [offset(k), e.duration]));
-  console.log(`OBSERVATION ${TASK}: SC-011 ${label}: ${r.count} inputs, p95 ${r.p95} ms, max ${r.max} ms; first input at ${keys.length === 0 ? null : offset(keys[0]!)} ms, median spacing ${spacing} ms, measured ${js(measured)}`);
+  const above = keys.flatMap((k, i) => (measured[i] === null ? [] : [[offset(k), measured[i]]]));
+  console.log(`OBSERVATION ${TASK}: SC-011 ${label}: ${r.count} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 ${r.p95} ms, max ${r.max} ms; first input at ${keys.length === 0 ? null : offset(keys[0]!)} ms, median spacing ${spacing} ms, measured ${js(above)}`);
   return r;
 }
 

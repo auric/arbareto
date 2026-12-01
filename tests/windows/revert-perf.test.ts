@@ -20,12 +20,13 @@ import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, holdIpc, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { applyRevertChanges, ensureRevertFixture, RV_BINARY, RV_BOTH, RV_SMALL, RV_TEXT, rvBinary, rvBothPath, rvSmall, rvSmallPath, rvText } from "./revert-fixtures";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "./revert-fixtures.ts", "./perf-fixtures.ts", "../wsl/wsl-host.ts", "../git/file-actions-fixtures.ts", "../../src/git-service/git-runner.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./event-timing.ts", "./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "./revert-fixtures.ts", "./perf-fixtures.ts", "../wsl/wsl-host.ts", "../git/file-actions-fixtures.ts", "../../src/git-service/git-runner.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T048";
 const STEP_MS = MAX_WAIT_MS + MAX_CALL_MS;
@@ -68,8 +69,6 @@ const INPUT_P95_MS = 100;
 const INPUT_MAX_MS = 500;
 // Research.md R11: the deadline rule of whole files assumes at least 64 MiB/s of local disk throughput.
 const DISK_MIBPS = 64;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
-const EVENT_THRESHOLD_MS = 16;
 // The 001 probe interval during a workload (001 plan.md "Responsiveness metrics").
 const PROBE_INTERVAL_MS = 100;
 // The lines case selects the hunk and then this many rows with Shift+Down.
@@ -151,10 +150,9 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
 // A check that holds at `arm`, an event before `arm`, or a negative time gives `ok: false`. The frame loop runs only while the page is visible.
 const PAGE = `(() => {
   if (window.__t048 !== undefined) return true;
+  ${eventTimingPage("__t048")}
   window.__t048Keys = [];
-  window.__t048Events = [];
   addEventListener('keydown', (e) => window.__t048Keys.push(e.timeStamp), { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t048Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   window.__t048 = {
     arm(checks, limit) {
       const armed = performance.now();
@@ -254,10 +252,9 @@ function record(what: string, runs: number[], budget?: number): number {
 
 const openWindow = (c: Cdp) => c.evaluate("(window.__t048Keys = [], window.__t048Events = [], true)");
 async function closeWindow(c: Cdp, label: string): Promise<void> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
-  const { keys, events } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[] }>("({ keys: window.__t048Keys, events: window.__t048Events })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
-  console.log(`OBSERVATION ${TASK}: SC-011 ${label}: ${durations.length} inputs, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(durations)}`);
+  const { durations: measured, late } = await keyDurations(c, "__t048");
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
+  console.log(`OBSERVATION ${TASK}: SC-011 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(measured)}`);
   expect(durations.length).toBeGreaterThan(0);
   expect({ label, p95: p95(durations) <= INPUT_P95_MS, max: Math.max(...durations) <= INPUT_MAX_MS }).toEqual({ label, p95: true, max: true });
 }

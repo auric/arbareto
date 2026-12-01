@@ -171,8 +171,6 @@ describe("Save as frames (contract Δ4)", () => {
           const { result: _result, ...value } = reply;
           expect({ ...outcome(r), writes: saveFrames(service, before).filter((f) => f.type === "saveWrite").length }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: value, writes: 0 });
         }
-        service.runner.inject.save = (frame) => (frame.type === "saveOpen" ? { result: "refused", reason: "limit" } : undefined);
-        expect(outcome(await save(service, v, l, ["a.txt"], target()))).toEqual({ state: "failed", code: "OUTPUT_LIMIT", result: undefined });
       },
       extra(),
     );
@@ -264,8 +262,8 @@ describe("Save as frames (contract Δ4)", () => {
     );
   }, TIMEOUT_MS);
 
-  // Contract Δ4 `saveClose`: after a `saveOpen` refusal or error, the service sends `saveClose cancel`. Only `{error, removed}` carries the count.
-  caseTest(TASK, "after a saveOpen refused or error reply, the service sends saveClose cancel, and the error result carries the shell's removed count", SHELL, async () => {
+  // Contract Δ4 `saveClose`: after a `saveOpen` refusal, the service sends `saveClose cancel`. Only `{error, removed}` of `saveWrite` carries the count.
+  caseTest(TASK, "after a saveOpen refused reply, the service sends saveClose cancel", SHELL, async () => {
     const t = tools("open-replies");
     const { repo, c1 } = repoOf("open-replies");
     await withTools(
@@ -276,8 +274,7 @@ describe("Save as frames (contract Δ4)", () => {
         const l = await listingOf(service, v, c1);
         for (const [reply, expected] of [
           [{ result: "refused", reason: "unreadable" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "unreadable" } }],
-          [{ result: "refused", reason: "limit" }, { state: "failed", code: "OUTPUT_LIMIT", result: undefined }],
-          [{ result: "error", code: "access-denied" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { error: "access-denied", removed: 4 } }],
+          [{ result: "refused", reason: "in-repository" }, { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "in-repository" } }],
         ] as const) {
           service.runner.inject.save = (frame) => (frame.type === "saveOpen" ? reply : frame.type === "saveClose" ? { result: "removed", count: 4 } : undefined);
           const before = service.runner.frames.length;

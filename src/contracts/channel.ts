@@ -918,9 +918,8 @@ export const DELETE_CONFIRMATION_PATHS = 20;
 const ExistingTargets = { paths: z.array(z.base64().min(1)).min(1).max(DELETE_CONFIRMATION_PATHS), more: Count };
 export const SaveOpenReply = z.union([
   z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.enum(["ready"]) }).meta({ title: "SaveOpenReady" }),
-  z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.literal("refused"), reason: z.enum(["in-repository", "unreadable", "name", "limit"]) }).meta({ title: "SaveOpenRefused" }),
+  z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.literal("refused"), reason: z.enum(["in-repository", "unreadable", "name"]) }).meta({ title: "SaveOpenRefused" }),
   z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.literal("refused"), reason: z.enum(["exists"]), ...ExistingTargets }).meta({ title: "SaveOpenExists" }),
-  z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.literal("error"), code: z.enum(REPLACE_ERRORS) }).meta({ title: "SaveOpenError" }),
 ]);
 export const SaveWriteReply = z.union([
   z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.enum(["written"]) }).meta({ title: "SaveWritten" }),

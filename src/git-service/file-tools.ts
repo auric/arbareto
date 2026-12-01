@@ -592,7 +592,7 @@ export function createFileTools(o: FileToolsOptions) {
       async (r) => {
         const gated = await gate(r, "revision");
         if (!("listing" in gated)) return gated;
-        // Contract Δ4: every end but `done`, also a `saveOpen` refusal or error, sends `saveClose` with `cancel`. Only `{error}` takes the count.
+        // Contract Δ4: every end but `done`, also a `saveOpen` refusal, sends `saveClose` with `cancel`. Only `{error}` takes the count.
         const cancel = async (end: End): Promise<End> => {
           const closed = await o.runner.saveClose({ operationId: r.operationId, end: "cancel" });
           if (closed.result !== "removed") return failed("PROCESS_OWNERSHIP_FAILED");
@@ -604,8 +604,7 @@ export function createFileTools(o: FileToolsOptions) {
         if (r.signal.aborted) return { kind: "canceled", value: { removed: 0 } };
         const opened = await o.runner.saveOpen({ operationId: r.operationId, repositoryId: w.repositoryId, repository: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory }, ...place! }, r.signal);
         if ("stop" in opened) return await cancel({ kind: "canceled" });
-        if (opened.result === "refused") return await cancel(opened.reason === "limit" ? failed("OUTPUT_LIMIT") : failed("WORKBENCH_UNAVAILABLE", opened.reason === "exists" ? { reason: "exists", paths: opened.paths, more: opened.more } : { reason: opened.reason }));
-        if (opened.result === "error") return await cancel(local(opened.code));
+        if (opened.result === "refused") return await cancel(failed("WORKBENCH_UNAVAILABLE", opened.reason === "exists" ? { reason: "exists", paths: opened.paths, more: opened.more } : { reason: opened.reason }));
         let folder: string;
         try {
           folder = newFolder();

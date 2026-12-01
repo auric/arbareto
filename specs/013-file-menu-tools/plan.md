@@ -86,12 +86,12 @@ specs/013-file-menu-tools/
 ```text
 src/contracts/        operations.ts, envelope.ts, channel.ts, limits.ts, errors.ts, git-environment.json, wsl-process.json, wsl-route.ts, schemas/ (WP1, WP2, WP7)
 src/git-service/      file-tools.ts (new), trust.ts, commands.ts, git-runner.ts, session.ts, native-runner.ts (WP2); file-move.ts (new), revert.ts, workbench-review.ts (WP3)
-src-tauri/src/        open_file.rs (new), save_as.rs (new), dialogs.rs, service.rs, ipc.rs, lib.rs, close.rs, process_requests.rs (the Save as frames, their worker, the diff tool count), schema.rs (the Save as reply encoders), file_replace.rs (shared rename and error helpers) (WP4a); process_requests.rs, file_replace.rs, git_env.rs, schema.rs (reply encoders), settings.rs (`take_mutex`, `release_mutex`), service.rs (the session hold and the shell-start cleanup calls) (WP4b); wsl.rs (WP7)
+src-tauri/src/        ipc.rs (WP1); open_file.rs (new), save_as.rs (new), dialogs.rs, service.rs, lib.rs, close.rs, process_requests.rs (the Save as frames, their worker, the diff tool count), schema.rs (the Save as reply encoders), file_replace.rs (shared rename and error helpers) (WP4a); process_requests.rs, file_replace.rs, git_env.rs, schema.rs (reply encoders), settings.rs (`take_mutex`, `release_mutex`), service.rs (the session hold and the shell-start cleanup calls) (WP4b); wsl.rs (WP7)
 src/frontend/         keyboard/shortcuts.ts, components/action-menu.tsx, history/file-menu.ts (new) (WP5a); history/CommitChanges.tsx, history/RenameDialog.tsx (new), history/file-tools-text.ts (new), changes/ChangesPane.tsx, app/Workbench.tsx, trust/ask.ts (WP5b)
 tests/contracts/      file-tools-contract.test.ts, shortcuts-013.test.ts, action-menu-submenu.test.tsx, file-menu.test.ts, file-tools-menus.test.tsx, rename-dialog.test.tsx, wsl-route.test.ts
 tests/git/            file-tools-{facts,difftool,resolve,trust,revision,save,paths}.test.ts, file-move.test.ts
-tests/windows/        file-tools-{packaged,perf}.test.ts
-tests/wsl/            file-tools-wsl.test.ts
+tests/windows/        file-tools-{facts,packaged,perf}.test.ts, cdp.ts (changed)
+tests/wsl/            file-tools-{facts,wsl}.test.ts
 ```
 
 **Structure Decision**: The existing layout stays. New modules: `file-tools.ts` and `file-move.ts` in the service, `open_file.rs` and `save_as.rs` in the shell, and `file-menu.ts`, `file-tools-text.ts`, and `RenameDialog.tsx` in the renderer.

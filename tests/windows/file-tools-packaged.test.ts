@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 013 packaged tests on an app-folder copy (`ARBARETO_APP_DIR`). T066 (probe P7, research.md R7) sends the plan.md D11 keys through CDP `Input.dispatchKeyEvent` only. T068 adds its cases to this file.
+// Feature 013 packaged tests on an app-folder copy (`ARBARETO_APP_DIR`). T066 (probe P7, research.md R7) sends the probe P7 keys through CDP `Input.dispatchKeyEvent` only. T068 adds its cases to this file.
 // T066 sends no OS input and does not activate a window. A CDP key does not prove the native key path (research.md R7 P7; T068).
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -18,7 +18,7 @@ const js = JSON.stringify;
 const CONNECT_MS = 60_000;
 const KEY_WAIT_MS = 2_000;
 
-// The plan.md D11 keys of probe P7: the label, the `KEYS` name of cdp.ts, and the CDP modifier bits.
+// The probe P7 keys: the label, the `KEYS` name of cdp.ts, and the CDP modifier bits.
 const T066_KEYS: [string, string, number][] = [
   ["F3", "F3", 0],
   ["Shift+F3", "F3", MOD.Shift],
@@ -88,7 +88,7 @@ describe.skipIf(process.platform !== "win32")("T066 packaged file-tool keys thro
   if (reason !== null) console.log(`SKIP T066: ${reason}`);
 
   test.skipIf(reason !== null)(
-    "T066: each plan D11 key reaches the page as one keydown with the sent key and modifier flags",
+    "T066: each probe P7 key reaches the page as one keydown with the sent key and modifier flags",
     async () => {
       const appVersion = powershellJson(`ConvertTo-Json -Compress -InputObject (Get-Item -LiteralPath '${installed!.exe.replaceAll("'", "''")}').VersionInfo.ProductVersion`);
       const env = appEnv(fixtureDir("t066-app"), false);

@@ -432,11 +432,13 @@ describe("contract Δ4 private frames", () => {
 
   test("saveOpen replies", () => {
     expect(reply({ type: "saveOpen", result: "ready" })).toBe(true);
-    for (const reason of ["in-repository", "unreadable", "name", "limit"]) expect(reply({ type: "saveOpen", result: "refused", reason })).toBe(true);
+    for (const reason of ["in-repository", "unreadable", "name"]) expect(reply({ type: "saveOpen", result: "refused", reason })).toBe(true);
+    // Contract Δ4 lists no `limit` refusal and no `error` reply for `saveOpen` (T098).
+    expect(reply({ type: "saveOpen", result: "refused", reason: "limit" })).toBe(false);
     expect(reply({ type: "saveOpen", result: "refused", reason: "exists", paths: [b64("a.txt")], more: 3 })).toBe(true);
     expect(reply({ type: "saveOpen", result: "refused", reason: "exists" })).toBe(false);
     expect(reply({ type: "saveOpen", result: "refused", reason: "in-repository", paths: [b64("a.txt")], more: 0 })).toBe(false);
-    expect(reply({ type: "saveOpen", result: "error", code: "disk-full" })).toBe(true);
+    expect(reply({ type: "saveOpen", result: "error", code: "disk-full" })).toBe(false);
   });
 
   test("saveWrite: the schema leaves the frame byte bound to the shell; only an end frame is empty", () => {

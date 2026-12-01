@@ -132,7 +132,7 @@ Moved into WP1 (main-session decision 2026-11-26, as the 005 contract batch did)
 
 ### Follow-up (LOW)
 
-- [x] T082 LOW, blocks nothing: `src/git-service/status.ts` `intentToAdd` reads only the porcelain v2 form `.A` with `mH` and `mI` `000000`. An intent-to-add entry for a path that HEAD holds shows as `DA` (research R8), so the snapshot flag misses it on every route. Take the exact rule from Git source or from the index bytes, and test both forms. Then the WSL route of `stop-tracking` refuses such an entry with `index-flag`, not `staged`. Depends on T035. Done 2026-11-30 (research.md R8): X `D` or Y `A` of a listed stage-0 path; test `status.test.ts` F10 forms; control: the old predicate turns it red. A worktree rename `.R` keeps the 001 add remedy and no flag (accepted by the user 2026-12-01: keep the 005 rename stage offer; research.md R8).
+- [x] T082 LOW, blocks nothing: `src/git-service/status.ts` `intentToAdd` reads only the porcelain v2 form `.A` with `mH` and `mI` `000000`. An intent-to-add entry for a path that HEAD holds shows as `DA` (research R8), so the snapshot flag misses it on every route. Take the exact rule from Git source or from the index bytes, and test both forms. Then the WSL route of `stop-tracking` refuses such an entry with `index-flag`, not `staged`. Depends on T035. Done 2026-11-30 (research.md R8): X `D` or Y `A` of a listed stage-0 path; test `status.test.ts` F10 forms; control: the old predicate turns it red. A worktree rename `.R` keeps the 001 add remedy and no flag (accepted by the user 2026-12-01; research.md R8).
 
 ---
 

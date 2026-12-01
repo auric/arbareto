@@ -767,7 +767,7 @@ Port:
 - Before the flush press, the helper waits two animation frames and 50 ms. So no probe key shares the F24 frame and its presentation time.
 - Each SC-005 line prints the `null` count and a `late` count: keys whose entry arrived only after that wait. A late key is one whose number moved, because the old code counted it as 16 ms.
 - Users: `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, `spelling-perf`, and `history-revert-perf`. Each prints an `ORIGIN` line for the helper.
-- `inspection-perf` and `remote-delete-perf` now read `ARBARETO_APP_DIR` (`findInstalledApp(readAppFolder)`, the b0a89a11 change of `commit-menu-perf`). `spelling-perf` gets its app from `spelling-app.ts`, which still reads only the uninstall entry.
+- `inspection-perf` and `remote-delete-perf` now read `ARBARETO_APP_DIR` (`findInstalledApp(readAppFolder)`, the b0a89a11 change of `commit-menu-perf`). `spelling-perf` gets its app from `spelling-app.ts`, which still reads only the uninstall entry. Note: T086 changed this; with `ARBARETO_APP_DIR` set, `spelling-app.ts` now resolves the app-folder copy.
 
 Build and environment:
 
@@ -798,12 +798,12 @@ Runs:
 - `inspection-perf` (installed app) red: Q32 SC-009 "the name-case preview": 19 inputs, 11 null, 0 late, p95 176 ms (target 100), max 176 ms. The 176 ms is the first input and has a real entry. The f017 run of the same binary had 160 ms in this window (005 research.md "T108 and T124 in f017", 001 research.md "WebView2 158 input delay (T425)"). The "open of 100,000 untracked rows" window did not run, because this window failed first.
 - `spelling-perf` (installed app, not rerun on copy D) red: Q27 FR-028 "a 64 KiB round": 1 input, 128 ms (target p95 100 ms). "A Ukrainian load": 8 inputs, 5 null, 0 late, p95 312 ms, max 312 ms. f017 had 224 ms and 280 ms in the same windows (006 research.md "v0.1.5 full run f017"). The suggestion-list window did not run, because the round window failed first.
 - `remote-delete-perf` (installed app): every SC-009e window held, p95 at most 56 ms, max at most 104 ms. `late` 0 in 48 windows.
-- `commit-menu-perf` red: "SC-010d, SC-011 on M-R". Medians (budget 2,000 ms): Cherry-pick 2,794.9 ms (every-run max 12,423.3 ms), Revert 4,937.8 ms (warm-up 43,787.3 ms, 63.9 CPU s), Abort 2,026.8 ms, Continue 3,317.0 ms. Hard 3,802.3 ms (4,000) and the detached checkout 2,017.8 ms (4,000) held. SC-011 Cherry-pick run 9: p95 504 ms, max 728 ms; Revert run 1: p95 184 ms. Every other case held, among them SC-010a p95 21.9 ms (100), SC-010b medians 21.6 to 251.3 ms (300), SC-010c 726.8 ms (1,000), and the M SC-010d medians 581.9 to 659.9 ms. The cause is not diagnosed. No A/B run against the code before the port was made, so the port is not excluded for these medians. Nearly every M-R input has an entry (at most 1 null per window), so the 16 ms bound plays no part. `late` 0 in 202 windows.
+- `commit-menu-perf` red: "SC-010d, SC-011 on M-R". Medians (budget 2,000 ms): Cherry-pick 2,794.9 ms (every-run max 12,423.3 ms), Revert 4,937.8 ms (warm-up 43,787.3 ms, 63.9 CPU s), Abort 2,026.8 ms, Continue 3,317.0 ms. Hard 3,802.3 ms (4,000) and the detached checkout 2,017.8 ms (4,000) held. SC-011 Cherry-pick run 9: p95 504 ms, max 728 ms; Revert run 1: p95 184 ms. Every other case held, among them SC-010a p95 21.9 ms (100), SC-010b medians 21.6 to 251.3 ms (300), SC-010c 726.8 ms (1,000), and the M SC-010d medians 581.9 to 659.9 ms. The cause is not diagnosed. No A/B run against the code before the port was made, so the port is not excluded for these medians (the A/B below excludes the port for the M-R medians). Nearly every M-R input has an entry (at most 1 null per window), so the 16 ms bound plays no part. `late` 0 in 202 windows.
 - `revert-perf` red: "SC-007, SC-011: on the 1 MiB file with a 2,000-line diff". After the probed lines run, the test wrote the HEAD bytes of `rv/a/big.txt`, and the row did not leave within 60 s, also after F5 ("the clean text file did not happen within 60000 ms"). The read replies succeeded, and the status line showed "The file changed outside Arbareto. The view shows the new version." The cause is not diagnosed. It is not the T049 SC-011 miss: every SC-011 window of the case held (p95 at most 80 ms). The case alone on copy D passed: 1 pass, SC-011 p95 at most 96 ms, `late` 0 in 8 windows.
 - `revert-perf` held cases, medians of 10: Revert file of 100 files 2,936.3 ms (4,800); all unstaged of 1,000 files confirmation 543.1 ms (3,000), run 16,422.6 ms (30,000); 10,000 files 218,243.5 ms (330,000); Cancel text 144.9 to 175.7 ms, outcome max 1,631.6 ms (5,000); 1 GiB binary 11,614.8 ms (30,000); WSL 1,000 files 237,222.0 ms (322,000). Limit growth: run 0 peak 300.1 MiB (400), retained 61.4 MiB (164); later runs peak at most 154.2 MiB (320). SC-011: every window held, p95 at most 96 ms, max at most 200 ms. `late` 0 in 18 windows.
 - `commit-menu-perf` M-R rerun alone: red again, so the miss repeats. Medians: Hard 3,389.1 ms (4,000), Cherry-pick 1,526.5 ms (2,000), Revert 7,318.7 ms (max 56,460.8 ms), Abort 8,741.2 ms (max 52,930.6 ms). The Continue step then missed the 60 s step limit ("a check did not hold within the limit"). SC-011 Revert run 10 and Continue run 4: p95 920 ms, max 1,480 ms; Abort run 1: p95 976 ms. The WSL M-R record case also missed the 60 s step limit at a Revert step. `late` 0 in 77 windows.
 - `revert-perf` 1 MiB case: the refresh wait failed in the step right after the new flush press, in 1 of 2 runs. No A/B run excludes the port for that wait.
-- Numbers that moved: `late` was 0 in every window of every run, on both apps. No SC-005 number moved because the 16 ms fallback is gone.
+- Numbers that moved: `late` was 0 in every window of every run, on both apps. No SC-005 number moved because the unproven 16 ms fallback is gone; 16 ms stays as the proven upper bound.
 - 6d6925e9 changes only a comment of the perf file (`history-revert-perf.test.ts` SHA-256 6589db0e… → 1ba94c98…).
 
 A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
@@ -820,12 +820,12 @@ A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
 | R3 | pass | 3,407 | 766 | 679 | 474 | 843 |
 
 - Gap from the `run_workbench` or `sync` reply end to the `open_history` send: R 32 to 99 ms median per action. D: Cherry-pick 662 ms, Revert 1,423 ms, Abort 900 ms, Continue 1,664 ms (max 3,370 ms). Hard: about 24 to 53 ms on both copies.
-- Result: the M-R miss comes from the 012 product code, not from WebView2 .45 or the host. The page and the service sidecar differ between R and D, so they count as one variable.
+- Result: the M-R miss comes from the product code between 2157e842 and 6d6925e9 (012 and the merged 001, 002, 004, and 005 fixes, among them a595f619 and c75c4c21), not from WebView2 .45 or the host. The page and the service sidecar differ between R and D, so they count as one variable.
 - Root cause: open. An investigation runs.
 
 T085 stays open:
 
-- `spelling-perf` has no copy D run: `spelling-app.ts` reads only the uninstall entry, and T085 does not cover that file.
+- `spelling-perf` has no copy D run yet; T086 fixed the app resolution.
 - Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
 - Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` suggestion-list window, because an earlier window of the same case failed. `history-revert-perf` ran only its 5 fast cases after the helper change.
 

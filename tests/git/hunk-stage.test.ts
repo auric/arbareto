@@ -4,7 +4,7 @@
 // T094: `applyHunk` stage (contract §4 "Hunk eligibility and publication"). `src/git-service/hunk-publish.ts` comes with T110.
 
 import { describe, expect } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { useFixtureRoot } from "./fixture-root";
 import { buildF01, buildF02, buildF03, buildF04, buildF06, buildF07, buildF10, put, type F04Variant } from "./fixtures";
@@ -31,6 +31,12 @@ import {
   withService,
 } from "./hunk-harness";
 import { caseTest, type Capability, type HunkCheckpoint, type Service } from "./service-harness";
+import { HOST_SCRIPT } from "./bun-runner";
+import { RunnerRefusal } from "../../src/git-service/git-runner";
+import type { HeldFile } from "./win32";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 const TASK = "T094";
 const SHELL: Capability[] = ["shell-double"];
@@ -215,4 +221,88 @@ describe("index flags and racy entries (contract §4 \"Candidate time\")", () =>
       expect(candidateFiles(repo)).toEqual([]);
     }
   }, LONG_TIMEOUT_MS);
+});
+
+// 001 T424, contract §6 "Index publication": another reader holds the index from the step 11 recheck to the end of the action.
+// With delete sharing the hunk stages. Without it the replacement fails, and the index stays byte-identical.
+describe("stage one hunk while another reader holds the index (T424)", () => {
+  for (const share of [7, 3] as const) {
+    caseTest("T424", `F02: a holder with FileShare ${share} gives ${share === 7 ? "succeeded, and the index is the lock that indexPublish named" : "failed with GIT_FAILED and cause replace, the index byte-identical, and no index.lock"}`, [...SHELL, "windows-path-rules"], async () => {
+      const name = `t424-hunk-${share}`;
+      const repo = repoOf(buildF02(gitPath(), name));
+      const index = gitPathOf(repo, "index");
+      const before = { bytes: readFileSync(index), identity: readIdentity(index) };
+      const oracle = scriptedPatch(repo, `${name}-oracle`, "add", "multi.txt", ["y", "n"]);
+      let held: HeldFile | undefined;
+      const hunkCheckpoint = ({ step }: HunkCheckpoint) => {
+        if (step === 11) held = holdFile(index, share);
+      };
+      try {
+        await withService({ name, hunkCheckpoint }, async (service) => {
+          await underTest("hunk-publish");
+          const response = await stageFirst(service, repo, "multi.txt");
+          // Bun's rename is MoveFileExW. It fails while any handle holds the target open (MS-FSCC 2.4.42).
+          expect(held?.probe).toBe("EPERM");
+          const cause = (service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined)?.cause;
+          const sent = service.runner.indexPublishes;
+          console.log(`T424 hunk share ${share}: ${JSON.stringify({ ...outcome(response), cause, replies: sent.map((p) => p.reply) })}`);
+          if (share === 7) {
+            expect({ ...outcome(response), cause }).toEqual({ ...SUCCEEDED, cause: undefined });
+            expect({ sent: sent.length, blob: blobOf(repo, "multi.txt"), identity: readIdentity(index) }).toEqual({ sent: 1, blob: blobOf(oracle, "multi.txt"), identity: sent[0]?.request.lock as typeof before.identity });
+          } else {
+            expect({ ...outcome(response), cause }).toEqual({ state: "failed", code: "GIT_FAILED", cause: "replace" });
+            expect(sent.map((p) => p.reply)).toEqual([{ result: "error", code: "sharing-violation" }]);
+            expect({ same: Buffer.compare(readFileSync(index), before.bytes), identity: readIdentity(index) }).toEqual({ same: 0, identity: before.identity });
+          }
+          expect({ lock: existsSync(`${index}.lock`), candidates: candidateFiles(repo) }).toEqual({ lock: false, candidates: [] });
+        });
+      } finally {
+        held?.close();
+      }
+    }, TIMEOUT_MS);
+  }
+
+  // Contract §4 "Windows lock ownership": an identity read of index.lock without an identity publishes nothing.
+  caseTest("T424", "F02: an identity refusal for index.lock gives failed with GIT_FAILED and cause lock-create, the index byte-identical, no index.lock, and no indexPublish", [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t424-identity" }, async (service) => {
+      const repo = repoOf(buildF02(gitPath(), "t424-identity"));
+      const index = gitPathOf(repo, "index");
+      await underTest("hunk-publish");
+      expect(outcome(await stageFirst(service, repo, "multi.txt"))).toEqual(SUCCEEDED);
+      // Each lock of the workspace has the path of the first one. The double replies to it with the refusal.
+      const lockPath = service.runner.identityCalls.flatMap((c) => c.paths).find((p) => p.endsWith("index.lock"));
+      expect(lockPath).toBeDefined();
+      service.runner.inject.identities.set(lockPath!, { code: "UNSUPPORTED_REPOSITORY" });
+      const before = readFileSync(index);
+      const response = await stageFirst(service, repo, "multi.txt");
+      const cause = (service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined)?.cause;
+      expect({ ...outcome(response), cause, publishes: service.runner.indexPublishes.length }).toEqual({ state: "failed", code: "GIT_FAILED", cause: "lock-create", publishes: 1 });
+      expect({ same: Buffer.compare(readFileSync(index), before), lock: existsSync(`${index}.lock`), candidates: candidateFiles(repo) }).toEqual({ same: 0, lock: false, candidates: [] });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Contract §4 types only a refused or malformed reply as `lock-create`. Another thrown error takes the unexpected-step path, which has no cause.
+  for (const [name, kind, error, cause] of [
+    ["t424-identity-refusal", "a RunnerRefusal", new RunnerRefusal("PROCESS_OWNERSHIP_FAILED"), "lock-create"],
+    ["t424-identity-error", "a plain Error", new Error("t424 injected"), undefined],
+  ] as const) {
+    caseTest("T424", `F02: an identity read of index.lock that rejects with ${kind} gives failed with GIT_FAILED and cause ${cause ?? "none"}, the index byte-identical, no index.lock, and no indexPublish`, [...SHELL, "windows-path-rules"], () =>
+      withService({ name }, async (service) => {
+        const repo = repoOf(buildF02(gitPath(), name));
+        const index = gitPathOf(repo, "index");
+        await underTest("hunk-publish");
+        expect(outcome(await stageFirst(service, repo, "multi.txt"))).toEqual(SUCCEEDED);
+        const lockPath = service.runner.identityCalls.flatMap((c) => c.paths).find((p) => p.endsWith("index.lock"));
+        expect(lockPath).toBeDefined();
+        service.runner.inject.identityErrors.set(lockPath!, error);
+        const before = readFileSync(index);
+        const response = await stageFirst(service, repo, "multi.txt");
+        const logged = (service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined)?.cause;
+        expect({ ...outcome(response), cause: logged, publishes: service.runner.indexPublishes.length }).toEqual({ state: "failed", code: "GIT_FAILED", cause, publishes: 1 });
+        expect({ same: Buffer.compare(readFileSync(index), before), lock: existsSync(`${index}.lock`), candidates: candidateFiles(repo) }).toEqual({ same: 0, lock: false, candidates: [] });
+      }),
+      TIMEOUT_MS,
+    );
+  }
 });

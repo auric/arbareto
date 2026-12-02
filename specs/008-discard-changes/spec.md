@@ -181,6 +181,7 @@ A developer uses the same actions in a WSL repository. The write runs inside the
 - A deleted file that Revert file restores lies in a folder that no longer exists. The run creates the missing folders, as Git's own restore does. A folder that the run created stays after a later stop, and the result names it.
 - The working file is a folder now. The review refuses with the `type` reason.
 - The path differs from the file name on disk only in letter case. The review refuses with the `path` reason.
+- On an SMB share, Discard stops with a typed error before the rename (T091).
 - WSL: another program writes the file inside the distro between the check and the rename. The rename replaces that write. This is a known limit, because Linux offers no mandatory lock (FR-043).
 
 ## Requirements *(mandatory)*
@@ -281,7 +282,7 @@ This feature changes these requirements for builds that include it. The earlier 
 - **FR-034**: The write MUST NOT follow a link or a junction, on the path or at the target. The review MUST refuse a link or a junction with `not-regular`. It MUST refuse a file with more than one hard link with `hard-link`. It MUST refuse a file with the read-only attribute with `read-only`. It MUST NOT clear the attribute.
 - **FR-035**: The new file MUST keep the hidden and system attributes and the security descriptor of the old file. When the write cannot keep one of them, the review MUST refuse with a typed reason. The plan MUST list each file fact that the write keeps. It MUST record each fact that the write drops, such as an alternate data stream, as a known limit.
 - **FR-036**: A failed write MUST leave no temporary file. The plan MUST show how a crash leaves no temporary file, or record the case as a known limit. Arbareto MUST remove Git's temporary file only by the name that Git printed, and only after a check of its size and SHA-256. Arbareto MUST NOT delete a file because its name matches a pattern. Known limit: a crash after `checkout-index --temp` leaves Git's temporary file `.merge_file_<random>` in the worktree root, and the status shows it as untracked. While a revert run is in progress, the renderer MUST NOT start a change poll. It MUST read the workspace again when the run ends. So the temporary files of the run do not show in Changes.
-- **FR-037**: Arbareto MUST NOT retry a failed write or a refused step by itself.
+- **FR-037**: Arbareto MUST NOT retry a failed write or a refused step by itself. One classic replace that a POSIX rename status with Win32 code 87, 50, or 1 selects is not a retry (005 T128, user decision 2026-11-24).
 
 #### Refusals
 

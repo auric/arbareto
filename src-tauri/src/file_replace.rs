@@ -3,6 +3,7 @@
 
 //! Feature 005 contract Δ6 `fileReplace`: one atomic replace of `.gitignore` or `info/exclude` (plan.md D10).
 //! Feature 008 contract Δ6: the target `working` and `tempRemove` (plan.md D5a, D8).
+//! 001 contract §6 "Index publication": `indexPublish` renames the owned `index.lock` over `index` (T424).
 //! The walk opens each component relative to its parent with `OBJ_DONT_REPARSE`. A complete temporary file renames over the target.
 
 use std::os::windows::io::OwnedHandle;
@@ -11,16 +12,18 @@ use std::sync::atomic::AtomicBool;
 
 use windows::Wdk::Storage::FileSystem::{
     FILE_BASIC_INFORMATION, FILE_CREATE, FILE_DELETE_ON_CLOSE, FILE_DIRECTORY_FILE,
-    FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION,
-    FILE_RENAME_POSIX_SEMANTICS, FILE_RENAME_REPLACE_IF_EXISTS, FILE_SYNCHRONOUS_IO_NONALERT,
-    FileAttributeTagInformation, FileBasicInformation, FileRenameInformationEx,
+    FILE_ID_INFORMATION, FILE_INFORMATION_CLASS, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
+    FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION, FILE_RENAME_POSIX_SEMANTICS,
+    FILE_RENAME_REPLACE_IF_EXISTS, FILE_SYNCHRONOUS_IO_NONALERT, FileAttributeTagInformation,
+    FileBasicInformation, FileIdInformation, FileRenameInformation, FileRenameInformationEx,
     FileStandardInformation, NtSetInformationFile,
 };
 use windows::Wdk::System::SystemServices::FILE_ATTRIBUTE_TAG_INFORMATION;
 use windows::Win32::Foundation::{
-    ERROR_DISK_FULL, ERROR_WRITE_PROTECT, NTSTATUS, STATUS_DISK_FULL, STATUS_FILE_IS_A_DIRECTORY,
-    STATUS_MEDIA_WRITE_PROTECTED, STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_NOT_FOUND,
-    STATUS_OBJECT_PATH_NOT_FOUND,
+    ERROR_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED,
+    ERROR_WRITE_PROTECT, NTSTATUS, RtlNtStatusToDosError, STATUS_DISK_FULL,
+    STATUS_FILE_IS_A_DIRECTORY, STATUS_MEDIA_WRITE_PROTECTED, STATUS_OBJECT_NAME_COLLISION,
+    STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND, WIN32_ERROR,
 };
 use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_AUTO_INHERIT_REQ,
@@ -297,26 +300,46 @@ fn write_and_rename(
     rename(parent, temp, name, replace_existing)
 }
 
-/// Renames the temporary handle over `name` in `parent`. A failed rename is not tried again (feature 008 spec FR-037).
+/// Renames the temporary handle over `name` in `parent` with Git's fallback rule. A failed rename is not tried again (feature 008 spec FR-037).
 fn rename(
     parent: &OwnedHandle,
     temp: &OwnedHandle,
     name: &str,
     replace_existing: bool,
 ) -> ReplaceResult {
+    match posix_rename(parent, temp, name, replace_existing) {
+        status if status.is_ok() => ReplaceResult::Replaced,
+        // A name that appeared since the check, or an existing name without the replace flag, collides (N7).
+        STATUS_OBJECT_NAME_COLLISION => ReplaceResult::Stale,
+        status => failed(status),
+    }
+}
+
+/// One rename of `handle` to `name` in `parent`. `class` `FileRenameInformation` reads the first byte of `flags` as `ReplaceIfExists`.
+fn rename_as(
+    parent: &OwnedHandle,
+    handle: &OwnedHandle,
+    name: &str,
+    class: FILE_INFORMATION_CLASS,
+    flags: u32,
+) -> NTSTATUS {
     #[cfg(test)]
     tests::RENAMES.with(|count| count.set(count.get() + 1));
+    #[cfg(test)]
+    if class == FileRenameInformationEx
+        && let Some(status) = tests::POSIX_STATUS.with(std::cell::Cell::take)
+    {
+        return status;
+    }
     // The Win32 `SetFileInformationByHandle` rejects a relative `FileName` with a `RootDirectory` (ERROR_INVALID_PARAMETER),
-    // so the rename uses `NtSetInformationFile(FileRenameInformationEx)`, which resolves the name under the held parent.
+    // so the rename uses `NtSetInformationFile`, which resolves the name under the held parent.
     let units: Vec<u16> = name.encode_utf16().collect();
     let name_bytes = units.len() * 2;
     let header = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
+    // A length below the size of the structure fails with STATUS_INFO_LENGTH_MISMATCH, as a 1-unit name gave.
+    let length = (header + name_bytes).max(size_of::<FILE_RENAME_INFORMATION>());
     // A `u64` buffer keeps the 8-byte alignment of `FILE_RENAME_INFORMATION`.
-    let mut buffer = vec![0u64; (header + name_bytes).div_ceil(8)];
-    let mut flags = FILE_RENAME_POSIX_SEMANTICS;
-    if replace_existing {
-        flags |= FILE_RENAME_REPLACE_IF_EXISTS;
-    }
+    let mut buffer = vec![0u64; length.div_ceil(8)];
     // SAFETY: the aligned buffer holds a `FILE_RENAME_INFORMATION` followed by the name, and `parent` keeps its handle open.
     unsafe {
         let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
@@ -330,22 +353,114 @@ fn rename(
         );
     }
     let mut io = IO_STATUS_BLOCK::default();
-    // SAFETY: `temp` is open, and the buffer is live with the passed length.
-    let status = unsafe {
+    // SAFETY: `handle` is open, and the buffer is live with the passed length.
+    unsafe {
         NtSetInformationFile(
-            raw(temp),
+            raw(handle),
             &raw mut io,
             buffer.as_ptr().cast(),
-            (header + name_bytes) as u32,
-            FileRenameInformationEx,
+            length as u32,
+            class,
         )
-    };
-    match status {
-        status if status.is_ok() => ReplaceResult::Replaced,
-        // A name that appeared since the check, or an existing name without the replace flag, collides (N7).
-        STATUS_OBJECT_NAME_COLLISION => ReplaceResult::Stale,
-        status => failed(status),
     }
+}
+
+// ---- 001 contract §6 `indexPublish` (T424) ----
+
+/// One `indexPublish` after its check. It holds the Git directory and the checked `index.lock`.
+pub(crate) struct IndexChecked {
+    parent: OwnedHandle,
+    lock: OwnedHandle,
+}
+
+/// Opens `index.lock` in `git_directory` and compares its `FileIdInfo` with `owned`, the hex pair of the frame. It respects `stop`.
+/// A missing name, a folder, a reparse point, or another identity gives `Stale`. Another failure gives `Error`.
+pub(crate) fn check_index(
+    git_directory: &Path,
+    owned: (&str, &str),
+    stop: &AtomicBool,
+) -> Result<IndexChecked, ReplaceResult> {
+    let parent = open_root(git_directory, stop).map_err(failed)?;
+    let lock = create_relative(
+        raw(&parent),
+        "index.lock",
+        DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        FILE_OPEN,
+        FILE_OPEN_REPARSE_POINT | FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+    )
+    .map_err(|status| match status {
+        STATUS_OBJECT_NAME_NOT_FOUND | STATUS_FILE_IS_A_DIRECTORY => ReplaceResult::Stale,
+        status => failed(status),
+    })?;
+    let tag = query::<FILE_ATTRIBUTE_TAG_INFORMATION>(&lock, FileAttributeTagInformation, stop)
+        .map_err(failed)?;
+    if tag.ReparseTag != 0
+        || tag.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0) != 0
+    {
+        return Err(ReplaceResult::Stale);
+    }
+    let id = query::<FILE_ID_INFORMATION>(&lock, FileIdInformation, stop).map_err(failed)?;
+    let (volume_serial, file_id) = crate::bootstrap::Identity {
+        volume_serial: id.VolumeSerialNumber,
+        file_id: id.FileId.Identifier,
+    }
+    .hex();
+    if (volume_serial.as_str(), file_id.as_str()) != owned {
+        return Err(ReplaceResult::Stale);
+    }
+    Ok(IndexChecked { parent, lock })
+}
+
+impl IndexChecked {
+    /// Renames the checked lock over `index` with POSIX semantics, once, then applies Git's fallback rule. It does not stop.
+    /// A failed rename keeps the lock, so each failure gives `Error` and never `Stale`.
+    pub(crate) fn publish(self) -> ReplaceResult {
+        let status = posix_rename(&self.parent, &self.lock, "index", true);
+        if status.is_ok() {
+            ReplaceResult::Replaced
+        } else {
+            ReplaceResult::Error(status_code(status))
+        }
+    }
+}
+
+/// Git for Windows `mingw_rename` (`compat/mingw.c`) falls back to the classic replace when the POSIX rename gives Win32 87, 50, or 1.
+/// The SMB probe gave 87 for the POSIX rename (research R3 "T424 record").
+/// Only these codes give one classic replace on the same handle (contract §6 "Index publication", 005 T128).
+fn classic_fallback(error: u32) -> bool {
+    [
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_SUPPORTED,
+        ERROR_INVALID_FUNCTION,
+    ]
+    .contains(&WIN32_ERROR(error))
+}
+
+/// One POSIX rename of `handle` to `name` in `parent`, then one classic replace when `classic_fallback` allows it.
+fn posix_rename(
+    parent: &OwnedHandle,
+    handle: &OwnedHandle,
+    name: &str,
+    replace_existing: bool,
+) -> NTSTATUS {
+    let replace = if replace_existing {
+        FILE_RENAME_REPLACE_IF_EXISTS
+    } else {
+        0
+    };
+    let status = rename_as(
+        parent,
+        handle,
+        name,
+        FileRenameInformationEx,
+        FILE_RENAME_POSIX_SEMANTICS | replace,
+    );
+    // SAFETY: `RtlNtStatusToDosError` reads only its argument.
+    if status.is_err() && classic_fallback(unsafe { RtlNtStatusToDosError(status) }) {
+        return rename_as(parent, handle, name, FileRenameInformation, replace);
+    }
+    status
 }
 
 // ---- Feature 008 contract Δ6 `fileReplace` `working` and `tempRemove` (plan.md D5a, D8) ----
@@ -1040,6 +1155,87 @@ mod tests {
     thread_local! {
         /// The rename calls of this thread (feature 008 spec FR-037).
         pub(super) static RENAMES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The status of the next POSIX rename of this thread instead of the call, as an SMB share gives it (001 research.md R3).
+        pub(super) static POSIX_STATUS: std::cell::Cell<Option<NTSTATUS>> = const { std::cell::Cell::new(None) };
+    }
+
+    const SMB_POSIX: NTSTATUS = NTSTATUS(0xC000_000Du32 as i32);
+
+    /// Spec FR-042 and 005 T128: an SMB POSIX rename status (Win32 87) gives one classic replace. It creates an absent
+    /// target. The held handle of an existing target fails it with `access-denied` (MS-FSCC 2.4.42).
+    #[test]
+    fn an_smb_posix_status_gives_one_classic_replace() {
+        let (_fixture, root) = repository();
+        let file = root.join(".gitignore");
+        POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+        RENAMES.with(|c| c.set(0));
+        assert_eq!(
+            do_replace(&root, &[".gitignore"], None, b"/a\n"),
+            ReplaceResult::Replaced,
+            "an absent target"
+        );
+        assert_eq!(
+            RENAMES.with(|c| c.get()),
+            2,
+            "the POSIX rename and one classic replace"
+        );
+        assert_eq!(std::fs::read(&file).expect("read"), b"/a\n");
+        POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+        RENAMES.with(|c| c.set(0));
+        assert_eq!(
+            do_replace(&root, &[".gitignore"], Some(b"/a\n"), b"/b\n"),
+            ReplaceResult::Error(ErrorCode::AccessDenied),
+            "an existing target"
+        );
+        assert_eq!(RENAMES.with(|c| c.get()), 2);
+        assert_eq!(std::fs::read(&file).expect("read"), b"/a\n");
+        let temps = std::fs::read_dir(&root)
+            .expect("dir")
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".arbareto-"))
+            .count();
+        assert_eq!(temps, 0, "no temporary file remains");
+        // The classic replace of an absent target takes no `ReplaceIfExists`, so a name that appeared since the check collides.
+        POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+        RENAMES.with(|c| c.set(0));
+        let checked = check(&root, &names(&[".gitignore"]), None, &RUN)
+            .unwrap_or_else(|r| panic!("check: {r:?}"));
+        assert_eq!(checked.write(b"/c\n"), ReplaceResult::Stale, "a late name");
+        assert_eq!(RENAMES.with(|c| c.get()), 2);
+        assert_eq!(std::fs::read(&file).expect("read"), b"/a\n");
+    }
+
+    /// 005 T128: a POSIX rename status outside Win32 87, 50, and 1 gives today's reply and no classic replace.
+    #[test]
+    fn another_posix_status_gives_no_classic_replace() {
+        let (_fixture, root) = repository();
+        let file = root.join(".gitignore");
+        std::fs::write(&file, b"/old\n").expect("gitignore");
+        for (status, reply) in [
+            (
+                NTSTATUS(0xC000_0022u32 as i32),
+                ReplaceResult::Error(ErrorCode::AccessDenied),
+            ),
+            (
+                NTSTATUS(0xC000_0043u32 as i32),
+                ReplaceResult::Error(ErrorCode::SharingViolation),
+            ),
+            (STATUS_OBJECT_NAME_COLLISION, ReplaceResult::Stale),
+        ] {
+            POSIX_STATUS.with(|c| c.set(Some(status)));
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(
+                do_replace(&root, &[".gitignore"], Some(b"/old\n"), b"/new\n"),
+                reply,
+                "{status:?}"
+            );
+            assert_eq!(
+                RENAMES.with(|c| c.get()),
+                1,
+                "{status:?}: no classic replace"
+            );
+            assert_eq!(std::fs::read(&file).expect("read"), b"/old\n");
+        }
     }
 
     fn digest(bytes: &[u8]) -> String {
@@ -1244,6 +1440,364 @@ mod tests {
         }
     }
 
+    /// 001 T424: `indexPublish` on a temporary NTFS folder (contract §6 "Index publication", research.md R3 "T424 record").
+    mod index_publish {
+        use std::ffi::c_void;
+        use std::io::Read;
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use std::path::{Path, PathBuf};
+
+        use windows::Wdk::Storage::FileSystem::{
+            FILE_RENAME_REPLACE_IF_EXISTS, FileRenameInformation,
+        };
+        use windows::Win32::Foundation::{
+            NTSTATUS, RtlNtStatusToDosError, STATUS_ACCESS_DENIED, STATUS_SHARING_VIOLATION,
+        };
+
+        use super::super::{
+            ErrorCode, IndexChecked, ReplaceResult, check_index, classic_fallback, rename_as,
+        };
+        use super::{POSIX_STATUS, RENAMES, RUN, SMB_POSIX};
+        use crate::jobs::tests::Fixture;
+
+        /// `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, as Git for Windows reads the index.
+        const ALL: u32 = 0x7;
+        /// `FILE_SHARE_READ | FILE_SHARE_WRITE`: a reader without delete sharing.
+        const NO_DELETE: u32 = 0x3;
+        const OLD: &[u8] = b"old index bytes";
+        const NEW: &[u8] = b"new index bytes";
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            // The crate enables no `Win32_System_Memory` feature. Git maps the index with these calls (`compat/win32mmap.c`).
+            fn CreateFileMappingW(
+                file: *mut c_void,
+                attributes: *const c_void,
+                protect: u32,
+                size_high: u32,
+                size_low: u32,
+                name: *const u16,
+            ) -> *mut c_void;
+            fn MapViewOfFile(
+                mapping: *mut c_void,
+                access: u32,
+                offset_high: u32,
+                offset_low: u32,
+                bytes: usize,
+            ) -> *mut c_void;
+            fn UnmapViewOfFile(base: *const c_void) -> i32;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+
+        /// A read-only view of a file, as Git's `xmmap` leaves it: the mapping handle closes, and the view stays.
+        struct View(*mut c_void);
+
+        impl View {
+            fn map(file: &std::fs::File) -> View {
+                const PAGE_READONLY: u32 = 0x02;
+                const FILE_MAP_READ: u32 = 0x04;
+                // SAFETY: `file` is open with read access, and a null name and null attributes are valid.
+                let mapping = unsafe {
+                    CreateFileMappingW(
+                        file.as_raw_handle(),
+                        std::ptr::null(),
+                        PAGE_READONLY,
+                        0,
+                        0,
+                        std::ptr::null(),
+                    )
+                };
+                assert!(!mapping.is_null(), "file mapping");
+                // SAFETY: `mapping` is a live section handle. The view keeps the section after the close.
+                let base = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
+                // SAFETY: `mapping` is open and owned here.
+                unsafe { CloseHandle(mapping) };
+                assert!(!base.is_null(), "mapped view");
+                View(base)
+            }
+
+            fn bytes(&self, length: usize) -> Vec<u8> {
+                // SAFETY: the view maps the whole file, and the caller passes at most its size.
+                unsafe { std::slice::from_raw_parts(self.0.cast::<u8>(), length) }.to_vec()
+            }
+        }
+
+        impl Drop for View {
+            fn drop(&mut self) {
+                // SAFETY: `self.0` is the base of a live view.
+                unsafe { UnmapViewOfFile(self.0) };
+            }
+        }
+
+        /// A Git directory with `index` and the owned `index.lock`.
+        fn git_directory() -> (Fixture, PathBuf) {
+            let fixture = Fixture::new();
+            let git = fixture.path("repo").join(".git");
+            std::fs::create_dir_all(&git).expect("Git directory");
+            std::fs::write(git.join("index"), OLD).expect("index");
+            std::fs::write(git.join("index.lock"), NEW).expect("index.lock");
+            (fixture, git)
+        }
+
+        fn identity(path: &Path) -> (String, String) {
+            crate::bootstrap::read_identity(path)
+                .expect("identity")
+                .hex()
+        }
+
+        /// The check of the walk, then the rename of the finish.
+        fn publish(git: &Path, owned: &(String, String)) -> ReplaceResult {
+            check_index(git, (&owned.0, &owned.1), &RUN)
+                .map_or_else(|result| result, IndexChecked::publish)
+        }
+
+        fn hold(path: &Path, share: u32, write: bool) -> std::fs::File {
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(write)
+                .share_mode(share)
+                .open(path)
+                .expect("holder")
+        }
+
+        fn unchanged(git: &Path, lock: &(String, String)) {
+            assert_eq!(std::fs::read(git.join("index")).expect("index"), OLD);
+            assert_eq!(std::fs::read(git.join("index.lock")).expect("lock"), NEW);
+            assert_eq!(identity(&git.join("index.lock")), *lock);
+        }
+
+        /// `rename_as` with a 1-unit name, through the classic class and the POSIX class (the 008 `working` rename and
+        /// `indexPublish`). A length below the size of the structure gave STATUS_INFO_LENGTH_MISMATCH.
+        #[test]
+        fn a_rename_to_a_one_unit_name_passes_through_both_classes() {
+            use windows::Wdk::Storage::FileSystem::{
+                FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_RENAME_POSIX_SEMANTICS,
+                FILE_SYNCHRONOUS_IO_NONALERT, FileRenameInformationEx,
+            };
+            use windows::Win32::Storage::FileSystem::{
+                DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE,
+            };
+
+            use crate::file_facts::{create_relative, open_root, raw};
+
+            let fixture = Fixture::new();
+            let root = fixture.path("w");
+            std::fs::create_dir_all(&root).expect("root");
+            std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+            std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+            let cases = [
+                ("a.txt", "x", FileRenameInformation, 0),
+                (
+                    "b.txt",
+                    "y",
+                    FileRenameInformationEx,
+                    FILE_RENAME_POSIX_SEMANTICS,
+                ),
+            ];
+            let before: Vec<_> = cases
+                .iter()
+                .map(|(from, ..)| identity(&root.join(from)))
+                .collect();
+            // Each class runs, so a failure shows the status of both.
+            let statuses: Vec<String> = cases
+                .iter()
+                .map(|&(from, to, class, flags)| {
+                    let parent = open_root(&root, &RUN).expect("root");
+                    let file = create_relative(
+                        raw(&parent),
+                        from,
+                        DELETE | SYNCHRONIZE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_OPEN,
+                        FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+                    )
+                    .expect("open the file");
+                    format!(
+                        "{from} to {to}: {:#x}",
+                        rename_as(&parent, &file, to, class, flags).0
+                    )
+                })
+                .collect();
+            assert_eq!(statuses, ["a.txt to x: 0x0", "b.txt to y: 0x0"]);
+            for ((from, to, ..), id) in cases.iter().zip(before) {
+                assert_eq!(identity(&root.join(to)), id, "{to}");
+                assert!(!root.join(from).exists(), "{from}");
+            }
+        }
+
+        /// MS-FSCC 2.4.42: the POSIX rename replaces a target that a reader holds with delete sharing and a mapped view.
+        /// The reader keeps the old bytes. The index takes the file ID of the lock.
+        #[test]
+        fn a_reader_with_delete_sharing_and_a_mapped_view_does_not_stop_the_publish() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            let mut holder = hold(&git.join("index"), ALL, false);
+            let view = View::map(&holder);
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(publish(&git, &lock), ReplaceResult::Replaced);
+            assert_eq!(RENAMES.with(|c| c.get()), 1, "one rename");
+            assert_eq!(
+                identity(&git.join("index")),
+                lock,
+                "the index is the former lock"
+            );
+            assert_eq!(std::fs::read(git.join("index")).expect("index"), NEW);
+            assert!(!git.join("index.lock").exists());
+            let mut read = Vec::new();
+            holder.read_to_end(&mut read).expect("holder read");
+            assert_eq!(read, OLD, "the holder reads the old file");
+            assert_eq!(view.bytes(OLD.len()), OLD, "the view shows the old file");
+        }
+
+        /// 005 T128: an SMB POSIX rename status (Win32 87) gives one classic replace of an unheld index.
+        #[test]
+        fn an_smb_posix_status_gives_one_classic_replace_of_the_index() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            POSIX_STATUS.with(|c| c.set(Some(SMB_POSIX)));
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(publish(&git, &lock), ReplaceResult::Replaced);
+            assert_eq!(
+                RENAMES.with(|c| c.get()),
+                2,
+                "the POSIX rename and one classic replace"
+            );
+            assert_eq!(
+                identity(&git.join("index")),
+                lock,
+                "the index is the former lock"
+            );
+        }
+
+        /// A reader without delete sharing stops the rename with `sharing-violation`. Win32 32 gives no classic replace.
+        #[test]
+        fn a_reader_without_delete_sharing_gives_a_sharing_violation_and_changes_nothing() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            let _holder = hold(&git.join("index"), NO_DELETE, false);
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(
+                publish(&git, &lock),
+                ReplaceResult::Error(ErrorCode::SharingViolation)
+            );
+            assert_eq!(RENAMES.with(|c| c.get()), 1, "no second rename");
+            unchanged(&git, &lock);
+        }
+
+        /// Another identity than the owned lock gives `Stale` (`notOwned`) and no rename.
+        #[test]
+        fn another_identity_gives_not_owned_and_no_rename() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            let other_volume = (
+                format!(
+                    "{:016x}",
+                    u64::from_str_radix(&lock.0, 16).expect("hex") ^ 1
+                ),
+                lock.1.clone(),
+            );
+            for (name, owned) in [
+                ("the identity of the index", identity(&git.join("index"))),
+                ("another volume serial", other_volume),
+            ] {
+                RENAMES.with(|c| c.set(0));
+                assert_eq!(publish(&git, &owned), ReplaceResult::Stale, "{name}");
+                assert_eq!(RENAMES.with(|c| c.get()), 0, "{name}: no rename");
+                unchanged(&git, &lock);
+            }
+        }
+
+        /// Bun keeps its lock handle open with full sharing and write access (index-lock.ts). That handle does not stop the rename.
+        #[test]
+        fn a_second_full_sharing_write_handle_on_the_lock_does_not_stop_the_publish() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            let _writer = hold(&git.join("index.lock"), ALL, true);
+            assert_eq!(publish(&git, &lock), ReplaceResult::Replaced);
+            assert_eq!(identity(&git.join("index")), lock);
+            assert_eq!(std::fs::read(git.join("index")).expect("index"), NEW);
+        }
+
+        /// A missing lock or a folder at its name gives `Stale` (`notOwned`). A missing Git directory gives `error`.
+        #[test]
+        fn a_missing_lock_or_a_folder_gives_not_owned_and_a_missing_git_directory_an_error() {
+            let (fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            std::fs::remove_file(git.join("index.lock")).expect("remove lock");
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(publish(&git, &lock), ReplaceResult::Stale, "a missing lock");
+            std::fs::create_dir(git.join("index.lock")).expect("folder");
+            let folder = identity(&git.join("index.lock"));
+            assert_eq!(publish(&git, &folder), ReplaceResult::Stale, "a folder");
+            assert_eq!(
+                publish(&fixture.path("missing").join(".git"), &lock),
+                ReplaceResult::Error(ErrorCode::OtherError),
+                "a missing Git directory"
+            );
+            assert_eq!(RENAMES.with(|c| c.get()), 0, "no rename");
+            assert_eq!(std::fs::read(git.join("index")).expect("index"), OLD);
+        }
+
+        /// Git's `mingw_rename` rule: only Win32 87, 50, and 1 give the classic replace.
+        /// The statuses are the WP1 measurement of `RtlNtStatusToDosError` on this host (research.md R3 "T424 record").
+        #[test]
+        fn only_the_not_supported_codes_give_the_classic_replace() {
+            for code in [87, 50, 1] {
+                assert!(classic_fallback(code), "{code}");
+            }
+            for code in [0, 2, 3, 5, 19, 32, 112, 1450] {
+                assert!(!classic_fallback(code), "{code}");
+            }
+            for (status, code, fallback) in [
+                (0xC000_000Du32, 87, true),
+                (0xC000_00BB, 50, true),
+                (0xC000_0010, 1, true),
+                (0xC000_0003, 87, true),
+                (0xC000_0002, 1, true),
+                (STATUS_ACCESS_DENIED.0 as u32, 5, false),
+                (STATUS_SHARING_VIOLATION.0 as u32, 32, false),
+            ] {
+                // SAFETY: `RtlNtStatusToDosError` reads only its argument.
+                let mapped = unsafe { RtlNtStatusToDosError(NTSTATUS(status as i32)) };
+                assert_eq!(
+                    (mapped, classic_fallback(mapped)),
+                    (code, fallback),
+                    "{status:#x}"
+                );
+            }
+        }
+
+        /// The classic replace of the fallback, on the checked handle. A held target fails it (MS-FSCC 2.4.42).
+        #[test]
+        fn the_classic_replace_fails_on_a_held_index_and_replaces_an_unheld_one() {
+            let (_fixture, git) = git_directory();
+            let lock = identity(&git.join("index.lock"));
+            let classic = |checked: &IndexChecked| {
+                rename_as(
+                    &checked.parent,
+                    &checked.lock,
+                    "index",
+                    FileRenameInformation,
+                    FILE_RENAME_REPLACE_IF_EXISTS,
+                )
+            };
+            {
+                let _holder = hold(&git.join("index"), ALL, false);
+                let checked = check_index(&git, (&lock.0, &lock.1), &RUN)
+                    .unwrap_or_else(|r| panic!("check: {r:?}"));
+                assert_eq!(classic(&checked), STATUS_ACCESS_DENIED);
+            }
+            unchanged(&git, &lock);
+            let checked = check_index(&git, (&lock.0, &lock.1), &RUN)
+                .unwrap_or_else(|r| panic!("check: {r:?}"));
+            assert!(classic(&checked).is_ok());
+            drop(checked);
+            assert_eq!(identity(&git.join("index")), lock);
+            assert!(!git.join("index.lock").exists());
+        }
+    }
+
     /// Feature 008 T012 and T013: the Windows `working` replace and `tempRemove` (contract Δ6, plan.md D5a, D8, research.md R8, R15).
     mod working {
         use std::os::windows::fs::MetadataExt;
@@ -1273,13 +1827,14 @@ mod tests {
         use super::revert_facts::{
             OLD_CREATION, attributes, descriptor_at, security, set_attributes, set_basic,
         };
-        use super::{RENAMES, RUN, digest, names};
+        use super::{POSIX_STATUS, RENAMES, RUN, digest, names};
         use crate::file_facts::tests::set_private_tag;
         use crate::file_facts::{Read, raw, sddl, walk_read};
         use crate::jobs::tests::Fixture;
         use crate::process_requests::tests::junction;
         use crate::schema::process_reply::FileFactsReplyFactsItem as Fact;
         use crate::schema::typed;
+        use windows::Win32::Foundation::NTSTATUS;
 
         const MIB: usize = 1 << 20;
         static STOPPED: AtomicBool = AtomicBool::new(true);
@@ -1802,6 +2357,36 @@ mod tests {
                 ReplaceResult::Invalid,
                 "the root itself"
             );
+        }
+
+        /// 005 T128 and spec FR-037: an SMB POSIX rename status (Win32 87) gives one classic replace for a `working` replace.
+        /// It creates an absent target. The held handle of an existing target fails it with `access-denied`.
+        /// Another status gives one rename and today's reply.
+        #[test]
+        fn an_smb_posix_status_gives_one_classic_working_replace() {
+            let repo = repo();
+            let path = repo.root.join("a.txt");
+            POSIX_STATUS.with(|c| c.set(Some(NTSTATUS(0xC000_000Du32 as i32))));
+            RENAMES.with(|c| c.set(0));
+            assert_eq!(
+                replace(&repo, &["a.txt"], None, &bytes(b"old\n")),
+                ReplaceResult::Replaced,
+                "an absent target"
+            );
+            assert_eq!(RENAMES.with(|c| c.get()), 2);
+            for (status, renames) in [(0xC000_000Du32, 2), (0xC000_0022, 1)] {
+                let facts = bound(&repo.root, &["a.txt"]);
+                POSIX_STATUS.with(|c| c.set(Some(NTSTATUS(status as i32))));
+                RENAMES.with(|c| c.set(0));
+                assert_eq!(
+                    replace(&repo, &["a.txt"], Some(&facts), &bytes(b"new\n")),
+                    ReplaceResult::Error(ErrorCode::AccessDenied),
+                    "{status:#x}"
+                );
+                assert_eq!(RENAMES.with(|c| c.get()), renames, "{status:#x}");
+                assert_eq!(std::fs::read(&path).expect("read"), b"old\n");
+                assert!(temps(&repo.root).is_empty());
+            }
         }
 
         /// Research.md R8 (probes W5 and W8) and spec FR-037: a held target gives `sharing-violation`, and a read-only attribute

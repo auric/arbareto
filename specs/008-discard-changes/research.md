@@ -914,3 +914,76 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the tick tree equals `26c75a01` in `src src-tauri tests scripts package.json bun.lock`.
 - The green `test:windows` clause holds only through the user decisions of 2026-11-22 (007 R7).
 - The red steps are `s5-spelling-perf` and `s5-workbench-packaged`.
+
+### SMB descriptor read (T090), 2026-11-24
+
+- Source: the 005 T128 SMB probe (005 research.md R9). An investigator proved the cause in a scratch copy.
+- Fault: `STATUS_ACCESS_VIOLATION` ends `arbareto.exe`. The cdb stack is `ntdll!RtlGetOwnerSecurityDescriptor` ← `advapi32!ConvertSecurityDescriptorToStringSecurityDescriptorW` ← `file_facts::sddl`.
+- Cause: `security()` in `src-tauri/src/file_facts.rs` calls `GetKernelObjectSecurity` twice. Over SMB, the first call gave 164 bytes. The second call succeeded and wrote back 0. A local read wrote back 164.
+- `buffer.truncate(needed)` then emptied the descriptor. `sddl()` passed the placeholder pointer (0x1) of the empty buffer, and the call faulted.
+- Doc (Microsoft Learn `GetKernelObjectSecurity`, read 2026-11-24): `nLength` "Specifies the size, in bytes, of the buffer pointed to by the *pSecurityDescriptor* parameter." `lpnLengthNeeded` "receives the number of bytes required for the buffer". If that value is greater than `nLength` on return, the call copies none of the descriptor. The page gives no other rule for the written-back value after success.
+- Reach: Discard in a repository on an SMB share, through a UNC path or a mapped drive. `revert.ts:312` and `:599` ask `fileFacts` with `detail: true`.
+- The `working` replace also reads the descriptor in `held()` and `copy_facts()` of `src-tauri/src/file_replace.rs`.
+- Age: since `ff8b243d` (batch 1). So v0.1.4 has the fault.
+- Fix: remove the truncate. The test `a_written_back_length_of_0_keeps_the_descriptor` uses the test seam `WRITTEN_LENGTH` and needs no share.
+- The test `spare_bytes_after_the_descriptor_keep_the_sddl` adds 16 zero bytes after a real descriptor. The SDDL stays the same.
+- Unverified: `SetKernelObjectSecurity` with spare bytes after the descriptor (`copy_facts()` in `src-tauri/src/file_replace.rs`).
+- UNC proof (scratch copy, after the fix): the UNC read gave exit 0. Owner, group, DACL, and digest equal those of the local read.
+- Environment: Windows 10.0.26300, x64 build target, the loopback admin share only. Other SMB servers stay unverified.
+
+### Discard on an SMB share (T091), 2026-11-24
+
+- Discard on an SMB share refuses before the rename. `clear_disposition` (`FileDispositionInfoEx`) gives Win32 87, and the code returns a typed error.
+- Supporting SMB needs a design without `FileDispositionInfoEx` (T091, a later version).
+- Source: the 005 T128 SMB probe (005 research.md R9).
+
+### v0.1.5 records (T072 arm B calibration), 2026-11-25
+
+- Source: local scratch `f017-t072` and the f017 driver logs in local scratch `f017-full`. 007 research.md R7 "v0.1.5 records" holds the full run.
+- f017 `s5-revert-perf` on the candidate `2157e842` (installed exe `cb12f5bb…`, CDP buffers 512/256 MiB): 6 pass, 0 fail.
+  - `OBSERVATION T048: SC-007 limit growth, first run: runs [0], peak max 283.9 MiB, budget 400.0 MiB; retained max 16.3 MiB, budget 164.0 MiB`
+  - `OBSERVATION T048: SC-007 limit growth, later runs: runs [1,2,3,4,5,6,7,8,9,10], peak max 169.0 MiB, budget 320.0 MiB; retained max -9.9 MiB, budget 32.0 MiB`
+- Calibration: two scratch copies of `tests/windows/revert-perf.test.ts`, each run with `-t "004 multi-file limit"`.
+  - A diff of the two copies shows only the CDP `Network.enable` buffers and two arm labels in log lines. Arm B: `maxTotalBufferSize` 32 MiB, `maxResourceBufferSize` 16 MiB. Arm A: 512 MiB and 256 MiB.
+  - Each log has a `CDPBUF` line that names its arm. CDP gives no readback of the buffer bounds.
+  - Both arms ran on the installed exe `cb12f5bb…` and WebView2 158.0.4370.33. Each arm gave 1 pass, 0 fail, with runs 0 to 11.
+  - Arm B ran first, from 06:38 to 07:41. Arm A ran from 07:41 to 08:42.
+- Arm B (32/16 MiB):
+  - `OBSERVATION T048: SC-007 limit growth, first run: runs [0], peak max 282.6 MiB, budget 400.0 MiB; retained max 93.6 MiB, budget 164.0 MiB`
+  - `OBSERVATION T048: SC-007 limit growth, later runs: runs [1,2,3,4,5,6,7,8,9,10], peak max 184.8 MiB, budget 320.0 MiB; retained max -6.1 MiB, budget 32.0 MiB`
+- Arm A (512/256 MiB):
+  - `OBSERVATION T048: SC-007 limit growth, first run: runs [0], peak max 277.7 MiB, budget 400.0 MiB; retained max 71.6 MiB, budget 164.0 MiB`
+  - `OBSERVATION T048: SC-007 limit growth, later runs: runs [1,2,3,4,5,6,7,8,9,10], peak max 174.6 MiB, budget 320.0 MiB; retained max -9.7 MiB, budget 32.0 MiB`
+- Per-kind "before" slope in MiB per cycle, from the single samples (local scratch `split_cycles.ab.txt`). The run 0 retained values (93.6 and 71.6 MiB) tie each block to its arm.
+
+| Runs | Arm | Total | Service | Renderer | GPU |
+| --- | --- | --- | --- | --- | --- |
+| 0 to 11 | B | +21.0 | +14.1 | +4.5 | +1.8 |
+| 0 to 11 | A | +34.5 | +13.9 | +17.5 | +2.1 |
+| 2 to 11 | B | +13.3 | +11.4 | +2.3 | +0.7 |
+| 2 to 11 | A | +26.9 | +9.6 | +18.0 | +0.7 |
+
+- With 32/16 MiB, the renderer slope was about 4 times lower for runs 0 to 11. For runs 2 to 11, it was about 8 times lower.
+- The service slope was about the same in both arms. Its "before" value rose from run 1 to run 11 in both arms.
+- Service values: arm B 436.1 to 566.5 MiB, arm A 444.2 to 565.3 MiB.
+- Limits: one run per arm. Arm B ran first, so an order effect is not excluded.
+- Proposal, pending user approval: use the 32/16 MiB buffers in `revert-perf.test.ts`, and keep the SC-007 budgets. T072 holds the note. No tick.
+
+### v0.1.5-rc2 gate (T092), 2026-12-02
+
+- Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+- Code `9470c575`. The step `cargo test --locked` compiled `src-tauri` of the checkout under test. It gave 693 passed, 0 failed, 16 ignored.
+- `a_rename_to_a_one_unit_name_passes_through_both_classes` passed.
+- `git diff --quiet 3a8d6df8 9470c575 -- src-tauri` exits 0. So the T092 control record holds for this build.
+- On the candidate copy, `revert-facts` gave 12 pass, 0 fail, and `revert-packaged` gave 8 pass, 4 skip, 0 fail.
+- T092 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+
+### v0.1.5-rc2 gate (T090), 2026-12-02
+
+- Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+- Code `9470c575`. The step `cargo test --locked` compiled `src-tauri` of the checkout under test. It gave 693 passed, 0 failed, 16 ignored.
+- `a_written_back_length_of_0_keeps_the_descriptor`, `a_descriptor_shorter_than_its_header_gives_invalid_data`, and `spare_bytes_after_the_descriptor_keep_the_sddl` passed.
+- `git diff --quiet 6fe047dd 9470c575 -- src-tauri/src/file_facts.rs` exits 0. Commit `6fe047dd` adds the spare-bytes test.
+- The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
+- Unverified: the T090 record does not name the commit that the control ran on.
+- T090 (ticked, 2026-12-02). The tick commit changes only `specs/`.

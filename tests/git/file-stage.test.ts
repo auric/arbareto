@@ -4,14 +4,19 @@
 // T196: `applyFile` stage and unstage (contract §4 "File staging", "Blob proof"). `src/git-service/file-publish.ts` comes with T200.
 
 import { describe, expect } from "bun:test";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { buildF01, buildF02, buildF04, buildF04Stage, buildF06, buildF07, buildF16StageInput, buildF17, buildFileAccepted, F04_BLOB_PROOFS, put, type Built, type F04StageVariant, type F04Variant } from "./fixtures";
 import { indexEntries, rawIndexDigest } from "./git-oracle";
 import { approve, candidateFiles, compare, copyRepo, git, gitDirOf, gitPath, gitText, mutationFrames, outcome, repoOf, repoState, subcommand, SUCCEEDED, TIMEOUT_MS, until, valuesOf, withService, type Comparison, type Direction } from "./hunk-harness";
-import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, type Capability, type ChangeEntry, type Envelope, type Service, type ServiceResponse } from "./service-harness";
+import { cancelHeld, CANCELED_BEFORE_MARKER, caseTest, heldFacts, holdStarted, nextTurn, type Capability, type ChangeEntry, type Envelope, type HunkCheckpoint, type Service, type ServiceResponse } from "./service-harness";
+import { HOST_SCRIPT } from "./bun-runner";
+import type { HeldFile } from "./win32";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 const TASK = "T196";
 const SHELL: Capability[] = ["shell-double"];
@@ -342,4 +347,46 @@ describe("cancel while started waits (T417)", () => {
       expect({ other: again.operationId !== operationId, ...outcome(again), oid: repoState(repo).entries.find((e) => e.path === "binary.dat")?.oid }).toEqual({ other: true, ...SUCCEEDED, oid: expected });
     });
   }, TIMEOUT_MS);
+});
+
+// 001 T424, contract §6 "Index publication": another reader holds the index from the step 11 recheck to the end of the action.
+describe("Stage file while another reader holds the index (T424)", () => {
+  for (const share of [7, 3] as const) {
+    caseTest("T424", `F02: a holder with FileShare ${share} gives ${share === 7 ? "succeeded, and the index is the lock that indexPublish named" : "failed with GIT_FAILED and cause replace, the index byte-identical, and no index.lock"}`, [...SHELL, "windows-path-rules"], async () => {
+      const name = `t424-file-${share}`;
+      const repo = repoOf(buildF02(gitPath(), name));
+      const index = join(gitDirOf(repo), "index");
+      const before = { bytes: readFileSync(index), identity: readIdentity(index) };
+      // `hash-object` without `-w` gives the blob that `git add` stores. F02 has no attributes.
+      const expected = gitText(repo, ["hash-object", "--", "multi.txt"]).trim();
+      let held: HeldFile | undefined;
+      const hunkCheckpoint = ({ step }: HunkCheckpoint) => {
+        if (step === 11) held = holdFile(index, share);
+      };
+      try {
+        await withService({ name, hunkCheckpoint }, async (service) => {
+          await underTest();
+          const { repositoryId } = await service.register(repo);
+          const response = await applyFile(service, repositoryId, await compare(service, repositoryId, "multi.txt", "unstaged"), "stage");
+          // Bun's rename is MoveFileExW. It fails while any handle holds the target open (MS-FSCC 2.4.42).
+          expect(held?.probe).toBe("EPERM");
+          const cause = (service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined)?.cause;
+          const sent = service.runner.indexPublishes;
+          console.log(`T424 file share ${share}: ${JSON.stringify({ ...outcome(response), cause, replies: sent.map((p) => p.reply) })}`);
+          if (share === 7) {
+            expect({ ...outcome(response), cause }).toEqual({ ...SUCCEEDED, cause: undefined });
+            const oid = indexEntries(gitPath(), repo).find((e) => e.path === "multi.txt")?.oid;
+            expect({ sent: sent.length, oid, identity: readIdentity(index) }).toEqual({ sent: 1, oid: expected, identity: sent[0]?.request.lock as typeof before.identity });
+          } else {
+            expect({ ...outcome(response), cause }).toEqual({ state: "failed", code: "GIT_FAILED", cause: "replace" });
+            expect(sent.map((p) => p.reply)).toEqual([{ result: "error", code: "sharing-violation" }]);
+            expect({ same: Buffer.compare(readFileSync(index), before.bytes), identity: readIdentity(index) }).toEqual({ same: 0, identity: before.identity });
+          }
+          expect({ lock: existsSync(`${index}.lock`), candidates: candidateFiles(repo) }).toEqual({ lock: false, candidates: [] });
+        });
+      } finally {
+        held?.close();
+      }
+    }, TIMEOUT_MS);
+  }
 });

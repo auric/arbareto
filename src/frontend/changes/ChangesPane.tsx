@@ -231,6 +231,10 @@ export function ChangesPane(props: ChangesPaneProps) {
   // The `markKey` of a pending Space. A reconcile read gives each entry a new `entryId`, and the selection follows the category and path (requests.ts `commit`).
   const pending = useRef<string | null>(null);
   const running = useRef(false);
+  // True from the end of an own file action until a render gives `fileActionRunning` false. Until then, the busy flag is that action's stale flag.
+  // The Workbench holds one operation at a time, so the busy flag of a render before that end belongs to this action (Workbench.tsx `blocked`).
+  const ended = useRef(false);
+  if (!fileActionRunning) ended.current = false;
   const reasonShown = useRef<string | null>(null);
   const statusShown = useRef(false);
   const focused = useRef<ChangeEntry | null>(null);
@@ -304,12 +308,15 @@ export function ChangesPane(props: ChangesPaneProps) {
   async function run(entry: ChangeEntry, comparisonId: string) {
     const list = fileRows(rows[listOf(entry.category)]);
     running.current = true;
+    ended.current = false;
     let result: FileActionResult;
     try {
       result = await live.current.onFileAction({ direction: directionOf(entry.category), comparisonId, entryId: entry.entryId });
     } finally {
       running.current = false;
     }
+    // A refused action started no operation, so a busy flag then belongs to another action.
+    ended.current = result.state !== "refused" && live.current.fileActionRunning === true;
     if (!mounted.current) return;
     if (reasonShown.current === BUSY_REASON) reason(null);
     if (result.state === "succeeded") moveFrom(listOf(entry.category), list, entry.pathBytes, true);
@@ -323,16 +330,29 @@ export function ChangesPane(props: ChangesPaneProps) {
   function actOnEntry(entry: ChangeEntry) {
     const p = live.current;
     if (isExtra(entry)) return reason(STAGE_UNCHANGED);
-    if (p.fileActionRunning || running.current) return reason(BUSY_REASON);
+    if ((p.fileActionRunning && !ended.current) || running.current) return reason(BUSY_REASON);
     if (p.selection?.entryId !== entry.entryId) {
       pending.current = markKey(entry);
       return p.onSelect(entry.entryId);
     }
-    if (p.selection.comparisonId === null) pending.current = markKey(entry);
+    // While `ended` is true, the `onFileAction` closure still sees the busy flag and refuses. The press waits for the render that ends it.
+    if (ended.current || p.selection.comparisonId === null) pending.current = markKey(entry);
     else void run(entry, p.selection.comparisonId);
   }
 
-  // A pending Space runs when its comparison arrives. Another selection cancels it.
+  // A pending Space on the selected entry runs when its comparison is shown.
+  // While `ended` is true, the `onFileAction` closure still refuses, so the press waits for the render that ends the action.
+  function runPending() {
+    const p = live.current;
+    const entry = p.entries.find((e) => e.entryId === p.selection?.entryId);
+    const comparisonId = p.selection?.comparisonId ?? null;
+    if (pending.current === null || entry === undefined || markKey(entry) !== pending.current || comparisonId === null) return;
+    if (p.fileActionRunning && ended.current) return;
+    pending.current = null;
+    void run(entry, comparisonId);
+  }
+
+  // Another selection cancels a pending Space.
   useEffect(() => {
     reason(null);
     status(null);
@@ -340,14 +360,13 @@ export function ChangesPane(props: ChangesPaneProps) {
     if (key === null) return;
     const entry = live.current.entries.find((e) => e.entryId === selection?.entryId);
     if (entry === undefined || markKey(entry) !== key) return void (pending.current = null);
-    const comparisonId = selection?.comparisonId ?? null;
-    if (comparisonId === null) return;
-    pending.current = null;
-    void run(entry, comparisonId);
+    runPending();
   }, [selection?.entryId, selection?.comparisonId]);
 
   useEffect(() => {
-    if (!fileActionRunning && !running.current && reasonShown.current === BUSY_REASON) reason(null);
+    if (fileActionRunning) return;
+    if (!running.current && reasonShown.current === BUSY_REASON) reason(null);
+    runPending();
   }, [fileActionRunning]);
   useEffect(() => {
     if (operationRunning) status(null);

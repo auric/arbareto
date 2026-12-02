@@ -1622,3 +1622,219 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The double text scaling above 100% is fixed in v0.1.4 (001 T422).
 - The user approved the README update on 2026-11-23. README.md Status and Download now name v0.1.4. The "Known issues" section is removed.
 - `OBSERVATION v0.1.4 release: v0.1.4 at 77f7b3d8 (tag object 7b057e8f), prerelease, immutable, not latest, four files; build 7 min 46 s, approval to published at most 1 min 7 s; downloads equal API digests; sums verify exit 0, 3 OK lines; attestation exit 0 for each file with the release.yml signer, exit 1 for a changed byte and for another signer; notices file carries five attestations; GH_TOKEN only in "Publish the release"; both About URLs HTTP 200; upload refusal not run; README Known issues removed`
+
+### v0.1.5 records (2026-11-24 to 2026-11-25)
+
+- Source: the driver logs in local scratch `f017-full`. The diagnostic runs are in local scratch: `f017-diag`, `f017-ab`, `f017-v014`, `f017-noax`, and `f017-t072`.
+- No user decision on the two red steps is on record yet. No row is ticked from this record.
+
+#### Build identity
+
+- Code: `2157e842` (2157e8422d352696628af50672310f2a3d8dc23f) on branch `v0.1.5`, version 0.1.5. Porcelain was empty at the start, and the end state equalled the start.
+- f017 built `Arbareto_0.1.5_x64-setup.exe` with SHA-256 `53d32f1b50b8419399e9976d27f95a95c00bd544425682e530d951b48e387b93`.
+- This installer differs from the candidate installer `ed5de9b0…` that the driver expected. The driver logged `installer-match=False`.
+- The exe after the NSIS marker patch has SHA-256 `cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106`, with 1 marker. The raw exe has `b6d18b46…`.
+- The patched exe equals the candidate exe (`exe-match=True`). The installed `arbareto.exe` equals it. The exe installed before f017 had the same SHA-256.
+- OS: Windows NT 10.0.26300.0, UBR 9974. Git 2.56.0.windows.2, Bun 1.4.4, rustc and cargo 1.99.0.
+- WebView2: the start `PLATFORM` line names 157.0.4341.60. The end `PLATFORM` line names 158.0.4370.33. See "WebView2 update during f017".
+- WSL: the `s4w` logs name `Ubuntu-26.04` and Git 2.55.0.
+
+#### f017 steps
+
+- Time: 2026-11-24 13:47:53 to 2026-11-25 05:12:51, local time.
+- 47 steps after the preflight: 45 green, 2 red, 0 invalid. The driver writes 48 `STEP` lines, and one of them is the preflight. f016 counted its 47 steps the same way.
+- Each step printed an `ORIGIN` bad count of 0.
+- `s0e-cargo-test`: 692 passed, 0 failed, 16 ignored.
+- `s4-test-all`: the driver count of 1,055 pass, 0 fail covers only the serial part.
+  - Parallel part: 9,429 pass, 45 skip, 0 fail, in 9,474 tests across 258 files.
+  - Serial part: 1,055 pass, 11 skip, 0 fail, in 1,066 tests across 50 files.
+- `s4w-workbench-wsl-facts` 27 pass, 0 fail. `s4w-workbench-wsl-branches` 12, 0. `s4w-workbench-wsl-staging` 12, 0. `s4w-workbench-wsl-settings` 14, 0.
+- `s6-gate`: 175 pass, 0 fail.
+- `s5-uia`: 14 pass, 0 fail. `s5-revert-packaged`: 8 pass, 0 fail. 001 research.md R3 "T424 record" holds the T424 cases.
+- `s5-revert-perf`: 6 pass, 0 fail. 008 research.md R15 "v0.1.5 records" holds its OBSERVATION lines.
+- `s5-workbench-packaged`: 8 pass, 6 skip, 0 fail. 004 research.md R30 holds the T135 and T180 notes.
+- This record holds no per-step table.
+
+#### f017 red steps
+
+- `s5-inspection-perf`: 8 pass, 1 skip, 2 fail.
+  - Q32 (SC-009): `the name-case preview: 19 inputs, p95 160 ms, max 160 ms`. With 19 inputs, p95 equals the max.
+  - The target is p95 within 100 ms and each input within 500 ms (`INPUT_P95_MS`, `INPUT_MAX_MS`).
+  - T108 and T124 (SC-012), 256 submodules: `run 0: a mark showed before the Changes list: {"list":22327.299999952316,"firstMark":21993,"lastMark":29943}`.
+  - 005 research.md R18 holds the T108 and T124 record. 005 T130 holds the follow-up.
+- `s5-spelling-perf`: 87 pass, 1 skip, 2 fail.
+  - T042 Q27 (FR-028): `a 64 KiB round: 2 inputs, p95 224 ms, max 224 ms`.
+  - T042 Q27 (FR-028): `a Ukrainian load: 8 inputs, p95 280 ms, max 280 ms`.
+  - 006 research.md "v0.1.5 full run f017" holds the record.
+- 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. 001 T425 holds the follow-up.
+
+#### WebView2 update during f017
+
+- The WebView2 Runtime folder `158.0.4370.33` has the last-write time 2026-11-24 16:07:07. Its uninstall key has the install date 20261124.
+- The folder `157.0.4341.60` was still present at the time of the query. The update source is not on record.
+- `s4-test-all` ran from 13:51 to 19:05. The first packaged step, `s5-capture`, started at 19:53.
+- Four packaged step logs hold the app-reported `Edg/158.0.4370.33`: `s5-spelling-packaged`, `s5-spelling-perf`, `s5-submodule-tree-packaged`, and `s5-text-scale-packaged`.
+- f016 logged `Edg/157.0.4341.60` in its step logs.
+- The `s5-inspection-perf` log has no runtime line. That step ran after 16:07, and the end `PLATFORM` line names 158.
+- So the start `PLATFORM` line does not name the runtime of the packaged steps.
+
+#### Ticks
+
+- None. The open v0.1.5 rows stay open.
+- `OBSERVATION v0.1.5 full run f017: 2157e842, installer 53d32f1b… (candidate ed5de9b0…, no match), exe cb12f5bb… (match); 45 of 47 steps green, 0 invalid; ORIGIN bad 0; cargo 692/0/16; s4-test-all serial 1,055/0; gate 175/0; red s5-inspection-perf (Q32 name-case p95 160 ms; T108/T124 256 run 0 mark before list) and s5-spelling-perf (Q27 64 KiB p95 224 ms, Ukrainian p95 280 ms); WebView2 157 at start, 158 at end`
+
+### v0.1.5-rc2 gate records (2026-12-01 to 2026-12-02)
+
+- Source: the gate logs in local scratch `v015-rc2/gate` (`runs.txt`, `skips-g4.txt`, `skips-g6.txt`) and the plan in local scratch `v015-rc2/gate-plan.md`.
+- This is a minimum gate, not a full run. It ran the plan steps G1 to G8. It ran no installer and no optional step.
+
+#### Build identity
+
+- Code: `9470c575` (9470c575227872f5ad4bf892896a04a0b421034f) on branch `v0.1.5-rc2`, version 0.1.5. The tree was clean after each step group.
+- G2 built `Arbareto_0.1.5_x64-setup.exe` with SHA-256 `3945066de8e47deb7dc4a18eadd54f16c419d6a7caf3347810abe91d315d1b25`. No step ran it.
+- The candidate copy holds the raw release exes. `arbareto.exe` has SHA-256 `543087fa09e313f88bef48a987aa82a33a61d0ad344688c818d1126064ef68c9`. `arbareto-git.exe` has `f0d049ce3285d39c8b37d82577386c5490ee7c5b16b0d196dd6f9477c0314743`.
+- The RC control copy holds the raw `2157e842` exe `b6d18b46…`.
+- The installed `arbareto.exe` stayed `cb12f5bb…` from the start to the end. No step started it.
+- Packaged steps start the copy through `ARBARETO_APP_DIR` (commit `9470c575`, the port of 012 T086).
+- WebView2 158.0.4370.45 at the start and the end of each step. Text size 100%. WSL: `Ubuntu-26.04`.
+
+#### Gate steps
+
+- Time: 2026-12-01 20:28 to 2026-12-02 04:06, local time. Every counted step exited 0 with 0 fail.
+- G1: `bun install --frozen-lockfile`, `typecheck`, `export:schemas --check`, and the groups test exited 0.
+- G1: `test:contracts` gave 7,111 pass, 37 skip, 0 fail. `cargo test --locked` gave 693 passed, 0 failed, 16 ignored.
+- G3: one dry run per packaged file, with a filter that matches no case. Each app `ORIGIN` line named the copy under test. The dry runs prove only the start path.
+- G4: 13 packaged files on the candidate copy gave 98 pass, 24 skip, 0 fail. Each guard was valid. Each app `ORIGIN` line named the candidate copy. `installed-app` starts only fixture apps, and `revert-facts` starts no app.
+- G4: the first `commit-menu-packaged` run stopped at a guard kill. The process watch saw an `arbareto.exe` with an empty path. The only app `ORIGIN` line named the candidate copy.
+  - The guard rule then changed. The watch reads a process with an empty path again by PID and creation time.
+  - The rerun gave 5 pass, 2 skip, 0 fail. Three later empty-path events ended as `ENDED-IGNORED`.
+- G4 skips equal the f017 skips, with one change. Two contrast cases of `workbench-packaged` now skip with `missing capability display-off`. In f017, they skipped because the app window did not cover the button.
+- G5: `commit-menu-perf` with `-t "SC-010d, SC-011 on M-R"`, one run per copy. The candidate and the RC control each gave 2 pass, 0 fail.
+  - SC-010d Windows Hard median: candidate 3,671.1 ms, RC control 3,406.3 ms, budget 4,000 ms. Every-run max: 4,052.6 ms and 3,761.9 ms, budget 8,000 ms.
+  - One run per arm. The candidate ran first, so an order effect is not excluded. This record draws no conclusion from the difference.
+- G6: `test:all` with H200K, 22:06:10 to 03:23:46, exit 0. The run reported 309 of 309 files and 10,553 tests.
+  - Parallel part: 9,437 pass, 45 skip, 0 fail, in 9,482 tests across 259 files.
+  - Serial part: 1,060 pass, 11 skip, 0 fail, in 1,071 tests across 50 files.
+  - The 20 distinct skip lines equal those of f017 `s4-test-all`. Every `ORIGIN` line named the checkout under test.
+- G8: `workbench-wsl-facts` 27 pass, 0 fail. `workbench-wsl-branches` 12, 0. `workbench-wsl-staging` 12, 0. `workbench-wsl-settings` 14, 0.
+- G7: `tests/gate` gave 175 pass, 0 fail.
+- Two `(fail)` lines in the gate log come from child fixtures: `early-hook-fixture.ts` of `installed-app`, and the child test of `tests/contracts/dom-inspect.test.ts`. Both parent files passed.
+
+#### Gaps
+
+- No step ran the installer. So the gate does not qualify the exe after the NSIS marker patch.
+- The G0 control mutation of the port did not run, because it edits a tracked file.
+- The gate did not run the other 21 `tests/windows` files. They ran later on the same copy. See "Other tests/windows files on rc2 (2026-12-02)" below.
+- The run-order checks of the M-R Hard difference are in "Hard re-checks after the rc2 gate (2026-12-02)" below.
+
+#### Ticks
+
+- Ticked on 2026-12-02: 004 T181, 005 T131, 005 T133, and 008 T092. Each feature research.md holds the record.
+- Ticked later on 2026-12-02, after a tick-rule review: 001 T421, T423, and T424; 005 T126; 008 T090. The rc2 gate is the evidence, not f017. Each feature research.md holds the record.
+- Not ticked: 005 T134. Its packaged case passed. All 34 files ran later, but 2 files were red. A tick needs a user waiver.
+- Ticked after the run of the other 21 files: 001 T420. See "Other tests/windows files on rc2 (2026-12-02)".
+- The tick commit changes only `specs/`.
+- `OBSERVATION v0.1.5-rc2 minimum gate: 9470c575, raw exe 543087fa… on a copy, installer 3945066d… not run; G1-G8 green; contracts 7,111/37/0; cargo 693/0/16; packaged 13 files 98/24/0; M-R Hard median 3,671.1 ms (RC 3,406.3 ms, budget 4,000); test:all 10,497/56/0 in 309 files; WSL workbench 65/0; gate 175/0; not run: installer, G0 control, inspection-perf, spelling-perf, other tests/windows files`
+
+#### Other tests/windows files on rc2 (2026-12-02)
+
+- Source: the run logs in local scratch `v015-rc2/winrest` (`runs.txt` and one log per file).
+- Scope: the 21 `tests/windows` files that the gate did not run. With the 13 gate files, they equal `git ls-files "tests/windows/*.test.ts"` at `b4662169`: 34 files, none twice.
+- Build identity: tests from docs head `b4662169` on branch `v0.1.5-rc2`. `git diff 9470c575 b4662169` changes only `specs/`, so the code is the gate code `9470c575`. Version 0.1.5.
+- The packaged steps started the same candidate copy through `ARBARETO_APP_DIR`: `arbareto.exe` `543087fa…`, `arbareto-git.exe` `f0d049ce…`. The installed `arbareto.exe` stayed `cb12f5bb…`. All three hashes were the same at the start and after each of the 21 file steps.
+- A dry run of `commit-menu-perf` with a filter that matches no case printed the copy as its first app `ORIGIN` line. Each app `ORIGIN` line named the candidate copy. Files that start no app print only `ORIGIN` lines of the checkout under test.
+- WebView2 158.0.4370.45 at the start and the end of each step. Text size 100%. Time: 2026-12-02 08:08 to 16:40, local time. No step was void.
+- The result of each file is its exit code and the pass, skip, and fail counts of its own `RUN END` line. The run script also prints a verdict, which is RED for each file that starts no app. This record does not use that verdict.
+
+| File | Minutes | Exit | Pass/skip/fail |
+|---|---|---|---|
+| `external-change` | 0.4 | 0 | 12/0/0 |
+| `capture` | 0.0 | 0 | 17/2/0 |
+| `cdp` | 0.1 | 0 | 14/0/0 |
+| `commit-menu-perf` | 53.2 | 0 | 8/0/0 |
+| `contrast` | 0.0 | 0 | 16/0/0 |
+| `delete-facts` | 0.0 | 0 | 3/0/0 |
+| `history-git-memory` | 0.0 | 0 | 0/2/0 |
+| `inject` | 0.0 | 0 | 8/1/0 |
+| `inspection-perf` | 13.7 | 1 | 9/1/1 |
+| `native-facts` | 0.4 | 0 | 4/0/0 |
+| `perf-fixtures` | 4.1 | 0 | 10/0/0 |
+| `process-poller` | 0.0 | 0 | 4/0/0 |
+| `ratio` | 0.0 | 0 | 29/0/0 |
+| `remote-delete-perf` | 13.9 | 0 | 7/0/0 |
+| `revert-perf` | 133.5 | 0 | 6/0/0 |
+| `service-hardening` | 0.0 | 0 | 2/0/0 |
+| `spelling-perf` | 116.3 | 1 | 87/1/2 |
+| `submodule-perf-fixture` | 0.1 | 0 | 1/0/0 |
+| `submodule-tree-packaged` | 65.5 | 0 | 15/1/0 |
+| `submodule-update-packaged` | 110.0 | 0 | 5/0/0 |
+| `sync-perf` | 0.0 | 0 | 5/10/0 |
+
+- 19 of 21 files exited 0 with 0 fail. With the 13 gate files, 32 of 34 files are green. `history-git-memory` (0/2/0) and the gate file `no-network` (0/1/0) ran no case.
+- Red cases. The budget is p95 within 100 ms and each input within 500 ms (`INPUT_P95_MS`, `INPUT_MAX_MS`). With fewer than 20 inputs, p95 equals the max.
+  - `inspection-perf`, T061 Q32 (SC-009), the name-case preview: 19 inputs, p95 104 ms, max 104 ms. f017: 19 inputs, p95 160 ms, max 160 ms.
+  - The case stopped at that probe. So its permanent Delete of 1,000 files and its 100,000-row sort did not run on rc2.
+  - `spelling-perf`, T042 Q27 (FR-028), a 64 KiB round: 1 input, p95 128 ms, max 128 ms. f017: 2 inputs, p95 224 ms, max 224 ms. The suggestion list part of that case did not run.
+  - `spelling-perf`, T042 Q27 (FR-028), a Ukrainian load: 8 inputs, p95 304 ms, max 304 ms. f017: 8 inputs, p95 280 ms, max 280 ms.
+- `inspection-perf` T108 and T124 (SC-012), 256 submodules: red in f017 (a mark showed before the Changes list), green on rc2. First mark median 529.0 ms. Last mark median 8,501.9 ms, budget 14,080 ms.
+- Skips: each file has the same skip count and the same `SKIP` reason lines as its f017 `s5-*` step.
+  - `submodule-tree-packaged` also prints `SKIP T144 screenshots: ARBARETO_TREE_SHOTS_DIR is not set`. This is a note line, not a test skip: the counts are 15/1/0 in both runs. The run script clears that variable, and the f017 driver did not.
+- The process watch logged 9 `arbareto.exe` processes with an empty path: 8 in `spelling-perf` and 1 in `submodule-tree-packaged`. Each one ended as `ENDED-IGNORED`. The guard was valid in each step.
+- The cause of the red cases was not checked on rc2. No control build ran in this session. 001 T425 is open.
+- No red case names or verifies a task that is ticked on rc2.
+- `OBSERVATION v0.1.5-rc2 other tests/windows files: b4662169 (code 9470c575), copy 543087fa…; 21 files, 19 green, 2 red; all 34 files ran, 32 green; red inspection-perf Q32 name-case p95 104 ms (f017 160) and spelling-perf Q27 64 KiB p95 128 ms (f017 224), Ukrainian p95 304 ms (f017 280); 256-submodule T108/T124 green (red in f017); skips equal f017; WebView2 158.0.4370.45; cause not checked, no control build`
+
+#### User decisions of 2026-12-02
+
+- Source: the user answer "approve all as recommended" to the 10 rc2 release questions (local scratch `v015-rc2/decisions-2026-12-02.md`). Push and tag need their own yes.
+- Ship v0.1.5 from rc2. The installer gap is accepted. rc2 ran the raw exe `543087fa…` from a copy. No step ran the packaged suite on an installed build. The release steps run only the Sandbox checks T030 and T039 on the installers.
+- Waiver: the two red `tests/windows` files on rc2 are waived for the 005 `test:windows` tick rule (005 tasks.md:41, :43). They are `inspection-perf` (Q32 name-case preview) and `spelling-perf` (Q27 64 KiB round and Ukrainian load). The cause stays open in 001 T425.
+- Full-run policy while WebView2 158 is installed: these two files keep their failing cases. Each release waives the two files while 001 T425 is open. No budget changes, and no retry is added.
+- 005 T128: the tick reading is "`cargo test` plus `test:all` on the same build", as for 008 T092.
+- 005 T135 names the port of 012 T090 (`cb3950e5`). It stays in v0.1.5. At 720x480, the History list has one row (58 px), and the diff shows 3.7 lines on M-R. The user accepts 3.7 lines for v0.1.5.
+- 004 T179 stays open and moves to v0.1.6. The keyboard-focus checks were skipped (no foreground), and the contrast of the reason line was not measured. The fix ships in v0.1.5.
+- 008 T072: v0.1.6 uses the 32/16 MiB buffers and keeps the 164 and 400 MiB budgets. 5 first-run samples confirm them then.
+- Moved to v0.1.6 at the v0.1.5 release, 2026-12-02: 004 T178, 004 T179, 006 T068, and 008 T072. The 225% runs happen after the release.
+- Ticked on 2026-12-02 after these decisions: 005 T128, T134, and T135. Each record is in 005 research.md R20. The tick commit changes only `specs/`. This replaces "Not ticked: 005 T134" above.
+
+### Hard re-checks after the rc2 gate (2026-12-02)
+
+- Source: local scratch `hard-order/result.md` and `hard-rc2/result.md`, with their `driver.log` files.
+- Values: the SC-010d Windows Hard medians of `commit-menu-perf` with `-t "SC-010d, SC-011 on M-R"`, runs 1 to 10. Run 0 is the warm-up.
+- The run request declared both reading rules before the runs. The scratch result files do not hold the rules.
+
+#### Check 1: run order
+
+- Copies: the 012 fix5 copy (`f4643d24…`) and the RC copy (`b6d18b46…`). The tests ran from the 012 worktree at `91f5336b`.
+- Round 1: the packaged suites `history-revert-packaged` and `revert-packaged`, then R, then F.
+- Round 2: about 10 min idle, then F, then R. Round 3: the two suites, then F, then R.
+- Each perf run also ran the WSL steps, about 29 to 30 min per run. Windows Hard ran first in each run. So each second arm followed about 20 min of WSL work by the first arm.
+- Hard medians: round 1 R 3,430.6 ms, F 3,409.9 ms. Round 2 F 3,421.6 ms, R 3,371.4 ms. Round 3 F 3,381.9 ms, R 3,464.9 ms.
+- F − R per round: −20.7 ms, +50.2 ms, and −83.0 ms.
+- Result by the declared rule: inconclusive. No arm that ran first after the suites was slow.
+- The earlier fix5 run (local scratch `f012-t090/phaseB`) ran F first, then R. It gave 3,672.9 ms against 3,406.4 ms.
+- Round 3 repeats that order and gave 3,381.9 ms. The earlier run had no WSL steps, so round 3 repeats the order, not the conditions.
+
+#### Check 2: rc2 copy against the RC copy
+
+- Copies: the rc2 copy (`543087fa…`) and the RC copy (`b6d18b46…`). The tests ran from this branch at `5414dd5f`.
+- One pair after about 10 min idle: rc2 first, then RC. No WSL step ran, unlike Check 1.
+- Hard medians: rc2 3,452.4 ms, RC 3,420.0 ms. D = rc2 − RC = +32.4 ms from the parsed medians. The OBSERVATION medians give +32.5 ms.
+- Declared reading: |D| ≤ 100 ms means no rc2 difference. By that reading, the gate difference (3,671.1 ms against 3,406.3 ms) was transient.
+- The cause of the gate difference is not found.
+- Limit: one pair, and rc2 ran first.
+- The hashes of both copies and of the installed exe `cb12f5bb…` were the same at the start and the end.
+- `OBSERVATION v0.1.5 M-R Hard re-checks: check 1 fix5 f4643d24… against RC b6d18b46…, 3 rounds with WSL steps, F − R −20.7/+50.2/−83.0 ms, inconclusive; check 2 rc2 543087fa… 3,452.4 ms against RC 3,420.0 ms after 10 min idle, no WSL steps, D +32.4 ms (|D| ≤ 100 ms), gate difference 3,671.1/3,406.3 ms transient, cause not found`
+
+#### Check 3: rc2 copy, whole file
+
+- Source: `commit-menu-perf.log` in local scratch `v015-rc2/winrest`, parsed with local scratch `hard-delta/parse.py`.
+- Copy: the rc2 copy (`543087fa…`). The tests ran from this branch at `b4662169`, whose code equals `9470c575`.
+- The conditions differ from Checks 1 and 2. The step ran the whole `commit-menu-perf` file, without `-t`. Hard run 1 started about 9.5 min after the file start. In the gate run with `-t`, it started about 1 min after the start.
+- No RC control ran in this session.
+- Hard median 3,476.9 ms from the OBSERVATION line, 3,476.8 ms parsed. Range of the 10 counted runs: 3,316.8 to 3,729.2 ms. Budgets: median 4,000 ms, every run 8,000 ms.
+- `run_workbench` median 3,424.3 ms. Tail median 44.2 ms. CPU median 9.95 s.
+- The rule was declared after the run ended and before the parse. A median of 3,520 ms or less keeps the reading "transient, cause not found". A median of 3,620 ms or more replaces it with "not resolved". Between these values, the result is inconclusive.
+- Result: 3,476.9 ms is at or below 3,520 ms. The reading of Check 2 stays: the gate difference was transient, and its cause is not found.
+- The three rc2 samples: gate 3,671.1 ms (RC control 3,406.3 ms), Check 2 3,452.4 ms (RC control 3,420.0 ms), Check 3 3,476.9 ms (no control).
+- Limit: one run, no control, and a whole-file run.

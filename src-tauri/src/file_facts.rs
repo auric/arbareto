@@ -41,6 +41,7 @@ use windows::Win32::Security::Cryptography::{
 use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetKernelObjectSecurity,
     OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    SECURITY_DESCRIPTOR_RELATIVE,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_ACCESS_RIGHTS, FILE_ATTRIBUTE_NORMAL, FILE_DISPOSITION_FLAG_DELETE,
@@ -1072,13 +1073,22 @@ pub(crate) fn security(handle: &OwnedHandle) -> windows::core::Result<Vec<u8>> {
             needed,
             &raw mut needed,
         )
-    }?;
-    buffer.truncate(needed as usize);
+    }
+    // SMB can write back 0 after success. The code ignores the written-back length. MS-DTYP 2.4.6 finds each part by an offset from the start.
+    .inspect(|()| {
+        #[cfg(test)]
+        if let Some(length) = tests::WRITTEN_LENGTH.take() {
+            needed = length;
+        }
+    })?;
     Ok(buffer)
 }
 
 /// The SDDL texts of the owner, the group, and the DACL of a self-relative descriptor, in this order.
 pub(crate) fn sddl(descriptor: &[u8]) -> windows::core::Result<[String; 3]> {
+    if descriptor.len() < size_of::<SECURITY_DESCRIPTOR_RELATIVE>() {
+        return Err(ERROR_INVALID_DATA.to_hresult().into());
+    }
     let part = |info: OBJECT_SECURITY_INFORMATION| {
         let mut text = PWSTR::null();
         let mut descriptor = descriptor.to_vec();
@@ -1434,6 +1444,57 @@ pub(crate) mod tests {
     thread_local! {
         /// A status in place of the first route of `exact` on this thread.
         pub(super) static FIRST_ROUTE: std::cell::Cell<Option<NTSTATUS>> = const { std::cell::Cell::new(None) };
+        /// The length that the next successful second `GetKernelObjectSecurity` of this thread writes back, as an SMB share gave it.
+        pub(super) static WRITTEN_LENGTH: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// 008 T090: an SMB server wrote back 0 after a successful second call (008 research.md R15 "SMB descriptor read").
+    /// The descriptor keeps the first-call size and gives the SDDL of a normal read.
+    #[test]
+    fn a_written_back_length_of_0_keeps_the_descriptor() {
+        let fixture = Fixture::new();
+        let path = fixture.path("file");
+        std::fs::write(&path, "abc").expect("file");
+        // `GENERIC_READ` of `File::open` includes `READ_CONTROL`.
+        let handle = OwnedHandle::from(std::fs::File::open(&path).expect("open"));
+        let normal = security(&handle).expect("normal read");
+        WRITTEN_LENGTH.set(Some(0));
+        let read = security(&handle).expect("read with a written-back 0");
+        assert_eq!(read.len(), normal.len(), "the first-call size");
+        assert_eq!(
+            sddl(&read).expect("sddl"),
+            sddl(&normal).expect("normal sddl")
+        );
+    }
+
+    /// 008 T090: 16 spare zero bytes after a real descriptor give the same SDDL.
+    #[test]
+    fn spare_bytes_after_the_descriptor_keep_the_sddl() {
+        let fixture = Fixture::new();
+        let path = fixture.path("file");
+        std::fs::write(&path, "abc").expect("file");
+        let handle = OwnedHandle::from(std::fs::File::open(&path).expect("open"));
+        let normal = security(&handle).expect("normal read");
+        let mut longer = normal.clone();
+        longer.extend([0u8; 16]);
+        assert_eq!(
+            sddl(&longer).expect("sddl with spare bytes"),
+            sddl(&normal).expect("normal sddl")
+        );
+    }
+
+    /// 008 T090: a descriptor shorter than the self-relative header gives `ERROR_INVALID_DATA` before the conversion.
+    #[test]
+    fn a_descriptor_shorter_than_its_header_gives_invalid_data() {
+        let invalid = windows::core::Error::from(ERROR_INVALID_DATA.to_hresult());
+        for descriptor in [&[][..], &[0u8; 19][..]] {
+            assert_eq!(
+                sddl(descriptor).expect_err("short descriptor").code(),
+                invalid.code(),
+                "length {}",
+                descriptor.len()
+            );
+        }
     }
 
     /// A worktree with `.git/hooks/pre-commit` ("abc"), and a folder outside the roots with its own `pre-commit`.

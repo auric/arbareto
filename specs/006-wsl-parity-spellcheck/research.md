@@ -902,3 +902,30 @@ Independent batch 3 review, reviewer agent, read-only. Verdict: passes after fix
 - The `session()` helper of the test file does not stop the app when `openRepository` throws. Fix: T068.
 - T041, T060, and T063 stay open. Their N4 part at 225% waits for 001 T422 and T068.
 - User decision 2026-11-20: v0.1.3 ships without this part. Log: local scratch v013-225/spelling.log.
+
+### T068 code and 100% controls, 2026-11-23, installed exe 0abe197d…
+
+- Code: branch `v0.1.5` at `9fc1938e` with the uncommitted T068 change. Build identity `0.1.4 62502c15…`. Windows Text size 100%.
+- Every `ORIGIN` line named the l5 worktree and the installed exe `0abe197d…`. Logs: local scratch v015-t178-t068.
+- Fix 1: `openRepository` (`spelling-app.ts`) waits for the root `data-profile`. When it is `constrained`, the step focuses the collapsed "Show references" toggle through CDP and presses Enter. It waits for `aria-expanded=true`, then for the UIA Tree "References".
+- Fix 2: when `openRepository` throws, `session()` (`spelling-packaged.test.ts`) stops the app, waits for its exit, and throws the original error again.
+- File run at 100%: `tests/windows/spelling-packaged.test.ts` gave 6 pass, 4 skip, 0 fail, 44.66 s. The skips are the live-input, N5, N6, and N4 at 150% and 225% capability skips. f016 also gave 6 pass.
+- Control fix 1 (temporary edit, reverted): a 960×640 CDP viewport before `openRepository` gives the constrained profile at 100%. F14 with fix 1: 1 pass, and the log showed `profile=constrained`.
+- The same control without fix 1: F14 failed with `TIMEOUT: no element named "References"` after 10,000 ms. This is the failure of the 225% session.
+- Control fix 2 (temporary edit, reverted): a forced throw in the first `openRepository` call. F14 and "N2, N3, Q8" with fix 2: F14 failed, and "N2, N3, Q8" passed.
+- The same control without fix 2: both cases failed. The second failed with `ANOTHER_INSTANCE: arbareto.exe runs as PID …`.
+- No `arbareto.exe` process stayed after any run.
+- Not run: the 225% file run and the 225% control without fix 1. They need Windows Text size 225%, which only the user sets. They run after 001 T422.
+- `spelling-perf.test.ts` also calls `openRepository`. Its `profileTemplate` already stops the app in `finally`, so it gets fix 1 and needs no fix 2.
+
+### v0.1.5 full run f017, 2026-11-24 to 2026-11-25, code 2157e842, WebView2 Edg/158.0.4370.33
+
+- 007 research.md R7 "v0.1.5 records" holds the run. The logs are in local scratch `f017-full`.
+- `s5-spelling-perf`: 87 pass, 1 skip, 2 fail. Both fails are T042 Q27 (FR-028) cases.
+  - `FR-028 a 64 KiB round: 2 inputs, p95 224 ms, max 224 ms, durations [128,224]`.
+  - `FR-028 a Ukrainian load: 8 inputs, p95 280 ms, max 280 ms, durations [280,184,80,16,16,16,16,16]`.
+  - The target is p95 within 100 ms and each input within 500 ms (`INPUT_P95_MS`, `INPUT_MAX_MS`).
+  - Before f017, the 64 KiB round gave 24 to 48 ms. The first Ukrainian input gave 16 to 56 ms (local scratch `f017-diag` notes).
+- `s5-spelling-packaged`: 6 pass, 0 fail. Both spelling steps logged `Edg/158.0.4370.33`. f016 logged `Edg/157.0.4341.60`.
+- SC-004 first open to English marks: median 193.2 ms in f017, 154.9 ms in f016. That case passed.
+- 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. On 158, v0.1.4 and v0.1.5 were both slow. 001 T425 holds the follow-up.

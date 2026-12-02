@@ -605,6 +605,8 @@ export const ProcessRequest = z.xor([
   ),
   // typify drops a const, so `op` is an enum of one value.
   named("Shadow", z.strictObject({ type: z.literal("shadow"), ...call, operationId: Identifier, repositoryId: Identifier, op: z.enum(["create"]) })),
+  // 001 contract §6 "Index publication" (T424). `lock`: the identity reply of the owned `index.lock`. Windows only.
+  named("IndexPublish", z.strictObject({ type: z.literal("indexPublish"), ...call, operationId: Identifier, repositoryId: Identifier, lock: FileIdentity })),
 ]);
 
 // Contract §6 "Process replies": the `refused` codes. The service refuses its own invalid request with INVALID_REQUEST.
@@ -848,6 +850,12 @@ export const ShadowReply = z.union([
   z.strictObject({ type: z.literal("shadow"), ...call, shadowId: Identifier }).meta({ title: "ShadowCreated" }),
   z.strictObject({ type: z.literal("shadow"), ...call, result: z.literal("error"), code: z.enum(FILE_FACT_ERRORS) }).meta({ title: "ShadowError" }),
 ]);
+// 001 contract §6 "Index publication": only `published` renamed the lock over the index.
+export const IndexPublishReply = z.union([
+  z.strictObject({ type: z.literal("indexPublish"), ...call, result: z.enum(["published", "notOwned"]) }).meta({ title: "IndexPublishResult" }),
+  z.strictObject({ type: z.literal("indexPublish"), ...call, result: z.literal("error"), code: z.enum(REPLACE_ERRORS) }).meta({ title: "IndexPublishError" }),
+  z.strictObject({ type: z.literal("indexPublish"), ...walkDeadline }).meta({ title: "IndexPublishDeadline" }),
+]);
 
 export const ProcessReply = z.xor([
   OutputReply,
@@ -873,6 +881,8 @@ export const ProcessReply = z.xor([
   ShadowReply.meta({ title: "ShadowGroup" }),
   // Feature 008 contract Δ6.
   TempRemoveReply.meta({ title: "TempRemoveGroup" }),
+  // 001 contract §6 "Index publication" (T424).
+  IndexPublishReply.meta({ title: "IndexPublishGroup" }),
 ]);
 
 // ---- `mutation` frames (contract §6 "Recovery markers") ----

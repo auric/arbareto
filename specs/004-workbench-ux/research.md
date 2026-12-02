@@ -762,6 +762,28 @@ Open: the merge tool start stall (plan O-19, R21 N3). 874152e adds its diagnosti
 - The fail: `TIMEOUT: no element named "Delete…" in process 6308 after 10000 ms`. The wait for the "Delete…" menu item timed out after `showContextMenu` (about :444).
 - No cause is on record. The case calls `showContextMenu` once with no retry (`workbench-packaged.test.ts` about :443). The helper `openRowMenu` (about :323-333) retries when a render replaces the row.
 - T180 first keeps evidence on this fail and finds the cause. It adds the retry only if the record shows a replaced row.
+- T180 record (2026-11-23): 10 whole-file reruns without the foreground gave 10 of 10 pass. Each run gave 8 pass, 6 skip, 0 fail. The exe was `0c201258…`. So the fail did not reproduce. The evidence line now lists the menu items of each top-level window of the app process, the scope of the "Delete…" wait. A control run with the wait name "Delete…x" failed with TIMEOUT, and its evidence showed the open row menu items, "Delete…" included.
+- T180 controls (2026-11-23): two packaged controls ran with the wait name "Delete…x". The row menu is a Base UI menu in the WebView2 DOM, not a native popup (`BranchActions.tsx`, `action-menu.tsx`). In the first control, the evidence searched only the main window. It found that window and only its menu bar items. The row menu items were not in the UIA tree at the evidence read. The row runtime ID was unchanged. In the second control, the main window showed all items of the open row menu, "Delete…" included. The evidence reads the tree only after the 10 s wait. So the evidence does not show a menu that opened and closed during the wait.
+- T180 cause and fix (2026-11-23): the code shows one cause. The "merged" row renders from `readRefs`, so the case can request its menu before the `readBranches` entries load. A new refs digest starts a new read, and the store drops the older answer. Without the entries, the request shows "The branches are still loading." and opens no menu, by design (`BranchActions.tsx` `onRef`). The contract test `workbench-branches.test.tsx` covers this notice. The case requests the menu once, so the "Delete…" wait times out. This cause is not proven for the 2026-11-22 fail. The fix is in the test. Before each branch row menu (SC-014 and FR-085), the case waits for `aria-haspopup="menu"` on the "merged" row. The wait reads the non-current row, because the current row has this value also without the entries. The evidence line also records the notice. The product is unchanged. Runs (exe `0c201258…`): the whole file gave 8 pass, 6 skip, 0 fail. A control that expected "menux" failed at the new wait with the value "menu". A control with the wait name "Delete…x" failed with TIMEOUT. Its evidence showed `notice: false` and the open row menu items, "Delete…" included.
+- T179 record (2026-11-23): a full-Workbench DOM test of the case 1 order passed on the unfixed code. React rendered the end of Mark resolved before `run()` moved the focus. The status already showed "File marked resolved" when the Space arrived.
+- So case 1 uses the ChangesPane harness (`tests/contracts/stage-key.test.tsx`). Case 2 uses the full Workbench (`tests/contracts/mark-resolved.test.tsx`).
+- Not proven: which update caused that early render, and whether WebView2 behaves the same way. This weakens the f016 mechanism more.
+- Red on the unfixed code: 32 pass, 2 fail (case 1: 1 of 2 actions; case 2: 0 of 1 visible busy reason). Control with the T179 fix removed: 32 pass, 2 fail, both cases. Evidence: local scratch.
+- Review fixes F1 and N2: the resolve view keeps the file-action reason as a hidden part, so the stage bar button keeps its accessible description (FR-105). After a failed action, a Space on the same row waits for the render that ends the action, so the stale decision does not refuse it. N2 red without its change: 33 pass, 2 fail. F1 control with the old filter: 5 pass, 1 fail. Green: 36 pass, 0 fail (both files and the groups test). `tests/contracts`: 7094 pass, 37 skip, 0 fail.
+- Known cost: a Space in that window starts a second comparison read. `requests.ts` drops the first answer.
+- The resolve view now has a reason line. Nobody checked its layout visually. The next candidate full run covers it.
+- Product behavior: a Space on the same row before the render of a failed action end runs that action again once. It runs on the comparison that the render after the action end shows.
+- Review follow-up: one `runPending()` now runs a pending Space for the selection effect and for the end-of-action effect. It waits while the last render shows busy and `ended` is true. A harness case builds this order: the next row and its comparison render while the last render still shows busy. Red before the change: 36 pass, 1 fail (the refused action ran at once). Green: 37 pass, 0 fail (both files and the groups test). `tests/contracts`: 7095 pass, 37 skip, 0 fail.
+- Second candidate cause of the f016 T135 red (2026-11-23): the case waits for "Mark resolved of b.txt" with `waitGit` (`tests/windows/workbench-packaged.test.ts` about :853). Every 50 ms for up to 30 s, it runs `git ls-files -u -z -- <path>` in the fixture repository without `--no-optional-locks` (`tests/git/workbench-fixtures.ts` `gitRun`). Each poll opens `.git/index`. A poll that holds the index open while Arbareto replaces it makes Mark resolved end `GIT_FAILED` with cause `replace` (001 T424). The wait then times out with the f016 message. No f016 log records a step cause, so this is a candidate, not proven. The T135 evidence line records the status text for the next failure. 001 T424 fixes this path.
+- T135 evidence (2026-11-23): when the Mark resolved wait times out, the case prints one `EVIDENCE T135` line and then throws the wait error. The line records the CDP focused element and its accessible name, the selected file rows, the status bar text, the busy reason in the visible text and in UIA, the resolve view by its `aria-label` and by its UIA name, the runtime ID, selection and focus of each Conflicted row, and the foreground owner. uia.ts has no focused-element read, so the UIA focus comes from each named row. The pass path is unchanged. Control (exe `0c201258…`, a copy without the Space on b.txt): 0 pass, 1 fail, "Mark resolved of b.txt did not happen within 30000 ms". Its evidence showed the focus and the selection on the b.txt row, the resolve view of b.txt, no busy reason, and another foreground owner.
+- T180 DOM repro (2026-11-23): `workbench-branches.test.tsx` builds the order with the fake bridge. It holds `readBranches` and `readRefs`, answers `readRefs`, and so starts a second `readBranches`. The older answer leaves the entries unloaded. The row has no `aria-haspopup`, and a menu request shows "The branches are still loading." and opens no menu. After the newer answer, the row has `aria-haspopup="menu"`, and the menu shows "Delete…". Green: 78 pass, 0 fail. Control that expects the menu while the entries are unloaded: 77 pass, 1 fail. With the groups test: 79 pass, 0 fail. `tests/contracts`: 7096 pass, 37 skip, 0 fail.
+- T180 in f017 (2026-11-25, the v0.1.5 full run, installed exe `cb12f5bb…`): `s5-workbench-packaged` gave 8 pass, 6 skip, 0 fail.
+- The SC-014 Delete confirmation case passed once there. The log holds no `EVIDENCE T180` line.
+- The evidence code exists: `rowMenuEvidence` in `tests/windows/workbench-packaged.test.ts` (about :369-388).
+- The earlier fail came once in 10 reruns. So one pass proves nothing about that fail.
+- The cause of the 2026-11-22 fail stays open. T180 stays unticked.
+- T135 (SC-017) passed in f017 in 59.2 s. The case changed after v0.1.4 (commit 62502c15).
+- The f017 driver also set the screenshots folder for this step. So this time does not compare with f011 to f015.
 
 ## R31 Submodules tree and branch marks (user decisions of 2026-11-03)
 
@@ -1270,6 +1292,21 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - T145 and T164 stay open. Their 225% parts wait for 001 T422 and T178.
 - User decision 2026-11-20: v0.1.3 ships without these parts. Log: local scratch v013-225/tree.log.
 
+**T178 code and 100% controls (2026-11-23)**
+
+- Code: branch `v0.1.5` at `9fc1938e` with the uncommitted T178 change. Installed exe `0abe197d…`, build identity `0.1.4 62502c15…`. Windows Text size 100%.
+- Every `ORIGIN` line named the l5 worktree and the installed exe `0abe197d…`. Logs: local scratch v015-t178-t068.
+- Fix: `ready()` reads the root `data-profile` after the repository opens. When it is `constrained`, `ready()` sets a 1280×1300 viewport with `Emulation.setDeviceMetricsOverride` and waits for the `wide` profile. A `RECORD` line names both profiles.
+- `session()` and `restart()` both return through `ready()`. So `hintsSession` and the SC-018 cold runs also get the step before their first wait.
+- The step runs only in the constrained profile. So the 100% runs keep the real window and the SC-018, SC-019, and SC-020 conditions.
+- `chooseProfile` gives `wide` for 1280×1300 at text scale 2.25 in both densities. The wide floors are 1,129.5 (compact) and 1,281 (comfortable).
+- File run at 100%: 15 pass, 1 skip, 0 fail, 3,642.99 s. The skip is "T164 (10) at 225%" (`text-scale-225`). Each `RECORD` line read `profile wide, then wide`.
+- Control green (temporary edit, reverted): a 960×640 viewport before the step gives the constrained profile at 100%. Q30 and T164 (7) passed, and each read `profile constrained, then wide`.
+- Control red (temporary edit, reverted): the same viewport without the step. Q30 failed at "the board rows did not happen within 600000 ms: 0". This is the failure of the 225% session.
+- No `arbareto.exe` process stayed after any run.
+- Not run: the 225% file run and the 225% control without the step. They need Windows Text size 225%, which only the user sets. They run after 001 T422.
+- Still unverified: whether the Keys panel shows at 1280×1300 and 225% with fixture (a). The R31 probe showed a 0-height slot on its own repository.
+
 ## R32 Review finding M1: Blame focus after a skipped click (2026-11-13)
 
 - Source: the review of the v0.1.2 code (T174), 2026-11-13. Code read, not run.
@@ -1365,3 +1402,10 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the older-build rule (tasks.md:44) holds with `26c75a01`.
 - Two `tests/windows` steps of f016 were red. The user decisions of 2026-11-22 accept f016 (007 R7).
 - The `s5-workbench-packaged` fail is T135. R30 "T135 in the v0.1.4 full run f016" holds the waiver.
+
+**v0.1.5-rc2 gate, 2026-12-02 (T181)**
+
+- Build: code `9470c575`, branch `v0.1.5-rc2`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record. The logs are in local scratch `v015-rc2/gate`.
+- `test:all` was green: parallel 9,437 pass, 45 skip, 0 fail; serial 1,060 pass, 11 skip, 0 fail. Every `ORIGIN` line named the checkout under test.
+- The JUnit reports give pass for the T181 path-name cases: 2 in `comparison`, 1 in `resolve`, and 1 in `multi-stage`. 005 T131 holds the other 5 cases.
+- T181 (ticked, 2026-12-02). The tick commit changes only `specs/`.

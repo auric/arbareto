@@ -5,6 +5,8 @@
 
 import type { ErrorCode } from "../contracts/errors";
 import { CANONICAL_DIFF_BYTES, COMMIT_CHANGES_RESULT_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { commitChangesArgs, commitNumstatArgs, commitPatchArgs, emptyTreeArgs, isObjectId, OID_HEX as OID, type ObjectFormat } from "./commands";
 import { parsePatch, unquote } from "./diff-parser";
 import { createCollector, exitKind, settleSteps, type Collector, type GitExit, type GitRunner } from "./git-runner";
@@ -491,19 +493,21 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     const { listing, entry } = found;
     const facts = factsOf(entry);
     const value = (binary: boolean, patch: string | null, completeness: object, remedy?: object) => ({ changesId, fileId, facts, binary, patch, completeness, ...(remedy === undefined ? {} : { remedy }) });
+    // Contract Δ3: an argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
+    const names = (entry.kind === "submodule" ? [] : entry.oldPath === undefined ? [entry.path] : [entry.path, entry.oldPath]).map((p) => {
+      try {
+        return strictUtf8.decode(p);
+      } catch {
+        return null;
+      }
+    });
+    // Contract Δ3 "Windows path names": on a Windows host without a WSL route, Git for Windows reads some names as path syntax and resolves them on disk. No Git process runs before this check.
+    if (isWindows && t.workspace.wsl === undefined && names.some((n) => n !== null && windowsPathspecRefusal(n))) return { result: "failed", code: "UNSUPPORTED_COMPARISON", value: { reason: "path" } };
     try {
       // Plan.md D3 step 1: the gate runs again, because the trust state can change between reads.
       const trustListing = await gate(t);
       // Step 2: a submodule entry runs no Git read. Its facts come from the listing.
       if (entry.kind === "submodule") return { result: "succeeded", value: value(false, null, { state: "complete" }) };
-      // Contract Δ3: an argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
-      const names = (entry.oldPath === undefined ? [entry.path] : [entry.path, entry.oldPath]).map((p) => {
-        try {
-          return strictUtf8.decode(p);
-        } catch {
-          return null;
-        }
-      });
       if (names.some((n) => n === null)) return { result: "failed", code: "UNSUPPORTED_COMPARISON", value: { reason: "path" } };
       const paths = names as string[];
       const patchOut = createCollector({ maxBytes: CANONICAL_DIFF_BYTES + 1 });

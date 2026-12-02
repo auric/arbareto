@@ -150,7 +150,7 @@ const SAVE_REFUSAL: Record<string, string> = {
   "ignore-nul": "The text holds a NUL character. Arbareto did not save it.",
 };
 // Contract Δ5 "Preview pause (renderer)".
-const PREVIEW_PAUSE_MS = 400;
+export const PREVIEW_PAUSE_MS = 400;
 
 export type IgnoreEditorDeps = {
   bridge: Pick<ReturnType<typeof createBridge>, "readIgnoreFile" | "previewIgnore" | "reviewWorkbench" | "runWorkbench" | "cancel">;

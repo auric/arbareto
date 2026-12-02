@@ -46,6 +46,8 @@ import {
   type FileFact,
   type FileFactsRequest,
   type IndexedFileFactsRequest,
+  type IndexPublishReply,
+  type IndexPublishRequest,
   isChannelPath,
   RunnerRefusal,
   stopsAtBound,
@@ -63,6 +65,7 @@ import {
   type TerminalReply,
   type TrustRecord,
   type TrustRequest,
+  type WalkDeadline,
   type WalkStop,
   type WslDistrosCall,
   type WslFileResult,
@@ -103,7 +106,7 @@ type ReplaceSeam = "stop" | "crash" | "keep-source" | undefined;
 
 // The host module of the double. The generic harness loads it only through this path (tests/git/portable-imports.test.ts).
 export const HOST_SCRIPT = join(import.meta.dir, process.platform === "win32" ? "win32.ts" : "linux.ts");
-const { closePipe, createInboundPipe, ownTree, peekPipe, processCreationTime, readFileFacts, readIdentity, readPipe, terminateRecorded } = require(HOST_SCRIPT) as typeof import("./win32");
+const { closePipe, createInboundPipe, ownTree, peekPipe, processCreationTime, publishIndexLock, readFileFacts, readIdentity, readPipe, terminateRecorded } = require(HOST_SCRIPT) as typeof import("./win32");
 
 printOrigin("../../src/contracts/git-environment.json", import.meta.dir);
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -670,6 +673,8 @@ export function createBunRunner(options: BunRunnerOptions) {
     trustStoreFails: false,
     // Identity replies by path. They take precedence over the `FileIdInfo` call.
     identities: new Map<string, IdentityReply>(),
+    // Rejections by path. An identity call with one of these paths rejects with the error.
+    identityErrors: new Map<string, Error>(),
     // File IDs by path, such as all zeros or all ones, that replace the `FileIdInfo` result.
     fileIds: new Map<string, Uint8Array>(),
     // WSL seams (T207, T209): a probe result, a running list, identity probe results by UNC path, and the WSL Git confirmation result.
@@ -868,6 +873,11 @@ export function createBunRunner(options: BunRunnerOptions) {
   type FileFactOf = Extract<FileFact, { kind: "file" }>;
   const REVERT_ACTIONS: readonly string[] = ["revert-lines", "revert-files", "revert-unstaged"];
   const revertMarked = (operationId: string) => [...markers.values()].some((m) => m.operationId === operationId && m.kind === "workbench" && REVERT_ACTIONS.includes(m.action ?? ""));
+  // 001 contract §6 "Index publication": a `started` marker of an action that publishes the index.
+  const INDEX_KINDS: readonly string[] = ["applyHunk", "applyFile", "applyFiles"];
+  const indexMarked = (operationId: string) => revertMarked(operationId) || [...markers.values()].some((m) => m.operationId === operationId && INDEX_KINDS.includes(m.kind));
+  // Each answered `indexPublish` request with its reply, in order. They stay out of `frames`, as the identity requests do.
+  const indexPublishes: { request: IndexPublishRequest; reply: IndexPublishReply | WalkDeadline }[] = [];
   // Research.md R8: the write keeps hidden, system, and not-content-indexed. Archive and normal are no compared fact. Read-only and encrypted refuse by their own reason.
   // FILE_ATTRIBUTE_READONLY, _HIDDEN, _SYSTEM, _ARCHIVE, _NORMAL, _NOT_CONTENT_INDEXED, and _ENCRYPTED (Microsoft Learn "File Attribute Constants").
   const READ_ONLY = 0x1;
@@ -1940,6 +1950,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       identityCalls.push(recorded);
       if (!isIdentifier(operationId) || !checkContext(context)) throw new RunnerRefusal("INVALID_REQUEST", "identity context");
       checkIdentityPaths(paths);
+      const rejection = paths.map((p) => inject.identityErrors.get(p)).find((e) => e !== undefined);
+      if (rejection !== undefined) throw rejection;
       const target = resolveTarget(operationId, context);
       return walk(
         signal,
@@ -2361,6 +2373,23 @@ export function createBunRunner(options: BunRunnerOptions) {
       return { shadowId };
     },
 
+    // 001 contract §6 "Index publication" (T424): a Windows Git repository outside WSL, under a marker of an action that publishes the index.
+    // The check and the rename run in one synchronous read, so a stop or a deadline before the read renames nothing.
+    async indexPublish(request: IndexPublishRequest): Promise<IndexPublishReply | WalkDeadline> {
+      checkSyncRequest("indexPublish", request);
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      if (!indexMarked(request.operationId)) throw new RunnerRefusal("INVALID_REQUEST", "indexPublish action");
+      const repository = repositories.get(request.repositoryId);
+      if (repository === undefined) throw unknownTarget();
+      if (process.platform !== "win32" || wslGits.has(repository.gitInstallationId) || ROOT_ORDER.some((name) => wslParts(repository[name]) !== null)) {
+        throw new RunnerRefusal("INVALID_REQUEST", "indexPublish outside a Windows repository");
+      }
+      const read = await walk(new AbortController().signal, () => publishIndexLock(repository.gitDirectory, request.lock), "indexPublish");
+      const reply: IndexPublishReply | WalkDeadline = "stop" in read ? { stop: "deadline" } : read;
+      indexPublishes.push({ request: structuredClone(request), reply });
+      return reply;
+    },
+
     // Feature 003 contract Δ6 `terminal`: a registered Windows Git and, for a `sync` target, a repository of that Git. The double opens no console.
     async terminal(request): Promise<TerminalReply> {
       checkSyncRequest("terminal", request);
@@ -2557,6 +2586,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     calls,
     identityCalls,
     fileFactCalls,
+    indexPublishes,
     // The WSL Git confirmations in order, the approved Git of each distro GUID, and the WSL identity replies.
     wslConfirmations,
     wslSaved,

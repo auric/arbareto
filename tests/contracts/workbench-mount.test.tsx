@@ -1999,6 +1999,38 @@ describe("keys in the tree mount", () => {
     });
   }
 
+  // 012 tasks.md T088, 005 plan.md D3 "Layout": the open Changes tab gives the Dock the height below the history list minimum.
+  // 012 tasks.md T089, 001 plan.md "Constrained sizes": with the Commit tab, the Dock keeps its content height, but the list keeps that minimum.
+  test("T088, T089, T090: in the constrained profile, the Changes tab gives the History section its heading and the historyFit list minimum and the Dock the rest, and the list shrinks toward one row to keep 5 diff lines; the Commit tab lets the Dock shrink down to that list minimum", async () => {
+    const { historyFit, metrics } = await import("../../src/frontend/layout/profiles");
+    await sized(CONSTRAINED[0], CONSTRAINED[1], async () => {
+      const double = await listed();
+      const m = metrics(DEFAULT_PREFERENCES.density, 1);
+      const floor = `${m.paneHeading + historyFit({ client: { width: CONSTRAINED[0], height: CONSTRAINED[1] }, textScale: 1, density: DEFAULT_PREFERENCES.density, bandRows: 0, statusArea: 0 }).listMin}px`;
+      const styles = () => {
+        const history = document.querySelector<HTMLElement>('section[aria-label="History"]')!.style;
+        const dock = document.querySelector<HTMLElement>('section[aria-label="Dock"]')!.style;
+        return { history: [history.flex, history.height, history.minHeight, history.maxHeight], dock: [dock.flex, dock.minHeight] };
+      };
+      const reduced = `${m.reducedPaneMin}px`;
+      // 012 T090: the list shrinks toward one row so the Dock keeps 5 diff lines below a file list at its 50% cap.
+      expect(m.changesDockMin).toBe(1 + m.paneHeading + m.dockTabRow + 2 * (m.paneHeading + 5 * m.diffLine));
+      const oneRow = `${m.paneHeading + m.row}px`;
+      const keepDiff = `calc(100% - ${m.changesDockMin}px)`;
+      // No commit details in the Dock: the old content-height Dock.
+      expect(styles()).toEqual({ history: ["1 1 0px", "", "", ""], dock: ["0 0 auto", reduced] });
+      await selectRow(HEAD);
+      await serveHistory(double);
+      const tab = (name: string) => [...commitDetails()!.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === name)!;
+      expect(styles()).toEqual({ history: ["1 1 0px", "", floor, ""], dock: ["0 1 auto", reduced] });
+      await act(async () => tab("Changes").click());
+      expect(tab("Changes").getAttribute("aria-selected")).toBe("true");
+      expect(styles()).toEqual({ history: ["0 0 auto", floor, oneRow, keepDiff], dock: ["1 1 0px", reduced] });
+      await act(async () => tab("Commit").click());
+      expect(styles()).toEqual({ history: ["1 1 0px", "", floor, ""], dock: ["0 1 auto", reduced] });
+    });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

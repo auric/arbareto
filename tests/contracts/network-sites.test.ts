@@ -26,9 +26,12 @@ function sites(dir: string): Record<string, number> {
     const n = count(file, readFileSync(join(cwd, file), "utf8"));
     if (n > 0) found[file.replaceAll("\\", "/")] = n;
   }
-  expect(scanned).toBeGreaterThan(0);
+  if (scanned === 0) throw new Error(`no source files under src/${dir}`);
   return found;
 }
+// 001 T421: the scans run at load, outside the per-test timeout.
+const frontend = sites("frontend");
+const service = sites("git-service");
 
 test.each([
   ["export const a = (u: string) => fetch(u);", 1],
@@ -41,9 +44,9 @@ test.each([
 });
 
 test("T020: src/frontend holds no fetch call", () => {
-  expect(sites("frontend")).toEqual({});
+  expect(frontend).toEqual({});
 });
 
 test("T020: src/git-service holds exactly one fetch call, in dictionaries.ts", () => {
-  expect(sites("git-service")).toEqual({ "dictionaries.ts": 1 });
+  expect(service).toEqual({ "dictionaries.ts": 1 });
 });

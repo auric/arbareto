@@ -41,6 +41,11 @@ describe("static frame", () => {
   test("the diff text is selectable", () => {
     expect(patchView).toMatch(/<Virtualizer className="[^"]*\bselect-text\b/);
   });
+
+  // 012 T087: the packaged CDP check reads the computed value. Pierre needs the Vite build, so no DOM test renders it.
+  test("the diff scroller has strict containment", () => {
+    expect(patchView).toMatch(/<Virtualizer className="[^"]*" style=\{\{ contain: "strict" \}\}>/);
+  });
 });
 
 // plan.md "Note (2026-11-07, user decision)": one code font stack for all code text, the commit message included.

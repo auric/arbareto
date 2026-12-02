@@ -364,6 +364,13 @@ function eachWindow<T>(processId: number, search: (window: Pointer) => T | null)
   return null;
 }
 
+// `body` runs once for each top-level window of the process, in Z order, as `find` searches them. The window element is released after `body` returns.
+export function mapWindows<T>(processId: number, body: (window: Element) => T): T[] {
+  const results: T[] = [];
+  eachWindow(processId, (window) => (results.push(body(new Element(window))), null));
+  return results;
+}
+
 function nameCondition(name: string, controlType: number | undefined): Pointer {
   if (controlType !== undefined && !Object.values(ControlType).includes(controlType as never)) throw new UiaError("BAD_ARGUMENT", `controlType ${controlType}`);
   const byName = propertyCondition(UIA_NamePropertyId, name);

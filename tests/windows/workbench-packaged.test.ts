@@ -7,11 +7,12 @@
 // Injected input reaches the foreground window, so each send first checks that the app owns the foreground.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { dlopen, FFIType, ptr } from "bun:ffi";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { CFunction, dlopen, FFIType, ptr, read, type Pointer } from "bun:ffi";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, relative } from "node:path";
 import { KEYS } from "../../src/frontend/keyboard/shortcuts";
+import { REPO } from "../groups";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -29,14 +30,17 @@ import {
   close,
   expand,
   ControlType,
+  descendantNames,
   find,
   focus,
   foregroundPid,
   foregroundSkip,
+  hasKeyboardFocus,
   inputDesktopSkip,
   invoke,
   isEnabled,
   isSelected,
+  mapWindows,
   MAX_CALL_MS,
   MAX_WAIT_MS,
   readValue,
@@ -148,6 +152,27 @@ let user32: ReturnType<typeof open> | undefined;
 function win(): ReturnType<typeof open> {
   if (process.platform !== "win32") throw new Error("the packaged workbench test needs Windows");
   return (user32 ??= open());
+}
+
+const openOleaut32 = () => dlopen("oleaut32.dll", { SafeArrayDestroy: { args: [P], returns: i32 } }).symbols;
+let oleaut32: ReturnType<typeof openOleaut32> | undefined;
+
+// Windows SDK 10.0.19041.0 `UIAutomationClient.h`: IUIAutomationElement::GetRuntimeId is vtable slot 4. It gives a SAFEARRAY of VT_I4.
+// x64 SAFEARRAY: `pvData` at 16, `rgsabound[0].cElements` at 24. A failed call gives its HRESULT text.
+function runtimeId(element: Element): number[] | string {
+  const self = element.self;
+  const out = new BigUint64Array(1);
+  const call = CFunction({ ptr: read.ptr(read.ptr(self, 0) as Pointer, 4 * 8) as Pointer, args: [P, P], returns: i32 });
+  const result = call(self, ptr(out)) as number;
+  if (result < 0) return `GetRuntimeId 0x${(result >>> 0).toString(16)}`;
+  if (out[0] === 0n) return [];
+  const array = Number(out[0]) as Pointer;
+  try {
+    const data = read.ptr(array, 16) as Pointer;
+    return Array.from({ length: read.u32(array, 24) }, (_, i) => read.i32(data, i * 4));
+  } finally {
+    (oleaut32 ??= openOleaut32()).SafeArrayDestroy(array);
+  }
 }
 
 // Microsoft Learn `GetAncestor`: GA_ROOT. `WindowFromPoint` takes a POINT by value, which x64 passes as one 64-bit register.
@@ -332,6 +357,37 @@ async function openRowMenu(pid: number, row: string, item: string): Promise<void
   }
 }
 
+// A failed read gives its error text, so the other facts stay.
+async function fact<T>(get: () => T | Promise<T>): Promise<T | string> {
+  try {
+    return await get();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+// T180 (research.md R30): the UIA state when the row menu item does not show. Microsoft Learn `GetRuntimeId`: two different runtime IDs are two different elements.
+// Each search has a zero bound and reads the tree once. `before` is the row runtime ID after `showContextMenu`.
+// `menuItems` covers every top-level window of the process, the scope of `find`.
+async function rowMenuEvidence(pid: number, row: string, before: number[] | string): Promise<void> {
+  const now = await fact(() =>
+    use(find(pid, row, 0), async (element) => ({ runtimeId: await fact(() => runtimeId(element)), name: await fact(() => element.name), selected: await fact(() => isSelected(element)), focused: await fact(() => hasKeyboardFocus(element)) })),
+  );
+  const after = typeof now === "string" ? null : now.runtimeId;
+  const sameRuntimeId = Array.isArray(before) && Array.isArray(after) ? before.join(".") === after.join(".") : null;
+  const sync = <T,>(get: () => T): T | string => {
+    try {
+      return get();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+  const menuItems = await fact(() => mapWindows(pid, (window) => ({ runtimeId: runtimeId(window), name: sync(() => window.name), items: sync(() => descendantNames(window, ControlType.MenuItem)) })));
+  // src/frontend/branches/texts.ts `branchesLoading`: the notice of a row menu request before the `readBranches` entries load.
+  const notice = await fact(() => present(pid, "The branches are still loading."));
+  console.log(`EVIDENCE T180: ${JSON.stringify({ row, before, now, sameRuntimeId, menuItems, notice, foreground: foregroundSkip(pid) ?? "app" })}`);
+}
+
 // The index entry of `file` holds the working bytes of `file`.
 const staged = (f: WbFixture, file: string) => git(f, ["ls-files", "-s", "-z", "--", file]).startsWith(`100644 ${git(f, ["hash-object", "--", file])} 0\t`);
 
@@ -401,8 +457,8 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       const changed = fixture("amend-no-upstream", "menu-file-repo");
       writeFileSync(join(changed.repo, "m.txt"), "3\n");
       const menus = [
-        { menu: "merged", f: branches, open: (pid: number) => found(pid, localRow("merged"), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("merged", "main", false) },
-        { menu: "main", f: branches, open: (pid: number) => found(pid, localRow("main", true), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("main", "main", true) },
+        { menu: "merged", f: branches, cdp: true, open: (pid: number) => found(pid, localRow("merged"), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("merged", "main", false) },
+        { menu: "main", f: branches, cdp: true, open: (pid: number) => found(pid, localRow("main", true), undefined, showContextMenu).then((hr) => expect(hr).toBe(0)), items: branchMenu("main", "main", true) },
         {
           menu: "m.txt",
           f: changed,
@@ -415,9 +471,10 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         { menu: REPOSITORY, f: branches, open: (pid: number) => found(pid, REPOSITORY, ControlType.MenuItem, expand), items: REPOSITORY_MENU },
       ];
       // A Base UI menu is modal, and its close needs input, so each menu gets its own session.
-      for (const [i, { menu, f, open, items }] of menus.entries()) {
-        const app = await start(f, `menu-${i}`);
+      for (const [i, { menu, f, cdp, open, items }] of menus.entries()) {
+        const { app, c } = cdp ? await cdpStart(f, `menu-${i}`) : { app: await start(f, `menu-${i}`), c: null };
         try {
+          if (c !== null) await branchActions(c);
           await open(app.pid);
           for (const [label, key] of items) {
             const got = await found(app.pid, label, ControlType.MenuItem, acceleratorKey);
@@ -425,11 +482,15 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
             expect({ menu, name: label, acceleratorKey: got }).toEqual({ menu, name: label, acceleratorKey: key });
           }
         } finally {
+          if (c !== null) {
+            c.close();
+            sockets.delete(c);
+          }
           await stop(app);
         }
       }
     },
-    caseTimeout(4 * 18),
+    caseTimeout(4 * 18 + 2 * 2),
   );
 
   test.skipIf(reason !== null)(
@@ -437,11 +498,26 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     async () => {
       const f = fixture("branches", "danger-repo");
       const before = branchOid(f, "merged");
-      const app = await start(f, "danger");
+      const { app, c } = await cdpStart(f, "danger");
       keepDisplayOn();
       try {
-        expect(await found(app.pid, localRow("merged"), undefined, showContextMenu)).toBe(0);
-        await found(app.pid, "Delete…", ControlType.MenuItem, invoke);
+        await branchActions(c);
+        let rowId: number[] | string = "not read";
+        expect(await found(app.pid, localRow("merged"), undefined, async (row) => {
+          const result = showContextMenu(row);
+          rowId = await fact(() => runtimeId(row));
+          return result;
+        })).toBe(0);
+        try {
+          await found(app.pid, "Delete…", ControlType.MenuItem, invoke);
+        } catch (error) {
+          try {
+            if (error instanceof UiaError && error.code === "TIMEOUT") await rowMenuEvidence(app.pid, localRow("merged"), rowId);
+          } finally {
+            // A failed evidence read must not replace the TIMEOUT.
+            throw error;
+          }
+        }
         await found(app.pid, DELETE_BUTTON, ControlType.Button);
         await focusedOrSkip(app.pid, "Cancel", "Delete confirmation focus");
         const display = (await displayState()) === DISPLAY_OFF ? "display-off" : null;
@@ -487,10 +563,12 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
         expect(branchOid(f, "merged")).toBe(before);
       } finally {
         releaseDisplay();
+        c.close();
+        sockets.delete(c);
         await stop(app);
       }
     },
-    caseTimeout(20),
+    caseTimeout(22),
   );
 
   test.skipIf(reason !== null)(
@@ -575,6 +653,9 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   // ---- T135: conflict guidance (spec FR-102 to FR-106, SC-017) ----
   // The keys go through CDP `Input.dispatchKeyEvent`, as tests/windows/inspection-packaged.test.ts does. They send no OS input.
   // Dark and Light are the System theme under the CDP `prefers-color-scheme` emulation. Forced colors is the CDP `forced-colors` emulation.
+  // With ARBARETO_WORKBENCH_SHOTS_DIR set, the case also copies its PNG files there. The fixture root is deleted after the file.
+  const shotsDir = process.env.ARBARETO_WORKBENCH_SHOTS_DIR || null;
+  if (shotsDir !== null && (!isAbsolute(shotsDir) || !relative(REPO, shotsDir).startsWith(".."))) throw new Error(`ARBARETO_WORKBENCH_SHOTS_DIR must be an absolute folder outside the repository: ${JSON.stringify(shotsDir)}`);
 
   // One real stop: both sides add `a.txt` and `b.txt` with other bytes, so each path is a porcelain v2 `u AA` record.
   function conflictFixture(variant: "merge" | "rebase", folder: string): { f: WbFixture; paths: string[] } {
@@ -623,6 +704,12 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     if (!done(value)) throw new Error(`${what} did not happen within ${MAX_WAIT_MS} ms: ${js(value)}`);
     return value;
   }
+  // ReferencesSidebar.tsx sets `aria-haspopup="menu"` on a row that is not current only when the `readBranches` entries are loaded. A current row has it also without them.
+  // Without the entries, a row menu request shows "The branches are still loading." and opens no menu (BranchActions.tsx `onRef`).
+  const MERGED_ROW_ACTIONS = `(() => { const r = [...document.querySelectorAll('[role=treeitem]')].find((e) => e.getAttribute('aria-label') === ${js(localRow("merged"))}); return r === undefined ? 'no row' : r.getAttribute('aria-haspopup'); })()`;
+  function branchActions(c: Cdp): Promise<string | null> {
+    return until<string | null>(c, "the branch actions of the merged row", MERGED_ROW_ACTIONS, (v) => v === "menu");
+  }
   // cdp.ts has no Space key. These are the CDP parameters of one typed Space press.
   async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {
     const events =
@@ -649,12 +736,12 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
   const RESOLVE_BUTTON = "Resolve conflicts";
   const OPERATION_REASON = "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band.";
   // The Chromium accessibility description is the UIA FullDescription of the control.
-  async function description(c: Cdp, expression: string): Promise<string | null> {
+  async function description(c: Cdp, expression: string, field: "description" | "name" = "description"): Promise<string | null> {
     await c.send("Accessibility.enable");
     const handle = (await c.send("Runtime.evaluate", { expression, returnByValue: false })) as { result: { objectId?: string } };
     if (handle.result.objectId === undefined) throw new Error(`no element for ${expression}`);
-    const { nodes } = (await c.send("Accessibility.getPartialAXTree", { objectId: handle.result.objectId, fetchRelatives: false })) as { nodes: { description?: { value?: string } }[] };
-    return nodes[0]?.description?.value ?? null;
+    const { nodes } = (await c.send("Accessibility.getPartialAXTree", { objectId: handle.result.objectId, fetchRelatives: false })) as { nodes: { description?: { value?: string }; name?: { value?: string } }[] };
+    return nodes[0]?.[field]?.value ?? null;
   }
   const buttonNamed = (name: string, scope = "document") => `[...${scope}.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${js(name)})`;
   type Scheme = "dark" | "light" | "forced";
@@ -670,6 +757,11 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
     const file = join(fixtureDir("evidence"), `t135-${scheme}-${crypto.randomUUID()}.png`);
     writeFileSync(file, png);
     console.log(`CAPTURE_PNG T135: ${file}`);
+    if (shotsDir !== null) {
+      mkdirSync(shotsDir, { recursive: true });
+      copyFileSync(file, join(shotsDir, basename(file)));
+      console.log(`CAPTURE_PNG T135: ${join(shotsDir, basename(file))}`);
+    }
     const image = decodePng(new Uint8Array(png));
     for (const [pair, expression] of targets) {
       const r = await c.evaluate<{ x: number; y: number; width: number; height: number; dpr: number } | null>(`(() => { const e = ${expression}; if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height, dpr: devicePixelRatio }; })()`);
@@ -681,6 +773,23 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
       console.log(`CONTRAST T135: ${formatMeasurement(m)}`);
       expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
     }
+  }
+  // `BUSY_REASON` in src/frontend/changes/ChangesPane.tsx. T179 shows it on a Conflicted row.
+  const BUSY_REASON = "A file action is running. Wait for its result.";
+  // The page facts of the T135 evidence. ChangesPane.tsx sets `aria-selected` on a file row. OperationStatus.tsx renders the only `footer`, the status bar.
+  const MARK_PAGE = `(() => { const v = document.querySelector('[data-view="commit"]'); const r = document.querySelector('[data-slot="resolve-view"]'); return { selected: [...document.querySelectorAll('[data-file-tree] [aria-selected="true"]')].map((e) => e.getAttribute('aria-label')), status: document.querySelector('footer')?.textContent ?? null, busyInnerText: v?.innerText.includes(${js(BUSY_REASON)}) ?? null, resolveView: r === null ? null : r.getAttribute('aria-label') }; })()`;
+  // T135 (research.md R30): the state when Mark resolved of `path` does not reach the index. Each UIA search has a zero bound and reads the tree once.
+  // uia.ts exports no focused-element read, so the UIA focus is `hasKeyboardFocus` of each named row and of the CDP focused element.
+  async function markEvidence(pid: number, c: Cdp, paths: readonly string[], path: string): Promise<void> {
+    const page = await fact(() => active(c));
+    const activeName = await fact(() => description(c, "document.activeElement", "name"));
+    const pageFacts = await fact(() => c.evaluate<Record<string, unknown>>(MARK_PAGE));
+    const names = [...new Set([...paths.map((p) => `${p}, conflicted, both added`), ...(typeof page === "string" || page.label === null ? [] : [page.label])])];
+    const rows = [];
+    for (const name of names) rows.push({ name, uia: await fact(() => use(find(pid, name, 0), (e) => ({ runtimeId: runtimeId(e), selected: isSelected(e), focused: hasKeyboardFocus(e) }))) });
+    const busyUia = await fact(() => present(pid, BUSY_REASON));
+    const resolveUia = await fact(() => present(pid, `Resolve ${path}`));
+    console.log(`EVIDENCE T135: ${js({ path, active: page, activeName, page: pageFacts, rows, busyUia, resolveUia, foreground: foregroundSkip(pid) ?? "app" })}`);
   }
 
   test.skipIf(reason !== null)(
@@ -740,7 +849,16 @@ describe.skipIf(process.platform !== "win32")("T082 packaged workbench", () => {
           for (const path of paths) {
             await until<Active>(c, `the focus on ${path}`, ACTIVE, (v) => v.label === `${path}, conflicted, both added`);
             await press(c, "Space");
-            await waitGit(`Mark resolved of ${path}`, () => git(f, ["ls-files", "-u", "-z", "--", path]) === "");
+            try {
+              await waitGit(`Mark resolved of ${path}`, () => git(f, ["ls-files", "-u", "-z", "--", path]) === "");
+            } catch (error) {
+              try {
+                await markEvidence(app.pid, c, paths, path);
+              } finally {
+                // A failed evidence read must not replace the wait error.
+                throw error;
+              }
+            }
           }
           const band = await until<string[]>(c, "Continue in the band", `[...document.querySelectorAll('[data-slot="conflict-row"] button')].map((b) => b.textContent.trim())`, (v) => v.includes("Continue"));
           expect(band.includes(RESOLVE_BUTTON)).toBe(false);

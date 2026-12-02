@@ -17,7 +17,8 @@ import {
   GIT_PROCESS_DEADLINE_MS,
   HISTORY_PROCESS_DEADLINE_MS,
 } from "../contracts/limits";
-import { NATIVE } from "../contracts/native-path";
+import { isWindows, NATIVE } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { BlameStream, countLines, type ParsedBlame } from "./blame-parser";
 import { blameArgs, blameNumstatArgs, blameTreeArgs, blobArgs, blobDiffArgs, ignoreRevsArgs, isObjectId, type BlameFlags, type ObjectFormat } from "./commands";
 import { b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
@@ -56,12 +57,16 @@ const PROGRESS_MS = 1000 / BLAME_PROGRESS_EVENTS_PER_SECOND;
 const NO_VALUE = 1;
 const unavailable = (reason: BlameReason, path?: string) => fail("BLAME_UNAVAILABLE", { reason, ...(path === undefined ? {} : { path }) });
 // An argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
-const textOf = (bytes: Uint8Array): string => {
+// Contract Δ3 "Windows path names": on a Windows host without a WSL route, a name that Git for Windows reads as path syntax gets reason `path` too.
+const textOf = (w: { wsl?: unknown }, bytes: Uint8Array): string => {
+  let text: string;
   try {
-    return strictUtf8.decode(bytes);
+    text = strictUtf8.decode(bytes);
   } catch {
     throw unavailable("path");
   }
+  if (isWindows && w.wsl === undefined && windowsPathspecRefusal(text)) throw unavailable("path");
+  return text;
 };
 
 // git-ls-tree(1) `--long`: `<mode> SP <type> SP <oid> SP <size> TAB <path> NUL`. builtin/ls-tree.c prints the size with `%7s`, and `-` for a tree or a gitlink.
@@ -202,9 +207,10 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
   async function blame(t: InspectionTarget, target: BlameTarget, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<{ value: Record<string, unknown>; record: Retained }> {
     const w = t.workspace;
     const fmt = w.objectFormat;
-    const path = textOf(target.path);
-    // A folder record ends with `/` (git-status(1)). A folder has no blame.
-    if (target.path[target.path.length - 1] === SLASH) throw unavailable("no-history");
+    // A folder record ends with `/` (git-status(1)). A folder has no blame. The path check reads the record without that `/`.
+    const folderRecord = target.path[target.path.length - 1] === SLASH;
+    const path = textOf(w, folderRecord ? target.path.subarray(0, -1) : target.path);
+    if (folderRecord) throw unavailable("no-history");
     const blob = await blobOf(t, target.commit, path, target.path);
     if (blob === "none" || blob === "tree") throw unavailable("no-history");
     if (blob === "commit") throw unavailable("submodule");
@@ -334,8 +340,9 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
       try {
         const previous = from.origin.previous!;
         const fmt = t.workspace.objectFormat;
+        const [oldPath, newPath] = [textOf(t.workspace, previous.path), textOf(t.workspace, from.origin.filename)];
         const done = await blame(t, { commit: previous.oid, path: previous.path }, options, progress);
-        const [oldBlob, newBlob] = await both(blobOf(t, previous.oid, textOf(previous.path), previous.path), blobOf(t, from.origin.oid, textOf(from.origin.filename), from.origin.filename));
+        const [oldBlob, newBlob] = await both(blobOf(t, previous.oid, oldPath, previous.path), blobOf(t, from.origin.oid, newPath, from.origin.filename));
         // Git named both versions in its blame output, so each must be a blob.
         if (typeof oldBlob !== "object" || typeof newBlob !== "object") throw fail("MALFORMED_GIT_OUTPUT");
         const out = createCollector({ maxBytes: BLAME_OUTPUT_BYTES });

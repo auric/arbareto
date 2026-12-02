@@ -239,6 +239,16 @@ export async function openRepository(s: Session, repo: string): Promise<void> {
   await uia(s.app.pid, OPEN_FOLDER, undefined, invoke);
   await uia(s.app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
   await uia(s.app.pid, "Select Folder", ControlType.Button, invoke);
+  // T068: the constrained profile starts with References collapsed, so the Tree shows only after "Show references" (Workbench.tsx `referencesShown`).
+  // ReferencesSidebar.tsx: the toggle has `aria-expanded`, so UI Automation gives it no Invoke pattern.
+  const profile = await until<string | null>(s.c, "the workbench profile", `document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`, (v) => v !== null);
+  if (profile === "constrained") {
+    const show = `document.querySelector('button[aria-label="Show references"][aria-expanded=false]')`;
+    await until<boolean>(s.c, "the collapsed Show references toggle", `!!(${show})`, (v) => v);
+    await s.c.evaluate(`(${show}).focus(); true`);
+    await press(s.c, "Enter");
+    await until<boolean>(s.c, "the open references section", `!!document.querySelector('button[aria-label="Show references"][aria-expanded=true]')`, (v) => v);
+  }
   await uia(s.app.pid, "References", ControlType.Tree, () => {});
 }
 

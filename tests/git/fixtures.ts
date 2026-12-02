@@ -3,7 +3,7 @@
 
 // Deterministic builders of the plan.md fixture matrix (T066). Facts come from the construction, never from `src/git-service/`.
 
-import { createCipheriv } from "node:crypto";
+import { createCipheriv, createHash } from "node:crypto";
 import { appendFileSync, chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -2301,4 +2301,24 @@ export function buildF33(git: string, name: string, variant: F33Variant): Built 
   r2Canaries(root, facts, c);
   facts.notes.commits = { first, second };
   return { id: "F33", variant, root, facts };
+}
+
+// gitformat-index(5) version 2 with SHA-1 names: each entry names `oid` with mode 100644 (or `mode`) and zero stat data. Repository content picks these names, so a test can write a name that `git update-index` refuses.
+export function writeIndex(file: string, entries: readonly { name: string | Uint8Array; oid: string; stage?: 0 | 1 | 2 | 3; mode?: 0o100644 | 0o160000 }[]): void {
+  const sorted = entries.map((e) => ({ name: Buffer.from(e.name), oid: Buffer.from(e.oid, "hex"), stage: e.stage ?? 0, mode: e.mode ?? 0o100644 })).sort((a, b) => Buffer.compare(a.name, b.name) || a.stage - b.stage);
+  const head = Buffer.alloc(12);
+  head.write("DIRC", 0, "latin1");
+  head.writeUInt32BE(2, 4);
+  head.writeUInt32BE(sorted.length, 8);
+  const parts = [head];
+  for (const e of sorted) {
+    const fixed = Buffer.alloc(62);
+    fixed.writeUInt32BE(e.mode, 24);
+    e.oid.copy(fixed, 40);
+    fixed.writeUInt16BE((e.stage << 12) | Math.min(e.name.length, 0xfff), 60);
+    // Each entry ends with 1 to 8 NUL bytes, so its length is a multiple of 8.
+    parts.push(fixed, e.name, Buffer.alloc(8 - ((62 + e.name.length) % 8)));
+  }
+  const body = Buffer.concat(parts);
+  writeFileSync(file, Buffer.concat([body, createHash("sha1").update(body).digest()]));
 }

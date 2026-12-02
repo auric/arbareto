@@ -1130,6 +1130,43 @@ pub mod reply {
         file_replace(call_id, crate::file_replace::ReplaceResult::Interrupted)
     }
 
+    /// 001 contract §6 "Index publication": `published`, `notOwned`, or `error` with the code of the failed step.
+    /// `check_index` and `IndexChecked::publish` give no other result.
+    pub fn index_publish(call_id: &str, result: crate::file_replace::ReplaceResult) -> Value {
+        use crate::file_replace::ReplaceResult as V;
+        use p::IndexPublishGroup as G;
+        use p::IndexPublishResultResult as R;
+        let type_ = "indexPublish".to_string();
+        let plain = |result: R| G::Result {
+            call_id: field(call_id),
+            result,
+            type_: type_.clone(),
+        };
+        let error = |code: p::FileReplaceErrorCode| G::Error {
+            call_id: field(call_id),
+            code: field(&code.to_string()),
+            result: "error".to_string(),
+            type_: type_.clone(),
+        };
+        encode(p::ProcessReply::IndexPublishGroup(match result {
+            V::Replaced => plain(R::Published),
+            V::Stale | V::NotRegular => plain(R::NotOwned),
+            V::Error(code) => error(code),
+            _ => error(p::FileReplaceErrorCode::OtherError),
+        }))
+    }
+
+    /// 001 contract §6 "Walks": the deadline of the check walk. The shell renamed nothing.
+    pub fn index_publish_deadline(call_id: &str) -> Value {
+        encode(p::ProcessReply::IndexPublishGroup(
+            p::IndexPublishGroup::Deadline {
+                call_id: field(call_id),
+                deadline: DEADLINE.into(),
+                type_: "indexPublish".into(),
+            },
+        ))
+    }
+
     /// Feature 005 contract Δ6 `shadow`: the bound shadow folder of one preview operation.
     pub fn shadow(call_id: &str, shadow_id: &str) -> Value {
         encode(p::ProcessReply::ShadowGroup(p::ShadowGroup::Created {
@@ -1497,12 +1534,19 @@ mod tests {
             // T030 and T031 add the handlers of the `clone` context and the new requests. T392 adds the `stop` vectors.
             // Feature 005 contract Δ15: `dispatch` has no `fileAppend` branch, so its vector gets no check here.
             // `process_requests::tests::a_file_append_frame_gets_invalid_request_and_writes_nothing` sends it through `dispatch`.
+            // 001 T424: `indexPublish` reads only its generated type before the state checks.
             "process-request" => match strict(text) {
                 Ok(value)
                     if matches!(
                         value["type"].as_str(),
                         Some(
-                            "run" | "stop" | "pageant" | "destinationFacts" | "terminal" | "shadow"
+                            "run"
+                                | "stop"
+                                | "pageant"
+                                | "destinationFacts"
+                                | "terminal"
+                                | "shadow"
+                                | "indexPublish"
                         )
                     ) =>
                 {
@@ -1618,9 +1662,10 @@ mod tests {
         // Feature 004 T159 adds the 2 `confirmRun` vectors of the 1,024-path bound (contract Δ12 "Submodule bound").
         // Feature 010 T003 adds 5 `mutation-request` and 8 `progress` vectors (contract Δ10).
         // Feature 005 T115 adds the 2 `run` vectors of the `script` value `submoduleWork` (contract Δ10).
+        // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
         assert_eq!(
             checked,
-            if cfg!(windows) { 283 } else { 278 },
+            if cfg!(windows) { 286 } else { 281 },
             "shell-read vectors"
         );
     }
@@ -1771,6 +1816,35 @@ mod tests {
             (
                 reply::lingering_count_deadline(call),
                 vector("lingering-count-reply-deadline.json"),
+            ),
+            (
+                reply::index_publish(call, crate::file_replace::ReplaceResult::Replaced),
+                vector("process-reply-index-publish-published.json"),
+            ),
+            (
+                reply::index_publish(call, crate::file_replace::ReplaceResult::Stale),
+                vector("process-reply-index-publish-not-owned.json"),
+            ),
+            (
+                reply::index_publish(call, crate::file_replace::ReplaceResult::NotRegular),
+                vector("process-reply-index-publish-not-owned.json"),
+            ),
+            (
+                reply::index_publish(
+                    call,
+                    crate::file_replace::ReplaceResult::Error(
+                        process_reply::FileReplaceErrorCode::SharingViolation,
+                    ),
+                ),
+                vector("process-reply-index-publish-error.json"),
+            ),
+            (
+                reply::index_publish(call, crate::file_replace::ReplaceResult::Stopped),
+                json!({ "type": "indexPublish", "callId": call, "result": "error", "code": "other-error" }),
+            ),
+            (
+                reply::index_publish_deadline(call),
+                vector("process-reply-index-publish-deadline.json"),
             ),
             (
                 reply::register(call, RegisterResultResult::Approved),

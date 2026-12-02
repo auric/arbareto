@@ -9,14 +9,18 @@ import { mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MULTI_FILE_ACTION_FILES, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
-import type { RecordedCall } from "./bun-runner";
+import { HOST_SCRIPT, type RecordedCall } from "./bun-runner";
 import { cachedF16Status } from "../windows/fixture-cache";
-import { useFixtureRoot } from "./fixture-root";
-import { buildF04Stage, put } from "./fixtures";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { buildF04Stage, put, writeIndex } from "./fixtures";
 import { indexEntries, rawIndexDigest, workingFileDigests } from "./git-oracle";
-import { candidateFiles, copyRepo, git, gitPath, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
+import { candidateFiles, copyRepo, git, gitPath, gitPathOf, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
 import { CANCELED_BEFORE_MARKER, caseTest, heldFacts, keepConfigs, once, siblingDeadline, type Capability, type ChangeEntry, type HunkCheckpoint, type Service, type ServiceResponse, type WorkspaceResult } from "./service-harness";
+import type { HeldFile } from "./win32";
 import { buildWorkbench } from "./workbench-fixtures";
+
+// 001 T424: the host module loads only through `HOST_SCRIPT`, so this shared file stays portable.
+const { holdFile, readIdentity } = require(HOST_SCRIPT) as typeof import("./win32");
 
 // SC-009 (T096): each case keeps the bytes of every configuration file of the repositories that it registers.
 const withService = (options: Parameters<typeof hunkService>[0], body: (service: Service) => Promise<void>) => hunkService(options, (service) => keepConfigs(service, body));
@@ -173,6 +177,29 @@ describe("file sets stage and unstage as Git's own commands (spec FR-034 to FR-0
   );
 });
 
+// 001 T424, contract §6 "Index publication": another reader holds the index with all three share modes from the step 11 recheck to the end.
+describe("Stage selected files while another reader holds the index (T424)", () => {
+  caseTest("T424", "a holder with FileShare 7 gives succeeded as git add, and the index is the lock that indexPublish named", [...SHELL, "windows-path-rules"], async () => {
+    const repo = tree();
+    const index = gitPathOf(repo, "index");
+    let held: HeldFile | undefined;
+    const hunkCheckpoint = ({ step }: HunkCheckpoint) => {
+      if (step === 11) held = holdFile(index, 7);
+    };
+    try {
+      await withService({ name: "t424-files-held", hunkCheckpoint }, async (service) => {
+        await accepted(service, repo, "stage", "selected", (all) => [...pick(all, "unstaged", "src/a.txt", "docs/d.txt"), ...pick(all, "untracked", "top-new.txt")], ["add", "--", "src/a.txt", "docs/d.txt", "top-new.txt"]);
+        // Bun's rename is MoveFileExW. It fails while any handle holds the target open (MS-FSCC 2.4.42).
+        expect(held?.probe).toBe("EPERM");
+        const sent = service.runner.indexPublishes;
+        expect({ sent: sent.length, reply: sent[0]?.reply, identity: readIdentity(index) }).toEqual({ sent: 1, reply: { result: "published" }, identity: sent[0]?.request.lock as ReturnType<typeof readIdentity> });
+      });
+    } finally {
+      held?.close();
+    }
+  }, TIMEOUT_MS);
+});
+
 describe("refusals stage nothing (spec FR-038 to FR-040)", () => {
   // The index stays byte for byte, every working byte stays, and no owned candidate stays.
   async function refused(service: Service, repo: string, send: (repositoryId: string, read: WorkspaceResult, entries: ChangeEntry[]) => Promise<{ state: string; code?: string; result?: unknown; operationId?: string }>, expected: object) {
@@ -205,6 +232,37 @@ describe("refusals stage nothing (spec FR-038 to FR-040)", () => {
       );
       expect((response.result as { entryId?: string }).entryId).toBe(ita);
       expect(callsOf(service, response.operationId!).filter((c) => subcommand(c.arguments) === "update-index")).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // 004 contract Δ4 "Windows path names". Repository content picks index names, so the case writes the index directly.
+  caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, .., or bytes that are not UTF-8 refuses the set with path before any Git process`, [...SHELL, "windows-path-rules"], () =>
+    withService({ name: "t181-multi-names" }, async (service) => {
+      const repo = join(fixtureDir("t181-multi-names"), "repo");
+      mkdirSync(repo, { recursive: true });
+      git(repo, ["init", "-q", "-b", "main"]);
+      const oid = gitText(repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from("one\n") }).trim();
+      put(repo, "ok", "two\n");
+      // The last name is no valid UTF-8. `check-attr --stdin` takes its raw bytes.
+      const names: Uint8Array[] = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${repo.replaceAll("/", "\\")}\other`].map((n) => Buffer.from(n));
+      names.push(Buffer.concat([Buffer.from(String.raw`C:\nonexist_zz9\zz`), Uint8Array.of(0xff)]));
+      writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
+      const { repositoryId } = await service.register(repo);
+      const read = await readOk(service, repositoryId);
+      const entries = await allEntries(service, repositoryId, read);
+      const [ok] = pick(entries, "unstaged", "ok");
+      const entryOf = (name: Uint8Array) => entries.find((e) => e.category === "unstaged" && e.pathBytes === Buffer.from(name).toString("base64"));
+      const results: object[] = [];
+      for (const name of names) {
+        const key = Buffer.from(name).toString("latin1");
+        const entry = entryOf(name);
+        expect({ key, listed: entry !== undefined }).toEqual({ key, listed: true });
+        // The ordinary entry comes first, so the check covers every entry of the set.
+        const response = await applyFiles(service, repositoryId, read, [ok!.entryId, entry!.entryId], "stage", "selected");
+        results.push({ key, ...outcome(response), result: response.result, calls: callsOf(service, response.operationId!).length });
+      }
+      expect(results).toEqual(names.map((name) => ({ key: Buffer.from(name).toString("latin1"), state: "rejected", code: "UNSUPPORTED_COMPARISON", result: { reason: "path", entryId: entryOf(name)!.entryId }, calls: 0 })));
     }),
     TIMEOUT_MS,
   );

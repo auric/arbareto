@@ -302,7 +302,13 @@ describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () =>
     sessions.add(s);
     // The workers start at the first editor show (plan.md D9), so the attach comes first.
     const workers = await watchWorkers(s.c);
-    await openRepository(s, repo);
+    try {
+      await openRepository(s, repo);
+    } catch (error) {
+      // T068: a running app makes each later case fail with ANOTHER_INSTANCE.
+      await stop(s).catch((stopError: unknown) => console.log(`STOP ${TASK}: ${label}: ${String(stopError)}`));
+      throw error;
+    }
     return { s, repo, workers };
   }
   async function stop(s: Session): Promise<void> {

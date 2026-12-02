@@ -6,6 +6,8 @@
 
 import type { ChangeEntry } from "../contracts/envelope";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REF_LISTING_BYTES, REF_LISTING_RECORDS, STATUS_LISTING_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
+import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { isObjectId } from "./commands";
 import { createCollector, stepUnits } from "./git-runner";
 import { settled, stepOf, wholeWorking, type Fact } from "./hunk-publish";
@@ -159,6 +161,8 @@ async function observeResolve(ctx: WorkbenchContext, p: ResolvePayload, common: 
   } catch {
     return unavailable("path");
   }
+  // 004 contract Δ4 "Windows path names": on a Windows host without a WSL route, Git for Windows reads such a name as path syntax.
+  if (isWindows && w.wsl === undefined && windowsPathspecRefusal(path)) return unavailable("path");
   // Contract §6 command-line bound, measured for the route of each process.
   if (stepUnits(ctx, "read", stagesArgs([path])) > WINDOWS_COMMAND_LINE_UNITS || stepUnits(ctx, tool === null ? "integrate" : "mergetool", stepArgs(side, tool, path)) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("limit");
   const stages = await readStages(ctx, path, bytes);

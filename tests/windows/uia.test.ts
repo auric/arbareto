@@ -10,6 +10,7 @@ import { srcImportHits } from "./src-imports";
 import { withProbe } from "./probe-window";
 import { fixtureDir, fixtureGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
+import { holdFile, type HeldFile } from "../git/win32";
 import { appEnv, COMMIT_VIEW, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { autoSetFocus, close, collapse, ControlType, descendantNames, expand, find, findLiveRegions, findWindow, focus, foregroundSkip, inputDesktopSkip, invoke, isEnabled, isSelected, MAX_CALL_MS, MAX_WAIT_MS, readText, readValue, select, setValue, UiaError, waitFocus, type Element } from "./uia";
 
@@ -280,6 +281,54 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
     const repoReason = live === null ? (found as { skip: string }).skip : GIT === null ? "Git executable absent" : null;
     if (repoReason !== null) console.log(`SKIP T241 names: ${repoReason}`);
 
+    // The UIA steps of the fixture cases. `tag` starts each found line.
+    function steps(pid: number, tag: string) {
+      const found = async (name: string, controlType?: number, body: (element: Element) => unknown = () => {}) => {
+        await using(await find(pid, name, MAX_WAIT_MS, controlType), body);
+        console.log(`${tag} ${JSON.stringify(name)} found`);
+      };
+      // A render can replace an element, so each poll finds it again. `act` runs until `done` holds.
+      const actUntil = async (name: string, controlType: number | undefined, done: (element: Element) => boolean, act: (element: Element) => void) => {
+        for (const end = performance.now() + MAX_WAIT_MS; ; await Bun.sleep(10)) {
+          const element = await find(pid, name, Math.max(0, Math.ceil(end - performance.now())), controlType);
+          try {
+            if (done(element)) return console.log(`${tag} ${JSON.stringify(name)} found`);
+            act(element);
+          } catch (error) {
+            if (!(error instanceof UiaError && error.hresult === UIA_E_ELEMENTNOTAVAILABLE)) throw error;
+          } finally {
+            element.release();
+          }
+          if (performance.now() >= end) throw new Error(`${JSON.stringify(name)} did not reach its state after ${MAX_WAIT_MS} ms`);
+        }
+      };
+      // Each hunk control and Fetch stay disabled until their data arrives.
+      const invokeEnabled = (name: string) => {
+        let invoked = false;
+        return actUntil(name, ControlType.Button, () => invoked, (button) => {
+          if (!isEnabled(button)) return;
+          invoke(button);
+          invoked = true;
+        });
+      };
+      // Select Git, the folder picker, then the Commit view of the Working directory row.
+      const openCommitView = async (repo: string, top: string) => {
+        await found("Select Git", ControlType.Button, invoke);
+        await found("Use this Git", undefined, invoke);
+        await found(OPEN_FOLDER, undefined, invoke);
+        // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
+        await found("Folder:", ControlType.Edit, (field) => setValue(field, repo));
+        await found("Select Folder", ControlType.Button, invoke);
+        // `RepositorySwitcher.tsx`: the trigger label is the folder name and the Git worktree root.
+        await found(`${basename(top)}, ${top}`, ControlType.Button);
+        await found("References", ControlType.Tree);
+        // React sets `aria-selected` after the select event, so the property changes later.
+        await actUntil("Working directory, 1 working change", undefined, isSelected, select);
+        await found(COMMIT_VIEW, ControlType.Button, invoke);
+      };
+      return { found, actUntil, invokeEnabled, openCommitView };
+    }
+
     test.skipIf(repoReason !== null)(
       "T241: opens a fixture repository through UIA patterns and resolves the workbench names",
       async () => {
@@ -296,47 +345,10 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
         const top = fixtureGit(GIT!, repo, ["rev-parse", "--show-toplevel"]).trimEnd();
         const app = startInstalledApp(live!, appEnv(fixtureDir("t241-app"), false));
         owned.add(app);
-        const found = async (name: string, controlType?: number, body: (element: Element) => unknown = () => {}) => {
-          await using(await find(app.pid, name, MAX_WAIT_MS, controlType), body);
-          console.log(`T241_NAME ${JSON.stringify(name)} found`);
-        };
-        // A render can replace an element, so each poll finds it again. `act` runs until `done` holds.
-        const actUntil = async (name: string, controlType: number | undefined, done: (element: Element) => boolean, act: (element: Element) => void) => {
-          for (const end = performance.now() + MAX_WAIT_MS; ; await Bun.sleep(10)) {
-            const element = await find(app.pid, name, Math.max(0, Math.ceil(end - performance.now())), controlType);
-            try {
-              if (done(element)) return console.log(`T241_NAME ${JSON.stringify(name)} found`);
-              act(element);
-            } catch (error) {
-              if (!(error instanceof UiaError && error.hresult === UIA_E_ELEMENTNOTAVAILABLE)) throw error;
-            } finally {
-              element.release();
-            }
-            if (performance.now() >= end) throw new Error(`${JSON.stringify(name)} did not reach its state after ${MAX_WAIT_MS} ms`);
-          }
-        };
-        // Each hunk control and Fetch stay disabled until their data arrives.
-        const invokeEnabled = (name: string) => {
-          let invoked = false;
-          return actUntil(name, ControlType.Button, () => invoked, (button) => {
-            if (!isEnabled(button)) return;
-            invoke(button);
-            invoked = true;
-          });
-        };
+        const { found, actUntil, invokeEnabled, openCommitView } = steps(app.pid, "T241_NAME");
+        let held: HeldFile | null = null;
         try {
-          await found("Select Git", ControlType.Button, invoke);
-          await found("Use this Git", undefined, invoke);
-          await found(OPEN_FOLDER, undefined, invoke);
-          // The Windows folder picker: the Edit has the Name of its label, and its dialog window has the Name of the OK button.
-          await found("Folder:", ControlType.Edit, (field) => setValue(field, repo));
-          await found("Select Folder", ControlType.Button, invoke);
-          // `RepositorySwitcher.tsx`: the trigger label is the folder name and the Git worktree root.
-          await found(`${basename(top)}, ${top}`, ControlType.Button);
-          await found("References", ControlType.Tree);
-          // React sets `aria-selected` after the select event, so the property changes later.
-          await actUntil("Working directory, 1 working change", undefined, isSelected, select);
-          await found(COMMIT_VIEW, ControlType.Button, invoke);
+          await openCommitView(repo, top);
           await found("Commit (Ctrl+Enter)", ControlType.Button);
           // The renderer applies the value after the call returns.
           await actUntil("Commit message", ControlType.Edit, (field) => readValue(field) === "T241 message", (field) => setValue(field, "T241 message"));
@@ -344,6 +356,9 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
           await actUntil("a.txt", ControlType.TreeItem, isSelected, select);
           await found("Stage file (Space)", ControlType.Button);
           await invokeEnabled("Next hunk");
+          // T424: a reader with GENERIC_READ and all three share modes, as Git for Windows opens the index. Staging must publish past it.
+          held = holdFile(join(repo, ".git", "index"), 7);
+          expect(held.probe).toBe("EPERM");
           await invokeEnabled("Stage selected hunk");
           console.log(`STATUS_TEXT ${JSON.stringify(await waitStatus(app.pid, "Hunk staged"))}`);
           await found(HISTORY_VIEW, ControlType.Button, invoke);
@@ -365,12 +380,73 @@ describe.skipIf(process.platform !== "win32")("T240 UI Automation driver", () =>
             if (performance.now() >= end) throw new Error(`the Repository menu stays open ${MAX_WAIT_MS} ms after collapse`);
           }
         } finally {
+          held?.close();
           app.stop();
           silent.stop(true);
           expect(await waitExit(app)).not.toBeNull();
         }
       },
       T241_TEST_TIMEOUT_MS,
+    );
+
+    // 001 T424 class D: each case stages `paths` from Git, holds the index as T241 does, and unstages through the app.
+    // `prepare` runs before the hold, then the hold, then `button`. The status bar must read `status`, and the index must equal the index of HEAD again.
+    async function heldUnstage(tag: string, paths: string[], button: string, status: string, prepare: (s: ReturnType<typeof steps>) => Promise<void>) {
+      const repo = fixtureDir(tag);
+      fixtureGit(GIT!, repo, ["init", "-q"]);
+      for (const path of paths) writeFileSync(join(repo, path), "one\ntwo\nthree\n");
+      fixtureGit(GIT!, repo, ["add", "--", ...paths]);
+      fixtureGit(GIT!, repo, ["commit", "-q", "-m", "first"]);
+      const headIndex = fixtureGit(GIT!, repo, ["ls-files", "--stage", "-z"]);
+      for (const path of paths) writeFileSync(join(repo, path), "one\nTWO\nthree\n");
+      fixtureGit(GIT!, repo, ["add", "--", ...paths]);
+      // One untracked file gives the Working directory row the name that `openCommitView` selects.
+      writeFileSync(join(repo, "u.txt"), "u\n");
+      expect(fixtureGit(GIT!, repo, ["ls-files", "--stage", "-z"])).not.toBe(headIndex);
+      const top = fixtureGit(GIT!, repo, ["rev-parse", "--show-toplevel"]).trimEnd();
+      const app = startInstalledApp(live!, appEnv(fixtureDir(`${tag}-app`), false));
+      owned.add(app);
+      const s = steps(app.pid, `${tag.toUpperCase()}_NAME`);
+      let held: HeldFile | null = null;
+      try {
+        await s.openCommitView(repo, top);
+        await prepare(s);
+        // A reader with GENERIC_READ and all three share modes, as Git for Windows opens the index.
+        held = holdFile(join(repo, ".git", "index"), 7);
+        expect(held.probe).toBe("EPERM");
+        console.log(`T424_HELD ${tag}: the index holder is open`);
+        await s.invokeEnabled(button);
+        console.log(`STATUS_TEXT ${JSON.stringify(await waitStatus(app.pid, status))}`);
+        expect(fixtureGit(GIT!, repo, ["ls-files", "--stage", "-z"])).toBe(headIndex);
+        await s.found(HISTORY_VIEW, ControlType.Button, invoke);
+        await s.found("Index, 0 staged");
+      } finally {
+        held?.close();
+        app.stop();
+        expect(await waitExit(app)).not.toBeNull();
+      }
+    }
+
+    // Each T424 case runs at most 16 UIA waits and 1 status-text wait, plus the probes and waits of the cases above.
+    const T424_TEST_TIMEOUT_MS = 17 * (MAX_WAIT_MS + MAX_CALL_MS) + 2 * PROBE_TIMEOUT_MS + 2 * WAIT_MS;
+
+    test.skipIf(repoReason !== null)(
+      "T424 held index: Unstage selected hunk publishes the index while another reader holds it",
+      () =>
+        heldUnstage("t424-hunk", ["a.txt"], "Unstage selected hunk", "Hunk unstaged", async (s) => {
+          // src/frontend/changes/ChangesPane.tsx: the staged file row is the only `a.txt` tree item.
+          await s.actUntil("a.txt", ControlType.TreeItem, isSelected, select);
+          await s.invokeEnabled("Next hunk");
+        }),
+      T424_TEST_TIMEOUT_MS,
+    );
+
+    test.skipIf(repoReason !== null)(
+      "T424 held index: Unstage all (applyFiles) publishes the index while another reader holds it",
+      () =>
+        // ChangesPane.tsx `FilesButton`: the Staged header action runs one `applyFiles` unstage of every staged entry.
+        heldUnstage("t424-files", ["a.txt", "b.txt"], "Unstage all", "Files unstaged", async () => {}),
+      T424_TEST_TIMEOUT_MS,
     );
   });
 });

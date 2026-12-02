@@ -1193,6 +1193,47 @@ describe("readSubmoduleWork Windows route through a stub runner (contract Δ3 \"
   });
 });
 
+// T126: a check 5 output above 64 KiB is no location fact, so `readSubmoduleChange` and `submoduleHead` refuse with OUTPUT_LIMIT on both routes.
+const { wsl: _, ...WINDOWS_WORKSPACE } = { ...STUB_WORKSPACE, worktreeRoot: "C:/stub/super" };
+const ROUTES = { windows: WINDOWS_WORKSPACE, wsl: STUB_WORKSPACE };
+// Check 5 prints more than 64 KiB. Every other Git run exits 0 without output.
+function cappedTop() {
+  const runner = {
+    async run(call: GitCall): Promise<GitExit> {
+      if (!call.arguments.includes("--show-toplevel")) return { exitCode: 0, activeDescendants: 0 };
+      const out = Buffer.from(`/${"x".repeat(DIAGNOSTIC_RETAINED_BYTES_PER_STREAM)}\n`);
+      for (let i = 0; i < out.length && !call.stdout.limited; i += STUB_CHUNK) call.stdout.push(out.subarray(i, i + STUB_CHUNK));
+      // Contract §6 `stop`: a limited stdout collector of a read ends the run.
+      return { exitCode: call.stdout.limited ? null : 0, activeDescendants: 0 };
+    },
+    async fileFacts(request: { files: { path: string[] }[] }) {
+      return request.files.map(({ path }) => ({ kind: path.at(-1) === ".git" ? "file" : "directory" }));
+    },
+  };
+  return runner as unknown as GitRunner;
+}
+const stubTarget = (workspace: unknown) => ({ operationId: crypto.randomUUID(), signal: new AbortController().signal, workspace, installation: { selectedPath: null } });
+
+describe("a check 5 output above 64 KiB outside readSubmoduleWork (contract Δ3, plan.md D20 rule 2)", () => {
+  caseTest("T126", "readSubmoduleChange gives OUTPUT_LIMIT, not not-initialized or not-located, on the Windows and WSL routes", [], async () => {
+    for (const [route, workspace] of Object.entries(ROUTES)) {
+      for (const moved of [false, true]) {
+        const reads = createSubmoduleReads({ runner: cappedTop(), trust: STUB_TRUST, environment: {}, readDeadlineMs: READ_DEADLINE_MS });
+        const request = { path: Buffer.from("lib"), old: OID, new: "2".repeat(40), index: [gitlinkOf("lib")], ...(moved ? { moved: true } : {}) };
+        const r = await reads.readSubmoduleChange(stubTarget(workspace) as never, request as never);
+        const state = "value" in r ? (r.value as Change).state : undefined;
+        expect({ route, moved, result: r.result, code: "code" in r ? r.code : undefined, state }).toEqual({ route, moved, result: "failed", code: "OUTPUT_LIMIT", state: undefined });
+      }
+    }
+  });
+
+  caseTest("T126", "submoduleHead gives OUTPUT_LIMIT, not submodule-not-located, on the Windows and WSL routes", [], async () => {
+    for (const [route, workspace] of Object.entries(ROUTES)) {
+      expect({ route, read: await submoduleHead(cappedTop(), stubTarget(workspace) as never, Buffer.from("lib")) }).toEqual({ route, read: { code: "OUTPUT_LIMIT" } });
+    }
+  });
+});
+
 // T121 analyze finding U1: `workingParts` passes a path that is no valid UTF-8 (WSL), so rule 2 refuses it with reason `path`.
 describe("submoduleHead of a path without components (contract §6 \"File facts\", plan.md D20 rule 2)", () => {
   caseTest("T121", "a path that is no valid UTF-8 gives {refused: path} before any Git process", [], async () => {

@@ -8,6 +8,7 @@ import { describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { ReadCommitChangesResult, ReadCommitFileResult } from "../../src/contracts/envelope";
 import { COMMIT_CHANGES_RESULT_BYTES, GIT_PROCESS_DEADLINE_MS, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
+import { recheckArgs } from "../../src/git-service/commands";
 import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import { printOrigin } from "../origin";
 import { once, siblingDeadline } from "./service-harness";
@@ -16,6 +17,7 @@ import {
   buildHistory,
   buildPartialClone,
   buildPatchBounds,
+  buildPathNames,
   buildShallowHistory,
   buildWide,
   copyRepo,
@@ -394,6 +396,32 @@ describe("readCommitFile (contract Δ3, plan.md D3)", () => {
       const blob = text(source.repo, ["rev-parse", `${source.oids.binary}:bin.dat`]).trim();
       expect(git(repo, ["--no-lazy-fetch", "cat-file", "--batch-check"], { input: Buffer.from(`${blob}\n`) }).toString()).toBe(`${blob} missing\n`);
       expect(service.runner.calls.filter((c) => c.contextKind === "registeredOperation").every((c) => c.arguments[0] === "--no-lazy-fetch")).toBe(true);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T131", "contract Windows path names: a name with \\, a drive prefix, an absolute name, ., or .. gives UNSUPPORTED_COMPARISON path, with no Git process of the file", SHELL, () =>
+    withService("t131-names", async (service) => {
+      const built = buildPathNames(gitPath(), "t131-names");
+      const v = await viewOf(service, built.repo);
+      const changes = await readChanges(service, v, built.commit);
+      expect(changes.state).toBe("succeeded");
+      const fileOf = (name: string) => changes.result!.files.find((f) => f.pathBytes === b64(name));
+      // Only a native Windows route reads `\` and a drive prefix as path syntax. POSIX keeps them as name bytes.
+      const names = process.platform === "win32" ? built.names : [];
+      const results: object[] = [];
+      for (const name of names) {
+        const file = fileOf(name);
+        expect({ name, listed: file !== undefined }).toEqual({ name, listed: true });
+        const from = service.runner.calls.length;
+        const r = await readFile(service, v, changes.result!.changesId, file!.fileId);
+        // A failed read runs only the data-model §7 re-read check (`recheckArgs`) after its result.
+        const reads = service.runner.calls.slice(from).filter((c) => !Bun.deepEquals(c.arguments, recheckArgs())).length;
+        results.push({ name, state: r.state, code: r.code, reason: (r.result as { reason?: string } | undefined)?.reason, reads });
+      }
+      expect(results).toEqual(names.map((name) => ({ name, state: "failed", code: "UNSUPPORTED_COMPARISON", reason: "path", reads: 0 })));
+      // The plain file beside them still reads.
+      expect((await readFile(service, v, changes.result!.changesId, fileOf("other")!.fileId)).state).toBe("succeeded");
     }),
     TIMEOUT_MS,
   );

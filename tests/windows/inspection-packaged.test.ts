@@ -5,6 +5,7 @@
 // Spec FR-018, FR-024, FR-028, FR-051, FR-067, SC-003, SC-007, SC-010. `Local: package`.
 // T111: the submodule preview of plan.md D19 in Changes and in History. Spec FR-067, FR-076, SC-010, SC-012.
 // T120: the submodule staging of plan.md D20 in Changes. Spec FR-077 to FR-082, SC-010, SC-013.
+// 012 T088: the constrained History Dock height while the Changes tab is open. Spec FR-005, 005 plan.md D3 "Layout".
 // The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input and never move the pointer.
 // CDP keys go through `Input.dispatchKeyEvent`, as tests/windows/keys-cdp.test.ts does (T124). They do not replace one live-input check of the native key path.
 // Dark and Light are the System theme under the CDP `prefers-color-scheme` emulation. Forced colors is the CDP `forced-colors` emulation, not a Windows contrast theme.
@@ -19,12 +20,14 @@ import { fixtureDir, FIXTURE_ROOT, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { workingFileDigests } from "../git/git-oracle";
 import { buildHistory } from "../git/history-diff-fixtures";
+import { headerRows, historyFit, layoutFloor, metrics, NATIVE_MINIMUM, type Density, type Size } from "../../src/frontend/layout/profiles";
 import { connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp } from "./cdp";
+import { copyMr, ensureMr } from "./commit-menu-fixture";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, COMMIT_VIEW, explorerReveal, explorerWindows, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, invoke, isEnabled, MAX_CALL_MS, MAX_WAIT_MS, setValue, UiaError, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "./commit-menu-fixture.ts", "../../src/frontend/layout/profiles.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T060";
 // One wait of a UIA step can pass its bound by one call.
@@ -476,6 +479,133 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
       }
     },
     caseTimeout(20),
+  );
+
+  test.skipIf(reason !== null)(
+    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock",
+    async () => {
+      const repo = copyMr(GIT!, ensureMr(GIT!), "t088-mr");
+      const tip = git(repo, ["rev-parse", "HEAD"]).trim();
+      const lines = (p: string) => Array.from({ length: 2000 }, (_, i) => `${p} line ${i + 1}`).join("\n") + "\n";
+      write(repo, "t088-long.txt", lines("old"));
+      git(repo, ["--literal-pathspecs", "add", "--", "t088-long.txt"]);
+      git(repo, ["commit", "-q", "--no-verify", "-m", "t088 base"]);
+      write(repo, "t088-long.txt", lines("new"));
+      git(repo, ["commit", "-q", "--no-verify", "-a", "-m", "t088 one long hunk"]);
+      const long = git(repo, ["rev-parse", "HEAD"]).trim();
+      write(repo, "t089.txt", "t089\n");
+      git(repo, ["--literal-pathspecs", "add", "--", "t089.txt"]);
+      git(repo, ["commit", "-q", "--no-verify", "-m", `t089 long message\n\n${Array.from({ length: 200 }, (_, i) => `body line ${i + 1}`).join("\n")}`]);
+      const message = git(repo, ["rev-parse", "HEAD"]).trim();
+      const s = await session("t088", repo);
+      try {
+        const c = s.c;
+        const list = `document.querySelector('[data-history-list]')`;
+        const activeRow = `document.getElementById(${list}.getAttribute('aria-activedescendant'))?.dataset.rowId ?? null`;
+        const tab = (name: string) => `[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === ${js(name)})`;
+        // PatchView.tsx: the diff scroller. Pierre renders the line numbers in the shadow root of its host.
+        const scroller = `([...document.querySelectorAll('[data-slot=history-diff]')].find((e) => e.getBoundingClientRect().height > 0)?.querySelector('div.select-text.overflow-auto.flex-1.min-h-0') ?? null)`;
+        const GEOMETRY = `(() => {
+          const hist = document.querySelector('section[aria-label="History"]'); const dock = document.querySelector('section[aria-label="Dock"]'); const vz = ${scroller};
+          const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, height: r.height, bottom: r.bottom }; };
+          const root = document.documentElement;
+          return { w: innerWidth, h: innerHeight, profile: document.querySelector('[data-profile]')?.dataset.profile ?? null, density: root.getAttribute('data-density') ?? 'compact', scale: Number.parseFloat(getComputedStyle(root).getPropertyValue('--text-scale')),
+            hist: box(hist), dock: box(dock), column: box(dock?.parentElement), heading: box(hist?.querySelector('h2')?.parentElement), histFlex: hist ? getComputedStyle(hist).flex : null, dockFlex: dock ? getComputedStyle(dock).flex : null,
+            doc: [document.scrollingElement.scrollHeight, document.scrollingElement.clientHeight], vz: box(vz), contain: vz ? getComputedStyle(vz).contain : null };
+        })()`;
+        type Box = { top: number; height: number; bottom: number };
+        type Geometry = { w: number; h: number; profile: string | null; density: Density; scale: number; hist: Box; dock: Box; column: Box; heading: Box; histFlex: string; dockFlex: string; doc: [number, number]; vz: Box | null; contain: string | null };
+        type Last = { end: boolean; visibleMax: number | null } | null;
+        // Scrolls the diff scroller to its end, then reads the largest line number inside its visible box.
+        const LAST = `(() => { const vz = ${scroller}; if (!vz) return null;
+          vz.scrollTop = vz.scrollHeight;
+          let host = null; for (const el of vz.querySelectorAll('*')) if (el.shadowRoot) { host = el; break; }
+          const b = vz.getBoundingClientRect(); const top = b.top + vz.clientTop, bottom = Math.min(top + vz.clientHeight, innerHeight);
+          const seen = [...(host?.shadowRoot?.querySelectorAll('[data-column-number]') ?? [])].map((e) => [e.getBoundingClientRect(), Number.parseInt(e.textContent ?? '', 10)]).filter(([r, n]) => r.height > 0 && r.top >= top - 1 && r.bottom <= bottom + 1 && Number.isFinite(n)).map(([, n]) => n);
+          return { end: vz.clientHeight > 0 && Math.abs(vz.scrollTop + vz.clientHeight - vz.scrollHeight) <= 1, visibleMax: seen.length ? Math.max(...seen) : null };
+        })()`;
+        const expected = (g: Geometry, size: Size) => metrics(g.density, g.scale).paneHeading + historyFit({ client: size, textScale: g.scale, density: g.density, bandRows: 0, statusArea: 0 }).listMin;
+        const inWindow = (g: Geometry) => ({ dockInWindow: g.dock.bottom <= g.h + 0.5, documentScrolls: g.doc[0] !== g.doc[1] });
+        async function select(oid: string, name: string) {
+          await focusOn(c, list, "the History list");
+          await press(c, "Home");
+          for (let i = 0; i < 8 && (await c.evaluate<string | null>(activeRow)) !== oid; i++) await press(c, "ArrowDown");
+          expect(await c.evaluate<string | null>(activeRow)).toBe(oid);
+          await until<boolean>(c, `the Changes tab of ${name}`, `!!(${tab("Changes")})`, (v) => v, ACTION_WAIT_MS);
+          await c.evaluate(`(${tab("Changes")}).click(); true`);
+          await until<boolean>(c, `the diff of ${name}`, `!!${scroller} && (${tab("Changes")}).getAttribute('aria-selected') === 'true'`, (v) => v, ACTION_WAIT_MS);
+          await settle(c);
+        }
+        await c.send("Emulation.setDeviceMetricsOverride", { width: 900, height: 760, deviceScaleFactor: 0, mobile: false });
+        await until<string | null>(c, "the constrained profile", `document.querySelector('[data-profile]')?.dataset.profile ?? null`, (v) => v === "constrained");
+        const heights: number[] = [];
+        for (const [name, oid, lastLine] of [["M-R", tip, null], ["2,000 lines", long, 2000]] as const) {
+          await select(oid, name);
+          const g = await c.evaluate<Geometry>(GEOMETRY);
+          const done = (v: Last) => v !== null && v.end && (lastLine === null || v.visibleMax === lastLine);
+          const last = await c.poll<Last>(LAST, done, ACTION_WAIT_MS);
+          console.log(`T088_GEOMETRY ${name}: ${js(g)} last=${js(last)} expected=${expected(g, { width: 900, height: 760 })}`);
+          heights.push(g.hist.height);
+          expect({ name, history: Math.abs(g.hist.height - expected(g, { width: 900, height: 760 })) <= 1, ...inWindow(g), contain: g.contain, last: done(last) }).toEqual({ name, history: true, dockInWindow: true, documentScrolls: false, contain: "strict", last: true });
+        }
+        expect(Math.abs(heights[0]! - heights[1]!)).toBeLessThanOrEqual(1);
+        // 001 plan.md "Constrained sizes" (T089): with a short message, the Commit tab keeps the content-height Dock, and the list takes the rest.
+        await c.evaluate(`(${tab("Commit")}).click(); true`);
+        await settle(c);
+        const commit = await c.evaluate<Geometry>(GEOMETRY);
+        const listFloor = expected(commit, { width: 900, height: 760 });
+        console.log(`T088_GEOMETRY Commit tab: ${js(commit)}`);
+        expect({ listFloor: commit.hist.height >= listFloor - 1, rest: Math.abs(commit.hist.height + commit.dock.height - commit.column.height) <= 1, ...inWindow(commit) }).toEqual({ listFloor: true, rest: true, dockInWindow: true, documentScrolls: false });
+        // T089: a 200-line message. The list keeps its minimum, and the message body scrolls inside the Dock to its last line.
+        await select(message, "the 200-line message");
+        await c.evaluate(`(${tab("Commit")}).click(); true`);
+        await settle(c);
+        const body = `document.querySelector('[data-section=commitDetails] [data-slot=commit-details-body]')`;
+        await until<boolean>(c, "the 200-line message", `!!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
+        const tall = await c.evaluate<Geometry>(GEOMETRY);
+        const end = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+          return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
+        console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
+        expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
+        // 012 T090: the list shrinks from its minimum toward one row so the diff keeps 5 lines. With one row and fewer than 5 lines, the diff takes the rest.
+        // Sizes: the smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM); a 720 DIP wide window where the list sits between one row and its minimum; 960 DIPs wide at one DIP below the narrow floor, where the height alone selects the constrained profile.
+        const m = metrics(commit.density, commit.scale);
+        const oneRow = m.paneHeading + m.row;
+        const floor = layoutFloor("narrow", commit.scale, commit.density, headerRows(960, commit.scale));
+        // The between height comes from the native minimum read: at one width, the column grows 1:1 with the window height.
+        let between = 0;
+        const sizes: Size[] = [NATIVE_MINIMUM];
+        // Every size and commit runs before the one assertion, so a red run logs all reads.
+        const checks: { size: string; name: string; ok: Record<string, boolean> }[] = [];
+        const done2000 = (v: Last) => v !== null && v.end && v.visibleMax === 2000;
+        for (let i = 0; i < 3; i++) {
+          const size = sizes[i]!;
+          await c.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 0, mobile: false });
+          await until<Geometry>(c, `the ${size.width}x${size.height} layout`, GEOMETRY, (v) => v.w === size.width && v.h === size.height && v.profile === "constrained");
+          for (const [name, oid] of [["M-R", tip], ["2,000 lines", long]] as const) {
+            await select(oid, name);
+            const g = await c.evaluate<Geometry>(GEOMETRY);
+            const top = expected(g, size);
+            const want = Math.max(oneRow, Math.min(top, g.column.height - m.changesDockMin));
+            const lines = (g.vz?.height ?? 0) / m.diffLine;
+            console.log(`T090_GEOMETRY ${size.width}x${size.height} ${name}: ${js(g)} floor=${top} oneRow=${oneRow} want=${want} lines=${lines.toFixed(2)}`);
+            const ok: Record<string, boolean> = { history: Math.abs(g.hist.height - want) <= 1, dockMin: g.dock.height >= m.reducedPaneMin - 0.5, dockInWindow: inWindow(g).dockInWindow, noDocumentScroll: !inWindow(g).documentScrolls };
+            if (size === NATIVE_MINIMUM) Object.assign(ok, { oneRow: Math.abs(g.hist.height - oneRow) <= 1, threeLines: lines >= 3 });
+            else ok.fiveLines = lines >= 5;
+            if (size.height === between) ok.between = g.hist.height > oneRow + 1 && g.hist.height < top - 1;
+            // At the floor size, line 2,000 stays reachable.
+            if (size.width === 960 && oid === long) ok.line2000 = done2000(await c.poll<Last>(LAST, done2000, ACTION_WAIT_MS));
+            checks.push({ size: `${size.width}x${size.height}`, name, ok });
+            if (i === 0 && oid === long) between = Math.round(NATIVE_MINIMUM.height + m.changesDockMin + (oneRow + top) / 2 - g.column.height);
+          }
+          if (i === 0) sizes.push({ width: NATIVE_MINIMUM.width, height: between }, { width: 960, height: floor - 1 });
+        }
+        expect(checks).toEqual(checks.map((x) => ({ ...x, ok: Object.fromEntries(Object.keys(x.ok).map((k) => [k, true])) })));
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(40),
   );
 
   test.skipIf(reason !== null)(

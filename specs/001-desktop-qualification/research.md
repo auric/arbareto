@@ -266,7 +266,7 @@ Monitor sources: [built-in daemon setting](https://github.com/git-for-windows/gi
 10. Verify exact selected entry existence, blob, mode, and stage. Verify every unrelated logical index entry, including its intent-to-add, assume-unchanged, and skip-worktree flags.
 11. Recheck canonical index bytes, raw working content, checkout identity, attributes, configuration, trust, and operation markers.
 12. Refuse publication on every detected mismatch or eligibility change.
-13. Publish the verified candidate through the owned lock using one same-volume replacement.
+13. Publish the verified candidate through the owned lock using one same-volume replacement. On Windows, the shell renames the checked lock handle over the index with POSIX semantics (contract §6 `indexPublish`). A reader that holds the index with all three share modes then does not stop it (T424 record).
 14. Reconcile actual Git state and release only owned transaction resources before reporting the outcome.
 
 The lock excludes cooperating canonical index writers. It does not freeze working files, configuration, hooks, or references.
@@ -297,7 +297,66 @@ Additional sources: [hook registrations include disabled entries](https://github
 
 Sources: [lock protocol](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/lockfile.h#L5-L31), [Windows replacement behavior](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/compat/mingw.c#L3003-L3150), [apply modes](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/Documentation/git-apply.adoc#L60-L95), [apply locking](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/apply.c#L4945-L4963), [hunk relocation](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/apply.c#L3138-L3202), [index-write hook](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/read-cache.c#L3149-L3160), [reference transactions](https://github.com/git-for-windows/git/blob/52ca1113d651127f89477a8763f86ab20f645e1d/Documentation/git-update-ref.adoc).
 
-**T107 F15 record (2026-10-08).** Another process held the index with `FileShare.Read`. The replace failed at once with `EPERM` (Win32 `ERROR_ACCESS_DENIED` through libuv) in 4 to 7 ms, after one try. The index stayed byte-identical, the lock stayed owned, and `release` removed it. The outcome is `failed` with `GIT_FAILED`. The service does not retry. Git for Windows retries `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION` after 0, 1, 10, 20, and 40 ms, then fails without a terminal (`compat/mingw.c` `mingw_rename`, `retry_ask_yes_no`). This is a recorded difference.
+**T107 F15 record (2026-10-08).** Another process held the index with `FileShare.Read`. The replace failed at once with `EPERM` (Win32 `ERROR_ACCESS_DENIED` through libuv) in 4 to 7 ms, after one try. The index stayed byte-identical, the lock stayed owned, and `release` removed it. The outcome is `failed` with `GIT_FAILED`. The service does not retry. Git for Windows retries `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION` after 0, 1, 10, 20, and 40 ms, then fails without a terminal (`compat/mingw.c` `mingw_rename`, `retry_ask_yes_no`). This is a recorded difference. Since T424, the Windows replacement is the shell request `indexPublish`, and a holder without delete sharing gives the reply `sharing-violation` (T424 record).
+
+**T424 record (2026-11-23).** Cause: `publish` renamed the lock with Bun `node:fs/promises` `rename`. On Windows, that is libuv `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`. A classic replace fails while any process holds the target open (MS-FSCC 2.4.42), also with all three share modes. Bun then gives `EPERM`. So `applyHunk`, `applyFile`, `applyFiles`, and the 008 revert index part ended `failed` with `GIT_FAILED` and cause `replace` while another program held the index open. The index stayed byte-identical, and no lock stayed.
+
+- Fix: the shell request `indexPublish` (contract §6 "Index publication"). The service reads the identity of `index.lock` right after the create. The shell checks the `FILE_ID_INFO` of its own handle on `index.lock` against that identity. It renames that handle over `index` with `FILE_RENAME_REPLACE_IF_EXISTS|FILE_RENAME_POSIX_SEMANTICS`, once. Git for Windows replaces files with the same call (`compat/mingw.c` `mingw_rename` at 52ca1113, lines 3003 to 3082). Other platforms keep `rename(2)`.
+- Rejected: a Bun API. `node:fs` `rename` is `MoveFileExW` (R10 probe table). The T424 design plan also rejects `Bun.$` `mv`: it gives only an exit status and stderr text, so the service would need message matching. This claim was not checked again.
+- Rejected: Git publishes. Git creates each lock with `O_CREAT|O_EXCL` (`tempfile.c`, `lockfile.c`), and no Git command adopts an existing `index.lock`. A release of the owned lock breaks the recheck of steps 11 to 13.
+- Rejected: Win32 FFI in `src/git-service`. The constitution keeps shared code portable and platform behavior at documented boundaries.
+- NTFS probe on this host (2026-11-23, local scratch, a PowerShell holder process): with a holder that shares all three modes, the classic replace gave Win32 5, and the POSIX rename replaced the target. With a holder that shares only read and write, the classic replace gave 5, and the POSIX rename gave 32 (`sharing-violation`). Each failure kept the target bytes.
+- Fallback decision (orchestrator, 2026-11-23). Git falls back to `MoveFileExW` once when the POSIX rename gives `ERROR_INVALID_PARAMETER` (87), `ERROR_NOT_SUPPORTED` (50), or `ERROR_INVALID_FUNCTION` (1). The shell keeps that rule, with the classic `FileRenameInformation` on the same checked handle. This is a documented status rule, not a retry. It overrides the 005 plan O-4 "no fallback" precedent only for `indexPublish`.
+- `RtlNtStatusToDosError` on this host maps `STATUS_INVALID_PARAMETER` to 87, `STATUS_NOT_SUPPORTED` to 50, and `STATUS_INVALID_DEVICE_REQUEST` to 1. It also maps `STATUS_INVALID_INFO_CLASS` to 87 and `STATUS_NOT_IMPLEMENTED` to 1. So contract §6 states the rule by the Win32 code, as Git sees it.
+- SMB probe (2026-11-23, local scratch): the loopback admin share of this host, with UNC paths for the source and the target.
+
+| Holder | `SetFileInformationByHandle(FileRenameInfoEx, 0x3)` | `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` |
+| --- | --- | --- |
+| None | 87 `ERROR_INVALID_PARAMETER`, target unchanged | 0, replaced |
+| A handle with all three share modes | 87, target unchanged | 5 `ERROR_ACCESS_DENIED` |
+
+- So the SMB probe gave 87 for the POSIX rename. Git for Windows `mingw_rename` falls back to the classic replace on 87, 50, and 1. Without the fallback, each staging action in an SMB repository fails. With the fallback, a held index over SMB still fails with 5, which is the behavior before T424.
+- Unverified: the SMB result holds only for a loopback admin share on this host. ReFS and FAT stay unverified.
+- Measured: the revert costs on the T424 build (WP3 packaged perf run below). Not measured: no packaged perf test times staging, unstaging, or Mark resolved. So the cost of the two extra shell walks (the `identity` read and the `indexPublish` walk) stays unmeasured for these actions.
+- WP2 rename-form probe (2026-11-23, local scratch, the loopback admin share): `NtSetInformationFile` on a source handle with `DELETE` and all three share modes. The target name was relative to a parent handle (`RootDirectory`), or a full NT path (`\??\UNC\...` or `\Device\Mup\...`) with no `RootDirectory`. MS-FSCC 2.4.42 lets a network rename refuse a nonzero `RootDirectory`.
+
+| Holder | Name form | `FileRenameInformationEx`, flags 0x3 | `FileRenameInformation`, `ReplaceIfExists` |
+| --- | --- | --- | --- |
+| None | Relative | `0xC000000D` (87), target unchanged | 0, replaced |
+| None | Full NT path, both forms | `0xC000000D` (87), target unchanged | 0, replaced |
+| A handle with all three share modes | Relative | `0xC000000D` (87), target unchanged | `0xC0000022` (5), target unchanged |
+| A handle with all three share modes | Full NT path, both forms | `0xC000000D` (87), target unchanged | `0xC0000022` (5), target unchanged |
+
+- On the local NTFS path, the POSIX rename replaced the target in each form, also with the holder. The classic replace gave `0xC0000022` (5) with the holder.
+- The probe also ran the shell sequence over SMB, on one handle in the relative form. With no holder, the POSIX rename gave 87, and the classic replace then replaced the target. With the holder, it gave 87, then 5, and the target and the source stayed. The Rust `indexPublish` code did not run over SMB.
+- Decision: `indexPublish` keeps the relative form for both calls. The name form does not change any result over SMB.
+- Limit: the probe opened the source by its full path with `CreateFileW`. The shell opens `index.lock` relative to the Git directory with `OBJ_DONT_REPARSE`.
+- Separate finding: over SMB, the 005 and 008 `fileReplace` rename gets `0xC000000D`. By the code of `failed`, that reply is `error` with `other-error` (not run). Update 2026-11-24: 005 T128 adds the fallback rule to that rename. The SMB probe result is in 005 research.md R9.
+- WP1 tests (`tests/git` double, 2026-11-23): the holder is a handle in the test process, opened at the step 11 checkpoint or the revert `before-index` checkpoint. Sharing rules apply to each handle. A Bun `renameSync` of a copy over the held index gives `EPERM` in each case, so the hold is in force. At the base commit, the share-7 holder cases of `applyHunk`, `applyFile`, and a staged `revert-lines` ended `failed` with `GIT_FAILED` and cause `replace`. After WP1, they succeed, and the index carries the file ID that `indexPublish` named. The share-3 cases end `failed` with `GIT_FAILED`, cause `replace`, and the reply `sharing-violation`. A control without the replace step turns the five cases red.
+- WP3 packaged red run (2026-11-23, installed build SHA-256 `0abe197d…8b4f85`, without T424): the T241 case of `tests/windows/uia.test.ts` holds the index in the test process with `GENERIC_READ` and share 7 before "Stage selected hunk". The `renameSync` probe gave `EPERM`. The status bar then read "Hunk staging did not complete: GIT_FAILED", and the "Hunk staged" wait failed after 10000 ms.
+- WP2 tests (shell, 2026-11-23, a temporary NTFS folder): a holder with all three share modes and a mapped view did not stop the publish. The holder still read the old bytes, and the index took the file ID of the lock. A holder without delete sharing gave `sharing-violation` after one rename. Another identity gave `notOwned` with no rename. A second write handle with full sharing on the lock did not stop the publish. A control without `FILE_RENAME_POSIX_SEMANTICS` gave `access-denied` in both holder cases. A control without the identity compare published the other identity.
+- WP3 packaged green run (2026-11-23, the T424 build at commit `017a519c`, installed exe SHA-256 `e4d1f832…`): the T241 held-index case of `tests/windows/uia.test.ts` gave 1 pass. The status bar read "Hunk staged", and the index count read "Index, 1 staged". The same case was red on the build `0abe197d…`, which has no T424 fix: "Hunk staging did not complete: GIT_FAILED". The whole `uia.test.ts` file gave 12 pass and 0 fail.
+- WP3 packaged perf run (2026-11-23, the T424 build): in `tests/windows/revert-perf.test.ts`, all Windows medians are within budget and within about 5% of the f016 values. Examples: Revert file of 100 files to end took 2864.8 ms (f016 2855.0 ms). Revert file of 10,000 files to end took 216551.2 ms (f016 214001.2 ms). The 1 GiB binary took 11092.4 ms (f016 10782.6 ms).
+- Unverified: a 90-min run cap stopped the WSL 1,000-file case (f016 took 133 min). So that case has no result on the T424 build. WSL repositories do not use `indexPublish`.
+- v0.1.5 build of commit `81329e12`: installer SHA-256 `C56A8B47…`, installed exe SHA-256 `7f3af655…`. The exe in the build folder (`eb1a20b8…`) differs only in a 3-byte bundle-type marker. The tauri-bundler of tauri-cli 2.12.0 writes `__TAURI_BUNDLE_TYPE_VAR_NSS` in place of `__TAURI_BUNDLE_TYPE_VAR_UNK` into the copy that it packages. Its version 2.10.0 comes from the CLI lock file (supported, not proven). It then restores the file in the build folder (tauri-bundler `src/bundle.rs`). The same patch on the build-folder exe gives the installed hash. The T424 build (`017a519c`, installed `e4d1f832…`) shows the same mechanism.
+- Packaged runs of the `81329e12` build (2026-11-24, Windows 10.0.26300): Windows Git 2.56.0.windows.2 on local fixture folders. Each run logged the installed exe `7f3af655…`, and the origin check passed. Unverified: the OS architecture of these runs. The index flows fall into four classes:
+  - A, proven with a holder on the packaged app: hunk stage. The T241 held-index case of `tests/windows/uia.test.ts` holds `.git\index` open with share mode 7. The whole `uia.test.ts` file gave 12 pass and 0 fail.
+  - A also holds hunk unstage, `applyFiles` unstage, and a staged `revert-lines`. Commit `0a0801c0` added three packaged cases. `tests/windows/uia.test.ts` has "T424 held index: Unstage selected hunk" and "Unstage all (applyFiles)". `tests/windows/revert-packaged.test.ts` has "T424 held index: Revert lines on a Staged row".
+  - Each of the three cases holds `.git\index` with share mode 7. On the `81329e12` build (installed exe `7f3af655…`), each case passed.
+  - On the released v0.1.4, each case failed at the index write. The installer SHA-256 `e8897f39…` equals the value in its SHA256SUMS. The installed exe SHA-256 is `2ac6a220…`. The error was `GIT_FAILED`, and the revert reply gave `index: "refused"`.
+  - B, ran through the packaged shell with no holder: Stage file and Unstage file on a submodule row (`inspection-packaged` T120). The gitlink goes through `update-index --index-info` on the owned candidate, then through the same publication. Stage all changes (`applyFiles`) ran in T120 and in the `workbench-packaged` commit cases. Mark resolved ran in `workbench-packaged` T135: 5 runs, each 8 pass, 6 skip, 0 fail. The 6 skips are the live-input cases. Staged discard ran in the `revert-perf` case "Revert file of 100 files with staged and unstaged changes". The bullet "Staged discard ran only on the T424 build" holds that run.
+  - C, ran packaged but cannot reach the index publish request: `revert-packaged` SC-008. It uses a WSL repository, and both reverts are unstaged only.
+  - D, no packaged case: empty. Its three flows moved to class A with commit `0a0801c0`.
+- Commit `c95b4d85` later moved the `indexPublish` rename into the shared `posix_rename` helper. The class A cases must run again on the release candidate package.
+- Staged discard ran only on the T424 build `e4d1f832…`, not on the `81329e12` build. The 90-min run cap stopped that run in the later WSL case, so Bun gave no verdict. The case logged 10 counted runs, median 2864.8 ms, budget 4800 ms. Each counted run had the state `succeeded`, because the test throws on any other state. So the pass is derived, not a Bun verdict. On this path, `017a519c..81329e12` changed only the error branch of the lock-identity read in `src/git-service/hunk-publish.ts`. Only a refused or malformed identity reply, or a reply without an identity, gives `lock-create` (contract §4 "Windows lock ownership"). Other errors are unexpected and release the lock. The candidate full run runs `revert-perf` on the release candidate package.
+- Unverified: no packaged log shows the index publish request itself. "Reaches the request" comes from the source path, the Windows Git, and the index results. The source path is service publication, then `publishIndex`, then the shell request `indexPublish`. The shell admits only the `applyHunk`, `applyFile`, `applyFiles`, and revert kinds, and refuses WSL.
+- Head suites (`81329e12`): `test:fast` gave 7165 pass, 37 skip, 0 fail in the parallel step, and 109 pass, 0 fail in the serial step. `bun test tests/git` gave 3011 pass, 28 skip, 0 fail. That run did not set `ARBARETO_PERF_CACHE`, so it read the default cache in the temp folder. That cache held no usable H200K fixture and no 100,001-file fixture. So 13 H200K cases and the T104 case did not run. They are part of the 28 skips. The full-run driver sets the cache folder that holds both fixtures.
+- The candidate full run f017 ran the class A cases on the release candidate package. Build: code `2157e842`, installed exe `cb12f5bb…`. 007 research.md R7 "v0.1.5 records" holds the run.
+  - `s5-uia`: 14 pass, 0 fail. The pass list holds the held-index T241 case, "T424 held index: Unstage selected hunk", and "Unstage all (applyFiles)".
+  - `s5-revert-packaged`: 8 pass, 0 fail. The pass list holds "T424 held index: Revert lines on a Staged row".
+  - Staged discard ran on the candidate. "Revert file of 100 files with staged and unstaged changes" passed with a median of 2979.7 ms, budget 4800 ms.
+  - Still unverified: a packaged log of the index publish request itself.
+- The v0.1.5-rc2 gate on code `9470c575` ran the class A cases on the candidate copy. R10 "v0.1.5-rc2 gate (T421, T423, T424), 2026-12-02" holds the record.
 
 ### Whole-file staging
 
@@ -1423,10 +1482,10 @@ T422 packaged result (2026-11-21, reference host): the fix removes the double sc
 - Host: Windows Text size 225% (registry `TextScaleFactor` 225, set by the user), display DPI 120, OS 10.0.26300, WebView2 `Edg/157.0.4341.60`.
 - Control, red: the released v0.1.3 (installed exe sha256 `9ed79992f96240b6e6dd5b530e251017b5661090fdab7168eafebdbd12ec5d49`) has no rasterization call. The case printed `RECORD T422: … dpr=2.8125 inner=569x356 --text-scale=2.25`. The assertion expected 1.25 and received 2.8125.
 - Fix, green: the T422 package (commit `019bfbbc`, installer sha256 `E3F3A6D6C27B708F8E83A222D42007B8C2F884A9EE24A4BE45A5FAAA21CAEF67`, exe sha256 `CF553E58A319032C46BFC1305F7D86156D37AF51573C04FF3D8F793736B118EF`) printed `dpr=1.25 inner=1280x800 --text-scale=2.25`. The case gave 1 pass and 0 fail. The ORIGIN lines point into the T422 worktree.
+- Build of the 225% green record: `019bfbbc`. `git --no-optional-locks diff --stat 019bfbbc 26c75a01 -- src-tauri/src/lib.rs src-tauri/src/webview.rs tests/windows/text-scale-packaged.test.ts` prints nothing. So the fix and the test are equal in the v0.1.4 candidate.
 - This settles an open T422 question. With detection off, `devicePixelRatio` equals the window DPI / 96 exactly (225% text, 120 DPI).
 - Unverified: a live Text size change, a display-scale change, and a second monitor (T157). Nobody ran them. The 100% case and its ×2 control ran on 2026-11-22 (records below).
 - Evidence: local scratch v014-t422/run.
-- Build of the 225% green record: `019bfbbc`. `git --no-optional-locks diff --stat 019bfbbc 26c75a01 -- src-tauri/src/lib.rs src-tauri/src/webview.rs tests/windows/text-scale-packaged.test.ts` prints nothing. So the fix and the test are equal in the v0.1.4 candidate.
 
 T422 result in the v0.1.4 full run f016 (2026-11-22, reference host): the 100% case is green.
 
@@ -2521,6 +2580,28 @@ Fixes: T389.
 - The test files that changed after `e2fa367a` do not include `status-area.test.tsx`. They are `tests/git/fixture-root.ts` and two `tests/windows` files.
 - Four `tests/windows` steps of f015 were red. The user decisions of 2026-11-17 and 2026-11-18 accept f015 plus the reruns (007 R7).
 
+**T420 `restoreState` index rename, 2026-11-23.** The f015 restore failure (010 research.md R7 "v0.1.3 test fixes") came from `CopyFileW` over a mapped `.git/index`. T420 checks the T244 rename. The probe is in local scratch `t420-probe` (Windows 26300.9974, NTFS, Bun 1.4.4).
+
+- Probe: a holder process put a file T into one state, and another process replaced T. The table gives the Windows error code (0 = success).
+
+| State of T | `MoveFileExW(REPLACE_EXISTING)` | Bun `renameSync` | `FileRenameInfoEx`, REPLACE_IF_EXISTS and POSIX_SEMANTICS | `CopyFileW` |
+|---|---|---|---|---|
+| H0, no holder (control) | 0 | 0 | 0 | 0 |
+| H1, handle open with all three share modes | 5 | EPERM | 0 | 0 |
+| H2, handle open and mapped view | 5 | EPERM | 0 | 1224 |
+| H3, mapped view only | 0 | 0 | 0 | 1224 |
+| N, handle open without `FILE_SHARE_DELETE` | 5 | EPERM | 32 | 0 |
+
+- Git for Windows reads the index with `CreateFileW(GENERIC_READ)` and all three share modes, maps it, and then closes the handle (`read-cache.c` `do_read_index`, `compat/mingw.c` `mingw_open_existing`). From the Git for Windows source (v2.56.0.windows.2), not probed: a `git status` from the 1 s poll or from Git Extensions puts the index into H1, then H2, then H3 after the handle closes.
+- Git replaces files with `SetFileInformationByHandle(FileRenameInfoEx)` and POSIX semantics (`compat/mingw.c` `mingw_rename`). `mingw_rename` falls back to `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)` only on `ERROR_INVALID_PARAMETER`, `ERROR_NOT_SUPPORTED` or `ERROR_INVALID_FUNCTION`. The helper has no fallback. It refuses with exit 4 on these errors, which is a typed refusal.
+- Result: the T244 `renameSync(index.lock, index)` failed with EPERM in H1 and H2. At that point the helper had already rewritten the working files.
+- Fix: `restoreState` now renames with Git's call. It opens `index.lock` with DELETE and SYNCHRONIZE, all three share modes, and BACKUP_SEMANTICS and OPEN_REPARSE_POINT. Then it calls `SetFileInformationByHandle` with class 22 and flags 0x3. It adds no retry. A failure gives exit 4 (STATE) with the Windows error code.
+- Layout source: Windows SDK 10.0.19041.0 `WinBase.h` `FILE_RENAME_INFO` (Flags union, RootDirectory, FileNameLength, FileName) and flags 0x1 and 0x2. `minwinbase.h` `FILE_INFO_BY_HANDLE_CLASS` gives `FileRenameInfoEx` = 22. The x64 offsets are 0, 8, 16, and 20, from HANDLE alignment.
+- Test: `tests/windows/external-change.test.ts` holds the index from a child process. Share 7 (H1) must restore the snapshot bytes. Share 3 (N) must give exit 4 with "Windows error 32" and leave no `index.lock`. Each case first proves the hold: `renameSync` over the held index gives EPERM.
+- Red, before the fix: 9 pass, 2 fail (both T420 cases, EPERM). Green: 11 pass, 0 fail. Control, `renameSync` put back: 9 pass, 2 fail. Every run printed the `ORIGIN` line of the checkout under test.
+- Limit: the helper gives `CreateFileW` the plain Win32 path without a `\\?\` prefix. No test covers an index path over MAX_PATH (260).
+- Unverified: the probe and the tests ran on one Windows build (26300.9974), on NTFS only, and on x64 only. They used a synthetic holder process, not a real `git status`. Other Windows builds, ReFS, FAT and exFAT, network paths, WSL paths, and ARM64 are not tested. The `mingw_rename` and `do_read_index` facts come from Git for Windows tag `v2.56.0.windows.2`.
+
 **v0.1.4 full run f016, 2026-11-22.** Build: code `26c75a01` on branch `v0.1.4-rc`. Installer SHA-256 `7d788ec1…`, installed exe `0c201258…`. The full record is in 007 research.md R7 "v0.1.4 records". The logs are in local scratch `f016-full`.
 
 - 47 steps: 45 green, 2 red, 0 invalid. Every `ORIGIN` line named the checkout under test (`bad` count 0 in each step).
@@ -2529,6 +2610,143 @@ Fixes: T389.
 - T422 (ticked, 2026-11-22): the 225% red and green record and the f016 100% guard hold the fix. Commit de8a2cd6 holds the test, and 019bfbbc holds the fix.
 - Two `tests/windows` steps of f016 were red: `s5-spelling-perf` and `s5-workbench-packaged`. The user decisions of 2026-11-22 accept f016 (007 R7).
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the tick tree equals `26c75a01` in `src src-tauri tests scripts package.json bun.lock`.
+
+**T421 contract test timeouts, 2026-11-23.** Source: the 2026-11-18 same-tree run (004 research.md R34 "Same-tree record"). The first fix and its checks ran at base `fd50a601` with the test changes uncommitted. That fix is commit `081bb666`. The `network-sites` change below replaces its per-test timeouts and ran at base `292604a6` with the test changes uncommitted. The logs are in local scratch `t421` and `t423`.
+
+- Three `bun run test:fast` runs with 8 workers gave 0 fail.
+- Maximum case time under the group load (3 new runs and 15 older reports) and alone, per file:
+
+| File | Under load | Alone |
+| --- | --- | --- |
+| `tests/contracts/hunk-controls.test.tsx` | 2.29 s | 0.57 s |
+| `tests/contracts/network-sites.test.ts` | 1.62 s | 0.07 s |
+| `tests/contracts/inspection-ignore.test.tsx` | 2.48 s | 1.47 s |
+
+- The 2026-11-18 run had a stall of about 10 s from outside the group. The stall hit file and module loads.
+- In that run, case time rose 13%, and load time outside the cases rose 76%.
+- `hunk-controls` loaded its modules inside each case (19 loads). So the stalled load of about 9.6 s counted against the 5 s Bun default.
+- `network-sites` reads and transpiles the 88 `src/git-service` files inside its case. That case ran 7.65 s in the stall.
+- Fix 1: `hunk-controls` loads its two modules once at the top level, outside the per-test timeout.
+- Fix 2: `network-sites` runs its two file scans once at the top level, outside the per-test timeout. The two cases hold only their asserts. No case gets a longer timeout. No retry.
+- `inspection-ignore` keeps the Bun default. Its slowest measured case stays below 5 s.
+- Control: the old in-test load form, alone, gave 0.52 s for the first `hunk-controls` case. The fix gave 0.005 s.
+- Check of commit `081bb666`: the two files alone gave 26 pass, 0 fail. `bun run typecheck` exited 0.
+- `bun run test:fast` at commit `081bb666`: parallel group 7,154 pass, 37 skip, 0 fail; serial group 109 pass, 0 fail. All 455 `ORIGIN` lines named the checkout under test.
+- Maximum case time in that run: `hunk-controls` 0.31 s, `network-sites` 0.43 s, `inspection-ignore` 1.80 s.
+- Check of the top-level scans: the three files alone gave 89 pass, 0 fail (`network-sites` 7, `hunk-controls` 19, `inspection-ignore` 63). `bun run typecheck` exited 0. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail.
+- `bun run test:fast` with the top-level scans: parallel group 7,155 pass, 37 skip, 0 fail; serial group 109 pass, 0 fail. All 455 `ORIGIN` lines named the checkout under test.
+- Maximum case time in that run: `hunk-controls` 0.27 s, `network-sites` 0.04 s, `inspection-ignore` 1.80 s.
+- Unproven: the source of the 2026-11-18 stall.
+- Unproven: the 2026-11-16 `inspection-ignore` timeout that the T421 row names. No report of that run survives.
+- Test-run report `95fed170…` of 2026-11-16 holds an `AssertionError` at `tests/contracts/inspection-ignore.test.tsx:613` ("Expected: 0, Received: 1") under the group load. This is an assert failure, not that timeout. T423 holds it.
+- T421 closes on this evidence: after the fix, the slowest case of each named file stays below 5 s under the group load.
+
+**T423 inspection-ignore assert under load, 2026-11-23.** Source: test-run report `95fed170…` of 2026-11-16. The first fix and its checks ran at base `081bb666` with the test changes uncommitted. That fix is commit `292604a6`. The merged case below ran at base `292604a6` with the test changes uncommitted. The logs are in local scratch `t423`.
+
+- Cause: the case "an edit without a status snapshot shows the no-snapshot text and sends no preview" opens the editor through "Add to .gitignore…". The added line is an edit (`src/frontend/state/workbench.ts` `edit`). It arms the 400 ms preview pause (`PREVIEW_PAUSE_MS`, contract 005 Δ5).
+- The status snapshot clears only after the `chooseRepository` answer (`Workbench.tsx` `registered`, then the `open` reset in `src/frontend/state/requests.ts`).
+- Before that answer, the case runs the menubar, the click, and Discard. Each `settle()` waits a real 30 ms (`tests/contracts/sync-fake.tsx`). Under the group load, these steps can take more than 400 ms. No timing of the 2026-11-16 run survives.
+- So the pause ended while the old snapshot existed, `runPreview` sent one `previewIgnore`, and the assert `toBe(0)` saw 1. The product behaved to its rules. The assert counted from the wrong point.
+- Repro: hold only the 400 ms timers through a swap of `globalThis.setTimeout` and `clearTimeout`. Fire the held timer after Discard and before the `chooseRepository` answer. Result: "Expected: 0, Received: 1", on every run.
+- Fix: one case with two rows replaces the old case. It holds the preview timer, identified by the exported `PREVIEW_PAUSE_MS`, and restores `setTimeout` and `clearTimeout` in `finally`. No real pause decides a result.
+- Row "after": the held pause does not fire before the `chooseRepository` answer. The case asserts 0 requests at the answer.
+- Row "before": the case fires the held pause after Discard and before the answer. It asserts exactly 1 request at the answer.
+- Both rows then type, assert that exactly one pause is held, fire it, and assert no new request and the no-snapshot text.
+- `src/frontend/state/workbench.ts` exports `PREVIEW_PAUSE_MS`. No other code change.
+- Control A: row "before" with the old final assert `toBe(0)` failed with "Expected: 0, Received: 1".
+- Control B: a mutation of `runPreview` that sends with the last known snapshot when the snapshot is null failed row "before" with "Expected: 1, Received: 2".
+- A first form of control B sent `snapshotId: null`. The bridge double refused that request with `INVALID_REQUEST` before the count assert, so that form did not test the count.
+- Checks of commit `292604a6`: the file alone gave 63 pass, 0 fail. `tests/contracts/groups.test.ts` gave 1 pass, 0 fail. `bun run typecheck` exited 0. `bun run test:contracts` gave 7,097 pass, 37 skip, 0 fail. All 436 `ORIGIN` lines named the checkout under test.
+- Checks of the merged case: controls A and B above gave the same results on the merged case. The file alone gave 63 pass, 0 fail. The `bun run test:fast` run of the T421 block above includes it.
+- Open product question, not changed: `discard()` in `workbench.ts` does not stop a pending preview. A preview of the discarded text can still go out after Discard.
+- Spec check: 005 FR-041 requires a preview after the pause of the last edit, and a new update cancels the running preview. FR-044 and plan D8 define the Discard modal. Plan D9 "Trigger" names only a new edit as the cancel event. No rule names Discard as a stop of the pending preview. So no task row follows. The user decides if Discard must stop it.
+
+**v0.1.5 full run f017, 2026-11-24 to 2026-11-25.** Build: code `2157e842` on branch `v0.1.5`. Installer SHA-256 `53d32f1b…`, installed exe `cb12f5bb…`. The full record is in 007 research.md R7 "v0.1.5 records". The logs are in local scratch `f017-full`.
+
+- 47 steps: 45 green, 2 red, 0 invalid. Every `ORIGIN` line named the checkout under test (`bad` count 0 in each step).
+- The red steps are `s5-inspection-perf` and `s5-spelling-perf`. No user decision on them is on record yet.
+- T424: R3 "T424 record" holds the class A results of f017.
+- No row is ticked from this record.
+
+**WebView2 158 input delay (T425), 2026-11-25.** Source: the A/B runs in local scratch (`f017-ab`, `f017-v014`, `f017-noax`) and the notes in local scratch `f017-diag`. 007 research.md R7 "v0.1.5 records" holds the runtime update during f017.
+
+- Exes: the candidate `cb12f5bb…` and the v0.1.4 release exe `2ac6a2206c5bed80d173863f48163d967846418146a6b85d09608d2b0cb66a39`.
+- Runtimes: a copy of the 157.0.4341.60 runtime folder, and the system runtime 158.0.4370.33.
+- Each counted run logged a `RUNTIME` line with the `Edg/` version of its arm.
+- Each `f017-v014` driver check names the exe hash of its arm. The v0.1.4 runs also printed `BUILD 0.1.4 77f7b3d8`.
+- Each `f017-ab` run printed an `ORIGIN` line with the installed exe `cb12f5bb…`.
+- Limit: the 157 arm uses a copied Evergreen version folder as a fixed folder. Microsoft documents a Fixed Version package, not such a copy.
+- Rounds 1 to 5 (`f017-ab`): the candidate on the 157 copy against the candidate on 158.
+- Rounds 6 to 10 (`f017-v014` part 2): the same pair again.
+- Rounds 1 to 5 (`f017-v014` part 1): v0.1.4 against the candidate, both on 158.
+- The first 157 Q32 attempt of round 1 stopped at the driver case-count check. This record uses the repeat. The first attempt gave m 32 ms.
+- Value m per run, fixed before the runs: Q32 takes the maximum of the first 5 name-case inputs.
+- Q27 64 KiB takes the maximum of all inputs. Q27 Ukrainian takes the maximum of the first 3 inputs.
+- Q32 is slow at m ≥ 64 ms and normal at m ≤ 32 ms. Q27 is slow at m ≥ 100 ms and normal at m ≤ 56 ms. Other values are grey.
+- The pre-set rule "runtime cause shown" needs two facts. 158 is slow in 4 of 5 rounds. The 157 copy is normal in 4 of 5.
+
+| Value (ms) | Candidate, 157 copy (10 runs) | Candidate, 158 (15 runs) | v0.1.4, 158 (5 runs) |
+| --- | --- | --- | --- |
+| Q32 m | 24 to 64 | 120 to 192 | 152 to 240 |
+| Q27 64 KiB m | 32 to 72 | 120 to 216 | 128 to 224 |
+| Q27 Ukrainian m | 24 to 56 | 184 to 304 | 176 to 280 |
+| Permanent Delete of 1,000 files, p95 | 40 to 72 | 176 to 280 | 184 to 248 |
+| Permanent Delete of 1,000 files, max | 64 to 96 | 192 to 312 | 216 to 264 |
+| Open of the 100,000-row Untracked section | 26.8 to 39.6 | 118.1 to 142.1 | 125.1 to 137.0 |
+
+- The 15 candidate runs on 158 are `f017-ab` rounds 1 to 5 and `f017-v014` rounds 1 to 10.
+- Q32, rounds 1 to 5: inconclusive. 158 was slow in 5 of 5. The 157 copy was normal in 3 of 5 (m 40 and 64 in rounds 4 and 5).
+- Q32, rounds 6 to 10: runtime cause shown. 158 was slow in 5 of 5, and the 157 copy was normal in 5 of 5.
+- Q27 Ukrainian, rounds 1 to 5: runtime cause shown. 158 was slow in 5 of 5, and the 157 copy was normal in 5 of 5.
+- Q27 64 KiB: inconclusive in rounds 1 to 5 and again in rounds 6 to 10. 158 was slow in 10 of 10.
+- The 157 copy was normal in 2 of 5 and in 3 of 5. Its other runs were grey, at 64 to 72 ms.
+- Over all 10 rounds, the 157 copy was normal in 8 of 10 for Q32. For Q27 64 KiB, it was normal in 5 of 10. The plan sets no threshold for 10 rounds.
+- In these 10 pairs, the 64 KiB values do not overlap. The 157 maximum is 72 ms, and the 158 minimum is 128 ms.
+- Q27 on the 157 copy, 3 rounds per exe: v0.1.4 gave 64 KiB m 56, 32, and 64 ms. The candidate gave 80, 32, and 72 ms.
+- Ukrainian m in the same rounds: 48, 24, and 32 ms for v0.1.4. The candidate gave 24, 48, and 56 ms.
+- So grey 64 KiB values on the 157 copy also occur with v0.1.4.
+- v0.1.4 on 158 was slow in 5 of 5 rounds for Q32, Q27 64 KiB, and Q27 Ukrainian. The pre-set outcome is "No regression in v0.1.5."
+- Result: on 158, every run of both exes missed at least one SC-009 or FR-028 input target. The target is p95 within 100 ms.
+- This is not a v0.1.5 regression. The cause inside the runtime is not on record.
+- Other green f017 steps also shifted on cold or heavy starts (local scratch `f017-diag` notes, "Follow-up 5"):
+  - `s5-remote-delete-perf` cold runs: first inputs 80 to 112 ms, against 32 to 56 ms before.
+  - `s5-revert-perf` "review of all unstaged changes": input 6 gave 80, 88, and 112 ms, against 16 ms before.
+  - `s5-spelling-perf` SC-004 first open to English marks: median 193.2 ms in f017, against 154.9 ms in f016. The case passed.
+  - `s5-submodule-update-packaged` SC-021: 5% to 6% slower.
+  - No shift: SC-011 warm runs, remote-delete warm runs, SC-019 frame p95, the SC-004 typed character, and paste.
+- Plain start (local scratch `f017-noax`, v2 `runs2`, 158 only): no UI Automation contact with the measured app during the measurements.
+- One UI Automation probe ran on the measured app at each session end, after all measurements.
+- In the plain arm, a separate template app opened the repository through UI Automation. CDP drove the measured app.
+- The driver voided plain runs 1 and 5 with `started=2`, `plain RUNTIME count`, `ax=1`, and a missing name-case line.
+- The 3 valid plain runs were all slow: Q32 m 232, 296, and 240 ms. Delete p95 176 to 232 ms. Untracked open 123.7 to 131.0 ms.
+- The pre-set rule needs 4 of 5 runs, so its outcome is inconclusive. The records do not show whether a plain start sees the delay.
+
+**v0.1.5-rc2 gate (T421, T423, T424), 2026-12-02.** Source: the gate logs in local scratch `v015-rc2/gate` and the JUnit reports that `g6-test-all.log` names. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+
+- Code `9470c575` on branch `v0.1.5-rc2`. `git diff --quiet 9470c575 5414dd5f -- src src-tauri tests scripts package.json bun.lock` exits 0. So the gate runs belong to the tick build.
+- The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
+- `test:all`: parallel 9,437 pass, 45 skip, 0 fail; serial 1,060 pass, 11 skip, 0 fail. Every `ORIGIN` line named the checkout under test.
+- T421: in the parallel report, `hunk-controls` gave 19 pass, `network-sites` 7 pass, and `inspection-ignore` 63 pass. Each file gave 0 fail.
+- T421: the slowest case under the group load took 0.22 s in `hunk-controls`, below 0.01 s in `network-sites`, and 1.88 s in `inspection-ignore`. Each stays below 5 s.
+- T423: both rows of the merged case passed: "(the open's pause ends after the new read)" and "(the open's pause ends before the new read)".
+- T424: `cargo test --locked` gave 693 passed, 0 failed, 16 ignored. The `index_publish` and the `process_requests` index publish tests passed.
+  - The fallback tests `only_the_not_supported_codes_give_the_classic_replace` and `an_smb_posix_status_gives_one_classic_replace_of_the_index` passed.
+- T424: T092 changed `rename_as`, which `indexPublish` uses. So only the rc2 runs count for T424.
+- T424 in `test:all`: the held-index F02 cases passed, 5 in `hunk-stage` and 2 in `file-stage`. The holder cases of `multi-stage` (1) and `revert-staged` (1) passed.
+  - The T424 cases of `index-lock` (7) and `native-runner` (2) passed.
+- T424 on the candidate copy (raw exe `543087fa…`): `uia` gave 14 pass, 0 fail. Its log has 2 `T424_HELD` lines, `t424-hunk` and `t424-files`.
+- T424: `revert-packaged` gave 8 pass, 4 skip, 0 fail. Its log has 1 `T424_HELD` line, `T047`.
+  - The 4 skips name the capabilities `full-volume`, `read-only-volume`, `text-scale-150`, and `text-scale-225`.
+- Unverified: the per-case pass names of `uia` and `revert-packaged`. The logs give totals only.
+- Unverified: the installer path. The gate ran the raw exe, not the installer.
+- Not run on rc2: the `revert-perf` staged discard case (R3 "T424 record"). The T424 row does not require it.
+- T421, T423, and T424 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- T420: source is local scratch `v015-rc2/winrest`. `bun test ./tests/windows/external-change.test.ts` ran on the rc2 copy at docs head `b4662169`. `git diff 9470c575 b4662169` changes only `specs/`.
+- T420: exit 0, 12 pass, 0 skip, 0 fail. The file holds 12 cases, so both T420 cases ran. The log gives totals only, not per-case names.
+- T420: the 4 `ORIGIN` lines named the checkout under test: `src/contracts/git-environment.json`, `src/contracts/wsl-process.json`, `src/git-service/session.ts`, and `tests/windows/external-change.ts`.
+- T420: f017 `s5-external-change` gave the same 12 pass, 0 fail, with the same 4 `ORIGIN` files in its own checkout. f017 does not count, because the code changed after that run.
+- T420: no control mutation ran on rc2. The control of 2026-11-23 ("T420 `restoreState` index rename" above) turned the cases red.
+- T420 (ticked, 2026-12-02). The tick commit changes only `specs/`.
 
 ### Dependency reviews
 

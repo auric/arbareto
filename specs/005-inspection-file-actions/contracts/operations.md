@@ -23,6 +23,8 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-locks` and `--literal-pathspecs`, except `check-ignore` (004 plan D3) and the shadow arrays (Δ6). `<oid>` matches the object format. `<path>` is the literal path bytes. Policies are the 001 `read` policy unless stated.
 
+- Windows path names (2026-11-28, research.md R19): this rule applies on a Windows host without a WSL route. A path refuses when it holds `\`, starts with a drive prefix, or has an empty, `.`, or `..` component (`windowsPathspecRefusal`). `readCommitFile` checks the path and the old path and gives `UNSUPPORTED_COMPARISON` reason `path`. `readBlame` checks each target path without the last `/` of a folder record. For `{blameId, line}`, it also checks the previous path and `filename`. A refusal gives `BLAME_UNAVAILABLE` reason `path`. `openSubmodule` checks `path` by the 001 §6 component rule and this rule and gives `SUBMODULE_UNAVAILABLE` reason `path`. `readSubmoduleChange` is covered by the 001 §6 component rule (`readSubmoduleChange` "Path"). Each refusal comes before any Git process that takes the path. The WSL route keeps its rules.
+
 ### `readCommitChanges`
 
 - Payload: `{viewId, oid, parent}`. `parent` is an integer from 0 to 63. One read slot.
@@ -48,7 +50,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Parse: `parsePatch` (001 §4) with the added header lines `similarity index <n>%`, `rename from <path>`, and `rename to <path>`, in the diff.c `fill_metainfo` order. A pure rename has no hunk. `parseNumstat` with the old path for R. `-` and `-` give `binary: true`. A type change gives its fact and no patch.
 - Section filter (plan D3): a pathspec also matches the paths below `<path>/`. The service drops each patch and numstat section whose paths lie below `<path>/` or `<old path>/`. The kept sections must equal the listing entry: its status and its paths, and two sections of one path for a type change. A section with another path, a missing section, or an extra section gives `MALFORMED_GIT_OUTPUT`.
 - Bounds: `CANONICAL_DIFF_BYTES` (4 MiB) and `CANONICAL_DIFF_LINES` (20,000) per patch, with the 001 limited result. Reason: the 001 canonical diff bounds of every shown diff. Known limit: the byte bound counts the whole `diff-tree -p` output, also the sections below `<path>/` that the filter drops.
-- Deadline 30 s. Errors as `readCommitChanges`. A path that is no valid UTF-8 gives `UNSUPPORTED_COMPARISON` with the 001 reason `path`, because no argv item can carry it.
+- Deadline 30 s. Errors as `readCommitChanges`. A path that is not valid UTF-8 gives `UNSUPPORTED_COMPARISON` with the 001 reason `path`, because no argv item can carry it. A Windows path name (Δ3 head, "Windows path names") gives the same refusal.
 - Result: data-model §2.
 
 ### `readBlame`
@@ -67,7 +69,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Parse: data-model §10 and plan D12 "Parse". An unknown header line, a group outside 1 to N, or a gap gives `MALFORMED_GIT_OUTPUT`.
 - Bounds: file 4 MiB (`BLAME_FILE_BYTES`, the canonical diff byte bound, so one file never exceeds what a diff shows), 100,000 lines (`BLAME_FILE_LINES`, the line bound of the virtual list budget), Git output 32 MiB (`BLAME_OUTPUT_BYTES`, the status listing byte bound), encoded result 12 MiB (`BLAME_RESULT_BYTES`, so the result fits the 16 MiB pipe frame with its JSON framing), progress 4 events per second (`BLAME_PROGRESS_EVENTS_PER_SECOND`, as the history progress). Above a bound: `OUTPUT_LIMIT`.
 - Deadline: `HISTORY_PROCESS_DEADLINE_MS` (120 s) for the blame step, 30 s for the others. Cancel ends the Job (001 FR-045).
-- Errors: `BLAME_UNAVAILABLE` with its reason, and reason `path` for a path that is no valid UTF-8; `GIT_FAILED` with the output tail (an exit 128 of a non-relative ignore file); `OBJECT_MISSING` by the `hasPromisor` path; `OUTPUT_LIMIT`; `DEADLINE`; `CANCELED`.
+- Errors: `BLAME_UNAVAILABLE` with its reason, and reason `path` for a path that is not valid UTF-8 or a Windows path name (Δ3 head, "Windows path names"); `GIT_FAILED` with the output tail (an exit 128 of a non-relative ignore file); `OBJECT_MISSING` by the `hasPromisor` path; `OUTPUT_LIMIT`; `DEADLINE`; `CANCELED`.
 - Result: data-model §10. One retained result per workspace.
 
 ### `readIgnoreFile`
@@ -113,7 +115,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Target: a workspace source needs a current snapshot and an entry with a gitlink mode (160000) in `mH`, `mI`, or `mW`. A commit source needs the retained listing of that view, `oid`, and `parent` (Δ3 `readCommitChanges`) and a record with mode 160000 on either side. Otherwise `UNKNOWN_TARGET` or `INVALID_REQUEST`.
 - Read gate: the parent 001 §7 `reads` gate, before the first Git process.
 - IDs (plan D19): unstaged `hI` and the submodule HEAD; staged `hH` and `hI`; commit the two raw record IDs. An all-zero ID gives null.
-- Location: plan D11 checks 3 to 5 at the record path. A failed check 4 or 5 gives the state `not-initialized`. A failed check 3 for a commit source also gives `not-initialized`. A workspace source of a moved gitlink (plan D20 rule 2) is different. There, a failed check 3, 4, or 5 gives `not-located`. Check 3 maps to `not-located` on purpose (orchestrator decision 2026-11-04). Then the status and the index of one snapshot disagree. Such a snapshot refuses the same way, and the next refresh reads again.
+- Location: plan D11 checks 3 to 5 at the record path. A failed check 4 or 5 gives the state `not-initialized`. A failed check 3 for a commit source also gives `not-initialized`. A workspace source of a moved gitlink (plan D20 rule 2) is different. There, a failed check 3, 4, or 5 gives `not-located`. Check 3 maps to `not-located` on purpose (orchestrator decision 2026-11-04). Then the status and the index of one snapshot disagree. Such a snapshot refuses the same way, and the next refresh reads again. In all cases, a check 5 output above 64 KiB gives `OUTPUT_LIMIT`.
 - Kind: the first `.gitmodules` source of 001 §12 "Review reads", with `--null --list`. No `submodule.<name>.path` equal to the path gives `nested`.
 - Commands inside the submodule, each as `--no-lazy-fetch --no-optional-locks -C <worktree> --git-dir=.git <args>`:
   - `rev-parse --verify -q HEAD` (unstaged only). Exit 0 with one object ID gives `new`. Another result gives `GIT_FAILED`.
@@ -124,8 +126,8 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Programs: none of these commands loads an index or runs a filter, a hook, a textconv driver, or a signature program (research.md R18). So the read needs no submodule program check. T106 proves it with canaries.
 - Bounds: 50 commits per side (`SUBMODULE_CHANGE_COMMITS`), 256 KiB of `log` output per side (`SUBMODULE_CHANGE_OUTPUT_BYTES`), `READ_DEADLINE_MS`. The output bound gives `limited: true` with the whole records before it.
 - Index cut (2026-10-31 review): a workspace source whose snapshot index listing reached a §5 status bound gives `OUTPUT_LIMIT` before any Git process. That snapshot names no index entry.
-- Path (2026-10-31 review): a state other than `single` needs the path as an argv item and as `fileFacts` components. A path that is no valid UTF-8 or breaks the 001 §6 component rule gives `SUBMODULE_UNAVAILABLE` reason `path`, as `openSubmodule` does. A `single` change needs no path item.
-- Errors: `TRUST_REQUIRED`, `TRUST_CHANGED` (parent gate); `UNKNOWN_TARGET`; `INVALID_REQUEST`; `OUTPUT_LIMIT` (index cut); `SUBMODULE_UNAVAILABLE` (`path`); `MALFORMED_GIT_OUTPUT`; `GIT_FAILED`; `DEADLINE`; `CANCELED`. A missing object is a result state, not an error. No command fetches.
+- Path (2026-10-31 review): a state other than `single` needs the path as an argv item and as `fileFacts` components. A path that is not valid UTF-8 or breaks the 001 §6 component rule gives `SUBMODULE_UNAVAILABLE` reason `path`, as `openSubmodule` does. A `single` change needs no path item.
+- Errors: `TRUST_REQUIRED`, `TRUST_CHANGED` (parent gate); `UNKNOWN_TARGET`; `INVALID_REQUEST`; `OUTPUT_LIMIT` (index cut, or a check 5 output above 64 KiB); `SUBMODULE_UNAVAILABLE` (`path`); `MALFORMED_GIT_OUTPUT`; `GIT_FAILED`; `DEADLINE`; `CANCELED`. A missing object is a result state, not an error. No command fetches.
 - Result: data-model §15.
 
 ### `readSubmoduleWork` (2026-10-31, pages T114)
@@ -201,12 +203,12 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Delete and Save never touch the index.
 - Moved gitlink (2026-11-03, spec FR-077 to FR-081, plan D20). The 001 reason `submodule` no longer covers an Unstaged `1` record with `C` as the second `<sub>` character and `mI` and `mW` `160000`. `stage` accepts it.
   - Candidate change: the index entry gets mode `160000` and the submodule HEAD commit at stage 0, as `git add -- <path>` does. Step 5 is `update-index -z --index-info` with `160000 SP <head> TAB <path> NUL`. No `hash-object` runs.
-  - Facts: plan D20 rule 2 steps 1 to 5 inside the submodule, in the 001 §12 "Review reads" form. Steps 3 and 7 run them again. Another HEAD commit gives `STALE_SELECTION`.
+  - Facts: plan D20 rule 2 steps 1 to 5 inside the submodule, in the 001 §12 "Review reads" form. In the facts read before review, a D11 check 5 (rule 2 step 3) output above 64 KiB gives `OUTPUT_LIMIT`. Steps 3 and 7 run them again. There, another HEAD commit or any failed step gives `STALE_SELECTION`, a capped check 5 output included.
   - Step 6: exactly one stage-0 entry at the path with mode `160000`, the bound commit, and clean flags. No parent object check and no blob proof run for a `160000` line.
   - `readComparison` adds `gitlink: {oid}` to a succeeded or limited result of such an entry.
 - `unstage` accepts a Staged `1` record with `mI` `160000` and `X` `M` or `A`. The `--index-info` line restores `mH` and `hH`, or mode 0 removes an added gitlink.
 - New reason `submodule-not-located`: plan D20 rule 2 step 1, 2, or 3 failed for a moved gitlink. It gets no remedy.
-- A moved gitlink path that is no valid UTF-8 gives reason `path`. It gets no remedy.
+- A moved gitlink path that is not valid UTF-8 gives reason `path`. It gets no remedy.
 - New reason `submodule-unborn`: the HEAD of the submodule names a branch without a commit. It gets no remedy.
 - `submodule` still covers a conflicted gitlink, a `2` record with a gitlink, a deleted gitlink, a type change with a gitlink, a staged gitlink deletion, and an untracked nested repository. It gets no remedy.
 - `applyFiles` (004 Δ3): a stage set runs the `--add --remove --stdin` step for its regular paths and one `--index-info` step for its gitlinks on the same candidate index. One refused entry still refuses the whole set. The renderer leaves the plan D19 rows with only local edits out of the set.
@@ -300,7 +302,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 | Code | Reasons | Meaning |
 |---|---|---|
 | `BLAME_UNAVAILABLE` | `no-history`, `binary`, `submodule`, `size`, `lines`, `ignore-revs-file-missing`, `no-previous`, `path` | Blame cannot run for this file. No blame process starts. |
-| `UNSUPPORTED_COMPARISON` (001) | `readCommitFile` uses the 001 reason `path` | The path is no valid UTF-8, so no argv item can carry it. |
+| `UNSUPPORTED_COMPARISON` (001) | `readCommitFile` uses the 001 reason `path` | The path is not valid UTF-8, so no argv item can carry it. Or the path is a Windows path name (Δ3 head, "Windows path names"). |
 | `UNSUPPORTED_COMPARISON` (001) | adds `submodule-unborn` (2026-11-03, Δ4) | The submodule HEAD names a branch without a commit, so Stage file has no commit to record. |
 | `UNSUPPORTED_COMPARISON` (001) | adds `submodule-not-located` (2026-11-04, Δ4) | Arbareto cannot find the Git repository of a moved submodule at its path. So Stage file has no commit to record. |
 | `SUBMODULE_UNAVAILABLE` | `not-submodule`, `submodule-not-initialized`, `path` | The open cannot start. The parent stays open. `readSubmoduleChange` uses only `path`: the preview cannot pass the path to Git. |
@@ -311,7 +313,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - `ignore-revs-file-missing` carries `path`, the value as configured.
 - `not-regular` is a per-file outcome of `fileDelete` and `fileReplace` (Δ6), not a `WORKBENCH_UNAVAILABLE` reason.
-- `path` of `BLAME_UNAVAILABLE` is the 001 reason of a path that is no valid UTF-8. It carries no `path` field.
+- `path` of `BLAME_UNAVAILABLE` is the 001 reason of a path that is not valid UTF-8 or a Windows path name (Δ3 head). It carries no `path` field.
 - Reused: `BUSY`, `CONFLICTED`, `OPERATION_IN_PROGRESS`, `APPROVAL_EXPIRED`, `STALE_SELECTION`, `TRUST_REQUIRED`, `TRUST_CHANGED`, `MALFORMED_GIT_OUTPUT`, `OUTPUT_LIMIT`, `OBJECT_MISSING`, `GIT_FAILED`, `DEADLINE`, `CANCELED`, `FAILED_WITH_EFFECTS`, `REPOSITORY_CHANGED`, `INVALID_REQUEST`.
 
 ## Δ10 Required contract checks (001 §10)
@@ -366,6 +368,9 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Contract gaps
 
+- Windows path names, known limit (research.md R19, review of 2026-11-28): `git status` itself resolves a crafted index name. A review probe gave `1 A.` for an index entry that names the absolute path of an existing file. Arbareto runs status on every open and refresh, so its index-side checks are defense in depth. Any Git client shares this limit. A tree name cannot carry such a name into the index, because checkout refuses it. A workspace refusal waits for a user decision (tasks.md T132).
+- Windows path names, Known limit, unverified (research.md R19): Git blame itself follows a rename from such a name in history. For an absolute name, Git resolves that name before it fails. Arbareto cannot stop that step.
+- Windows path names, unverified (research.md R19): a network contact for a UNC name is not proven. The audit probes used only local names.
 - The Recycle Bin call takes a path (`SHCreateItemFromParsingName`), and the Shell resolves it again for the move. Between `PreDeleteItem` and the move, two changes reach another item (spec FR-031). First, a swap of the last path component. Second, another program empties a folder on the path and makes it a junction. The held folder handle does not block that, because `FSCTL_SET_REPARSE_POINT` needs only `FILE_WRITE_DATA` or `FILE_WRITE_ATTRIBUTES` and an empty folder (MS-FSA 2.1.5.10.37), and share modes do not control attribute access. The `PreDeleteItem` identity compare catches both changes when they happen before it.
 - The WSL `delete` and `replace` modes hold each folder on the path as the working folder after a device and inode check, and act on the last name only. A swap of the last name between its check and the act reaches the swapped item.
 - The `fileReplace` target handle shares `DELETE`, so the rename can replace the target. Another program can rename a file over the target name between the stale check and the rename. Save then replaces that file, and the fresh digest names the outcome.
@@ -384,3 +389,4 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - A cancel or a deadline of a WSL `submoduleWork` run ends its scope with SIGKILL. The `EXIT` trap then does not run. The `/tmp/arbareto-probe-<uuid>` folder then stays, as for the 002 matching probe. Nothing removes it. It holds the bounded output of the last commands: config listings or status records of the submodules. Mode 0700 keeps it private to the distro user.
 - A submodule with a repository-controlled status program gets no local-edit check. No approval path exists for it in the parent window. Open submodule gives it its own trust (spec FR-050). A later feature can reuse that approval.
 - `FileDispositionInfoEx` and `FileRenameInfoEx` need a file system with POSIX delete and rename support. Another file system gives `error`, and the file stays (plan O-4).
+- Exception (T128, user decision 2026-11-24): a `fileReplace` POSIX rename can give Win32 87, 50, or 1. Then one classic replace runs on the same handle (plan D10 "Fallback", 001 contract §6 "Index publication"). The reply maps the status of the classic replace as for the POSIX rename. A name collision gives `stale`. Another failure gives `error` with its code. The target stays. An existing target over SMB gives `error` with `access-denied`, because the check holds the target handle (research.md R9).

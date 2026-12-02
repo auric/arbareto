@@ -10,7 +10,7 @@ Arbareto is a desktop Git client inspired by Git Extensions. It covers the full 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/history-dark.png">
-  <img src="docs/assets/screenshots/history-light.png" alt="Arbareto Git GUI history view: the commit graph with branch lanes, branch and tag labels, the references sidebar with branches, remotes, tags, and worktrees, and the details of the selected commit">
+  <img src="docs/assets/screenshots/history-light.png" alt="Arbareto Git GUI history view: the commit graph with branch lanes, branch and tag labels, the references sidebar with branches, remotes, tags, worktrees, and submodules in a folder tree, and the selected commit with its details, changed files, and diff">
 </picture>
 
 <img src="docs/assets/screenshots/changes-light.png" alt="Arbareto Git client commit view: changed files in a folder tree, a diff with Stage hunk buttons, the staged files, and the commit message box with a 72-column guide, Amend last commit, and Commit and push">

@@ -2,6 +2,25 @@
 
 Each section lists the changes that a user of Arbareto sees in that release.
 
+## [0.1.5] - 2026-12-02
+
+A preview release for Windows 11 x64.
+
+### Fixed
+
+- In a merge or rebase with conflicts, a Space right after Mark resolved now acts on the next conflicted file. Before, Arbareto sometimes ignored that Space.
+- Staging, unstaging, Mark resolved, and discarding changes no longer fail when another program reads the Git index at the same time.
+- Discard in a repository on an SMB network share no longer closes Arbareto. It now stops with an error before it changes the file.
+- In a repository on an SMB network share, Arbareto can now save a new ignore file. Saving over an existing ignore file there still fails.
+- A revert or a Discard of a file with a one-character name, such as `a`, now works. Before, it failed.
+- In History, typing in the filter box stays fast when a large diff is open. Before, each key got slower as the diff grew.
+- In a window narrower than 960 px, the History list stays in the window. Before, the open Changes tab or a long commit message in the Commit tab pushed the list out, and the lower diff rows were out of reach.
+- On Windows, Arbareto refuses a file name from the repository that Windows reads as a path, such as a name with `\` or a drive prefix. History, Blame, and conflict actions show "This path name is not supported." Before, Git could resolve such a name as a path on this computer.
+
+### Changed
+
+- When the submodule location output is too long, Arbareto now refuses the read with an output-limit error. Before, it showed the submodule as not initialized or not located.
+
 ## [0.1.4] - 2026-11-23
 
 A preview release for Windows 11 x64.

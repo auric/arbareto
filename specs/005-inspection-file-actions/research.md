@@ -905,7 +905,12 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
   - At 720x480, the list had 58 px (one row). The diff had 3.7 lines on M-R.
   - `cb3950e5` (012 T090) gives this 720x480 layout. T134 names only the ports `9c616921` and `2ae7eb0a`. No 005 task names `cb3950e5`.
 - T131 and T133 (ticked, 2026-12-02). The tick commit changes only `specs/`.
-- T134 stays open. The gate ran 13 of the 34 `tests/windows` files. The tick rule (tasks.md:41, :43) needs a green `test:windows` that covers every file.
+- T134 stays open. The tick rule (tasks.md:41, :43) needs a green `test:windows` that covers every file.
+- T134, later on 2026-12-02: the other 21 `tests/windows` files ran on the same rc2 copy, from docs head `b4662169` (local scratch `v015-rc2/winrest`). `git diff 9470c575 b4662169` changes only `specs/`.
+  - All 34 files ran: 13 in the gate and 21 later. 32 files exited 0 with 0 fail. `history-git-memory` (0 pass, 2 skip) and the gate file `no-network` (0 pass, 1 skip) ran no case.
+  - 2 files were red: `inspection-perf` gave 9 pass, 1 skip, 1 fail (Q32 SC-009 name-case preview). `spelling-perf` gave 87 pass, 1 skip, 2 fail (T042 Q27 FR-028, 64 KiB round and Ukrainian load). The same cases were red in f017.
+  - The T134 packaged case is in `inspection-packaged`, and it passed in the gate. No red case names T134.
+  - A T134 tick needs a user waiver for the two red files. 007 research.md R7 "Other tests/windows files on rc2 (2026-12-02)" holds the full record.
 - T126: the serial JUnit report gives pass for both T126 cases of `submodule-change`. They are "readSubmoduleChange gives OUTPUT_LIMIT, …" and "submoduleHead gives OUTPUT_LIMIT, …". The file gave 54 pass, 0 fail.
 - T126: the limit of R18 "T126 record" stays. The proof uses a stub runner only.
 - The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.

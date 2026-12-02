@@ -1724,16 +1724,65 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 
 - No step ran the installer. So the gate does not qualify the exe after the NSIS marker patch.
 - The G0 control mutation of the port did not run, because it edits a tracked file.
-- Not run: `inspection-perf` (Q32), `spelling-perf` (Q27), and the other `tests/windows` files outside the minimum gate. So no green `test:windows` covers every file on this build.
+- The gate did not run the other 21 `tests/windows` files. They ran later on the same copy. See "Other tests/windows files on rc2 (2026-12-02)" below.
 - The run-order checks of the M-R Hard difference are in "Hard re-checks after the rc2 gate (2026-12-02)" below.
 
 #### Ticks
 
 - Ticked on 2026-12-02: 004 T181, 005 T131, 005 T133, and 008 T092. Each feature research.md holds the record.
 - Ticked later on 2026-12-02, after a tick-rule review: 001 T421, T423, and T424; 005 T126; 008 T090. The rc2 gate is the evidence, not f017. Each feature research.md holds the record.
-- Not ticked: 005 T134. Its packaged case passed, but the `test:windows` rule needs all 34 files.
+- Not ticked: 005 T134. Its packaged case passed. All 34 files ran later, but 2 files were red. A tick needs a user waiver.
+- Ticked after the run of the other 21 files: 001 T420. See "Other tests/windows files on rc2 (2026-12-02)".
 - The tick commit changes only `specs/`.
 - `OBSERVATION v0.1.5-rc2 minimum gate: 9470c575, raw exe 543087fa… on a copy, installer 3945066d… not run; G1-G8 green; contracts 7,111/37/0; cargo 693/0/16; packaged 13 files 98/24/0; M-R Hard median 3,671.1 ms (RC 3,406.3 ms, budget 4,000); test:all 10,497/56/0 in 309 files; WSL workbench 65/0; gate 175/0; not run: installer, G0 control, inspection-perf, spelling-perf, other tests/windows files`
+
+#### Other tests/windows files on rc2 (2026-12-02)
+
+- Source: the run logs in local scratch `v015-rc2/winrest` (`runs.txt` and one log per file).
+- Scope: the 21 `tests/windows` files that the gate did not run. With the 13 gate files, they equal `git ls-files "tests/windows/*.test.ts"` at `b4662169`: 34 files, none twice.
+- Build identity: tests from docs head `b4662169` on branch `v0.1.5-rc2`. `git diff 9470c575 b4662169` changes only `specs/`, so the code is the gate code `9470c575`. Version 0.1.5.
+- The packaged steps started the same candidate copy through `ARBARETO_APP_DIR`: `arbareto.exe` `543087fa…`, `arbareto-git.exe` `f0d049ce…`. The installed `arbareto.exe` stayed `cb12f5bb…`. All three hashes were the same at the start and after each of the 21 file steps.
+- A dry run of `commit-menu-perf` with a filter that matches no case printed the copy as its first app `ORIGIN` line. Each app `ORIGIN` line named the candidate copy. Files that start no app print only `ORIGIN` lines of the checkout under test.
+- WebView2 158.0.4370.45 at the start and the end of each step. Text size 100%. Time: 2026-12-02 08:08 to 16:40, local time. No step was void.
+- The result of each file is its exit code and the pass, skip, and fail counts of its own `RUN END` line. The run script also prints a verdict, which is RED for each file that starts no app. This record does not use that verdict.
+
+| File | Minutes | Exit | Pass/skip/fail |
+|---|---|---|---|
+| `external-change` | 0.4 | 0 | 12/0/0 |
+| `capture` | 0.0 | 0 | 17/2/0 |
+| `cdp` | 0.1 | 0 | 14/0/0 |
+| `commit-menu-perf` | 53.2 | 0 | 8/0/0 |
+| `contrast` | 0.0 | 0 | 16/0/0 |
+| `delete-facts` | 0.0 | 0 | 3/0/0 |
+| `history-git-memory` | 0.0 | 0 | 0/2/0 |
+| `inject` | 0.0 | 0 | 8/1/0 |
+| `inspection-perf` | 13.7 | 1 | 9/1/1 |
+| `native-facts` | 0.4 | 0 | 4/0/0 |
+| `perf-fixtures` | 4.1 | 0 | 10/0/0 |
+| `process-poller` | 0.0 | 0 | 4/0/0 |
+| `ratio` | 0.0 | 0 | 29/0/0 |
+| `remote-delete-perf` | 13.9 | 0 | 7/0/0 |
+| `revert-perf` | 133.5 | 0 | 6/0/0 |
+| `service-hardening` | 0.0 | 0 | 2/0/0 |
+| `spelling-perf` | 116.3 | 1 | 87/1/2 |
+| `submodule-perf-fixture` | 0.1 | 0 | 1/0/0 |
+| `submodule-tree-packaged` | 65.5 | 0 | 15/1/0 |
+| `submodule-update-packaged` | 110.0 | 0 | 5/0/0 |
+| `sync-perf` | 0.0 | 0 | 5/10/0 |
+
+- 19 of 21 files exited 0 with 0 fail. With the 13 gate files, 32 of 34 files are green. `history-git-memory` (0/2/0) and the gate file `no-network` (0/1/0) ran no case.
+- Red cases. The budget is p95 within 100 ms and each input within 500 ms (`INPUT_P95_MS`, `INPUT_MAX_MS`). With fewer than 20 inputs, p95 equals the max.
+  - `inspection-perf`, T061 Q32 (SC-009), the name-case preview: 19 inputs, p95 104 ms, max 104 ms. f017: 19 inputs, p95 160 ms, max 160 ms.
+  - The case stopped at that probe. So its permanent Delete of 1,000 files and its 100,000-row sort did not run on rc2.
+  - `spelling-perf`, T042 Q27 (FR-028), a 64 KiB round: 1 input, p95 128 ms, max 128 ms. f017: 2 inputs, p95 224 ms, max 224 ms. The suggestion list part of that case did not run.
+  - `spelling-perf`, T042 Q27 (FR-028), a Ukrainian load: 8 inputs, p95 304 ms, max 304 ms. f017: 8 inputs, p95 280 ms, max 280 ms.
+- `inspection-perf` T108 and T124 (SC-012), 256 submodules: red in f017 (a mark showed before the Changes list), green on rc2. First mark median 529.0 ms. Last mark median 8,501.9 ms, budget 14,080 ms.
+- Skips: each file has the same skip count and the same `SKIP` reason lines as its f017 `s5-*` step.
+  - `submodule-tree-packaged` also prints `SKIP T144 screenshots: ARBARETO_TREE_SHOTS_DIR is not set`. This is a note line, not a test skip: the counts are 15/1/0 in both runs. The run script clears that variable, and the f017 driver did not.
+- The process watch logged 9 `arbareto.exe` processes with an empty path: 8 in `spelling-perf` and 1 in `submodule-tree-packaged`. Each one ended as `ENDED-IGNORED`. The guard was valid in each step.
+- The cause of the red cases was not checked on rc2. No control build ran in this session. 001 T425 is open.
+- No red case names or verifies a task that is ticked on rc2.
+- `OBSERVATION v0.1.5-rc2 other tests/windows files: b4662169 (code 9470c575), copy 543087fa…; 21 files, 19 green, 2 red; all 34 files ran, 32 green; red inspection-perf Q32 name-case p95 104 ms (f017 160) and spelling-perf Q27 64 KiB p95 128 ms (f017 224), Ukrainian p95 304 ms (f017 280); 256-submodule T108/T124 green (red in f017); skips equal f017; WebView2 158.0.4370.45; cause not checked, no control build`
 
 ### Hard re-checks after the rc2 gate (2026-12-02)
 
@@ -1763,3 +1812,16 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Limit: one pair, and rc2 ran first.
 - The hashes of both copies and of the installed exe `cb12f5bb…` were the same at the start and the end.
 - `OBSERVATION v0.1.5 M-R Hard re-checks: check 1 fix5 f4643d24… against RC b6d18b46…, 3 rounds with WSL steps, F − R −20.7/+50.2/−83.0 ms, inconclusive; check 2 rc2 543087fa… 3,452.4 ms against RC 3,420.0 ms after 10 min idle, no WSL steps, D +32.4 ms (|D| ≤ 100 ms), gate difference 3,671.1/3,406.3 ms transient, cause not found`
+
+#### Check 3: rc2 copy, whole file
+
+- Source: `commit-menu-perf.log` in local scratch `v015-rc2/winrest`, parsed with local scratch `hard-delta/parse.py`.
+- Copy: the rc2 copy (`543087fa…`). The tests ran from this branch at `b4662169`, whose code equals `9470c575`.
+- The conditions differ from Checks 1 and 2. The step ran the whole `commit-menu-perf` file, without `-t`. Hard run 1 started about 9.5 min after the file start. In the gate run with `-t`, it started about 1 min after the start.
+- No RC control ran in this session.
+- Hard median 3,476.9 ms from the OBSERVATION line, 3,476.8 ms parsed. Range of the 10 counted runs: 3,316.8 to 3,729.2 ms. Budgets: median 4,000 ms, every run 8,000 ms.
+- `run_workbench` median 3,424.3 ms. Tail median 44.2 ms. CPU median 9.95 s.
+- The rule was declared after the run ended and before the parse. A median of 3,520 ms or less keeps the reading "transient, cause not found". A median of 3,620 ms or more replaces it with "not resolved". Between these values, the result is inconclusive.
+- Result: 3,476.9 ms is at or below 3,520 ms. The reading of Check 2 stays: the gate difference was transient, and its cause is not found.
+- The three rc2 samples: gate 3,671.1 ms (RC control 3,406.3 ms), Check 2 3,452.4 ms (RC control 3,420.0 ms), Check 3 3,476.9 ms (no control).
+- Limit: one run, no control, and a whole-file run.

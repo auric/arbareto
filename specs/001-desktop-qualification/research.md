@@ -2741,6 +2741,12 @@ Fixes: T389.
 - Unverified: the installer path. The gate ran the raw exe, not the installer.
 - Not run on rc2: the `revert-perf` staged discard case (R3 "T424 record"). The T424 row does not require it.
 - T421, T423, and T424 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- T420: source is local scratch `v015-rc2/winrest`. `bun test ./tests/windows/external-change.test.ts` ran on the rc2 copy at docs head `b4662169`. `git diff 9470c575 b4662169` changes only `specs/`.
+- T420: exit 0, 12 pass, 0 skip, 0 fail. The file holds 12 cases, so both T420 cases ran. The log gives totals only, not per-case names.
+- T420: the 4 `ORIGIN` lines named the checkout under test: `src/contracts/git-environment.json`, `src/contracts/wsl-process.json`, `src/git-service/session.ts`, and `tests/windows/external-change.ts`.
+- T420: f017 `s5-external-change` gave the same 12 pass, 0 fail, with the same 4 `ORIGIN` files in its own checkout. f017 does not count, because the code changed after that run.
+- T420: no control mutation ran on rc2. The control of 2026-11-23 ("T420 `restoreState` index rename" above) turned the cases red.
+- T420 (ticked, 2026-12-02). The tick commit changes only `specs/`.
 
 ### Dependency reviews
 

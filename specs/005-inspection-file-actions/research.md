@@ -915,3 +915,22 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
 - T126: the limit of R18 "T126 record" stays. The proof uses a stub runner only.
 - The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
 - T126 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- User decisions of 2026-12-02 ("approve all as recommended" on the rc2 release questions):
+  - T134: the two red `tests/windows` files on rc2 are waived for the `test:windows` tick rule (tasks.md:41, :43). They are `inspection-perf` (Q32 name-case preview) and `spelling-perf` (Q27 64 KiB round and Ukrainian load). The cause stays open in 001 T425. T134 is ticked with this waiver. This replaces "T134 stays open" above.
+  - T128: the tick reading is "`cargo test` plus `test:all` on the same build", as for 008 T092.
+  - T135: the port of 012 T090 (`cb3950e5`) stays in v0.1.5. T135 now names `cb3950e5`. This replaces "No 005 task names `cb3950e5`" above.
+  - The 5-line rule (plan.md "Layout", 012 T090): v0.1.5 accepts a one-row list with 3.7 diff lines on M-R at 720x480.
+- T128 (ticked, 2026-12-02). Gate step `cargo test --locked` on `9470c575`: 693 passed, 0 failed, 16 ignored. The T128 cases of `src-tauri/src/file_replace.rs` passed:
+  - `file_replace::tests::an_smb_posix_status_gives_one_classic_replace ... ok` (ignore file).
+  - `file_replace::tests::another_posix_status_gives_no_classic_replace ... ok`.
+  - `file_replace::tests::index_publish::an_smb_posix_status_gives_one_classic_replace_of_the_index ... ok`.
+  - `file_replace::tests::working::an_smb_posix_status_gives_one_classic_working_replace ... ok`.
+  - The shared code rule: `file_replace::tests::index_publish::only_the_not_supported_codes_give_the_classic_replace ... ok`.
+  - The 16 ignored cases hold no T128 case. The `file_replace` ones are 008 T003 probes.
+  - `test:all` on the same code exited 0 with 0 fail. Its JUnit reports `parallel.xml` and `serial.xml` hold 0 `<failure>` elements. They hold no 005 T128 case. The only case name with `T128` is a 004 T128 worktree case.
+  - Unverified: SMB itself, the existing ignore target over SMB (`access-denied`), and the leftover temporary file (T129).
+- T135 (ticked, 2026-12-02). `inspection-packaged` asserts at `NATIVE_MINIMUM` (720x480) `oneRow: Math.abs(g.hist.height - oneRow) <= 1` and `threeLines: lines >= 3`. At the two larger sizes, it asserts `fiveLines: lines >= 5`. One `expect(checks)` holds all checks.
+  - Gate log at 720x480: `floor=252 oneRow=58 want=58 lines=3.69` (M-R) and `floor=252 oneRow=58 want=58 lines=3.84` (2,000 lines). At 720x630: `lines=5.00`. At 960x799: `lines=6.82`.
+  - The file gave 12 pass, 1 skip (T060 N2), 0 fail. The log has no per-case pass line, so the pass follows from 0 fail.
+  - `git diff --quiet 9470c575 706ffa09 -- src src-tauri tests scripts package.json bun.lock` exits 0, so the test source read at `706ffa09` is the gate code.
+- T134 and T135 (ticked, 2026-12-02). The tick commit changes only `specs/`.

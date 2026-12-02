@@ -1784,6 +1784,19 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - No red case names or verifies a task that is ticked on rc2.
 - `OBSERVATION v0.1.5-rc2 other tests/windows files: b4662169 (code 9470c575), copy 543087fa…; 21 files, 19 green, 2 red; all 34 files ran, 32 green; red inspection-perf Q32 name-case p95 104 ms (f017 160) and spelling-perf Q27 64 KiB p95 128 ms (f017 224), Ukrainian p95 304 ms (f017 280); 256-submodule T108/T124 green (red in f017); skips equal f017; WebView2 158.0.4370.45; cause not checked, no control build`
 
+#### User decisions of 2026-12-02
+
+- Source: the user answer "approve all as recommended" to the 10 rc2 release questions (local scratch `v015-rc2/decisions-2026-12-02.md`). Push and tag need their own yes.
+- Ship v0.1.5 from rc2. The installer gap is accepted. rc2 ran the raw exe `543087fa…` from a copy. No step ran the packaged suite on an installed build. The release steps run only the Sandbox checks T030 and T039 on the installers.
+- Waiver: the two red `tests/windows` files on rc2 are waived for the 005 `test:windows` tick rule (005 tasks.md:41, :43). They are `inspection-perf` (Q32 name-case preview) and `spelling-perf` (Q27 64 KiB round and Ukrainian load). The cause stays open in 001 T425.
+- Full-run policy while WebView2 158 is installed: these two files keep their failing cases. Each release waives the two files while 001 T425 is open. No budget changes, and no retry is added.
+- 005 T128: the tick reading is "`cargo test` plus `test:all` on the same build", as for 008 T092.
+- 005 T135 names the port of 012 T090 (`cb3950e5`). It stays in v0.1.5. At 720x480, the History list has one row (58 px), and the diff shows 3.7 lines on M-R. The user accepts 3.7 lines for v0.1.5.
+- 004 T179 stays open and moves to v0.1.6. The keyboard-focus checks were skipped (no foreground), and the contrast of the reason line was not measured. The fix ships in v0.1.5.
+- 008 T072: v0.1.6 uses the 32/16 MiB buffers and keeps the 164 and 400 MiB budgets. 5 first-run samples confirm them then.
+- Moved to v0.1.6 at the v0.1.5 release, 2026-12-02: 004 T178, 004 T179, 006 T068, and 008 T072. The 225% runs happen after the release.
+- Ticked on 2026-12-02 after these decisions: 005 T128, T134, and T135. Each record is in 005 research.md R20. The tick commit changes only `specs/`. This replaces "Not ticked: 005 T134" above.
+
 ### Hard re-checks after the rc2 gate (2026-12-02)
 
 - Source: local scratch `hard-order/result.md` and `hard-rc2/result.md`, with their `driver.log` files.

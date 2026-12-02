@@ -1838,3 +1838,160 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Result: 3,476.9 ms is at or below 3,520 ms. The reading of Check 2 stays: the gate difference was transient, and its cause is not found.
 - The three rc2 samples: gate 3,671.1 ms (RC control 3,406.3 ms), Check 2 3,452.4 ms (RC control 3,420.0 ms), Check 3 3,476.9 ms (no control).
 - Limit: one run, no control, and a whole-file run.
+
+### v0.1.5 rc2 gate (2026-12-02)
+
+- Source: "v0.1.5-rc2 gate records (2026-12-01 to 2026-12-02)", "Other tests/windows files on rc2 (2026-12-02)", and "User decisions of 2026-12-02" above. This section adds no new run.
+- The minimum gate G1 to G8 ran green on code `9470c575` with the raw exe `543087fa…` from a copy.
+- All 34 `tests/windows` files ran on that copy: 32 green, 2 red. The user waived the 2 red timing files on 2026-12-02. 001 T425 holds the cause.
+- The gate never ran the installer. The user accepted this installer gap on 2026-12-02. The Sandbox runs T030 and T039 below are the only installer evidence of v0.1.5.
+- `OBSERVATION v0.1.5 rc2 gate: G1-G8 green on 9470c575, raw exe 543087fa… on a copy; 34 tests/windows files, 32 green, 2 red (inspection-perf, spelling-perf) waived 2026-12-02; installer gap accepted 2026-12-02`
+
+### v0.1.5 pre-tag verification (2026-12-02, merge 807813e4)
+
+- Source: the check logs in local scratch (`v015-preflight`, `v015-r3r4`, `v015-r5`, `v015-notes`) and read-only Git commands.
+- Merge 807813e4 (807813e4909a1fe84b5321b0efc9fb837013ce96) joins origin/main a2bc2d69 and `v0.1.5-rc2` e586a046 in one merge commit.
+- The merge tree (0687a3ae) equals the tree of e586a046.
+- `git diff --quiet 9470c575 807813e4 -- src src-tauri scripts package.json bun.lock tests` exit 0. So the merge holds the rc2 gate code.
+- Outside `specs/`, the merge differs from 9470c575 only in `CHANGELOG.md`.
+- From a2bc2d69 to 807813e4: 54 commits, 106 files, +3995 −307.
+- Release-path check against a2bc2d69: only `package.json` (4 lines), `src-tauri/Cargo.toml` (2 lines), and `src-tauri/Cargo.lock` (2 lines) changed.
+- Private-path check before the dry-run push:
+  - The tree scan of the runbook regex gives 222 hits at 807813e4 and 222 at a2bc2d69. Without line numbers, the two hit lists are equal. So the merge adds no hit.
+  - The commit message scan printed no line. The `pre-push.ts` scan printed no line. Its exit code has no record.
+  - From the orchestrator's check report: the pushes W1 (`release-dry-run`), W3 (`main`), and W4 (tag `v0.1.5`) ran the pre-push hook (`core.hooksPath=.githooks`). Each push exited 0, so the hook passed each time.
+- Post-merge check at 807813e4, porcelain empty at the start:
+  - `bun install --frozen-lockfile`, `bun run typecheck`, and `bun run export:schemas --check` exit 0.
+  - `tests/contracts/groups.test.ts`: 1 pass, 0 fail.
+  - `bun scripts/release/check.ts --mode dry-run --signing off` exit 0.
+  - The release tests (`release-pins`, `release-workflow`, `release-files`, and `tests/git/release-check`): 79 pass, 0 fail, exit 0.
+  - The `ORIGIN` line names the checkout under test.
+  - The end porcelain step wrote no log file. So the end porcelain state has no record.
+- The release-date commit 0b323c97 on top of 807813e4 changes only `CHANGELOG.md`. The heading becomes `## [0.1.5] - 2026-12-02`.
+- So the tag builds the code of 807813e4. Only the CHANGELOG date line differs.
+- `notes.ts --version 0.1.5` wrote the release notes: 3114 bytes, `0a84213106acc80b5f0919b4a269bb86ff2c782ddf616ab63cc5cc691a1ac464`. The notes hold the 9 CHANGELOG bullets. From the orchestrator's check report: `notes.ts` exit 0.
+- From the orchestrator's check report: `check.ts --mode release --tag v0.1.5 --signing off` exit 0 before the tag push.
+- GitHub settings read-back before the tag push, each JSON parsed:
+  - An unauthenticated `GET https://api.github.com/repos/auric/arbareto` gives `"private": false`.
+  - `environments/release`: required reviewer `auric`, `can_admins_bypass` false. Without the time fields, the JSON equals the v0.1.4 read-back.
+  - Deployment branch policies: one, `{"name":"v*","type":"tag"}`.
+  - `immutable-releases`: `enabled` true.
+  - `actions/variables`: none. So `ARBARETO_SIGNING` is absent, and signing stays off.
+  - The release list holds only `v0.1.4`, `v0.1.3`, `v0.1.2`, `v0.1.1`, and `v0.1.0`, each not a draft, prerelease, and immutable. The remote has no tag `v0.1.5`.
+  - The remote has no branch `v0.1.5`, `v0.1.5-rc2`, `v0.1.5-main`, or `release-dry-run`.
+  - `main` on the remote is a2bc2d69. The rulesets list holds one ruleset, `main`.
+- `OBSERVATION v0.1.5 pre-tag: 807813e4 tree equals e586a046; product code equals 9470c575; release paths change only the version lines; no new private-path hit, pre-push hook passed on W1, W3, W4; post-merge check exit 0, release tests 79 pass 0 fail; end porcelain not logged; 0b323c97 changes only the CHANGELOG date line; notes.ts and check.ts --mode release exit 0; settings read-back as v0.1.4; no v0.1.5 release or tag before the tag push`
+
+### T026 Local rehearsal of the build job, eighth run (2026-12-02, clean clone at 807813e4)
+
+- Source: the driver summary in local scratch `v015-t026`. The clone HEAD is 807813e4909a1fe84b5321b0efc9fb837013ce96, and `package.json` holds version 0.1.5.
+- Driver time: 17:21:52 to 17:34:11 local time, about 12.3 min. `VERDICT GREEN`.
+- Exit 0: c0 to c11. Step times: install 1.5 min, `package:preview:exes` 3.6 min, `package:preview:bundle` 1.3 min.
+- The verified folder holds exactly four files:
+  - `Arbareto_0.1.5_x64-setup.exe` 46625707 bytes `0633fc047354430236e65e42368598cdc0b181b8b215f274517625be28d90d4d`.
+  - `arbareto-0.1.5-hunspell-source.tar.gz` 2211097 bytes `5fac17bfd905014963e3c8caed61247ce65b6ae21a9d0ab4687b17f78b1f518f`.
+  - `arbareto-0.1.5-third-party-notices.txt` 650568 bytes `00971cc0a0227009c3134f93603a2542f4101b15cfcc798624412ff035d115ac`.
+  - `SHA256SUMS.txt` 304 bytes `1d5cefd1f58fd52eefa372d58a8adbb134b897aab2cbf95610e8b06b3649bd61`.
+- c9 `sums.ts verify` exit 0. The release notes file has 3101 bytes, `01e7a2de2e3b6657a5c19cb549fe42ed81fe9dd1605a904775c149e54c20d4f9`.
+- Archive content check by the T029 method (`ARCHIVE RESULT EQUAL`):
+  - Top entries `hunspell`, `hunspell-wasm`, and `SOURCE.txt`. `SOURCE.txt` is equal.
+  - `hunspell` pin edb619100791110d3e34f09ec35392ad327c1135: 721 files in the tree and on disk, 1 symlink, 0 missing, 0 extra, 0 different.
+  - `hunspell-wasm` pin 8f755ef64e8b047b77b676f9698b3dfa5cb1887d: 51 files, 0 symlinks, 0 missing, 0 extra, 0 different.
+  - NTFS cannot show the executable mode, so the 11 executable entries of `hunspell` were not checked for mode.
+- `git status --porcelain` of the clone printed nothing after the install, after Q2, after the m1 restore, and at the end.
+- Q3: m1, m2a, m2b, m3, m4, m5, and m6 exit 1.
+  - m4 fails "every uses: names a full 40-hex commit ID".
+  - m5 fails "build runs on windows-2025 with exactly contents: read and actions: read, and no environment".
+  - m6 fails "an extra file gives RELEASE_SUMS extra".
+  - m7 gives 79 pass, 0 fail. m8 and m9 exit 0. The `ORIGIN` lines of m4 to m7 name the clone, with 0 bad lines.
+- Tools: Bun 1.4.4, `rustc 1.99.0 (b940084d7 2026-09-28)`, `cargo 1.99.0 (5f94df478 2026-08-27)`, `git version 2.56.0.windows.2`, makensis `v3.11`.
+- `OBSERVATION T026: 807813e4 every Q2 step exit 0; four files; sums verify exit 0; archive content equals both pins; porcelain empty; m1 to m6 exit 1, m7 to m9 green`
+
+### v0.1.5 release dry run (2026-12-02 UTC, GitHub, build commit 807813e4)
+
+- Run: https://github.com/auric/arbareto/actions/runs/46916350160. The checkout step of the job log names 807813e4909a1fe84b5321b0efc9fb837013ce96.
+- Source: the `build` job log, the run JSON, and the `release-files` artifact in local scratch `v015-dryrun`, and the orchestrator's check report.
+- Run conclusion success. Job `build` succeeded, 15:35:02Z to 15:45:28Z, about 10 min 26 s. `publish` was skipped.
+- The job log spans 15:35:03Z to 15:45:27Z. It ends with the artifact upload and "Complete job".
+- Image `windows-2025-vs2026` 20261129.326.1 (`ImageOS win25-vs2026`). v0.1.4 used 20261116.315.1.
+- Tools: rustc and cargo 1.99.0, tauri-cli 2.12.0, Bun 1.4.4, NSIS v3.11, Windows SDK 10.0.26100.0.
+- MSVC toolset 14.52.37025 (Visual Studio 18 Enterprise). The tools equal v0.1.4.
+- Artifact files, size in bytes and SHA-256:
+  - `Arbareto_0.1.5_x64-setup.exe`: 46,625,774, `85179e42a5524fdd9de0284e901a1593ec631c5a657cb451616ecae40556b199`.
+  - `arbareto-0.1.5-hunspell-source.tar.gz`: 2,211,105, `011402a53cd79fa22194236388ca3420c1f3f4236fad87fc6aaa6f365b750bf6`.
+  - `arbareto-0.1.5-third-party-notices.txt`: 650,568, `00971cc0a0227009c3134f93603a2542f4101b15cfcc798624412ff035d115ac`.
+  - `SHA256SUMS.txt`: 304, `97c4a27d7f9224a27ac6a2ab64dd7d8216ff34b2486abdd5d47ce54edf773ceb`.
+- The three lines of `SHA256SUMS.txt` equal the SHA-256 of the three files.
+- From the orchestrator's check report: `sums.ts verify` on the artifact exit 0. The archive content equals both pins (`ARCHIVE RESULT EQUAL`).
+- The installer and the archive bytes differ from the T026 rehearsal. The archive content is equal by the tree compare.
+- From the orchestrator's check report: after the T039 dry run, the branch `release-dry-run` was deleted (W2). `ls-remote` then lists no such branch, and its branch URL gives HTTP 404.
+- `OBSERVATION v0.1.5 dry run: run 46916350160 at 807813e4, conclusion success; build 10 min 26 s; publish skipped; four files; sums verify exit 0; archive content equals both pins; image 20261129.326.1, MSVC 14.52.37025; release-dry-run deleted`
+
+### v0.1.5 Sandbox runs (2026-12-02, reference host)
+
+- Source: `drive.log` and `out` of `v015-t030-dry`, `v015-t039-dry`, `v015-t030-rel`, and `v015-t039-rel`, in local scratch.
+- Each run compares the installer SHA-256 on the host with its source file. Each comparison is equal.
+- The host ran WebView2 158.0.4370.45. Each Sandbox run used the mapped runtime 158.0.4370.45.
+- T030 on the dry-run installer (`85179e42…`): 14 of 14 checks pass, driver exit 0.
+  - Install `/S` exit 0, no `consent.exe`, no HKLM entry.
+  - HKCU: `DisplayName=Arbareto`, `DisplayVersion=0.1.5`, `Publisher=Ihor Lifanov`.
+  - Both exes: `CompanyName=Ihor Lifanov`. The installed `arbareto-git.exe` has SHA-256 `f0d049ce…`, equal to the rc2 gate copy.
+  - About: `Build: 0.1.5 807813e4909a1fe84b5321b0efc9fb837013ce96` and `Preview`, no `-dirty`. Uninstall exit 0, and the key, the folder, and the shortcut are absent.
+  - This is the first installer run of the 0.1.5 code.
+- T039 on the dry-run installer, networking on: 34 of 34 checks pass, driver exit 0.
+  - App and Edge owner `arbstd`. The About build line and the `(release 0.1.5)` Hunspell line are equal. The tag source gives HTTP 200.
+  - The Hunspell URL gives HTTP 404, because no v0.1.5 release existed yet. This is the red control of the HTTP check.
+- T030 on the release installer (`36d2abe6…`): 14 of 14 checks pass, driver exit 0.
+  - `DisplayVersion=0.1.5`. About: `Build: 0.1.5 0b323c97d93194b80fa695de4f8a8082d66d47e3` and `Preview`. Uninstall exit 0.
+- T039 on the release installer (binding run), networking on: 34 of 34 checks pass, no failed check, driver exit 0.
+  - App and Edge owner `arbstd`. The HKCU version check passes.
+  - About holds `Corresponding Source: https://github.com/auric/arbareto at commit 0b323c97d93194b80fa695de4f8a8082d66d47e3`.
+  - About holds `Hunspell source (LGPL-2.1): https://github.com/auric/arbareto/releases (release 0.1.5)`.
+  - "Source at this commit": the URL equals `https://github.com/auric/arbareto/tree/0b323c97d93194b80fa695de4f8a8082d66d47e3`. HTTP 200.
+  - "Hunspell source": the URL equals `https://github.com/auric/arbareto/releases/download/v0.1.5/arbareto-0.1.5-hunspell-source.tar.gz`. HTTP 200.
+  - Control for each URL: a copy with a changed last character gives `mismatch`.
+  - Uninstall as `arbstd`: exit 0. The key, the folder, and the shortcut are absent.
+- From the orchestrator's check report: the hash of the installed host app did not change.
+- `OBSERVATION T030 v0.1.5: dry-run installer 85179e42… and release installer 36d2abe6…, 14 of 14 checks each; About Build: 0.1.5 with 807813e4 and 0b323c97, Preview; DisplayVersion 0.1.5; uninstall exit 0`
+- `OBSERVATION T039 v0.1.5: 36d2abe6570288f0b8e23001351ceedebf1db893229bba832f8ed4709645144f; 34 of 34; app and Edge owner arbstd; About source and Hunspell lines equal; tag-source URL equal, HTTP 200; hunspell-source URL equal, HTTP 200; uninstall exit 0`
+
+### v0.1.5 release (2026-12-02 UTC, GitHub, tag commit 0b323c97)
+
+- Source: the release facts and logs in local scratch `v015-release`, read-only Git commands, and the orchestrator's check report.
+- The annotated tag `v0.1.5` (tag object 8322f7eed8d815485881f87ad95a698516d37c66, message "Arbareto Preview v0.1.5") points to 0b323c97d93194b80fa695de4f8a8082d66d47e3.
+- 0b323c97 is the head of `origin/main`.
+- Run https://github.com/auric/arbareto/actions/runs/46920254415, attempt 1, created 15:54:10Z, conclusion success. The run head is 0b323c97.
+- `build`: 15:54:14Z to 16:02:00Z, success, 7 min 46 s (budget 90 min).
+- Image `windows-2025-vs2026` 20261123.321.1. The dry run used 20261129.326.1. MSVC toolset 14.52.37025.
+- `publish` waited for the approval from 16:02:00Z.
+- Approval: the approvals record gives `approved`, user `auric`, environment `release`. It holds no approval time.
+- Deployment 8231462454 (environment `release`, ref `v0.1.5`, sha 0b323c97) has these statuses: `waiting` at 16:02:02Z and 16:02:03Z, `queued` at 18:06:33Z and 18:06:34Z, `in_progress` at 18:06:36Z, `success` at 18:07:15Z.
+- The change from `waiting` to `queued` at 18:06:33Z is the approval time.
+- `publish`: started 18:06:35Z, completed 18:07:13Z, success.
+- SC-006: approval to published takes 36 s (18:06:33Z to 18:07:09Z). The budget is 15 min. Publish start to published takes 34 s.
+- Release "Arbareto Preview v0.1.5": prerelease, immutable, not a draft, published 2026-12-02T18:07:09Z, four files.
+- From the orchestrator's check report: `releases/latest` gives HTTP 404. So the release is not latest.
+- The release body holds the "Unsigned builds do not run when Smart App Control is on." sentence (line 42). It also holds the `--signer-workflow` command (line 59).
+- Four files, downloaded. Each SHA-256 equals the API digest:
+  - `Arbareto_0.1.5_x64-setup.exe` 46634301 bytes `36d2abe6570288f0b8e23001351ceedebf1db893229bba832f8ed4709645144f`.
+  - `arbareto-0.1.5-hunspell-source.tar.gz` 2211098 bytes `cc81400c76eb882ecb1d461acb17f860f09752ca2516cd82c685cc2f377b2068`.
+  - `arbareto-0.1.5-third-party-notices.txt` 650568 bytes `00971cc0a0227009c3134f93603a2542f4101b15cfcc798624412ff035d115ac`.
+  - `SHA256SUMS.txt` 304 bytes `a8387719d4545befa3c9c4e8e736253cd032e30a0bcc941d993e8da7ec253ef3`.
+- From the orchestrator's check report: `sums.ts verify` on the downloads exit 0.
+- SC-002, first sentence: `sha256sum --ignore-missing --check SHA256SUMS.txt` in `dl` exit 0, with 3 OK lines. A second run for this record gave the same result.
+- From the orchestrator's check report: `gh attestation verify <file> -R auric/arbareto --signer-workflow auric/arbareto/.github/workflows/release.yml` exit 0 for each of the four files.
+- Its JSON output is in `att-*.json`. It names the signer `release.yml@refs/tags/v0.1.5` and the source digest 0b323c97 for each file.
+- SC-002, second sentence: the `SHA256SUMS.txt` attestation check is part of that result.
+- The notices file is byte-equal to the earlier notices files (`00971cc0…`). So its attestation JSON holds six attestations.
+- The other five attestations name the tags v0.1.4 (77f7b3d8), v0.1.3 (ee676db5), v0.1.2 (deb54088), v0.1.1 (a90e7ef9), and v0.1.0 (7545e5b8).
+- Attestation controls, each exit 1 from the orchestrator's check report:
+  - An installer copy with one changed byte. The copy in `neg` differs from the download in exactly 1 byte.
+  - The real installer with the signer workflow `auric/arbareto/.github/workflows/other.yml`.
+- Upload refusal: not run for v0.1.5. The user did not approve it. The v0.1.0 record holds the HTTP 422 refusal.
+- The `publish` job log has 373 lines. It holds 6 `RELEASE_CHECK` hits, each in the script text of a step. No step printed a `RELEASE_CHECK` refusal.
+- `GH_TOKEN: ***` occurs once, in the step "Publish the release".
+- SC-007: the T039 release run gives HTTP 200 for `https://github.com/auric/arbareto/tree/0b323c97d93194b80fa695de4f8a8082d66d47e3`.
+- SC-007: the same run gives HTTP 200 for `https://github.com/auric/arbareto/releases/download/v0.1.5/arbareto-0.1.5-hunspell-source.tar.gz`.
+- The About buttons open these URLs. See "v0.1.5 Sandbox runs (2026-12-02, reference host)".
+- The user approved the README "Known issues" text on 2026-12-02. README.md Status and Download now name v0.1.5. The "Known issues" section names the WebView2 158 input delay.
+- `OBSERVATION v0.1.5 release: v0.1.5 at 0b323c97 (tag object 8322f7ee), prerelease, immutable, not latest, four files; build 7 min 46 s, approval to published 36 s (deployment status queued 18:06:33Z); downloads equal API digests; sums verify exit 0, 3 OK lines; attestation exit 0 for each file with the release.yml signer, exit 1 for a changed byte and for another signer; notices file carries six attestations; GH_TOKEN only in "Publish the release"; both About URLs HTTP 200; upload refusal not run; README names v0.1.5 and the WebView2 158 known issue`

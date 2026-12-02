@@ -977,3 +977,13 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - `git diff --quiet 3a8d6df8 9470c575 -- src-tauri` exits 0. So the T092 control record holds for this build.
 - On the candidate copy, `revert-facts` gave 12 pass, 0 fail, and `revert-packaged` gave 8 pass, 4 skip, 0 fail.
 - T092 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+
+### v0.1.5-rc2 gate (T090), 2026-12-02
+
+- Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+- Code `9470c575`. The step `cargo test --locked` compiled `src-tauri` of the checkout under test. It gave 693 passed, 0 failed, 16 ignored.
+- `a_written_back_length_of_0_keeps_the_descriptor`, `a_descriptor_shorter_than_its_header_gives_invalid_data`, and `spare_bytes_after_the_descriptor_keep_the_sddl` passed.
+- `git diff --quiet 6fe047dd 9470c575 -- src-tauri/src/file_facts.rs` exits 0. Commit `6fe047dd` adds the spare-bytes test.
+- The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
+- Unverified: the T090 record does not name the commit that the control ran on.
+- T090 (ticked, 2026-12-02). The tick commit changes only `specs/`.

@@ -1725,11 +1725,41 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - No step ran the installer. So the gate does not qualify the exe after the NSIS marker patch.
 - The G0 control mutation of the port did not run, because it edits a tracked file.
 - Not run: `inspection-perf` (Q32), `spelling-perf` (Q27), and the other `tests/windows` files outside the minimum gate. So no green `test:windows` covers every file on this build.
-- A run-order check of the M-R Hard difference is not part of this record.
+- The run-order checks of the M-R Hard difference are in "Hard re-checks after the rc2 gate (2026-12-02)" below.
 
 #### Ticks
 
 - Ticked on 2026-12-02: 004 T181, 005 T131, 005 T133, and 008 T092. Each feature research.md holds the record.
+- Ticked later on 2026-12-02, after a tick-rule review: 001 T421, T423, and T424; 005 T126; 008 T090. The rc2 gate is the evidence, not f017. Each feature research.md holds the record.
 - Not ticked: 005 T134. Its packaged case passed, but the `test:windows` rule needs all 34 files.
 - The tick commit changes only `specs/`.
 - `OBSERVATION v0.1.5-rc2 minimum gate: 9470c575, raw exe 543087fa… on a copy, installer 3945066d… not run; G1-G8 green; contracts 7,111/37/0; cargo 693/0/16; packaged 13 files 98/24/0; M-R Hard median 3,671.1 ms (RC 3,406.3 ms, budget 4,000); test:all 10,497/56/0 in 309 files; WSL workbench 65/0; gate 175/0; not run: installer, G0 control, inspection-perf, spelling-perf, other tests/windows files`
+
+### Hard re-checks after the rc2 gate (2026-12-02)
+
+- Source: local scratch `hard-order/result.md` and `hard-rc2/result.md`, with their `driver.log` files.
+- Values: the SC-010d Windows Hard medians of `commit-menu-perf` with `-t "SC-010d, SC-011 on M-R"`, runs 1 to 10. Run 0 is the warm-up.
+- The run request declared both reading rules before the runs. The scratch result files do not hold the rules.
+
+#### Check 1: run order
+
+- Copies: the 012 fix5 copy (`f4643d24…`) and the RC copy (`b6d18b46…`). The tests ran from the 012 worktree at `91f5336b`.
+- Round 1: the packaged suites `history-revert-packaged` and `revert-packaged`, then R, then F.
+- Round 2: about 10 min idle, then F, then R. Round 3: the two suites, then F, then R.
+- Each perf run also ran the WSL steps, about 29 to 30 min per run. Windows Hard ran first in each run. So each second arm followed about 20 min of WSL work by the first arm.
+- Hard medians: round 1 R 3,430.6 ms, F 3,409.9 ms. Round 2 F 3,421.6 ms, R 3,371.4 ms. Round 3 F 3,381.9 ms, R 3,464.9 ms.
+- F − R per round: −20.7 ms, +50.2 ms, and −83.0 ms.
+- Result by the declared rule: inconclusive. No arm that ran first after the suites was slow.
+- The earlier fix5 run (local scratch `f012-t090/phaseB`) ran F first, then R. It gave 3,672.9 ms against 3,406.4 ms.
+- Round 3 repeats that order and gave 3,381.9 ms. The earlier run had no WSL steps, so round 3 repeats the order, not the conditions.
+
+#### Check 2: rc2 copy against the RC copy
+
+- Copies: the rc2 copy (`543087fa…`) and the RC copy (`b6d18b46…`). The tests ran from this branch at `5414dd5f`.
+- One pair after about 10 min idle: rc2 first, then RC. No WSL step ran, unlike Check 1.
+- Hard medians: rc2 3,452.4 ms, RC 3,420.0 ms. D = rc2 − RC = +32.4 ms from the parsed medians. The OBSERVATION medians give +32.5 ms.
+- Declared reading: |D| ≤ 100 ms means no rc2 difference. By that reading, the gate difference (3,671.1 ms against 3,406.3 ms) was transient.
+- The cause of the gate difference is not found.
+- Limit: one pair, and rc2 ran first.
+- The hashes of both copies and of the installed exe `cb12f5bb…` were the same at the start and the end.
+- `OBSERVATION v0.1.5 M-R Hard re-checks: check 1 fix5 f4643d24… against RC b6d18b46…, 3 rounds with WSL steps, F − R −20.7/+50.2/−83.0 ms, inconclusive; check 2 rc2 543087fa… 3,452.4 ms against RC 3,420.0 ms after 10 min idle, no WSL steps, D +32.4 ms (|D| ≤ 100 ms), gate difference 3,671.1/3,406.3 ms transient, cause not found`

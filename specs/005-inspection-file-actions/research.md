@@ -891,7 +891,7 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
 - Known limit, unverified: Git blame itself follows a rename from such a name in history. An absolute name then makes Git fail, after Git resolved the name. Arbareto cannot stop that step.
 - Known limit (review of 2026-11-28): `git status` itself resolves a crafted index name. A probe gave `1 A.` for an index entry that names the absolute path of an existing file. Arbareto runs status on every open and refresh, so the index-side checks are defense in depth. Any Git client shares this limit. Checkout refuses such a tree name, so a clone cannot put it into the index. A workspace refusal waits for a user decision (tasks.md T132).
 
-## R20 v0.1.5-rc2 gate records (T131, T133, T134), 2026-12-02
+## R20 v0.1.5-rc2 gate records (T126, T131, T133, T134), 2026-12-02
 
 - Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
 - Code `9470c575` on branch `v0.1.5-rc2`. The candidate copy holds the raw release exe `543087fa…`. No step ran the installer.
@@ -906,3 +906,7 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
   - `cb3950e5` (012 T090) gives this 720x480 layout. T134 names only the ports `9c616921` and `2ae7eb0a`. No 005 task names `cb3950e5`.
 - T131 and T133 (ticked, 2026-12-02). The tick commit changes only `specs/`.
 - T134 stays open. The gate ran 13 of the 34 `tests/windows` files. The tick rule (tasks.md:41, :43) needs a green `test:windows` that covers every file.
+- T126: the serial JUnit report gives pass for both T126 cases of `submodule-change`. They are "readSubmoduleChange gives OUTPUT_LIMIT, …" and "submoduleHead gives OUTPUT_LIMIT, …". The file gave 54 pass, 0 fail.
+- T126: the limit of R18 "T126 record" stays. The proof uses a stub runner only.
+- The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
+- T126 (ticked, 2026-12-02). The tick commit changes only `specs/`.

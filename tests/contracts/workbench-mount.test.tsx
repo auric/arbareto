@@ -2067,6 +2067,33 @@ describe("keys in the tree mount", () => {
     });
   });
 
+  // 012 tasks.md T091: happy-dom has no layout, so the case adds the inline section bounds against the window height.
+  test("T091: at 720x480 with the references section expanded, the header, the references section, the History and Dock minima, and the status bar fit the window", async () => {
+    printOrigin("../../src/frontend/layout/profiles", import.meta.dir);
+    const { headerRows, metrics, NATIVE_MINIMUM } = await import("../../src/frontend/layout/profiles");
+    await sized(NATIVE_MINIMUM.width, NATIVE_MINIMUM.height, async () => {
+      // The research.md R7 "T088" read had no notice row, so the band takes no height.
+      const double = await mount(succeeded(REGISTRATION));
+      await serveHistory(double);
+      await resolve(double.pending("readWorkspace"), succeeded(snapshot()));
+      expect(profileNow()).toBe("constrained");
+      expect(document.querySelector('[data-slot="notice-band"]')!.childElementCount).toBe(0);
+      await selectRow(HEAD);
+      await serveHistory(double);
+      const toggle = document.querySelector<HTMLElement>('[data-section="references"] button[aria-label="Show references"]')!;
+      await act(async () => toggle.click());
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      const m = metrics(DEFAULT_PREFERENCES.density, 1);
+      const px = (selector: string, key: "maxHeight" | "minHeight") => Number.parseFloat(document.querySelector<HTMLElement>(selector)!.style[key]);
+      // The header grows by its `border-b`, 1 px. The status bar and the section bounds include their borders.
+      expect(document.querySelector('header[data-section="header"]')!.classList.contains("border-b")).toBe(true);
+      const column = NATIVE_MINIMUM.height - (headerRows(NATIVE_MINIMUM.width, 1) * m.header + 1) - m.statusBar;
+      const stack = { references: px('[data-section="references"]', "maxHeight"), history: px('section[aria-label="History"]', "minHeight"), dock: px('section[aria-label="Dock"]', "minHeight") };
+      console.log(`T091_STACK ${JSON.stringify(stack)} column=${column}`);
+      expect(stack.references + stack.history + stack.dock).toBeLessThanOrEqual(column);
+    });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

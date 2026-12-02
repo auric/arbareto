@@ -23,12 +23,13 @@ import { printOrigin } from "../origin";
 import { distroGitHost, sh } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslExec, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { ensurePerfFixture, PERF_CACHE_ROOT, PERF_M, type CachedPerfFixture } from "./perf-fixtures";
 import { copyRd, ensureRd, RD_BRANCHES, RD_COMBINED_RUNS, RD_NAMES, RD_ONLY_COMMITS, RD_REMOTE, RD_REMOTE_RUNS, RD_RUNS, type CachedRd } from "./remote-delete-fixture";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-fixtures.ts", "./remote-delete-fixture.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./event-timing.ts", "./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-fixtures.ts", "./remote-delete-fixture.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the installed binary and its SHA-256.
 for (const source of ["../../src/frontend/branches/BranchActions.tsx", "../../src/frontend/branches/RemoteDeleteConfirm.tsx", "../../src/frontend/branches/texts.ts", "../../src/frontend/refs/ReferencesSidebar.tsx", "../../src/frontend/status/OperationStatus.tsx"]) printOrigin(source, import.meta.dir);
 
@@ -46,8 +47,6 @@ const IDLE_POLL_MS = 10;
 // Spec SC-009e: at least 20 inputs per run. The probe sends one input to the history filter every PROBE_INTERVAL_MS.
 const MIN_INPUTS = 20;
 const PROBE_INTERVAL_MS = 2;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
-const EVENT_THRESHOLD_MS = 16;
 // One menu walk ends after this many presses.
 const WALK = 12;
 
@@ -165,10 +164,9 @@ const combinedPlan = (branch: string, text: string) => `(${checkboxIn(dialogWith
 const DONE_BINDING = "__t020Done";
 const PAGE = `(() => {
   if (window.__t020 !== undefined) return true;
+  ${eventTimingPage("__t020")}
   window.__t020Keys = [];
-  window.__t020Events = [];
   addEventListener('keydown', (e) => { if (e.target?.getAttribute?.('aria-label') === ${js(FILTER_LABEL)}) window.__t020Keys.push(e.timeStamp); }, { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t020Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   window.__t020 = {
     changed: new Set(),
     observer: null,
@@ -368,14 +366,14 @@ function cold(name: string, ms: number, budget: number): { name: string; cold: b
 
 type Inputs = { label: string; count: number; p95: number; max: number };
 async function inputs(c: Cdp, label: string): Promise<Inputs> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
-  const { keys, events, start } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[]; start: number }>("({ keys: window.__t020Keys, events: window.__t020Events, start: window.__t020.value.start })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
+  const { keys, durations: measured, late } = await keyDurations(c, "__t020");
+  const start = await c.evaluate<number>("window.__t020.value.start");
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
   const r = { label, count: durations.length, p95: durations.length === 0 ? 0 : p95(durations), max: durations.length === 0 ? 0 : Math.max(...durations) };
   const offset = (k: number) => r1(k - start);
   const spacing = keys.length < 2 ? null : r1(median(keys.slice(1).map((k, i) => k - keys[i]!)));
-  const measured = keys.flatMap((k) => events.filter((e) => e.start === k).map((e) => [offset(k), e.duration]));
-  console.log(`OBSERVATION ${TASK}: SC-009e ${label}: ${r.count} inputs, p95 ${r.p95} ms, max ${r.max} ms; first input at ${keys.length === 0 ? null : offset(keys[0]!)} ms, median spacing ${spacing} ms, measured ${js(measured)}`);
+  const above = keys.flatMap((k, i) => (measured[i] === null ? [] : [[offset(k), measured[i]]]));
+  console.log(`OBSERVATION ${TASK}: SC-009e ${label}: ${r.count} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 ${r.p95} ms, max ${r.max} ms; first input at ${keys.length === 0 ? null : offset(keys[0]!)} ms, median spacing ${spacing} ms, measured ${js(above)}`);
   return r;
 }
 
@@ -390,7 +388,8 @@ describe.skipIf(process.platform !== "win32")("T020 packaged remote branch delet
   });
   useFixtureRoot();
 
-  const discovery = findInstalledApp();
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());

@@ -245,6 +245,7 @@ The T009 forward rows ran on 2026-11-25 on both hosts (R7). R6 lists the forward
 | `merge-file` is symmetric in ours and theirs, so control mutation 1a (the argument swap) is an equivalent mutant | checked (R7 "WP3 findings"): both orders give the same object ID. Known limit: no test can catch the swap. Mutation 1 targets the exact shortcut instead | T026 done |
 | A partial line selection in a replaced block keeps the 004 `subHunk` order | checked (R7 "WP3 findings"): T018 iii and T061 pin the bytes against `git apply` of the literal sub-hunk (spec FR-031) | T026 done |
 | The 008 WSL revert suites stay green after WP2 and WP3 in `Ubuntu-26.04` | checked (R7 "T026 WP3 verification"): 32 pass, 0 fail, 0 skip | T026 done |
+| WebView2 158 (Chromium) dispatches pending Event Timing entries in order, as W3C Event Timing §3.9 states, so a key without an entry before the flush key entry took less than 16 ms (T080) | checked (R7 "T085 runs"): the Chromium source of branch 8127 (158.0.8127.107) and of main (160.0.8195.0) holds the order. `WindowPerformance::TryFlushEventTimingQueue` reports entries from the front of a dispatch-order queue only. The Edge changes to its Chromium fork are not public, so they are not read | T080 (depends on it), T085 (check done) |
 
 ## R7 Evidence log
 
@@ -623,7 +624,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Not appended: two overlapping `readCommitFile` calls on one listing (T048, unverified). The read scheduler cancels the older read of the same selection, so only a continuation after the cancel can keep a second patch. No run shows it.
 - Not appended: `requests.reset` drops the `readsSettled` waiters by design. A newer open or service session replaces their requests (`requests.ts`).
 - Not appended: R6 risks 1 and 3 stay unverified. In both cases Arbareto refuses where `ort` differs, so no data is at risk.
-- Open: code review finding F10 (R7 "Review fix round 901325be"). No 012 document states it, so converge cannot assess it.
+- Open: code review finding F10 (R7 "Review fix round 901325be"). No 012 document states it, so converge cannot assess it. Superseded 2026-12-01: the user dropped F10 (R7 "User decisions (2026-12-01)").
 
 ### T052 analyze (2026-11-29)
 
@@ -634,8 +635,19 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Cross checks: plan.md "Budgets" B1 to B8, spec SC-010, and the R7 budget columns agree. The held-back delete rule of spec FR-039 and SC-008 agrees with data-model §9 and R7 "T048 independent review".
 - Open (MEDIUM): T048 covered the product code only, not the test bodies or the WSL, packaged, and perf tests (constitution "Delivery Gates", one independent review).
 - Open (MEDIUM): T055 stays unticked, but its analyze ran. spec.md "Session 2026-11-25 (analyze)" records its findings and decisions.
-- Open (MEDIUM): code review finding F10 has no 012 record.
+- Open (MEDIUM): code review finding F10 has no 012 record. Superseded 2026-12-01: the user dropped F10 (R7 "User decisions (2026-12-01)").
 - Open (LOW): T069 cites `Workbench.tsx:1581`. A `requests` binding is now at line 1584. This run did not prove that it is the unused name. The T020 text "a stale earlier write that blocks the deletes" predates the narrower SC-008 wording "stops the whole run". The checklist items "Written for non-technical stakeholders" and "Success criteria are technology-agnostic" stay open.
+
+### Analyze of f3575f7f (2026-11-30)
+
+- E1: closed by tasks.md T084.
+- F1: closed by the "F1 (analyze 2026-11-30)" bullet of R7 "T075 to T081 runs" round 2.
+- F2: closed by the round 2 controls of R7 "T075 to T081 runs", each run alone.
+- C1: closed by the move of the R7 and R8 sections.
+- C2: closed by the R6 Event Timing row. T085 owns the check.
+- C3: closed by tasks.md T085.
+- C4: closed by the symbol names in tasks.md T078 and T080.
+- C5: closed by the tasks.md coverage row "FR-048, SC-010 (budgets)".
 
 ### G1 test review (2026-11-29)
 
@@ -666,15 +678,6 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Follow-up: the WSL capabilities `supplementary-group` (`id -G`) and `user-xattr` (the `SET_USER_TEST` setxattr exit code) replace the remaining "SKIP and pass" branches, and those cases also declare `distro-root`. The run of `revert-wsl` and `revert-wsl-files`, alone on Ubuntu-26.04, gave 32 pass, 0 fail, 0 skip. A flipped xattr assertion turned its case red.
 - The T049 packaged evidence predates both fixes (tasks.md T049).
 
-## R8 Windows path names (005 research R19)
-
-- Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.
-- 012 needs no new check. `listingReason` (`history-revert.ts`) refuses a row with reason `path` when `namesOf` fails on its path or old path. Only rows without a listing reason reach a Git process or a file call.
-- On a Windows host, `namesOf` applies `isWindowsComponent` (`windows-name.ts`). It refuses `\`, every `:`, and the empty, `.`, and `..` components. So it refuses every name that `windowsPathspecRefusal` refuses.
-- `namesOf` also applies these host rules on a WSL route. This is stricter than the hotfix rule, which exempts the WSL route. This round does not change it.
-- Evidence (T071): six crafted names and a rename from `sub\b` refuse `path` for the four file actions. No Git argv item, no stdin item, and no `fileFacts` call names them. With the `namesOf` check of `listingReason` off, 27 reviews give `GIT_FAILED` and the case is red.
-- The line actions need the shown patch of `readCommitFile`, which refuses these names (005 Δ3). Without a shown patch, `observeHistory` returns `STALE_SELECTION` before any Git process. This fact comes from a code read; T071 does not run it.
-
 ### T069, T082, and T083 runs (2026-11-29)
 
 - T069 scope: `SLASH`, `requests`, and the names in the test files that a "feature 002" commit added (`history-stale.test.ts` `trust`, `history-view.test.ts` `join`). The `readTrust` call stays; only its binding goes.
@@ -686,3 +689,431 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - 2026-11-29, `bun run test:contracts`: 7278 pass, 37 skip, 0 fail in 728 s.
 - 2026-11-29, control: `WINDOWS_NAME.backslash` set to the legal name `sub/b`. `history-revert-refusal.test.ts` gave 22 pass, 1 fail (the T071 case). After the restore from a scratch copy, the SHA-256 values are equal, and the file gave 23 pass, 0 fail.
 - 2026-11-29, T083 WSL run on `Ubuntu-26.04`, Git 2.55.0, alone on the host: `revert-facts.test.ts` gave 24 pass, 2 skip, 0 fail in 181 s. The L5 own group, L5 foreign group, and L8 xattr cases ran and asserted their facts. The skips are `acl-tools` (no `/usr/bin/setfacl`) and `git-lfs`. The `acl-tools` case is unverified.
+
+### T075 to T081 runs (2026-11-30)
+
+- Build: 3a82d7a4 plus the T075 to T081 test changes (no product change). `bun run build:service`, then `bun run package` (installer built, not run). App-folder copy A under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 14b6fb516009f7c812583976ee65937b059e986edfaf8e17f073867a083c9b22, `arbareto-git.exe` SHA-256 0fd22d73ecf63ab608f48820a5cffaccad8859387a77b2ca32355b5d3d887092.
+- Environment: `ARBARETO_APP_DIR` (copy A unless named), `ARBARETO_PROFILE_ROOT` and `ARBARETO_PERF_SAMPLES_DIR` in local scratch, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`. `ARBARETO_LIVE_INPUT` unset. No OS input. Text size 100%. WebView2 158.
+- Each test run started through the test gate and held the full-run lock. Each run printed `ORIGIN` with the copy and its SHA-256, and `ORIGIN` lines of the l9 worktree for the helpers.
+- Installed 0.1.5 app: before and after every run, `arbareto.exe` kept SHA-256 cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106.
+- T076: `history-revert-packaged.test.ts` gains the case "R on an added file deletes it through the shell fileDelete gate". Commit c2 adds `n.txt`. R on its row runs action 1, which deletes `n.txt` through `fileDelete` `permanent` under the `revert-files` marker. The case compares the index, the working files, and the absence of `n.txt` with `git revert --no-commit` on a copy.
+- T076 green, copy A, `-t "added file deletes it"`: 1 pass, 0 fail. Run reply `succeeded`, counts `reverted` 1.
+- T076 control (plan.md D13 mutation 8): the gate in `process_requests.rs` accepts only `Mutation::DeleteFiles`. Copy B of that build: `arbareto.exe` SHA-256 02165c7314e10f223911285e1e04a38afd81c1177639600af280bd41a67e6a85. The case is red: run reply `failed-with-effects`, the file `unstaged-only`. After the restore, `process_requests.rs` has its SHA-256 from before the control (8b1ce1de…).
+- T078: B5 could stop at a "Loading…" label. `HistoryViewMount` passes null entries while the workspace completeness is not `complete` (for example `limited` `WORKTREE_CHANGING`). `specialParts` then shows "Loading…", and that label differs from the clean label. The check now waits for the exact label `Working directory, Working tree clean | Index, <n> staged` (`HistoryView.tsx` `specialParts`). After each run, `git diff --cached --name-only -z` gives n paths and `git diff --name-only -z` gives none.
+- T078 control: the expected label names n + 1 staged files. The 1-file case is red: "a check did not hold within the limit".
+- T079: the perf file has an `afterEach` that stops each owned app and waits for its exit. `session()` refuses to start while an `arbareto.exe` process record exists (one app instance).
+- T079 proof: a failure injected into `session()` of the menu case, after the app start. The menu case is red; the log shows `STOPPED T046: 488` from `afterEach`; the next case starts and passes (1 pass, 1 fail).
+- T079 control: the same injection without `afterEach`. The next case is red: "another-instance: arbareto.exe runs as PID 30688" (0 pass, 2 fail). `afterAll` stopped that PID at the end.
+- T080: a key without an Event Timing entry no longer counts as 16 ms without proof. W3C Event Timing §3.9 "Dispatch pending Event Timing entries" handles the pending entries in order at each rendering update and queues only a duration of at least 16 ms. Each window ends with one F24 flush key. Its listener blocks the page for 50 ms, so its entry passes the threshold. The window waits up to 10 s for that entry. After it, a key without an entry took less than 16 ms. The line prints that key as `null` and counts it as its upper bound 16 ms. A missing flush entry fails the case. The Chromium source was not checked for this order.
+- T080 control: the flush key without the 50 ms block. The lines case is red: "the Event Timing entry of the flush key did not happen within 10000 ms". The refusal case has no probe window and passed; at session start, the flush entry still arrived without the block.
+- Limit (T080): an input below 16 ms has no real time in the Event Timing API. The same 16 ms fallback stays in `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, and `spelling-perf`. This round does not change them. T085 tracks the port.
+- T081: each session logs the Event Timing duration of the first History filter key and of the Escape after it. Runs: first key 72 to 88 ms, Escape 48 to 80 ms. The line is an observation only, so no control applies.
+- T077: new perf cases for the budgets that had no case. B1 and B2 from the row menu items of actions 1 and 3 (Shift+F10, Down, Enter). B1 and B2 to a refusal: S on the HEAD commit's own file. The review reply must be `failed`, `WORKBENCH_UNAVAILABLE`, `nothing-to-revert` (data-model §5 exact shortcut), and no confirmation opens. B5 after a revert of 2 selected lines in the History diff, with the SC-005 probe run. WSL B3 and B4: actions 1 and 3 on 100 merged files in the owned `Ubuntu-26.04` folder, with the SC-005 probe run.
+- T077 sizes: B2 has numbers only for 1 file and for 1,000 files without merges. The new Windows cases use 1 file. The WSL case uses 100 merged files; B3 and B4 give a number for any count.
+- Fast perf run, copy A, `-t "on 1 files|row menu items|own file refuses|2 selected lines"`: 4 pass, 0 fail, 136.5 s. Medians of 10 (ms):
+
+| Case | B1 | B2 | B4 | B5 |
+| --- | --- | --- | --- | --- |
+| Action 1, 1 file | 6.6 | 359.4 (500) | 1,012.5 (2,028) | 1,175.7 (1,500) |
+| Action 3, 1 file | 6.6 | 352.2 (500) | 1,005.1 (2,028) | 1,164.4 (1,500) |
+| Action 1 menu item | 11.1 | 329.4 (500) | - | - |
+| Action 3 menu item | 10.8 | 325.2 (500) | - | - |
+| Action 3 refusal | 10.4 | 323.5 (500) | - | - |
+| Revert 2 lines | 9.6 | 428.5 (500) | 1,073.1 (2,028) | 1,250.8 (1,500) |
+
+- WSL run, copy A, `-t "on WSL"`: 1 pass, 0 fail, 1,909.7 s. Medians of 10 (ms): action 1 B1 8.9, B3 23,336.2 (66,000), B4 49,078.8 (100,000). Action 3 B1 9.0, B3 23,829.6 (66,000), B4 49,245.7 (100,000). SC-005: review p95 at most 24 ms and max at most 40 ms; run p95 at most 16 ms and max at most 40 ms.
+- T077 controls, first round: B1 set to 5 ms and the T078 control ran in the same `-t` run (0 pass, 4 fail). Round 2 below repeats each control alone.
+- T075: the limit case logs the `before5sMedian` of every run and asserts run 11 minus run 0 against a test bound, not a budget. Rule: the highest drift recorded before round 2 plus one B7 retained budget (32 MiB), rounded up to whole MiB. Recorded drifts before this round (R7 "T046 reruns after the harness fix" and "T049 packaged run"): action 3 306.5 and 267.0 MiB, action 1 274.0 and 300.4 MiB. Bound: 339 MiB. The bound waits for a user decision. It does not explain the undiagnosed rise of about 290 MiB over the first 4 to 5 runs (R7).
+- The limit and B8 loops call the Git label check after `growth()`, so a `git diff` index refresh stays out of the retained window.
+
+Round 2 (2026-11-30, after commit f3575f7f):
+
+- Test edits before the run (analyze 2026-11-30 E1, task T084): the B8 loop records `r.busy` and asserts B1 for Shift+R and Shift+S. A new 1-file case measures B1 and B2 for Shift+R and Shift+S and closes each confirmation with Escape. B2 covers files up to 1 MiB, so the 1 GiB B8 file has no B2 check.
+- Build: f3575f7f, `bun run build:service`, then `bun run package`. The build replaced the mutation 8 binary in `target`. App-folder copy C under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 19559c545dc230e4e41092112ca452c6653836cac466f352160d8ee6530d794d, `arbareto-git.exe` SHA-256 0fd22d73ecf63ab608f48820a5cffaccad8859387a77b2ca32355b5d3d887092. Copy A is deleted.
+- One gate wait, then one full-run lock for all six runs below. No other test ran on the host. Each run printed `ORIGIN` with copy C. The installed 0.1.5 `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+- Full run, `bun test tests/windows/history-revert-perf.test.ts` (no filter): 11 pass, 1 fail, 17,269 s. The fail is the action 3 limit case on the T075 drift only (354.4 MiB, bound 339 MiB). Every other check of that case held.
+- Medians of 10 (ms): 1 file B1 7.3 and 6.7, B2 355.3 and 341.6 (500), B4 977.0 and 985.1 (2,028), B5 1,139.8 and 1,145.5 (1,500). 100 files B4 2,424.3 and 2,397.3 (4,800). 100 merged files B3 4,887.4 and 4,933.0 (8,500), B4 6,584.5 and 6,572.8 (13,300). 1,000 files B2 1,367.5 and 1,352.1 (3,000), B4 16,772.8 and 16,544.5 (30,000). 10,000 files B4 229,357.1 and 234,074.1 (282,000). The first value is action 1, the second action 3.
+- Medians of 10 (ms), T077 and T084 cases: menu items B1 11.8 and 11.5, B2 329.1 and 322.5. Refusal B1 10.3, B2 317.8. Shift+R and Shift+S on 1 file B1 10.7 and 10.6, B2 330.2 and 322.6 (500). Lines B1 10.0, B2 414.7, B4 1,064.9, B5 1,220.5 (1,500). WSL 100 merged files B1 9.0 and 9.3, B3 22,968.4 and 23,012.8 (66,000), B4 48,659.4 and 48,490.9 (100,000).
+- B6: action 1 stop median 20.9 ms (1,000), outcome max 315.3 ms (5,000). Action 3 stop median 18.3 ms, outcome max 41.0 ms.
+- B7: growth from the median per run, action 1 79.9 to 171.4 MiB, action 3 69.4 to 181.3 MiB (run 0 budget 400, later runs 320). Retained from the median at most 11.7 MiB (budget 32). Every run is within its B7 bound.
+- B8: action 2 median 14,236.2 ms, action 4 13,935.2 ms (30,000). Service growth at most 32.3 and 37.7 MiB (64). B1 on the 1 GiB file 7.3 and 7.6 ms (100).
+- SC-005: 30 probe windows, p95 at most 40 ms and max at most 40 ms (targets 100 and 500). History filter warm-up: first key 80 to 96 ms, Escape 64 to 80 ms.
+- T075 drift (`before5sMedian` run 11 minus run 0): action 1 217.9 MiB (baselines 1,380.0 to 1,597.9 MiB). Action 3 354.4 MiB (baselines 1,433.0 to 1,787.4 MiB); run 11 alone rose 117.1 MiB over run 10. Action 3 misses the 339 MiB test bound. The cause is not diagnosed. T075 stays open: the bound and this miss wait for a user decision.
+- T075 control: no `freshNetwork` before each marks cycle (limit run loop) and RUNS 2. Action 3 limit case red: "action 3 (S) limit: T075 drift 431.6 MiB" after 3 cycles (baselines 1,328.1, 1,514.2, 1,635.0, 1,759.8 MiB).
+- T077 WSL control: `b3MergeWsl` 2 s + 64 ms per merged file and RUNS 1. The WSL case is red: "action 1 (R) on WSL, 100 merged files: B3 23811.5 ms" and the same for action 3 (the B4 lines follow, because B4 includes B3).
+- T078 control alone: the 1-file case of `SIZES` waits for `stagedLabel(size.n + 1)`. Red: "a timed step is not valid: … a check did not hold within the limit".
+- T077 control alone: `B1_BUSY_MS` 5. Red: "action 1 (R) menu: B1 12.3 ms", "action 3 (S) menu: B1 11.2 ms", "refusal: B1 10.1 ms", "lines: B1 9.7 ms" (0 pass, 3 fail).
+- T084 control: `B1_BUSY_MS` 5. Red: the 1-file case "action 2 (Shift+R): B1 11.8 ms", "action 4 (Shift+S): B1 10.3 ms"; the B8 case "action 2 (Shift+R): B1 7.7 ms", "action 4 (Shift+S): B1 7.8 ms" (0 pass, 2 fail).
+- After each control the perf file had its SHA-256 from before the control (6589db0e…).
+- F1 (analyze 2026-11-30): the exact-label wait of T078 and the flush key of T080 ran green in every case of the full run: 1, 100, 100 merged, and 1,000 files, the limit cases of both actions, B8, and the T077 and T084 cases. The red action 3 limit case passed every label wait and every flush wait; only the T075 assertion failed.
+
+### T085 runs (2026-11-30 to 2026-12-01)
+
+R6 check (source read, no page probe):
+
+- Source: Chromium `third_party/blink/renderer/core/timing/`, branch 8127 (M158, 158.0.8127.107; chromiumdash milestone 158) and main (160.0.8195.0). Both have the same chain. The host WebView2 runtime is 158.0.4370.45.
+- `WindowPerformance::EventTimingProcessingStart` appends each entry to `event_timing_entries_` at processing start, so the queue holds the dispatch order. Each entry gets the current `frame_index`, which only grows.
+- `WindowPerformance::TryFlushEventTimingQueue` reports from the front of the queue only. It takes the entries of the first frame index, stops if one of them is not ready, and erases them after the report.
+- `WindowPerformance::FlushEventTiming` rounds each duration to 8 ms. `ReportEventTimingToPerformanceTimeline` then calls `Performance::NotifyObserversOfEntry` for each entry.
+- `PerformanceObserver::CanObserve` passes an `event` entry only when its duration is at least `max(16, durationThreshold)`. `EnqueuePerformanceEntry` appends it, and `Deliver` hands over the whole queue.
+- `EventTimingProcessingStart` sets the creation time from `event.PlatformTimeStamp()`. Both branches state that this time must match `event.timeStamp` exactly, so the `e.start === timeStamp` match is exact.
+- Result: when the flush key entry arrives, every earlier key entry is already reported. A key without an entry has a rounded duration below 16 ms, so its real duration is below 12 ms. The 16 ms upper bound holds.
+- Limit: Edge does not publish its changes to the Chromium fork, so this check does not cover them.
+
+Port:
+
+- New helper `tests/windows/event-timing.ts`, taken from the T080 code of `history-revert-perf.test.ts`. It holds the page statements (keydown observer and F24 flush listener), the CDP F24 press, and the 10 s flush wait. A missing flush entry fails the case.
+- The flush listener runs first and stops the F24 event, so no key log, `arm` step, or product listener sees it.
+- Before the flush press, the helper waits two animation frames and 50 ms. So no probe key shares the F24 frame and its presentation time.
+- Each SC-005 line prints the `null` count and a `late` count: keys whose entry arrived only after that wait. A late key is one whose number moved, because the old code counted it as 16 ms.
+- Users: `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, `spelling-perf`, and `history-revert-perf`. Each prints an `ORIGIN` line for the helper.
+- `inspection-perf` and `remote-delete-perf` now read `ARBARETO_APP_DIR` (`findInstalledApp(readAppFolder)`, the b0a89a11 change of `commit-menu-perf`). `spelling-perf` gets its app from `spelling-app.ts`, which still reads only the uninstall entry. Note: T086 changed this; with `ARBARETO_APP_DIR` set, `spelling-app.ts` now resolves the app-folder copy.
+
+Build and environment:
+
+- Build: 6d6925e9 plus the T085 test edits (no product change). `bun run build:service`, then `bun run package`. App-folder copy D under `%LOCALAPPDATA%`: `arbareto.exe` SHA-256 8ae8d96865a36620384d788fbaddf8d1e1a965e7116d7aaa85707ff490ea6669, `arbareto-git.exe` SHA-256 0fd22d73ecf63ab608f48820a5cffaccad8859387a77b2ca32355b5d3d887092.
+- `ARBARETO_APP_DIR` copy D, `ARBARETO_PROFILE_ROOT` and `ARBARETO_PERF_SAMPLES_DIR` in local scratch, `ARBARETO_WSL_DISTRO=Ubuntu-26.04`, `ARBARETO_PERF_CACHE` and `ARBARETO_DICTIONARY_CACHE` the persistent caches. `ARBARETO_LIVE_INPUT` unset. No OS input. The text size was not read. One gate wait and one full-run lock for all runs up to the `revert-perf` rerun; the `commit-menu-perf` M-R rerun had its own gate wait and lock.
+- During the full `commit-menu-perf` run, a `tsc --noEmit` and a recursive listing of the profile folders ran on the host. By the SC-011 line count, both ran before the M-R case.
+- Installed 0.1.5 app: `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+
+Runs:
+
+| Command | App | Result | Minutes |
+| --- | --- | --- | --- |
+| `history-revert-perf`, `-t "on 1 files\|row menu items\|own file refuses\|Shift\+R and Shift\+S on 1 file\|2 selected lines"` | copy D | 5 pass, 0 fail | 2.6 |
+| `inspection-perf` (full) | installed cb12f5bb | 9 pass, 1 skip, 1 fail | 14.6 |
+| `spelling-perf` (full) | installed cb12f5bb | 87 pass, 1 skip, 2 fail | 115.5 |
+| `remote-delete-perf` (full) | installed cb12f5bb | 7 pass, 0 fail | 14.4 |
+| `commit-menu-perf` (full) | copy D | 7 pass, 1 fail | 58.1 |
+| `revert-perf` (full) | copy D | 5 pass, 1 fail | 128.0 |
+| `inspection-perf` (full), after the `ARBARETO_APP_DIR` fix | copy D | 9 pass, 1 skip, 1 fail | 13.3 |
+| `remote-delete-perf` (full), after the `ARBARETO_APP_DIR` fix | copy D | 7 pass, 0 fail | 14.0 |
+| `revert-perf`, `-t "on the 1 MiB file with a 2,000-line diff"` | copy D | 1 pass, 0 fail | 2.6 |
+| `commit-menu-perf`, `-t "SC-010d, SC-011 on M-R"` (also matches the WSL M-R record case) | copy D | 0 pass, 2 fail | 28.6 |
+
+- Fault: `inspection-perf`, `spelling-perf`, and `remote-delete-perf` ignored `ARBARETO_APP_DIR` and started the installed app (8, 265, and 7 starts). Each session used its own `appEnv` profile root. The installed folder and the default profile folders got no write in the run window. These three runs do not count for T085. Before the copy reruns, a run with a filter that matches no case printed `ORIGIN` with copy D for both fixed files and started no app. Each copy rerun also had a guard that stops the run when the first app `ORIGIN` line does not name copy D.
+- Copy D rerun of `inspection-perf`: the same Q32 window is red: 19 inputs, 5 null, 0 late, p95 200 ms, max 200 ms (first input 200 ms). Every other case held.
+- Copy D rerun of `remote-delete-perf`: green. SC-009a p95 14.1 ms (100). SC-009b medians 242.0 and 288.8 ms (500). SC-009c 670.3 ms (1,500), SC-009d 836.9 ms (2,000). SC-009e windows p95 at most 56 ms, max at most 96 ms, `late` 0 in 48 windows.
+- `history-revert-perf` fast cases: SC-005 windows p95 at most 24 ms, max at most 24 ms. First History filter key 72 to 88 ms, Escape 64 to 80 ms. `late` 0 in every window.
+- `inspection-perf` (installed app) red: Q32 SC-009 "the name-case preview": 19 inputs, 11 null, 0 late, p95 176 ms (target 100), max 176 ms. The 176 ms is the first input and has a real entry. The f017 run of the same binary had 160 ms in this window (005 research.md "T108 and T124 in f017", 001 research.md "WebView2 158 input delay (T425)"). The "open of 100,000 untracked rows" window did not run, because this window failed first.
+- `spelling-perf` (installed app, not rerun on copy D) red: Q27 FR-028 "a 64 KiB round": 1 input, 128 ms (target p95 100 ms). "A Ukrainian load": 8 inputs, 5 null, 0 late, p95 312 ms, max 312 ms. f017 had 224 ms and 280 ms in the same windows (006 research.md "v0.1.5 full run f017"). The suggestion-list window did not run, because the round window failed first.
+- `remote-delete-perf` (installed app): every SC-009e window held, p95 at most 56 ms, max at most 104 ms. `late` 0 in 48 windows.
+- `commit-menu-perf` red: "SC-010d, SC-011 on M-R". Medians (budget 2,000 ms): Cherry-pick 2,794.9 ms (every-run max 12,423.3 ms), Revert 4,937.8 ms (warm-up 43,787.3 ms, 63.9 CPU s), Abort 2,026.8 ms, Continue 3,317.0 ms. Hard 3,802.3 ms (4,000) and the detached checkout 2,017.8 ms (4,000) held. SC-011 Cherry-pick run 9: p95 504 ms, max 728 ms; Revert run 1: p95 184 ms. Every other case held, among them SC-010a p95 21.9 ms (100), SC-010b medians 21.6 to 251.3 ms (300), SC-010c 726.8 ms (1,000), and the M SC-010d medians 581.9 to 659.9 ms. The A/B below and "T087 root cause and fix" exclude the port and give the cause for the M-R medians. Nearly every M-R input has an entry (at most 1 null per window), so the 16 ms bound plays no part. `late` 0 in 202 windows.
+- `revert-perf` red: "SC-007, SC-011: on the 1 MiB file with a 2,000-line diff". After the probed lines run, the test wrote the HEAD bytes of `rv/a/big.txt`, and the row did not leave within 60 s, also after F5 ("the clean text file did not happen within 60000 ms"). The read replies succeeded, and the status line showed "The file changed outside Arbareto. The view shows the new version." The cause is not diagnosed. It is not the T049 SC-011 miss: every SC-011 window of the case held (p95 at most 80 ms). The case alone on copy D passed: 1 pass, SC-011 p95 at most 96 ms, `late` 0 in 8 windows.
+- `revert-perf` held cases, medians of 10: Revert file of 100 files 2,936.3 ms (4,800); all unstaged of 1,000 files confirmation 543.1 ms (3,000), run 16,422.6 ms (30,000); 10,000 files 218,243.5 ms (330,000); Cancel text 144.9 to 175.7 ms, outcome max 1,631.6 ms (5,000); 1 GiB binary 11,614.8 ms (30,000); WSL 1,000 files 237,222.0 ms (322,000). Limit growth: run 0 peak 300.1 MiB (400), retained 61.4 MiB (164); later runs peak at most 154.2 MiB (320). SC-011: every window held, p95 at most 96 ms, max at most 200 ms. `late` 0 in 18 windows.
+- `commit-menu-perf` M-R rerun alone: red again, so the miss repeats. Medians: Hard 3,389.1 ms (4,000), Cherry-pick 1,526.5 ms (2,000), Revert 7,318.7 ms (max 56,460.8 ms), Abort 8,741.2 ms (max 52,930.6 ms). The Continue step then missed the 60 s step limit ("a check did not hold within the limit"). SC-011 Revert run 10 and Continue run 4: p95 920 ms, max 1,480 ms; Abort run 1: p95 976 ms. The WSL M-R record case also missed the 60 s step limit at a Revert step. `late` 0 in 77 windows.
+- `revert-perf` 1 MiB case: the refresh wait failed in the step right after the new flush press, in 1 of 2 runs. No A/B run excludes the port for that wait.
+- Numbers that moved: `late` was 0 in every window of every run, on both apps. No SC-005 number moved because the unproven 16 ms fallback is gone; 16 ms stays as the proven upper bound.
+- 6d6925e9 changes only a comment of the perf file (`history-revert-perf.test.ts` SHA-256 6589db0e… → 1ba94c98…).
+
+A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
+
+- Copy R: the RC build of 2157e842, copied read-only from the l5 build output. `arbareto.exe` SHA-256 b6d18b46…, `arbareto-git.exe` SHA-256 d7948511….
+- Copy D: 6d6925e9. `arbareto.exe` SHA-256 8ae8d968…, `arbareto-git.exe` SHA-256 0fd22d73….
+- Both copies ran on WebView2 158.0.4370.45 with harness be277bd5, on the same host with the same fixtures. Order: R, D, R.
+- Medians in ms (budget 2,000; Hard 4,000):
+
+| Run | Result | Hard | Cherry-pick | Revert | Abort | Continue |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | pass | 3,365 | 784 | 705 | 483 | 850 |
+| D | fail | 3,370 | 1,349 | 2,066 | 1,360 | 2,628 |
+| R3 | pass | 3,407 | 766 | 679 | 474 | 843 |
+
+- Gap from the `run_workbench` or `sync` reply end to the `open_history` send: R 32 to 99 ms median per action. D: Cherry-pick 662 ms, Revert 1,423 ms, Abort 900 ms, Continue 1,664 ms (max 3,370 ms). Hard: about 24 to 53 ms on both copies.
+- Result: the M-R miss comes from the product code between 2157e842 and 6d6925e9, not from WebView2 .45 or the host. The page and the service sidecar differ between R and D, so they count as one variable.
+- Root cause and fix: R7 "T087 root cause and fix".
+
+T085 stays open:
+
+- `spelling-perf` has no copy D run yet; T086 fixed the app resolution.
+- Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone; fixed by T087, green on the fix copy and on fix2, R7 "T087 root cause and fix" and "T088"), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
+- After T087, copy D no longer represents the product. The open T085 runs use a copy with the T087 fix.
+- Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` suggestion-list window, because an earlier window of the same case failed. `history-revert-perf` ran only its 5 fast cases after the helper change.
+
+Control (shared helper):
+
+- Mutation: the flush listener without the 50 ms block. `revert-perf`, `-t "Revert file of 100 files"`, copy D: 0 pass, 1 fail, "the Event Timing entry of the flush key did not happen within 10000 ms" (`closeWindow`, `revert-perf.test.ts:255`).
+- After the restore, `event-timing.ts` had its SHA-256 from before the control (a54e432a…).
+
+### T087 root cause and fix (2026-12-01)
+
+Evidence (packaged app-folder copies, WebView2 158.0.4370.45, logs in local scratch):
+
+- Split copy: fb64f812 with only `revert={historyRevert}` removed from the History `CommitChanges` call (`Workbench.tsx`). It passed `commit-menu-perf -t "SC-010d, SC-011 on M-R"` 2 of 2. Copy D failed between these two runs.
+- Medians, split against D: Cherry-pick 711 to 726 against 1,260 ms; Revert 721 against 1,842 ms; Abort 477 to 496 against 1,798 ms; Continue 836 to 865 against 2,737 ms. Hard was 3.3 s on all copies.
+- Gap from the reply end to the `open_history` send: split 23 to 101 ms, D 603 to 1,614 ms. Hard: 20 to 29 ms on all copies.
+- The probe input flood is necessary. Without probe input, D is as fast as the split copy.
+- Variants: a memo of the whole prop chain did not help, so identity churn is not the cause. `lineActions={undefined}` recovers. Only the per-hunk `hunkAction` annotation row of `@pierre/diffs` matters. Line selection, the selected-hunk mark, `patchRows`, the sticky rule (`position: static` through `unsafeCSS`), and the menu button do not matter.
+- Layout pass (untraced `Performance.getMetrics`, 200 History filter keys at 10 ms, mean per pass): on M-R, D 1.51 ms and split 1.06 ms. With `contain: strict` on the diff scroller (the Pierre `Virtualizer` outer div of `PatchView.tsx`), both fall to about 0.63 ms.
+- Scaling without containment: the pass grows with the diff size on every build, the RC build too. The split copy gives 2.4 to 2.9 ms on a 10-hunk, a 50-hunk, and a 2,000-line diff. The 012 annotation row adds only 0.04 to 0.45 ms. With containment, every case gives 0.42 to 0.46 ms.
+- Commit view: 0.11 ms per pass with and without containment. This shows no Commit view gain, only no breakage.
+- Variant V11 (the fix below), 3 rotated Revert-only probe rounds, gap medians: D 1,092 ms, split 59 ms, V11 19 ms. V11 typing p95 40 ms.
+- V11 geometry, menu placement, and tooltip placement were equal to D in History and in the Commit view.
+- V11: `history-revert-packaged -t "FR-022a, plan.md D10 and D12"` and `revert-packaged -t "SC-006, US1 by keyboard|T424 held index"` passed.
+- Not traced: why a History filter key lays out the diff at all.
+
+Root cause:
+
+- Without `contain: strict` on the History diff scroller, the layout pass of a History filter key grows with the diff. With it, the pass stays at 0.42 to 0.63 ms. Which part of `strict` (size, layout, or paint) matters was not measured. Why a filter key lays out the diff is not traced.
+- fecbe41d added the `hunkAction` annotation row to the History diff (`git log -S`). On M-R this row raises the pass enough to miss SC-010d and SC-011 under the probe input.
+- Cleared: 901325be, a595f619, c75c4c21, and 95972b2a. The split copy keeps all four and passes.
+
+Fix: `PatchView.tsx` gives the `Virtualizer` outer div `style={{ contain: "strict" }}`. The parent layout sets the size of this div.
+
+Result (2026-12-01): the fix recovers M-R. The removed fix (copy D) is red. The constrained profile result below kept T087 open until T089. T087 control: copy D (containment removed). T088 control: the packaged case, red on the 933a6ad4 copy.
+
+- Guard: `tests/contracts/static-frame.test.ts` "the diff scroller has strict containment" reads the `Virtualizer` line of `PatchView.tsx`. No DOM test renders Pierre, because Pierre needs the Vite build. The packaged CDP read below checks the computed value.
+- Guard control: without the style, the case is red (7 pass, 1 fail). After the restore, `PatchView.tsx` had its SHA-256 from before the control (4edf41dc…).
+- Fix copy: built from l9 at fb64f812 plus the fix, under `%LOCALAPPDATA%`. `arbareto.exe` SHA-256 b7deac2d…, `arbareto-git.exe` SHA-256 0fd22d73… (equal to copy D).
+- Copy D as the control: `git diff 6d6925e9 fb64f812` changes only `specs/` and `tests/windows/`. So copy D is the fix copy without the fix.
+- Computed `contain` on the diff scroller through CDP: fix `strict` in History and in the Commit view; copy D `none` in both.
+- Environment: WebView2 158.0.4370.45, one gate wait and one full-run lock for the build and all runs. `ARBARETO_LIVE_INPUT` unset, no OS input, scratch profile. A dry run with a filter that matched no case printed `ORIGIN` with the expected copy before each copy's runs. Each run had the guard on the first app `ORIGIN` line.
+- Installed 0.1.5 app: `arbareto.exe` kept SHA-256 cb12f5bb… before and after.
+
+`commit-menu-perf -t "SC-010d, SC-011 on M-R"`, order fix, D, fix. The filter also matches the WSL M-R record case, which has no budget.
+
+| Run | Result | Hard | Cherry-pick | Revert | Abort | Continue | Detached checkout | Minutes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| fix 1 | 2 pass, 0 fail | 3,358 | 742 | 675 | 435 | 784 | 2,046 | 28.7 |
+| D | 1 pass, 1 fail | 3,399 | 1,296 | 1,903 | 1,665 | 2,452 | 1,973 | 39.7 |
+| fix 2 | 2 pass, 0 fail | 3,371 | 728 | 651 | 445 | 783 | 2,053 | 28.5 |
+| R (A/B R1) | pass | 3,365 | 784 | 705 | 483 | 850 | 2,034 | 28.8 |
+
+- Medians in ms. Budgets: Hard and the detached checkout 4,000; the other actions 2,000.
+- Smallest margin on the fix: Hard 629 ms; the 2,000 ms actions keep at least 1,215 ms. The fix is at or below copy R on every 2,000 ms action.
+- D failed on the M-R case: Continue 2,452 ms (2,000). Revert 1,903 ms kept only 97 ms.
+- Gap medians from the reply end to the `open_history` send, Cherry-pick, Revert, Abort, Continue: fix 1 17.5, 24.3, 23.7, 23.7 ms; fix 2 12.9, 20.2, 23.0, 22.5 ms; D 627.9, 1,346.9, 1,120.5, 1,501.2 ms; R 76.4, 46.4, 54.5, 64.6 ms.
+- SC-011 (p95 100 ms, max 500 ms per window): fix p95 at most 48 ms, max at most 112 ms. D p95 at most 88 ms, max at most 144 ms. R p95 at most 64 ms.
+
+Rendering checks on the fix copy, through CDP page input only, with copy D run the same way:
+
+- History M-R: scroller 460x226 at 820,542, equal to its parent and to copy D.
+- Dock splitter drag of 200 px up on a 2,000-line diff: the scroller grew from 226 to 426 px with its pane, and back.
+- Changed-files splitter drag: the scroller width followed the pane (460, 508, 388 px).
+- Re-windowing: at scroll offsets 40,000 and 60,000, the rendered rows covered the whole viewport at both heights. Visible rows went from 12 to 22 with the taller pane. The line numbers at offset 60,000 were 999 to 1,020.
+- Wide lines: scroll width 4,412 px for a client width of 373 px. `scrollLeft` 300 applied, and the first line number stayed at the scroller's left edge.
+- Commit view: scroller 992x500 at 288,92.
+- Every value above is equal on copy D. These checks ran in the wide profile at the default window size.
+- The rendered row count did not change with the pane height (100 rows at the top of the long diff). The pass criterion is viewport coverage at deep scroll offsets, not a changed row range.
+- Narrow profile: read on fix2 under T088 (the scroller equals its parent, and line 2,000 is reachable). Not checked here: forced colours, the Light theme, and WSL. `CommitChanges.tsx` renders its `PatchView` without hunk actions only when `revert` is undefined. Workbench passes `historyRevert`, which is undefined only without an open repository; then no diff shows.
+
+Constrained profile (CDP `Emulation.setDeviceMetricsOverride` 900x760, History "Changes" tab, fix and copy D):
+
+- The History Dock section is `flex: 0 0 auto` with no height in this profile (`Workbench.tsx` constrained branch). So the History diff scroller takes its height from content. This is the case the caller audit had to exclude, and it was found only after the runs.
+- Fix: the scroller is 165 px high on M-R, 35 px on the 2,000-line diff, and 43 px on the wide-line diff. It scrolls, and the rows cover its viewport.
+- Copy D: the scroller takes its full content height, 1,214 px on M-R and 80,034 px on the 2,000-line diff (4,000 line numbers rendered), past the 760 px window. The root does not scroll, so rows below the window are out of reach. Copy D then missed a later History step ("the HEAD row … did not happen within 60000 ms").
+- Commit view in this profile: 900x350 on both copies.
+- Result: the fix changes the constrained History diff from an unbounded height to a small, scrolling one. Neither is a designed size. This decision kept T087 open until T089.
+
+Functional packaged files on the fix copy (all cases, `ORIGIN` names the fix copy, SHA-256 b7deac2d…):
+
+- `history-revert-packaged.test.ts`: 13 pass, 2 skip, 0 fail. The skips are the 150% and 225% text size cases.
+- `revert-packaged.test.ts`: 8 pass, 4 skip, 0 fail. The skips are the 150% and 225% text size cases and the full-volume and read-only-volume cases (missing host capabilities).
+
+Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,279 pass, 37 skip, 0 fail.
+
+The T087 copy R control is a fresh run of 2026-12-01 on copy R: see R7 "T088", `commit-menu-perf` table.
+
+### T088: constrained History Dock height while the Changes tab is open (2026-12-01)
+
+Facts:
+
+- `chooseProfile` (`profiles.ts`) selects the constrained profile below 960 DIPs width, for an unmeasured header, or below `layoutFloor(...)`.
+- In that profile, the History Dock was `flex: 0 0 auto` with `minHeight: reducedPaneMin`. The History section took the rest. So the Dock took its content height.
+- RC (copy R): with the "Changes" tab open, the Dock grew to the full diff height, the History list got 0 px, and lower diff rows were out of reach. On 933a6ad4 (T087 `contain: strict`) the diff was bounded but had no designed size: the scroller was (file list height − 32) / 2, 165 px on M-R and 35 px on the 2,000-line diff. The History list then varied by commit: 155 and 415 px.
+- `historyFit` (`profiles.ts`) computes the 220 DIP list minimum. Its result went into the pane props (`historyListMin`), but nothing read it.
+- Plan text: 001 plan.md "Constrained sizes" row: each pane keeps its minimum and scrolls inside its own bounds; the work area never grows to the full diff height. 001 plan.md: the History list takes the rest, at least 220 DIPs, then shrinks to one row. 005 plan.md D3 gave the Changes tab no height.
+
+Decision (main session default; the user can veto it): only while the constrained Dock shows the History "Changes" tab, the History section gets `flex: 0 0 auto` and the height `paneHeading + historyFit(...).listMin`. The Dock gets `flex: 1 1 0` and keeps `minHeight: reducedPaneMin`. Every other constrained state keeps the old styles: the Commit tab, blame, and the docked integrate and add-worktree panels. T089 later changed the Commit tab (see "T089"). The wide and narrow profiles, the Commit view, and the file list `max-h-[50%]` cap do not change. 005 plan.md D3 "Layout" records the rule.
+
+Side effect, open to user veto: the details tab now survives a remount (see below). Shape: `Workbench.tsx` holds the tab in `detailsTab` and passes `tab` and `onTab` to `ViewCommitDetails`, as it already does for `width` and `onWidth`. The `Tabs` root is controlled. Effect: the open tab now stays across a remount of the tabs (a blame round trip, a non-commit row, a profile switch). Before, the tabs reset to "Commit". No contract test pinned that reset. The unused `historyListMin` pane prop stays as it was.
+
+Tests:
+
+- `tests/contracts/workbench-mount.test.tsx` "T088": at 960x640 (constrained), Commit tab, then Changes tab, then Commit tab. It checks the inline `flex`, `height`, and `minHeight` values of both sections. Control: with the old Dock style restored, the case is red (0 pass, 1 fail). After the restore, `Workbench.tsx` had its SHA-256 from before the control (9ac41df5…).
+- `tests/windows/inspection-packaged.test.ts` "012 T088": this file holds the 005 History packaged cases (the constrained tab manual line, T105 diff scrolling). The case builds M-R with `ensureMr` and `copyMr` (`commit-menu-fixture.ts`) and adds a 2,000-line commit. The expected History height comes from `metrics` and `historyFit` of `src/frontend/layout/profiles.ts` with the page density and text scale.
+
+Copies and environment: fix2 is built from l9 at 933a6ad4 plus the T088 change. `arbareto.exe` SHA-256 c61634b6…, `arbareto-git.exe` SHA-256 0fd22d73… (unchanged). One gate wait and one full-run lock for the build and all runs. A dry run with a filter that matched no case printed `ORIGIN` with the expected copy before each copy's runs; each run had the guard on the first app `ORIGIN` line. `ARBARETO_LIVE_INPUT` unset, no OS input, scratch profile, no WSL. Installed 0.1.5 app: `arbareto.exe` kept SHA-256 cb12f5bb… before and after. Logs in local scratch.
+
+Packaged case (CDP `Emulation.setDeviceMetricsOverride` 900x760, compact, text scale 1, expected History height 32 + 220 = 252 px):
+
+- Control "layout fix removed, containment kept" (fix copy, 933a6ad4): red. M-R: History 154.8 px, Dock 459.6 px, scroller 165.4 px, `contain: strict`. The case stops at the first commit.
+- fix2: green (1 pass). M-R: History 252 px, Dock 362.4 px, scroller 116.8 px, end reached. 2,000 lines: History 252 px, scroller 162.8 px, line 2,000 visible after a scroll to the end. Dock bottom 728 px (status bar below), document 760/760 on both.
+- fix2 Commit tab: History `1 1 0px` 328.1 px plus Dock `0 0 auto` 286.3 px equal the column (614.4 px).
+- Short windows on fix2 (in the case): 720x480 (src-tauri `min_inner_size`, `NATIVE_MINIMUM`): History 252 px, Dock 82.4 px, document 480/480. 900x799 (one DIP below `layoutFloor("narrow", 1, compact, 1)` = 800): History 252 px, Dock 401.6 px, scroller 202 px, document 799/799. 900 DIPs wide is constrained at any height, so this size tests no profile edge; the T089 round moved it to 960x799 (see "T089"). At both sizes `historyFit` keeps 220, because compact at 100% text leaves room. No supported compact size at 100% text reaches the shrink.
+
+Recorded CDP reads on fix2 (scratch case, not tracked):
+
+- Shrink below the supported minimum: 720x400 History 198 px (32 + 166, `historyFit`), Dock 58 px; 720x340 History 138 px (32 + 106), Dock 58 px. Document equal to the window in both.
+- 720x480 with References expanded: the references section 58 px, History 252 px, Dock 58 px, Dock bottom 449 px against the column bottom 448 px (1 px under the status bar). `historyFit` budgets the collapsed references row only.
+- Narrow profile (1000x900, 004 plan.md narrow profile): the scroller equals its parent (180x226 px), and line 2,000 is visible after a scroll to the end.
+- Constrained wide-line diff (900x760): scroll width 5,770 px for a client width of 885 px; `scrollLeft` reached 4,884.8 px (the end). The scroller stays inside the Dock.
+- Constrained Commit tab with a 200-line commit message: red. The Dock is 4,167 px high, the History list 0 px, and the body bottom is 4,280 px in a 760 px window. The body has `overflow: auto`, but its scroll height equals its client height, so it does not scroll. The Commit tab keeps the old Dock style by the decision, so the same result holds on 933a6ad4 and RC. This needs a user decision.
+- At 720x480 the Changes tab diff scroller is 0 px high: the Dock holds the tab row and the file list only.
+- Computed `contain` is `strict` on the scroller in History and in the Commit view.
+
+`commit-menu-perf -t "SC-010d, SC-011 on M-R"` (fix2, then copy R as a fresh control). Medians in ms; budgets Hard and the detached checkout 4,000, the others 2,000. Without `ARBARETO_WSL_DISTRO`, the WSL record case skips.
+
+| Run | Result | Hard | Cherry-pick | Revert | Abort | Continue | Detached checkout | Minutes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| fix2 | 1 pass, 1 skip (WSL record case, no distro set) | 3,394 | 730 | 660 | 457 | 787 | 2,020 | 7.8 |
+| R (fresh) | 1 pass, 1 skip (WSL record case, no distro set) | 3,459 | 787 | 717 | 483 | 822 | 2,034 | 7.9 |
+
+- Gap medians from the reply end to the `open_history` send, Hard, Cherry-pick, Revert, Abort, Continue: fix2 20.3, 17.8, 18.2, 24.8, 22.3 ms; R 38.3, 66.5, 63.9, 58.8, 47.6 ms.
+- SC-011 (p95 100 ms, max 500 ms per window): fix2 p95 at most 56 ms, max at most 88 ms; R p95 at most 56 ms, max at most 88 ms.
+
+Whole files and constrained cases on fix2:
+
+- `history-revert-packaged.test.ts`: 13 pass, 2 skip, 0 fail. `revert-packaged.test.ts`: 8 pass, 4 skip, 0 fail. The skips are the same as on the fix copy.
+- A grep of `tests/windows` for the constrained profile or the History Dock found: `inspection-packaged` "012 T088" (above), `submodule-tree-packaged` "T164 (1)" (constrained 960x640 sidebar), and `workbench-packaged` "004 plan Top bar row" (the 900 CSS px header control). Both ran: 1 pass each. `spelling-packaged` uses the constrained branch only at 225% text; it did not run.
+
+Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,280 pass, 37 skip, 0 fail. The packaged cases ran from the l9 tree with the comment-only edits made after the runs.
+
+Not checked: comfortable density, 150% and 225% text, forced colours, the Light theme, and WSL.
+
+Result of this round: the Changes tab layout passed every check. The constrained Commit tab read was red; T089 fixes it.
+
+### T089: constrained Commit tab height, and the T087 gate read (2026-12-01)
+
+Gate read (decides the T087 tick). The History Dock mounts a `PatchView` only through `CommitChanges` in the details branch of `Workbench.tsx` (`panel === "details" && kept !== null && pushPanel === null`, blame closed). Per condition of the T088 gate:
+
+- `docked` (integrate or add-worktree panel): `DockRegion` (`docked-panel.tsx`) renders the panel and wraps the details in a `hidden` element. Tailwind 4 preflight gives `[hidden]` `display: none !important`, so no diff shows.
+- `blameOpen`: the Dock shows `ViewCommitDetails` without `changes`, so no `PatchView` mounts.
+- `pushPanel !== null`, `kept === null`, or another panel (`commit` shows `WorkingSummary`, `null` shows the hint): the details branch does not render. `PushPanel`, `WorkingSummary`, `IntegratePanel`, and the add-worktree panel import no diff component.
+- `detailsTab === "commit"`: the Changes panel stays mounted but hidden (`data-[hidden]:hidden`), so its diff shows nothing.
+- The Commit view diff (`ComparisonView`) sits in the Commit view grid, not in the History Dock.
+- Result: no constrained state shows the diff in a content-height Dock. T087 needs no further fix.
+
+Copy R read (RC 2157e842, 900x760, a commit with a 200-line message, Commit tab): History 0 px, Dock 4,162 px, body scroll height 4,098 equals its client height, document 760/760. The bug is in the release. fix2 gave the same values.
+
+Spec: 001 plan.md "Constrained sizes" requires the list minimum and a scroll inside each pane. This is not a user choice.
+
+Fix (`Workbench.tsx`, constrained branch only): while the constrained Dock shows the commit details (`detailsInDock`: the T088 gate without the tab), the History section keeps `flex: 1 1 0` and gets `minHeight` = heading + `historyFit` list minimum, and the Dock becomes `flex: 0 1 auto`. With a short message the Dock keeps its content height, and the list takes the rest. With a long message the Dock shrinks to the rest above the list minimum, and the details body scrolls. The Changes tab keeps the T088 styles. Blame, the push panel, the summary, and the docked panels keep the old styles. The diff from 3e0cd384 touches only the constrained branch, so the wide-profile M-R perf case needs no rerun.
+
+Tests:
+
+- Style case `workbench-mount.test.tsx` "T088, T089": before a selection, the old styles; Commit tab: History `1 1 0px` with the list minimum, Dock `0 1 auto`; Changes tab: the T088 styles. Control: with the Commit tab Dock back on `0 0 auto`, the case is red (0 pass, 1 fail). After the restore, `Workbench.tsx` had its SHA-256 from before the control (ea570980…).
+- Packaged case "012 T088" now also checks: with a short message, the list is at or above its minimum and takes the rest; with a 200-line message, the list is at or above its minimum, the Dock is inside the window, and the body scrolls to its last line. The floor size is now 960x799 (analyze A2), and line 2,000 must be reachable there.
+
+Copies and environment: fix3 is built from l9 at 3e0cd384 plus the T089 change. `arbareto.exe` SHA-256 6fdb2ffb…, `arbareto-git.exe` SHA-256 0fd22d73… (unchanged). One gate wait and one full-run lock per drive (two drives). A dry run printed `ORIGIN` with the expected copy before each copy's runs; each run had the guard on the first app `ORIGIN` line. No OS input, scratch profile, no WSL. Installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after.
+
+Runs (CDP 900x760, compact, text scale 1, list minimum 252 px):
+
+| Copy | Case | Result | Short message | 200-line message |
+| --- | --- | --- | --- | --- |
+| fix2 | "012 T088" | red | History 347 px, Dock 267 px (rest) | History 0 px, Dock 4,167 px, body not scrollable |
+| fix3 | "012 T088" | green (twice; the second run has the 960x799 line check) | History 347 px, Dock 267 px (rest) | History 252 px, Dock 362 px, body 298 px scrolls to line 200 |
+| fix3 | scratch read | recorded | — | History 252 px, Dock 362 px, body scroll height 4,098 in 298 px |
+
+- fix3 also: M-R and 2,000 lines unchanged from fix2 (History 252 px; line 2,000 visible). 720x480: History 252 px, Dock 82.4 px. 960x799: History 252 px, Dock 401.6 px, scroller 202 px, line 2,000 reachable.
+- `submodule-tree-packaged` "T164 (1)" and `workbench-packaged` "004 plan Top bar row" on fix3: 1 pass each.
+
+Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,280 pass, 37 skip, 0 fail. README "Development" names no frontend test group; the frontend DOM tests are in `tests/contracts`, so `bun run test:contracts` covers them.
+
+Not checked: blame details with a long message (the old style stays), comfortable density, 150% and 225% text, forced colours, the Light theme, and WSL.
+
+### T086: app resolution under ARBARETO_APP_DIR (2026-12-01)
+
+Incident (2026-11-30):
+
+- Three perf runs ignored `ARBARETO_APP_DIR` and started the installed app: `inspection-perf` 8 starts, `spelling-perf` 265 starts, `remote-delete-perf` 7 starts.
+- Each session used a scratch profile from `appEnv`.
+- The installed `arbareto.exe` kept SHA-256 cb12f5bb…. From 23:10 to 01:40, the default config, data, WebView2 data, and install folders got no write.
+
+Cause: 13 files resolved the app only through the uninstall entry (at be277bd5):
+
+- `findInstalledApp()` without `readAppFolder`: `capture.test.ts`, `inspection-packaged.test.ts`, `keys-cdp.test.ts`, `native-facts.test.ts`, `no-network.test.ts`, `remote-delete-packaged.test.ts`, `submodule-tree-packaged.test.ts`, `submodule-update-packaged.test.ts`, `text-scale-packaged.test.ts`, `uia.test.ts`, `workbench-packaged.test.ts`, `spelling-app.ts` (`packaged()`), and `sync-harness.ts` (`liveGate`).
+- `sync-harness.ts` `locateInstalledApp` read `readUninstallEntry()` directly.
+- The `--launch` command of `installed-app.ts` also called `findInstalledApp()`.
+
+Change (tests only, no call site edit):
+
+- `installed-app.ts`: the `findInstalledApp` default reader is now `readAppFolder`. `readAppFolder` falls back to `readUninstallEntry` when `ARBARETO_APP_DIR` is not set, so the 001 qualification of the installed app stays the same.
+- `sync-harness.ts`: `locateInstalledApp` reads `readAppFolder()`.
+- This covers the 13 files and `--launch`. Callers that pass `readAppFolder` stay the same.
+- New case in `installed-app.test.ts`: "with ARBARETO_APP_DIR set, the default discovery and locateInstalledApp use the app folder". It sets `ARBARETO_APP_DIR` to a missing local scratch folder and expects the missing-file skip of that folder from both functions. It restores the variable in `finally`. It starts no app.
+
+Run (gate count 0, `ARBARETO_APP_DIR` not set in the parent):
+
+- `bun run typecheck`: exit 0.
+- `bun test ./tests/windows/installed-app.test.ts`: 17 pass, 0 fail, 13 s. No `arbareto.exe` process appeared during the run (100 ms poll).
+- `ORIGIN` lines name the l9 checkout `tests/windows/installed-app.ts`. The existing case "the real discovery gives an app or a skip reason" still names the installed `arbareto.exe` (SHA-256 cb12f5bb…), as before.
+
+Controls:
+
+- The old default (`readUninstallEntry`) in `findInstalledApp`: the new case is red at the `findInstalledApp()` check. It got the installed app, not the skip.
+- The old `readUninstallEntry()` in `locateInstalledApp`: the new case is red at the `locateInstalledApp()` check.
+- After each restore, `installed-app.ts` and `sync-harness.ts` had their SHA-256 from before the controls (b6b619a0… and 75b9d379…).
+
+### T090, T092, and T073 (2026-12-01)
+
+Decision for T090 (main session, 2026-12-01; the user may veto it): option (a), applied as far as it goes. 5 diff lines do not fit at 720x480 while the list keeps one row and the file list keeps its 50% cap. So the rule gives the diff the most height that option (a) allows: 3.7 lines on M-R. The file list cap and the minimum window size do not change.
+
+Rule (`Workbench.tsx`, constrained branch, Changes tab open): the History section keeps `height` = heading + `historyFit` list minimum. It also gets `maxHeight: calc(100% - changesDockMin)` and `minHeight` = heading + one row. CSS `min-height` wins over `max-height`, so the list never goes below one row.
+
+- `changesDockMin` (`profiles.ts` `metrics`) = 1 + `paneHeading` + `dockTabRow` + 2 × (`paneHeading` + 5 × `diffLine`) = 329 DIPs in compact density at 100% text. The 1 is the Dock top border. The file list can take half of the Dock body, so the diff heading and the 5 lines count twice.
+- `dockTabRow` = 32: the `h-8` tab list of `src/frontend/components/ui/tabs.tsx`. The root font size stays 16 px at every text scale.
+- `diffLine` = 20: the `--diffs-line-height` fallback of the `@pierre/diffs` style. The app does not set that variable.
+- At 720 DIPs wide, 5 lines fit from a window height of about 533 px (derived from the 720x480 column read).
+
+T092 (`Workbench.tsx`): `detailsInDock` now includes the blame view while it shows the details of its selected line. The Commit-tab rule of T089 applies there: the History section (it holds the blame view) keeps its list minimum, and the Dock becomes `flex: 0 1 auto`. `changesOpen` excludes the blame view.
+
+T073 (`CommitChanges.tsx` `hunkItems`, user decision 2026-12-01: hide): a selection of context lines only gets no line item. A selection that does not map (`changeRows` null) keeps the old item with its reason.
+
+Packaged case `inspection-packaged.test.ts` "012 T088" (CDP, compact, text scale 1). The 900x760 and Commit-tab checks are unchanged. T090 sizes: 720x480; 720 × the height where the list sits between one row and its minimum (630, from the 720x480 column read and the metrics); 960x799 (one DIP below the narrow floor). T092: the blame view of the 200-line message commit at 900x760.
+
+History / Dock / diff scroller in px:
+
+| Size | Commit | fix3 | fix4 | fix5 |
+| --- | --- | --- | --- | --- |
+| 720x480 | M-R | 252 / 82.4 / 0 | 58 / 276.4 / 73.8 (3.7 lines) | same as fix4 |
+| 720x480 | 2,000 lines | 252 / 82.4 / 0 | 58 / 276.4 / 76.8 (3.8 lines) | same as fix4 |
+| 720x630 | M-R | 252 / 232.8 / 52.0 | 155.8 / 329.0 / 100.1 (5.0 lines) | same as fix4 |
+| 720x630 | 2,000 lines | 252 / 232.8 / 52.0 | 155.8 / 329.0 / 129.4 | same as fix4 |
+| 960x799 | M-R | 252 / 401.6 / 136.4 | same as fix3 | same as fix3 |
+| 960x799 | 2,000 lines | 252 / 401.6 / 202.0 | same as fix3 | same as fix3 |
+| 900x760 | M-R | 252 / 362.4 / 116.8 | same as fix3 | same as fix3 |
+| 900x760 | 2,000 lines | 252 / 362.4 / 162.8 | same as fix3 | same as fix3 |
+
+T092 blame view with the 200-line message (900x760): fix4 History 0 px, Dock 3,820.8 px, body not scrollable. fix5 History 252 px, Dock 362.4 px, the body scrolls to line 200. The document stays 760/760 on both.
+
+Runs (one gate wait and one full-run lock per drive; a dry run with a filter that matched no case printed `ORIGIN` with the expected copy before each copy's runs; each run had the guard on the first app `ORIGIN` line; no OS input; scratch profile; no WSL; installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after):
+
+- "012 T088": red on fix3 (0 pass, 1 fail; T090 sizes), green on fix4 (1 pass). Red on fix4 (0 pass, 1 fail; T092), green on fix5 (1 pass).
+- Style case `workbench-mount.test.tsx` "T088, T089, T090": 1 pass. Control (the two T090 bounds removed): 0 pass, 1 fail. `Workbench.tsx` SHA-256 after the restore equals the one before (4983413d…).
+- Style case "T092" (blame view styles): 1 pass. Control (the old `detailsInDock`): 0 pass, 1 fail. SHA-256 equal after the restore (b0000238…).
+- `history-revert-menus.test.tsx` "the revert items, then the cherry-pick items" (T073): 1 pass. Control (the hide line removed): 0 pass, 1 fail; the menu shows "Revert 0 lines…" and "Cherry-pick 0 lines…". SHA-256 of `CommitChanges.tsx` equal after the restore (e7936f94…).
+- fix5 whole files: `history-revert-packaged.test.ts` 13 pass, 2 skip, 0 fail. `revert-packaged.test.ts` 8 pass, 4 skip, 0 fail. The skips are the same as on fix2.
+- `commit-menu-perf -t "SC-010d, SC-011 on M-R"`: fix5, then copy R as a fresh control. Both 1 pass, 1 skip (WSL record case, no distro set).
+
+| Run | Hard | Cherry-pick | Revert | Abort | Continue | Detached checkout | SC-011 p95 / max at most |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fix5 | 3,673 | 747 | 687 | 451 | 819 | 2,080 | 48 / 88 ms |
+| R (fresh) | 3,406 | 760 | 704 | 542 | 809 | 2,121 | 96 / 112 ms |
+
+- The fix5 Hard median includes one 5,375 ms run of ten. The budget is 4,000 ms; the case is green. The T090 to T073 changes touch only the constrained layout and the hunk menu, not the wide-profile M-R path.
+
+Copies: fix4 is l9 fa2859e2 (T090). `arbareto.exe` SHA-256 302678b3…, `arbareto-git.exe` 0fd22d73… (unchanged). fix5 is fix4 plus T092 and T073. `arbareto.exe` SHA-256 f4643d24…, `arbareto-git.exe` 0fd22d73… (unchanged).
+
+Checks: `bun run typecheck` exit 0. `bun run test:contracts`: 7,281 pass, 37 skip, 0 fail.
+
+Not checked: comfortable density, 150% and 225% text (the diff line height does not grow with the text scale), forced colours, the Light theme, and WSL.
+
+### User decisions (2026-12-01)
+
+- T049: waived as a constitution VII trade-off. 001 T425 takes the fix of the 008 revert-perf first-session stall.
+- T075: option (b). The 339 MiB bound stays. The rise is diagnosed first, after the v0.1.5 gate. T075 stays open.
+- F10 (code review finding of R7 "Review fix round 901325be"): dropped by the user. No task records it.
+- 8c: the default layout is accepted: option 1 for the Changes tab (T088) and the T089 Commit-tab rule.
+- 8e: the Commit and Changes tab survives a remount (T088 side effect). Accepted.
+- T073: hide the line item (see above).
+- T045: stays open. The user runs the cases at 150% and 225% Text size.
+
+## R8 Windows path names (005 research R19)
+
+- Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.
+- 012 needs no new check. `listingReason` (`history-revert.ts`) refuses a row with reason `path` when `namesOf` fails on its path or old path. Only rows without a listing reason reach a Git process or a file call.
+- On a Windows host, `namesOf` applies `isWindowsComponent` (`windows-name.ts`). It refuses `\`, every `:`, and the empty, `.`, and `..` components. So it refuses every name that `windowsPathspecRefusal` refuses.
+- `namesOf` also applies these host rules on a WSL route. This is stricter than the hotfix rule, which exempts the WSL route. This round does not change it.
+- Evidence (T071): six crafted names and a rename from `sub\b` refuse `path` for the four file actions. No Git argv item, no stdin item, and no `fileFacts` call names them. With the `namesOf` check of `listingReason` off, 27 reviews give `GIT_FAILED` and the case is red.
+- The line actions need the shown patch of `readCommitFile`, which refuses these names (005 Δ3). Without a shown patch, `observeHistory` returns `STALE_SELECTION` before any Git process. This fact comes from a code read; T071 does not run it.

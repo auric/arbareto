@@ -1402,3 +1402,10 @@ Ticks: none from this record. T151, T155, and T162 wait for the green final full
 - The tick commit changes only `specs/` and `CHANGELOG.md`. So the older-build rule (tasks.md:44) holds with `26c75a01`.
 - Two `tests/windows` steps of f016 were red. The user decisions of 2026-11-22 accept f016 (007 R7).
 - The `s5-workbench-packaged` fail is T135. R30 "T135 in the v0.1.4 full run f016" holds the waiver.
+
+**v0.1.5-rc2 gate, 2026-12-02 (T181)**
+
+- Build: code `9470c575`, branch `v0.1.5-rc2`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record. The logs are in local scratch `v015-rc2/gate`.
+- `test:all` was green: parallel 9,437 pass, 45 skip, 0 fail; serial 1,060 pass, 11 skip, 0 fail. Every `ORIGIN` line named the checkout under test.
+- The JUnit reports give pass for the T181 path-name cases: 2 in `comparison`, 1 in `resolve`, and 1 in `multi-stage`. 005 T131 holds the other 5 cases.
+- T181 (ticked, 2026-12-02). The tick commit changes only `specs/`.

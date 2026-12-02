@@ -356,6 +356,7 @@ Sources: [lock protocol](https://github.com/git-for-windows/git/blob/52ca1113d65
   - `s5-revert-packaged`: 8 pass, 0 fail. The pass list holds "T424 held index: Revert lines on a Staged row".
   - Staged discard ran on the candidate. "Revert file of 100 files with staged and unstaged changes" passed with a median of 2979.7 ms, budget 4800 ms.
   - Still unverified: a packaged log of the index publish request itself.
+- The v0.1.5-rc2 gate on code `9470c575` ran the class A cases on the candidate copy. R10 "v0.1.5-rc2 gate (T421, T423, T424), 2026-12-02" holds the record.
 
 ### Whole-file staging
 
@@ -2719,6 +2720,33 @@ Fixes: T389.
 - The driver voided plain runs 1 and 5 with `started=2`, `plain RUNTIME count`, `ax=1`, and a missing name-case line.
 - The 3 valid plain runs were all slow: Q32 m 232, 296, and 240 ms. Delete p95 176 to 232 ms. Untracked open 123.7 to 131.0 ms.
 - The pre-set rule needs 4 of 5 runs, so its outcome is inconclusive. The records do not show whether a plain start sees the delay.
+
+**v0.1.5-rc2 gate (T421, T423, T424), 2026-12-02.** Source: the gate logs in local scratch `v015-rc2/gate` and the JUnit reports that `g6-test-all.log` names. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+
+- Code `9470c575` on branch `v0.1.5-rc2`. `git diff --quiet 9470c575 5414dd5f -- src src-tauri tests scripts package.json bun.lock` exits 0. So the gate runs belong to the tick build.
+- The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
+- `test:all`: parallel 9,437 pass, 45 skip, 0 fail; serial 1,060 pass, 11 skip, 0 fail. Every `ORIGIN` line named the checkout under test.
+- T421: in the parallel report, `hunk-controls` gave 19 pass, `network-sites` 7 pass, and `inspection-ignore` 63 pass. Each file gave 0 fail.
+- T421: the slowest case under the group load took 0.22 s in `hunk-controls`, below 0.01 s in `network-sites`, and 1.88 s in `inspection-ignore`. Each stays below 5 s.
+- T423: both rows of the merged case passed: "(the open's pause ends after the new read)" and "(the open's pause ends before the new read)".
+- T424: `cargo test --locked` gave 693 passed, 0 failed, 16 ignored. The `index_publish` and the `process_requests` index publish tests passed.
+  - The fallback tests `only_the_not_supported_codes_give_the_classic_replace` and `an_smb_posix_status_gives_one_classic_replace_of_the_index` passed.
+- T424: T092 changed `rename_as`, which `indexPublish` uses. So only the rc2 runs count for T424.
+- T424 in `test:all`: the held-index F02 cases passed, 5 in `hunk-stage` and 2 in `file-stage`. The holder cases of `multi-stage` (1) and `revert-staged` (1) passed.
+  - The T424 cases of `index-lock` (7) and `native-runner` (2) passed.
+- T424 on the candidate copy (raw exe `543087fa…`): `uia` gave 14 pass, 0 fail. Its log has 2 `T424_HELD` lines, `t424-hunk` and `t424-files`.
+- T424: `revert-packaged` gave 8 pass, 4 skip, 0 fail. Its log has 1 `T424_HELD` line, `T047`.
+  - The 4 skips name the capabilities `full-volume`, `read-only-volume`, `text-scale-150`, and `text-scale-225`.
+- Unverified: the per-case pass names of `uia` and `revert-packaged`. The logs give totals only.
+- Unverified: the installer path. The gate ran the raw exe, not the installer.
+- Not run on rc2: the `revert-perf` staged discard case (R3 "T424 record"). The T424 row does not require it.
+- T421, T423, and T424 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- T420: source is local scratch `v015-rc2/winrest`. `bun test ./tests/windows/external-change.test.ts` ran on the rc2 copy at docs head `b4662169`. `git diff 9470c575 b4662169` changes only `specs/`.
+- T420: exit 0, 12 pass, 0 skip, 0 fail. The file holds 12 cases, so both T420 cases ran. The log gives totals only, not per-case names.
+- T420: the 4 `ORIGIN` lines named the checkout under test: `src/contracts/git-environment.json`, `src/contracts/wsl-process.json`, `src/git-service/session.ts`, and `tests/windows/external-change.ts`.
+- T420: f017 `s5-external-change` gave the same 12 pass, 0 fail, with the same 4 `ORIGIN` files in its own checkout. f017 does not count, because the code changed after that run.
+- T420: no control mutation ran on rc2. The control of 2026-11-23 ("T420 `restoreState` index rename" above) turned the cases red.
+- T420 (ticked, 2026-12-02). The tick commit changes only `specs/`.
 
 ### Dependency reviews
 

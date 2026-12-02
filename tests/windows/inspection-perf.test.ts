@@ -24,13 +24,14 @@ import { GIT } from "../git/git-binary";
 import { blameLarge, buildWide, wideLarge } from "../git/history-diff-fixtures";
 import { untrackedFixture } from "../git/workbench-fixtures";
 import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, powershellJson, PROBE_TIMEOUT_MS, processRecords, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess, type ProcessRecord } from "./installed-app";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, spawnOwned, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess, type ProcessRecord } from "./installed-app";
 import { PERF_CACHE_ROOT } from "./perf-fixtures";
 import { goneAt, seen, startPoller, type Sample } from "./process-poller";
 import { MARKED, PARENT_FILE, PARENT_TEXT, submoduleWorld } from "./submodule-perf-fixture";
 import { close, ControlType, expand, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
-for (const helper of ["../../src/git-service/commands.ts", "./cdp.ts", "./process-poller.ts", "./uia.ts", "./installed-app.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "../git/workbench-fixtures.ts", "./submodule-perf-fixture.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./event-timing.ts", "../../src/git-service/commands.ts", "./cdp.ts", "./process-poller.ts", "./uia.ts", "./installed-app.ts", "../git/file-actions-fixtures.ts", "../git/history-diff-fixtures.ts", "../git/workbench-fixtures.ts", "./submodule-perf-fixture.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T061";
 const STEP_MS = MAX_WAIT_MS + MAX_CALL_MS;
@@ -64,8 +65,6 @@ const MEMORY_BYTES = 576 * 1024 * 1024;
 const LATE_SAMPLES_MS = [15_000, 30_000, 60_000];
 const INPUT_P95_MS = 100;
 const INPUT_MAX_MS = 500;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
-const EVENT_THRESHOLD_MS = 16;
 // The 001 probe interval during a workload (001 plan.md "Responsiveness metrics").
 const PROBE_INTERVAL_MS = 100;
 // Spec SC-009: the p95 of the permanent Delete counts at least this many probe inputs during the Delete.
@@ -144,11 +143,10 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
 // The CDP `Network` record of the calls sets it (`session`), because `window.__TAURI_INTERNALS__.invoke` is read-only and non-configurable.
 const PAGE = `(() => {
   if (window.__t061 !== undefined) return true;
+  ${eventTimingPage("__t061")}
   window.__t061Previews = 0;
   window.__t061Keys = [];
-  window.__t061Events = [];
   addEventListener('keydown', (e) => window.__t061Keys.push(e.timeStamp), { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t061Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   window.__t061 = {
     arm(checks, limit) {
       const armed = performance.now();
@@ -211,10 +209,9 @@ function record(what: string, runs: number[], budget?: number): number {
 const openWindow = (c: Cdp) => c.evaluate("(window.__t061Keys = [], window.__t061Events = [], true)");
 // The duration of each keydown since `openWindow`, after the observer got the entries of the last paint.
 async function closeWindow(c: Cdp, label: string): Promise<void> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
-  const { keys, events } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[] }>("({ keys: window.__t061Keys, events: window.__t061Events })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
-  console.log(`OBSERVATION ${TASK}: SC-009 ${label}: ${durations.length} inputs, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(durations)}`);
+  const { durations: measured, late } = await keyDurations(c, "__t061");
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
+  console.log(`OBSERVATION ${TASK}: SC-009 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(measured)}`);
   expect(durations.length).toBeGreaterThan(0);
   expect({ label, p95: p95(durations) <= INPUT_P95_MS, max: Math.max(...durations) <= INPUT_MAX_MS }).toEqual({ label, p95: true, max: true });
 }
@@ -348,7 +345,8 @@ describe.skipIf(process.platform !== "win32")("T061 packaged inspection timing a
   });
   useFixtureRoot();
 
-  const discovery = findInstalledApp();
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const reason =

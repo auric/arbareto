@@ -9,7 +9,7 @@
 // The IME case records the constitution VI evidence for a non-editable focus: CDP `Input.imeSetComposition` on the History file row starts no composition, and the keys arrive with `isComposing` false. It prints the WebView2 version and the key fields as `OBSERVATION T045` lines.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -597,6 +597,43 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
         expect(state(w.repo)).toEqual(expected);
       } finally {
         await held?.release();
+        await end(s);
+      }
+    },
+    caseTimeout(40),
+  );
+
+  // ---- Tasks.md T076: the Rust `fileDelete` gate of a revert run (plan.md D13 mutation 8) ----
+
+  test.skipIf(reason !== null)(
+    "R on an added file deletes it through the shell fileDelete gate under the revert-files marker; the index and the working files equal git revert --no-commit on a copy",
+    async () => {
+      const w = build("added");
+      // c2 on main adds n.txt. Data-model §5: action 1 of an added file deletes it with `fileDelete` `permanent` (research.md R4.4).
+      writeFileSync(join(w.repo, "n.txt"), base("n"));
+      g(w.repo, ["add", "--", "n.txt"]);
+      g(w.repo, ["commit", "-q", "--no-verify", "-m", "c2"], undefined, { GIT_AUTHOR_DATE: "2026-01-09T00:00:00+0000", GIT_COMMITTER_DATE: "2026-01-09T00:00:00+0000" });
+      const c2 = rev(w.repo, "HEAD");
+      const added = (repo: string) => ({ ...state(repo), added: existsSync(join(repo, "n.txt")) });
+      const before = added(w.repo);
+      const copy = join(fixtureDir(`oracle-${++builds}`), "repo");
+      cpSync(w.repo, copy, { recursive: true });
+      g(copy, ["update-index", "-q", "--refresh"]);
+      g(copy, ["revert", "--no-commit", c2]);
+      const expected = added(copy);
+      expect({ before: before.added, expected: expected.added }).toEqual({ before: true, expected: false });
+      const s = await session("added", { ...w, c1: c2 });
+      try {
+        await toFile(s, c2, "n.txt", "added");
+        await press(s.c, "r");
+        await confirmOpen(s, `Revert the change of ${short(c2)} in n.txt?`, "Revert change");
+        await keyTo(s.c, "Tab", "the Revert change button", (a) => a.dialog && a.text === "Revert change");
+        await press(s.c, "Enter");
+        const reply = await runReply(s.ipc, 1);
+        // Data-model §9: `files` lists only the files that are not reverted.
+        expect({ state: reply.state, files: outcomes(reply) }).toEqual({ state: "succeeded", files: [] });
+        expect(added(w.repo)).toEqual(expected);
+      } finally {
         await end(s);
       }
     },

@@ -35,6 +35,10 @@ export function metrics(density: Density, textScale: number) {
   const stagedMin = bar + row;
   // One pane heading and one row: the smallest pane.
   const reducedPaneMin = bar + row;
+  // The `h-8` tab list of src/frontend/components/ui/tabs.tsx. The root font size stays 16 px at every text scale.
+  const dockTabRow = 32;
+  // The `--diffs-line-height` fallback of the @pierre/diffs style. The app does not set that variable.
+  const diffLine = 20;
   return {
     header: (c ? 40 : 44) + g,
     stageBar: bar,
@@ -63,6 +67,11 @@ export function metrics(density: Density, textScale: number) {
     // The rows region of the history list while the commit details are docked in the constrained profile.
     constrainedListMin: 220,
     reducedPaneMin,
+    dockTabRow,
+    diffLine,
+    // 005 plan.md D3 "Layout" (012 T090): the constrained Changes tab Dock that keeps 5 diff lines below a file list at its 50% cap.
+    // Terms: the Dock top border (1 px), the details heading, and the tab row. The file list can take half of the rest, so the diff heading and 5 lines count twice.
+    changesDockMin: 1 + bar + dockTabRow + 2 * (bar + 5 * diffLine),
     // The heading row with the Show references toggle.
     referencesCollapsed: bar,
     icon: 16,

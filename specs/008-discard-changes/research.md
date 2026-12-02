@@ -968,3 +968,12 @@ OBSERVATION T057: L8.working-absent expected={"typed":true,"written":true,"temps
 - Service values: arm B 436.1 to 566.5 MiB, arm A 444.2 to 565.3 MiB.
 - Limits: one run per arm. Arm B ran first, so an order effect is not excluded.
 - Proposal, pending user approval: use the 32/16 MiB buffers in `revert-perf.test.ts`, and keep the SC-007 budgets. T072 holds the note. No tick.
+
+### v0.1.5-rc2 gate (T092), 2026-12-02
+
+- Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+- Code `9470c575`. The step `cargo test --locked` compiled `src-tauri` of the checkout under test. It gave 693 passed, 0 failed, 16 ignored.
+- `a_rename_to_a_one_unit_name_passes_through_both_classes` passed.
+- `git diff --quiet 3a8d6df8 9470c575 -- src-tauri` exits 0. So the T092 control record holds for this build.
+- On the candidate copy, `revert-facts` gave 12 pass, 0 fail, and `revert-packaged` gave 8 pass, 4 skip, 0 fail.
+- T092 (ticked, 2026-12-02). The tick commit changes only `specs/`.

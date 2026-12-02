@@ -1682,3 +1682,54 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 
 - None. The open v0.1.5 rows stay open.
 - `OBSERVATION v0.1.5 full run f017: 2157e842, installer 53d32f1b… (candidate ed5de9b0…, no match), exe cb12f5bb… (match); 45 of 47 steps green, 0 invalid; ORIGIN bad 0; cargo 692/0/16; s4-test-all serial 1,055/0; gate 175/0; red s5-inspection-perf (Q32 name-case p95 160 ms; T108/T124 256 run 0 mark before list) and s5-spelling-perf (Q27 64 KiB p95 224 ms, Ukrainian p95 280 ms); WebView2 157 at start, 158 at end`
+
+### v0.1.5-rc2 gate records (2026-12-01 to 2026-12-02)
+
+- Source: the gate logs in local scratch `v015-rc2/gate` (`runs.txt`, `skips-g4.txt`, `skips-g6.txt`) and the plan in local scratch `v015-rc2/gate-plan.md`.
+- This is a minimum gate, not a full run. It ran the plan steps G1 to G8. It ran no installer and no optional step.
+
+#### Build identity
+
+- Code: `9470c575` (9470c575227872f5ad4bf892896a04a0b421034f) on branch `v0.1.5-rc2`, version 0.1.5. The tree was clean after each step group.
+- G2 built `Arbareto_0.1.5_x64-setup.exe` with SHA-256 `3945066de8e47deb7dc4a18eadd54f16c419d6a7caf3347810abe91d315d1b25`. No step ran it.
+- The candidate copy holds the raw release exes. `arbareto.exe` has SHA-256 `543087fa09e313f88bef48a987aa82a33a61d0ad344688c818d1126064ef68c9`. `arbareto-git.exe` has `f0d049ce3285d39c8b37d82577386c5490ee7c5b16b0d196dd6f9477c0314743`.
+- The RC control copy holds the raw `2157e842` exe `b6d18b46…`.
+- The installed `arbareto.exe` stayed `cb12f5bb…` from the start to the end. No step started it.
+- Packaged steps start the copy through `ARBARETO_APP_DIR` (commit `9470c575`, the port of 012 T086).
+- WebView2 158.0.4370.45 at the start and the end of each step. Text size 100%. WSL: `Ubuntu-26.04`.
+
+#### Gate steps
+
+- Time: 2026-12-01 20:28 to 2026-12-02 04:06, local time. Every counted step exited 0 with 0 fail.
+- G1: `bun install --frozen-lockfile`, `typecheck`, `export:schemas --check`, and the groups test exited 0.
+- G1: `test:contracts` gave 7,111 pass, 37 skip, 0 fail. `cargo test --locked` gave 693 passed, 0 failed, 16 ignored.
+- G3: one dry run per packaged file, with a filter that matches no case. Each app `ORIGIN` line named the copy under test. The dry runs prove only the start path.
+- G4: 13 packaged files on the candidate copy gave 98 pass, 24 skip, 0 fail. Each guard was valid. Each app `ORIGIN` line named the candidate copy. `installed-app` starts only fixture apps, and `revert-facts` starts no app.
+- G4: the first `commit-menu-packaged` run stopped at a guard kill. The process watch saw an `arbareto.exe` with an empty path. The only app `ORIGIN` line named the candidate copy.
+  - The guard rule then changed. The watch reads a process with an empty path again by PID and creation time.
+  - The rerun gave 5 pass, 2 skip, 0 fail. Three later empty-path events ended as `ENDED-IGNORED`.
+- G4 skips equal the f017 skips, with one change. Two contrast cases of `workbench-packaged` now skip with `missing capability display-off`. In f017, they skipped because the app window did not cover the button.
+- G5: `commit-menu-perf` with `-t "SC-010d, SC-011 on M-R"`, one run per copy. The candidate and the RC control each gave 2 pass, 0 fail.
+  - SC-010d Windows Hard median: candidate 3,671.1 ms, RC control 3,406.3 ms, budget 4,000 ms. Every-run max: 4,052.6 ms and 3,761.9 ms, budget 8,000 ms.
+  - One run per arm. The candidate ran first, so an order effect is not excluded. This record draws no conclusion from the difference.
+- G6: `test:all` with H200K, 22:06:10 to 03:23:46, exit 0. The run reported 309 of 309 files and 10,553 tests.
+  - Parallel part: 9,437 pass, 45 skip, 0 fail, in 9,482 tests across 259 files.
+  - Serial part: 1,060 pass, 11 skip, 0 fail, in 1,071 tests across 50 files.
+  - The 20 distinct skip lines equal those of f017 `s4-test-all`. Every `ORIGIN` line named the checkout under test.
+- G8: `workbench-wsl-facts` 27 pass, 0 fail. `workbench-wsl-branches` 12, 0. `workbench-wsl-staging` 12, 0. `workbench-wsl-settings` 14, 0.
+- G7: `tests/gate` gave 175 pass, 0 fail.
+- Two `(fail)` lines in the gate log come from child fixtures: `early-hook-fixture.ts` of `installed-app`, and the child test of `tests/contracts/dom-inspect.test.ts`. Both parent files passed.
+
+#### Gaps
+
+- No step ran the installer. So the gate does not qualify the exe after the NSIS marker patch.
+- The G0 control mutation of the port did not run, because it edits a tracked file.
+- Not run: `inspection-perf` (Q32), `spelling-perf` (Q27), and the other `tests/windows` files outside the minimum gate. So no green `test:windows` covers every file on this build.
+- A run-order check of the M-R Hard difference is not part of this record.
+
+#### Ticks
+
+- Ticked on 2026-12-02: 004 T181, 005 T131, 005 T133, and 008 T092. Each feature research.md holds the record.
+- Not ticked: 005 T134. Its packaged case passed, but the `test:windows` rule needs all 34 files.
+- The tick commit changes only `specs/`.
+- `OBSERVATION v0.1.5-rc2 minimum gate: 9470c575, raw exe 543087fa… on a copy, installer 3945066d… not run; G1-G8 green; contracts 7,111/37/0; cargo 693/0/16; packaged 13 files 98/24/0; M-R Hard median 3,671.1 ms (RC 3,406.3 ms, budget 4,000); test:all 10,497/56/0 in 309 files; WSL workbench 65/0; gate 175/0; not run: installer, G0 control, inspection-perf, spelling-perf, other tests/windows files`

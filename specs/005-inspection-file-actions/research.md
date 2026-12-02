@@ -890,3 +890,19 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
 - Scope in this feature: `openSubmodule`, History diff (`readCommitFile`) and blame (every target, the previous path, and `filename`). Scope in 004: `readComparison`, `choose-side` or `mergetool`, and `applyFiles`. Contract Δ3 and 004 contract Δ4 hold the rule lines. `readSubmoduleChange` is covered by the 001 §6 component rule.
 - Known limit, unverified: Git blame itself follows a rename from such a name in history. An absolute name then makes Git fail, after Git resolved the name. Arbareto cannot stop that step.
 - Known limit (review of 2026-11-28): `git status` itself resolves a crafted index name. A probe gave `1 A.` for an index entry that names the absolute path of an existing file. Arbareto runs status on every open and refresh, so the index-side checks are defense in depth. Any Git client shares this limit. Checkout refuses such a tree name, so a clone cannot put it into the index. A workspace refusal waits for a user decision (tasks.md T132).
+
+## R20 v0.1.5-rc2 gate records (T131, T133, T134), 2026-12-02
+
+- Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+- Code `9470c575` on branch `v0.1.5-rc2`. The candidate copy holds the raw release exe `543087fa…`. No step ran the installer.
+- `test:all`: parallel 9,437 pass, 45 skip, 0 fail; serial 1,060 pass, 11 skip, 0 fail; 10,553 tests in 309 files. Every `ORIGIN` line named the checkout under test.
+- T131: the JUnit reports give pass for the path-name cases: 3 in `blame`, 1 in `commit-changes`, and 1 in `submodule-open`. 004 T181 holds the other 4 cases.
+- T133: the parallel JUnit report gives pass for "the diff scroller has strict containment". `test:contracts` alone gave 7,111 pass, 37 skip, 0 fail.
+- T134: the `workbench-mount` case "T088, T089, T090: in the constrained profile, …" passed in `test:all`.
+- T134: `inspection-packaged` on the candidate copy gave 12 pass, 1 skip, 0 fail. The skip is T060 FR-028 N2 (`volume-without-recycle-bin`).
+  - At 900x760, the History list had 252 px with M-R, with the 2,000-line commit, and with a 200-line message. With the Changes tab open, the diff scroller had `contain: strict`.
+  - The 200-line message scrolled in the Dock, and its last line was in reach.
+  - At 720x480, the list had 58 px (one row). The diff had 3.7 lines on M-R.
+  - `cb3950e5` (012 T090) gives this 720x480 layout. T134 names only the ports `9c616921` and `2ae7eb0a`. No 005 task names `cb3950e5`.
+- T131 and T133 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- T134 stays open. The gate ran 13 of the 34 `tests/windows` files. The tick rule (tasks.md:41, :43) needs a green `test:windows` that covers every file.

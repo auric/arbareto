@@ -12,7 +12,7 @@ import { registerHistoryRun } from "../../src/git-service/revert";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { subcommand, withService } from "./hunk-harness";
-import { act, b64, commit, copyRepo, dirtyOracle, entryOf, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
+import { act, b64, commit, copyRepo, dirtyOracle, entryOf, fixture, g, init, lines, listingOf, oracle, payloadOf, put, readOk, refused, review, sha256, stage, SUCCEEDED_RUN, text, TIMEOUT_MS, viewOf, visible, type Files } from "./history-revert-harness";
 import { caseTest, type Capability } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "multi-publish", "workbench-review", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -24,14 +24,6 @@ const ACTION = "history-revert-files";
 const REVERT = (c: string) => ["revert", "--no-commit", c];
 
 // P = `before`, C = `change`, then `later` commits and `local` working edits.
-function fixture(name: string, before: Files, change: Files, later: Files[] = [], config: [string, string][] = []): { repo: string; c: string } {
-  const repo = init(name, config);
-  commit(repo, before, "P");
-  const c = commit(repo, change, "C");
-  for (const files of later) commit(repo, files, "later");
-  return { repo, c };
-}
-
 const BASE = lines(20);
 const C_CHANGE = lines(20, { 5: "c five" });
 
@@ -127,13 +119,17 @@ describe("action 1 with line-ending conversions and ident (research.md R2 P4, sp
         const { ran } = await act(service, v, ACTION, c, ["a.txt"]);
         expect(ran.state).toBe("succeeded");
         expect({ index: entryOf(repo, "a.txt"), file: visible(repo).files["a.txt"] }).toEqual({ index: entryOfIndex(clean.index, "a.txt"), file: clean.files["a.txt"] });
-        if (name.includes("ident")) return;
         // Method A: the clean form of the edited working file merges, then Git smudges the result.
         // The edit keeps the line ending of the checkout form, so the round-trip proof holds.
         const working = readFileSync(join(repo, "b.txt"), "latin1");
         const edited = working.replace(/line 18(\r?\n)/, "local 18$1");
         expect(edited).not.toBe(working);
         put(repo, { "b.txt": Buffer.from(edited, "latin1") });
+        // Research.md R4.3: a working file with edits and `ident` names no blob, so the review refuses `ident`.
+        if (name.includes("ident")) {
+          expect(await refused(service, v, repo, ACTION, c, ["b.txt"])).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "ident", files: [{ path: b64("b.txt"), reason: "ident" }], more: 0 } });
+          return;
+        }
         const expected = dirtyOracle(repo, REVERT(c), "b.txt");
         const second = await act(service, v, ACTION, c, ["b.txt"]);
         expect(second.ran.state).toBe("succeeded");

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { OpenSubmoduleResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { buildSubmodules, faGit, type FaFixture } from "./file-actions-fixtures";
-import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot, WINDOWS_NAME, WINDOWS_PATH_NAMES, windowsAbsoluteName } from "./fixture-root";
 import { writeIndex } from "./fixtures";
 import { approve, gitPath, outcome, readOk, SUCCEEDED, until, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
@@ -74,7 +74,7 @@ describe("the checks in plan.md D11 order", () => {
       const repo = join(fixtureDir("t131-open-names"), "repo");
       mkdirSync(repo, { recursive: true });
       git(repo, ["init", "-q", "-b", "main"]);
-      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "C:other", String.raw`${repo.replaceAll("/", "\\")}\other`];
+      const names = [...WINDOWS_PATH_NAMES, WINDOWS_NAME.dotDot, WINDOWS_NAME.driveRelative, windowsAbsoluteName(repo)];
       writeIndex(join(repo, ".git", "index"), names.map((name) => ({ name, oid: "1".repeat(40), mode: 0o160000 })));
       const parent = await service.register(repo);
       const results: object[] = [];

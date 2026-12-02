@@ -423,7 +423,7 @@ describe("History open retry", () => {
     generation,
     snapshotId: crypto.randomUUID(),
     readKind: "full",
-    identity: { worktreeRoot: "C:\repo", gitDirectory: "C:\repo\.git", commonDirectory: "C:\repo\.git", indexPath: "C:\repo\.git\index", objectFormat: "sha1", refFormat: "files" },
+    identity: { worktreeRoot: String.raw`C:\repo`, gitDirectory: String.raw`C:\repo\.git`, commonDirectory: String.raw`C:\repo\.git`, indexPath: String.raw`C:\repo\.git\index`, objectFormat: "sha1", refFormat: "files" },
     head: { state: "branch", target: "refs/heads/main", oid: oid(0) },
     operationState: "normal",
     recoveryState: "ready",

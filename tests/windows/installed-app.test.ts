@@ -16,7 +16,6 @@ import {
   printSystemConfig,
   processRecords,
   readAppFolder,
-  readUninstallEntry,
   startInstalledApp,
   spawnOwned,
   survivingRecords,
@@ -24,6 +23,7 @@ import {
   type InstalledApp,
   type ProcessRecord,
 } from "./installed-app";
+import { locateInstalledApp } from "./sync-harness";
 
 printOrigin("./installed-app.ts", import.meta.dir);
 
@@ -81,11 +81,6 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     expect(findInstalledApp(() => readAppFolder({ ARBARETO_APP_DIR: dir }), local)).toEqual({ app: { exe: join(dir, "arbareto.exe"), mainBinaryName: "arbareto.exe", sha256: new Bun.CryptoHasher("sha256").update("copy").digest("hex") } });
   });
 
-  test("readAppFolder without ARBARETO_APP_DIR reads the uninstall entry", () => {
-    expect(readAppFolder({})).toEqual(readUninstallEntry());
-    expect(readAppFolder({ ARBARETO_APP_DIR: "" })).toEqual(readUninstallEntry());
-  });
-
   test("an app folder outside LOCALAPPDATA refuses OUTSIDE_LOCALAPPDATA", () => {
     const local = fixtureDir("local-copy-refuse");
     const outside = fixtureDir("copy-elsewhere");
@@ -97,6 +92,21 @@ describe.skipIf(process.platform !== "win32")("T151 installed-app helper", () =>
     const found = findInstalledApp();
     console.log("skip" in found ? `SKIP installed app: ${found.skip}` : `INSTALLED ${found.app.exe}`);
     expect("skip" in found || existsSync(found.app.exe)).toBe(true);
+  });
+
+  // Feature 012 T086: the defaults never fall back to the uninstall entry while ARBARETO_APP_DIR is set.
+  test("with ARBARETO_APP_DIR set, the default discovery and locateInstalledApp use the app folder", () => {
+    const dir = join(fixtureDir("local-app-dir"), "absent");
+    const saved = process.env.ARBARETO_APP_DIR;
+    process.env.ARBARETO_APP_DIR = dir;
+    try {
+      const skip = { skip: `the uninstall entry names a missing file: ${join(dir, "arbareto.exe")}` };
+      expect(findInstalledApp()).toEqual(skip);
+      expect(locateInstalledApp()).toEqual(skip);
+    } finally {
+      if (saved === undefined) delete process.env.ARBARETO_APP_DIR;
+      else process.env.ARBARETO_APP_DIR = saved;
+    }
   });
 
   test("the environment points Git configuration into the root, keeps USERPROFILE, and removes the T043 variables", () => {

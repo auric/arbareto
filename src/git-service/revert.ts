@@ -123,7 +123,6 @@ type Snapshot = Extract<ReturnType<WorkbenchContext["reader"]["selection"]>, { o
 export type Candidate = { entry: ChangeEntry; path: Uint8Array; names: string[] | null };
 export type FileReason = { pathBytes: string; reason: string };
 
-const SLASH = 0x2f;
 // Contract Δ3 "Refusal value": the first 20 refused files in tree order. Data-model §9: a run result lists as many files.
 const REFUSED_FILES = DELETE_CONFIRMATION_PATHS;
 // Data-model §5: the first confirmation paths in tree order.
@@ -781,7 +780,12 @@ function foldFiles(paths: readonly FileOutcome[]): FileOutcome[] {
     if (group === undefined) byFile.set(o.entryId, [o]);
     else group.push(o);
   }
-  return [...byFile.values()].map((group) => (group.every((o) => o.outcome === "reverted") ? group[0]! : WORST.map((w) => group.find((o) => o.outcome === w)).find((o) => o !== undefined)!));
+  // Spec FR-039 and data-model §9: among the worst paths, the path with a reply code names the file. Tree order breaks a remaining tie.
+  return [...byFile.values()].map((group) => {
+    if (group.every((o) => o.outcome === "reverted")) return group[0]!;
+    const worst = group.filter((o) => o.outcome === WORST.find((w) => group.some((x) => x.outcome === w)));
+    return worst.find((o) => o.code !== undefined) ?? worst[0]!;
+  });
 }
 
 // Plan.md D5a step 2: the complete records `<temp> TAB <path> NUL` whose name is one path component in the worktree root and whose path is a batch path.
@@ -1058,7 +1062,7 @@ async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Pr
     await replace(0, request, line.sha256);
   }
 
-  for (let start = 0; line === null && start < count && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+  for (let start = 0; line === null && start < writable.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
     const batch = writable.slice(start, start + FILE_FACT_ENTRIES);
     const first = await indexState(batch);
     if (!("value" in first)) {
@@ -1166,9 +1170,12 @@ async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Pr
     await replace(i, request, write.sha256);
   }
 
+  // Spec SC-008: a file whose other write did not land keeps its delete path, so one copy of the file stays. The fresh read then gives §9 `unstaged-only`.
+  const unwritten = new Set([...writable, ...byteWrites].filter((i) => replies[i]?.result !== "replaced").map((i) => plans[i]!.entryId));
+  const sends = deletes.filter((i) => !unwritten.has(plans[i]!.entryId));
   // Feature 012 data-model §4 `write: delete`, after every write: permanent `fileDelete` requests of at most FILE_FACT_ENTRIES files, with the 005 deadline.
-  for (let start = 0; start < deletes.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
-    const batch = deletes.slice(start, start + FILE_FACT_ENTRIES);
+  for (let start = 0; start < sends.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+    const batch = sends.slice(start, start + FILE_FACT_ENTRIES);
     for (const i of batch) newSha[i] = "absent";
     const timeout = AbortSignal.timeout(stepDeadline(batch.length));
     let reply: FileDeleteReply | WalkStop;

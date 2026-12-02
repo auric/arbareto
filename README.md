@@ -22,14 +22,15 @@ Arbareto is a desktop Git client inspired by Git Extensions. It covers the full 
 - Windows 11 x64 is the first platform that the project qualifies.
 - Linux comes next. macOS comes later, because no Mac test hardware is available yet.
 - WSL repositories work from the Windows app.
-- The current installer release is [Arbareto Preview v0.1.4](https://github.com/auric/arbareto/releases/tag/v0.1.4). A preview is not a qualified release. See [Download](#download).
+- The current installer release is [Arbareto Preview v0.1.5](https://github.com/auric/arbareto/releases/tag/v0.1.5). A preview is not a qualified release. See [Download](#download).
 
 ## Features
 
 These features work on the `main` branch today.
 
 - Git GUI history of the whole repository, with a commit graph in branch lanes and the details of the selected commit.
-- Changed files of a commit in the history view, blame, file delete, and an ignore editor.
+- Changed files of a commit in the history view, with their diffs. Blame of a file.
+- In the Commit view: delete files and folders, show a folder in Explorer, and edit an ignore file with a live preview.
 - Commit message search, with steps through the matches in the full graph.
 - Working changes and a diff view. Stage and unstage files, folders, hunks, or selected lines.
 - Revert selected lines, hunks, files, or all unstaged changes, after a confirmation.
@@ -38,16 +39,18 @@ These features work on the `main` branch today.
 - Fetch, pull, and push with the upstream branch. You choose the default pull mode. Ahead and behind counts show on each branch.
 - Recovery from a rejected push, with force push with lease after a confirmation.
 - Clone a repository.
-- Branches: switch, create, rename, delete, merge, and rebase. Resolve a conflicted file, or open it in your merge tool.
+- Branches: switch, create, rename, delete, merge, and rebase. A merge or a rebase with conflicts lists the conflicted files first and offers Resolve conflicts. Resolve a conflicted file, or open it in your merge tool.
 - Delete a remote branch from its menu, after a confirmation. The local branch Delete dialog can also delete its remote branch. Git refuses the delete when the remote branch changed since the last fetch.
-- A commit menu in History: check out a commit, create a branch or a tag, and copy the commit ID. Reset the current branch to a commit, cherry-pick a commit, or revert it. Abort or continue a stopped cherry-pick or revert.
+- A commit menu in History: check out a commit, create a branch or a tag, and copy the commit ID. Reset the current branch to a commit: Soft, Mixed, or Hard. Hard asks for a confirmation first. Cherry-pick a commit or revert it. Abort or continue a stopped cherry-pick or revert.
 - A sidebar with branches, remote-tracking branches, tags, worktrees, and submodules. Add and remove worktrees. Update submodules.
-- Submodules show as a folder tree. Each checked-out submodule shows its branch, or "no branch" for a detached HEAD. A branch with an upstream shows its ahead and behind counts. Update submodules works with up to 1,024 submodules.
+- Submodules show as a folder tree. Each checked-out submodule shows its branch, or "no branch" for a detached HEAD. A branch with an upstream shows its ahead and behind counts. Update submodules works with up to 1,024 submodules. Open a submodule as a repository, and go back to its parent. A changed submodule shows its new and removed commits in the preview, and its local edits in the Commit view.
 - Git settings by scope: system, global, and local.
 - Repositories inside WSL 2 distros, through the Git of the distro.
 - A repository trust prompt before Arbareto runs programs that the repository configures.
 - Keyboard shortcuts and keyboard focus for the main actions.
+- Select static text and copy it with Ctrl+C.
 - System, light, and dark themes, with three dark palettes. The interface supports Windows contrast themes.
+- About shows the version, the preview marker, the build commit, and the third-party notices. In a preview build, "Source at this commit" opens the source of the build commit, and "Hunspell source" opens the Hunspell source archive of the release.
 
 ### Planned
 
@@ -55,7 +58,7 @@ These features work on the `main` branch today.
 
 ## Download
 
-The installer is on the [Arbareto Preview v0.1.4](https://github.com/auric/arbareto/releases/tag/v0.1.4) release page. All releases are on the [Releases](https://github.com/auric/arbareto/releases) page. The installer installs Arbareto for the current user and needs no administrator rights. Prerequisites (details in [Requirements](#requirements)):
+The installer is on the [Arbareto Preview v0.1.5](https://github.com/auric/arbareto/releases/tag/v0.1.5) release page. All releases are on the [Releases](https://github.com/auric/arbareto/releases) page. The installer installs Arbareto for the current user and needs no administrator rights. Prerequisites (details in [Requirements](#requirements)):
 
 - Windows 11 x64. Windows 10 x64 runs, but Arbareto shows it as an unqualified platform.
 - Git for Windows `2.55.0.windows.3` or later.
@@ -84,6 +87,10 @@ To check that the release workflow of this repository built the file, use the Gi
 ```sh
 gh attestation verify <file> -R auric/arbareto --signer-workflow auric/arbareto/.github/workflows/release.yml
 ```
+
+## Known issues
+
+- With WebView2 Runtime version 158, the first inputs after some large actions can respond late. The packaged tests saw 104 to 304 ms on version 158, against 24 to 80 ms on version 157.0.4341.60. The target is 100 ms. Arbareto 0.1.4 shows the same delay. A start without test automation is not measured.
 
 ## Requirements
 

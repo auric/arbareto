@@ -890,3 +890,47 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
 - Scope in this feature: `openSubmodule`, History diff (`readCommitFile`) and blame (every target, the previous path, and `filename`). Scope in 004: `readComparison`, `choose-side` or `mergetool`, and `applyFiles`. Contract Δ3 and 004 contract Δ4 hold the rule lines. `readSubmoduleChange` is covered by the 001 §6 component rule.
 - Known limit, unverified: Git blame itself follows a rename from such a name in history. An absolute name then makes Git fail, after Git resolved the name. Arbareto cannot stop that step.
 - Known limit (review of 2026-11-28): `git status` itself resolves a crafted index name. A probe gave `1 A.` for an index entry that names the absolute path of an existing file. Arbareto runs status on every open and refresh, so the index-side checks are defense in depth. Any Git client shares this limit. Checkout refuses such a tree name, so a clone cannot put it into the index. A workspace refusal waits for a user decision (tasks.md T132).
+
+## R20 v0.1.5-rc2 gate records (T126, T131, T133, T134), 2026-12-02
+
+- Source: the gate logs in local scratch `v015-rc2/gate`. 007 research.md R7 "v0.1.5-rc2 gate records" holds the full record.
+- Code `9470c575` on branch `v0.1.5-rc2`. The candidate copy holds the raw release exe `543087fa…`. No step ran the installer.
+- `test:all`: parallel 9,437 pass, 45 skip, 0 fail; serial 1,060 pass, 11 skip, 0 fail; 10,553 tests in 309 files. Every `ORIGIN` line named the checkout under test.
+- T131: the JUnit reports give pass for the path-name cases: 3 in `blame`, 1 in `commit-changes`, and 1 in `submodule-open`. 004 T181 holds the other 4 cases.
+- T133: the parallel JUnit report gives pass for "the diff scroller has strict containment". `test:contracts` alone gave 7,111 pass, 37 skip, 0 fail.
+- T134: the `workbench-mount` case "T088, T089, T090: in the constrained profile, …" passed in `test:all`.
+- T134: `inspection-packaged` on the candidate copy gave 12 pass, 1 skip, 0 fail. The skip is T060 FR-028 N2 (`volume-without-recycle-bin`).
+  - At 900x760, the History list had 252 px with M-R, with the 2,000-line commit, and with a 200-line message. With the Changes tab open, the diff scroller had `contain: strict`.
+  - The 200-line message scrolled in the Dock, and its last line was in reach.
+  - At 720x480, the list had 58 px (one row). The diff had 3.7 lines on M-R.
+  - `cb3950e5` (012 T090) gives this 720x480 layout. T134 names only the ports `9c616921` and `2ae7eb0a`. No 005 task names `cb3950e5`.
+- T131 and T133 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- T134 stays open. The tick rule (tasks.md:41, :43) needs a green `test:windows` that covers every file.
+- T134, later on 2026-12-02: the other 21 `tests/windows` files ran on the same rc2 copy, from docs head `b4662169` (local scratch `v015-rc2/winrest`). `git diff 9470c575 b4662169` changes only `specs/`.
+  - All 34 files ran: 13 in the gate and 21 later. 32 files exited 0 with 0 fail. `history-git-memory` (0 pass, 2 skip) and the gate file `no-network` (0 pass, 1 skip) ran no case.
+  - 2 files were red: `inspection-perf` gave 9 pass, 1 skip, 1 fail (Q32 SC-009 name-case preview). `spelling-perf` gave 87 pass, 1 skip, 2 fail (T042 Q27 FR-028, 64 KiB round and Ukrainian load). The same cases were red in f017.
+  - The T134 packaged case is in `inspection-packaged`, and it passed in the gate. No red case names T134.
+  - A T134 tick needs a user waiver for the two red files. 007 research.md R7 "Other tests/windows files on rc2 (2026-12-02)" holds the full record.
+- T126: the serial JUnit report gives pass for both T126 cases of `submodule-change`. They are "readSubmoduleChange gives OUTPUT_LIMIT, …" and "submoduleHead gives OUTPUT_LIMIT, …". The file gave 54 pass, 0 fail.
+- T126: the limit of R18 "T126 record" stays. The proof uses a stub runner only.
+- The rc2 gate is the evidence. The f017 run on `2157e842` does not count, because the code changed after that run.
+- T126 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+- User decisions of 2026-12-02 ("approve all as recommended" on the rc2 release questions):
+  - T134: the two red `tests/windows` files on rc2 are waived for the `test:windows` tick rule (tasks.md:41, :43). They are `inspection-perf` (Q32 name-case preview) and `spelling-perf` (Q27 64 KiB round and Ukrainian load). The cause stays open in 001 T425. T134 is ticked with this waiver. This replaces "T134 stays open" above.
+  - T128: the tick reading is "`cargo test` plus `test:all` on the same build", as for 008 T092.
+  - T135: the port of 012 T090 (`cb3950e5`) stays in v0.1.5. T135 now names `cb3950e5`. This replaces "No 005 task names `cb3950e5`" above.
+  - The 5-line rule (plan.md "Layout", 012 T090): v0.1.5 accepts a one-row list with 3.7 diff lines on M-R at 720x480.
+- T128 (ticked, 2026-12-02). Gate step `cargo test --locked` on `9470c575`: 693 passed, 0 failed, 16 ignored. The T128 cases of `src-tauri/src/file_replace.rs` passed:
+  - `file_replace::tests::an_smb_posix_status_gives_one_classic_replace ... ok` (ignore file).
+  - `file_replace::tests::another_posix_status_gives_no_classic_replace ... ok`.
+  - `file_replace::tests::index_publish::an_smb_posix_status_gives_one_classic_replace_of_the_index ... ok`.
+  - `file_replace::tests::working::an_smb_posix_status_gives_one_classic_working_replace ... ok`.
+  - The shared code rule: `file_replace::tests::index_publish::only_the_not_supported_codes_give_the_classic_replace ... ok`.
+  - The 16 ignored cases hold no T128 case. The `file_replace` ones are 008 T003 probes.
+  - `test:all` on the same code exited 0 with 0 fail. Its JUnit reports `parallel.xml` and `serial.xml` hold 0 `<failure>` elements. They hold no 005 T128 case. The only case name with `T128` is a 004 T128 worktree case.
+  - Unverified: SMB itself, the existing ignore target over SMB (`access-denied`), and the leftover temporary file (T129).
+- T135 (ticked, 2026-12-02). `inspection-packaged` asserts at `NATIVE_MINIMUM` (720x480) `oneRow: Math.abs(g.hist.height - oneRow) <= 1` and `threeLines: lines >= 3`. At the two larger sizes, it asserts `fiveLines: lines >= 5`. One `expect(checks)` holds all checks.
+  - Gate log at 720x480: `floor=252 oneRow=58 want=58 lines=3.69` (M-R) and `floor=252 oneRow=58 want=58 lines=3.84` (2,000 lines). At 720x630: `lines=5.00`. At 960x799: `lines=6.82`.
+  - The file gave 12 pass, 1 skip (T060 N2), 0 fail. The log has no per-case pass line, so the pass follows from 0 fail.
+  - `git diff --quiet 9470c575 706ffa09 -- src src-tauri tests scripts package.json bun.lock` exits 0, so the test source read at `706ffa09` is the gate code.
+- T134 and T135 (ticked, 2026-12-02). The tick commit changes only `specs/`.

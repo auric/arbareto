@@ -17,7 +17,7 @@ import { readWorkingVersion } from "../../src/git-service/snapshot";
 import { createWorkspaceReader } from "../../src/git-service/status";
 import { parseEolListing } from "../../src/git-service/support";
 import { createTrust } from "../../src/git-service/trust";
-import { fixtureDir, fixtureEnv, serviceEnv, useFixtureRoot } from "./fixture-root";
+import { fixtureDir, fixtureEnv, serviceEnv, useFixtureRoot, WINDOWS_NAME, WINDOWS_PATH_NAMES, windowsAbsoluteName } from "./fixture-root";
 import { buildF01, buildF02, buildF03, buildF04, buildF04Stage, buildF05, buildF10, buildF16Comparison, buildF17, buildFileAccepted, put, run, writeIndex, type F04Variant, type Repo } from "./fixtures";
 import { indexEntries } from "./git-oracle";
 import {
@@ -482,7 +482,7 @@ describe("support decisions (data-model §5)", () => {
   caseTest("T181", `Windows path names: an index name with \\, a drive prefix, an absolute name, ., .., or an empty component gives path before check-attr, ls-files, or a diff`, [...SHELL, "windows-path-rules"], () =>
     withService({ name: "t181-names" }, async (service) => {
       const { repo, oid } = indexRepo("t181-names");
-      const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", ".", "C:other", "a//b", String.raw`${repo.replaceAll("/", "\\")}\other`];
+      const names = [...WINDOWS_PATH_NAMES, WINDOWS_NAME.dotDot, "..", ".", WINDOWS_NAME.driveRelative, "a//b", windowsAbsoluteName(repo)];
       writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
       await underTest("comparison");
       const { repositoryId } = await service.register(repo);

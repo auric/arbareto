@@ -82,13 +82,16 @@ export type ViewCommitDetailsProps = {
   /** The details width. The Workbench keeps it, so it survives the blame view. Without it, the region keeps its own. */
   width?: number;
   onWidth?(width: number): void;
+  /** The constrained tab, "commit" or "changes". The Workbench keeps it, so the History Dock can size to it (012 T088). Without it, the tabs keep their own. */
+  tab?: string;
+  onTab?(tab: string): void;
 };
 
 // Feature 005 plan.md D15 "History view": the Commit details region is 268 px wide.
 export const DETAILS_WIDTH = 268;
 
 /** The docked "Selected commit" region of a feature 002 view. It reads the commit when it shows, and it holds no Git action. */
-export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, changes, profile = "wide", width: given, onWidth }: ViewCommitDetailsProps) {
+export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, changes, profile = "wide", width: given, onWidth, tab, onTab }: ViewCommitDetailsProps) {
   const [own, setOwn] = useState(DETAILS_WIDTH);
   const width = given ?? own;
   const setWidth = onWidth ?? setOwn;
@@ -206,7 +209,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
         </div>
       ) : profile === "constrained" ? (
         // Feature 005 spec FR-005 (HistoryStates board, cell 8): two tabs. The Changes panel stays mounted, so its reads follow the selection.
-        <Tabs defaultValue="commit" className="min-h-0 flex-1 gap-0">
+        <Tabs defaultValue="commit" value={tab} onValueChange={onTab} className="min-h-0 flex-1 gap-0">
           <TabsList variant="line" className="shrink-0 px-2">
             <TabsTrigger value="commit">Commit</TabsTrigger>
             <TabsTrigger value="changes">Changes</TabsTrigger>

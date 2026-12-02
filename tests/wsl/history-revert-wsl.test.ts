@@ -408,10 +408,7 @@ describe("T047 the History actions in the distro equal the distro Git's own comm
 
   W("a file of another distro user refuses action 1, action 2, and revert lines at the review with owner (spec US4 scenario 2), and nothing changes", async (w) => {
     const { r, oids } = build(w, "owner", [{ files: { "f.txt": BASE, "keep.txt": "k\n" } }, { files: { "f.txt": C5 } }]);
-    if (!asRoot(w, ["/usr/bin/chown", "0", "--", `${owned(r, r.dir)}/f.txt`])) {
-      console.log("SKIP second-distro-user: no root access for a file of another distro user (unverified)");
-      return;
-    }
+    expect(asRoot(w, ["/usr/bin/chown", "0", "--", `${owned(r, r.dir)}/f.txt`])).toBe(true);
     expect(stats(r)["f.txt"]!.split(" ")[1]).toBe("0");
     const c = oids[1]!;
     await withWsl(w, "t047-owner", async (s) => {
@@ -422,7 +419,7 @@ describe("T047 the History actions in the distro equal the distro Git's own comm
         lines: await refused(s, v, r, "history-revert-lines", c, ["f.txt"], { hunk: 0 }),
       }).toEqual({ revert: unavailable("owner", "f.txt"), reset: unavailable("owner", "f.txt"), lines: unavailable("owner") });
     });
-  });
+  }, ["distro-root"]);
 
   W("core.sharedRepository refuses every action with shared-repository, with nothing staged (spec US4 scenario 3, FR-037), and nothing changes", async (w) => {
     const { r, oids } = build(w, "shared", [{ files: { "f.txt": BASE, "g.txt": BASE, "keep.txt": "k\n" } }, { files: { "f.txt": C5 } }, { side: true, files: { "g.txt": C5 } }], [["core.sharedRepository", "group"]]);

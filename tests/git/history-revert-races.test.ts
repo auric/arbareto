@@ -5,6 +5,7 @@
 // The run observes again and compares the bound with deepEquals before it applies any refusal, so a changed fact gives STALE_REVIEW `revert-changed`.
 
 import { describe, expect } from "bun:test";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPROVAL_LIFETIME_MS } from "../../src/contracts/limits";
@@ -12,7 +13,7 @@ import type { RevertCheckpoint } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { subcommand, withService } from "./hunk-harness";
-import { blob, commit, entryOf, g, init, lines, listingOf, NONE, payloadOf, put, readOk, review, run, shownOf, stage, state, TIMEOUT_MS, viewOf, type Files, type HistoryAction, type Viewed } from "./history-revert-harness";
+import { blob, commit, entryOf, fixture, g, init, lines, listingOf, NONE, payloadOf, put, readOk, review, run, shownOf, stage, state, TIMEOUT_MS, viewOf, type HistoryAction, type Viewed } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 for (const module of ["history-revert", "revert", "workbench-review", "multi-publish", "commit-changes", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -23,14 +24,6 @@ const SHELL: Capability[] = ["shell-double"];
 const BASE = lines(20);
 const C_TEXT = lines(20, { 5: "c five" });
 const STALE_RUN = (action: string) => ({ state: "failed", code: "STALE_REVIEW", result: { action, reason: "revert-changed" } });
-
-function fixture(name: string, before: Files, change: Files, later: Files[] = []): { repo: string; c: string } {
-  const repo = init(name);
-  commit(repo, before, "P");
-  const c = commit(repo, change, "C");
-  for (const files of later) commit(repo, files, "later");
-  return { repo, c };
-}
 
 // A successful review of `paths`, without the run.
 async function reviewed(service: Service, v: Viewed, action: HistoryAction, c: string, paths: string[], line?: { hunk: number }): Promise<string> {
@@ -50,20 +43,27 @@ describe("a changed fact between the review and the run (plan.md D2, D7)", () =>
     // N3: the file passes through the exact shortcut, so only the bound attribute value changes.
     ["a merge attribute added (N3)", (repo) => put(repo, { ".gitattributes": "f.txt merge=union\n" })],
   ];
-  for (const [name, change] of changes)
-    caseTest(TASK, `${name} gives STALE_REVIEW revert-changed, and the run changes nothing`, SHELL, () =>
-      withService({ name: "t020-stale" }, async (service) => {
-        const { repo, c } = fixture("stale", { "f.txt": BASE }, { "f.txt": C_TEXT });
-        const v = await viewOf(service, repo);
-        const token = await reviewed(service, v, "history-revert-files", c, ["f.txt"]);
-        change(repo);
-        const before = state(repo);
-        const response = await run(service, v, token);
-        expect({ state: response.state, code: response.code, result: response.result as unknown }).toEqual(STALE_RUN("history-revert-files"));
-        expect(state(repo)).toEqual(before);
-      }),
-      TIMEOUT_MS,
-    );
+  // A reset binds the support attributes only (`targetFacts` without `merge`), so its attribute change is a `diff` value.
+  const resetChanges: [string, (repo: string) => void][] = [...changes.slice(0, 3), ["a diff attribute added", (repo) => put(repo, { ".gitattributes": "f.txt -diff\n" })]];
+  for (const [action, list, line] of [
+    ["history-revert-files", changes, undefined],
+    ["history-reset-files", resetChanges, undefined],
+    ["history-revert-lines", changes, { hunk: 0 }],
+  ] as const)
+    for (const [name, change] of list)
+      caseTest(TASK, `${action}: ${name} gives STALE_REVIEW revert-changed, and the run changes nothing`, SHELL, () =>
+        withService({ name: "t020-stale" }, async (service) => {
+          const { repo, c } = fixture("stale", { "f.txt": BASE }, { "f.txt": C_TEXT });
+          const v = await viewOf(service, repo);
+          const token = await reviewed(service, v, action, c, ["f.txt"], line);
+          change(repo);
+          const before = state(repo);
+          const response = await run(service, v, token);
+          expect({ state: response.state, code: response.code, result: response.result as unknown }).toEqual(STALE_RUN(action));
+          expect(state(repo)).toEqual(before);
+        }),
+        TIMEOUT_MS,
+      );
 
   caseTest(TASK, "a new Compare with choice drops the reviewed listing: the run gives UNKNOWN_TARGET and changes nothing (spec Edge Cases)", SHELL, () =>
     withService({ name: "t020-compare" }, async (service) => {
@@ -212,9 +212,123 @@ describe("tokens, patches, and checkpoints (spec FR-008, FR-039, FR-040)", () =>
         put(repo, { "m.txt": C_TEXT });
       };
       const response = await run(service, v, token);
-      const files = response.result?.files ?? [];
-      expect({ state: response.state, a: files.find((f) => f.fileId === 0) }).toEqual({ state: "failed-with-effects", a: { fileId: 0, outcome: "unstaged-only", code: "stale" } });
-      expect({ a: entryOf(repo, "a.txt"), aFile: existsSync(join(repo, "a.txt")) }).toEqual({ a: "absent", aFile: true });
+      expect({ state: response.state, files: response.result?.files }).toEqual({
+        state: "failed-with-effects",
+        files: [
+          { fileId: 0, outcome: "unstaged-only", code: "stale" },
+          { fileId: 1, outcome: "changed-outside" },
+        ],
+      });
+      expect({ a: entryOf(repo, "a.txt"), aFile: existsSync(join(repo, "a.txt")), m: entryOf(repo, "m.txt"), mFile: readFileSync(join(repo, "m.txt"), "utf8") }).toEqual({
+        a: "absent",
+        aFile: true,
+        m: { mode: "100644", oid: blob(repo, "outside\n") },
+        mFile: C_TEXT,
+      });
     });
   }, TIMEOUT_MS);
+
+  caseTest(TASK, "Cancel at the before-write checkpoint of the second bytes write: each file holds its old or its new bytes, and the result names each file (spec FR-039, SC-008)", SHELL, () => {
+    let hook: ((c: RevertCheckpoint) => Promise<void> | void) | null = null;
+    let target: Service | null = null;
+    return withService({ name: "t020-cancel-bytes", revertCheckpoint: (c: RevertCheckpoint) => hook?.(c) }, async (service) => {
+      target = service;
+      const names = ["a.txt", "b.txt", "c.txt"];
+      const each = (text: string) => Object.fromEntries(names.map((n) => [n, text]));
+      const { repo, c } = fixture("cancel-bytes", { ...each(BASE), "keep.txt": "k\n" }, each(C_TEXT));
+      // A far unstaged edit gives each file a `bytes` write (data-model §4).
+      const edited = lines(20, { 5: "c five", 19: "edit" });
+      const merged = lines(20, { 19: "edit" });
+      put(repo, each(edited));
+      const v = await viewOf(service, repo);
+      const token = await reviewed(service, v, "history-revert-files", c, names);
+      let writes = 0;
+      hook = async (cp) => {
+        if (cp.step === "before-write" && ++writes === 2) await target!.cancel(cp.operationId);
+      };
+      const from = service.runner.calls.length;
+      const response = await run(service, v, token);
+      const digest = (path: string) => createHash("sha256").update(readFileSync(join(repo, path))).digest("hex");
+      const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+      expect({
+        // A run without a `checkout` write sends no `checkout-index` (plan.md D5a).
+        checkoutIndex: service.runner.calls.slice(from).filter((call) => subcommand([...call.arguments]) === "checkout-index").length,
+        writes,
+        digests: Object.fromEntries(names.map((n) => [n, digest(n)])),
+        entries: names.map((n) => entryOf(repo, n)),
+        state: response.state,
+        code: response.code,
+        index: response.result?.index,
+        counts: response.result?.counts,
+        files: response.result?.files,
+      }).toEqual({
+        checkoutIndex: 0,
+        writes: 2,
+        digests: { "a.txt": sha(merged), "b.txt": sha(edited), "c.txt": sha(edited) },
+        entries: names.map(() => ({ mode: "100644", oid: blob(repo, BASE) })),
+        state: "failed-with-effects",
+        code: "FAILED_WITH_EFFECTS",
+        index: "published",
+        counts: { ...NONE, reverted: 1, "unstaged-only": 2 },
+        files: [
+          { fileId: 1, outcome: "unstaged-only" },
+          { fileId: 2, outcome: "unstaged-only" },
+        ],
+      });
+    });
+  }, TIMEOUT_MS);
+
+  // T048 finding 1 (spec SC-008, data-model §9): a failed write of the rename's written path keeps its delete path, so one copy of the file stays.
+  // A rename row plans a `checkout` write and a delete, never a `bytes` write (`mergeRow` refuses `unstaged-changes`, `resetPath` plans `checkout`).
+  for (const [action, written, kept] of [
+    ["history-revert-files", "old.txt", "new.txt"],
+    ["history-reset-files", "old.txt", "new.txt"],
+    ["history-cherry-pick-files", "new.txt", "old.txt"],
+  ] as const)
+    for (const failure of ["stale", "error"] as const)
+      caseTest(TASK, `${action}: a ${failure} write of the rename's ${written} keeps ${kept} (spec SC-008)`, SHELL, () => {
+        let hook: ((c: RevertCheckpoint) => void) | null = null;
+        return withService({ name: "t048-rename", revertCheckpoint: (c: RevertCheckpoint) => hook?.(c) }, async (service) => {
+          const before = { "old.txt": lines(12), "keep.txt": "k\n" };
+          const change = { "old.txt": null, "new.txt": lines(12, { 3: "c three" }) };
+          let repo: string;
+          let c: string;
+          if (action === "history-cherry-pick-files") {
+            repo = init("rename-race");
+            commit(repo, before, "P");
+            g(repo, ["checkout", "-q", "-b", "side"]);
+            c = commit(repo, change, "C");
+            g(repo, ["checkout", "-q", "main"]);
+          } else ({ repo, c } = fixture("rename-race", before, change));
+          const v = await viewOf(service, repo);
+          const token = await reviewed(service, v, action, c, ["new.txt"]);
+          const digest = (path: string) => createHash("sha256").update(readFileSync(join(repo, path))).digest("hex");
+          const keptBefore = digest(kept);
+          // `stale`: another program creates the written path before its write. `error`: the shell double replies a failed write.
+          if (failure === "stale")
+            hook = (cp) => {
+              if (cp.step === "before-write" && Buffer.from(cp.path, "base64").toString() === written) put(repo, { [written]: "outside\n" });
+            };
+          else service.runner.inject.workingReply = (request) => (request.path === join(repo, written) ? { result: "error", code: "sharing-violation" } : undefined);
+          try {
+            const response = await run(service, v, token);
+            expect({
+              state: response.state,
+              reverted: response.result?.counts?.reverted,
+              kept: existsSync(join(repo, kept)) && digest(kept),
+              written: existsSync(join(repo, written)) ? readFileSync(join(repo, written), "utf8") : "absent",
+              files: response.result?.files,
+            }).toEqual({
+              state: "failed-with-effects",
+              reverted: 0,
+              kept: keptBefore,
+              written: failure === "stale" ? "outside\n" : "absent",
+              // Data-model §9: the file folds to the outcome of the failed write, with the code of its own reply.
+              files: failure === "stale" ? [{ fileId: 0, outcome: "changed-outside" }] : [{ fileId: 0, outcome: "unstaged-only", code: "error", reason: "sharing-violation" }],
+            });
+          } finally {
+            service.runner.inject.workingReply = null;
+          }
+        });
+      }, TIMEOUT_MS);
 });

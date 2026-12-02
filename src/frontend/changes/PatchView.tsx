@@ -68,7 +68,8 @@ export default function PatchView({ patch, selected, anchor = null, lines = null
   // Pierre reads its pool from the nearest provider. The workbench keeps one more provider mounted, so the pool outlives this view.
   return (
     <PatchPool>
-      <Virtualizer className="min-h-0 flex-1 overflow-auto select-text">
+      {/* T087: `contain: strict` ignores the content size, so the parent layout must set this element's size. */}
+      <Virtualizer className="min-h-0 flex-1 overflow-auto select-text" style={{ contain: "strict" }}>
         <FileDiff
           fileDiff={fileDiff}
           selectedLines={lines ?? range}

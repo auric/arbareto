@@ -12,7 +12,7 @@ import wslProcess from "../../src/contracts/wsl-process.json";
 import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
 import { sh } from "./fixtures";
-import { FACTS_TEXT, factsInput, inDistro, listScopes, OWN_SCOPE_OPERATIONS, pgrep, useWslFolder, WSL_ENV, WSL_EXE, WSL_FILES_TEXT, wslExec, wslTest, type FactEntry, type WslCapability, type WslHost } from "./wsl-host";
+import { FACTS_TEXT, factsInput, inDistro, listScopes, OWN_SCOPE_OPERATIONS, pgrep, secondGroup, SET_USER_TEST, useWslFolder, WSL_ENV, WSL_EXE, WSL_FILES_TEXT, wslExec, wslTest, type FactEntry, type WslCapability, type WslHost } from "./wsl-host";
 
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
 useWslFolder();
@@ -133,9 +133,9 @@ function readFacts(out: { exitCode: number | null; stdout: Uint8Array }, count: 
   return at === body.length ? facts : null;
 }
 
-// `SYS_setxattr` from `syscall.ph`, as probe L6 sets `user.test` (research.md R15). False when the call fails.
+// `SET_USER_TEST` on one owned file. False when the call fails.
 function setUserTest(w: WslHost, path: string): boolean {
-  const set = wslExec(["--distribution", w.distro, "--cd", "/", "--exec", PERL, "-e", 'require "syscall.ph"; my ($path, $name, $value) = (@ARGV, "user.test", "v"); syscall(main::SYS_setxattr(), $path, $name, $value, 1, 0) == 0 or exit 1', "--", owned(w, path)]);
+  const set = wslExec(["--distribution", w.distro, "--cd", "/", "--exec", PERL, "-e", SET_USER_TEST, "--", owned(w, path)]);
   return set.exitCode === 0;
 }
 
@@ -302,7 +302,7 @@ function gitTemp(w: WslHost, dir: string, path: string, committed: string, chang
   return { name: m[1]!, size: bytes.length, sha: sha256(bytes) };
 }
 
-const W = (name: string, body: (w: WslHost) => Promise<void>) => wslTest(name, NEEDS, (w) => body(w), CASE_MS);
+const W = (name: string, body: (w: WslHost) => Promise<void>, needs: WslCapability[] = []) => wslTest(name, [...NEEDS, ...needs], (w) => body(w), CASE_MS);
 
 describe("T015 wslFiles replace working and tempRemove through the wrapper (contract Δ11, plan.md D9)", () => {
   W("the mode bits 0644, 0755, 0600, 02755, and 04755 stay after the gid copy, the write, and fchmod; the new bytes land and no temporary name stays", async (w) => {
@@ -323,33 +323,25 @@ describe("T015 wslFiles replace working and tempRemove through the wrapper (cont
 
   W("the gid copy runs before the write: a supplementary group stays, and a group outside the user's groups refuses with owner (EPERM)", async (w) => {
     const dir = worktree(w, "gid");
-    const groups = sh(w, "id -G").stdout.trim().split(/\s+/).map(Number);
-    const egid = Number(sh(w, "id -g").stdout.trim());
-    const second = groups.find((g) => g !== egid);
-    if (second === undefined) {
-      console.log("SKIP supplementary-group: the distro user has one group (unverified)");
-    } else {
-      const path = `${dir}/second.txt`;
-      write(w, path, "old\n", "2755");
-      sh(w, 'chgrp -- "$1" "$2"', [String(second), path]);
-      const before = stateOf(w, path);
-      const run = startFiles(w, "replace", dir, workingTokens(["second.txt"], before, [], { bytes: Buffer.from("new\n") }));
-      expect(workingReply(await finish(run))).toBe("replaced");
-      expect(stateOf(w, path)).toMatchObject({ gid: second, octal: before.octal, size: 4 });
-    }
+    const second = secondGroup(w);
+    expect(second).not.toBeNull();
+    const path = `${dir}/second.txt`;
+    write(w, path, "old\n", "2755");
+    sh(w, 'chgrp -- "$1" "$2"', [String(second), path]);
+    let before = stateOf(w, path);
+    let run = startFiles(w, "replace", dir, workingTokens(["second.txt"], before, [], { bytes: Buffer.from("new\n") }));
+    expect(workingReply(await finish(run))).toBe("replaced");
+    expect(stateOf(w, path)).toMatchObject({ gid: second, octal: before.octal, size: 4 });
     const foreign = `${dir}/foreign.txt`;
     write(w, foreign, "old\n", "644");
     const uid = sh(w, "id -u").stdout.trim();
-    if (!asRoot(w, ["/usr/bin/chown", `${uid}:0`, "--", foreign])) {
-      console.log("SKIP distro-root: no root access for the foreign group fixture (unverified)");
-      return;
-    }
-    const before = stateOf(w, foreign);
+    expect(asRoot(w, ["/usr/bin/chown", `${uid}:0`, "--", foreign])).toBe(true);
+    before = stateOf(w, foreign);
     expect(before.gid).toBe(0);
-    const run = startFiles(w, "replace", dir, workingTokens(["foreign.txt"], before, [], { bytes: Buffer.from("new\n") }));
+    run = startFiles(w, "replace", dir, workingTokens(["foreign.txt"], before, [], { bytes: Buffer.from("new\n") }));
     expect(workingReply(await finish(run))).toBe("refused owner");
     expect({ bytes: read(w, foreign)?.toString(), temps: temps(w, dir) }).toEqual({ bytes: "old\n", temps: [] });
-  });
+  }, ["supplementary-group", "distro-root"]);
 
   W("another st_uid refuses with owner, an extended attribute with xattr, and a link count of 2 with hard-link; each target keeps its bytes", async (w) => {
     const dir = worktree(w, "refusals");
@@ -361,27 +353,19 @@ describe("T015 wslFiles replace working and tempRemove through the wrapper (cont
     expect([read(w, linked)?.toString(), read(w, `${dir}/second-name`)?.toString()]).toEqual(["old\n", "old\n"]);
     const xattr = `${dir}/xattr.txt`;
     write(w, xattr, "old\n", "644");
-    // `SYS_setxattr` from `syscall.ph`, as probe L6 sets `user.test` (research.md R15).
-    const set = wslExec(["--distribution", w.distro, "--cd", "/", "--exec", PERL, "-e", 'require "syscall.ph"; my ($path, $name, $value) = (@ARGV, "user.test", "v"); syscall(main::SYS_setxattr(), $path, $name, $value, 1, 0) == 0 or exit 1', "--", xattr]);
-    if (set.exitCode === 0) {
-      run = startFiles(w, "replace", dir, workingTokens(["xattr.txt"], stateOf(w, xattr), [], { bytes: Buffer.from("new\n") }));
-      expect(workingReply(await finish(run))).toBe("refused xattr");
-      expect(read(w, xattr)?.toString()).toBe("old\n");
-    } else {
-      console.log(`SKIP user-xattr: setxattr failed (unverified): ${set.stderr}`);
-    }
+    expect(setUserTest(w, xattr)).toBe(true);
+    run = startFiles(w, "replace", dir, workingTokens(["xattr.txt"], stateOf(w, xattr), [], { bytes: Buffer.from("new\n") }));
+    expect(workingReply(await finish(run))).toBe("refused xattr");
+    expect(read(w, xattr)?.toString()).toBe("old\n");
     const other = `${dir}/root-owned.txt`;
     write(w, other, "old\n", "644");
-    if (asRoot(w, ["/usr/bin/chown", "0:0", "--", other])) {
-      run = startFiles(w, "replace", dir, workingTokens(["root-owned.txt"], stateOf(w, other), [], { bytes: Buffer.from("new\n") }));
-      expect(workingReply(await finish(run))).toBe("refused owner");
-      expect(stateOf(w, other)).toMatchObject({ uid: 0, size: 4 });
-      expect(read(w, other)?.toString()).toBe("old\n");
-    } else {
-      console.log("SKIP distro-root: no root access for the other-owner fixture (unverified)");
-    }
+    expect(asRoot(w, ["/usr/bin/chown", "0:0", "--", other])).toBe(true);
+    run = startFiles(w, "replace", dir, workingTokens(["root-owned.txt"], stateOf(w, other), [], { bytes: Buffer.from("new\n") }));
+    expect(workingReply(await finish(run))).toBe("refused owner");
+    expect(stateOf(w, other)).toMatchObject({ uid: 0, size: 4 });
+    expect(read(w, other)?.toString()).toBe("old\n");
     expect(temps(w, dir)).toEqual([]);
-  });
+  }, ["user-xattr", "distro-root"]);
 
   W("a state that differs from the frame is stale: size, SHA-256, mode, uid, gid, and links; an absent target with present facts too", async (w) => {
     const dir = worktree(w, "stale");
@@ -646,12 +630,10 @@ describe("T055 fileFacts detail and stream through the wrapper (contract Δ6, da
     write(w, `${dir}/linked.txt`, "old\n", "600");
     sh(w, 'ln -- "$1" "$2"', [`${dir}/linked.txt`, `${dir}/second-name`]);
     write(w, `${dir}/xattr.txt`, "x\n", "644");
-    const xattr = setUserTest(w, `${dir}/xattr.txt`);
-    if (!xattr) console.log("SKIP user-xattr: setxattr failed (unverified)");
+    expect(setUserTest(w, `${dir}/xattr.txt`)).toBe(true);
     // `own` is `st_uid == $>` inside the distro, the rule of the `replace` owner check. A root-owned file gives 0.
     write(w, `${dir}/root.txt`, "r\n", "644");
-    const root = asRoot(w, ["/usr/bin/chown", "0", "--", `${dir}/root.txt`]);
-    if (!root) console.log("SKIP second-distro-user: no root access for a file of another distro user (unverified)");
+    expect(asRoot(w, ["/usr/bin/chown", "0", "--", `${dir}/root.txt`])).toBe(true);
     const me = Number(sh(w, "id -u").stdout.trim());
     const names = ["plain.txt", "run.sh", "linked.txt", "xattr.txt", "root.txt"];
     const entries: FactEntry[] = [...names.map((name) => ({ root: 0 as const, path: [name] })), { root: 0, path: ["sub"] }, { root: 0, path: ["missing"] }];
@@ -661,15 +643,15 @@ describe("T055 fileFacts detail and stream through the wrapper (contract Δ6, da
       const facts = readFacts(await finish(run), entries.length, read);
       const files = names.map((name) => {
         const s = stateOf(w, `${dir}/${name}`);
-        return { kind: "file", size: s.size, mode: s.mode, uid: s.uid, gid: s.gid, links: s.links, xattr: xattr && name === "xattr.txt", own: s.uid === me, ...(read & DIGEST ? { digest: s.sha } : {}) };
+        return { kind: "file", size: s.size, mode: s.mode, uid: s.uid, gid: s.gid, links: s.links, xattr: name === "xattr.txt", own: s.uid === me, ...(read & DIGEST ? { digest: s.sha } : {}) };
       });
       expect([read, facts]).toEqual([read, [...files, { kind: "directory" }, { kind: "absent" }]]);
       await noneLeft(w, run.operation);
     }
     // `mode` is the whole `st_mode` with the file type bits. The second name raises the link count of both names.
     expect([stateOf(w, `${dir}/plain.txt`).mode, stateOf(w, `${dir}/run.sh`).mode, stateOf(w, `${dir}/linked.txt`).links]).toEqual([0o100644, 0o102755, 2]);
-    expect(stateOf(w, `${dir}/root.txt`).uid === me).toBe(!root);
-  });
+    expect(stateOf(w, `${dir}/root.txt`).uid).toBe(0);
+  }, ["user-xattr", "distro-root"]);
 
   W("a stream read gives the size and SHA-256 of a 40 MiB file from inside the distro, and no file content crosses the boundary", async (w) => {
     const dir = worktree(w, "stream");

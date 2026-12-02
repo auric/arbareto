@@ -1023,10 +1023,10 @@ export const confirms = (s: Service) => s.runner.frames.filter((f) => f.type ===
 export const own = (f: DistroFixture, args: string[], allowExit = [0], dir = f.repo) => gitRun(f.h, dir, args, { allowExit });
 export const switchTo = (choice: string, target: object = { ref: TARGET }) => ({ action: "switch", target, choice });
 
-export const W = (name: string, body: (w: WslHost) => Promise<void>) =>
+export const W = (name: string, body: (w: WslHost) => Promise<void>, needs: WslCapability[] = []) =>
   wslTest(
     name,
-    NEEDS,
+    [...NEEDS, ...needs],
     (w) => {
       hostOf(w);
       return body(w);

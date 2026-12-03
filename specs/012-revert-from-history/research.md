@@ -1408,7 +1408,7 @@ Not proven:
 
 - The split of the renderer share into collectable heap, inspector share, and live state.
 - The cause of the shell high mode and of the service shift from m2 to m3.
-- The effect of the 26 MiB Git process. If a change ends it before the confirmation, B7 rises by about 26 MiB. [hypothesis]
+- The effect of the 26 MiB Git process. If a change ends it before the confirmation, B7 rises by about 26 MiB. [hypothesis] Measured later: when the process left the before window, the Git share went from about -25.8 to 0.0 MiB. See R7 "B7 GC diagnosis run (2026-12-03)". [measured]
 - Not read: the size of the renderer plan, the Commit view status model, and the History row cache.
 
 Diagnosis run: see R7 "B7 diagnosis run (2026-12-03)".
@@ -1451,7 +1451,7 @@ Per run and step: window medians in MiB. The JS heap is `Runtime.getHeapUsage` u
 
 Result per share:
 
-- V8 spare heap: the first GC lowers the renderer by 19 to 36 MiB (mean 25). The V8 total heap falls by about the same amount. The used heap stays at 20 to 23 MiB. So this share is heap capacity that the idle page keeps, not live objects. [measured]
+- V8 spare heap: the first GC lowers the renderer by 19 to 36 MiB (mean 25). The V8 total heap falls by about the same amount. The used heap stays at 20 to 23 MiB. So this share is heap capacity that the idle page keeps, not live objects. [measured] The GC diagnosis run, with a GC before both windows, measured about 40 MiB of collectable renderer heap (R7 "B7 GC diagnosis run (2026-12-03)"). [measured]
 - CDP `Network`: after the first GC, `Network.disable` plus the second GC lowers the renderer by another 9.7 to 10.5 MiB in every run. In run 2, the drop came only after the second GC. [measured]
 - Live state: after both steps the renderer is 94 to 103 MiB. That is within about 10 MiB of the normal m3 before level (82 to 100 MiB, T094 run). So the live product share is at most about 10 MiB. [measured; the live share is an upper bound]
 - DOM: nodes and listeners return to 1023 / 497 after each GC. The extra nodes at step 1 are detached nodes, not a DOM leak. [measured]
@@ -1503,6 +1503,67 @@ Per-run B7 retained and process split (window medians, MiB; the T094 split metho
 - Other results: B4 all 10 counted runs passed. B6 Cancel stop median 21.4 ms (budget 1,000 ms), outcome max 263.2 ms (budget 5,000 ms). [measured]
 - T075 line: "before5sMedian drift run 11 minus run 0 203.7 MiB, test bound 339.0 MiB, baselines MiB [818.8,881.8,877.8,904.7,897.2,905.9,951.2,915.7,922.6,937.6,953.5,1022.5], IPC calls per run [91,93,92,96,95,91,93,90,92,91,90,92], read_commit_file per run [2 in every run], cancel per run [1 in every run]". [measured]
 - T094 check: the probe left 2,276 characters in the History filter, and the clear left 0. The check passed. [measured]
+
+### B7 GC diagnosis run (2026-12-03)
+
+Result: with a forced GC before both B7 windows, the renderer share fell from +42.1 to +2.5 MiB (median, runs 1 to 10). So the renderer keeps almost no live memory. Its B7 share is collectable V8 heap. This run is a diagnosis, not a B7 pass. It cannot price option (a), because the GC wait moved the before window. The shell and service shares stay unexplained. [measured]
+
+Method:
+
+- Copy m3 (`arbareto.exe` SHA-256 22628972…). The dry run (`-t "actions 1 and 3 on 1 files"`) gave 1 pass. The `ORIGIN` lines and the CIM ExecutablePath named m3. The installed app hash (cb12f5bb…) did not change.
+- The test was a scratch copy of the perf file at 0eb46af3, with the T098 behavior. It was deleted after the run, and l9 `git status` was empty at the end.
+- The copy sent CDP `HeapProfiler.collectGarbage` before each B7 window and waited for it.
+- The run was the whole action 3 limit session: runs 0 to 10, the probe run 11, and the B6 loop. It took 84.8 min: 1 pass, 0 fail.
+- Timing: each GC took 20 to 34 ms. The before GC ended 1.18 to 1.51 s before the before window start. The after GC ended at about end+20.0 s, 4.99 to 5.31 s before the after window start (end+25.0 to end+30.3 s). [measured]
+- `Network` was off from end+1 to end+20 ms until after the after window, in every run. [measured]
+- Logs in local scratch `b7-gc` (`limit.out.log`, `dry.out.log`, `runs.txt`, `samples-limit`).
+
+Per-run B7 retained and process split (window medians, MiB; the T094 split method):
+
+| Run | Retained | Shell | Service | Git | WebView2 browser | Renderer | GPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 (budget 164) | -128.6 | 1.4 | -92.7 | 0.0 | -0.5 | 0.1 | -37.0 |
+| 1 | -36.3 | 2.3 | -3.6 | 0.0 | -0.5 | 1.4 | -35.1 |
+| 2 | -66.4 | -0.8 | -26.8 | 0.0 | -0.3 | 3.1 | -40.9 |
+| 3 | -63.6 | 0.7 | -28.1 | 0.0 | -0.8 | 3.5 | -38.8 |
+| 4 | -18.7 | 21.8 | -7.4 | 0.0 | 1.5 | 3.9 | -38.8 |
+| 5 | -34.8 | 1.2 | -1.8 | 0.0 | -0.9 | 2.3 | -35.4 |
+| 6 | -45.8 | 18.0 | -20.8 | 0.0 | -0.6 | 2.4 | -44.3 |
+| 7 | -29.5 | 17.7 | -7.9 | 0.0 | 0.6 | 2.5 | -41.8 |
+| 8 | -83.4 | -9.4 | -35.2 | 0.0 | -0.7 | 2.5 | -40.7 |
+| 9 | -46.9 | 17.1 | -24.9 | 0.0 | -0.6 | 3.0 | -40.8 |
+| 10 | -75.8 | -15.9 | -21.9 | 0.0 | 0.0 | 2.5 | -39.9 |
+| 11 (probe, no assert) | -50.7 | 9.0 | -10.7 | 0.0 | -1.6 | 7.2 | -54.1 |
+
+- Medians of runs 1 to 10, this run against the T098 run: renderer +2.5 against +42.1, service -21.4 against -21.1, shell +1.8 against +8.3, GPU -40.3 against -0.6, Git 0.0 against about -25.8. [measured]
+- The shell high mode (+17 to +22 MiB) came in 4 of 10 runs (5 of 10 in the T098 run). [measured]
+- Retained was -83.4 to -18.7 MiB (median -46.4), against -36.3 to 24.1 MiB in the T098 run. [measured]
+- After GC, runs 1 to 10: the JS heap total fell from 52.7–59.9 to 18.9–24.7 MiB. The renderer private bytes fell by 38.6 to 43.4 MiB (median 40.3), from 131–144 to 92–101 MiB. [measured]
+- Before GC: the JS heap total fell by only 2 to 4 MiB. The renderer had already dropped by about 40 MiB 6 to 8 s earlier, at the review end. [measured]
+- Run 11: the before GC dropped the renderer from 157.4 to 105.0 MiB. The after GC freed almost nothing. [measured]
+
+Window shift (a side effect of the method):
+
+- No before window held the Git process. In the T098 run, every before window held it (about 25.5 MiB). [measured]
+- The before-window GPU level was 197 to 210 MiB, against 152 to 159 MiB in the T098 run. The rise of about 35 to 40 MiB starts just after the dialog shows. [measured]
+- The after-window GPU level was 151 to 171 MiB in both runs. [measured]
+- The cause of the GPU rise (the GC or the dialog paint) is not known. [hypothesis]
+- Sign of the shift: the Git process leaving the before window RAISES retained by about 26 MiB (its -26 credit goes away). The GPU rise in the before window LOWERS retained by about 40 MiB. The net shift is about -14 MiB. [hypothesis, arithmetic]
+- A placement that keeps the before window unchanged would read about -69 to -5 MiB for these runs (this run plus 14). Cross-check: the T098 range minus the 40 MiB renderer drop gives -76 to -16 MiB. [hypothesis, arithmetic]
+- So the window placement alone moves B7 by about the size of the budget. The standard before window holds a 26 MiB Git process, a -26 credit in every run. A shift of about 6 s swaps that credit for a -40 MiB GPU transient. [measured]
+
+Shell and service:
+
+- The forced GC did not change the shell high mode or the service variance. [measured]
+- A shell hold of 18 MiB, as in the missed run 5, would read about -20 MiB under a forced GC. [measured for the shell share; the -20 is arithmetic]
+
+Other results:
+
+- B7 peak growth max 101.2 MiB (budget 320 MiB). Run 0: 95.8 MiB (budget 400 MiB). [measured]
+- B4 median 214,699 ms (budget 282,000 ms). B6 Cancel stop median 20.3 ms, outcome max 37.6 ms. [measured]
+- T094 check: the clear took the History filter from 2,071 to 0 characters. [measured]
+- T075 line: drift run 11 minus run 0 103.9 MiB (bound 339 MiB), baselines MiB [860.8, 873.3, 902.3, 918.3, 899.4, 926.5, 944.7, 941.9, 982.9, 937.9, 954.8, 964.7], IPC calls 96 to 100 per run, read_commit_file 2 per run, cancel 1 per run. [measured]
+- This drift is not comparable with the T098 run (203.7 MiB). Here the baselines include the GPU rise and exclude the Git process. [measured]
 
 ## R8 Windows path names (005 research R19)
 

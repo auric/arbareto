@@ -486,6 +486,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Fault 2, slow first inputs: the first non-empty text in the History filter costs one 60 to 200 ms style and layout pass, once per session. It also occurs with 1 file, so the 012 review is not the cause.
 - OBSERVATION probe, 1,000 files, action 1: cold, the first SC-005 window had p95 200 ms and max 200 ms. After one "x" and Escape, the next window had p95 32 ms and max 32 ms. The two long animation frames of about 200 ms were style and layout only, with no script.
 - Fix 2: after the History rows show, each app session types one "x" in the History filter and clears it with Escape. The budgets and the SC-005 windows stay unchanged. T072 traces the product cost.
+- Correction (2026-12-03): fault 2 is not a style or layout pass. It is a one-time GPU shader compile for the first Tooltip popup on a new WebView2 profile. The focus of the filter opens the Tooltip and warms the cost, not the typed "x". A long animation frame with no script read as "style and layout only". Evidence: R7 "T072 trace (2026-12-03)".
 
 ### T046 reruns after the harness fix (2026-11-29)
 
@@ -1706,6 +1707,70 @@ Scope: these facts cover the 30 s B7 interval only. T075 (the drift over a sessi
 - Control: `history-cherry-pick-lines` removed from `HISTORY_REVERT_ACTIONS` in `src/contracts/envelope.ts`. `test:contracts` turned red: 7,278 pass, 37 skip, 5 fail. The failed cases: two `history-pick-contract` cases of contract Δ3 (the forward run lists files by `fileId`, and the stale forward run), the exported schema check, and the vectors `valid/history-pick-run-result-lines.json` and `invalid/history-pick-run-result-lines-two-files.json`.
 - Restore: the original bytes were written back. `git diff` on `envelope.ts` was empty. `test:contracts` then gave 7,283 pass, 37 skip, 0 fail.
 - This closes analyze finding F10 of 2026-12-03.
+
+### T072 trace (2026-12-03)
+
+- Result [measured]: the first-key cost is not a style or layout pass. The Clear filter button does not cause it.
+- Cause [measured]: the focus of the filter opens its Tooltip (`HistoryFilter.tsx:60-93`, Base UI, provider delay 0). The first Tooltip popup paint on a new WebView2 profile needs about 11 new Graphite (Dawn D3D11) render pipelines. FXC compiles them (`CompileShaderFXC`) on GPU worker threads, about 120 to 180 ms of CPU time. One GPU raster flush of that frame blocks 60 to 70 ms. The key frame waits behind it, so Event Timing gives the key 72 to 88 ms.
+- Cache [measured]: the compiled pipelines persist in the profile, in `webview2/EBWebView/GPUPersistentCache/DawnGraphiteCache` under `ARBARETO_PROFILE_ROOT`. A second session on the same profile compiles 0 shaders. Its first key costs 32 ms, with one 24 to 25 ms GPU task.
+- Harness [code]: the packaged harness gives each app session a new profile (`appEnv(fixtureDir(...))`, `history-revert-perf.test.ts:337`). Thus every harness session pays the cold compile. A user with a kept profile pays it once per profile.
+- Old reading [measured]: the long animation frame (LoAF) of the key has `num_scripts` 0 and `StyleAndLayout` 0.10 ms. A LoAF with no script reads as "style and layout only". This explains the fault 2 text in R7 "T046 harness faults".
+
+Method:
+
+- Build: the m3 app-folder copy, `arbareto.exe` SHA-256 22628972cdef6e32f3be090cf35dcadd6bf1d5e698aea0fef957bd9ceb5b936a, the same before and after. `ORIGIN` and every CIM `ExecutablePath` name `%LOCALAPPDATA%\arbareto-012-m3\arbareto.exe`. The installed `arbareto.exe` stayed unchanged (SHA-256 CB12F5BB0AA2B1A30002994ACF98A50AC2C8B529079DA0C223AAABE56FCB2106, before and after).
+- Fixture: a local scratch repository with 300 commits. Probe: CDP Tracing on the page target, categories `devtools.timeline`, `invalidationTracking`, `blink.debug`, `gpu`, `gpu.dawn`. About 19 app sessions of about 15 s each.
+- CSS checks: one session hides the Tooltip popup (`display: none`). One session hides the focus outline (`:focus-visible { outline: none }`). One session sets both.
+- Trust: other-agent cargo builds ran from 18:02 to 18:10. The sessions gpu-1, repeat-1, and repeat-2 of that time are not trusted. Batch 4 holds the test lock for the whole batch and repeats them.
+- Logs: local scratch `t072`.
+
+Trace of idlefocus-1 (batch 4 confirms) [measured]:
+
+- Key 1 main thread: keydown 1.07 ms, input handler 1.99 ms, `UpdateLayoutTree` 0.46 ms (4 elements), `Layout` 0.20 ms (19 dirty of 530). The Clear button span paints in 0.01 ms.
+- LoAF `AnimationFrame` 56.02 ms, `num_scripts` 0, `AnimationFrame::StyleAndLayout` 0.10 ms. Event Timing keydown 70.95 ms.
+- `CrGpuMain` GPUTask 60.7 ms starts 3.2 ms before the keydown, right after the focus-frame paint. Inside: `RasterDecoderImpl::DoEndRasterCHROMIUM::Flush` 62.8 ms, 14 to 16 `DeviceBase::APICreateShaderModule`, 7 `APICreateRenderPipelineAsync`, 11 `GpuPersistentCache` loads and stores.
+- `ThreadPoolForegroundWorker`: `CompileShaderFXC` x11 = 120 ms, `CreatePipelineAsyncEvent::InitializeImpl` x7 = 139.7 ms.
+- Shader labels: CoverBoundsRenderStep (SolidColor Src; LocalMatrix BlendCompose; $1DBlur16), AnalyticRRectRenderStep + SolidColor SrcOver, PerEdgeAAQuadRenderStep (+ LocalMatrix image), CoverageMaskRenderStep + AnalyticClip, BitmapTextRenderStep[Mask].
+- A Tooltip popup exists 300 ms after focus in every session (`[data-slot=tooltip-content]` count 1).
+
+Costs per session [measured]. Event Timing duration in ms; null = below 16 ms; FXC = `CompileShaderFXC` count near the first focus:
+
+| Session | Setup | Key 1 | Key 2 | Esc | Refocus key | FXC |
+| --- | --- | --- | --- | --- | --- | --- |
+| base-1 | 4 s idle, focus, 1 s wait, key (trace after focus) | 16 | 16 | - | - | n/a |
+| fast-1 | key right after the rows show | 88 | 16 | - | - | n/a |
+| idlefocus-1 | 3 s idle, focus, key at once | 72 | 16 | - | - | n/a |
+| idlefocus-2 | same | 72 | null | - | - | n/a |
+| batch4-1 share | new shared profile, cold | 80 | null | 16 | null | 11 (138 ms) |
+| batch4-2 share | same profile, 2nd session | 32 | null | 16 | null | 0 |
+| batch4-3 share | same profile, 3rd session | 32 | 16 | null | null | 0 |
+| batch4-4 focuswait | focus, 1 s wait, key | 16 | null | - | - | 13 (158 ms), GPU task at -1,004 ms |
+| batch4-5 focuswait | same | 16 | 16 | - | - | 11, GPU task at -1,004 ms |
+| batch4-6 focuswait | same | 16 | 16 | - | - | 11, GPU task at -1,002 ms |
+| batch4-7 notip | Tooltip popup `display: none` | 16 | 16 | - | - | 1 (4 ms), no long GPU task |
+| batch4-8 nooutline | `:focus-visible { outline: none }` | 88 | null | - | - | 15 (183 ms) |
+| batch4-9 both | both styles | 24 | 16 | - | - | 2 (5 ms), no long GPU task |
+| batch4-10 otherfirst | script focus on a match button first | 72 | 16 | - | - | 11 |
+
+- Focus, then wait 1 s [measured]: the compile runs about 1 s before the key. Key 1 costs 16 ms. The Clear button mounts in these sessions too, so a pre-mounted Clear button does not move the cost.
+- CSS checks [measured]: with the Tooltip popup hidden, 1 compile and key 1 16 ms. With only the focus outline hidden, 15 compiles and key 1 88 ms. The Tooltip popup causes the compile, not the focus outline.
+- Idle after Escape [measured]: a refocus after Escape, blur, and 3 s idle compiles nothing, and the key stays below 16 ms. The cost occurs once per GPU process and profile, not once per idle period.
+- otherfirst [measured]: a script focus on a button is not `:focus-visible` there. It opens no Tooltip and does not warm the cache.
+- fast-1 [measured]: it adds a second, unrelated delay. The repository open work still runs (a `Response.json` promise task of 26.9 ms; DOM nodes grow from 142 to 414).
+
+Decision:
+
+- No product change in `HistoryFilter.tsx:94-98`.
+- Product option not taken: paint one hidden Tooltip at startup to compile the pipelines early. It hides a one-time GPU compile but adds startup work. A kept profile already caches the result. Only a user decision can take this option.
+- Test side: keep the T046 warm-up. The warm-up step is the focus of the filter (it opens the Tooltip), not the typed "x".
+- Proof path: a DOM test cannot prove this, because happy-dom and Bun have no GPU. A packaged check on a new profile can trace the focus of the filter and assert `CompileShaderFXC` above 0. It can then assert 0 compiles and Event Timing below 16 ms for the first key after the warm-up. It can also assert 0 compiles in a second session on the same profile.
+
+Not proven:
+
+- [hypothesis] The 200 ms frames of the cold SC-005 window at 1,000 files (R7 "T046 harness faults"). That probe focuses the filter during a busy review or run, so the same compile can run under load. Not traced.
+- [hypothesis] Which Tooltip part needs which pipeline. `$1DBlur16` suggests a shadow or blur. The rotated arrow suggests `PerEdgeAAQuadRenderStep` with a local matrix.
+- [hypothesis] The exact disk-cache key. A WebView2 runtime change or a GPU driver change can start a new compile.
+- [hypothesis] Hover against focus. No session opened the Tooltip by hover. A hover open can pay the same compile. Not measured.
 
 ## R8 Windows path names (005 research R19)
 

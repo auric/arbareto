@@ -1415,7 +1415,7 @@ Diagnosis run: see R7 "B7 diagnosis run (2026-12-03)".
 
 ### B7 diagnosis run (2026-12-03)
 
-Result: the renderer share of about +45 MiB on m3 has three parts. About 25 MiB is V8 spare heap that a forced GC frees. About 10 MiB is CDP `Network` data of the test. At most about 10 MiB is live state. T098 removes the `Network` part from the B7 after window. T095 stays open.
+Result: the renderer share of about +45 MiB on m3 has three parts. About 25 MiB is V8 spare heap that a forced GC frees. About 10 MiB is CDP `Network` data of the test. At most about 10 MiB is live state. T098 keeps the `Network` capture out of the B7 after window; in the T098 run the renderer median fell only about 3 MiB (R7 "T098 run (2026-12-03)"). T095 stays open.
 
 Method:
 
@@ -1469,7 +1469,7 @@ Effect:
 
 ### T098 run (2026-12-03)
 
-Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session is not proof that T098 removes the B7 misses. [measured]
+Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and T095 waits for the user's decision. [measured]
 
 Setup:
 

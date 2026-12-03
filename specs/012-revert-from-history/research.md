@@ -1672,6 +1672,41 @@ Not proven:
 
 Scope: these facts cover the 30 s B7 interval only. T075 (the drift over a session) stays open, and this section does not cover it.
 
+### Post-T048 product review (2026-12-03)
+
+- Scope: the product code (`src`, `src-tauri`) from the base 685c9ee0 to 8508d20b. Base source: R7 "T048 independent review" and tasks.md T048. This review closes analyze finding D1 of 2026-12-03.
+- Commits: 16 non-merge commits and the merge 3a2e159c (main 61493bc5). The merge brings one net product change: `src-tauri/src/file_replace.rs` (3a8d6df8).
+- The 16 commits: cf7df6f1 (T048 fix), aa74bb62 (T055, T074), 3a82d7a4 (T069), 933a6ad4 (T087), 3e0cd384 (T088), 585af3c5 (T087 to T089), 310ed80f, 9c616921, and 2ae7eb0a (ports of 933a6ad4, 3e0cd384, and 585af3c5), fa2859e2 (T090), 3a8d6df8 (008 T092), cb3950e5 (port of fa2859e2), 62108a98 (T092), f6848e94 (T073), 470a610f (T091), and d50c4c03 (T093). The four port commits have the same effect as their 012 originals.
+- No commit had its own review record. This review covers all of them.
+- Method: `ponytail-review` on the full product diff and on the callers of the revert outcome logic, `foldFiles`, `rename_as`, `PatchView`, `ViewCommitDetails`, and `historyFit`. `web-design-guidelines` on the UI diff hunks. The reviewer ran no test, no build, and no app.
+- Result: no critical, high, or medium defect. Two LOW findings (confirmed) and three suspicions (not verified).
+- Destructive paths, with explicit safety scrutiny: no finding. cf7df6f1 holds back the delete of an entry whose write got no `replaced` reply. A missing reply also sets `failure` or `stopped`, so no delete goes out. `failureOf` gives `MALFORMED_GIT_OUTPUT` for a `WORKBENCH_UNAVAILABLE` without a reason; before, it guessed `path`. aa74bb62: `foldFiles` names the file by the path with a reply code, and the checkout loop stops at `writable.length`. 3a8d6df8: `rename_as` sizes its buffer to at least `size_of::<FILE_RENAME_INFORMATION>()`, and the `unsafe` block stays sound.
+- No heuristics: the revert-path decisions use shell reply results, Git exit codes, index entries, and digests. Security: no new process spawn, no new service input, and no logging change.
+- LOW 1 (confirmed): the test-only copy of `rename_as` in `mod revert_facts` keeps the old buffer length. tasks.md T099.
+- LOW 2 (confirmed): `src/frontend/layout/profiles.ts` copies the tab row height (32) and the diff line height (20) into `changesDockMin`. tasks.md T100.
+- Suspicion 1 (not verified): `Workbench.tsx` `detailsTab` survives a commit change, a repository switch, and a profile change. Before T088, the tab went back to Commit on each remount.
+- Suspicion 2 (not verified): `PatchView.tsx` `contain: strict` gives the diff scroller zero intrinsic size. Both callers give it a `flex min-h-0 flex-1 flex-col` parent. An ancestor that sizes to its content would show a 0 px diff. The packaged layout tests of T087 to T093 passed.
+- Suspicion 3 (not verified): `historyFit` reserves two band rows when one notice row shows. This is the stated T093 bound. Record only.
+- Suspicion 1 check (2026-12-03, read only): no requirement sets the details tab after a remount. 005 spec FR-005 sets only the two constrained tabs "Commit" and "Changes", and no 004, 005, or 012 rule names the tab after a commit, repository, or profile change. The user accepted on 2026-12-01 that the tab survives a remount (R7 "User decisions (2026-12-01)", item 8e). R7 "T088" names the remounts: a blame round trip, a non-commit row, and a profile switch. That record does not name a commit change or a repository switch. No task row.
+
+### T099 run (2026-12-03)
+
+- Callers: the copy was the private `fn rename` of `mod revert_facts` in `src-tauri/src/file_replace.rs`. Its only caller was the `replace` probe. The other test module imports from `revert_facts` by name, and its list does not hold `rename`.
+- Fix: the probe calls `rename_as` with `FileRenameInformationEx` and `FILE_RENAME_POSIX_SEMANTICS | FILE_RENAME_REPLACE_IF_EXISTS`. The copy and its unused `FILE_RENAME_INFORMATION` import are gone. The new test `t099_the_probe_renames_to_a_one_unit_name` runs the `replace` probe on the 1-character name `a`. It expects the step `renamed` and the new bytes.
+- Control (l10 at 7fde14e3 with the new test, the old copy still in place, filter `t099`): the new test is red with the step `rename` and the status 0xc0000004. A scratch test in the same run renamed a temporary file to `a` through the old copy: 0xc0000004, and no file `a`. Through `rename_as` to `b`: 0x00000000, and file `b` exists. The scratch test is removed.
+- Green run after the fix: `cargo test --locked --manifest-path src-tauri/Cargo.toml file_replace` gave 41 passed, 0 failed, 7 ignored, with the new test green. `cargo check --locked --manifest-path src-tauri/Cargo.toml --all-targets`: exit 0. `rustfmt --check --edition 2024` on the file: exit 0.
+- Origin: in both runs, cargo printed `Compiling arbareto v0.1.5` from the l10 `src-tauri` folder. Cargo prints no harness `ORIGIN` line. Each run started through the test gate.
+
+### T058 rerun (2026-12-03)
+
+- Checkout: l10 at 7fde14e3 with the T099 change (test code only). The run started through the test gate. All 964 `ORIGIN` lines name the l10 checkout. `typecheck` and `export:schemas --check` print no `ORIGIN` line.
+- `bun run typecheck`: exit 0. `bun run export:schemas --check`: exit 0.
+- `bun run test:contracts`: 7,283 pass, 37 skip, 0 fail.
+- `bun run test:fast`: exit 0. Parallel group: 151 files, 7,341 pass, 37 skip, 0 fail. Serial group: 1 file, 109 pass, 0 fail.
+- Control: `history-cherry-pick-lines` removed from `HISTORY_REVERT_ACTIONS` in `src/contracts/envelope.ts`. `test:contracts` turned red: 7,278 pass, 37 skip, 5 fail. The failed cases: two `history-pick-contract` cases of contract Δ3 (the forward run lists files by `fileId`, and the stale forward run), the exported schema check, and the vectors `valid/history-pick-run-result-lines.json` and `invalid/history-pick-run-result-lines-two-files.json`.
+- Restore: the original bytes were written back. `git diff` on `envelope.ts` was empty. `test:contracts` then gave 7,283 pass, 37 skip, 0 fail.
+- This closes analyze finding F10 of 2026-12-03.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

@@ -176,7 +176,8 @@ export function dockBounds(panel: Panel, input: PaneInput): Bounds {
   return { min, max, default: clamp(preferred, min, max) };
 }
 
-export type FitInput = { client: Size; textScale: number; density: Density; bandRows: number; statusArea: number };
+/** `referencesShown` is the state of the constrained references section. Only `historyFit` reads it. */
+export type FitInput = { client: Size; textScale: number; density: Density; bandRows: number; statusArea: number; referencesShown?: boolean };
 /** `dock` is the remembered commit panel height. Without it, the commit panel default applies. */
 export type ClampInput = FitInput & { fileBand: number; tray: number; dock?: number };
 /** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the reduced pane minima. */
@@ -243,7 +244,8 @@ export function historyFit(input: FitInput): { listMin: number; scrolls: boolean
   const m = metrics(input.density, input.textScale);
   if (chooseProfile(input.client, input.textScale, input.density) !== "constrained") return { listMin: m.row, scrolls: false };
   const content = constrainedContent(input, m);
-  const fixed = m.referencesCollapsed + m.paneHeading + m.commitDetailsMin;
+  // 012 T091: the 1 is the header bottom border (`border-b` in Workbench.tsx). The expanded references section takes at most `reducedPaneMin`, its border included.
+  const fixed = 1 + (input.referencesShown ? m.reducedPaneMin : m.referencesCollapsed) + m.paneHeading + m.commitDetailsMin;
   const listMin = clamp(content - fixed, m.row, m.constrainedListMin);
   return { listMin, scrolls: fixed + listMin > content };
 }

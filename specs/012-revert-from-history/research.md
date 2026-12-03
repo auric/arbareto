@@ -1148,7 +1148,7 @@ Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`
 - IPC calls per run: 90 to 98, with 2 `read_commit_file` and 1 `cancel` in each run. The old walk sent about 20,100 per run.
 - Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the SC-005 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
 - Single samples before run 0 and before run 10 (MiB): shell 19.3 and 32.2, service 483.8 and 573.9, WebView2 browser 36.7 and 38.4, renderer 103.8 and 99.3, GPU 128.5 and 148.6. The renderer and the browser stay flat without the walk. The service rises about 9 MiB per run; these runs do not show why.
-- Open: the run 11 step (120.6 MiB of the 241.1 MiB) and the service growth of about 9 MiB per run. The product option (one preview read per keyboard range) lowers the IPC load of a keyboard range. It is not the T075 fix.
+- Open: the run 11 step (120.6 MiB of the 241.1 MiB) and the service growth of about 9 MiB per run. The product option (one preview read per keyboard range) lowers the IPC load of a keyboard range. It is not the T075 fix. It is a separate IPC-load option and waits for the user.
 
 T091 packaged check: app-folder copy m2 is 470a610f (`arbareto.exe` SHA-256 da554524…, `arbareto-git.exe` 0fd22d73…). `inspection-packaged.test.ts` (whole file): 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T090 geometry at 720x480 is unchanged from fix5: History 58 px, Dock 276.4 px, column 334.4 px. The file has no case that expands References at 720x480, so this run does not cover the T091 state.
 
@@ -1215,6 +1215,8 @@ The whole file on m3: 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The
 - T090: 720x480 History 58 px, Dock 276.4 px; 720x630 History 155.8 px, Dock 329 px; 960x799 History 252 px, Dock 401.6 px.
 - T091 at 720x480, References expanded: Changes tab Dock 251.2 px, Commit tab History 251 px, Dock bottom 448.0 px on both tabs.
 
+The perf limit case runs in the wide profile (R7 "B7 margins (2026-12-03)"). `historyFit` returns early there, so the T093 change does not run in that case. The B7 miss of the T094 run on m3 is not charged to T093.
+
 Not checked: the wide and narrow profiles (`clampPanes`, `statusAreaHeight`), comfortable density, 150% and 225% text in the packaged app, a wrapped notice row in the packaged app, and the WSL starting slot.
 
 ### T075 open points (2026-12-03)
@@ -1258,6 +1260,83 @@ T094 packaged run (2026-12-03): copy m3 (`arbareto.exe` SHA-256 22628972…, `ar
 - History filter after the probe: 2,169 characters before the clear, 0 after it. The dry run: 12 and 13 characters, 0 after.
 - T075 line: drift run 11 minus run 0 232.2 MiB (bound 339). Baselines 794 to 1,026.2 MiB. IPC calls per run 90 to 94, with 2 `read_commit_file` and 1 `cancel` in each run. The m2 run gave 241.1 MiB (baselines 821.6 to 1,062.7 MiB). The difference is inside the spread, and the run 11 baseline is sampled before the clear. So the run does not show a T094 effect on the drift.
 - Run 11 rose 102.5 MiB over run 10 (m2: 120.6 MiB).
+
+T094 control (2026-12-03): copy m3 (`arbareto.exe` SHA-256 22628972…), `-t "actions 1 and 3 on 1 files"`. Each run started through the test gate and held the full-run lock. CIM gave the copy as the `ExecutablePath` of the started app in both runs. No OS input, scratch profile. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+
+- Rerun of the unchanged test file: 1 pass, 0 fail. `ORIGIN` printed the l10 helpers and copy m3. The filter held 12 and 13 characters after the probes, and 0 after each clear.
+- Control: a scratch copy of the perf file without the T094 Escape press. The empty-field wait stays. The copy imports the l10 helpers, and `ORIGIN` printed them and copy m3. Result: 0 pass, 1 fail. The failing assert: "the empty History filter after the probe did not happen within 60000 ms", with 13 characters in the field.
+- So the T094 assert detects a probe text that stays in the field.
+
+### B7 margins (2026-12-03)
+
+Result: the SC-010 B7 budget missed on copy m3 in runs 3 and 5. Passing runs on m2 and m3 came within 1.2 to 4.9 MiB of the budget. The numbers and the code path are proven. The cause of the service retention is not proven. T095 owns the miss.
+
+Definition (proven, code read):
+
+- B7 retained is the after median minus the before median of total private bytes (`tests/windows/perf-memory.ts` `growth`).
+- The after median covers the 5 s window that ends at the first sample 30 s after the run end (`RETAIN_MS` 30,000, `WINDOW_MS` 5,000).
+- The before median covers the 5 s window that ends at the last sample before the confirmation.
+- The budget is 32 MiB for runs 1 to 10 (`B7_RETAINED_BYTES`) and 164 MiB for run 0 (`B7_FIRST_RETAINED_BYTES`, 008 Decision A). The SC-005 probe run has no B7 assert (`history-revert-perf.test.ts`, the limit loop).
+- The test header states: "A miss is a product finding, not a reason to change a budget."
+
+Profile (proven by code read; no run log prints the window size):
+
+- The perf case does not resize the window. The shell reads stored bounds only from the profile settings file. No product code sets them (`settings.rs`).
+- Without stored bounds, the shell places `DEFAULT_SIZE` 1280x800 DIPs, clamped to the work area (`settings.rs` `clamp`, `lib.rs` `work_area`).
+- The host monitor is 1920x1080 at 125%. So the work area is 1536 DIPs wide and 864 DIPs high minus the taskbar.
+- `chooseProfile` (`profiles.ts`) needs 1120x710 for "wide" at 100% text and compact density (`WIDE_WIDTH`, `layout-profiles.test.ts`). The taskbar height is not recorded. The wide profile holds unless the taskbar takes more than 154 DIPs.
+- `historyFit` returns early for every profile other than constrained. The T091 and T093 lines come after that return, so they do not run in this case.
+
+Per-run B7 retained, action 3 limit case, MiB (local scratch, `b7-all.txt`). Run 0 has the 164 MiB budget. "Probe" is the SC-005 probe run, without a B7 assert.
+
+The dates are the file times of the logs.
+
+| Log (local scratch) | Copy and case | Run 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Run 11 | Smallest margin, runs 1 to 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| f012-t046-rerun3 `c-summary.txt` (same run as f012-renderer `ls.txt`), 2026-11-28 | copy not recorded in R7; the log prints no SHA-256 | -6.8 | 7.4 | 6.5 | -42.1 | -37.0 | -34.3 | -22.6 | -43.5 | 5.5 | -26.1 | -10.8 | -35.6 (probe) | 24.6 |
+| f012-pkg-low `full-green.out.log`, 2026-11-30 | C (log SHA-256 19559c54…), round 2 full run (by date and the 11.7 MiB maximum of R7 "T075 to T081 runs") | -5.7 | -22.3 | 11.7 | -93.4 | -30.9 | -21.2 | -47.9 | -24.4 | -24.2 | -7.9 | -41.6 | -148.5 (probe) | 20.3 |
+| f012-pkg-low `ctl-t075.out.log`, 2026-11-30 | C (log SHA-256 19559c54…), T075 control, RUNS 2 | 21.6 | 0.4 | -16.7 | -85.8 (probe) | - | - | - | - | - | - | - | - | 31.6 |
+| t075-diag `runA.out.log`, 2026-12-03 | m1 (log SHA-256 7eb1c34a…), run A, old marking walk | 27.7 | 2.6 | -7.1 | -4.3 | -19.4 | -13.1 | -12.4 | -39.9 | 3.8 | -56.8 | -17.5 | -79.3 (probe) | 28.2 |
+| t075-fix `check.out.log`, 2026-12-03 | m2 (log SHA-256 da554524…), IPC counter control, RUNS 1 (by date and cycle count) | -40.3 | -29.2 | -80.0 (probe) | - | - | - | - | - | - | - | - | - | 61.2 |
+| t075-fix `full.out.log`, 2026-12-03 | m2 (log SHA-256 da554524…), T075 run | 30.6 | -12.7 | -18.5 | -50.2 | -18.4 | -7.7 | -18.7 | 0.5 | 15.2 | -19.7 | 19.2 | -98.1 (probe) | 12.8 (run 10) |
+| t075-open `open1.out.log`, 2026-12-03 | m2 (log SHA-256 da554524…), scratch copy of the perf file, extra probe at run 5 | -8.3 | 27.9 | 16.7 | 6.4 | -18.4 | -119.7 (probe) | -92.0 | -50.6 | -178.8 | -24.6 | -46.3 | -146.6 (probe) | 4.1 (run 1) |
+| t075-open `open2.out.log`, 2026-12-03 | m2 (log SHA-256 da554524…), scratch copy of the perf file, extra probe at run 2 | -3.3 | -31.0 | -112.2 (probe) | -128.9 | -129.7 | -50.1 | -65.4 | 15.3 | 4.9 | 6.1 | -8.5 | -70.1 (probe) | 16.7 (run 7) |
+| t094 `limit.out.log`, 2026-12-03 | m3 (log SHA-256 22628972…), T094 run | -26.9 | 21.3 | -20.2 | **39.4** | 14.8 | **47.5** | 6.5 | 30.8 | 4.2 | 1.8 | 27.1 | -84.6 (probe) | -7.4 (run 3), -15.5 (run 5); passing: 1.2 (run 7) |
+
+Margins (proven):
+
+- m3 misses: run 3 by 7.4 MiB, run 5 by 15.5 MiB.
+- Smallest passing margins: 1.2 MiB (m3 run 7), 4.1 MiB (m2 scratch copy open1, run 1), 4.9 MiB (m3 run 10), 12.8 MiB (m2 T075 run, run 10).
+- So "m2 passed B7" holds with thin margins. The scratch copies are not T075 results.
+
+Process split of the m3 run (window medians per process kind, runs 1 to 10, MiB; local scratch `t094-split.txt`):
+
+| Run | Total | Shell | Service | Git | WebView2 browser | Renderer | GPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 21.3 | 0.9 | -6.4 | -25.6 | -2.0 | 47.4 | 7.4 |
+| 2 | -20.2 | 2.4 | -35.8 | -25.6 | 0.2 | 47.1 | -7.6 |
+| 3 | 39.4 | -2.2 | 25.9 | -25.6 | -2.4 | 39.9 | 4.8 |
+| 4 | 14.8 | 2.1 | 1.7 | -25.7 | -1.1 | 42.3 | -4.2 |
+| 5 | 47.5 | 18.8 | 1.5 | -25.5 | -2.4 | 43.9 | 10.6 |
+| 6 | 6.5 | 19.4 | -25.2 | -26.5 | -0.2 | 47.4 | -7.6 |
+| 7 | 30.8 | 9.3 | -1.5 | -25.8 | -0.1 | 43.4 | 5.9 |
+| 8 | 4.2 | 0.6 | -11.6 | -25.8 | 0.2 | 39.7 | 1.0 |
+| 9 | 1.8 | 19.1 | -34.6 | -25.8 | -0.1 | 46.2 | -2.6 |
+| 10 | 27.1 | 19.6 | -13.5 | -26.0 | -1.9 | 47.4 | 2.4 |
+
+- The per-kind medians do not add up to the total median exactly.
+- Run 3 against runs 2, 4, and 6: the service is +25.9 MiB against -35.8, +1.7, and -25.2 MiB.
+- Run 5 against run 6: the service is +1.5 against -25.2 MiB, and the GPU process +10.6 against -7.6 MiB. The shell is the same (18.8 and 19.4 MiB).
+- Run 5 against run 4: the service is the same (1.5 and 1.7 MiB). The shell is +18.8 against +2.1 MiB, and the GPU process +10.6 against -4.2 MiB.
+- On m3 the renderer keeps 39.7 to 47.4 MiB in every run, red or green. The WebView2 browser moves by at most 2.4 MiB. The Git process reads -25.5 to -26.5 MiB in every run.
+- On the m2 T075 run the renderer is not constant (local scratch `t075-full-split.txt`). It reads 16.2, 14.9, and -7.8 MiB in runs 3, 4, and 6. The browser moves by at most 2.9 MiB there.
+
+Not proven:
+
+- The cause of the service retention in run 3, and of the shell and GPU retention in run 5. The attributions above compare runs only.
+- Whether the renderer level of about 40 to 47 MiB is a test effect or product memory.
+
+Next step (proposal of this pass, waits for the user): separate the JSC heap from native memory in the service. R7 "T075 open points" states that the shell removes the `BUN_JSC_*` and GC variables, so no service heap number exists. A debug-only service statistic would give it. It is not designed, and no tracked file names it yet. It must keep constitution V: the shell still removes the runtime-control variables. Then decide on the B7 miss. A budget change needs an explicit product trade-off (constitution VII).
 
 ## R8 Windows path names (005 research R19)
 

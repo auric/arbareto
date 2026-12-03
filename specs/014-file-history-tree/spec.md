@@ -27,6 +27,10 @@ The main session made these decisions on 2026-11-25. They are not user answers. 
 - Main-session decision 2 (default): The path filter uses Git's default history simplification only. No full-history option exists (FR-010).
 - Main-session decision 3 (differs from Git Extensions): The File tree is a tab inside the "Changed files" region. The commit details stay visible. Git Extensions shows the File tree as a tab beside the Diff tab (FR-022).
 
+### Session 2026-12-01
+
+- Q: Do H and F stay available for a valid UTF-8 path that Git for Windows reads as path syntax (the FR-005 default of 2026-11-29)? → A (user): the user accepted the default on 2026-12-01 (research.md R7). The service refusal is the answer on a Windows host without a WSL route (FR-005).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Feature 002 shows the full history with a commit message filter. Feature 005 shows the changed files and the diff of a History commit. No feature shows only the commits that change one file. No feature shows the files of a commit that it does not change. Git Extensions is the reference. Its file-list menu offers "Filter file in grid", "File history", and "Show in File tree".
@@ -62,7 +66,7 @@ A developer marks one or more rows in the file list and presses F. The History l
 10. **Given** an active path filter. **When** I switch to highlight mode. **Then** the full graph shows, and the commits that change the paths have the 002 match mark.
 11. **Given** a search that runs. **When** I select Cancel. **Then** the search stops within one second. The view shows no final count.
 12. **Given** a file named `a*b[1].txt` beside `ab1.txt`. **When** I press F on `a*b[1].txt`. **Then** only the commits that change `a*b[1].txt` show. The name has no pattern meaning.
-13. **Given** a row whose path is not valid UTF-8. **When** I open the row menu. **Then** F and H are unavailable with the 001 path reason.
+13. **Given** a row whose path is not valid UTF-8. **When** I open the row menu. **Then** F, H, and T are unavailable with the 001 path reason.
 14. **Given** marked rows that give 33 distinct paths, old paths of renamed rows included. **When** I open the row menu. **Then** F is unavailable, and the reason states the limit of 32 paths. 32 marked rows with one renamed row also give 33 paths.
 
 ---
@@ -139,6 +143,7 @@ A developer works in a repository inside a WSL distribution. H, F, and T work as
 - The Working directory and Index rows show above the list (002 FR-013). They stay unchanged above a path-filtered list.
 - A path filter is active, and the user opens another repository. The path filter belongs to the view, so the new view has none.
 - The user presses H, F, or T during an IME composition or in an editable field. Nothing happens.
+- The user presses Ctrl+Shift+H during an IME composition in the message filter field. Nothing happens. After the composition ends, Ctrl+Shift+H clears the path filter.
 - The File tree reveals a path with more than 64 components (data-model §5). The tree shows its root and states the limit.
 - The clone lacks the blob of the selected file, as a blobless partial clone does. The content read ends with the missing-object reason and its remedy. The folder listing still shows, because it reads no blob. Arbareto downloads nothing.
 - A tree record has an unknown kind or a "/" in its name. The read fails with the malformed-output error.
@@ -179,8 +184,9 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **005 FR-005 (spec.md:382)**: The "Changed files" region gets the tab strip of FR-022.
 - **005 FR-007 (spec.md:384)**: With an active path filter, the sticky file of FR-020 replaces "the first file in tree order".
 - **005 FR-053 (spec.md:448)**: Blame also opens from the File tree (FR-027). The 005 blame sources gain the tree source in the plan contract.
+- **005 contracts/operations.md Δ3 (:58) and Δ5 (:224), and data-model.md §10 (:119)**: The `readBlame` source gains the tree source. The retained listings per view gain one tree. The request `source` gains the tree blame source.
 - **004 FR-118 (spec.md:582)**: The File tree content region is a selectable region.
-- **012 FR-022 (group order), FR-022a (Copy path item), and FR-045; 012 plan D10 and D12**: H, F, and T join the History file-list row menu in the 013 group 2, not in a group of their own. They join the History file-list key scope of FR-045. Task T003 cites these by ID after 012 WP6 lands in this branch, because the 012 branch is not final and its line numbers still move.
+- **012 FR-022 (group order), FR-022a (Copy path item), and FR-045; 012 plan D10 and D12**: H, F, and T join the History file-list row menu in the 013 group 2, not in a group of their own. They join the History file-list key scope of FR-045. Task T003 added these notes on 2026-12-03 and cites them by ID, because the 012 line numbers still move.
 - **013 (find each line by its ID first, because 013 is being edited again; lines as of 013 commit f3a2268a)**: spec.md:234 (Scope Boundaries, H, F, and T excluded), :341 (FR-050, H, F, and T reserved), :435 (default "The 014 items are not shown"), plan.md:271 (D11 group 2, "Reserved for 014, not rendered"), :279 (`commitFileList` reserved keys), and tasks.md:163 (T052, the "no 014 item rendered" assert). The 013 tasks.md:161 (T050, "H, F, T, and Ctrl+Shift+F do nothing") changes too. The reserved items H, F, and T become rendered items with their keys. Ctrl+Shift+F stays reserved.
 - **Project brief, docs/project-brief.md:54**: The "File archaeology" row keeps its phase. It gets a note for file history and historical file viewing.
 
@@ -192,7 +198,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-002**: H, F, and T MUST only read. They MUST NOT change the index, the working files, or a ref. They MUST NOT run a repository program, such as a hook, a filter driver, or a textconv driver. They MUST NOT download objects. A missing object in a clone with a promisor remote MUST give the 001 missing-object reason and its remedy. Without a promisor remote, a missing object MUST give the 001 Git failure result, as 005 blame does.
 - **FR-003**: The paths MUST come from the rows of the file list, never from typed text. The path filter MUST match the exact path bytes. It MUST give no wildcard, prefix magic, or letter-case meaning to any character.
 - **FR-004**: A path filter MUST hold 1 to 32 paths. Each path MUST be at most 4,096 bytes, and all paths together at most 16,384 bytes. The application MUST refuse an empty path, a repeated path, and a path with a NUL. It MUST refuse a leading or trailing "/" and an empty, ".", or ".." component. The refusal MUST come before any Git process.
-- **FR-005**: A row whose path is not valid UTF-8 MUST make H, F, and T unavailable, with the 001 path reason. The renderer has no host-OS fact, so H and F MUST stay available for a path that Git for Windows reads as path syntax. On a Windows host without a WSL route, the service MUST refuse such a path before any Git process (contracts/operations.md Δ3 "Path names"): `searchHistory` with `UNSUPPORTED_FILTER_TEXT` reason `path`, and `readTreeFile` and `BlameTreeFile` with reason `path`. The renderer MUST show that refusal. It MUST NOT infer the host from `location.kind` or `osBuild`. T stays available for that row, because the reveal matches tree entry names exactly and passes no pathspec. The WSL route checks only the `RepoPath` form. This is a main-session default of 2026-11-29, accepted by the user 2026-12-01 (research.md R7).
+- **FR-005**: A row whose path is not valid UTF-8 MUST make H, F, and T unavailable, with the 001 path reason. The renderer has no host-OS fact, so H and F MUST stay available for a path that Git for Windows reads as path syntax. On a Windows host without a WSL route, the service MUST refuse such a path before any Git process (contracts/operations.md Δ3 "Path names"): `searchHistory` with `UNSUPPORTED_FILTER_TEXT` reason `path`, and `readTreeFile` and `BlameTreeFile` with reason `path`. The renderer MUST show that refusal. It MUST NOT infer the host from `location.kind` or `osBuild`. T stays available for a row that the Windows path-syntax rule refuses, because the reveal matches tree entry names exactly and passes no pathspec. The WSL route checks only the `RepoPath` form. This is a main-session default of 2026-11-29, accepted by the user 2026-12-01 (research.md R7).
 
 #### Filter file in grid (F)
 
@@ -232,7 +238,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-031**: The History file-list row menu MUST offer, in this order, "Show in File tree" (T), "Filter file in grid" (F), and "File history" (H). This is the Git Extensions order. It is a default, pending the user's review of the 014 mockup (tasks.md T005). With several marked rows, F MUST read "Filter <n> files in grid". The items MUST always sit in the slots that 013 reserves in its group 2. This feature builds on feature 013, so no layout without feature 013 exists.
 - **FR-032**: H, F, and T MUST act only while the "Changed files" list has focus (004 FR-087). While the "File tree" tab shows, they MUST do nothing in the tree. They MUST NOT act during an IME composition or in an editable field. Ctrl+F in the File tree MUST keep the action that it has outside the file list. It MUST NOT open a tree find. Every item MUST follow 004 FR-085, and an unavailable item MUST state its reason.
-- **FR-033**: Ctrl+Shift+H MUST clear the path filter while the History view has focus, also in an editable field of the History view, as Ctrl+Shift+B does. Without a path filter, it MUST do nothing.
+- **FR-033**: Ctrl+Shift+H MUST clear the path filter while the History view has focus, also in an editable field of the History view, as Ctrl+Shift+B does. Without a path filter, it MUST do nothing. In the message filter field, it MUST do nothing while an IME composition runs.
 - **FR-034**: The File tree content MUST be a selectable region by 004 FR-118.
 
 #### WSL repositories

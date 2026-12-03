@@ -15,7 +15,7 @@
 
 - [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
-- [ ] Success criteria are measurable
+- [x] Success criteria are measurable
 - [ ] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
@@ -31,9 +31,8 @@
 
 ## Notes
 
-- Four items stay open on purpose. The notes below give the reason and the closing task for each. None blocks the plan.
+- Three items stay open on purpose. The notes below give the reason and the closing task for each. None blocks the plan.
   - "Written for non-technical stakeholders": stays open for good. The readers are developers.
-  - "Success criteria are measurable": closed on 2026-11-26. T047 fixed the SC-007 budgets.
   - "Success criteria are technology-agnostic": stays open for good. Constitution IV and VI require the Git oracles and the platform evidence.
   - "Feature meets measurable outcomes": closes when T040, T043, and T044 record green results against the fixed budgets.
 - The spec has no [NEEDS CLARIFICATION] marker. The section "Defaults chosen (not yet seen by the user)" lists each gap that a default closes.

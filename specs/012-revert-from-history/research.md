@@ -1151,6 +1151,7 @@ Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`
 - Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the FR-048 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
 - Single samples before run 0 and before run 10 (MiB): shell 19.3 and 32.2, service 483.8 and 573.9, WebView2 browser 36.7 and 38.4, renderer 103.8 and 99.3, GPU 128.5 and 148.6. The renderer and the browser stay flat without the walk. The service rises about 9 MiB per run; these runs do not show why.
 - Open: the run 11 step (120.6 MiB of the 241.1 MiB) and the service growth of about 9 MiB per run. The product option (one preview read per keyboard range) lowers the IPC load of a keyboard range. It is not the T075 fix. It is a separate IPC-load option and waits for the user.
+- Superseded (2026-12-03): the user took the product option as tasks.md T101. See R7 "User decisions (2026-12-03)".
 
 T091 packaged check: app-folder copy m2 is 470a610f (`arbareto.exe` SHA-256 da554524…, `arbareto-git.exe` 0fd22d73…). `inspection-packaged.test.ts` (whole file): 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T090 geometry at 720x480 is unchanged from fix5: History 58 px, Dock 276.4 px, column 334.4 px. The file has no case that expands References at 720x480, so this run does not cover the T091 state.
 
@@ -1224,6 +1225,8 @@ Not checked: the wide and narrow profiles (`clampPanes`, `statusAreaHeight`), co
 ### T075 open points (2026-12-03)
 
 Result: the run 11 step comes from the FR-048 probe run. The probe also leaves its keys in the History filter field, and this text stops the renderer reclaim in later runs. Both are test effects. The service growth falls back at idle; its retention cause is not proven. The T075 metric (run 11, or run 10 as the last run without a probe) and the 339 MiB bound are user decisions. They stay unchanged, and T075 stays open.
+
+Superseded (2026-12-03): the user chose metric (a), run 10. The 339 MiB bound stays. See R7 "User decisions (2026-12-03)".
 
 Sources: the m2 run of R7 "T075 diagnosis (2026-12-03)", and two runs of a scratch copy of the perf file on copy m2 (470a610f, `arbareto.exe` SHA-256 da554524…). Run open1 moves the probe to run 5. After run 11, it holds the app idle for 240 s. Run open2 moves the probe to run 2 and logs the filter length per run. It clears the field with Escape before run 6. It forces a CDP garbage collection before run 9. After run 11, it holds the app idle for 600 s. Both runs skip the B6 Cancel loop. Each run started through the test gate and held the full-run lock. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run. Values are private bytes in MiB.
 
@@ -1472,6 +1475,8 @@ Effect:
 ### T098 run (2026-12-03)
 
 Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and T095 waits for the user's decision. [measured]
+
+Superseded (2026-12-03): the user reverted T098 and changed the B7 rule. See R7 "User decisions (2026-12-03)".
 
 Setup:
 
@@ -1771,6 +1776,30 @@ Not proven:
 - [hypothesis] Which Tooltip part needs which pipeline. `$1DBlur16` suggests a shadow or blur. The rotated arrow suggests `PerEdgeAAQuadRenderStep` with a local matrix.
 - [hypothesis] The exact disk-cache key. A WebView2 runtime change or a GPU driver change can start a new compile.
 - [hypothesis] Hover against focus. No session opened the Tooltip by hover. A hover open can pay the same compile. Not measured.
+
+### User decisions (2026-12-03)
+
+This section records the user's decision. On 2026-12-03 the user read the recommendations of this log and wrote: "do your recommendations". For 012, this approves the items below.
+
+- B7, option A: an explicit product trade-off under constitution VII (line 71). The SC-010 B7 retained budget becomes: "the median of runs 1 to 10 keeps at most 32 MiB 30 s after a revert of 10,000 files, and no run keeps more than 64 MiB". The method and the windows do not change (`tests/windows/perf-memory.ts` `growth`). Run 0 keeps its first-run bound of 164 MiB. The peak budgets (320 MiB; run 0: 400 MiB) do not change.
+- B7: the T098 test change is reverted. B7 keeps the method that the session statistics of R7 "B7 shell share and session statistics (2026-12-03)" come from.
+- T075, metric (a): the drift is the run 10 baseline minus the run 0 baseline. Run 10 is the last run without the FR-048 probe (R7 "T075 open points (2026-12-03)"). The 339 MiB bound stays.
+- T093: accepted (the band cap rule).
+- T096: yes. The cap rule also applies in the wide and narrow profiles.
+- T097: yes. The compact constrained Dock minimum goes up to 64 px.
+- New task T101: a keyboard range over N file rows starts one preview read per range, not N. No timer debounce. Source: the marking walk of R7 "T075 diagnosis (2026-12-03)" sends about 20,000 IPC calls per cycle.
+- T072: the option "pre-paint a hidden Tooltip" is not taken (R7 "T072 trace (2026-12-03)").
+- T066: the user reviews the texts before the 012 merge into main.
+- SC-012 contrast: the user runs a real Windows contrast theme together with the T045 text-size runs.
+- The 012 product stays frozen at the merge candidate (app-folder copy m3) until the merge. T096, T097, and T101 change product code, so they go on a follow-up branch after the merge.
+
+Test change (`tests/windows/history-revert-perf.test.ts`, the limit loop of action 1 and action 3; `tests/windows/perf-memory.ts`):
+
+- `b7Verdict` takes the retained values of runs 1 to 10 in MiB. It refuses with `B7VerdictError` unless it gets exactly 10 finite numbers. `tests/contracts/b7-verdict.test.ts` covers it with the T094 session values.
+- Each run still logs its B7 line. Runs 1 to 10 have no retained assert of their own. After run 10, before the probe run 11, one `B7 verdict` line logs the median, the max, and the result, and a failed verdict fails the case. Run 0 keeps its own assert. Every run without the FR-048 probe keeps the peak assert.
+- The T075 line logs the run 10 drift against the 339 MiB bound, and the run 11 drift without a bound.
+
+Arithmetic on the table of R7 "B7 shell share and session statistics (2026-12-03)", not a new run: the six sessions of the first table with 10 counted runs pass the new rule. The highest median is 18.1 MiB, and the highest max is 47.5 MiB (the T094 session). The sessions with 1, 2, or 9 counted runs have no verdict, because `b7Verdict` needs exactly 10 values. These logs do not close T095. T095 needs one new standard-method session on copy m3 (tasks.md T095).
 
 ## R8 Windows path names (005 research R19)
 

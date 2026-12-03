@@ -58,6 +58,7 @@
   "parallel": [
     "tests/contracts/about-dialog.test.tsx",
     "tests/contracts/admission.test.ts",
+    "tests/contracts/b7-verdict.test.ts",
     "tests/contracts/blame-parser.test.ts",
     "tests/contracts/boot-view.test.tsx",
     "tests/contracts/branch-name.test.ts",

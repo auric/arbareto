@@ -35,6 +35,24 @@ export const median = (xs: number[]) => {
 export const mib = (n: number) => (n / MIB).toFixed(1);
 export const splitText = (x: Record<Kind, number>) => KINDS.map((k) => `${k} ${mib(x[k])}`).join(", ");
 
+// 012 SC-010 B7 retained, user decision 2026-12-03 (specs/012-revert-from-history/research.md R7 "User decisions (2026-12-03)"): runs 1 to 10 of one app session.
+export const B7_RUNS = 10;
+export const B7_MEDIAN_MIB = 32;
+export const B7_MAX_MIB = 64;
+export class B7VerdictError extends Error {
+  override name = "B7VerdictError";
+}
+// The median of the runs keeps at most B7_MEDIAN_MIB, and no run keeps more than B7_MAX_MIB.
+export function b7Verdict(retainedMiB: number[]): { median: number; max: number; pass: boolean; reasons: string[] } {
+  if (retainedMiB.length !== B7_RUNS || !retainedMiB.every((x) => Number.isFinite(x))) throw new B7VerdictError(`B7 needs exactly ${B7_RUNS} finite retained values, got [${retainedMiB.join(", ")}]`);
+  const m = median(retainedMiB);
+  const max = Math.max(...retainedMiB);
+  const reasons: string[] = [];
+  if (m > B7_MEDIAN_MIB) reasons.push(`median ${m.toFixed(1)} MiB is above ${B7_MEDIAN_MIB} MiB`);
+  if (max > B7_MAX_MIB) reasons.push(`max ${max.toFixed(1)} MiB is above ${B7_MAX_MIB} MiB`);
+  return { median: m, max, pass: reasons.length === 0, reasons };
+}
+
 // Waits for the first sample after `timeMs` (Unix ms), at most SAMPLE_WAIT_MS.
 async function sampleAfter(s: Sampler, timeMs: number): Promise<Sample> {
   for (const end = Date.now() + SAMPLE_WAIT_MS; Date.now() < end; await Bun.sleep(SAMPLE_MS / 2)) {

@@ -16,7 +16,7 @@ import { printOrigin } from "../origin";
 import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { fullWindow, growth, median, mib, perfMemory, WINDOW_MS } from "./perf-memory";
+import { b7Verdict, B7_MAX_MIB, B7_MEDIAN_MIB, fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 
@@ -52,11 +52,11 @@ const B5_REFRESH_MS = 1_500;
 const B6_STOP_MS = 1_000;
 const B6_OUTCOME_MS = 5_000;
 const B7_PEAK_BYTES = 320 * MIB;
-const B7_RETAINED_BYTES = 32 * MIB;
+// B7 retained for runs 1 to 10: `b7Verdict` in perf-memory.ts (user decision 2026-12-03).
 // 008 research.md Decision A: the first revert after the app start (run 0) has its own bound. The values are those of 008 revert-perf.test.ts `LIMIT_FIRST_PEAK_BYTES` and `LIMIT_FIRST_RETAINED_BYTES` (008 research.md R15 T089).
 const B7_FIRST_PEAK_BYTES = 400 * MIB;
 const B7_FIRST_RETAINED_BYTES = 164 * MIB;
-// T075 test bound, not a budget: the last-run `before5sMedian` minus the run 0 value. Rule: the highest drift recorded before round 2 of 2026-11-30 (306.5 MiB, research.md R7 "T046 reruns after the harness fix") plus one B7 retained budget (32 MiB), rounded up to whole MiB.
+// T075 test bound, not a budget: the run 10 `before5sMedian` minus the run 0 value (metric (a), user decision 2026-12-03). Run 10 is the last run without the FR-048 probe. Rule: the highest drift recorded before round 2 of 2026-11-30 (306.5 MiB, research.md R7 "T046 reruns after the harness fix") plus one B7 retained budget (32 MiB), rounded up to whole MiB.
 const DRIFT_BYTES = 339 * MIB;
 const B8_MS = 30_000;
 const B8_SERVICE_BYTES = 64 * MIB;
@@ -856,7 +856,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   const limitFixture = () => (limitWorld ??= build("perf-limit", LIMIT_FILES, false));
   for (const a of ACTIONS) {
     test.skipIf(reason !== null)(
-      `SC-010 B4, B6, B7: ${a.name} on ${fmt.format(LIMIT_FILES)} files ends within B4, the process tree rises by at most 320 MiB and keeps at most 32 MiB 30 s after each run (run 0: 400 MiB and 164 MiB), and Cancel shows ${js(RECONCILING)} within 1 s and the outcome within 5 s (median of ${RUNS})`,
+      `SC-010 B4, B6, B7: ${a.name} on ${fmt.format(LIMIT_FILES)} files ends within B4, the process tree rises by at most 320 MiB in each run, and 30 s after runs 1 to 10 it keeps a median of at most ${B7_MEDIAN_MIB} MiB and at most ${B7_MAX_MIB} MiB in each run (run 0: 400 MiB and 164 MiB), and Cancel shows ${js(RECONCILING)} within 1 s and the outcome within 5 s (median of ${RUNS})`,
       async () => {
         const w = limitFixture();
         restore(w);
@@ -871,6 +871,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           const title = a.title(short(a.commit(w)), LIMIT_FILES, w);
           const ends: number[] = [];
           const baselines: number[] = [];
+          const retainedMiB: number[] = [];
           const ipcRuns: Record<string, number>[] = [];
           for (let run = 0; run <= RUNS + 1; run++) {
             step(`${a.key}-limit-run-${run}`);
@@ -881,35 +882,41 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             await target(s, a.commit(w), LIMIT_FILES, true);
             await freshNetwork(s);
             const r = await runOnce(s, a.key, 0, title, probe, stagedLabel(LIMIT_FILES), LIMIT_RUN_MS);
-            // Tasks.md T098: the inspector data of the run (about 10 MiB of renderer memory) must stay out of the B7 "after" window. `refreshed()` needs Network again.
-            await s.c.send("Network.disable");
-            const networkOff = Date.now();
             const grown = await growth(sampler, r.confirmAt, r.endAt);
-            await s.c.send("Network.enable", NETWORK_BUFFERS);
-            console.log(`OBSERVATION ${TASK}: T098 ${a.name} limit run ${run}: Network off from end+${networkOff - r.endAt} ms to end+${Date.now() - r.endAt} ms, B7 after window end+${grown.afterMs - WINDOW_MS - r.endAt} ms to end+${grown.afterMs - r.endAt} ms`);
             // After `growth()`: a `git diff` can refresh the index, which must stay out of the retained window.
             expectStaged(winGit(w), LIMIT_FILES);
             baselines.push(grown.before5sMedian);
             // Plan.md B7 reading: run 0 is the first action after the app start (008 research.md Decision A).
             const first = run === 0;
             const peak = first ? B7_FIRST_PEAK_BYTES : B7_PEAK_BYTES;
-            const retained = first ? B7_FIRST_RETAINED_BYTES : B7_RETAINED_BYTES;
+            // Runs 1 to 10 have no retained budget of their own. `b7Verdict` judges them together after run 10.
+            const retained = first ? B7_FIRST_RETAINED_BYTES : undefined;
             writeSamples(sampler, run, "confirm", r.confirmAt, r.endAt, grown);
             console.log(memoryLine(`B7 ${a.name}, process tree`, run, grown, peak, retained));
             if (r.inputs) {
               if (!inputsOk(r.inputs.review) || !inputsOk(r.inputs.run)) failures.push(`${a.name} limit: SC-005 ${js(r.inputs)}`);
             } else {
-              if (grown.growth > peak || grown.retained > retained) failures.push(`${a.name} limit run ${run}: B7 growth ${mib(grown.growth)} MiB, retained ${mib(grown.retained)} MiB`);
-              if (run > 0) ends.push(r.end);
+              if (grown.growth > peak || (retained !== undefined && grown.retained > retained)) failures.push(`${a.name} limit run ${run}: B7 growth ${mib(grown.growth)} MiB, retained ${mib(grown.retained)} MiB`);
+              if (run > 0) {
+                ends.push(r.end);
+                retainedMiB.push(grown.retained / MIB);
+              }
+            }
+            if (run === RUNS) {
+              const v = b7Verdict(retainedMiB);
+              console.log(`OBSERVATION ${TASK}: B7 verdict: median ${v.median.toFixed(1)} MiB, max ${v.max.toFixed(1)} MiB, pass ${v.pass}; ${a.name} limit runs 1 to ${RUNS}, budgets: median ${B7_MEDIAN_MIB} MiB, max ${B7_MAX_MIB} MiB; retained MiB ${js(retainedMiB.map((x) => Number(x.toFixed(1))))}`);
+              if (!v.pass) failures.push(`${a.name} limit: B7 ${v.reasons.join("; ")}`);
             }
             restore(w);
             await refreshed(s, clean);
             ipcRuns.push(await s.c.evaluate<Record<string, number>>(IPC_COUNTS));
           }
           // Tasks.md T075: the baseline drift over the session. See research.md R7 "T075 diagnosis".
-          const drift = baselines.at(-1)! - baselines[0]!;
+          const drift = baselines[RUNS]! - baselines[0]!;
+          // The run 11 value is the metric before 2026-12-03. It stays in the log, so the records stay comparable.
+          const probeDrift = baselines.at(-1)! - baselines[0]!;
           const ipcTotal = (c: Record<string, number>) => Object.values(c).reduce((x, y) => x + y, 0);
-          console.log(`OBSERVATION ${TASK}: T075 ${a.name} limit: before5sMedian drift run ${baselines.length - 1} minus run 0 ${mib(drift)} MiB, test bound ${mib(DRIFT_BYTES)} MiB, baselines MiB ${js(baselines.map((b) => Number(mib(b))))}, IPC calls per run ${js(ipcRuns.map(ipcTotal))}, read_commit_file per run ${js(ipcRuns.map((c) => c.read_commit_file ?? 0))}, cancel per run ${js(ipcRuns.map((c) => c.cancel ?? 0))}`);
+          console.log(`OBSERVATION ${TASK}: T075 ${a.name} limit: before5sMedian drift run ${RUNS} minus run 0 ${mib(drift)} MiB, test bound ${mib(DRIFT_BYTES)} MiB; drift run ${baselines.length - 1} minus run 0 ${mib(probeDrift)} MiB, no bound; baselines MiB ${js(baselines.map((b) => Number(mib(b))))}, IPC calls per run ${js(ipcRuns.map(ipcTotal))}, read_commit_file per run ${js(ipcRuns.map((c) => c.read_commit_file ?? 0))}, cancel per run ${js(ipcRuns.map((c) => c.cancel ?? 0))}`);
           if (drift > DRIFT_BYTES) failures.push(`${a.name} limit: T075 drift ${mib(drift)} MiB`);
           const m = record(`B4 ${a.name}, ${fmt.format(LIMIT_FILES)} files: the danger button to the end`, ends, b4Run(LIMIT_FILES, 0));
           if (m > b4Run(LIMIT_FILES, 0)) failures.push(`${a.name} limit: B4 ${m.toFixed(1)} ms`);

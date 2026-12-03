@@ -5,7 +5,7 @@
 // The method is the 008 method (008 research.md R12, tests/windows/revert-perf.test.ts): one warm-up run, then the median of RUNS counted runs, then one probe run for the 001 SC-005 input targets.
 // The budgets were fixed on 2026-11-26, before any measurement (tasks.md T043). A miss is a product finding, not a reason to change a budget.
 // Page timing: the time from the `timeStamp` of the key event to the first animation frame whose page holds the result. It leaves out the OS input path and the compositor.
-// The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input and never move the pointer.
+// The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input and never move the pointer. Only the limit cases send a CDP page click (tasks.md T075).
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { closeSync, mkdirSync, openSync, writeFileSync, writeSync } from "node:fs";
@@ -13,7 +13,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
-import { connectPage, freePort, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
+import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
@@ -310,6 +310,20 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     await s.c.send("Network.disable");
     await s.c.send("Network.enable", NETWORK_BUFFERS);
   }
+  // Tasks.md T075: the IPC calls of the page by command since the last read, without CDP `Network`. Tauri 2.12.5 `scripts/ipc-protocol.js` sends each call as a POST through the global `fetch`.
+  const IPC_COUNTS = `(() => {
+    if (!window.__t075Fetch) {
+      const f = (window.__t075Fetch = window.fetch);
+      window.fetch = function (input, init) {
+        const url = input instanceof Request ? input.url : String(input);
+        if (init?.method === 'POST' && url.startsWith(${js(`${IPC_ORIGIN}/`)})) { const c = decodeURIComponent(new URL(url).pathname.slice(1)); window.__t075Ipc[c] = (window.__t075Ipc[c] ?? 0) + 1; }
+        return f.apply(this, arguments);
+      };
+    }
+    const was = window.__t075Ipc ?? {};
+    window.__t075Ipc = {};
+    return was;
+  })()`;
   const filterField = `document.querySelector('input[aria-label=${js(PROBE_FIELD)}]')`;
   let starts = 0;
   // `wsl`: `repo` is the UNC path of a distro repository. Its switcher label is not fixed by a 001 text, so the wait takes a label that names the folder (as revert-perf.test.ts).
@@ -414,8 +428,19 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     }
     await until<boolean>(s.c, `the refreshed state ${label}`, `(${working}) === ${js(label)} && ${selectedRow} === ${js(kept)} && ${SETTLED}`, (v) => v);
   }
-  // Selects commit `oid` by keyboard, then marks its first `n` file rows: Home, Enter selects the first row, Shift+Down extends the range.
-  async function target(s: Session, oid: string, n: number): Promise<void> {
+  // Tasks.md T075: one Shift+click on row `n` marks the range with one file read (CommitChanges.tsx `events.click`, file-tree.ts `markIds`). Each Shift+Down sends one read and cancels the read before it.
+  async function shiftClick(s: Session, n: number): Promise<void> {
+    await until<boolean>(s.c, "the selected first file row", `${firstFile}?.getAttribute('aria-selected') === 'true'`, (v) => v);
+    await s.c.evaluate(`(() => { const t = ${firstFile}.closest('[role=tree]'); t.scrollTop = t.scrollHeight; return true; })()`);
+    // The fixture files are flat, so row `n` of `n` is the last file of the commit.
+    const last = `document.querySelector('[data-section=changedFiles] [role=treeitem][aria-posinset="${n}"][aria-setsize="${n}"]')`;
+    const at = await until<{ x: number; y: number; hit: boolean } | null>(s.c, `the file row ${n}`, `(() => { const r = ${last}; if (r === null) return null; r.scrollIntoView({ block: 'nearest' }); const b = r.getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top + b.height / 2; return { x, y, hit: r.contains(document.elementFromPoint(x, y)) }; })()`, (v) => v?.hit === true);
+    for (const type of ["mousePressed", "mouseReleased"]) await s.c.send("Input.dispatchMouseEvent", { type, x: at!.x, y: at!.y, button: "left", clickCount: 1, modifiers: MOD.Shift });
+    // The list is virtual: every row in the DOM is marked, and the focus is on row `n`. The modal title names the full count.
+    await until<boolean>(s.c, "the marked range", `(() => { const rows = [...${fileRows}]; return rows.length > 0 && rows.every((r) => r.getAttribute('aria-selected') === 'true') && document.activeElement === ${last}; })()`, (v) => v);
+  }
+  // Selects commit `oid` by keyboard, then marks its first `n` file rows: Home, Enter selects the first row, Shift+Down extends the range. With `click`, a Shift+click marks the range.
+  async function target(s: Session, oid: string, n: number, click = false): Promise<void> {
     await focusOn(s.c, `document.querySelector('[data-history-list]')`, "the History list");
     if ((await s.c.evaluate<string | null>(selectedRow)) !== oid) {
       // Each press waits for its own selection change. A walk that passes the row starts again from Home, at most 5 times.
@@ -441,7 +466,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     await focusOn(s.c, firstFile, "the first file row");
     await press(s.c, "Home");
     await press(s.c, "Enter");
-    if (n > 1) {
+    if (n > 1 && click) await shiftClick(s, n);
+    else if (n > 1) {
       await shiftDown(s.c, n - 1);
       // The list is virtual, so the marks count only the rows in the DOM. The modal title names the full count.
     }
@@ -835,11 +861,15 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           const title = a.title(short(a.commit(w)), LIMIT_FILES, w);
           const ends: number[] = [];
           const baselines: number[] = [];
+          const ipcRuns: Record<string, number>[] = [];
           for (let run = 0; run <= RUNS + 1; run++) {
             step(`${a.key}-limit-run-${run}`);
             const probe = run === RUNS + 1;
+            await s.c.evaluate(IPC_COUNTS);
+            // Tasks.md T075: the inspector keeps no request of the marking.
+            await s.c.send("Network.disable");
+            await target(s, a.commit(w), LIMIT_FILES, true);
             await freshNetwork(s);
-            await target(s, a.commit(w), LIMIT_FILES);
             const r = await runOnce(s, a.key, 0, title, probe, stagedLabel(LIMIT_FILES), LIMIT_RUN_MS);
             const grown = await growth(sampler, r.confirmAt, r.endAt);
             // After `growth()`: a `git diff` can refresh the index, which must stay out of the retained window.
@@ -859,10 +889,12 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             }
             restore(w);
             await refreshed(s, clean);
+            ipcRuns.push(await s.c.evaluate<Record<string, number>>(IPC_COUNTS));
           }
-          // Tasks.md T075: the baseline drift over the session. Research.md R7 holds an undiagnosed rise of about 290 MiB over the first 4 to 5 runs; this bound does not explain it.
+          // Tasks.md T075: the baseline drift over the session. Research.md R7 "T075 diagnosis" traces most of the earlier drift to the Shift+Down walk.
           const drift = baselines.at(-1)! - baselines[0]!;
-          console.log(`OBSERVATION ${TASK}: T075 ${a.name} limit: before5sMedian drift run ${baselines.length - 1} minus run 0 ${mib(drift)} MiB, test bound ${mib(DRIFT_BYTES)} MiB, baselines MiB ${js(baselines.map((b) => Number(mib(b))))}`);
+          const ipcTotal = (c: Record<string, number>) => Object.values(c).reduce((x, y) => x + y, 0);
+          console.log(`OBSERVATION ${TASK}: T075 ${a.name} limit: before5sMedian drift run ${baselines.length - 1} minus run 0 ${mib(drift)} MiB, test bound ${mib(DRIFT_BYTES)} MiB, baselines MiB ${js(baselines.map((b) => Number(mib(b))))}, IPC calls per run ${js(ipcRuns.map(ipcTotal))}, read_commit_file per run ${js(ipcRuns.map((c) => c.read_commit_file ?? 0))}, cancel per run ${js(ipcRuns.map((c) => c.cancel ?? 0))}`);
           if (drift > DRIFT_BYTES) failures.push(`${a.name} limit: T075 drift ${mib(drift)} MiB`);
           const m = record(`B4 ${a.name}, ${fmt.format(LIMIT_FILES)} files: the danger button to the end`, ends, b4Run(LIMIT_FILES, 0));
           if (m > b4Run(LIMIT_FILES, 0)) failures.push(`${a.name} limit: B4 ${m.toFixed(1)} ms`);

@@ -467,7 +467,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 | Action 3, 1,000 files | 8.0 | 4,614.0 (3,000): miss | 17,480.8 (30,000) | 17,747.8 |
 
 - B8, one 1 GiB file: action 2 median 14,292.0 ms, action 4 median 14,207.2 ms (budget 30,000 ms). The service growth stayed at or below 32.2 MiB in every run (budget 64 MiB).
-- SC-005 probe runs: every review and run kept p95 at or below 88 ms and the maximum at or below 88 ms (targets 100 ms and 500 ms).
+- FR-048 probe runs: in every review and run, p95 and the maximum stayed at or below 88 ms. The targets are 100 ms and 500 ms.
 - Product finding: B2 misses at 1,000 files for actions 1 and 3 (about 4.7 s against 3 s). The budget stays; the finding goes to the user.
 - Product finding: at the limit of 10,000 marked files, the action 1 review fails with `review_workbench` state `failed`, code `DEADLINE`. The status bar shows "Revert this commit's change in 10,000 files is unavailable." Two runs gave the same result. B4, B6, and B7 at the limit, and action 3 at the limit, have no measurement yet. Closed on 2026-11-29: after the B2 fix, R7 "T046 reruns after the harness fix" and "T049 packaged run" measure the limit.
 - B2 analysis (2026-11-28): at 1,000 files, the confirmation took 4.95 s after the T046 `git reset --hard` restore, and 1.5 s with no file rewritten. The `review_workbench` IPC time equals the confirmation time minus about 25 ms, so the renderer is not the cause.
@@ -708,7 +708,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - T080 control: the flush key without the 50 ms block. The lines case is red: "the Event Timing entry of the flush key did not happen within 10000 ms". The refusal case has no probe window and passed; at session start, the flush entry still arrived without the block.
 - Limit (T080): an input below 16 ms has no real time in the Event Timing API. The same 16 ms fallback stays in `commit-menu-perf`, `inspection-perf`, `remote-delete-perf`, `revert-perf`, and `spelling-perf`. This round does not change them. T085 tracks the port.
 - T081: each session logs the Event Timing duration of the first History filter key and of the Escape after it. Runs: first key 72 to 88 ms, Escape 48 to 80 ms. The line is an observation only, so no control applies.
-- T077: new perf cases for the budgets that had no case. B1 and B2 from the row menu items of actions 1 and 3 (Shift+F10, Down, Enter). B1 and B2 to a refusal: S on the HEAD commit's own file. The review reply must be `failed`, `WORKBENCH_UNAVAILABLE`, `nothing-to-revert` (data-model §5 exact shortcut), and no confirmation opens. B5 after a revert of 2 selected lines in the History diff, with the SC-005 probe run. WSL B3 and B4: actions 1 and 3 on 100 merged files in the owned `Ubuntu-26.04` folder, with the SC-005 probe run.
+- T077: new perf cases for the budgets that had no case. B1 and B2 from the row menu items of actions 1 and 3 (Shift+F10, Down, Enter). B1 and B2 to a refusal: S on the HEAD commit's own file. The review reply must be `failed`, `WORKBENCH_UNAVAILABLE`, `nothing-to-revert` (data-model §5 exact shortcut), and no confirmation opens. B5 after a revert of 2 selected lines in the History diff, with the FR-048 probe run. WSL B3 and B4: actions 1 and 3 on 100 merged files in the owned `Ubuntu-26.04` folder. This case has the FR-048 probe run.
 - T077 sizes: B2 has numbers only for 1 file and for 1,000 files without merges. The new Windows cases use 1 file. The WSL case uses 100 merged files; B3 and B4 give a number for any count.
 - Fast perf run, copy A, `-t "on 1 files|row menu items|own file refuses|2 selected lines"`: 4 pass, 0 fail, 136.5 s. Medians of 10 (ms):
 
@@ -1146,7 +1146,7 @@ Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`
 
 - T075 line: drift run 11 minus run 0 241.1 MiB (bound 339). Baselines 821.6 to 1,062.7 MiB. Control: run A, the old walk on m1, 270.2 MiB (baselines 1,312.8 to 1,583 MiB). The baselines are about 490 MiB lower; the CDP `Network` capture of the walk was about 276 MiB of that drop. Earlier runs of the old walk gave 270.2 and 354.4 MiB, so the 29 MiB drop of the drift is inside the spread.
 - IPC calls per run: 90 to 98, with 2 `read_commit_file` and 1 `cancel` in each run. The old walk sent about 20,100 per run.
-- Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the SC-005 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
+- Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the FR-048 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
 - Single samples before run 0 and before run 10 (MiB): shell 19.3 and 32.2, service 483.8 and 573.9, WebView2 browser 36.7 and 38.4, renderer 103.8 and 99.3, GPU 128.5 and 148.6. The renderer and the browser stay flat without the walk. The service rises about 9 MiB per run; these runs do not show why.
 - Open: the run 11 step (120.6 MiB of the 241.1 MiB) and the service growth of about 9 MiB per run. The product option (one preview read per keyboard range) lowers the IPC load of a keyboard range. It is not the T075 fix. It is a separate IPC-load option and waits for the user.
 
@@ -1221,13 +1221,13 @@ Not checked: the wide and narrow profiles (`clampPanes`, `statusAreaHeight`), co
 
 ### T075 open points (2026-12-03)
 
-Result: the run 11 step comes from the SC-005 probe. The probe also leaves its keys in the History filter field, and this text stops the renderer reclaim in later runs. Both are test effects. The service growth falls back at idle; its retention cause is not proven. The T075 metric (run 11, or run 10 as the last run without a probe) and the 339 MiB bound are user decisions. They stay unchanged, and T075 stays open.
+Result: the run 11 step comes from the FR-048 probe run. The probe also leaves its keys in the History filter field, and this text stops the renderer reclaim in later runs. Both are test effects. The service growth falls back at idle; its retention cause is not proven. The T075 metric (run 11, or run 10 as the last run without a probe) and the 339 MiB bound are user decisions. They stay unchanged, and T075 stays open.
 
 Sources: the m2 run of R7 "T075 diagnosis (2026-12-03)", and two runs of a scratch copy of the perf file on copy m2 (470a610f, `arbareto.exe` SHA-256 da554524…). Run open1 moves the probe to run 5. After run 11, it holds the app idle for 240 s. Run open2 moves the probe to run 2 and logs the filter length per run. It clears the field with Escape before run 6. It forces a CDP garbage collection before run 9. After run 11, it holds the app idle for 600 s. Both runs skip the B6 Cancel loop. Each run started through the test gate and held the full-run lock. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run. Values are private bytes in MiB.
 
 Run 11 step (proven):
 
-- Run 11 is the SC-005 probe run. `probing()` in `history-revert-perf.test.ts` presses "x" in the History filter field every 100 ms during the review and during the run (`runOnce`).
+- Run 11 is the FR-048 probe run. `probing()` in `history-revert-perf.test.ts` presses "x" in the History filter field every 100 ms during the review and during the run (`runOnce`).
 - `before5sMedian` (`perf-memory.ts`) is the median of the 5 s before the confirmation. So the run 11 baseline is sampled while the probe runs.
 - Renderer in the m2 run: in runs 1 to 10, it drops from about 175 to about 100 MiB 6 to 16 s into the review. In run 11 it does not drop: the window median is 195.8 MiB against 100.7 MiB in run 10. It drops 11 s after the run, when the probe has stopped.
 - Split of the step, run 10 to run 11 window medians: renderer +95.1, GPU +16.5, service +4.2 MiB.
@@ -1276,7 +1276,7 @@ Definition (proven, code read):
 - B7 retained is the after median minus the before median of total private bytes (`tests/windows/perf-memory.ts` `growth`).
 - The after median covers the 5 s window that ends at the first sample 30 s after the run end (`RETAIN_MS` 30,000, `WINDOW_MS` 5,000).
 - The before median covers the 5 s window that ends at the last sample before the confirmation.
-- The budget is 32 MiB for runs 1 to 10 (`B7_RETAINED_BYTES`) and 164 MiB for run 0 (`B7_FIRST_RETAINED_BYTES`, 008 Decision A). The SC-005 probe run has no B7 assert (`history-revert-perf.test.ts`, the limit loop).
+- The budget is 32 MiB for runs 1 to 10 (`B7_RETAINED_BYTES`) and 164 MiB for run 0 (`B7_FIRST_RETAINED_BYTES`, 008 Decision A). The FR-048 probe run has no B7 assert (`history-revert-perf.test.ts`, the limit loop).
 - The test header states: "A miss is a product finding, not a reason to change a budget."
 
 Profile (proven by code read; no run log prints the window size):
@@ -1287,7 +1287,7 @@ Profile (proven by code read; no run log prints the window size):
 - `chooseProfile` (`profiles.ts`) needs 1120x710 for "wide" at 100% text and compact density (`WIDE_WIDTH`, `layout-profiles.test.ts`). The taskbar height is not recorded. The wide profile holds unless the taskbar takes more than 154 DIPs.
 - `historyFit` returns early for every profile other than constrained. The T091 and T093 lines come after that return, so they do not run in this case.
 
-Per-run B7 retained, action 3 limit case, MiB (local scratch, `b7-all.txt`). Run 0 has the 164 MiB budget. "Probe" is the SC-005 probe run, without a B7 assert.
+Per-run B7 retained, action 3 limit case, MiB (local scratch, `b7-all.txt`). Run 0 has the 164 MiB budget. "Probe" is the FR-048 probe run, without a B7 assert.
 
 The dates are the file times of the logs.
 
@@ -1337,6 +1337,81 @@ Not proven:
 - Whether the renderer level of about 40 to 47 MiB is a test effect or product memory.
 
 Next step (proposal of this pass, waits for the user): separate the JSC heap from native memory in the service. R7 "T075 open points" states that the shell removes the `BUN_JSC_*` and GC variables, so no service heap number exists. A debug-only service statistic would give it. It is not designed, and no tracked file names it yet. It must keep constitution V: the shell still removes the runtime-control variables. Then decide on the B7 miss. A budget change needs an explicit product trade-off (constitution VII).
+
+Superseded (2026-12-03): the debug-only statistic cannot work in the B7 copy. See R7 "B7 retention analysis (2026-12-03)".
+
+### B7 retention analysis (2026-12-03)
+
+Result: in the paths read, no product code keeps a large object after the run. On m3, the renderer share is constant, and the Git exit offsets part of it. The service, shell, and GPU shares vary and decide each miss. The cause of each varying share is not proven. T095 stays open.
+
+Tags: [measured] a packaged log; [code] a code read of l10 head 10b9c5c7; [hypothesis] not proven. Sources: a read-only analysis of the logs in local scratch. It made no run.
+
+Terms: in a perf case with a probe, the last run is the FR-048 probe run. It types in the History filter for the 001 SC-005 input targets. It has no B7 assert (`tests/windows/history-revert-perf.test.ts:894-899`). [code]
+
+Option (a) of T095, "a debug-only service statistic":
+
+- The B7 copies are release builds. [code]
+- `build:service` is one `bun build --compile` of `src/git-service/main.ts` (`package.json:15`). It has no debug mode. [code]
+- `src-tauri/Cargo.toml` has no `[features]` section. [code]
+- `debug_assertions` sets only the window subsystem (`src-tauri/src/main.rs:4`). [code]
+- So a debug-only statistic cannot be read in the B7 copy. [code]
+- The only route is a test-only service variant: a separate sidecar from a test entry, beside the m3 `arbareto.exe`. The shell starts the sidecar from the app folder (R7 "T041 app-folder probe"). [code]
+- That variant explains only the service share. Run 5 keeps its excess in the shell (+18.8 MiB) and GPU (+10.6 MiB). The service keeps +1.5 MiB. See R7 "B7 margins (2026-12-03)". [measured]
+- The shell still removes the `BUN_JSC_*` and GC variables (`src-tauri/src/env_sanitize.rs:12-15`, `:44`). The variant must keep constitution V. [code]
+
+Shares per process kind, runs 1 to 10, median (standard deviation), MiB (local scratch `t094-split.txt`, `t075-full-split.txt`):
+
+| Kind | m3 | m2 | Type |
+| --- | --- | --- | --- |
+| Renderer | +45.0 (3.1) | +42.7 (18.6) | Constant on m3 only |
+| Git | -25.8 (0.3) | -25.7 (0.2) | Constant |
+| Service | -9.0 (18.7) | -28.0 (15.7) | Varies |
+| Shell | +5.9 (9.3) | +0.7 (9.6) | Varies; a high mode of +18 to +20 in 4 of 10 m3 runs and 3 of 10 m2 runs |
+| GPU | +1.7 (6.3) | +1.4 (4.1) | Varies, -7.6 to +10.6 |
+
+- So the net constant on m3 is about +18 MiB. The varying shares must then stay within about 14 MiB. [measured]
+- One Git process of about 26 MiB starts about 4 s before each confirmation. It is gone in the after window. The log does not record its command line. [measured]
+- In m3 runs 5 and 6, the shell rises by about 19 MiB right after the run end (0.2 to 0.3 s). It goes away during the next restore and F5. [measured]
+
+Before window timing:
+
+- The renderer after level is 113 to 146 MiB on m2 and m3, in every run. [measured]
+- In some runs, a renderer drop of 56 to 106 MiB comes 5 to 11 s before the confirmation. The before level is then 82 to 100 MiB. [measured]
+- Without that drop, the before level is 140 to 273 MiB. The renderer delta is then negative (m2 run 6: -7.8 MiB). [measured]
+- From the run end to the after window, the renderer is flat. In m3 run 4, it holds 130.6 MiB from 0.6 s to 34.9 s. [measured]
+- So the renderer share depends on where the before window falls against the drop. [measured]
+- The drop comes 8 to 11 s after the step start. The V8 memory reducer delay is 8,000 ms. That the drop is a GC is a correlation only. [hypothesis]
+- A run with CDP `Network` on for the whole session still dropped 5.8 s before the confirmation. So `Network.disable` alone does not cause the drop. This is one m2 run. [measured]
+
+Renderer, code facts:
+
+- The status slot is one `useState` (`src/frontend/app/Workbench.tsx:1139`), and each operation replaces it (`:1108`). [code]
+- The confirmation closure is cleared before the run (`src/frontend/history/CommitChanges.tsx:320`). History keeps the listing, the marks, and the diff (`:322`). [code]
+- The run reply keeps at most `REFUSED_FILES` file rows (`src/git-service/revert.ts:1269`). [code]
+- The perf test keeps CDP `Network` on through the after window (`tests/windows/history-revert-perf.test.ts:309-312`, `:882`). [code]
+- After the run, the staging state holds 10,000 staged rows. This is real repository state. Its size is not measured. [code] [hypothesis]
+
+Shell, code facts:
+
+- `read_frame` allocates one body buffer per frame (`src-tauri/src/framing.rs:48`). `read` passes each body to `route` (`src-tauri/src/service.rs:347-360`). [code]
+- `renderer_message` decodes each frame into a full `serde_json::Value` tree (`src-tauri/src/ipc.rs:507-515`). Each command returns a `Value` (for example `ipc.rs:1143`). These values drop per call. [code]
+- Stream buffers are 64 KiB (`src-tauri/src/process_requests.rs:58`). [code]
+- No global allocator is set in `src-tauri/src`, so the shell uses the Windows process heap. [code]
+- No kept-capacity buffer was found in these paths. The +19 MiB mode can be heap commit after a large transient allocation at the run end. [hypothesis]
+
+Service, code facts:
+
+- A consumed workbench token drops its bound facts and its payload (`src/git-service/workbench-review.ts:375`, `:450`). [code]
+- The service variance can be JSC garbage collector timing. [hypothesis]
+
+Not proven:
+
+- The split of the renderer share into collectable heap, inspector share, and live state.
+- The cause of the shell high mode and of the service shift from m2 to m3.
+- The effect of the 26 MiB Git process. If a change ends it before the confirmation, B7 rises by about 26 MiB. [hypothesis]
+- Not read: the size of the renderer plan, the Commit view status model, and the History row cache.
+
+Diagnosis run: a packaged diagnosis run is running. This section records no result of it.
 
 ## R8 Windows path names (005 research R19)
 

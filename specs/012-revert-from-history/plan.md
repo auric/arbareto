@@ -363,7 +363,7 @@ Fixed. The user approved B1 to B8 as proposed on 2026-11-26 ("Approve all as pro
 
 B4 reading (T046): the run budget is the 008 SC-007 formula for every file of the run. The B3 cost is added only for the files that merge. A run without merged files has the 008 formula alone.
 
-B7 reading (T046): Run 0 of each app session takes the 008 first-run bound (008 research Decision A).
+B7 reading (T046): Run 0 of each app session takes the 008 first-run bound (008 research Decision A). In a case with a probe, the last run is the FR-048 probe run. It types in the History filter during the review and the run, for the 001 SC-005 input targets. It has no B7 assert; the limit case only logs its B7 values (`tests/windows/history-revert-perf.test.ts`, the limit loop).
 
 ## Open items and reviewer defaults
 
@@ -371,7 +371,9 @@ B7 reading (T046): Run 0 of each app session takes the 008 first-run bound (008 
 - Actions 2 and 4 delete a file above 1 MiB with only its size and last-write time bound. Decision (2026-11-26): the general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025). T066 puts both points on the user-review list.
 - `nested-repository`: `RevertRefusedFile` has no such reason, so the review refuses the whole set without a file list. An earlier refused file of the set then does not show its reason. Known limit (research R7 "WP3 findings").
 - The T009 forward rows ran on 2026-11-25, and the T067 binary row on 2026-11-26 (research R7). Research R6 lists the forward claims that stay unverified.
-- SC-010 B7 (open failure, tasks.md T095): copy m3 kept 39.4 and 47.5 MiB in 2 of 10 runs (budget 32 MiB). It blocks the 012 merge until a green packaged rerun or a user trade-off (research R7 "B7 margins (2026-12-03)").
+- SC-010 B7 (open failure, tasks.md T095): copy m3 kept 39.4 and 47.5 MiB in 2 of 10 runs. The budget is 32 MiB. It blocks the 012 merge until a green packaged rerun or a user trade-off (research R7 "B7 margins (2026-12-03)"). The renderer share is constant on m3, and the service, shell, and GPU shares decide each miss. A debug-only service statistic cannot work in the release copy. A test-only service variant explains only the service share (research R7 "B7 retention analysis (2026-12-03)"). A diagnosis run is running.
+- Notice band in wide and narrow (tasks.md T096): the History budget counts band rows, not the 2-row cap. It waits for the user's T093 answer.
+- Dock minimum (tasks.md T097): `commitDetailsMin` is 6 px below the constrained heading plus tab row in compact density. The fix scope is a user plan decision.
 - Packaged IME: constitution 4.1.0 VI sets the IME evidence for a key on a non-editable focus. The T045 CDP record meets it (research R7). No control mutation 18 runs. Take the record again when the WebView2 major version changes.
 - `merge.renormalize`: the T010 oracle fixture differs from `git revert` (research R7). The refusal stays (spec FR-051).
 - Retained patches: each listing keeps only the patch of its last `readCommitFile` (contract Δ3, Δ5; tasks T068a and T068b).

@@ -536,6 +536,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 
 - `ORIGIN`: each app run printed `ORIGIN` with the copy and its SHA-256. `installed-app.test.ts` starts no app. Its real-discovery case reads the uninstall entry and printed `ORIGIN` of the installed app (read only).
 - Skips (capability, unverified): 012 text sizes 150% and 225%; 008 text sizes 150% and 225%, `full-volume`, `read-only-volume`.
+- SC-012 contrast theme (unverified): the T045 forced-colors case uses the CDP `forced-colors` emulation, not a Windows contrast theme (`history-revert-packaged.test.ts` header). No run used a real Windows contrast theme.
 - T045 IME, WebView2 `Edg/158.0.4370.45`, Bun 1.4.4: OBSERVATION T045: R, Shift+R, S, and Shift+S with `Input.imeSetComposition` on "f.txt, modified": composition events none; keydown `key` "r", "r", "s", "s", `keyCode` 82, 82, 83, 83, `isComposing` false, target the row. The WebView2 major version is unchanged (158).
 - T046 medians of 10 (ms), budgets of plan.md "Budgets":
 

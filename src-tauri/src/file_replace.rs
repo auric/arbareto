@@ -2981,7 +2981,7 @@ mod tests {
         use serde_json::{Value, json};
         use windows::Wdk::Storage::FileSystem::{
             FILE_BASIC_INFORMATION, FILE_CREATE, FILE_DELETE_ON_CLOSE, FILE_DIRECTORY_FILE,
-            FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT, FILE_RENAME_INFORMATION,
+            FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
             FILE_RENAME_POSIX_SEMANTICS, FILE_RENAME_REPLACE_IF_EXISTS,
             FILE_SYNCHRONOUS_IO_NONALERT, FileBasicInformation, FileRenameInformationEx,
             NtSetInformationFile,
@@ -3180,36 +3180,16 @@ mod tests {
             }
         }
 
-        /// `FileRenameInformationEx` with POSIX semantics and replace, as `write_and_rename` builds it, with the raw status.
-        fn rename(temp: &OwnedHandle, parent: &OwnedHandle, name: &str) -> NTSTATUS {
-            let units: Vec<u16> = name.encode_utf16().collect();
-            let name_bytes = units.len() * 2;
-            let header = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
-            let mut buffer = vec![0u64; (header + name_bytes).div_ceil(8)];
-            // SAFETY: the aligned buffer holds a `FILE_RENAME_INFORMATION` followed by the name.
-            unsafe {
-                let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
-                (*info).Anonymous.Flags =
-                    FILE_RENAME_POSIX_SEMANTICS | FILE_RENAME_REPLACE_IF_EXISTS;
-                (*info).RootDirectory = raw(parent);
-                (*info).FileNameLength = name_bytes as u32;
-                std::ptr::copy_nonoverlapping(
-                    units.as_ptr().cast::<u8>(),
-                    buffer.as_mut_ptr().cast::<u8>().add(header),
-                    name_bytes,
-                );
-            }
-            let mut io = IO_STATUS_BLOCK::default();
-            // SAFETY: `temp` is open, and the buffer is live with the passed length.
-            unsafe {
-                NtSetInformationFile(
-                    raw(temp),
-                    &raw mut io,
-                    buffer.as_ptr().cast(),
-                    (header + name_bytes) as u32,
-                    FileRenameInformationEx,
-                )
-            }
+        /// 012 T099: the probe rename gives a 1-unit name the buffer of `rename_as` (008 T092).
+        #[test]
+        fn t099_the_probe_renames_to_a_one_unit_name() {
+            let fixture = Fixture::new();
+            let dir = fixture.path("t099-probe");
+            std::fs::create_dir(&dir).expect("t099-probe");
+            std::fs::write(dir.join("a"), OLD).expect("write a");
+            let result = replace(&dir, "a", false, Dacl::None, false, false);
+            assert_eq!(result, json!({ "step": "renamed" }));
+            assert_eq!(std::fs::read(dir.join("a")).expect("read a"), NEW);
         }
 
         pub(super) fn security(handle: &OwnedHandle, info: OBJECT_SECURITY_INFORMATION) -> Vec<u8> {
@@ -3346,7 +3326,13 @@ mod tests {
                 if delete_on_close && let Err(error) = clear_disposition(&temp) {
                     return fail("clear", format!("{:?}", error.code()));
                 }
-                let status = rename(&temp, &parent, name);
+                let status = super::super::rename_as(
+                    &parent,
+                    &temp,
+                    name,
+                    FileRenameInformationEx,
+                    FILE_RENAME_POSIX_SEMANTICS | FILE_RENAME_REPLACE_IF_EXISTS,
+                );
                 if status.is_err() {
                     return fail("rename", status_text(status));
                 }

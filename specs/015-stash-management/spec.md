@@ -1,0 +1,294 @@
+# Feature Specification: Stash Management
+
+**Feature Branch**: `015-stash-management`
+
+**Feature Directory**: `specs/015-stash-management`
+
+**Created**: 2026-12-03
+
+**Status**: Draft
+
+**Input**: User description (2026-12-03): stash management as feature 015. Create, list, show, apply, pop, drop, and branch from a stash entry. Git Extensions offers most of these actions. Inputs: the gap analysis of 2026-12-02, brief section "A. Stash management" (local scratch), the Git Extensions comparison rows for stash (local scratch), and `docs/project-brief.md`.
+
+## Clarifications
+
+### Session 2026-12-03
+
+The brief of 2026-12-02 recommends a default for each question. The user has not answered these questions yet.
+
+- Q: Do older stash entries show as rows in History, as Git Extensions shows them? → Recommended default, not yet confirmed by the user: No. Older entries show only in the Stashes group of the References sidebar. History hides the index commit and the untracked-files commit of each stash entry (FR-026).
+- Q: Does the drop confirmation offer "Don't ask again", as Git Extensions does? → Recommended default, not yet confirmed by the user: No. The confirmation always shows. The application cannot restore a dropped entry from its own views (FR-021).
+- Q: Can the user stash only some files (a path selection)? → Recommended default, not yet confirmed by the user: No, not in this feature. A later feature can add it from the Commit view selection.
+- Q: Does Apply and Pop restore the staged state (the index) of the entry by default? → Recommended default, not yet confirmed by the user: Yes. A check box "Restore staged changes" is checked by default, and the user can clear it (FR-015).
+- Q: Can the stash include ignored files? → Recommended default, not yet confirmed by the user: No. The create panel offers no option for ignored files.
+
+## User Scenarios & Testing *(mandatory)*
+
+Today the user can stash only through two flows. The 004 switch offers "Stash and reapply", and the 004 rebase offers Autostash. No view lists the stash entries. The References sidebar hides the stash (001 FR-056, 004 Scope Boundaries). History shows only the newest entry through `refs/stash` (002 FR-047). That row also pulls in the index commit and the untracked-files commit of the entry. `docs/project-brief.md` puts stash create, inspect, apply, pop, and drop in the daily-use scope. Git Extensions offers stash all, stash staged, a stash list, apply, pop, and drop.
+
+### User Story 1 - Stash the current changes (Priority: P1)
+
+A developer must leave the current work for a short time. The developer opens the stash panel from the toolbar, types an optional message, and selects Stash. The changes go into a new stash entry. The working files return to the state of HEAD.
+
+**Why this priority**: This is the most frequent stash action. Every other story needs an entry that this story creates.
+
+**Independent Test**: In disposable repositories, compare each result with Git's own `stash push` and the same options on a copy. Compare HEAD, the index, the working-file bytes, the untracked files, and the stash list.
+
+**Acceptance Scenarios**:
+
+1. **Given** 3 changed tracked files and 1 untracked file. **When** I open the stash panel and select Stash with the defaults. **Then** a new entry holds the 3 tracked changes. The untracked file stays in the folder. The Stashes group shows the new entry at the top.
+2. **Given** the same changes. **When** I check "Include untracked files" and select Stash. **Then** the new entry also holds the untracked file, and the file leaves the folder.
+3. **Given** staged and unstaged changes in different files. **When** I check "Keep staged changes" and select Stash. **Then** the entry holds all changes, and the staged changes stay in the index and the working files.
+4. **Given** staged and unstaged changes in different files. **When** I check "Stash staged changes only" and select Stash. **Then** the entry holds only the staged changes. The unstaged changes stay in the working files.
+5. **Given** a clean working tree. **When** I open the stash panel. **Then** Stash is unavailable and states the reason.
+6. **Given** a branch with no commit yet. **When** I open the stash panel. **Then** Stash is unavailable and states that Git needs a first commit.
+
+---
+
+### User Story 2 - See the stash entries and their changes (Priority: P1)
+
+A developer wants to know what each stash entry holds. The Stashes group of the References sidebar lists all entries, newest first. A selected entry shows its changes in the commit details and the diff view.
+
+**Why this priority**: The user must see an entry before applying or dropping it. Without the list, older entries stay invisible in Arbareto.
+
+**Independent Test**: Use fixtures with 0, 1, and 200 entries. The group equals Git's `stash list` in order, selector, message, and commit ID. The changes of each entry equal Git's own `stash show` output for the same parts.
+
+**Acceptance Scenarios**:
+
+1. **Given** 3 stash entries. **When** the repository opens. **Then** the Stashes group lists 3 rows, newest first. Each row shows the selector, the message, and the relative date.
+2. **Given** no stash entry. **When** the repository opens. **Then** the Stashes group shows its empty text.
+3. **Given** an entry with staged, unstaged, and untracked parts. **When** I select its row. **Then** the details show three change lists: staged changes, working-file changes, and untracked files.
+4. **Given** a selected file in one of those lists. **When** I select it. **Then** the diff view shows its diff with the 005 rules.
+5. **Given** History open on the default scope with a stash entry. **When** the list paints. **Then** the newest stash commit shows with its `stash` label. Its index commit and its untracked-files commit do not show as rows.
+
+---
+
+### User Story 3 - Apply or pop a stash entry (Priority: P1)
+
+A developer returns to the earlier work. The developer selects Apply or Pop on an entry. Git applies the changes. Pop also removes the entry when the apply has no conflict.
+
+**Why this priority**: This action brings the saved work back. Without it, a stash entry is a dead end in Arbareto.
+
+**Independent Test**: In disposable repositories, compare each result with Git's own `stash apply` or `stash pop` on a copy. Fixtures include conflicts, an untracked file in the way, and an index that Git cannot restore. Other fixtures change the stash list after the review.
+
+**Acceptance Scenarios**:
+
+1. **Given** an entry and a clean tree. **When** I select Apply. **Then** the changes return to the working files and the index. The entry stays in the list.
+2. **Given** an entry and a clean tree. **When** I select Pop. **Then** the changes return, and the entry leaves the list.
+3. **Given** an entry whose changes conflict with HEAD. **When** I select Pop. **Then** the conflicted files show in the Conflicted list. The entry stays, and the outcome names its commit ID.
+4. **Given** an entry with untracked files, and a file with one of those names already exists. **When** I select Apply or Pop. **Then** the review refuses before Git starts and names the files.
+5. **Given** another program pushed a new stash entry after the review. **When** I confirm Pop on the reviewed entry. **Then** Arbareto applies the reviewed entry by its commit ID and removes only that entry.
+6. **Given** another program dropped the reviewed entry after the review. **When** I confirm Apply or Pop. **Then** the action refuses as stale, and nothing changes.
+
+---
+
+### User Story 4 - Drop a stash entry (Priority: P2)
+
+A developer no longer needs an entry. The developer selects Drop, reads the confirmation, and confirms. The entry leaves the list.
+
+**Why this priority**: The list must stay manageable. Drop is destructive, so it comes after the safe actions.
+
+**Independent Test**: In disposable repositories, the list after Drop equals Git's own `stash drop` of the same entry on a copy. A fixture that moves or removes the entry after the review keeps every other entry.
+
+**Acceptance Scenarios**:
+
+1. **Given** a stash row. **When** I select Drop or press Del. **Then** a confirmation opens with Cancel focused. It names the entry and its commit ID, and states the recovery limit.
+2. **Given** that confirmation. **When** I press Enter on Cancel or press Escape. **Then** the dialog closes, and nothing changes.
+3. **Given** that confirmation. **When** I select "Drop stash". **Then** the entry leaves the list. The outcome names the dropped commit ID.
+4. **Given** another program pushed an entry after the review. **When** I confirm. **Then** Arbareto drops the reviewed entry at its new position. All other entries stay.
+5. **Given** another program dropped the reviewed entry after the review. **When** I confirm. **Then** the drop refuses as stale, and the list keeps every entry.
+
+---
+
+### User Story 5 - Create a branch from a stash entry (Priority: P3)
+
+A developer cannot apply an entry cleanly because the branch moved on. The developer creates a new branch at the commit where the entry was made. Arbareto switches to it and applies the entry there.
+
+**Why this priority**: This is a recovery path for an entry that conflicts. It is less frequent than the other actions.
+
+**Independent Test**: In disposable repositories, the result equals Git's own `stash branch <name> <entry>` on a copy. Compare HEAD, the branch, the index, the working-file bytes, and the stash list.
+
+**Acceptance Scenarios**:
+
+1. **Given** an entry and a clean tree. **When** I select "Create branch from stash…", type a valid new name, and confirm. **Then** the new branch starts at the first parent of the entry. HEAD moves to it, the changes apply, and the entry leaves the list.
+2. **Given** a name that an existing branch has. **When** I type it. **Then** the panel refuses the name before Git starts.
+
+---
+
+### User Story 6 - Stash in a WSL repository (Priority: P2)
+
+A developer works in a repository inside a WSL distro. All stash actions give the same results as on Windows.
+
+**Why this priority**: Feature 006 requires parity for WSL repositories.
+
+**Independent Test**: Repeat the fixtures of User Stories 1 to 5 in `Ubuntu-26.04` with its own Git. Compare the results with the same Git commands run in the distro on a copy.
+
+**Acceptance Scenarios**:
+
+1. **Given** a WSL repository. **When** I run each action of User Stories 1 to 5. **Then** each result equals the Windows result for the same fixture.
+
+---
+
+### Edge Cases
+
+- Git creates no entry when there is nothing to stash. Git exits 0 and prints a message (verified, Git 2.56.0.windows.2). Arbareto reads `refs/stash` before and after. An unchanged value gives the outcome "Nothing to stash".
+- Git can exit non-zero after it created an entry. A probe ran `stash push --staged` with a staged and an unstaged change in one file. Git exited 128, created an entry, and left the index and the working files unchanged. The outcome names the new entry and states that the working files did not change.
+- Linked worktrees share `refs/stash` and its reflog. A probe pushed an entry in a linked worktree, and the main worktree listed it. So every worktree of a repository shows the same Stashes group, and a fixture covers this case.
+- An apply with an untracked file in the way can still change files. In a probe, Git exited 128, applied the tracked changes, and restored no untracked file. The entry stayed. So the review refuses this case before Git starts (FR-014).
+- Git cannot restore the index of the entry. In a probe, `apply --index` exited 128 and changed no file. The outcome states that nothing changed, and suggests a retry with "Restore staged changes" cleared.
+- The index has unmerged entries. Git refuses a stash push with exit 128 (verified). The review refuses first with `CONFLICTED`.
+- The branch has no commit yet. Git refuses with exit 128 (verified). Stash is unavailable with its reason.
+- `refs/stash` is absent. The group shows its empty text. Arbareto does not run a reflog read, because Git refuses it with exit 128 (verified).
+- Another program pushes or drops an entry after the review. The `stash@{n}` selector then names another entry. Each action binds to the reviewed commit ID (FR-020).
+- A branch or tag points at the index commit or the untracked-files commit of an entry. History shows that commit as a row, because another ref reaches it (FR-026).
+- The stash list holds more entries than the reflog bound. The group shows the entries up to the bound and a limit text. Entries beyond the bound do not show.
+- A stash message holds bytes that are not valid UTF-8, or control characters. The row shows the replacement form of the 002 text rules, and the full text in the tooltip.
+- The user cancels a running action. The application re-reads the state and reports the actual result. It never reports Cancel as rollback.
+
+## Requirements *(mandatory)*
+
+### Scope Boundaries
+
+Include the Stashes group of the References sidebar, the toolbar Stash button, and the stash panel. Include Show, Apply, Pop, Drop, and Create branch from stash. Include the History row rule for stash commits, the refusals, the outcomes, and WSL parity.
+
+Exclude a stash of selected paths, of selected hunks, and of ignored files. Exclude Clear all, a rename of a stash message, and the export and import of stash entries. Exclude older stash entries as History rows. Exclude "Don't ask again" on the drop confirmation. Exclude a recovery view for dropped entries.
+
+The no-heuristics rule applies to every requirement. Every decision comes from one of four sources. These are exact parses of machine-readable Git output and Git exit codes that the Git documentation defines for that command. The others are OS facts and contract-defined values. Git message text, timing, retry counts, and name patterns never decide an outcome. `git-stash(1)` documents no exit-code table. So fresh reads decide each stash outcome, never the exit code alone. The reads cover `refs/stash`, the stash reflog, the index, and the working files.
+
+### Dependencies
+
+- Feature 001 provides the operation registry with Cancel and the outcome reconciliation (FR-023). It also provides the mutation block (FR-015, FR-016), the trust approval, and the stall notice.
+- Feature 002 provides the History ref set (FR-047), the stash label, and the text rules for refs and messages.
+- Feature 004 provides the References sidebar and the switch stash protocol (FR-010 to FR-012). It also provides the `workbench` trust class and the Create branch name rules (FR-014).
+- Feature 005 provides the commit details, the changed-file list, and the diff view.
+- Feature 006 provides the WSL route.
+- Feature 008 provides the alert dialog of a destructive confirmation (FR-008, FR-047).
+
+### Changes to earlier requirements
+
+This feature changes these requirements for builds that include it. The plan names the task that amends each earlier text.
+
+- **001 FR-056** (`specs/001-desktop-qualification/spec.md:474`): the Stash control becomes visible.
+- **002 FR-047** (`specs/002-full-history/spec.md:221`): the set still holds `refs/stash`. History no longer shows the index commit and the untracked-files commit of a stash entry (015 FR-026).
+- **004 Scope Boundaries** (`specs/004-workbench-ux/spec.md:374`): "stash management other than the stash of the switch choice" goes.
+- **004 Changes to 001 FR-056** (`specs/004-workbench-ux/spec.md:402`): "Stash stays hidden as a control" goes.
+- **002 contract** (`specs/002-full-history/contracts/operations.md:163`): "The sidebar does not show it" goes. The sidebar shows the Stashes group.
+- README "Features" and the CHANGELOG section of the release: the user-visible change only.
+
+### Functional Requirements
+
+#### Entry points
+
+- **FR-001**: The References sidebar MUST show a Stashes group after the existing groups. It MUST list every entry of the stash reflog, newest first, up to the reflog bound.
+- **FR-002**: Each row MUST show the selector, such as `stash@{0}`, the message, and the relative date. The tooltip and the accessible name MUST give the full message, the commit ID, and the absolute date.
+- **FR-003**: The toolbar MUST offer a Stash button with an icon, a tooltip, and an accessible name. It MUST open the stash panel.
+- **FR-004**: A stash row MUST offer a menu. The items are Apply, Pop, "Create branch from stash…", Copy commit ID, and "Drop stash…". Drop MUST sit in its own last group, in the danger style, with the key text "Del". Del on a focused stash row MUST open the drop review.
+- **FR-005**: The `stash` label on the History row MUST offer the same menu for the newest entry.
+- **FR-006**: An item that cannot run MUST stay focusable and state its reason.
+
+#### List and show
+
+- **FR-007**: The list MUST come from one exact read of the stash reflog with NUL-separated fields. The fields are the commit ID, the selector, the message, the commit time, and the parent IDs.
+- **FR-008**: The parent count MUST decide which parts an entry has. Parent 1 is HEAD at stash time, and parent 2 is the index commit. A parent 3 holds the untracked files (git-stash(1) "DISCUSSION", verified).
+- **FR-009**: A selected row MUST show the commit details of the entry and three change lists. Staged changes compare parent 1 with parent 2. Working-file changes compare parent 1 with the entry commit, as `stash show` does. So this list also holds the staged changes. Untracked files list the tree of parent 3.
+- **FR-010**: Each list MUST use the 005 changed-file list and diff view, with their bounds and their text rules. An absent part MUST show an empty text, not an empty list.
+
+#### Create
+
+- **FR-011**: The stash panel MUST be a docked, non-modal panel. It MUST offer the field Message and three check boxes. These are "Include untracked files", "Keep staged changes", and "Stash staged changes only". All check boxes MUST start cleared each time.
+- **FR-012**: "Stash staged changes only" MUST clear and disable the two other check boxes. Git refuses `--staged` with `--include-untracked` (exit 128, verified). Git accepts `--staged` with `--keep-index`, but the combination has no documented effect, so the panel excludes it.
+- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound.
+
+#### Apply and Pop
+
+- **FR-014**: An entry can hold untracked files. Then the review MUST compare the tree paths of parent 3 with the working tree. A path that exists MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This rule also applies to Create branch from stash.
+- **FR-015**: Apply and Pop MUST offer the check box "Restore staged changes", checked by default. When it is checked, Git MUST restore the index of the entry.
+- **FR-016**: Apply MUST name the entry by its commit ID. Git accepts any stash-like commit for apply (git-stash(1) "apply").
+- **FR-017**: Pop MUST apply the entry by its commit ID first. It MUST then remove that entry with the FR-020 binding. The removal MUST run only after an apply with exit 0 and a fresh index read with no unmerged entry. Any other apply result MUST keep the entry and name its commit ID. Git refuses a commit ID for `pop` and `drop` (exit 128, verified).
+- **FR-018**: After Apply or Pop, fresh reads MUST decide the outcome. The outcome MUST state the changed files, the conflicted files, and whether the entry stays. A kept entry MUST be named by its commit ID.
+- **FR-019**: A failed apply that changed no file MUST state that nothing changed. When "Restore staged changes" was checked, the outcome MUST offer a retry with it cleared.
+
+#### Drop
+
+- **FR-020**: Each action MUST bind to the reviewed commit ID. Just before Git starts, a fresh reflog read MUST show that ID exactly once. Otherwise the action MUST refuse with `STALE_REVIEW`. A removal MUST use the position of that read, not the reviewed position. After Git ends, a fresh read MUST show the ID absent and all other entries in order. Any other result MUST be reported exactly, with each removed commit ID.
+- **FR-021**: Drop MUST open the 008 alert dialog. Cancel MUST have the first focus. The dialog MUST name the selector, the message, and the commit ID. It MUST state that Arbareto cannot restore the entry. The action button MUST read "Drop stash".
+- **FR-022**: The drop outcome MUST name the dropped commit ID and Git's own command that stores it again, `git stash store <commit ID>`. The outcome MUST state that this works only until Git removes unreachable objects.
+
+#### Create branch from stash
+
+- **FR-023**: The branch name MUST pass the 004 Create branch rules. An existing branch name MUST refuse before Git starts.
+- **FR-024**: The action MUST create the branch at parent 1 of the entry and switch to it. It MUST then apply the entry by its commit ID. After an apply with exit 0 and no unmerged entry, it MUST remove the entry with the FR-020 binding. Any other result MUST keep the entry and name its commit ID. Git removes no entry for `stash branch` with a commit ID (verified).
+- **FR-025**: The switch to parent 1 can overwrite changes in the working tree. Then the review MUST refuse with the 004 switch rules.
+
+#### History rows
+
+- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the FR-047 set other than `refs/stash` reaches that commit. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
+- **FR-027**: The newest stash commit MUST keep its row and its `stash` label (002 FR-047).
+
+#### Common rules
+
+- **FR-028**: Every stash mutation MUST count as a mutation for the 001 mutation block. It MUST read `refs/stash` before and after.
+- **FR-029**: Every stash mutation MUST run only after trust approval of the `workbench` class. Stash push, apply, and pop run the `reference-transaction` and `post-index-change` hooks. Drop runs `reference-transaction`. Create branch from stash also runs `post-checkout` (verified by probe). Arbareto MUST pass no hook bypass.
+- **FR-030**: Cancel MUST NOT be reported as rollback. After Cancel, failure, or interruption, the application MUST re-read the state and report the actual result (001 FR-023).
+- **FR-031**: A failed step MUST show its bounded output tail as plain text (001 contract §6).
+- **FR-032**: An action MUST NOT download objects. A missing object MUST refuse with `UNKNOWN_TARGET` before any change.
+- **FR-033**: WSL repositories MUST give the same results through the Git of the distro (feature 006).
+- **FR-034**: Every visible text MUST come from the plan. Keyboard access and visible focus MUST hold for every new control. The Stashes group MUST be one Tab stop with roving focus. The controls MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale.
+
+### Key Entities *(include if feature involves data)*
+
+- **Stash entry**: The commit ID, the selector, the message, the commit time, and the parent IDs. The parent count gives its parts.
+- **Stash review**: The action, the entry commit ID with its position, `refs/stash`, HEAD, the status digest, and the options. It is single-use.
+- **Stash outcome**: The new, kept, or removed commit IDs and the changed and conflicted files. It also holds the remedy where one applies.
+- **Panel state**: The message and the check boxes. It lives in the renderer only.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Each create fixture gives the same result as Git's own `stash push` with the same options on a copy. The check compares HEAD, the index, the working-file bytes, the untracked files, and the stash list.
+- **SC-002**: In every apply, pop, and branch fixture, the same comparison holds against Git's own commands on a copy. No change is lost: it is in the working files or in a named entry.
+- **SC-003**: In every stale fixture, the action removes only the reviewed entry. When that entry left the list, the action refuses, and the list keeps every entry.
+- **SC-004**: In every refusal fixture, the index digest, the working-file bytes, and the stash list stay unchanged.
+- **SC-005**: For 0, 1, and 200 entries, the Stashes group equals Git's `stash list`. The check compares order, selector, message, and commit ID.
+- **SC-006**: In every History fixture, the index and untracked-files commits of stash entries show no row. A commit that another ref reaches still shows.
+- **SC-007**: Hooks run only after approval.
+- **SC-008**: Keyboard-only users complete User Stories 1 to 5. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. This also holds in a contrast theme and at 150% and 225% text.
+- **SC-009a**: Measure: input to menu paint on a stash row, for right-click and Shift+F10. Fixture: 200 stash entries. Samples: 40 opens per run on distinct rows (20 + 20). Budget: p95 at most 100 ms, and every open at most 500 ms (001 SC-005).
+- **SC-009b**: Measure: menu item or Stash button to the panel or confirmation with its review or refusal. Fixture: M (5,000 commits, 10,000 files) with 100 changed files. Samples: 10 warm runs and 1 warm-up run per action. Budget: median at most 300 ms, and every run at most 500 ms (010 SC-010b).
+- **SC-009c**: Measure: action button to outcome text for Stash, Apply, Pop, and Drop. Fixture: M with 100 changed files. Samples: 10 warm runs and 1 warm-up run per action. Budget: median at most 1.5 s, and every run at most 3 s (011 SC-009c).
+- **SC-009d**: Measure: stash row selection to the first change list. Fixture: an entry with 1,000 changed files. Samples: 10 warm runs and 1 warm-up run. Budget: the list within 300 ms, and the first diff within 150 ms more (005 SC-001).
+- **SC-009e**: During each SC-009c run, typing in the history filter keeps the 001 SC-005 targets. Each run has at least 20 inputs.
+- **SC-010**: The WSL fixtures give the SC-001 to SC-004 results, and no process remains in the distro after Cancel.
+- **SC-011**: Each outcome traces to an exit code, a porcelain field, or a repository read. The requirement-to-test map finds no decision by message text, timing, retry counts, or name patterns.
+
+The SC-009 runs use the packaged Windows build, warm, on the agreed hardware. The warm-up run counts for the every-run bound, never for the median (001 spec.md:95). The same runs record CPU seconds and process-tree private bytes, with no budget. Each SC-009a to SC-009d measure also measures one cold run after a new app start. Each cold run has a budget of 2 times its warm budget. The WSL times of SC-009b and SC-009c on `Ubuntu-26.04` (10 + 1 runs) are recorded, with no budget. These budgets copy features 005, 010, and 011. They are reviewer defaults, not user decisions.
+
+## Assumptions
+
+- The reflog bound is the existing bound of 10,000 entries for reflog scans. This is a reviewer default.
+- Drop, Pop, and Create branch use the `workbench` trust class of feature 004, like the switch stash steps. This is a reviewer default.
+- The texts in this spec are proposals. The plan records the final texts, and a mockup confirms the layout before code.
+- The supported Git versions accept `stash push --staged`. Git 2.35.0 added it (Git RelNotes 2.35.0). Arbareto admits Git 2.55.0.windows.3 or later on Windows and Git 2.55.0 or later in WSL.
+- The commit time of the entry commit is the stash time. Git sets it at stash creation.
+
+## Research inputs
+
+- Git facts come from git-stash(1) and githooks(5) of Git 2.56.0.windows.2. Probes in temporary repositories in local scratch confirmed them on 2026-12-03.
+- Probes on Git 2.56.0.windows.2 verified these facts:
+  - A push with nothing to stash exits 0 and creates no entry.
+  - The entry has 2 parents, or 3 parents with `--include-untracked`.
+  - `rev-list refs/stash` reaches the entry, its index commit, and its untracked-files commit.
+  - An apply with an untracked file in the way exits 128 but applies the tracked changes. The entry stays.
+  - A pop with conflicts exits 1, and the entry stays.
+  - A failed index restore exits 128 and changes no file.
+  - Git refuses a push with unmerged entries, and a push on a branch with no commit.
+  - `pop` and `drop` refuse a commit ID. `stash branch` with a commit ID removes no entry.
+  - Git refuses `--staged` with `--include-untracked`, and accepts `--staged` with `--keep-index`.
+  - A failed `--staged` push can still create an entry.
+  - Push, apply, and pop run `reference-transaction` and `post-index-change`. `stash branch` also runs `post-checkout`.
+  - `stash store <commit ID>` restores a dropped entry.
+  - Drop runs `reference-transaction`.
+  - Linked worktrees share `refs/stash` and its reflog.
+- Not verified: the same behavior on WSL Git 2.55. The plan research step runs the probes again in `Ubuntu-26.04`.
+- Git Extensions facts come from DeepWiki for gitextensions/gitextensions. Git Extensions is GPL-3.0, so Arbareto takes ideas only. Branch from stash in Git Extensions is not verified.

@@ -26,7 +26,7 @@ import { changeRows, patchRows, pickLines, rowOf, stepRange, type LineRange, typ
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../changes/revert-text";
-import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, PENDING, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
+import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
 import { textOf } from "../state/history-view";
 import { READS_TRUST_TEXT } from "../trust/TrustChip";
@@ -264,9 +264,9 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     if (row.kind === "folder") return folderReason(action);
     if (revert === undefined) return null;
     if (revert.reason !== null) return revert.reason;
-    if (result?.base.kind === "shallow") return PENDING.shallow;
+    if (result?.base.kind === "shallow") return APPROVED.shallow;
     const set = targetSet(row.entry);
-    if (set.length > MULTI_FILE_ACTION_FILES) return PENDING.limit;
+    if (set.length > MULTI_FILE_ACTION_FILES) return APPROVED.limit;
     const first = set.find((e) => rowLimit(e) !== null);
     if (first === undefined) return null;
     return set.length > 1 ? blockedBy(textOf(first.pathBytes), rowLimit(first)!) : LIMITATION_TEXT[rowLimit(first)!];
@@ -838,7 +838,7 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: {
       if (pick === null || !pick.ok) return lineActions.onStatus(pickReason(pick)!);
       return lineActions.start(action, { hunk: pick.hunk, lines: pick.lines, opener, clear });
     }
-    if (at === null) return lineActions.onStatus(PENDING.noHunk);
+    if (at === null) return lineActions.onStatus(APPROVED.noHunk);
     lineActions.start(action, { hunk: at, lines: null, opener, clear });
   }
   const onBodyKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

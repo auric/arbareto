@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: the user approved boards 1 to 9 on 2026-11-25 ("i am ok with design", light theme only; task T004). In the same reply, the user accepted the defaults list, which holds the Shift+R key. No board shows Shift+R. The approval covers only the texts that D11 lists under "Shown on boards 1 to 9". The texts under "Not shown", with all forward texts, wait for the user's review. Task T066 builds the follow-up boards (dark, forced colors, full menu) and presents the pending texts.
+**Mockup**: the user approved boards 1 to 9 on 2026-11-25 ("i am ok with design", light theme only; task T004). In the same reply, the user accepted the defaults list, which holds the Shift+R key. No board shows Shift+R. Task T066 built the follow-up boards (dark, forced colors, full menu) with the other texts. On 2026-12-03 the user approved every text with 9 changes (research R7 "User decisions (2026-12-03)"). D11 holds the approved texts.
 
 **Scope update** (2026-11-25, spec Session 2026-11-25 (scope)): action 3 "Cherry-pick this commit's change" (S, files, hunks, lines) and action 4 "Reset file to the version in this commit" (Shift+S, files). research.md R6 lists the forward claims that stay unverified.
 
@@ -202,61 +202,43 @@ Contract Δ3 `runWorkbench`. The run writes each needed blob again, publishes th
 
 ### D11 Texts
 
-The user approved boards 1 to 9 of the mockup on 2026-11-25 ("i am ok with design", T004). In the same reply, the user accepted the defaults list: the Shift+R key, the "Copy path" item, and the action 2 body text "Arbareto sets each file to its version before this commit, in the index and in the working file." (spec Session 2026-11-25 (scope)). The texts split into two lists. "Shown on boards 1 to 9" holds the approved texts. "Not shown" holds the texts that wait for the user's review (T066). T038 implements both lists. The spec texts win where they exist. The "not in the history" line shows in the modals of actions 1, 2, and 4 and in the revert hunk and line modals. The action 3 modal and the forward hunk and line modals show the "already in the history" line instead (spec FR-004, FR-061). `<commit>` is the short ID. `<parent>` is "Parent <i> <short ID>" for a merge commit.
+The user approved boards 1 to 9 of the mockup on 2026-11-25 ("i am ok with design", T004). In the same reply, the user accepted the defaults list: the Shift+R key, the "Copy path" item, and the action 2 body text "Arbareto sets each file to its version before this commit, in the index and in the working file." (spec Session 2026-11-25 (scope)). On 2026-12-03 the user reviewed the T066 boards and approved every other text with 9 changes ("texts OK with your recommendations", research R7 "User decisions (2026-12-03)"). The reply names the texts. It does not name the S and Shift+S keys, which the T066 boards show. T038 implements the texts in `history-revert-text.ts` `APPROVED`. The spec texts win where they exist. The "not in the history" line shows in the modals of actions 1, 2, and 4 and in the revert hunk and line modals. The action 3 modal and the forward hunk and line modals show the "already in the history" line instead (spec FR-004, FR-061). `<commit>` is the short ID. `<parent>` is "Parent <i> <short ID>" for a merge commit. A `<k>` line has a one-file form for `<k>` = 1, chosen by the count.
 
-#### Shown on boards 1 to 9 (approved)
+#### Revert and reset texts
 
 Menu items (file list):
 - "Copy path" in its own group, without a key (spec FR-022a; defaults list).
 - "Revert this commit's change…" (R); several files: "Revert this commit's change in <n> files…" (R).
-- "Reset file to the version before this commit…" (Shift+R); several files: "Reset <n> files to the version before this commit…" (Shift+R). The key comes from the defaults list. No board shows it.
+- "Reset file to the version before this commit…" (Shift+R); several files: "Reset <n> files to the version before this commit…" (Shift+R).
+- A folder row keeps the one-file labels.
 
-Hunk "More actions" group: "Revert hunk…" (R); with lines: "Revert <n> lines…" (R).
+Hunk "More actions" group: "Revert hunk…" (R); with lines: "Revert <n> lines…" (R); "Revert line…" for 1 selected line.
 
 Modals:
-- Action 1 title for several files: "Revert the change of <commit> in <n> files?". Text: "Arbareto removes this commit's change from each file, in the index and in the working file. Later changes and local edits stay. Arbareto stages the result." Button "Revert change". Line: "This commit renamed <k> of these files. Arbareto moves them back to their old paths."
-- Action 2 title for several files: "Reset <n> files to the version before <commit>?". Text: the action 2 body text above. Button "Reset files". Lists: "These files have staged or unstaged changes. They are lost:" and "These files changed after this commit. The later changes are lost:". Line: "<k> of these files did not exist before this commit. Arbareto deletes them."
-- Lines title: "Revert <n> lines of <commit> in <file>?", button "Revert lines". Text: "Arbareto removes this change from the index and from the working file. Later changes and local edits stay."
-- Every modal: "You cannot undo this." A merge commit adds the parent name. A list holds the first 20 paths.
+- Action 1 title: "Revert the change of <commit> in <n> files?"; one file: "Revert the change of <commit> in <file>?". Text: "Arbareto removes this commit's change from each file, in the index and in the working file. Later changes and local edits stay. Arbareto stages the result." Button "Revert change". Lines: "This commit renamed <k> of these files. Arbareto moves them back to their old paths." (1: "This commit renamed 1 of these files. Arbareto moves it back to its old path."), "This commit added <k> of these files. Arbareto deletes them." (1: "This commit added 1 of these files. Arbareto deletes it."), "This commit deleted <k> of these files. Arbareto restores them." (1: "This commit deleted 1 of these files. Arbareto restores it.").
+- Action 2 title: "Reset <n> files to the version before <commit>?"; one file: "Reset <file> to the version before <commit>?". Text: the action 2 body text above. Button "Reset files"; one file: "Reset file". Lists: "These files have staged or unstaged changes. They are lost:" and "These files changed after this commit. The later changes are lost:". Line: "<k> of these files did not exist before this commit. Arbareto deletes them." (1: "1 of these files did not exist before this commit. Arbareto deletes it.").
+- Lines title: "Revert <n> lines of <commit> in <file>?" ("1 line"), button "Revert lines" ("Revert line" for 1). Hunk title: "Revert this hunk of <commit> in <file>?", button "Revert hunk". Text: "Arbareto removes this change from the index and from the working file. Later changes and local edits stay."
+- Every modal: "You cannot undo this." A merge commit adds the parent name. A list holds the first 20 paths, then "and <m> more files." (the 008 `MORE_FILES` form, "and 1 more file." for 1).
 - "This commit is not in the history of the current branch." when `outside` is true.
-
-Refusals:
-- `overlap`: "<file> has later changes or local edits at or next to this change. Arbareto changed nothing. Use Reset file to the version before this commit, or edit the file by hand." (spec FR-012).
-- `binary` (action 1, spec FR-019): "<file> is a binary file that changed after this commit. Use Reset file to the version before this commit." Board 7(b) shows it as a menu reason. It is a review refusal in the status bar, never a menu reason. T066 redraws board 7(b) and shows the change to the user. The text lacks "Arbareto changed nothing.", unlike the other refusals. T066 puts this point on the user-review list.
-- `nothing-to-revert`, one file: "<file> does not hold this change. Arbareto changed nothing." (spec FR-015).
-
-Results: "Arbareto reverted the change of <commit> in <n> files." (one file: "… in <file>.").
-
-#### Not shown (pending the user's review)
-
-T066 presents these texts. T038 implements them as written until the user answers.
-
-Menu items and keys: "Revert line…" for 1 selected line.
-
-Modals:
-- One-file titles: "Revert the change of <commit> in <file>?" and "Reset <file> to the version before <commit>?". Button "Reset file" for one file.
-- Action 1 lines: "This commit added <k> of these files. Arbareto deletes them." and "This commit deleted <k> of these files. Arbareto restores them."
-- Hunk modal: title "Revert this hunk of <commit> in <file>?", button "Revert hunk", with the lines text above.
-- One-line forms: "1 line" and the button "Revert line".
-- "and <m> more files." (the 008 `MORE_FILES` form, "and 1 more file." for 1).
+- Confirm modal path lists: each list is a Tab stop with an accessible name. The first list has no heading, so it uses the dialog title as its name. The other lists repeat their headings.
 
 Running and expiry texts (actions 2 to 4 and forward lines):
-- Running: "Cherry-picking…" for cherry-pick files and lines (action 3, forward lines). "Resetting…" for actions 2 and 4.
+- Running: "Cherry-picking…" for cherry-pick files and lines (action 3, forward lines). "Resetting…" for actions 2 and 4. The fixed running text replaces the 008 "Reverting i of n…" counter. The 008 reconciling text still shows while the run reconciles. Actions 1 and revert hunks and lines keep the 008 texts.
 - Expiry: "The review expired. Arbareto changed nothing. Select Cherry-pick again." for cherry-pick files and lines. "The review expired. Arbareto changed nothing. Select Reset again." for actions 2 and 4.
-- Note for T066: for these actions, the fixed running text replaces the 008 "Reverting i of n…" counter. The 008 reconciling text still shows while the run reconciles. Actions 1 and revert hunks and lines keep the 008 texts.
 
-Confirm modal path lists: each list is a Tab stop with an accessible name. The first list has no heading, so it uses the dialog title as its name. The other lists repeat their headings.
+Refusal heading: the status bar and the status area name the action kind, not the item label: "Revert is unavailable." (action 1, revert hunks and lines), "Reset is unavailable." (actions 2 and 4), "Cherry-pick is unavailable." (action 3, forward hunks and lines). The action kind decides the name.
 
-Refusals:
-- `overlap` for an added file (status `A`): "<file> changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-016).
+Refusals. A refusal that the review finds in the Git state says "Arbareto changed nothing." before its remedy. The selection reasons (folder, limit, no hunk, lines of an added, deleted, or renamed file) keep the 008 form without it.
+- `overlap`: "<file> has later changes or local edits at or next to this change. Arbareto changed nothing. Use Reset file to the version before this commit, or edit the file by hand." (spec FR-012). For an added file (status `A`): "<file> changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-016).
+- `binary` (action 1, spec FR-019, a review refusal in the status bar, never a menu reason): "<file> is a binary file that changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit."
 - `cannot-merge`: "Git cannot merge the later changes in <file>. Arbareto changed nothing. Use Reset file to the version before this commit." (spec FR-019, every merge error except a binary row).
 - `not-tracked`: "<file> is not in the index now. Arbareto changed nothing."
 - `unstaged-changes` (rename): "<file> has unstaged changes. Arbareto does not move a renamed file with unstaged changes. Arbareto changed nothing."
-- `merge-attribute`: "<file> has a merge attribute. Use git revert in a terminal."
-- `merge-renormalize`: "This repository sets merge.renormalize. Use git revert in a terminal."
-- `nested-repository`: "A folder on the path of <file> holds another Git repository. Arbareto does not write into it."
-- `shallow`: "This clone does not have the parent of this commit."
-- `nothing-to-revert`, several files: "The files do not hold this commit's change. Arbareto changed nothing."
+- `merge-attribute`: "<file> has a merge attribute. Arbareto changed nothing. Use git revert in a terminal."
+- `merge-renormalize`: "This repository sets merge.renormalize. Arbareto changed nothing. Use git revert in a terminal."
+- `nested-repository`: "A folder on the path of <file> holds another Git repository. Arbareto does not write into it. Arbareto changed nothing."
+- `shallow`: "This clone does not have the parent of this commit. Arbareto changed nothing. Fetch the full history, then try again."
+- `nothing-to-revert`: one file "<file> does not hold this change. Arbareto changed nothing." (spec FR-015); several files "The files do not hold this commit's change. Arbareto changed nothing."
 - `new-file` in History: "Arbareto does not revert lines of a file that this commit added. Revert the whole file."
 - `deleted-file` in History: "Arbareto does not revert lines of a file that this commit deleted. Revert the whole file."
 - `rename` in History: "Arbareto does not revert lines of a file that this commit renamed. Revert the whole file."
@@ -267,19 +249,21 @@ Refusals:
 - Folder row, S: "Arbareto does not cherry-pick a folder. Select its files." (spec FR-045).
 - Folder row, Shift+R and Shift+S: "Arbareto does not reset a folder. Select its files." (spec FR-045).
 
-Results (spec FR-041): "Arbareto reset <n> files to the version before <commit>." (one file: "Arbareto reset <file> to the version before <commit>."), "Arbareto reverted a hunk of <commit> in <file>.", "Arbareto reverted <n> lines of <commit> in <file>."
+Results (spec FR-041): "Arbareto reverted the change of <commit> in <n> files." (one file: "… in <file>."), "Arbareto reset <n> files to the version before <commit>." (one file: "Arbareto reset <file> to the version before <commit>."), "Arbareto reverted a hunk of <commit> in <file>.", "Arbareto reverted <n> lines of <commit> in <file>."
+
+Mixed outcome of a files run: the 008 count forms in the FR-039 order, with the word of the action for the done files: "reverted" (action 1), "applied" (action 3), "reset" (actions 2 and 4). Example: "2 files applied. 1 file not changed."
 
 Reused 008 texts (`revert-text.ts`): the folder row text for R, "Arbareto does not revert a folder. Select its files.", every other reason, and the failure forms.
 
 #### Forward texts
 
-No board shows these texts. They belong to the "Not shown" list and wait for the user's review (spec FR-053 to FR-065). The S and Shift+S keys also wait for that review.
+The spec lines are FR-053 to FR-065.
 - Menu items: "Cherry-pick this commit's change…" (S), several files: "Cherry-pick this commit's change to <n> files…" (S); "Reset file to the version in this commit…" (Shift+S), several files: "Reset <n> files to the version in this commit…" (Shift+S). Hunk group: "Cherry-pick hunk…" (S), "Cherry-pick <n> lines…" (S), "Cherry-pick line…" for 1.
-- Action 3 modal: title "Cherry-pick the change of <commit> to <file>?" or "… to <n> files?"; text "Arbareto applies this commit's change to each file, in the index and in the working file. Other changes and local edits stay. Arbareto stages the result."; button "Cherry-pick change"; lines "This commit added <k> of these files. Arbareto creates them.", "This commit deleted <k> of these files. Arbareto deletes them.", "This commit renamed <k> of these files. Arbareto moves them to their new paths."; with `outside` false: "This commit is already in the history of the current branch."
+- Action 3 modal: title "Cherry-pick the change of <commit> to <file>?" or "… to <n> files?"; text "Arbareto applies this commit's change to each file, in the index and in the working file. Other changes and local edits stay. Arbareto stages the result."; button "Cherry-pick change"; lines "This commit added <k> of these files. Arbareto creates them." (1: "This commit added 1 of these files. Arbareto creates it."), "This commit deleted <k> of these files. Arbareto deletes them." (1: "This commit deleted 1 of these files. Arbareto deletes it."), "This commit renamed <k> of these files. Arbareto moves them to their new paths." (1: "This commit renamed 1 of these files. Arbareto moves it to its new path."); with `outside` false: "This commit is already in the history of the current branch."
 - Forward hunk and lines modals: "Cherry-pick this hunk of <commit> to <file>?" with "Cherry-pick hunk"; "Cherry-pick <n> lines of <commit> to <file>?" with "Cherry-pick lines" ("1 line", "Cherry-pick line"); text "Arbareto applies this change to the index and to the working file. Other changes and local edits stay."; with `outside` false: "This commit is already in the history of the current branch." (spec FR-004, FR-061).
-- Action 4 modal: title "Reset <file> to the version in <commit>?" or "Reset <n> files to the version in <commit>?"; text "Each file gets its version in this commit, in the index and in the working file. All other changes to these files are lost."; button "Reset file" or "Reset files"; the `local` list and the `outside` line; lines "This commit deleted <k> of these files. Arbareto deletes them." and "This commit renamed <k> of these files. Arbareto writes only the new paths. The old paths stay."
+- Action 4 modal: title "Reset <file> to the version in <commit>?" or "Reset <n> files to the version in <commit>?"; text "Arbareto sets each file to its version in this commit, in the index and in the working file. All other changes to these files are lost."; button "Reset file" or "Reset files"; the `local` list and the `outside` line; lines "This commit deleted <k> of these files. Arbareto deletes them." (1: "This commit deleted 1 of these files. Arbareto deletes it.") and "This commit renamed <k> of these files. Arbareto writes only the new paths. The old paths stay." (1: "This commit renamed 1 of these files. Arbareto writes only the new path. The old path stays.").
 - Every modal keeps FR-009 and "You cannot undo this."
-- Refusals: `overlap` "<file> has other changes at or next to this change. Arbareto changed nothing. Use Reset file to the version in this commit, or edit the file by hand."; for `A` "<file> exists with other content. Arbareto changed nothing. Use Reset file to the version in this commit."; for `D` "<file> differs from its version before this commit. Arbareto changed nothing. Use Reset file to the version in this commit."; `binary` (action 3, spec FR-059, a status-bar review refusal) "<file> is a binary file that differs from its version before this commit. Use Reset file to the version in this commit."; `cannot-merge` "Git cannot merge this change into <file>. Arbareto changed nothing. Use Reset file to the version in this commit."; `nothing-to-revert` action 3 "<file> already holds this change. Arbareto changed nothing." / "The files already hold this commit's change. Arbareto changed nothing."; action 4 "<file> already equals its version in this commit. Arbareto changed nothing." / "The files already equal their version in this commit. Arbareto changed nothing."; `merge-attribute` and `merge-renormalize` as above with "Use git cherry-pick in a terminal."; lines "Arbareto does not cherry-pick lines of a file that this commit added. Cherry-pick the whole file." and the same form for deleted and renamed files.
+- Refusals: `overlap` "<file> has other changes at or next to this change. Arbareto changed nothing. Use Reset file to the version in this commit, or edit the file by hand."; for `A` "<file> exists with other content. Arbareto changed nothing. Use Reset file to the version in this commit."; for `D` "<file> differs from its version before this commit. Arbareto changed nothing. Use Reset file to the version in this commit."; `binary` (action 3, spec FR-059, a status-bar review refusal) "<file> is a binary file that differs from its version before this commit. Arbareto changed nothing. Use Reset file to the version in this commit."; `cannot-merge` "Git cannot merge this change into <file>. Arbareto changed nothing. Use Reset file to the version in this commit."; `nothing-to-revert` action 3 "<file> already holds this change. Arbareto changed nothing." / "The files already hold this commit's change. Arbareto changed nothing."; action 4 "<file> already equals its version in this commit. Arbareto changed nothing." / "The files already equal their version in this commit. Arbareto changed nothing."; `merge-attribute` "<file> has a merge attribute. Arbareto changed nothing. Use git cherry-pick in a terminal."; `merge-renormalize` "This repository sets merge.renormalize. Arbareto changed nothing. Use git cherry-pick in a terminal."; lines "Arbareto does not cherry-pick lines of a file that this commit added. Cherry-pick the whole file.", "Arbareto does not cherry-pick lines of a file that this commit deleted. Cherry-pick the whole file.", and "Arbareto does not cherry-pick lines of a file that this commit renamed. Cherry-pick the whole file."
 - Results: "Arbareto applied the change of <commit> to <n> files." / "… to <file>."; "Arbareto applied a hunk of <commit> to <file>."; "Arbareto applied <n> lines of <commit> to <file>."; "Arbareto reset <n> files to the version in <commit>." / "Arbareto reset <file> to the version in <commit>." Failures use the 008 forms.
 
 ### D12 UI, keys, and menus
@@ -367,7 +351,7 @@ B7 reading (T046): Run 0 of each app session takes the 008 first-run bound (008 
 
 ## Open items and reviewer defaults
 
-- The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). The D11 "Not shown (pending the user's review)" texts, the forward texts, the S and Shift+S keys, and the follow-up boards (T066) wait for the user's review. User decision 2026-12-03: the user reviews the texts before the 012 merge into main.
+- The user approved boards 1 to 9 and the defaults list with the Shift+R key (T004). On 2026-12-03 the user approved every other text with 9 changes (T066, research R7 "User decisions (2026-12-03)"). The reply does not name the S and Shift+S keys.
 - Actions 2 and 4 delete a file above 1 MiB with only its size and last-write time bound. Decision (2026-11-26): the general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025). T066 puts both points on the user-review list.
 - `nested-repository`: `RevertRefusedFile` has no such reason, so the review refuses the whole set without a file list. An earlier refused file of the set then does not show its reason. Known limit (research R7 "WP3 findings").
 - The T009 forward rows ran on 2026-11-25, and the T067 binary row on 2026-11-26 (research R7). Research R6 lists the forward claims that stay unverified.
@@ -376,7 +360,7 @@ B7 reading (T046): Run 0 of each app session takes the 008 first-run bound (008 
 - Notice band in wide and narrow (tasks.md T096): the History budget counts band rows, not the 2-row cap. User decision 2026-12-03: yes. It goes on a follow-up branch after the 012 merge into main, because the 012 product stays frozen at the merge candidate.
 - Dock minimum (tasks.md T097): `commitDetailsMin` is 6 px below the constrained heading plus tab row in compact density. User decision 2026-12-03: yes, raise the compact constrained Dock minimum to 64 px. It goes on a follow-up branch after the 012 merge into main.
 - One preview read per keyboard range (tasks.md T101): user decision 2026-12-03. A keyboard range over N file rows starts one preview read, not N. No timer debounce. It goes on a follow-up branch after the 012 merge into main (research R7 "T075 diagnosis (2026-12-03)", "User decisions (2026-12-03)").
-- SC-012 contrast theme (unverified, tasks.md T045): the T045 forced-colors case uses the CDP `forced-colors` emulation. No run used a real Windows contrast theme (research R7 "T049 packaged run"). User decision 2026-12-03: the user runs a real Windows contrast theme together with the T045 text-size runs.
+- SC-012 contrast theme (unverified, tasks.md T045): the T045 forced-colors case uses the CDP `forced-colors` emulation. No run used a real Windows contrast theme (research R7 "T049 packaged run"). User decision 2026-12-03: the user runs a real Windows contrast theme together with the T045 text-size runs. The case "SC-012 in a Windows contrast theme" runs only when `SystemParametersInfoW(SPI_GETHIGHCONTRAST)` reports `HCF_HIGHCONTRASTON`.
 - Packaged IME: constitution 4.1.0 VI sets the IME evidence for a key on a non-editable focus. The T045 CDP record meets it (research R7). No control mutation 18 runs. Take the record again when the WebView2 major version changes.
 - `merge.renormalize`: the T010 oracle fixture differs from `git revert` (research R7). The refusal stays (spec FR-051).
 - Retained patches: each listing keeps only the patch of its last `readCommitFile` (contract Δ3, Δ5; tasks T068a and T068b).

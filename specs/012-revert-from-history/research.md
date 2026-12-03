@@ -1789,7 +1789,7 @@ This section records the user's decision. On 2026-12-03 the user read the recomm
 - T097: yes. The compact constrained Dock minimum goes up to 64 px.
 - New task T101: a keyboard range over N file rows starts one preview read per range, not N. No timer debounce. Source: the marking walk of R7 "T075 diagnosis (2026-12-03)" sends about 20,000 IPC calls per cycle.
 - T072: the option "pre-paint a hidden Tooltip" is not taken (R7 "T072 trace (2026-12-03)").
-- T066: the user reviews the texts before the 012 merge into main.
+- T066: the user reviews the texts before the 012 merge into main. Done on 2026-12-03, see "Text review" below.
 - SC-012 contrast: the user runs a real Windows contrast theme together with the T045 text-size runs.
 - The 012 product stays frozen at the merge candidate (app-folder copy m3) until the merge. T096, T097, and T101 change product code, so they go on a follow-up branch after the merge.
 
@@ -1800,6 +1800,41 @@ Test change (`tests/windows/history-revert-perf.test.ts`, the limit loop of acti
 - The T075 line logs the run 10 drift against the 339 MiB bound, and the run 11 drift without a bound.
 
 Arithmetic on the table of R7 "B7 shell share and session statistics (2026-12-03)", not a new run: the six sessions of the first table with 10 counted runs pass the new rule. The highest median is 18.1 MiB, and the highest max is 47.5 MiB (the T094 session). The sessions with 1, 2, or 9 counted runs have no verdict, because `b7Verdict` needs exactly 10 values. These logs do not close T095. T095 needs one new standard-method session on copy m3 (tasks.md T095).
+
+Text review (2026-12-03):
+
+The user reviewed the T066 boards (local scratch `f012-mockup/t066/review.html`) and wrote: "texts OK with your recommendations". This approves every 012 text: the 74 keys of the old `PENDING` list (84 forms) and the board 1 to 9 texts. Nine changes come with it. `history-revert-text.ts` now holds one `APPROVED` list. plan.md D11 holds the same texts.
+
+1. "Arbareto changed nothing." goes before the remedy in each refusal that lacks it: `binary` (action 1 and action 3), `merge-attribute` and `merge-renormalize` (both directions), `nested-repository` (at the end, as in the `unstaged-changes` rename text), and `shallow`. The selection reasons keep the 008 form without the sentence: the folder texts, the limit, "No hunk is selected.", and the lines texts of an added, deleted, or renamed file. The 008 texts of the same slots (`FOLDER_REASON`, `UNSTAGED_LIMIT`, `NO_HUNK`, `LINE_REVERT_TEXT`) do not have it either.
+2. A mixed outcome of a files run names the done files with the word of the action: "reverted" (action 1), "applied" (action 3), "reset" (actions 2 and 4). Example: "2 files applied. 1 file not changed."
+3. The refusal heading names the action kind: "Revert is unavailable.", "Reset is unavailable.", "Cherry-pick is unavailable." The typed action value decides the name (`unavailableText`), never the item label.
+4. The folder row keeps the one-file labels. No change.
+5. The action 4 text is "Arbareto sets each file to its version in this commit, in the index and in the working file. All other changes to these files are lost."
+6. A `<k>` line with `<k>` = 1 uses a one-file form with "it". The count decides the form. Example: "This commit added 1 of these files. Arbareto deletes it." The renamed lines also use the singular nouns: "moves it back to its old path", "moves it to its new path", and "writes only the new path. The old path stays."
+7. The `shallow` text gets the next step: "This clone does not have the parent of this commit. Arbareto changed nothing. Fetch the full history, then try again."
+8. A refusal list cannot print a path twice. Only `nothing-to-revert` has a one-file text that names the file and is not in `NAMES_FILE` (`history-revert-text.ts`). The service never puts it in a `files` list: the list gets only the row reasons of `history-revert.ts` (the `reasons.push` calls after `mergeRow` and `binaryReasons`), and `nothing-to-revert` returns the whole-set refusal without `files` (step 9). The contract `RevertRefusedFile` reason enum (`envelope.ts`) does not hold `nothing-to-revert`. No code change.
+9. "This commit is already in the history of the current branch." stays.
+
+The reply names the texts. It does not name the S and Shift+S keys or the decision on the general path list for deletes above 1 MiB (spec FR-025).
+
+### T085 partial rerun (2026-12-03)
+
+- App: the m3 app-folder copy `%LOCALAPPDATA%\arbareto-012-m3\arbareto.exe`, SHA-256 22628972cdef6e32f3be090cf35dcadd6bf1d5e698aea0fef957bd9ceb5b936a. `ORIGIN` and the CIM `ExecutablePath` of each run name this copy. The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after.
+- Gate: one lock for the runs. Each run started after a quiet check (CPU average at most 4.8 %).
+- Log: local scratch `t085-0312`.
+
+| Command | Result | Minutes |
+| --- | --- | --- |
+| `revert-perf`, `-t "on the 1 MiB file with a 2,000-line diff"` | 1 pass, 0 fail | 2.7 |
+| `commit-menu-perf` (full) | 8 pass, 0 fail | 53.6 |
+| `revert-perf` (full) | 6 pass, 0 fail (bun summary; the driver stopped before the exit code) | 128.9 |
+
+- `commit-menu-perf`: the M-R case is green now (the T087 fix). Medians against the budgets: Hard 3,666 ms (4,000), Cherry-pick 770.2 ms (2,000), Revert 704.5 ms (2,000), Abort 462.8 ms (2,000), Continue 807.0 ms (2,000), detached checkout 2,242 ms (4,000). The other medians held: SC-010a p95 27.8 ms (100), SC-010b 21.5 to 251 ms (300), SC-010c 744.4 ms (1,000), the M SC-010d cases 592.4 to 710.5 ms. The 101 Windows SC-011 windows held: p95 at most 88 ms, max at most 104 ms, `late` 0.
+- `revert-perf`: the 1 MiB case passed in the full run and alone. SC-007 medians: text file 25.9, 294.9, and 996.1 ms; hunk 30.4, 302.3, and 911.8 ms; lines 31.0, 311.8, and 1,171.6 ms. 100 files 2,965.3 ms (4,800); 1,000 files 16,212.3 ms (30,000); 10,000 files 208,150.9 ms (330,000); WSL 1,000 files 240,301.0 ms (322,000). The user was active on the PC during this file.
+- Not run: `inspection-perf`, `remote-delete-perf`, `spelling-perf`. The coordinator stopped the batch because the user was active on the PC.
+- T085 stays open.
+
+WSL record lines [code]: several WSL lines print medians far above the budget in their text, and the case still passes. Example: SC-010b WSL Check out 1,394.8 ms and Reset 1,704.5 ms against "(budget 300)"; SC-010d WSL Hard 9,301.4 ms against "(budget 4000)". This is the recorded decision of feature 010: the WSL times of SC-010b and SC-010d are recorded with no budget (010 spec.md "The WSL times of SC-010b and SC-010d on Ubuntu-26.04 (10 + 1 runs) are recorded, with no budget."; 010 research.md "These WSL values are records, not failures."). The three WSL cases of `commit-menu-perf.test.ts` have "no budget" in their titles and print `RECORD` lines. No new task. Open observation: the record lines still print the Windows budget as "(budget N)".
 
 ## R8 Windows path names (005 research R19)
 

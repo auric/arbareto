@@ -2094,6 +2094,47 @@ describe("keys in the tree mount", () => {
     });
   });
 
+  // 012 tasks.md T093: the band wrapper caps the notice band at its inline maxHeight, border and wrapped rows included. Collapsed, the references section is its heading row plus its `border-b`.
+  test("T093: at 720x480 with one notice row, the band cap, the references section, and the History and Dock minima fit the column, with References collapsed and expanded", async () => {
+    printOrigin("../../src/frontend/layout/profiles", import.meta.dir);
+    const { headerRows, metrics, NATIVE_MINIMUM } = await import("../../src/frontend/layout/profiles");
+    const m = metrics(DEFAULT_PREFERENCES.density, 1);
+    const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+    const px = (selector: string, key: "maxHeight" | "minHeight") => Number.parseFloat(el(selector).style[key]);
+    const opened = async () => {
+      const double = await mount(succeeded(REGISTRATION));
+      await serveHistory(double);
+      await resolve(double.pending("readWorkspace"), succeeded(snapshot({ submoduleNotice: { count: 1, paths: ["s"], filter: "applied" } })));
+      expect(profileNow()).toBe("constrained");
+      expect(el('[data-slot="notice-band"]').querySelector("section") !== null).toBe(true);
+      await selectRow(HEAD);
+      await serveHistory(double);
+    };
+    const column = NATIVE_MINIMUM.height - (headerRows(NATIVE_MINIMUM.width, 1) * m.header + 1) - m.statusBar;
+    const stacks: Record<string, number> = {};
+    await sized(NATIVE_MINIMUM.width, NATIVE_MINIMUM.height, async () => {
+      await opened();
+      const toggle = el('[data-section="references"] button[aria-label="Show references"]');
+      for (const expanded of [false, true]) {
+        if (expanded) await act(async () => toggle.click());
+        expect(toggle.getAttribute("aria-expanded")).toBe(String(expanded));
+        const references = expanded ? px('[data-section="references"]', "maxHeight") : m.referencesCollapsed + (el('[data-section="references"]').classList.contains("border-b") ? 1 : 0);
+        const stack = { band: px('[data-slot="notice-band"]', "maxHeight"), references, history: px('section[aria-label="History"]', "minHeight"), dock: px('section[aria-label="Dock"]', "minHeight") };
+        console.log(`T093_STACK references ${expanded ? "expanded" : "collapsed"} ${JSON.stringify(stack)} column=${column}`);
+        stacks[expanded ? "expanded" : "collapsed"] = stack.band + stack.references + stack.history + stack.dock;
+      }
+      for (const unmount of unmounts.splice(0)) await unmount();
+    });
+    // Research.md R7 "T093 notice band budget": the History list floor (Changes tab height, Commit tab minHeight) with one notice row, References collapsed.
+    for (const [width, height] of [[720, 480], [720, 500], [720, 519], [720, 520], [720, 630], [960, 799]] as const)
+      await sized(width, height, async () => {
+        await opened();
+        console.log(`T093_COST ${width}x${height} History minHeight ${el('section[aria-label="History"]').style.minHeight}`);
+        for (const unmount of unmounts.splice(0)) await unmount();
+      });
+    expect({ collapsed: stacks.collapsed! <= column, expanded: stacks.expanded! <= column }).toEqual({ collapsed: true, expanded: true });
+  });
+
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {
     await sized(WIDE[0], WIDE[1], async () => {

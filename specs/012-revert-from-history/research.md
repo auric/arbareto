@@ -1111,7 +1111,7 @@ Not checked: comfortable density, 150% and 225% text (the diff line height does 
 
 ### T075 diagnosis (2026-12-03)
 
-Result: most of the T075 drift comes from the marking walk of the test, not from the revert. The walk sends about 20,000 IPC calls per cycle.
+Result: the marking walk of the test alone gives a drift of the same size as the real case. Run D gives +242 MiB, and run A gives +277 MiB. The walk sends about 20,000 IPC calls per cycle. Without the walk, the real case still drifts about as much (241.1 MiB on copy m2, below). These runs do not show that the walk causes most of the drift. The cause of the drift is still open.
 
 Mechanism:
 
@@ -1144,10 +1144,11 @@ Test change (`history-revert-perf.test.ts`, the B4, B7, and T075 loop of the two
 
 Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`, RUNS 10): 1 pass, 0 fail, 5,236 s. The run printed `ORIGIN` lines of the l10 worktree and of copy m2 with its SHA-256. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after.
 
-- T075 line: drift run 11 minus run 0 241.1 MiB (bound 339). Baselines 821.6 to 1,062.7 MiB. Control: run A, the old walk on m1, 270.2 MiB (baselines 1,312.8 to 1,583 MiB).
+- T075 line: drift run 11 minus run 0 241.1 MiB (bound 339). Baselines 821.6 to 1,062.7 MiB. Control: run A, the old walk on m1, 270.2 MiB (baselines 1,312.8 to 1,583 MiB). The baselines are about 490 MiB lower; the CDP `Network` capture of the walk was about 276 MiB of that drop. Earlier runs of the old walk gave 270.2 and 354.4 MiB, so the 29 MiB drop of the drift is inside the spread.
 - IPC calls per run: 90 to 98, with 2 `read_commit_file` and 1 `cancel` in each run. The old walk sent about 20,100 per run.
 - Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the SC-005 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
 - Single samples before run 0 and before run 10 (MiB): shell 19.3 and 32.2, service 483.8 and 573.9, WebView2 browser 36.7 and 38.4, renderer 103.8 and 99.3, GPU 128.5 and 148.6. The renderer and the browser stay flat without the walk. The service rises about 9 MiB per run; these runs do not show why.
+- Open: the run 11 step (120.6 MiB of the 241.1 MiB) and the service growth of about 9 MiB per run. The product option (one preview read per keyboard range) lowers the IPC load of a keyboard range. It is not the T075 fix.
 
 T091 packaged check: app-folder copy m2 is 470a610f (`arbareto.exe` SHA-256 da554524…, `arbareto-git.exe` 0fd22d73…). `inspection-packaged.test.ts` (whole file): 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T090 geometry at 720x480 is unchanged from fix5: History 58 px, Dock 276.4 px, column 334.4 px. The file has no case that expands References at 720x480, so this run does not cover the T091 state.
 
@@ -1164,6 +1165,57 @@ The packaged case "012 T088" (`inspection-packaged.test.ts`) now has a T091 part
 
 - Only the Commit tab shows the T091 overflow on m1. On the Changes tab the T090 rule lets the list shrink, so the Dock fits on both copies.
 - The whole file on m2: 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T091 lines equal the single-case run.
+
+### T093 notice band budget (2026-12-03)
+
+Cause: in the constrained profile, `historyFit` subtracted `bandRows * bandRow` (32 px per row) for the notice band. The band takes more than that. Its section adds a 1 px `border-b`, and a wrapped row is taller (45 px at 100% compact). The band wrapper in `Workbench.tsx` (`notice-band`) caps the band at `2 * bandRow`, and the band scrolls inside the cap. The collapsed References section adds a 1 px `border-b` that `referencesCollapsed` did not count. So at 720x480 with one notice row, the History and Dock minima passed the column.
+
+Fix (`src/frontend/layout/profiles.ts` `historyFit` only): when a band row shows, the budget is the wrapper cap `2 * bandRow`. The collapsed References section counts as `referencesCollapsed + 1`. `constrainedContent`, `clampPanes`, and `statusAreaHeight` do not change. Every value comes from the code: the wrapper cap, the `border-b` classes, and the density tokens.
+
+Moved expectations (`tests/contracts/layout-profiles.test.ts`): `[720, 480, 100%, compact, 2 rows]` listMin 181 to 180 (the References border). `[720, 480, 225%, compact, 0 rows]` 87.5 to 86.5 (the References border). The new one-row case is 213 on the old code and 180 with the fix (cap: 32 px; border: 1 px).
+
+DOM test (`workbench-mount.test.tsx` "T093", happy-dom, inline bounds): band cap + References + History `minHeight` + Dock `minHeight` against the 367 px column. Old code: 400 (collapsed) and 399 (expanded), red. With the fix: 367 and 366, green. `layout-profiles` and `workbench-mount`: 143 pass, 0 fail. `bun run typecheck`, `bun run export:schemas --check`, and `groups.test.ts` are green.
+
+Cost: `listFloor` in `Workbench.tsx` is `paneHeading + historyFit(...).listMin`. It sets the Changes tab History `height` and the Commit tab and blame view History `minHeight`. With one notice row and References collapsed at 100% compact, the DOM test reads this floor (old, then fixed):
+
+| Window | Floor old | Floor fixed | Change |
+| --- | --- | --- | --- |
+| 720x480 | 245 px | 212 px | -33 px |
+| 720x500 | 252 px | 232 px | -20 px |
+| 720x519 | 252 px | 251 px | -1 px |
+| 720x520, 720x630, 960x799 | 252 px | 252 px | 0 px |
+
+- Trade-off: from 720x480 to 720x519 with a notice row, the list floor is lower. With a one-line row, the budget keeps up to 31 px that the band does not use. On the Commit tab with a long message, the Dock takes that height, not the list.
+- On the Changes tab at these heights, the T090 rule already holds the History section at one row (58 px). So the Changes tab History height does not change there.
+- Without a notice row, the collapsed References border lowers the floor by 1 px only where the 220 px list minimum does not clamp it, for example 720x480 at 225% text.
+
+Packaged runs: app-folder copy m3 is 73d1ac3e plus the working-tree diff (`arbareto.exe` SHA-256 22628972cdef6e32f3be090cf35dcadd6bf1d5e698aea0fef957bd9ceb5b936a, `arbareto-git.exe` 0fd22d73…, the same as m2). SHA-256 of the `git diff` output at build time: 6a9557fac09f39f2c6e5a1f1389153d66ad39e914ed4914066c1220991cf78ee. The control is m2 (`arbareto.exe` SHA-256 da554524…). Each run started through the test gate and held the full-run lock. Before each copy's runs, a dry run printed `ORIGIN` with that copy. CIM gave the copy as the `ExecutablePath` of each started app. No OS input, scratch profile. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+
+The packaged case "012 T088" has a T093 part after the T091 part. It adds an index gitlink without a `.git` entry at its path, presses F5 through CDP, and waits for the submodule notice row (`status.ts` `submoduleNotice`). At 720x480 it checks the Dock bottom against the column bottom (0.5 px) on both tabs, References collapsed and expanded.
+
+| Copy | References | Tab | Band | References | History | Dock | Column | Dock bottom / column bottom |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| m2 | collapsed | Changes | 32.8 px | 32.8 px | 58 px | 243.6 px | 301.6 px | 448.0 / 448.0 px |
+| m2 | collapsed | Commit | 32.8 px | 32.8 px | 245 px | 58 px | 301.6 px | 449.4 / 448.0 px |
+| m2 | expanded | Changes | 32.8 px | 58 px | 58 px | 218.4 px | 276.4 px | 448.0 / 448.0 px |
+| m2 | expanded | Commit | 32.8 px | 58 px | 219 px | 58 px | 276.4 px | 448.6 / 448.0 px |
+| m3 | collapsed | Changes | 32.8 px | 32.8 px | 58 px | 243.6 px | 301.6 px | 448.0 / 448.0 px |
+| m3 | collapsed | Commit | 32.8 px | 32.8 px | 212 px | 89.6 px | 301.6 px | 448.0 / 448.0 px |
+| m3 | expanded | Changes | 32.8 px | 58 px | 58 px | 218.4 px | 276.4 px | 448.0 / 448.0 px |
+| m3 | expanded | Commit | 32.8 px | 58 px | 187 px | 89.4 px | 276.4 px | 448.0 / 448.0 px |
+
+- m2, `-t "012 T093"`: 0 pass, 1 fail. Only the Commit tab overflows (+1.4 px collapsed, +0.6 px expanded). The Changes tab fits on both copies, because the T090 rule holds the list at one row.
+- m3, `-t "012 T093"`, first run: 0 pass, 1 fail in the T090 part, before the T093 part. `select` at 720x480 stopped on a commit other than the M-R tip (research.md R7 "T045 and T046 packaged runs", ArrowDown harness finding). The second run: 1 pass.
+- The submodule row is one line at 720 DIPs (32 px). The run did not make a wrapped row. The DOM test covers it only through the wrapper cap.
+- The band and the collapsed References section read 32.8 px: the 1 px border renders as 0.8 px at this display scale.
+
+The whole file on m3: 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T093 lines equal the single-case run. The T088, T089, T090, T091, and T092 numbers equal the m2 run of R7 "T075 diagnosis (2026-12-03)" and "T091 packaged case (2026-12-03)". These parts show no notice row. At their sizes, the 220 px list minimum clamps the floor with and without the 1 px References border. So no number changes:
+
+- T088 at 900x760: History 252 px, Dock 362.4 px, column 614.4 px; Commit tab History 347.1 px.
+- T090: 720x480 History 58 px, Dock 276.4 px; 720x630 History 155.8 px, Dock 329 px; 960x799 History 252 px, Dock 401.6 px.
+- T091 at 720x480, References expanded: Changes tab Dock 251.2 px, Commit tab History 251 px, Dock bottom 448.0 px on both tabs.
+
+Not checked: the wide and narrow profiles (`clampPanes`, `statusAreaHeight`), comfortable density, 150% and 225% text in the packaged app, a wrapped notice row in the packaged app, and the WSL starting slot.
 
 ## R8 Windows path names (005 research R19)
 

@@ -91,7 +91,7 @@ H, F, and T are the Git Extensions keys. Feature 013 reserves them in the `commi
 | `GIT_ICASE_PATHSPECS` and the other `GIT_*_PATHSPECS` values from the user's environment can make `--literal-pathspecs` reads exit 128 or change matches | T010 probes each variable. T012 removes them in the environment policy when the probe confirms an effect. T011 on 2026-11-26: `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make the read exit 128 (R7). T012 removes all four variables. |
 | The `revision.c` anchors for 2.55 and 2.56 | T010 checks the behavior on the selected Git and in `Ubuntu-26.04`, not the line numbers. T011 on 2026-11-26: both versions give the same P1 to P3 results (R7). |
 | The Git Extensions facts from DeepWiki, the Ctrl+Shift+H key, and the default rename following | Behavior reference only. The mockup review (T005) shows the user each difference. |
-| WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in WP0, on the 013 T066 pattern: an app-folder copy built from this branch and a CDP `keydown` listener. The result is known before T035. T037 checks the delivery of the real action after T036. |
+| WebView2 delivers Ctrl+Shift+H to the page | T049 probes the raw key delivery in WP0, on the 013 T066 pattern: an app-folder copy built from this branch and a CDP `keydown` listener. The result is known before T035. Done on 2026-12-03: the key arrives through CDP; real keyboard input stays unverified (R7 T049). T037 checks the delivery of the real action after T036. |
 | The T reveal spawn cost on Windows | T047 fixed B7 with the user on 2026-11-26, before T007. After the T038 gate, T037 measures depth 1, 8, and 64, cold and warm, and checks depth 8 against B7. |
 | File tree content shows stored bytes, with no `autocrlf`, `ident`, or encoding conversion | T021 fixtures with each attribute. |
 | The binary step (`diff --numstat` of two trees) reads attributes from the work tree, from the index, or from neither | T021 probes it with a `.gitattributes` that differs between the work tree, the index, and the commit. Observed on 2026-11-28: only the work tree (R7). |
@@ -112,6 +112,16 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 ## R7 Evidence log
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
+
+### 2026-12-03: Ctrl+Shift+H delivery through CDP (T049)
+
+- Build (gated, with the full-run lock): HEAD 575514b5. `bun install --frozen-lockfile`, `bun run build:service`, and `bun run package` exit 0. The build changed no tracked file. No installer ran.
+- The app-folder copy under `%LOCALAPPDATA%` (`arbareto-014-p1`) holds `arbareto.exe` SHA-256 da9721ae3ee03fdf37960853baac8eb1044ef9bda37fc3991efa60f4aea5ed1e and `arbareto-git.exe` SHA-256 66ad4746fc66b29d638a2121e183620655e58239ebd057f7d28fbf1a756caf10. The `ORIGIN` line and the CIM `ExecutablePath` name the copy.
+- Method: the 013 T066 pattern (013 research.md R8 "2026-11-30: probe P7"). The copy ran alone, with `ARBARETO_PROFILE_ROOT` in local scratch `t049` and no `ARBARETO_LIVE_INPUT`. A capture `keydown` listener on `window` recorded each event. CDP `Input.dispatchKeyEvent` sent `rawKeyDown` for Control and Shift, `rawKeyDown` and `keyUp` for H, then `keyUp` for Shift and Control. Each event set `windowsVirtualKeyCode` and `nativeVirtualKeyCode` (winuser.h). No OS input and no UIA call ran. The probe removed the listener and ended the app Job. No `arbareto.exe` or `arbareto-git.exe` stayed.
+- OBSERVATION T049: Ctrl+Shift+H: keydown, `key` H, `code` KeyH, `ctrlKey` and `shiftKey`, no `altKey` or `metaKey`, `repeat` false, `isTrusted` true, `isComposing` false. App 0.1.5, WebView2 `Edg/158.0.4370.45`, Windows 10.0.26300, Bun 1.4.4.
+- `key`, `code`, the modifier flags, and `repeat` repeat the CDP parameters. Only the arrival is an observation.
+- Result: the CDP path is verified. Real keyboard input stays unverified, as in 013 T066. T037 checks the real action in the packaged build.
+- The uninstall entry and the installed `arbareto.exe` SHA-256 (cb12f5bb0aa2b1a30002994acf98a50ac2c8b529079da0c223aaabe56fcb2106) stayed unchanged.
 
 ### 2026-11-29: post-merge check of the 012 merge 46bd9e60
 

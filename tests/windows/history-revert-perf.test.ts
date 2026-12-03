@@ -891,7 +891,7 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             await refreshed(s, clean);
             ipcRuns.push(await s.c.evaluate<Record<string, number>>(IPC_COUNTS));
           }
-          // Tasks.md T075: the baseline drift over the session. Research.md R7 "T075 diagnosis" traces most of the earlier drift to the Shift+Down walk.
+          // Tasks.md T075: the baseline drift over the session. See research.md R7 "T075 diagnosis".
           const drift = baselines.at(-1)! - baselines[0]!;
           const ipcTotal = (c: Record<string, number>) => Object.values(c).reduce((x, y) => x + y, 0);
           console.log(`OBSERVATION ${TASK}: T075 ${a.name} limit: before5sMedian drift run ${baselines.length - 1} minus run 0 ${mib(drift)} MiB, test bound ${mib(DRIFT_BYTES)} MiB, baselines MiB ${js(baselines.map((b) => Number(mib(b))))}, IPC calls per run ${js(ipcRuns.map(ipcTotal))}, read_commit_file per run ${js(ipcRuns.map((c) => c.read_commit_file ?? 0))}, cancel per run ${js(ipcRuns.map((c) => c.cancel ?? 0))}`);

@@ -378,8 +378,8 @@ describe("constrained sizes", () => {
   test("commit details: the details keep the reduced pane minimum, and the list keeps 220 DIPs, then shrinks to one row", () => {
     for (const [width, height, scale, density, bandRows, expected] of [
       [720, 480, TEXT_100, "compact", 0, { listMin: 220, scrolls: false }],
-      [720, 480, TEXT_100, "compact", 2, { listMin: 181, scrolls: false }],
-      [720, 480, TEXT_225, "compact", 0, { listMin: 87.5, scrolls: false }],
+      [720, 480, TEXT_100, "compact", 2, { listMin: 180, scrolls: false }],
+      [720, 480, TEXT_225, "compact", 0, { listMin: 86.5, scrolls: false }],
       [720, 480, TEXT_225, "comfortable", 0, { listMin: 59, scrolls: true }],
     ] as const) {
       const result = historyFit(input(width, height, scale, density, bandRows));
@@ -388,6 +388,8 @@ describe("constrained sizes", () => {
     }
     // 012 T091: the expanded references section takes the reduced pane minimum, so the list minimum gives up the rest of it.
     expect(historyFit({ ...input(720, 480, TEXT_100, "compact"), referencesShown: true })).toEqual({ listMin: 219, scrolls: false });
+    // 012 T093: one notice row takes the band cap of two band rows, and the collapsed references section adds its 1 px border.
+    expect(historyFit(input(720, 480, TEXT_100, "compact", 1))).toEqual({ listMin: 180, scrolls: false });
   });
 
   test("the wide and narrow profiles never scroll the work area, and the history list keeps one row below its heading", () => {

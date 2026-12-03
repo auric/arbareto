@@ -60,7 +60,7 @@ describe("the file modals (plan D11, spec FR-009, FR-023, FR-025 to FR-028, FR-0
     expect(dialogText()).toContain(`Revert the change of ${SHORT} in 3 files?`);
     expect(dialogText()).toContain("Arbareto removes this commit's change from each file, in the index and in the working file. Later changes and local edits stay. Arbareto stages the result.");
     expect(dialogText()).toContain("docs/new.md, renamed from docs/old.md");
-    expect(dialogText()).toContain("This commit renamed 1 of these files. Arbareto moves them back to their old paths.");
+    expect(dialogText()).toContain("This commit renamed 1 of these files. Arbareto moves it back to its old path.");
     expect(dialogText()).toContain("You cannot undo this.");
     expect(dialogText()).not.toContain("not in the history");
     expect(document.activeElement).toBe(dialogButton("Cancel"));
@@ -72,7 +72,7 @@ describe("the file modals (plan D11, spec FR-009, FR-023, FR-025 to FR-028, FR-0
     await opened(m, "a.txt", "r", {}, "history-revert-files", filesPlan(["src/a.txt"], { parent: 2, outside: true, added: 1 }));
     expect(dialogText()).toContain(`Revert the change of ${SHORT} in src/a.txt?`);
     expect(dialogText()).toContain(`Parent 2 ${PARENT_SHORT}`);
-    expect(dialogText()).toContain("This commit added 1 of these files. Arbareto deletes them.");
+    expect(dialogText()).toContain("This commit added 1 of these files. Arbareto deletes it.");
     expect(dialogText()).toContain("This commit is not in the history of the current branch.");
   });
 
@@ -100,8 +100,12 @@ describe("the file modals (plan D11, spec FR-009, FR-023, FR-025 to FR-028, FR-0
 
   test("action 3 in the history of HEAD: the already-in-history line, never the not-in-history line", async () => {
     const m = await mounted();
-    await opened(m, "a.txt", "s", {}, "history-cherry-pick-files", filesPlan(["src/a.txt"], { outside: false }));
-    expect(dialogText()).toContain(`Cherry-pick the change of ${SHORT} to src/a.txt?`);
+    await opened(m, "a.txt", "s", {}, "history-cherry-pick-files", filesPlan(["src/a.txt", "src/b.txt", "src/c.txt", "src/d.txt"], { outside: false, added: 1, deleted: 2, renamed: 1 }));
+    expect(dialogText()).toContain(`Cherry-pick the change of ${SHORT} to 4 files?`);
+    // Plan D11 (T066 review item 6): the count picks the one-file form.
+    expect(dialogText()).toContain("This commit added 1 of these files. Arbareto creates it.");
+    expect(dialogText()).toContain("This commit deleted 2 of these files. Arbareto deletes them.");
+    expect(dialogText()).toContain("This commit renamed 1 of these files. Arbareto moves it to its new path.");
     expect(dialogText()).toContain("Arbareto applies this commit's change to each file, in the index and in the working file. Other changes and local edits stay. Arbareto stages the result.");
     expect(dialogText()).toContain("This commit is already in the history of the current branch.");
     expect(dialogText()).not.toContain("not in the history");
@@ -116,12 +120,13 @@ describe("the file modals (plan D11, spec FR-009, FR-023, FR-025 to FR-028, FR-0
 
   test("action 4: HistoryResetCommitPlan with only the local list", async () => {
     const m = await mounted();
-    await opened(m, "a.txt", "S", { shiftKey: true }, "history-reset-to-commit-files", resetCommitPlan(["src/a.txt"], { local: pathsOf(["src/a.txt"]), deleted: 1 }));
+    await opened(m, "a.txt", "S", { shiftKey: true }, "history-reset-to-commit-files", resetCommitPlan(["src/a.txt"], { local: pathsOf(["src/a.txt"]), deleted: 1, renamed: 1 }));
     expect(dialogText()).toContain(`Reset src/a.txt to the version in ${SHORT}?`);
-    expect(dialogText()).toContain("Each file gets its version in this commit, in the index and in the working file. All other changes to these files are lost.");
+    expect(dialogText()).toContain("Arbareto sets each file to its version in this commit, in the index and in the working file. All other changes to these files are lost.");
     expect(dialogText()).toContain("These files have staged or unstaged changes. They are lost:");
     expect(dialogText()).not.toContain("The later changes are lost");
-    expect(dialogText()).toContain("This commit deleted 1 of these files. Arbareto deletes them.");
+    expect(dialogText()).toContain("This commit deleted 1 of these files. Arbareto deletes it.");
+    expect(dialogText()).toContain("This commit renamed 1 of these files. Arbareto writes only the new path. The old path stays.");
     expect(dialogButton("Reset file")).toBeDefined();
   });
 });
@@ -182,11 +187,14 @@ describe("refusals in the status region (plan D11, spec FR-012, FR-015, FR-019, 
   const refused = (reason: string, fields: Record<string, unknown> = {}) => failed("WORKBENCH_UNAVAILABLE", { reason, ...fields });
   for (const [name, k, init, response, text] of [
     ["overlap", "r", {}, refused("overlap", { files: [{ path: b64("src/a.txt"), reason: "overlap" }], more: 0 }), "src/a.txt has later changes or local edits at or next to this change. Arbareto changed nothing. Use Reset file to the version before this commit, or edit the file by hand."],
-    ["action 1 binary", "r", {}, failed("UNSUPPORTED_COMPARISON", { reason: "binary", files: [{ path: b64("src/a.txt"), reason: "binary" }], more: 0 }), "src/a.txt is a binary file that changed after this commit. Use Reset file to the version before this commit."],
-    ["action 3 binary", "s", {}, failed("UNSUPPORTED_COMPARISON", { reason: "binary", files: [{ path: b64("src/a.txt"), reason: "binary" }], more: 0 }), "src/a.txt is a binary file that differs from its version before this commit. Use Reset file to the version in this commit."],
+    ["action 1 binary", "r", {}, failed("UNSUPPORTED_COMPARISON", { reason: "binary", files: [{ path: b64("src/a.txt"), reason: "binary" }], more: 0 }), "src/a.txt is a binary file that changed after this commit. Arbareto changed nothing. Use Reset file to the version before this commit."],
+    ["action 3 binary", "s", {}, failed("UNSUPPORTED_COMPARISON", { reason: "binary", files: [{ path: b64("src/a.txt"), reason: "binary" }], more: 0 }), "src/a.txt is a binary file that differs from its version before this commit. Arbareto changed nothing. Use Reset file to the version in this commit."],
     ["nothing-to-revert, one file", "r", {}, refused("nothing-to-revert"), "src/a.txt does not hold this change. Arbareto changed nothing."],
     ["action 2 nothing-to-revert", "R", { shiftKey: true }, refused("nothing-to-revert"), "src/a.txt already equals its version before this commit. Arbareto changed nothing."],
-    ["shallow", "r", {}, refused("shallow"), "This clone does not have the parent of this commit."],
+    ["merge-attribute", "r", {}, refused("merge-attribute", { files: [{ path: b64("src/a.txt"), reason: "merge-attribute" }], more: 0 }), "src/a.txt has a merge attribute. Arbareto changed nothing. Use git revert in a terminal."],
+    ["nested-repository", "r", {}, refused("nested-repository"), "A folder on the path of src/a.txt holds another Git repository. Arbareto does not write into it. Arbareto changed nothing."],
+    ["action 3 merge-renormalize", "s", {}, refused("merge-renormalize"), "This repository sets merge.renormalize. Arbareto changed nothing. Use git cherry-pick in a terminal."],
+    ["shallow", "r", {}, refused("shallow"), "This clone does not have the parent of this commit. Arbareto changed nothing. Fetch the full history, then try again."],
   ] as const) {
     test(`${name}: no modal opens, and the status region names the reason`, async () => {
       const m = await mounted();
@@ -203,6 +211,34 @@ describe("refusals in the status region (plan D11, spec FR-012, FR-015, FR-019, 
     await act(async () => void row("a.txt").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
     await H.settle();
     expect(document.querySelector('[role="menu"] [data-slot="menu-reason"]')).toBeNull();
+  });
+
+  // Plan D11 (T066 review item 3): the heading names the action kind, never the menu item label.
+  for (const [k, init, heading, label] of [
+    ["r", {}, "Revert is unavailable.", "Revert this commit's change"],
+    ["R", { shiftKey: true }, "Reset is unavailable.", "Reset file to the version before this commit"],
+    ["s", {}, "Cherry-pick is unavailable.", "Cherry-pick this commit's change"],
+    ["S", { shiftKey: true }, "Reset is unavailable.", "Reset file to the version in this commit"],
+  ] as const) {
+    test(`${heading} is the refusal heading of ${label}`, async () => {
+      const m = await mounted();
+      await key(row("a.txt"), k, init);
+      await m.answer(m.pending("reviewWorkbench"), refused("merge-renormalize"));
+      expect(statusBar()).toContain(heading);
+      expect(statusBar()).not.toContain(`${label} is unavailable.`);
+    });
+  }
+
+  test("a refused forward hunk review has the Cherry-pick heading", async () => {
+    const m = await mounted();
+    await clickWith(row("a.txt"));
+    await m.serve();
+    await clickWith([...historyDiff().querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label") === "Next hunk")!);
+    await key(historyBody(), "s");
+    await m.answer(m.pending("reviewWorkbench"), refused("merge-renormalize"));
+    expect(statusBar()).toContain("Cherry-pick is unavailable.");
+    expect(statusBar()).toContain("This repository sets merge.renormalize. Arbareto changed nothing. Use git cherry-pick in a terminal.");
+    expect(statusBar()).not.toContain("Cherry-pick hunk is unavailable.");
   });
 
   test("several files: the first refused files, each named once, and the more line", async () => {
@@ -323,6 +359,22 @@ describe("results and refresh (spec FR-041, FR-042, FR-047)", () => {
       await opened(m, "a.txt", k, init, action, plan);
       await clickWith(dialogButton(alertDialog()!.querySelectorAll("button")[1]!.textContent!));
       await m.answer(m.pending("runWorkbench"), succeeded(runResult(action, { reverted: 1 })));
+      expect(statusBar()).toContain(text);
+    });
+  }
+
+  // Plan D11 (T066 review item 2): the count of done files uses the word of the action.
+  for (const [name, k, init, action, plan, text] of [
+    ["action 1", "r", {}, "history-revert-files", filesPlan(["src/a.txt"]), "2 files reverted. 1 file not changed."],
+    ["action 2", "R", { shiftKey: true }, "history-reset-files", resetPlan(["src/a.txt"]), "2 files reset. 1 file not changed."],
+    ["action 3", "s", {}, "history-cherry-pick-files", filesPlan(["src/a.txt"]), "2 files applied. 1 file not changed."],
+    ["action 4", "S", { shiftKey: true }, "history-reset-to-commit-files", resetCommitPlan(["src/a.txt"]), "2 files reset. 1 file not changed."],
+  ] as const) {
+    test(`${name} mixed outcome: ${text}`, async () => {
+      const m = await mounted();
+      await opened(m, "a.txt", k, init, action, plan);
+      await clickWith(dialogButton(alertDialog()!.querySelectorAll("button")[1]!.textContent!));
+      await m.answer(m.pending("runWorkbench"), succeeded(runResult(action, { reverted: 2, "not-changed": 1 })));
       expect(statusBar()).toContain(text);
     });
   }

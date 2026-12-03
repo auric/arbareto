@@ -486,6 +486,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 - Fault 2, slow first inputs: the first non-empty text in the History filter costs one 60 to 200 ms style and layout pass, once per session. It also occurs with 1 file, so the 012 review is not the cause.
 - OBSERVATION probe, 1,000 files, action 1: cold, the first SC-005 window had p95 200 ms and max 200 ms. After one "x" and Escape, the next window had p95 32 ms and max 32 ms. The two long animation frames of about 200 ms were style and layout only, with no script.
 - Fix 2: after the History rows show, each app session types one "x" in the History filter and clears it with Escape. The budgets and the SC-005 windows stay unchanged. T072 traces the product cost.
+- Correction (2026-12-03): fault 2 is not a style or layout pass. It is a one-time GPU shader compile for the first Tooltip popup on a new WebView2 profile. The focus of the filter opens the Tooltip and warms the cost, not the typed "x". A long animation frame with no script read as "style and layout only". Evidence: R7 "T072 trace (2026-12-03)".
 
 ### T046 reruns after the harness fix (2026-11-29)
 
@@ -1150,6 +1151,7 @@ Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`
 - Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the FR-048 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
 - Single samples before run 0 and before run 10 (MiB): shell 19.3 and 32.2, service 483.8 and 573.9, WebView2 browser 36.7 and 38.4, renderer 103.8 and 99.3, GPU 128.5 and 148.6. The renderer and the browser stay flat without the walk. The service rises about 9 MiB per run; these runs do not show why.
 - Open: the run 11 step (120.6 MiB of the 241.1 MiB) and the service growth of about 9 MiB per run. The product option (one preview read per keyboard range) lowers the IPC load of a keyboard range. It is not the T075 fix. It is a separate IPC-load option and waits for the user.
+- Superseded (2026-12-03): the user took the product option as tasks.md T101. See R7 "User decisions (2026-12-03)".
 
 T091 packaged check: app-folder copy m2 is 470a610f (`arbareto.exe` SHA-256 da554524…, `arbareto-git.exe` 0fd22d73…). `inspection-packaged.test.ts` (whole file): 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T090 geometry at 720x480 is unchanged from fix5: History 58 px, Dock 276.4 px, column 334.4 px. The file has no case that expands References at 720x480, so this run does not cover the T091 state.
 
@@ -1223,6 +1225,8 @@ Not checked: the wide and narrow profiles (`clampPanes`, `statusAreaHeight`), co
 ### T075 open points (2026-12-03)
 
 Result: the run 11 step comes from the FR-048 probe run. The probe also leaves its keys in the History filter field, and this text stops the renderer reclaim in later runs. Both are test effects. The service growth falls back at idle; its retention cause is not proven. The T075 metric (run 11, or run 10 as the last run without a probe) and the 339 MiB bound are user decisions. They stay unchanged, and T075 stays open.
+
+Superseded (2026-12-03): the user chose metric (a), run 10. The 339 MiB bound stays. See R7 "User decisions (2026-12-03)".
 
 Sources: the m2 run of R7 "T075 diagnosis (2026-12-03)", and two runs of a scratch copy of the perf file on copy m2 (470a610f, `arbareto.exe` SHA-256 da554524…). Run open1 moves the probe to run 5. After run 11, it holds the app idle for 240 s. Run open2 moves the probe to run 2 and logs the filter length per run. It clears the field with Escape before run 6. It forces a CDP garbage collection before run 9. After run 11, it holds the app idle for 600 s. Both runs skip the B6 Cancel loop. Each run started through the test gate and held the full-run lock. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run. Values are private bytes in MiB.
 
@@ -1472,6 +1476,8 @@ Effect:
 
 Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session does not prove that T098 prevents the B7 misses. T098 changes a B7 measurement condition, and T095 waits for the user's decision. [measured]
 
+Superseded (2026-12-03): the user reverted T098 and changed the B7 rule. See R7 "User decisions (2026-12-03)".
+
 Setup:
 
 - Copy m3 (`arbareto.exe` SHA-256 22628972…). The dry run (`-t "actions 1 and 3 on 1 files"`, 1 pass) and the main run named m3 in the `ORIGIN` line and in the CIM ExecutablePath. The `ORIGIN` lines name the l10 test helpers.
@@ -1706,6 +1712,129 @@ Scope: these facts cover the 30 s B7 interval only. T075 (the drift over a sessi
 - Control: `history-cherry-pick-lines` removed from `HISTORY_REVERT_ACTIONS` in `src/contracts/envelope.ts`. `test:contracts` turned red: 7,278 pass, 37 skip, 5 fail. The failed cases: two `history-pick-contract` cases of contract Δ3 (the forward run lists files by `fileId`, and the stale forward run), the exported schema check, and the vectors `valid/history-pick-run-result-lines.json` and `invalid/history-pick-run-result-lines-two-files.json`.
 - Restore: the original bytes were written back. `git diff` on `envelope.ts` was empty. `test:contracts` then gave 7,283 pass, 37 skip, 0 fail.
 - This closes analyze finding F10 of 2026-12-03.
+
+### T072 trace (2026-12-03)
+
+- Result [measured]: the first-key cost is not a style or layout pass. The Clear filter button does not cause it.
+- Cause [measured]: the focus of the filter opens its Tooltip (`HistoryFilter.tsx:60-93`, Base UI, provider delay 0). The first Tooltip popup paint on a new WebView2 profile needs about 11 new Graphite (Dawn D3D11) render pipelines. FXC compiles them (`CompileShaderFXC`) on GPU worker threads, about 120 to 180 ms of CPU time. One GPU raster flush of that frame blocks 60 to 70 ms. The key frame waits behind it, so Event Timing gives the key 72 to 88 ms.
+- Cache [measured]: the compiled pipelines persist in the profile, in `webview2/EBWebView/GPUPersistentCache/DawnGraphiteCache` under `ARBARETO_PROFILE_ROOT`. A second session on the same profile compiles 0 shaders. Its first key costs 32 ms, with one 24 to 25 ms GPU task.
+- Harness [code]: the packaged harness gives each app session a new profile (`appEnv(fixtureDir(...))`, `history-revert-perf.test.ts:337`). Thus every harness session pays the cold compile. A user with a kept profile pays it once per profile.
+- Old reading [measured]: the long animation frame (LoAF) of the key has `num_scripts` 0 and `StyleAndLayout` 0.10 ms. A LoAF with no script reads as "style and layout only". This explains the fault 2 text in R7 "T046 harness faults".
+
+Method:
+
+- Build: the m3 app-folder copy, `arbareto.exe` SHA-256 22628972cdef6e32f3be090cf35dcadd6bf1d5e698aea0fef957bd9ceb5b936a, the same before and after. `ORIGIN` and every CIM `ExecutablePath` name `%LOCALAPPDATA%\arbareto-012-m3\arbareto.exe`. The installed `arbareto.exe` stayed unchanged (SHA-256 CB12F5BB0AA2B1A30002994ACF98A50AC2C8B529079DA0C223AAABE56FCB2106, before and after).
+- Fixture: a local scratch repository with 300 commits. Probe: CDP Tracing on the page target, categories `devtools.timeline`, `invalidationTracking`, `blink.debug`, `gpu`, `gpu.dawn`. About 19 app sessions of about 15 s each.
+- CSS checks: one session hides the Tooltip popup (`display: none`). One session hides the focus outline (`:focus-visible { outline: none }`). One session sets both.
+- Trust: other-agent cargo builds ran from 18:02 to 18:10. The sessions gpu-1, repeat-1, and repeat-2 of that time are not trusted. Batch 4 holds the test lock for the whole batch and repeats them.
+- Logs: local scratch `t072`.
+
+Trace of idlefocus-1 (batch 4 confirms) [measured]:
+
+- Key 1 main thread: keydown 1.07 ms, input handler 1.99 ms, `UpdateLayoutTree` 0.46 ms (4 elements), `Layout` 0.20 ms (19 dirty of 530). The Clear button span paints in 0.01 ms.
+- LoAF `AnimationFrame` 56.02 ms, `num_scripts` 0, `AnimationFrame::StyleAndLayout` 0.10 ms. Event Timing keydown 70.95 ms.
+- `CrGpuMain` GPUTask 60.7 ms starts 3.2 ms before the keydown, right after the focus-frame paint. Inside: `RasterDecoderImpl::DoEndRasterCHROMIUM::Flush` 62.8 ms, 14 to 16 `DeviceBase::APICreateShaderModule`, 7 `APICreateRenderPipelineAsync`, 11 `GpuPersistentCache` loads and stores.
+- `ThreadPoolForegroundWorker`: `CompileShaderFXC` x11 = 120 ms, `CreatePipelineAsyncEvent::InitializeImpl` x7 = 139.7 ms.
+- Shader labels: CoverBoundsRenderStep (SolidColor Src; LocalMatrix BlendCompose; $1DBlur16), AnalyticRRectRenderStep + SolidColor SrcOver, PerEdgeAAQuadRenderStep (+ LocalMatrix image), CoverageMaskRenderStep + AnalyticClip, BitmapTextRenderStep[Mask].
+- A Tooltip popup exists 300 ms after focus in every session (`[data-slot=tooltip-content]` count 1).
+
+Costs per session [measured]. Event Timing duration in ms; null = below 16 ms; FXC = `CompileShaderFXC` count near the first focus:
+
+| Session | Setup | Key 1 | Key 2 | Esc | Refocus key | FXC |
+| --- | --- | --- | --- | --- | --- | --- |
+| base-1 | 4 s idle, focus, 1 s wait, key (trace after focus) | 16 | 16 | - | - | n/a |
+| fast-1 | key right after the rows show | 88 | 16 | - | - | n/a |
+| idlefocus-1 | 3 s idle, focus, key at once | 72 | 16 | - | - | n/a |
+| idlefocus-2 | same | 72 | null | - | - | n/a |
+| batch4-1 share | new shared profile, cold | 80 | null | 16 | null | 11 (138 ms) |
+| batch4-2 share | same profile, 2nd session | 32 | null | 16 | null | 0 |
+| batch4-3 share | same profile, 3rd session | 32 | 16 | null | null | 0 |
+| batch4-4 focuswait | focus, 1 s wait, key | 16 | null | - | - | 13 (158 ms), GPU task at -1,004 ms |
+| batch4-5 focuswait | same | 16 | 16 | - | - | 11, GPU task at -1,004 ms |
+| batch4-6 focuswait | same | 16 | 16 | - | - | 11, GPU task at -1,002 ms |
+| batch4-7 notip | Tooltip popup `display: none` | 16 | 16 | - | - | 1 (4 ms), no long GPU task |
+| batch4-8 nooutline | `:focus-visible { outline: none }` | 88 | null | - | - | 15 (183 ms) |
+| batch4-9 both | both styles | 24 | 16 | - | - | 2 (5 ms), no long GPU task |
+| batch4-10 otherfirst | script focus on a match button first | 72 | 16 | - | - | 11 |
+
+- Focus, then wait 1 s [measured]: the compile runs about 1 s before the key. Key 1 costs 16 ms. The Clear button mounts in these sessions too, so a pre-mounted Clear button does not move the cost.
+- CSS checks [measured]: with the Tooltip popup hidden, 1 compile and key 1 16 ms. With only the focus outline hidden, 15 compiles and key 1 88 ms. The Tooltip popup causes the compile, not the focus outline.
+- Idle after Escape [measured]: a refocus after Escape, blur, and 3 s idle compiles nothing, and the key stays below 16 ms. The cost occurs once per GPU process and profile, not once per idle period.
+- otherfirst [measured]: a script focus on a button is not `:focus-visible` there. It opens no Tooltip and does not warm the cache.
+- fast-1 [measured]: it adds a second, unrelated delay. The repository open work still runs (a `Response.json` promise task of 26.9 ms; DOM nodes grow from 142 to 414).
+
+Decision:
+
+- No product change in `HistoryFilter.tsx:94-98`.
+- Product option not taken: paint one hidden Tooltip at startup to compile the pipelines early. It hides a one-time GPU compile but adds startup work. A kept profile already caches the result. Only a user decision can take this option.
+- Test side: keep the T046 warm-up. The warm-up step is the focus of the filter (it opens the Tooltip), not the typed "x".
+- Proof path: a DOM test cannot prove this, because happy-dom and Bun have no GPU. A packaged check on a new profile can trace the focus of the filter and assert `CompileShaderFXC` above 0. It can then assert 0 compiles and Event Timing below 16 ms for the first key after the warm-up. It can also assert 0 compiles in a second session on the same profile.
+
+Not proven:
+
+- [hypothesis] The 200 ms frames of the cold SC-005 window at 1,000 files (R7 "T046 harness faults"). That probe focuses the filter during a busy review or run, so the same compile can run under load. Not traced.
+- [hypothesis] Which Tooltip part needs which pipeline. `$1DBlur16` suggests a shadow or blur. The rotated arrow suggests `PerEdgeAAQuadRenderStep` with a local matrix.
+- [hypothesis] The exact disk-cache key. A WebView2 runtime change or a GPU driver change can start a new compile.
+- [hypothesis] Hover against focus. No session opened the Tooltip by hover. A hover open can pay the same compile. Not measured.
+
+### User decisions (2026-12-03)
+
+This section records the user's decision. On 2026-12-03 the user read the recommendations of this log and wrote: "do your recommendations". For 012, this approves the items below.
+
+- B7, option A: an explicit product trade-off under constitution VII (line 71). The SC-010 B7 retained budget becomes: "the median of runs 1 to 10 keeps at most 32 MiB 30 s after a revert of 10,000 files, and no run keeps more than 64 MiB". The method and the windows do not change (`tests/windows/perf-memory.ts` `growth`). Run 0 keeps its first-run bound of 164 MiB. The peak budgets (320 MiB; run 0: 400 MiB) do not change.
+- B7: the T098 test change is reverted. B7 keeps the method that the session statistics of R7 "B7 shell share and session statistics (2026-12-03)" come from.
+- T075, metric (a): the drift is the run 10 baseline minus the run 0 baseline. Run 10 is the last run without the FR-048 probe (R7 "T075 open points (2026-12-03)"). The 339 MiB bound stays.
+- T093: accepted (the band cap rule).
+- T096: yes. The cap rule also applies in the wide and narrow profiles.
+- T097: yes. The compact constrained Dock minimum goes up to 64 px.
+- New task T101: a keyboard range over N file rows starts one preview read per range, not N. No timer debounce. Source: the marking walk of R7 "T075 diagnosis (2026-12-03)" sends about 20,000 IPC calls per cycle.
+- T072: the option "pre-paint a hidden Tooltip" is not taken (R7 "T072 trace (2026-12-03)").
+- T066: the user reviews the texts before the 012 merge into main. Done on 2026-12-03, see "Text review" below.
+- SC-012 contrast: the user runs a real Windows contrast theme together with the T045 text-size runs.
+- The 012 product stays frozen at the merge candidate (app-folder copy m3) until the merge. T096, T097, and T101 change product code, so they go on a follow-up branch after the merge.
+
+Test change (`tests/windows/history-revert-perf.test.ts`, the limit loop of action 1 and action 3; `tests/windows/perf-memory.ts`):
+
+- `b7Verdict` takes the retained values of runs 1 to 10 in MiB. It refuses with `B7VerdictError` unless it gets exactly 10 finite numbers. `tests/contracts/b7-verdict.test.ts` covers it with the T094 session values.
+- Each run still logs its B7 line. Runs 1 to 10 have no retained assert of their own. After run 10, before the probe run 11, one `B7 verdict` line logs the median, the max, and the result, and a failed verdict fails the case. Run 0 keeps its own assert. Every run without the FR-048 probe keeps the peak assert.
+- The T075 line logs the run 10 drift against the 339 MiB bound, and the run 11 drift without a bound.
+
+Arithmetic on the table of R7 "B7 shell share and session statistics (2026-12-03)", not a new run: the six sessions of the first table with 10 counted runs pass the new rule. The highest median is 18.1 MiB, and the highest max is 47.5 MiB (the T094 session). The sessions with 1, 2, or 9 counted runs have no verdict, because `b7Verdict` needs exactly 10 values. These logs do not close T095. T095 needs one new standard-method session on copy m3 (tasks.md T095).
+
+Text review (2026-12-03):
+
+The user reviewed the T066 boards (local scratch `f012-mockup/t066/review.html`) and wrote: "texts OK with your recommendations". This approves every 012 text: the 74 keys of the old `PENDING` list (84 forms) and the board 1 to 9 texts. Nine changes come with it. `history-revert-text.ts` now holds one `APPROVED` list. plan.md D11 holds the same texts.
+
+1. "Arbareto changed nothing." goes before the remedy in each refusal that lacks it: `binary` (action 1 and action 3), `merge-attribute` and `merge-renormalize` (both directions), `nested-repository` (at the end, as in the `unstaged-changes` rename text), and `shallow`. The selection reasons keep the 008 form without the sentence: the folder texts, the limit, "No hunk is selected.", and the lines texts of an added, deleted, or renamed file. The 008 texts of the same slots (`FOLDER_REASON`, `UNSTAGED_LIMIT`, `NO_HUNK`, `LINE_REVERT_TEXT`) do not have it either.
+2. A mixed outcome of a files run names the done files with the word of the action: "reverted" (action 1), "applied" (action 3), "reset" (actions 2 and 4). Example: "2 files applied. 1 file not changed."
+3. The refusal heading names the action kind: "Revert is unavailable.", "Reset is unavailable.", "Cherry-pick is unavailable." The typed action value decides the name (`unavailableText`), never the item label.
+4. The folder row keeps the one-file labels. No change.
+5. The action 4 text is "Arbareto sets each file to its version in this commit, in the index and in the working file. All other changes to these files are lost."
+6. A `<k>` line with `<k>` = 1 uses a one-file form with "it". The count decides the form. Example: "This commit added 1 of these files. Arbareto deletes it." The renamed lines also use the singular nouns: "moves it back to its old path", "moves it to its new path", and "writes only the new path. The old path stays."
+7. The `shallow` text gets the next step: "This clone does not have the parent of this commit. Arbareto changed nothing. Fetch the full history, then try again."
+8. A refusal list cannot print a path twice. Only `nothing-to-revert` has a one-file text that names the file and is not in `NAMES_FILE` (`history-revert-text.ts`). The service never puts it in a `files` list: the list gets only the row reasons of `history-revert.ts` (the `reasons.push` calls after `mergeRow` and `binaryReasons`), and `nothing-to-revert` returns the whole-set refusal without `files` (step 9). The contract `RevertRefusedFile` reason enum (`envelope.ts`) does not hold `nothing-to-revert`. No code change.
+9. "This commit is already in the history of the current branch." stays.
+
+The reply names the texts. It does not name the S and Shift+S keys or the decision on the general path list for deletes above 1 MiB (spec FR-025).
+
+### T085 partial rerun (2026-12-03)
+
+- App: the m3 app-folder copy `%LOCALAPPDATA%\arbareto-012-m3\arbareto.exe`, SHA-256 22628972cdef6e32f3be090cf35dcadd6bf1d5e698aea0fef957bd9ceb5b936a. `ORIGIN` and the CIM `ExecutablePath` of each run name this copy. The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after.
+- Gate: one lock for the runs. Each run started after a quiet check (CPU average at most 4.8 %).
+- Log: local scratch `t085-0312`.
+
+| Command | Result | Minutes |
+| --- | --- | --- |
+| `revert-perf`, `-t "on the 1 MiB file with a 2,000-line diff"` | 1 pass, 0 fail | 2.7 |
+| `commit-menu-perf` (full) | 8 pass, 0 fail | 53.6 |
+| `revert-perf` (full) | 6 pass, 0 fail (bun summary; the driver stopped before the exit code) | 128.9 |
+
+- `commit-menu-perf`: the M-R case is green now (the T087 fix). Medians against the budgets: Hard 3,666 ms (4,000), Cherry-pick 770.2 ms (2,000), Revert 704.5 ms (2,000), Abort 462.8 ms (2,000), Continue 807.0 ms (2,000), detached checkout 2,242 ms (4,000). The other medians held: SC-010a p95 27.8 ms (100), SC-010b 21.5 to 251 ms (300), SC-010c 744.4 ms (1,000), the M SC-010d cases 592.4 to 710.5 ms. The 101 Windows SC-011 windows held: p95 at most 88 ms, max at most 104 ms, `late` 0.
+- `revert-perf`: the 1 MiB case passed in the full run and alone. SC-007 medians: text file 25.9, 294.9, and 996.1 ms; hunk 30.4, 302.3, and 911.8 ms; lines 31.0, 311.8, and 1,171.6 ms. 100 files 2,965.3 ms (4,800); 1,000 files 16,212.3 ms (30,000); 10,000 files 208,150.9 ms (330,000); WSL 1,000 files 240,301.0 ms (322,000). The user was active on the PC during this file.
+- Not run: `inspection-perf`, `remote-delete-perf`, `spelling-perf`. The coordinator stopped the batch because the user was active on the PC.
+- T085 stays open.
+
+WSL record lines [code]: several WSL lines print medians far above the budget in their text, and the case still passes. Example: SC-010b WSL Check out 1,394.8 ms and Reset 1,704.5 ms against "(budget 300)"; SC-010d WSL Hard 9,301.4 ms against "(budget 4000)". This is the recorded decision of feature 010: the WSL times of SC-010b and SC-010d are recorded with no budget (010 spec.md "The WSL times of SC-010b and SC-010d on Ubuntu-26.04 (10 + 1 runs) are recorded, with no budget."; 010 research.md "These WSL values are records, not failures."). The three WSL cases of `commit-menu-perf.test.ts` have "no budget" in their titles and print `RECORD` lines. No new task. Open observation: the record lines still print the Windows budget as "(budget N)".
 
 ## R8 Windows path names (005 research R19)
 

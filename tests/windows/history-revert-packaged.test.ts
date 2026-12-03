@@ -4,11 +4,13 @@
 // Feature 012 T045: the History file and line actions in the packaged app-folder copy (`ARBARETO_APP_DIR`, research.md R7 T041). Spec FR-004, FR-022a, FR-029 to FR-033, FR-041, FR-045, SC-009, SC-012; plan.md D10 to D13; constitution VI. `Local: Windows`, `Local: package`.
 // The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input and never move the pointer.
 // A right-click is the UIA ShowContextMenu call, which Chromium sends to the page as a `contextmenu` event (uia.ts `showContextMenu`).
-// Dark and Light are the System theme under the CDP `prefers-color-scheme` emulation. Forced colors is the CDP `forced-colors` emulation, not a Windows contrast theme.
+// Dark and Light are the System theme under the CDP `prefers-color-scheme` emulation. Forced colors is the CDP `forced-colors` emulation.
+// The case "SC-012 in a Windows contrast theme" uses a real contrast theme without emulation. It runs only when the OS reports the theme as on.
 // Each expected text is a plan.md D11 text. Each expected byte, mode, and index entry comes from Git's own command on a copy (plan.md D13).
 // The IME case records the constitution VI evidence for a non-editable focus: CDP `Input.imeSetComposition` on the History file row starts no composition, and the keys arrive with `isComposing` false. It prints the WebView2 version and the key fields as `OBSERVATION T045` lines.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { dlopen, FFIType, ptr } from "bun:ffi";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
@@ -159,7 +161,7 @@ async function unnamed(c: Cdp, root: string): Promise<string[]> {
 }
 const FOCUS_STYLE = `(() => { const s = getComputedStyle(document.activeElement); return { outline: s.outlineStyle, width: s.outlineWidth, shadow: s.boxShadow }; })()`;
 const focusVisible = (s: { outline: string; width: string; shadow: string }) => (s.outline !== "none" && Number.parseFloat(s.width) > 0) || s.shadow !== "none";
-type Scheme = "dark" | "light" | "forced";
+type Scheme = "dark" | "light" | "forced" | "windows-contrast";
 async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
   const features = scheme === "forced" ? [{ name: "forced-colors", value: "active" }] : [{ name: "prefers-color-scheme", value: scheme }, { name: "forced-colors", value: "none" }];
   await c.send("Emulation.setEmulatedMedia", { features });
@@ -181,6 +183,20 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     const m = measure(image, { pair: `${scheme} ${pair}`, kind: "text", box });
     console.log(`CONTRAST ${TASK}: ${formatMeasurement(m)}`);
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
+  }
+}
+// Microsoft Learn SystemParametersInfoW: SPI_GETHIGHCONTRAST is 0x0042. HIGHCONTRASTW: UINT cbSize, DWORD dwFlags, LPWSTR lpszDefaultScheme.
+// The struct is 16 bytes on x64 (dwFlags at offset 4). HCF_HIGHCONTRASTON is 0x00000001. A zero return gives null (state unknown).
+function contrastThemeOn(): boolean | null {
+  const user32 = dlopen("user32.dll", { SystemParametersInfoW: { args: [FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.i32 } });
+  try {
+    const hc = new Uint8Array(16);
+    const view = new DataView(hc.buffer);
+    view.setUint32(0, hc.byteLength, true);
+    if (user32.symbols.SystemParametersInfoW(0x0042, hc.byteLength, ptr(hc), 0) === 0) return null;
+    return (view.getUint32(4, true) & 0x00000001) !== 0;
+  } finally {
+    user32.close();
   }
 }
 // Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.
@@ -642,6 +658,33 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
 
   // ---- SC-012: themes, forced colors, and the text sizes ----
 
+  // SC-012 checks of the open History revert modal in one scheme: names, focus style, contrast, the danger border in forced colors, and the Tab cycle.
+  async function modalChecks(s: Session, scheme: Scheme): Promise<void> {
+    const danger = `(${DIALOG}).querySelector('button[data-danger=true]')`;
+    expect({ scheme, unnamed: await unnamed(s.c, DIALOG) }).toEqual({ scheme, unnamed: [] });
+    const cancelFocus = await s.c.poll<{ outline: string; width: string; shadow: string }>(FOCUS_STYLE, focusVisible, KEY_WAIT_MS);
+    await contrast(s.c, scheme, [
+      ["title", `(${DIALOG}).querySelector('[data-slot=dialog-title]')`],
+      ["body", `(${DIALOG}).querySelector('[data-slot=dialog-description]')`],
+      ["no-undo", `[...(${DIALOG}).querySelectorAll('span')].find((e) => e.textContent === ${js(NO_UNDO)})`],
+      ["cancel", `[...(${DIALOG}).querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')`],
+      ["danger", danger],
+    ]);
+    if (scheme === "forced" || scheme === "windows-contrast") {
+      const border = await s.c.evaluate<{ style: string; width: number }>(`(() => { const st = getComputedStyle(${danger}); return { style: st.borderTopStyle, width: Number.parseFloat(st.borderTopWidth) }; })()`);
+      expect({ style: border.style !== "none", width: border.width > 0 }).toEqual({ style: true, width: true });
+    }
+    await keyTo(s.c, "Tab", "the danger button", (a) => a.dialog && a.text === "Revert change");
+    const dangerFocus = await s.c.poll<{ outline: string; width: string; shadow: string }>(FOCUS_STYLE, focusVisible, KEY_WAIT_MS);
+    // WAI-ARIA APG "Dialog (Modal) Pattern": Tab stays in the dialog and comes back to Cancel. The path list is a Tab stop too (research.md R7, 901325be).
+    await press(s.c, "Tab");
+    const afterDanger = await active(s.c);
+    console.log(`OBSERVATION ${TASK}: ${scheme} Tab after the danger button: ${js(afterDanger)}`);
+    expect({ scheme, inDialog: afterDanger.dialog }).toEqual({ scheme, inDialog: true });
+    await keyTo(s.c, "Tab", "Cancel again", (a) => a.dialog && a.text === "Cancel");
+    expect({ scheme, cancel: focusVisible(cancelFocus), danger: focusVisible(dangerFocus) }).toEqual({ scheme, cancel: true, danger: true });
+  }
+
   test.skipIf(reason !== null)(
     "SC-012: in Dark, Light, and forced colors the History revert modal keeps its texts at 4.5:1, visible focus, named controls, and a danger button with a border; Escape changes nothing",
     async () => {
@@ -652,31 +695,9 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
         await toFile(s, w.c1, "f.txt");
         await press(s.c, "r");
         await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");
-        const danger = `(${DIALOG}).querySelector('button[data-danger=true]')`;
         for (const scheme of ["dark", "light", "forced"] as const) {
           await emulate(s.c, scheme);
-          expect({ scheme, unnamed: await unnamed(s.c, DIALOG) }).toEqual({ scheme, unnamed: [] });
-          const cancelFocus = await s.c.poll<{ outline: string; width: string; shadow: string }>(FOCUS_STYLE, focusVisible, KEY_WAIT_MS);
-          await contrast(s.c, scheme, [
-            ["title", `(${DIALOG}).querySelector('[data-slot=dialog-title]')`],
-            ["body", `(${DIALOG}).querySelector('[data-slot=dialog-description]')`],
-            ["no-undo", `[...(${DIALOG}).querySelectorAll('span')].find((e) => e.textContent === ${js(NO_UNDO)})`],
-            ["cancel", `[...(${DIALOG}).querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')`],
-            ["danger", danger],
-          ]);
-          if (scheme === "forced") {
-            const border = await s.c.evaluate<{ style: string; width: number }>(`(() => { const st = getComputedStyle(${danger}); return { style: st.borderTopStyle, width: Number.parseFloat(st.borderTopWidth) }; })()`);
-            expect({ style: border.style !== "none", width: border.width > 0 }).toEqual({ style: true, width: true });
-          }
-          await keyTo(s.c, "Tab", "the danger button", (a) => a.dialog && a.text === "Revert change");
-          const dangerFocus = await s.c.poll<{ outline: string; width: string; shadow: string }>(FOCUS_STYLE, focusVisible, KEY_WAIT_MS);
-          // WAI-ARIA APG "Dialog (Modal) Pattern": Tab stays in the dialog and comes back to Cancel. The path list is a Tab stop too (research.md R7, 901325be).
-          await press(s.c, "Tab");
-          const afterDanger = await active(s.c);
-          console.log(`OBSERVATION ${TASK}: ${scheme} Tab after the danger button: ${js(afterDanger)}`);
-          expect({ scheme, inDialog: afterDanger.dialog }).toEqual({ scheme, inDialog: true });
-          await keyTo(s.c, "Tab", "Cancel again", (a) => a.dialog && a.text === "Cancel");
-          expect({ scheme, cancel: focusVisible(cancelFocus), danger: focusVisible(dangerFocus) }).toEqual({ scheme, cancel: true, danger: true });
+          await modalChecks(s, scheme);
         }
         await emulate(s.c, "dark");
         await press(s.c, "Escape");
@@ -686,6 +707,37 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
       }
     },
     caseTimeout(40),
+  );
+
+  // SC-012 in a real Windows contrast theme, without the CDP emulation. The user turns the theme on before the run (tasks.md T045).
+  const contrastOn = process.platform === "win32" && reason === null ? contrastThemeOn() : null;
+  if (process.platform === "win32" && reason === null) console.log(`OBSERVATION ${TASK}: contrast theme ${contrastOn === null ? "unknown" : contrastOn ? "on" : "off"} (source: user32 SystemParametersInfoW SPI_GETHIGHCONTRAST, HIGHCONTRASTW.dwFlags HCF_HIGHCONTRASTON)`);
+  const contrastReason = reason ?? (contrastOn === true ? null : contrastOn === null ? "contrast theme state unknown: SystemParametersInfoW(SPI_GETHIGHCONTRAST) returned 0" : "missing capability contrast-theme: no Windows contrast theme is on (turn one on in Settings > Accessibility > Contrast themes and run again)");
+  if (contrastReason !== null && reason === null) console.log(`SKIP ${TASK} contrast theme: ${contrastReason} (unverified)`);
+  test.skipIf(contrastReason !== null)(
+    "SC-012 in a Windows contrast theme: without emulation, forced-colors is active, and the History revert modal keeps its names, visible focus, 4.5:1 texts, a danger button with a border, and the Tab cycle; Escape changes nothing",
+    async () => {
+      const w = build("contrast-theme");
+      const before = state(w.repo);
+      const s = await session("contrast-theme", w);
+      try {
+        await toFile(s, w.c1, "f.txt");
+        await press(s.c, "r");
+        await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");
+        // CDP Emulation.setEmulatedMedia: an empty feature list clears every emulated media feature.
+        await s.c.send("Emulation.setEmulatedMedia", { features: [] });
+        await settle(s.c);
+        const forced = await s.c.evaluate<boolean>("matchMedia('(forced-colors: active)').matches");
+        console.log(`OBSERVATION ${TASK}: windows-contrast matchMedia (forced-colors: active) ${forced}`);
+        expect(forced).toBe(true);
+        await modalChecks(s, "windows-contrast");
+        await press(s.c, "Escape");
+        await closedWithoutRun(s, "Escape", before);
+      } finally {
+        await end(s);
+      }
+    },
+    caseTimeout(30),
   );
 
   // Spec SC-012: the text size is a user setting, so the case runs at the current size only.

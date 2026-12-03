@@ -1565,6 +1565,112 @@ Other results:
 - T075 line: drift run 11 minus run 0 103.9 MiB (bound 339 MiB), baselines MiB [860.8, 873.3, 902.3, 918.3, 899.4, 926.5, 944.7, 941.9, 982.9, 937.9, 954.8, 964.7], IPC calls 96 to 100 per run, read_commit_file 2 per run, cancel 1 per run. [measured]
 - This drift is not comparable with the T098 run (203.7 MiB). Here the baselines include the GPU rise and exclude the Git process. [measured]
 
+### B7 shell share and session statistics (2026-12-03)
+
+Result: the shell share is not a state of the run. The shell rises 14.5 to 26.3 MiB at the run end and falls back to its base at later events. A run reads high when no such fall comes before the end of the after window (end+30 s). In the shell code read, no handler that action 3 uses keeps memory until a later request. It is not proven whether the kept memory is freed heap that Windows still counts or a live object outside our code (WebView2, Tauri, or wry). Across 10 standard-method logs, B7 missed in 2 of 81 counted runs, both in one session (the T094 run on m3). T095 stays open. [measured; the cause is a hypothesis]
+
+Tags: [measured] the sample files and logs in local scratch; [code] a code read of l9 head 0eb46af3, where `src-tauri/src` is equal to l10 2a81eedd; [hypothesis] not proven. Sources: a read-only analysis in local scratch `b7-shell` (`facts.md`). It made no app run and no test run.
+
+Shell time line (raw shell samples, about 0.35 s apart; sessions T094, T098, `b7-gc`, `b7-retention`) [measured]:
+
+- Run end, runs 4 and later: the shell private bytes rise 14.5 to 26.3 MiB within end-0.03 s to end+0.30 s.
+- Runs 0 to 3: no lasting rise at the end in any of the four sessions. T094 run 3 shows the same event as a transient: +17.7 MiB at end-0.03 s, then -16.0 MiB at end+0.32 s.
+- Plateau: flat from the run end to the after window. No app Git child starts in that interval (T098 run 4).
+- Release: after+6.3 to after+18.6 s, in the interval that holds `expectStaged`, the restore, and F5 `refreshed()`. The logs do not separate these three steps. Then the level steps up and down again.
+- The base level is about 27 to 31 MiB. Levels reach base + 36 to 48 MiB, so the shell is not a two-level toggle.
+- Low runs come in three kinds:
+  - Runs 0 to 3: no end rise (4 of 4 sessions).
+  - Run 4 or later, no end rise: T094 runs 4 and 8, `b7-gc` run 5.
+  - End rise present, but the before window is already high, so the delta is negative: T098 runs 6 and 10, `b7-gc` runs 8 and 10. T094 run 7 is partial (+9.3 MiB).
+- Runs 4 to 10 with an end rise: T098 7 of 7, T094 5 of 7, `b7-gc` 6 of 7.
+- The data cannot separate the run index from the shell base level or the elapsed session time. No threshold is named.
+- Git child exits: about 70 % of the shell rises of 8 MiB or more fall in the same sample as an app Git child exit. Exits occur in about 12 % of all samples (11.2 to 12.1 % per session). The drops are not tied to Git exits.
+- Some run-end rises have no Git exit in that sample (T098 runs 7 and 10, `b7-gc` runs 4 and 6, T094 run 3).
+
+T098 step times (MiB, raw samples):
+
+| Run | Kind | Before median | End | After window | Release |
+| --- | --- | --- | --- | --- | --- |
+| 1 | low | 21.2 | -0.8 at end+0.05 s | 21.6, flat | none |
+| 2 | low | 22.8 | +0.2 at end+0.27 s | 22.0, flat | none |
+| 4 | high | 28.2 | +18.6 at end+0.16 s (Git 1 to 0) | 45.5 | -16.5 at end+35.9 s (Git 1 to 0); +15.0 at end+37.1 s; -17.0 at end+40.0 s; +48.0/-48.4 at end+49.4/49.9 s |
+| 5 | high | 28.5 | +19.1 at end+0.20 s | 46.7 | -17.8 at after+8.0 s; +36.8 at after+14.2 s; -26.2 at after+15.4 s; +20.3 at after+17.5 s; -35.1 at run 6 confirm+2.0 s |
+| 6 | low (before high) | 55.7 | +18.7 at end+0.02 s | 48.1 | -20.4 at after+6.5 s |
+
+- The working set rose with the private bytes (T098 run 4: 72.0 to 89.8 MiB). So the pages were written and stay resident. [measured] This does not tell a live object from freed heap that stays committed: both count in the working set. [hypothesis]
+
+Test-side facts that do not line up with the high runs [measured]:
+
+- IPC calls per run (T098): 91, 93, 92, 96, 95, 91, 93, 90, 92, 91, 90, 92. They show no relation to the high runs (4, 5, 7, 8, 9). `read_commit_file` is 2 and `cancel` is 1 in every run.
+- `Network` was off for the whole after window in every T098 run and on in the T094 run. The high runs occur in both.
+- The after window ran from end+25.0 to end+30.4 s in every run. The release came later in every run.
+- The logs carry no reply sizes. The test does not log IPC body sizes.
+
+Shell code [code]:
+
+- Reply path: `read_frame` allocates the body (`src-tauri/src/framing.rs:48`, cap `PIPE_FRAME_BYTES` 16 MiB, `framing.rs:10`). `route` (`service.rs:363`) parses it. `deliver` (`ipc.rs:300`) moves the `Value` to the waiting command, and `call` (`ipc.rs:526`) returns it. Tauri serializes it to a JSON string and a `Vec` body (tauri 2.12.5 `ipc/protocol.rs`). wry 0.57.1 copies the body into `SHCreateMemStream` for `CreateWebResourceResponse` (`webview2/mod.rs:1226`).
+- `renderer_message` (`ipc.rs:507`) runs `decode_strict` (`process_requests.rs:4994`) into a full `serde_json::Value` tree.
+- In the paths read, only the reply path scales with a 10,000-entry reply.
+- No product object keeps a reply. `pending` holds only senders (`ipc.rs:231`), and `deliver` removes the sender.
+- Bounded buffers: a request body above `PUBLIC_REQUEST_BYTES` 2 MiB is refused (`ipc.rs:330`, `:335`). At most `QUEUED_CHUNKS_PER_STREAM` 8 chunks of 64 KiB wait (`process_requests.rs:2963`). Git output uses one 64 KiB buffer per stream (`process_requests.rs:4389`) and one frame per chunk (`:4431`), written synchronously under a mutex (`service.rs:1370`).
+- No global allocator and no allocator crate. The release manifest has no `heapType`, so the shell uses the NT process heap with no segment heap opt-in.
+- Action 3 handlers (`src/git-service/revert.ts` `runRevert`, `:921`):
+  - `indexPublish`: once, before the working writes (`revert.ts:888`, `:904`). Shell `index_publish` (`process_requests.rs:1883`), one walk.
+  - `fileReplace` `working`: one request per written file (`revert.ts:1023`, `:1031`; `native-runner.ts:519`). Shell `file_replace_working` (`process_requests.rs:1612`), one walk each (`spawn_walk`, `:3230`). The content is at most `REVERT_FILE_BYTES` 2,117,152 bytes (`schema.rs:37`).
+  - `tempRemove`: one request per Git temporary file that no write consumed (`revert.ts:984`, `:988`). Shell `temp_remove` (`process_requests.rs:1779`).
+  - `fileFacts`: the review and the file checks (`revert.ts:186`, `native-runner.ts:343`). Shell `file_facts` (`process_requests.rs:3155`).
+  - `fileDelete` permanent: only for `delete` writes, at most `FILE_FACT_ENTRIES` per request (`revert.ts:1176`, `:1184`). The analysis did not read whether the fixture has deletes.
+- `shadow` is not on this path. It serves the 005 preview operations (`State.shadows`, `process_requests.rs:367`).
+- Progress events are small. The shell accepts only typed events with two counters (`schema.rs:382`, `:398`) and emits them at once (`service.rs:367`).
+- `State` (`process_requests.rs:343`) holds only IDs and small records. `inactive` is bounded to 256 (`:85`, `:4631`). `issued` holds IDs and never removes them. `calls` and `walks` entries are removed at the reply (`:3300`, `:3322`, `:4523`). Each walk drops the request content when it ends (`:1684`, `:1704`).
+- The `static` and `thread_local!` items in `file_replace.rs`, `file_facts.rs`, and `file_delete.rs` are in test modules (`file_replace.rs:1138`, `file_facts.rs:1407`, `file_delete.rs:838`). `shadow.rs` has none.
+- So no action 3 handler keeps a buffer, cache, or queue until a later request.
+
+Two hypotheses for the kept memory [hypothesis]:
+
+- (a) The NT heap keeps the freed blocks of the run-end transient committed. The next large transient reuses them, and a later free decommits them. T094 run 3 shows that the transient can also be returned at once.
+- (b) A live object outside product code keeps the memory, for example the WebView2 host with the last response stream. The WebView2 docs do not say when the host releases the content stream.
+- How to decide: take full dumps of `arbareto.exe` on the plateau of a high run and of a low run, with `cdb` in noninvasive mode (`-pv`, `.dump /ma`). Read them with `!address -summary` and `!heap` (`!heap -hl` lists the LFH entries too). Free committed heap of about 18 MiB means (a). Busy entries or private memory outside every heap mean (b).
+- Not done. A dump run is not a valid B7 sample, because noninvasive mode suspends all threads of the target.
+
+B7 retained, action 3 limit case, runs 1 to 10 (probe runs left out; MiB) [measured]:
+
+| Log (local scratch) | Date | Copy (SHA-256 prefix) | Test change | Runs | Misses | Median | Min | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `f012-t046-rerun3/c.out` | 2026-11-28 | appcopy faa72c7c | committed test of the day | 10 | 0 | -24.4 | -43.5 | 7.4 |
+| `f012-t046-fix/c.out` | 2026-11-29 | appcopy faa72c7c | committed test of the day | 10 | 0 | -50.1 | -84.1 | 12.7 |
+| `f012-pkg-low/full-green.out.log` | 2026-11-30 | C 19559c54 | round 2 full run | 10 | 0 | -24.3 | -93.4 | 11.7 |
+| `f012-pkg-low/ctl-t075.out.log` | 2026-11-30 | C 19559c54 | T075 control, RUNS 2 | 2 | 0 | -8.2 | -16.7 | 0.4 |
+| `t075-diag/runA.out.log` | 2026-12-03 | m1 7eb1c34a | old marking walk | 10 | 0 | -12.8 | -56.8 | 3.8 |
+| `t075-fix/check.out.log` | 2026-12-03 | m2 da554524 | IPC counter control, RUNS 1 | 1 | 0 | -29.2 | -29.2 | -29.2 |
+| `t075-fix/full.out.log` | 2026-12-03 | m2 da554524 | T075 run | 10 | 0 | -15.5 | -50.2 | 19.2 |
+| `t075-open/open1.out.log` | 2026-12-03 | m2 da554524 | scratch copy, extra probe at run 5 | 9 | 0 | -24.6 | -178.8 | 27.9 |
+| `t075-open/open2.out.log` | 2026-12-03 | m2 da554524 | scratch copy, extra probe at run 2 | 9 | 0 | -31.0 | -129.7 | 15.3 |
+| `t094/limit.out.log` | 2026-12-03 | m3 22628972 | T094 run | 10 | 2 | 18.1 | -20.2 | 47.5 |
+
+Separate, because T098 changes a B7 condition (`Network` off in the after window):
+
+| Log (local scratch) | Date | Copy (SHA-256 prefix) | Test change | Runs | Misses | Median | Min | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `t098/limit.out.log` | 2026-12-03 | m3 22628972 | T098 | 10 | 0 | -0.2 | -36.3 | 24.1 |
+
+- The 81 runs are the sum of the Runs column of the first table.
+- Left out: `b7-gc` (forced GC) and `b7-retention` (3-run diagnosis).
+- The rerun3, fix, and runA tests are the committed tests of their day by R7, not by a new check. The open1 and open2 tests were scratch copies.
+- R7 "B7 margins (2026-12-03)" records no copy for the rerun3 log. The `b7-shell` analysis gives appcopy faa72c7c.
+- Only the T094 session missed. The two m3 sessions have the highest medians (18.1 and -0.2 MiB).
+- One session (T094) ranges from -20.2 to 47.5 MiB against the 32 MiB budget.
+
+Not proven:
+
+- Which reply crosses the shell at the run end, and its size. The candidate is the post-run status read: it ends in the same sample as the step. [hypothesis]
+- Why runs 0 to 3 never keep the rise.
+- Heap retention against a live object (hypotheses (a) and (b)).
+- The service share. T094 run 3 was a service miss, not a shell miss: shell -2.2 MiB, service +25.9 MiB (R7 "B7 margins (2026-12-03)").
+- The commit of the m3 build.
+
+Scope: these facts cover the 30 s B7 interval only. T075 (the drift over a session) stays open, and this section does not cover it.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

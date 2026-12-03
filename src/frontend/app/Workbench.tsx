@@ -39,7 +39,7 @@ import {
   MenubarTrigger,
 } from "../components/ui/menubar";
 import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/CommitChanges";
-import { runningText } from "../history/history-revert-text";
+import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { HistoryList, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
@@ -412,11 +412,11 @@ function noDecisionText(state: RequestState): string {
 }
 
 /** Feature 008 plan.md D12: a revert review with REVERT_CHECKING. A refusal opens the status area with its reason lines. */
-function trackRevertReview(staging: Staging, label: string, files: number, send: Parameters<typeof trackOperation>[2], refusal: (response: BridgeResponse) => string[]) {
+function trackRevertReview(staging: Staging, label: string, files: number, send: Parameters<typeof trackOperation>[2], refusal: (response: BridgeResponse) => string[], heading = REVERT_UNAVAILABLE(label)) {
   const texts: [string, string, string] = [label, "Reverting", label];
   const ended = (response: BridgeResponse): Partial<StatusOperation> => {
     if (response.state === "succeeded" || response.state === "canceled") return response.state === "succeeded" ? { outcome: "" } : {};
-    return { texts: [label, "Reverting", REVERT_UNAVAILABLE(label)], outcome: REVERT_UNAVAILABLE(label), lines: refusal(response), opens: true };
+    return { texts: [label, "Reverting", heading], outcome: heading, lines: refusal(response), opens: true };
   };
   return trackOperation("runWorkbench", undefined, send, (op) => staging.onOperation({ ...op, texts, ...(op.response === null ? { running: REVERT_CHECKING(files) } : ended(op.response)) }));
 }
@@ -1938,7 +1938,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             if (historyRepository === null || workspace === null) return null;
             setPaneStatus(null);
             const full = { ...payload, snapshotId: workspace.snapshotId } as Parameters<Staging["bridge"]["reviewWorkbench"]>[1];
-            const response = await trackRevertReview(staging, label, files, (onProgress) => bridge.reviewWorkbench(historyRepository, full, onProgress), refusal);
+            const response = await trackRevertReview(staging, label, files, (onProgress) => bridge.reviewWorkbench(historyRepository, full, onProgress), refusal, unavailableText(payload.action));
             const result = response.result as { action?: unknown; workbenchToken?: unknown; plan?: unknown } | undefined;
             return response.state === "succeeded" && result?.action === payload.action && typeof result.workbenchToken === "string" && result.plan !== undefined ? { token: result.workbenchToken, plan: result.plan } : null;
           },

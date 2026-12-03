@@ -55,7 +55,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `readBlame`
 
-- Payload: `{source, options}`. `source` is `{changesId, fileId}`, `{snapshotId, entryId}`, `{blameId, line}`, or `{blameId}`. `options` is `{ignoreWhitespace, detectMoves, detectCopies, ignoreList}`, all booleans. One read slot.
+- Payload: `{source, options}`. `source` is `{changesId, fileId}`, `{snapshotId, entryId}`, `{blameId, line}`, or `{blameId}`. `options` is `{ignoreWhitespace, detectMoves, detectCopies, ignoreList}`, all booleans. One read slot. Superseded in part by 014 (2026-11-25): `source` also takes `{treeId, folderId, record}` (`BlameTreeFile`, 014 contract Δ3 `readBlame`).
 - Target: `{changesId, fileId}` gives the commit and path of plan D12 (status D: the chosen parent and the old path). `{snapshotId, entryId}` gives the snapshot HEAD and the entry path. An unborn HEAD gives `BLAME_UNAVAILABLE` `no-history`. `{blameId, line}` gives the `previous` commit and path of the line's group, and `no-previous` without one. `{blameId}` gives the commit and path of the retained result (data-model §10 `commit`, `pathBytes`). Steps 1 to 6 run with the new options. `focusLine` is absent. The generation is not checked, as for `{blameId, line}`. An unknown ID gives `UNKNOWN_TARGET`.
 - No read gate: no command loads the index (plan D2).
 - Commands, in this order:
@@ -221,7 +221,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 | Commit changes listing | 100,000 records and 32 MiB (`STATUS_LISTING_RECORDS`, `STATUS_LISTING_BYTES`) |
 | Commit changes result (`COMMIT_CHANGES_RESULT_BYTES`) | 8 MiB (`HISTORY_PAGE_BYTES`) |
 | Parent index | 0 to 63 (`HISTORY_PARENTS_PER_COMMIT` − 1) |
-| Retained commit listings | 1 per view |
+| Retained commit listings | 1 per view. Superseded in part by 014 (2026-11-25): each view also retains one tree of up to 100,000 records (`FILE_TREE_RETAINED_RECORDS`, 014 contract Δ5). |
 | Commit file patch | 4 MiB and 20,000 lines (`CANONICAL_DIFF_BYTES`, `CANONICAL_DIFF_LINES`) |
 | Blame file (`BLAME_FILE_BYTES`, `BLAME_FILE_LINES`) | 4 MiB and 100,000 lines |
 | Blame Git output (`BLAME_OUTPUT_BYTES`) | 32 MiB |

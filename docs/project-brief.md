@@ -51,7 +51,7 @@ The Git Extensions manual is a scope reference, not a claim that this applicatio
 | Integrated merge | Review base/current/incoming/result; edit and validate result before marking resolved | Power-user release |
 | Worktrees | Discover, add, remove, lock/prune/repair where supported; navigate shared repositories correctly | Power-user release |
 | Submodules | Discover, add, initialize/update, inspect nested status, navigate, remove with explicit safeguards | Power-user release |
-| File archaeology | File history, blame, historical file viewing, revision comparison | Power-user release. Superseded in part by 012 (2026-11-25): the parent version and the commit's own version of a file from a History commit. |
+| File archaeology | File history, blame, historical file viewing, revision comparison | Power-user release. Superseded in part by 012 (2026-11-25): the parent version and the commit's own version of a file from a History commit. Superseded in part by 014 (2026-11-25): file history of selected files and historical file viewing in the History "File tree" tab. |
 | Patch workflows | Export/apply patches and patch series, operation recovery, notes | Power-user release |
 | Configuration | Git executable, identity, signing, SSH, external diff/merge/editor tools, ignore patterns, shortcuts, density/theme | Start early; expand through power-user release |
 | Maintenance | Explicit repository maintenance, retained-object recovery, author-data corrections with rewrite safeguards | Advanced coverage |

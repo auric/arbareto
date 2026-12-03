@@ -14,13 +14,23 @@
 
 ### Session 2026-12-03
 
-The brief of 2026-12-02 recommends a default for each question. The user has not answered these questions yet.
+The brief of 2026-12-02 recommends a default for each question. The user confirmed all five defaults on 2026-12-03.
 
-- Q: Do older stash entries show as rows in History, as Git Extensions shows them? → Recommended default, not yet confirmed by the user: No. Older entries show only in the Stashes group of the References sidebar. History hides the index commit and the untracked-files commit of each stash entry (FR-026).
-- Q: Does the drop confirmation offer "Don't ask again", as Git Extensions does? → Recommended default, not yet confirmed by the user: No. The confirmation always shows. The application cannot restore a dropped entry from its own views (FR-021).
-- Q: Can the user stash only some files (a path selection)? → Recommended default, not yet confirmed by the user: No, not in this feature. A later feature can add it from the Commit view selection.
-- Q: Does Apply and Pop restore the staged state (the index) of the entry by default? → Recommended default, not yet confirmed by the user: Yes. A check box "Restore staged changes" is checked by default, and the user can clear it (FR-015).
-- Q: Can the stash include ignored files? → Recommended default, not yet confirmed by the user: No. The create panel offers no option for ignored files.
+- Q: Do older stash entries show as rows in History, as Git Extensions shows them? → Confirmed by the user on 2026-12-03 ("do your recommendations"): No. Older entries show only in the Stashes group of the References sidebar. History hides the index commit and the untracked-files commit of each stash entry (FR-026).
+- Q: Does the drop confirmation offer "Don't ask again", as Git Extensions does? → Confirmed by the user on 2026-12-03 ("do your recommendations"): No. The confirmation always shows. The application cannot restore a dropped entry from its own views (FR-021).
+- Q: Can the user stash only some files (a path selection)? → Confirmed by the user on 2026-12-03 ("do your recommendations"): No, not in this feature. A later feature can add it from the Commit view selection.
+- Q: Does Apply and Pop restore the staged state (the index) of the entry by default? → Confirmed by the user on 2026-12-03 ("do your recommendations"): Yes. A check box "Restore staged changes" is checked by default, and the user can clear it (FR-015).
+- Q: Can the stash include ignored files? → Confirmed by the user on 2026-12-03 ("do your recommendations"): No. The create panel offers no option for ignored files.
+
+### Session 2026-12-04
+
+The user was not available. Git facts settle questions 1, 2, and 5. Questions 3 and 4 carry recommended defaults.
+
+- Q: Can Stash delete untracked content that the entry does not hold? → Settled from Git facts, no user decision needed: Yes. Without "Include untracked files", a push and a push with "Keep staged changes" delete an untracked folder in place of a tracked file (probe 2026-12-04, 004 FR-011, 010 research R2 P17 and P18). So the review compares the untracked paths with the HEAD tree first and refuses with `UNTRACKED_IN_WAY` (FR-013).
+- Q: Can Apply, Pop, or Create branch from stash run while the index has unmerged entries? → Settled from Git facts, no user decision needed: No. Git refuses all three (probe 2026-12-04). The review refuses first with `CONFLICTED` (FR-035).
+- Q: Can Apply and Pop run when the working tree has local changes? → Recommended default, not yet confirmed by the user: Yes. Arbareto requires no clean tree, as Git Extensions does not. Git refuses and changes no file when the entry touches a changed file (probe 2026-12-04). Fresh reads decide the outcome (FR-036).
+- Q: Where does a selected stash entry show its changes? → Recommended default, not yet confirmed by the user: In the details pane of the History view, with the 005 details and diff. Git Extensions shows a stash selected in its left panel through the main revision grid and its diff views. The mockup confirms the layout (FR-009).
+- Q: Does a stash hold submodule changes? → Settled from Git facts, no user decision needed: Only a staged gitlink change, and Git never moves a submodule checkout (probe 2026-12-04). A gitlink change alone gives no entry. The panel and the outcome state that submodule changes stay in place (FR-013, FR-037).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -79,6 +89,7 @@ A developer returns to the earlier work. The developer selects Apply or Pop on a
 4. **Given** an entry with untracked files, and a file with one of those names already exists. **When** I select Apply or Pop. **Then** the review refuses before Git starts and names the files.
 5. **Given** another program pushed a new stash entry after the review. **When** I confirm Pop on the reviewed entry. **Then** Arbareto applies the reviewed entry by its commit ID and removes only that entry.
 6. **Given** another program dropped the reviewed entry after the review. **When** I confirm Apply or Pop. **Then** the action refuses as stale, and nothing changes.
+7. **Given** an entry that changes a file with a local change. **When** I select Apply. **Then** Git refuses, the outcome states that nothing changed, and the entry stays.
 
 ---
 
@@ -136,7 +147,10 @@ A developer works in a repository inside a WSL distro. All stash actions give th
 - Linked worktrees share `refs/stash` and its reflog. A probe pushed an entry in a linked worktree, and the main worktree listed it. So every worktree of a repository shows the same Stashes group, and a fixture covers this case.
 - An apply with an untracked file in the way can still change files. In a probe, Git exited 128, applied the tracked changes, and restored no untracked file. The entry stayed. So the review refuses this case before Git starts (FR-014).
 - Git cannot restore the index of the entry. In a probe, `apply --index` exited 128 and changed no file. The outcome states that nothing changed, and suggests a retry with "Restore staged changes" cleared.
-- The index has unmerged entries. Git refuses a stash push with exit 128 (verified). The review refuses first with `CONFLICTED`.
+- The index has unmerged entries. Git refuses a stash push with exit 128 (verified). Apply and Pop exit 128 and keep the entry, and `stash branch` exits 1 and creates no branch (verified). The review refuses each action first with `CONFLICTED` (FR-035).
+- An untracked folder sits in place of a tracked file. A push without "Include untracked files" deletes the folder and its files, and the entry does not hold them (verified). A push with that option stores them in parent 3 (verified). The review refuses the first case with `UNTRACKED_IN_WAY` (FR-013).
+- The working tree has local changes. An apply that touches a changed file exits 128 and changes no file (verified with one and with two touched files). An apply that touches only other files succeeds (verified). Fresh reads decide the outcome (FR-036).
+- A submodule has a changed checkout. A push with only gitlink changes exits 0 and creates no entry (verified). With other changes, the entry holds a staged gitlink change, and the submodule still shows as changed after the push (verified, FR-037).
 - The branch has no commit yet. Git refuses with exit 128 (verified). Stash is unavailable with its reason.
 - `refs/stash` is absent. The group shows its empty text. Arbareto does not run a reflog read, because Git refuses it with exit 128 (verified).
 - Another program pushes or drops an entry after the review. The `stash@{n}` selector then names another entry. Each action binds to the reviewed commit ID (FR-020).
@@ -190,14 +204,14 @@ This feature changes these requirements for builds that include it. The plan nam
 
 - **FR-007**: The list MUST come from one exact read of the stash reflog with NUL-separated fields. The fields are the commit ID, the selector, the message, the commit time, and the parent IDs.
 - **FR-008**: The parent count MUST decide which parts an entry has. Parent 1 is HEAD at stash time, and parent 2 is the index commit. A parent 3 holds the untracked files (git-stash(1) "DISCUSSION", verified).
-- **FR-009**: A selected row MUST show the commit details of the entry and three change lists. Staged changes compare parent 1 with parent 2. Working-file changes compare parent 1 with the entry commit, as `stash show` does. So this list also holds the staged changes. Untracked files list the tree of parent 3.
+- **FR-009**: A selected row MUST show the commit details of the entry and three change lists in the details pane of the History view. Staged changes compare parent 1 with parent 2. Working-file changes compare parent 1 with the entry commit, as `stash show` does. So this list also holds the staged changes. Untracked files list the tree of parent 3.
 - **FR-010**: Each list MUST use the 005 changed-file list and diff view, with their bounds and their text rules. An absent part MUST show an empty text, not an empty list.
 
 #### Create
 
 - **FR-011**: The stash panel MUST be a docked, non-modal panel. It MUST offer the field Message and three check boxes. These are "Include untracked files", "Keep staged changes", and "Stash staged changes only". All check boxes MUST start cleared each time.
 - **FR-012**: "Stash staged changes only" MUST clear and disable the two other check boxes. Git refuses `--staged` with `--include-untracked` (exit 128, verified). Git accepts `--staged` with `--keep-index`, but the combination has no documented effect, so the panel excludes it.
-- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound.
+- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. A submodule gitlink change does not count as a change in that scope (FR-037). The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound. When "Include untracked files" is cleared, the review MUST run the 004 FR-011 comparison of the untracked paths with the HEAD tree before Git starts. A path in the way MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This comparison also runs with "Stash staged changes only" until the plan research step verifies that case. With "Include untracked files" checked, the entry holds those files (verified). The nested-repository check of 010 research R2 P18 MUST run for every option, because the entry never holds ignored files.
 
 #### Apply and Pop
 
@@ -234,6 +248,9 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-032**: An action MUST NOT download objects. A missing object MUST refuse with `UNKNOWN_TARGET` before any change.
 - **FR-033**: WSL repositories MUST give the same results through the Git of the distro (feature 006).
 - **FR-034**: Every visible text MUST come from the plan. Keyboard access and visible focus MUST hold for every new control. The Stashes group MUST be one Tab stop with roving focus. The controls MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale.
+- **FR-035**: Apply, Pop, and Create branch from stash MUST refuse with `CONFLICTED` before Git starts when a fresh index read shows unmerged entries. Git refuses all three in that state (verified).
+- **FR-036**: Apply and Pop MUST NOT require a clean working tree. Git's own overwrite check decides. The FR-018 fresh reads MUST decide the outcome, and FR-019 applies when no file changed.
+- **FR-037**: Git stash never moves a submodule checkout. It holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -290,5 +307,12 @@ The SC-009 runs use the packaged Windows build, warm, on the agreed hardware. Th
   - `stash store <commit ID>` restores a dropped entry.
   - Drop runs `reference-transaction`.
   - Linked worktrees share `refs/stash` and its reflog.
+- Probes on Git 2.56.0.windows.2 on 2026-12-04 verified these facts:
+  - A push without `--include-untracked`, also with `--keep-index`, deletes an untracked folder in place of a tracked file. The entry does not hold its files.
+  - A push with `--include-untracked` stores that folder in parent 3. A push with `--staged` kept that folder in the probe case.
+  - With unmerged entries, `apply` and `pop` exit 128 and keep the entry. `stash branch` exits 1 and creates no branch.
+  - An apply that touches a locally changed file exits 128 and changes no file, with one and with two touched files. An apply that touches only other files exits 0.
+  - A push with only gitlink changes, staged or unstaged, exits 0 and creates no entry. With other changes, the entry holds a staged gitlink change and leaves out an unstaged one. The submodule checkout does not move.
+- Not verified: an untracked path in the way of a `--staged` push in general. The plan research step probes it.
 - Not verified: the same behavior on WSL Git 2.55. The plan research step runs the probes again in `Ubuntu-26.04`.
-- Git Extensions facts come from DeepWiki for gitextensions/gitextensions. Git Extensions is GPL-3.0, so Arbareto takes ideas only. Branch from stash in Git Extensions is not verified.
+- Git Extensions facts come from DeepWiki for gitextensions/gitextensions. Git Extensions is GPL-3.0, so Arbareto takes ideas only. Branch from stash in Git Extensions is not verified. DeepWiki stated on 2026-12-04 that Git Extensions runs `stash apply` and `stash pop` with no clean-tree check. A stash selected in its left panel selects the revision in the main grid, and a double-click opens its stash dialog.

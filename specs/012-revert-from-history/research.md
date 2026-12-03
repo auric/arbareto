@@ -1836,6 +1836,36 @@ The reply names the texts. It does not name the S and Shift+S keys or the decisi
 
 WSL record lines [code]: several WSL lines print medians far above the budget in their text, and the case still passes. Example: SC-010b WSL Check out 1,394.8 ms and Reset 1,704.5 ms against "(budget 300)"; SC-010d WSL Hard 9,301.4 ms against "(budget 4000)". This is the recorded decision of feature 010: the WSL times of SC-010b and SC-010d are recorded with no budget (010 spec.md "The WSL times of SC-010b and SC-010d on Ubuntu-26.04 (10 + 1 runs) are recorded, with no budget."; 010 research.md "These WSL values are records, not failures."). The three WSL cases of `commit-menu-perf.test.ts` have "no budget" in their titles and print `RECORD` lines. No new task. Open observation: the record lines still print the Windows budget as "(budget N)".
 
+### T095 session on m4 (2026-12-03)
+
+Result: the one standard-method session of the action 3 (S) limit case passed under the B7 rule of 2026-12-03 (R7 "User decisions (2026-12-03)"). 1 pass, 0 fail, 84.9 min. The result stands. It gets no rerun (user decision 2026-12-03, B7 option A).
+
+- Checkout under test: l9 at 329bd035, the 012 head with the texts that the user approved on 2026-12-03 (R7 "Text review (2026-12-03)").
+- App: the m4 app-folder copy `arbareto-012-m4` (`arbareto.exe` SHA-256 0e4a0c2cea9adc97080df9b6e3bfdc55d7d7f3565e86789fcb3180b58ee54a03). The `ORIGIN` lines of the dry run and the limit run name this copy. The CIM `ExecutablePath` of both runs names it too. The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after.
+- Start: the quiet check was green (CPU average 5.8 %, MsMpEng average 0.4 %, 14.63 GB free). The user was idle during the whole run (86 samples, idle 6,645 to 11,747 s). The start idle check of the driver had a tick-arithmetic bug. A correct `GetTickCount` check gave 6,618 s idle at the start.
+- Log: local scratch `t095-m4` (`results.md`, `runs.txt`, `split.txt`, `limit.out.log`).
+
+B7 verdict line (`limit.out.log`):
+
+```text
+OBSERVATION T046: B7 verdict: median 1.6 MiB, max 10.9 MiB, pass true; action 3 (S) limit runs 1 to 10, budgets: median 32 MiB, max 64 MiB; retained MiB [7.6,-5.1,4.5,-15.7,2.6,7.1,10.9,-5.6,0.7,-25.7]
+```
+
+T075 drift line (`limit.out.log`):
+
+```text
+OBSERVATION T046: T075 action 3 (S) limit: before5sMedian drift run 10 minus run 0 131.7 MiB, test bound 339.0 MiB; drift run 11 minus run 0 262.2 MiB, no bound; baselines MiB [791.3,850.1,866.5,895.1,899.8,905.6,917.1,931.5,934.2,926.6,923,1053.5], IPC calls per run [91,90,92,93,93,92,90,92,93,95,91,91], read_commit_file per run [2,2,2,2,2,2,2,2,2,2,2,2], cancel per run [1,1,1,1,1,1,1,1,1,1,1,1]
+```
+
+- B7: median 1.6 MiB (budget 32 MiB), max 10.9 MiB (budget 64 MiB). Pass.
+- T075: the run 10 drift is 131.7 MiB against the 339 MiB bound. Pass. The run 11 drift is 262.2 MiB; the test logs it with no bound.
+- Other budgets: B4 median 229,626.5 ms (282,000). B6 Cancel to the first state, median 20.6 ms (1,000). B6 Cancel to the outcome, max 279.9 ms (5,000). Run 0 growth from the median 200.9 MiB (400). Run 0 retained 39.7 MiB (164).
+
+Not checked (recorded only, no conclusion):
+
+- The shell share of the retained value (`split.txt`) is -3.5 to +2.0 MiB in runs 0 to 5. From run 6 it is +15.9 to +20.6 MiB in each run (run 11: +22.0 MiB).
+- The run 11 drift of 262.2 MiB.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

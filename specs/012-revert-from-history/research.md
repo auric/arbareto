@@ -1411,7 +1411,98 @@ Not proven:
 - The effect of the 26 MiB Git process. If a change ends it before the confirmation, B7 rises by about 26 MiB. [hypothesis]
 - Not read: the size of the renderer plan, the Commit view status model, and the History row cache.
 
-Diagnosis run: a packaged diagnosis run is running. This section records no result of it.
+Diagnosis run: see R7 "B7 diagnosis run (2026-12-03)".
+
+### B7 diagnosis run (2026-12-03)
+
+Result: the renderer share of about +45 MiB on m3 has three parts. About 25 MiB is V8 spare heap that a forced GC frees. About 10 MiB is CDP `Network` data of the test. At most about 10 MiB is live state. T098 removes the `Network` part from the B7 after window. T095 stays open.
+
+Method:
+
+- One packaged session on copy m3 (`arbareto.exe` SHA-256 22628972…). The dry run and the main run named m3 in the `ORIGIN` line and in the CIM ExecutablePath. The installed app hash (cb12f5bb…) did not change.
+- The test was a scratch copy of the perf file in l9, deleted after the run. Action 3 limit case, `RUNS` 3, no probe, no B6. The main run took 26.6 min, exit 0.
+- After `growth()` returned, each run took four steps in this order, with 5 s of per-process private bytes after each step:
+  1. `Runtime.getHeapUsage` and `Memory.getDOMCounters`.
+  2. `HeapProfiler.collectGarbage`.
+  3. `Network.disable`.
+  4. `HeapProfiler.collectGarbage`, then `Runtime.getHeapUsage` and `Memory.getDOMCounters`.
+- Logs: local scratch `b7-retention` (`diag.out.log`, `runs.txt`, `samples-diag`).
+
+Per run and step: window medians in MiB. The JS heap is `Runtime.getHeapUsage` used / total in MiB. DOM is nodes / listeners.
+
+| Run | Step | Renderer | GPU | Shell | Service | JS heap used / total | DOM |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 1 heap and DOM | 135.4 | 156.8 | 19.9 | 526.7 | 19.4 / 53.7 | 1111 / 532 |
+| 0 | 2 GC | 103.7 | 153.2 | 19.9 | 522.7 | 20.0 / 20.9 | |
+| 0 | 3 `Network.disable` | 93.8 | 153.2 | 20.2 | 484.2 | 20.0 / 21.2 | |
+| 0 | 4 GC | 94.0 | 153.3 | 20.2 | 472.6 | 20.0 / 20.9 | 1023 / 497 |
+| 1 | 1 | 132.3 | 155.5 | 24.2 | 573.8 | 25.6 / 33.2 | 1199 / 584 |
+| 1 | 2 | 113.1 | 151.9 | 24.4 | 537.0 | 23.0 / 24.4 | |
+| 1 | 3 | 102.6 | 151.9 | 24.4 | 523.2 | 23.1 / 24.7 | |
+| 1 | 4 | 102.7 | 151.9 | 24.4 | 509.1 | 23.0 / 23.9 | 1023 / 497 |
+| 2 | 1 | 142.3 | 150.4 | 26.1 | 562.3 | 22.1 / 55.2 | 1199 / 584 |
+| 2 | 2 | 106.4 | 146.0 | 26.1 | 562.3 | 20.9 / 21.9 | |
+| 2 | 3 | 106.4 | 146.0 | 26.1 | 532.1 | 20.9 / 22.2 | |
+| 2 | 4 | 96.2 | 146.0 | 26.4 | 532.0 | 20.9 / 21.9 | 1023 / 497 |
+| 3 | 1 | 133.6 | 151.0 | 28.7 | 574.1 | 31.2 / 37.9 | 1285 / 619 |
+| 3 | 2 | 113.5 | 146.8 | 28.8 | 574.1 | 23.3 / 24.2 | |
+| 3 | 3 | 103.4 | 146.8 | 28.8 | 536.0 | 23.3 / 24.4 | |
+| 3 | 4 | 103.4 | 146.8 | 28.8 | 536.0 | 23.3 / 24.2 | 1023 / 497 |
+
+Result per share:
+
+- V8 spare heap: the first GC lowers the renderer by 19 to 36 MiB (mean 25). The V8 total heap falls by about the same amount. The used heap stays at 20 to 23 MiB. So this share is heap capacity that the idle page keeps, not live objects. [measured]
+- CDP `Network`: after the first GC, `Network.disable` plus the second GC lowers the renderer by another 9.7 to 10.5 MiB in every run. In run 2, the drop came only after the second GC. [measured]
+- Live state: after both steps the renderer is 94 to 103 MiB. That is within about 10 MiB of the normal m3 before level (82 to 100 MiB, T094 run). So the live product share is at most about 10 MiB. [measured; the live share is an upper bound]
+- DOM: nodes and listeners return to 1023 / 497 after each GC. The extra nodes at step 1 are detached nodes, not a DOM leak. [measured]
+- The shell, the service, and the GPU process do not react to either step. The service falls 15 to 50 MiB on its own between steps (JSC). [measured]
+- The 26 MiB Git process is in every before window again. [measured]
+
+Validity: runs 1 to 3 of this session are not valid B7 samples. The GC and `Network.disable` of the cycle before changed the heap state. So no renderer drop came before the next confirmation, and each before level is 130 to 136 MiB. Only run 0 is a normal B7 sample: +15.6 MiB, budget 164 MiB. [measured]
+
+Effect:
+
+- No product lever for the renderer was found. [measured]
+- Test-only lever: T098 sends `Network.disable` after `runOnce` reads the run reply. [code]
+- The V8 spare heap depends on V8 GC timing. Only a change of the measurement method removes it, for example a forced GC before both windows. That change needs a user trade-off (constitution VII, line 71). [hypothesis]
+- The shell and service shares stay unexplained. [hypothesis]
+
+### T098 run (2026-12-03)
+
+Result: the action 3 limit case passed on copy m3 with T098 in place: 1 pass, 0 fail. B7 retained stayed within 32 MiB in runs 1 to 10; the smallest margin is 7.9 MiB (run 5). The renderer share did not fall by the expected 10 MiB: its median is +42.1 MiB against +45.0 MiB in the T094 run. So this green session is not proof that T098 removes the B7 misses. [measured]
+
+Setup:
+
+- Copy m3 (`arbareto.exe` SHA-256 22628972…). The dry run (`-t "actions 1 and 3 on 1 files"`, 1 pass) and the main run named m3 in the `ORIGIN` line and in the CIM ExecutablePath. The `ORIGIN` lines name the l10 test helpers.
+- Filter `-t "action 3 \(S\) on 10,000 files"`, the whole session: runs 0 to 10, the FR-048 probe run 11, and the B6 loop. The main run took 85.2 min, exit 0.
+- The installed app hash (cb12f5bb…) did not change. Logs in local scratch `t098` (`limit.out.log`, `runs.txt`, `samples-limit`).
+- No control mutation applies: T098 changes a measurement condition, not a checked behavior. The `OBSERVATION` "T098" line of each run gives the evidence instead.
+
+`Network` state: in every run, `Network` was off from end+1 to end+24 ms until end+30,108 to end+30,393 ms. The after window ran from end+25,029 to end+25,306 ms until end+30,029 to end+30,306 ms. So `Network` was off for the whole after window of each run. The before window still has `Network` on. [measured]
+
+Per-run B7 retained and process split (window medians, MiB; the T094 split method):
+
+| Run | Retained | Shell | Service | Git | WebView2 browser | Renderer | GPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 (budget 164) | -5.7 | -0.1 | -40.1 | -25.4 | 1.7 | 27.7 | 32.0 |
+| 1 | -14.5 | 0.4 | -26.1 | -25.5 | 0.1 | 42.8 | -5.6 |
+| 2 | 7.5 | -0.7 | -11.3 | -25.6 | -2.3 | 42.8 | 5.9 |
+| 3 | -9.9 | -0.4 | -22.0 | -25.7 | -0.3 | 42.2 | -3.3 |
+| 4 | -0.8 | 17.4 | -28.6 | -25.6 | -2.2 | 37.5 | -1.7 |
+| 5 | 24.1 | 18.3 | -20.2 | -26.0 | 0.2 | 45.2 | 7.7 |
+| 6 | -36.3 | -7.6 | -41.5 | -26.5 | -2.3 | 41.3 | -0.2 |
+| 7 | 0.4 | 16.8 | -0.6 | -26.0 | -2.1 | 14.7 | -1.0 |
+| 8 | 18.2 | 19.5 | -13.7 | -26.2 | 0.3 | 35.7 | 2.5 |
+| 9 | -13.2 | 16.1 | -42.1 | -26.3 | -0.2 | 42.0 | -1.8 |
+| 10 | 4.4 | -10.5 | -14.9 | -26.2 | 0.2 | 43.7 | 11.7 |
+| 11 (probe, no assert) | -93.0 | 20.2 | 4.7 | -25.8 | -1.8 | -68.9 | -20.3 |
+
+- Medians of runs 1 to 10, this run against the T094 run: renderer +42.1 against +45.0, service -21.1 against -9.0, shell +8.3 against +5.9, GPU -0.6 against +1.7. [measured]
+- The shell high mode (+16 to +20 MiB) came in 5 of 10 runs. [measured]
+- So the pass comes mainly from a lower service share, which varies from run to run. The diagnosis run freed the `Network` share only together with a forced GC. Without a GC, `Network.disable` freed about 3 MiB of the renderer median in 30 s. [measured; the cause of the small drop is a hypothesis]
+- Other results: B4 all 10 counted runs passed. B6 Cancel stop median 21.4 ms (budget 1,000 ms), outcome max 263.2 ms (budget 5,000 ms). [measured]
+- T075 line: "before5sMedian drift run 11 minus run 0 203.7 MiB, test bound 339.0 MiB, baselines MiB [818.8,881.8,877.8,904.7,897.2,905.9,951.2,915.7,922.6,937.6,953.5,1022.5], IPC calls per run [91,93,92,96,95,91,93,90,92,91,90,92], read_commit_file per run [2 in every run], cancel per run [1 in every run]". [measured]
+- T094 check: the probe left 2,276 characters in the History filter, and the clear left 0. The check passed. [measured]
 
 ## R8 Windows path names (005 research R19)
 

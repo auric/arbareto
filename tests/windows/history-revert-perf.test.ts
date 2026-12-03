@@ -16,7 +16,7 @@ import { printOrigin } from "../origin";
 import { connectPage, freePort, IPC_ORIGIN, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
 import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
+import { fullWindow, growth, median, mib, perfMemory, WINDOW_MS } from "./perf-memory";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 
@@ -881,7 +881,12 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             await target(s, a.commit(w), LIMIT_FILES, true);
             await freshNetwork(s);
             const r = await runOnce(s, a.key, 0, title, probe, stagedLabel(LIMIT_FILES), LIMIT_RUN_MS);
+            // Tasks.md T098: the inspector data of the run (about 10 MiB of renderer memory) must stay out of the B7 "after" window. `refreshed()` needs Network again.
+            await s.c.send("Network.disable");
+            const networkOff = Date.now();
             const grown = await growth(sampler, r.confirmAt, r.endAt);
+            await s.c.send("Network.enable", NETWORK_BUFFERS);
+            console.log(`OBSERVATION ${TASK}: T098 ${a.name} limit run ${run}: Network off from end+${networkOff - r.endAt} ms to end+${Date.now() - r.endAt} ms, B7 after window end+${grown.afterMs - WINDOW_MS - r.endAt} ms to end+${grown.afterMs - r.endAt} ms`);
             // After `growth()`: a `git diff` can refresh the index, which must stay out of the retained window.
             expectStaged(winGit(w), LIMIT_FILES);
             baselines.push(grown.before5sMedian);

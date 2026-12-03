@@ -499,6 +499,16 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
     if (probe) run = await probing(s.c, "a run", () => press(s.c, "Enter"), () => until<boolean>(s.c, "the run", ended, (v) => v, limit));
     else [endMs, refreshMs] = await timed(s.c, "confirm-to-end", [ended, `(${working}) === ${js(after)}`], () => press(s.c, "Enter"), limit);
     const endAt = Date.now();
+    // Tasks.md T094: the probe keys stay in the History filter field. Escape clears the field only when it holds text (`HistoryFilter.tsx`).
+    if (probe) {
+      const left = await s.c.evaluate<number>(`${filterField}?.value.length ?? -1`);
+      if (left > 0) {
+        await focusOn(s.c, filterField, "the History filter");
+        await press(s.c, "Escape");
+      }
+      const value = await until<string>(s.c, "the empty History filter after the probe", `${filterField}.value`, (v) => v === "");
+      console.log(`OBSERVATION ${TASK}: History filter after the probe: ${left} characters, after the clear ${value.length} characters`);
+    }
     const calls = await s.ipc.wait("run_workbench", runs + 1, limit);
     const reply = await s.ipc.body<RunReply>(calls[runs]!);
     if (reply.state !== "succeeded") throw new Error(`${title}: the run gave ${js({ state: reply.state, code: reply.code, counts: reply.result?.counts, files: reply.result?.files?.slice(0, 5) })}`);

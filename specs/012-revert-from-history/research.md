@@ -1111,7 +1111,7 @@ Not checked: comfortable density, 150% and 225% text (the diff line height does 
 
 ### T075 diagnosis (2026-12-03)
 
-Result: the marking walk of the test alone gives a drift of the same size as the real case. Run D gives +242 MiB, and run A gives +277 MiB. The walk sends about 20,000 IPC calls per cycle. Without the walk, the real case still drifts about as much (241.1 MiB on copy m2, below). These runs do not show that the walk causes most of the drift. The cause of the drift is still open.
+Result: the marking walk of the test alone gives a drift of the same size as the real case. Run D gives +242 MiB, and run A gives +277 MiB. The walk sends about 20,000 IPC calls per cycle. Without the walk, the real case still drifts about as much (241.1 MiB on copy m2, below). These runs do not show that the walk causes most of the drift. R7 "T075 open points (2026-12-03)" traces the rest.
 
 Mechanism:
 
@@ -1205,7 +1205,7 @@ The packaged case "012 T088" has a T093 part after the T091 part. It adds an ind
 | m3 | expanded | Commit | 32.8 px | 58 px | 187 px | 89.4 px | 276.4 px | 448.0 / 448.0 px |
 
 - m2, `-t "012 T093"`: 0 pass, 1 fail. Only the Commit tab overflows (+1.4 px collapsed, +0.6 px expanded). The Changes tab fits on both copies, because the T090 rule holds the list at one row.
-- m3, `-t "012 T093"`, first run: 0 pass, 1 fail in the T090 part, before the T093 part. `select` at 720x480 stopped on a commit other than the M-R tip (research.md R7 "T045 and T046 packaged runs", ArrowDown harness finding). The second run: 1 pass.
+- m3, `-t "012 T093"`, first run: 0 pass, 1 fail in the T090 part, before the T093 part. `select` at 720x480 stopped on a commit other than the M-R tip after an ArrowDown. This is the known harness fault of R7 "T045 and T046 packaged runs", last bullet "Harness finding": an ArrowDown sometimes leaves no selected row. It is not diagnosed. The second run: 1 pass.
 - The submodule row is one line at 720 DIPs (32 px). The run did not make a wrapped row. The DOM test covers it only through the wrapper cap.
 - The band and the collapsed References section read 32.8 px: the 1 px border renders as 0.8 px at this display scale.
 
@@ -1216,6 +1216,48 @@ The whole file on m3: 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The
 - T091 at 720x480, References expanded: Changes tab Dock 251.2 px, Commit tab History 251 px, Dock bottom 448.0 px on both tabs.
 
 Not checked: the wide and narrow profiles (`clampPanes`, `statusAreaHeight`), comfortable density, 150% and 225% text in the packaged app, a wrapped notice row in the packaged app, and the WSL starting slot.
+
+### T075 open points (2026-12-03)
+
+Result: the run 11 step comes from the SC-005 probe. The probe also leaves its keys in the History filter field, and this text stops the renderer reclaim in later runs. Both are test effects. The service growth falls back at idle; its retention cause is not proven. The T075 metric (run 11, or run 10 as the last run without a probe) and the 339 MiB bound are user decisions. They stay unchanged, and T075 stays open.
+
+Sources: the m2 run of R7 "T075 diagnosis (2026-12-03)", and two runs of a scratch copy of the perf file on copy m2 (470a610f, `arbareto.exe` SHA-256 da554524…). Run open1 moves the probe to run 5. After run 11, it holds the app idle for 240 s. Run open2 moves the probe to run 2 and logs the filter length per run. It clears the field with Escape before run 6. It forces a CDP garbage collection before run 9. After run 11, it holds the app idle for 600 s. Both runs skip the B6 Cancel loop. Each run started through the test gate and held the full-run lock. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run. Values are private bytes in MiB.
+
+Run 11 step (proven):
+
+- Run 11 is the SC-005 probe run. `probing()` in `history-revert-perf.test.ts` presses "x" in the History filter field every 100 ms during the review and during the run (`runOnce`).
+- `before5sMedian` (`perf-memory.ts`) is the median of the 5 s before the confirmation. So the run 11 baseline is sampled while the probe runs.
+- Renderer in the m2 run: in runs 1 to 10, it drops from about 175 to about 100 MiB 6 to 16 s into the review. In run 11 it does not drop: the window median is 195.8 MiB against 100.7 MiB in run 10. It drops 11 s after the run, when the probe has stopped.
+- Split of the step, run 10 to run 11 window medians: renderer +95.1, GPU +16.5, service +4.2 MiB.
+- Run open1 (probe at run 5): the step moved to run 5 (baseline 943.8 to 1,064.8 MiB, +121.0 MiB).
+- V8 heap at the confirmation (CDP `Runtime.getHeapUsage`, open1): committed 80.2 MiB (run 5) and 62.4 MiB (run 11) in the probe runs, 19.2 to 26.4 MiB in runs 1 to 10 without a probe. Used 15.9 to 27.8 MiB in all runs. So about half of the step is uncollected V8 heap. The rest is outside the V8 heap; these runs do not break it down.
+
+Probe text in the filter (proven as a test effect; the mechanism is not proven):
+
+- After the probe run, the filter field keeps 2,166 "x" characters (open2). `target()`, `refreshed()`, and F5 do not clear it.
+- With the text in the field (open2 runs 3 to 5), the renderer drop failed in 2 of 3 runs. Window medians 214.2, 209.8, and 124.4 MiB. Run 3 committed 64.4 MiB of V8 heap without a probe.
+- Escape cleared the field at the start of run 6. Run 6 did not drop (169.0 MiB). Runs 7 to 10 dropped again (116.4 to 121.8 MiB).
+- A forced garbage collection before run 9 changed nothing: run 9 gave 120.6 MiB, like runs 7, 8, and 10.
+- Not proven: why text in an unfocused field blocks the reclaim. Not proven: whether the remaining 20 to 25 MiB over the pre-probe level comes from the probe.
+- T094 clears the field after each probe.
+
+Service growth (not proven):
+
+- open2, the service 30 s after each run: 450, 491, 505, 529, 536, 535, 533, 538, 537, 534, 553, 568 MiB.
+- Idle hold, CIM `PrivatePageCount` of `arbareto-git.exe`, median of 30 s: open1 580 MiB before the hold, 511 MiB at its end (240 s). open2 576 MiB before, 501 MiB at the end (600 s). So most of the growth returns at idle.
+- Code read, bounded or per call: a consumed workbench token drops its bound facts and payload (`workbench-review.ts`, `e.bound = null`, `e.payload = null`). A consumed mutation record stays, but holds only its view, a few scalars, and an AbortController (`operations.ts` `retire`). One commit listing per view (`commit-changes.ts` `byView`, `drop`). One current history view (`history-view.ts` `current`). The session log keeps at most `SESSION_LOG_ENTRIES` (1,000, `log.ts`).
+- Not read in full: status, snapshot, `comparison.ts`, and `trust.ts`.
+- The shell removes the `BUN_INSPECT*`, `BUN_JSC_*`, and GC variables from the service environment (`src-tauri/src/env_sanitize.rs`). So no service heap number exists.
+- Hypothesis, not proven: garbage collector or allocator retention.
+
+Scratch-copy drifts (extra probe, no Cancel loop; not T075 results): open1 286.1 MiB, open2 217.0 MiB.
+
+T094 packaged run (2026-12-03): copy m3 (`arbareto.exe` SHA-256 22628972…, `arbareto-git.exe` 0fd22d73…), `-t "action 3 \(S\) on 10,000 files"`, RUNS 10. The test file is the T094 version. The run started through the test gate and held the full-run lock. A dry run (`-t "actions 1 and 3 on 1 files"`, 1 pass) printed `ORIGIN` with copy m3. CIM gave the copy as the `ExecutablePath` of the started app in both runs. No OS input, scratch profile. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after.
+
+- Result: 0 pass, 1 fail, 5,159 s. B7 kept more than 32 MiB 30 s after runs 3 and 5: 39.4 and 47.5 MiB. Both runs come before the probe run, so the T094 clear did not run before them. The m2 run of R7 "T075 diagnosis (2026-12-03)" passed B7. The cause of the miss is not diagnosed.
+- History filter after the probe: 2,169 characters before the clear, 0 after it. The dry run: 12 and 13 characters, 0 after.
+- T075 line: drift run 11 minus run 0 232.2 MiB (bound 339). Baselines 794 to 1,026.2 MiB. IPC calls per run 90 to 94, with 2 `read_commit_file` and 1 `cancel` in each run. The m2 run gave 241.1 MiB (baselines 821.6 to 1,062.7 MiB). The difference is inside the spread, and the run 11 baseline is sampled before the clear. So the run does not show a T094 effect on the drift.
+- Run 11 rose 102.5 MiB over run 10 (m2: 120.6 MiB).
 
 ## R8 Windows path names (005 research R19)
 

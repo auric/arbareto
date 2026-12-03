@@ -1109,6 +1109,48 @@ Not checked: comfortable density, 150% and 225% text (the diff line height does 
 - T073: hide the line item (see above).
 - T045: stays open. The user runs the cases at 150% and 225% Text size.
 
+### T075 diagnosis (2026-12-03)
+
+Result: most of the T075 drift comes from the marking walk of the test, not from the revert. The walk sends about 20,000 IPC calls per cycle.
+
+Mechanism:
+
+- `target()` marks the 10,000 files with 9,999 Shift+Down presses. Each press runs `onMark` "range" (`CommitChanges.tsx`), and `onMark` calls `selectFile` (`history-view.ts`) for the new row.
+- `selectFile` sends `read_commit_file` and cancels the read before it (`latestRead`). One cycle sends 10,000 `read_commit_file` and 9,999 `cancel` calls (probe IPC counts, run A).
+- CDP `Network.enable` keeps one inspector entry per request. During `target()` it adds about 276 MiB to the renderer baseline (C2 against D, cycle 0).
+
+Runs: 3a2e159c, app-folder copy m1 under `%LOCALAPPDATA%` (`arbareto.exe` SHA-256 7eb1c34a…, `arbareto-git.exe` 0fd22d73…), WebView2 158.0.4370.45. Diagnosis probes ran from a scratch copy of the perf file. Each run started through the test gate and held the full-run lock. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run. Values are private bytes in MiB, the median of 6 s per probe.
+
+| Run | Cycle | Total cycle 0 | Total cycle 11 | Delta | Renderer delta | Rise cycles 0 to 3 | Slope cycles 4 to 11 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A | the real action 3 limit case, probe at the confirmation | 1,306 | 1,583 | +277 | +117 | +151 | +18.9 per cycle |
+| C2 | marking walk only, Network on | 1,132 | 1,444 | +313 | +177 | +176 | +14.0 per cycle |
+| D | marking walk only, Network off | 863 | 1,105 | +242 | +104 | +125 | +6.2 per cycle |
+| E | 9,999 Shift+Down key events without IPC (focus off the list) | 558 | 561 | +4 | +22 | -11 | +3.1 per cycle |
+
+- Run A drift line: `before5sMedian` run 11 minus run 0 270.2 MiB, test bound 339 MiB.
+- Run F (marking walk only, Network off, CDP `HeapProfiler.collectGarbage` before each probe, 6 cycles): after the GC the renderer still rose from 252 to 306 MiB. The JS heap used after the GC stayed at 13 to 16 MiB. So the growth is outside the JS heap.
+- Handle counts stayed flat: the renderer gained at most 6 handles, and the shell and browser lost handles.
+
+Not proven: after the early rise, the shell, browser, and renderer grow slowly per IPC call. These runs do not show whether that growth is a leak or allocator retention.
+
+Test change (`history-revert-perf.test.ts`, the B4, B7, and T075 loop of the two limit cases; the B6 Cancel loop keeps the Shift+Down walk):
+
+- `target(…, click)`: Enter selects the first file row, then one CDP Shift+click (`Input.dispatchMouseEvent`, modifiers 8) on row 10,000 marks the range (`markIds` "range", one `selectFile`). The case asserts that every file row in the DOM is marked, that the focus is on row 10,000, and the dialog title with the full count.
+- The limit loop calls `Network.disable` before `target()` and `Network.enable` after it. The inspector keeps no request of the marking.
+- The T075 line adds the IPC calls per run, counted in the page: a `fetch` wrapper counts each POST to `http://ipc.localhost/<command>` (Tauri 2.12.5 `scripts/ipc-protocol.js`).
+- Control of the counter: a scratch copy with RUNS 1 kept Network on through each cycle. In each of the 3 cycles, the page count per command equalled the CDP `Network` count (90 to 93 calls, 2 `read_commit_file`, 1 `cancel`).
+- The 339 MiB bound and every budget stay.
+
+Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`, RUNS 10): 1 pass, 0 fail, 5,236 s. The run printed `ORIGIN` lines of the l10 worktree and of copy m2 with its SHA-256. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after.
+
+- T075 line: drift run 11 minus run 0 241.1 MiB (bound 339). Baselines 821.6 to 1,062.7 MiB. Control: run A, the old walk on m1, 270.2 MiB (baselines 1,312.8 to 1,583 MiB).
+- IPC calls per run: 90 to 98, with 2 `read_commit_file` and 1 `cancel` in each run. The old walk sent about 20,100 per run.
+- Run 10 minus run 0 is 120.5 MiB. Run 11 alone rose 120.6 MiB over run 10. Run 11 is the SC-005 probe run: its baseline comes after the probed review. The single samples before run 11 show the renderer at +81.5 MiB and the GPU process at +61.3 MiB over run 10. Round 2 of 2026-11-30 showed the same run 11 step (+117.1 MiB).
+- Single samples before run 0 and before run 10 (MiB): shell 19.3 and 32.2, service 483.8 and 573.9, WebView2 browser 36.7 and 38.4, renderer 103.8 and 99.3, GPU 128.5 and 148.6. The renderer and the browser stay flat without the walk. The service rises about 9 MiB per run; these runs do not show why.
+
+T091 packaged check: app-folder copy m2 is 470a610f (`arbareto.exe` SHA-256 da554524…, `arbareto-git.exe` 0fd22d73…). `inspection-packaged.test.ts` (whole file): 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T090 geometry at 720x480 is unchanged from fix5: History 58 px, Dock 276.4 px, column 334.4 px. The file has no case that expands References at 720x480, so this run does not cover the T091 state.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

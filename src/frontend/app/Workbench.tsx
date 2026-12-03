@@ -1767,7 +1767,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
   const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined });
-  const history = historyFit(fit);
+  const history = historyFit({ ...fit, referencesShown });
   const content = workArea - bandRows * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
   const resizable = profile !== "constrained";

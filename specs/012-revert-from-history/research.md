@@ -1151,6 +1151,20 @@ Packaged run of the changed case (copy m2, `-t "action 3 \(S\) on 10,000 files"`
 
 T091 packaged check: app-folder copy m2 is 470a610f (`arbareto.exe` SHA-256 da554524…, `arbareto-git.exe` 0fd22d73…). `inspection-packaged.test.ts` (whole file): 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T090 geometry at 720x480 is unchanged from fix5: History 58 px, Dock 276.4 px, column 334.4 px. The file has no case that expands References at 720x480, so this run does not cover the T091 state.
 
+### T091 packaged case (2026-12-03)
+
+The packaged case "012 T088" (`inspection-packaged.test.ts`) now has a T091 part. At 720x480 (`NATIVE_MINIMUM`) it selects the M-R tip and clicks the Show references toggle through CDP. It reads `getBoundingClientRect` on the Changes tab and on the Commit tab. The Dock bottom must not pass the column bottom by more than 0.5 px. The column is the Dock parent. The expanded state is React state in `Workbench.tsx`, not a profile value, so the case restores nothing. Copies: m2 is 470a610f (`arbareto.exe` SHA-256 da554524…); m1 is 3a2e159c without the fix (`arbareto.exe` SHA-256 7eb1c34a…); both have `arbareto-git.exe` 0fd22d73…. Each run started through the test gate and held the full-run lock. Before each copy's runs, a dry run printed `ORIGIN` with that copy. CIM gave the copy as the `ExecutablePath` of each started app. No OS input, scratch profile. The installed `arbareto.exe` kept SHA-256 cb12f5bb… before and after each run.
+
+| Copy | Run | Result | Tab | References | History | Dock | Column | Dock bottom / column bottom |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| m2 | `-t "012 T091"` | 1 pass | Changes | 58 px | 58 px | 251.2 px | 309.2 px | 448.0 / 448.0 px |
+| m2 | `-t "012 T091"` | 1 pass | Commit | 58 px | 251 px | 58.2 px | 309.2 px | 448.0 / 448.0 px |
+| m1 | `-t "012 T091"` | 0 pass, 1 fail (T091 part only) | Changes | 58 px | 58 px | 251.2 px | 309.2 px | 448.0 / 448.0 px |
+| m1 | `-t "012 T091"` | 0 pass, 1 fail (T091 part only) | Commit | 58 px | 252 px | 58 px | 309.2 px | 448.8 / 448.0 px |
+
+- Only the Commit tab shows the T091 overflow on m1. On the Changes tab the T090 rule lets the list shrink, so the Dock fits on both copies.
+- The whole file on m2: 12 pass, 1 skip (T060 N2, missing capability), 0 fail. The T091 lines equal the single-case run.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

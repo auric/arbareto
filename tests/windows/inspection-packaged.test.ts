@@ -482,7 +482,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   );
 
   test.skipIf(reason !== null)(
-    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock; 012 T092: the same holds in the blame view; 012 T090: at short sizes the list shrinks toward one row so the diff keeps 5 lines",
+    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock; 012 T092: the same holds in the blame view; 012 T090: at short sizes the list shrinks toward one row so the diff keeps 5 lines; 012 T091: at 720x480 with References expanded, the Dock ends inside its column",
     async () => {
       const repo = copyMr(GIT!, ensureMr(GIT!), "t088-mr");
       const tip = git(repo, ["rev-parse", "HEAD"]).trim();
@@ -615,6 +615,23 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           if (i === 0) sizes.push({ width: NATIVE_MINIMUM.width, height: between }, { width: 960, height: floor - 1 });
         }
         expect(checks).toEqual(checks.map((x) => ({ ...x, ok: Object.fromEntries(Object.keys(x.ok).map((k) => [k, true])) })));
+        // 012 T091: at the native minimum with the references section expanded, the Dock ends inside its column on both tabs. The expanded state lives in the page only, not in the profile.
+        await c.send("Emulation.setDeviceMetricsOverride", { width: NATIVE_MINIMUM.width, height: NATIVE_MINIMUM.height, deviceScaleFactor: 0, mobile: false });
+        await until<Geometry>(c, "the 720x480 layout", GEOMETRY, (v) => v.w === NATIVE_MINIMUM.width && v.h === NATIVE_MINIMUM.height && v.profile === "constrained");
+        await select(tip, "M-R");
+        const toggle = `document.querySelector('[data-section="references"] button[aria-label="Show references"]')`;
+        await c.evaluate(`(${toggle}).click(); true`);
+        await until<boolean>(c, "the expanded references", `${toggle}?.getAttribute('aria-expanded') === 'true'`, (v) => v, ACTION_WAIT_MS);
+        const refs = `document.querySelector('[data-section="references"]').getBoundingClientRect().height`;
+        const fits: Record<string, boolean> = {};
+        for (const name of ["Changes", "Commit"]) {
+          await c.evaluate(`(${tab(name)}).click(); true`);
+          await settle(c);
+          const g = await c.evaluate<Geometry>(GEOMETRY);
+          console.log(`OBSERVATION ${TASK}: T091 720x480 references expanded, ${name} tab: references ${await c.evaluate<number>(refs)} px, History ${g.hist.height} px, Dock ${g.dock.height} px, column ${g.column.height} px, Dock bottom ${g.dock.bottom} px, column bottom ${g.column.bottom} px`);
+          fits[name] = g.dock.bottom <= g.column.bottom + 0.5;
+        }
+        expect(fits).toEqual({ Changes: true, Commit: true });
       } finally {
         await end(s);
       }

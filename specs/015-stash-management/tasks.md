@@ -1,0 +1,265 @@
+---
+
+description: "Task list for the Stash Management feature"
+---
+
+# Tasks: Stash Management
+
+**Input**: Design documents from `specs/015-stash-management/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/operations.md, quickstart.md, and checklists/requirements.md.
+
+**Tests**: The spec (SC-001 to SC-011) and plan.md D15 require tests. A failing-test task comes before each implementation task, and the implementation task depends on it. Each probe of research.md comes before the tasks that depend on it. No test passes by default.
+
+**Organization**: The phases follow the work packages of plan.md "Phases": Phase 1 is WP0, Phase 2 is WPR (probes), and Phases 3 to 11 are WP1 to WP9. Story tasks carry `[USn]` labels. Tasks that depend on an open user decision name it with "Blocked by". A blocked task starts only after T005 records the answer.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: The task touches different files from the other `[P]` tasks of its group and depends on no incomplete task of that group. A sub-heading starts a new group. "Depends on" names the exact order.
+- **[Story]**: The user story of spec.md (US1 to US6).
+- **Agent**: The phase heading names the agent of its work package.
+- **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: Windows` needs the Windows reference host. `Local: package` needs a packaged build. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. Cloud sessions do not run these tasks. A skip never counts as a pass.
+- **Earlier specs**: T003 holds the only edits of `specs/001-desktop-qualification/`, `specs/002-full-history/`, and `specs/004-workbench-ux/`.
+- **Portability**: Shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
+
+## Harness and tick rules
+
+- The 001 "Test harness rules" stay in force: `printOrigin`, one control mutation per verification, Git through `tests/git/git-binary.ts`, capability skips, `tests/groups.json`, `OBSERVATION` lines, owned fixture roots, and the source headers.
+- Every Git test uses an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`. No test touches a real repository, the user's configuration, or a real distro user's files.
+- Oracles (plan.md D15): Git's own `stash push`, `stash apply`, `stash drop`, and `stash branch` on a copy. Tests compare HEAD, index bytes through `ls-files -z --stage`, working bytes by SHA-256, `ls-files -z --others --exclude-standard`, and `log -g -z --format=%H%x00%gd%x00%gs refs/stash`. Fixtures build bytes with `printf` or Bun writes, never `sed -i`.
+- A test that asserts a refusal asserts its code and reason, never a message text (spec SC-011).
+- Each verification runs one control mutation from plan.md D15 that turns its suite red. The task states which one.
+- `tests/groups.json` is shared. Only the tasks that say so edit it, and they are never `[P]`.
+- A probe task has no implementation. It prints `OBSERVATION <task ID>: <probe> <result>` with the Git, Windows, Bun, or distro version. A failed probe is a finding, not a red task.
+- App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder. No task installs, replaces, or uninstalls the installed package. Packaged runs use an app-folder copy, and the dry run `ORIGIN` must name that copy.
+- A task is ticked only after a green run that verifies it, with `ORIGIN` lines in the checkout under test.
+- Verification tasks use only the README "Development" commands.
+
+---
+
+## Phase 1: WP0 — plan documents, doc notes, mockup, and user review
+
+**Agent**: implementer (T001 to T003, T006); frontend-implementer with the `arbareto-ux` skill, no code (T004); the main session presents T005 to the user.
+
+- [x] T001 Write `specs/015-stash-management/plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, and `quickstart.md` from the plan design (local scratch `f015-plan`). Check every design citation at b4a2aa2a and record the corrections in research.md R0. Depends on nothing.
+- [x] T002 Write `specs/015-stash-management/tasks.md` and run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/015-stash-management` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding in the 015 documents. Depends on T001.
+- [ ] T003 Add the plan.md D14 notes "Changed by 015 (2026-12-04): …" at the end of each cited line, and change no test file: `specs/001-desktop-qualification/spec.md:474` (FR-056), `specs/002-full-history/spec.md:221` (FR-047), `specs/002-full-history/contracts/operations.md:163`, `specs/004-workbench-ux/spec.md:374` (Scope Boundaries), and `specs/004-workbench-ux/spec.md:402` (Changes to 001 FR-056). Depends on T001.
+- [ ] T004 Update the draft mockup (local scratch `stash-mockup`) through the `arbareto-ux` skill for plan.md D5 and D10: the Stashes group with rows, tooltip, empty and limit texts (M9); the row menu with reasons (FR-006) and the danger group with "Del"; the History `stash` row menu group (M3); the toolbar Stash button (M2); the docked stash panel (M4) with the staged-only rule; the Apply and Pop popover (M8) with "Restore staged changes" and the refusal with paths; the FR-019 remedy (M10); the Create branch popover; the Drop alert dialog; the outcomes and the drop remedy (M6); the relative date (M7); and both U-3 layouts (three stacked lists, or a "Show" radio group). Light, dark, and forced-colors themes. No code. Depends on T001.
+- [ ] T005 Present the T004 mockup and plan.md "User decisions" to the user: U-1 to U-7, M1 to M10, every draft text, and the D13 trust sentence. Record each answer in spec.md Clarifications (a new session) and in plan.md "User decisions". Amend FR-009 and US2.3 only if the user picks the U-3 radio group. Amend FR-036 only if U-1 is "no". Depends on T004.
+- [ ] T006 Add a "Texts" section to `specs/015-stash-management/plan.md` with every approved text of T005 (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes, trust sentence). Update plan.md "Budgets" with the U-6 answer before any measurement. Run `/speckit-analyze` again and fix CRITICAL and HIGH findings. Depends on T005.
+
+---
+
+## Phase 2: WPR — Git probes (research.md R1 to R11, R13, R16, R17)
+
+**Agent**: scout on Windows (T007 to T019); scout in WSL, alone on the host (T020); implementer records the facts (T021). Probes need only the T001 documents, not the T005 review.
+
+- [ ] T007 [P] Run research.md R1 (`stash push --staged` with untracked content in the way, cases a to d). Local: Windows. Depends on T001.
+- [ ] T008 [P] Run research.md R2 (position versus record ordinal; `stash drop refs/stash@{n}` with the `%gD` number). Local: Windows. Depends on T001.
+- [ ] T009 [P] Run research.md R3 (missing blob in a partial clone; `stash apply` under `--no-lazy-fetch`, with and without parent 3). Local: Windows. Depends on T001.
+- [ ] T010 [P] Run research.md R4 and R4b (`submodule.recurse=true` for push, push `--keep-index`, apply, and the composed Create branch; `-u` with a nested repository in the way). Local: Windows. Depends on T001.
+- [ ] T011 [P] Run research.md R5 (push during a merge with resolved conflicts). Local: Windows. Depends on T001.
+- [ ] T012 [P] Run research.md R6 (list format, invalid UTF-8, 10,001 entries, `log.date`, a branch and a tag named `stash`). Local: Windows. Depends on T001.
+- [ ] T013 [P] Run research.md R7 (one-parent entry through `update-ref --create-reflog refs/stash`). Local: Windows. Depends on T001.
+- [ ] T014 [P] Run research.md R8 (the `--topo-order -n 1 --stdin` read: correctness fixtures, then cost on M and H200K). Local: Windows. Depends on T001.
+- [ ] T015 [P] Run research.md R9 (message argv: 8 KiB, LF, leading `-`; the `stepUnits` bound). Local: Windows. Depends on T001.
+- [ ] T016 [P] Run research.md R10 (apply with an ignored file, a folder, a link, and a file at a leading folder in the way of parent 3). Local: Windows. Depends on T001.
+- [ ] T017 [P] Run research.md R11 (composed Create branch against `git stash branch` on two copies). Local: Windows. Depends on T001.
+- [ ] T018 [P] Run research.md R16 (hook markers for push, apply, pop, drop, composed and plain Create branch). Local: Windows. Depends on T001.
+- [ ] T019 [P] Run research.md R17 (`stash push --quiet --no-keep-index` without `--` and pathspec). Local: Windows. Depends on T001.
+- [ ] T020 Run research.md R13 in `Ubuntu-26.04`: every "Facts already recorded" item, the absent and present `refs/stash` reads, `stash apply --quiet`, then R1 to R11 and R16. Local: WSL. Depends on T007 to T019.
+- [ ] T021 Record the T007 to T020 observations in `specs/015-stash-management/research.md` with versions, and set each R status. Check plan.md D3 (position, drop argument), D4 step 6 (R1, R4b), D6 steps 3 and 5 (R3, R10), and D9 (R8) against the facts. Change plan.md and data-model.md where a fact differs, and set the B8 proposal from R8. Run `/speckit-analyze`. Depends on T020.
+
+---
+
+## Phase 3: WP1 — contracts
+
+**Agent**: implementer. Blocked by T005 (U-1, U-4, U-5, and U-7 decide the reasons `local-changes` and `not-stash-like`) and T021.
+
+- [ ] T022 Write failing contract tests in `tests/contracts/stash-contract.test.ts` and the vectors `tests/vectors/valid/stash-*.json` and `tests/vectors/invalid/stash-*.json`: the 5 payloads of data-model §5 ("`staged` needs `includeUntracked` and `keepIndex` false"; message "strict UTF-8, at most 8 KiB (`MERGE_MESSAGE_BYTES`)" or null (FR-013); `name` by the 004 branch rules; `stash` an object ID); the `readStashes` result of data-model §1 and §2; the phases `stash-push`, `stash-apply`, `stash-drop` without counters; the reasons of data-model §7; the state `kept`; the 5 names in `WORKBENCH_ACTIONS` and `WORKBENCH_STARTED_ACTIONS`; `stash` in `TRUST_ACTIONS`. Depends on T005, T021.
+- [ ] T023 Implement the T022 contracts in `src/contracts/envelope.ts`, `src/contracts/operations.ts`, `src/contracts/errors.ts`, and `src/contracts/channel.ts` (plan.md D1). Make T022 green. Control mutation: drop the staged refine; the staged-with-untracked vector turns red. Depends on T022.
+- [ ] T024 Regenerate `src/contracts/schemas` with `bun run export:schemas`, then run `bun run export:schemas --check` and `bun run typecheck`. Depends on T023.
+
+---
+
+## Phase 4: WP2 — Rust shell
+
+**Agent**: implementer. Local: Rust.
+
+- [ ] T025 Write failing tests in `src-tauri/src/ipc.rs` (allow-list holds `readStashes`), `src-tauri/src/schema.rs` (the phase list at `:2296-2320` and the started-action list at `:2357-2375` hold the stash names), and `src-tauri/src/dialogs.rs` (the `stash` sentence beside the test at `:1702`). Depends on T024, T006.
+- [ ] T026 Add `readStashes` to the `ipc.rs` allow-list with its command beside `readRefs`, register it in `src-tauri/src/lib.rs`, update the `schema.rs` lists, and add the approved `stash` sentence to `action_sentence` in `dialogs.rs` (plan.md D13). Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: remove `readStashes` from the allow-list; its test turns red. Depends on T025.
+
+---
+
+## Phase 5: WP3 — stash list read and stash views
+
+**Agent**: implementer.
+
+### Tests (write first)
+
+- [ ] T027 [P] [US2] Write failing parser tests in `tests/git/stash-parsers.test.ts` for `parseStashList` (8 NUL fields per record; a wrong count, a bad OID, a bad time, or a `%gD` other than `refs/stash@{<n>}` gives `MALFORMED_GIT_OUTPUT`; invalid UTF-8 gives the replacement form and `invalidUtf8: true`), for the extended `statusCounts` (submodule, staged, and `?` records), and for `statusRecords`. Depends on T024.
+- [ ] T028 [P] [US2] Write failing oracle tests in `tests/git/stash-list.test.ts`: 0, 1, and 200 entries equal `git stash list` in order, selector, message, and ID (SC-005); 10,001 entries give 10,000 and `complete: false`; a linked worktree shows the same list; a non-stash-like entry; a duplicate entry; invalid UTF-8 from `stash store -m`; a branch and a tag named `stash`; an absent `refs/stash` runs no reflog read. Add the 10,001-entry file to the `tests/groups.json` serial list (this task only; not `[P]` with other `groups.json` edits). Depends on T024.
+- [ ] T029 [P] [US2] Write failing tests in `tests/git/stash-show.test.ts`: `readCommitChanges` and `readCommitFile` with the `working`, `staged`, and `untracked` views give `diff-tree H W`, `diff-tree H I`, and the empty-tree listing of U; a wrong part or an OID outside the last list gives `UNKNOWN_TARGET`; `readSubmoduleChange` works through a stash `changesId`. Depends on T024.
+- [ ] T030 [P] [US2] Write a failing test in `tests/git/history-revert-stash.test.ts`: a 012 History action (`history-cherry-pick-files`) with a stash listing `changesId` refuses with `UNKNOWN_TARGET` (plan.md O-7). Depends on T024.
+
+### Implementation
+
+- [ ] T031 [US2] Add `stashListArgs`, `stashCreateArgs`, `stashApplyOidArgs`, and `onlyReachedArgs` to `src/git-service/workbench-commands.ts` and `parseStashList`, the `statusCounts` extension, and `statusRecords` to `src/git-service/workbench-parsers.ts` (plan.md D3, D4, D6, D9). Make T027 green. The 004 callers of `statusCounts` keep their fields. Control mutation: take the position from the record ordinal; the T027 `%gD` vector turns red. Depends on T027.
+- [ ] T032 [US2] Create `src/git-service/stash.ts` with `readStashes`, the served list per repository, the three view IDs, and `stashes.commitTarget`. Wire the `readStashes` handler and the second resolver into `src/git-service/session.ts`, and the bridge method into `src/frontend/bridge.ts`. Mark stash listings so the 012 actions refuse them. Make T028, T029, and T030 green. Control mutation: remove the OID check of `commitTarget`; the T029 outside-list case turns red. Depends on T028, T029, T031, T030.
+- [ ] T033 Change `stashDropArgs` in `src/git-service/workbench-commands.ts` to `refs/stash@{n}` (plan.md D3). If T008 found a skipped record, take the 004 switch drop position from `%gD` in `src/git-service/switch.ts:362`. Run `bun run test:git` for the 004 switch suites. Depends on T031, T021.
+- [ ] T034 Check research.md R14: read `readBlame` `BlameCommitFile` and record whether it needs only the retained listing. If not, record that the stash details hide Blame (plan.md D5). Depends on T032.
+
+---
+
+## Phase 6: WP4 — History rows (FR-026, FR-027)
+
+**Agent**: implementer-xhigh.
+
+### Tests (write first)
+
+- [ ] T035 [P] [US2] Write failing unit tests in `tests/git/history-topology-stash.test.ts` for `line()` with the new `{stash: W, hidden}` argument: hidden rows add no row and do not count as streamed; the W line drops hidden parents before `same()`; a re-stream step stays equal; a hidden OID named by another row gives `HISTORY_CHANGED` `topology`. Depends on T031.
+- [ ] T036 [P] [US2] Write failing tests in `tests/git/history-stash.test.ts` (SC-006): the W row keeps its label and I and U show no row; a branch at W, at I, and at a child of I; HEAD detached at W; scope `current` hides nothing; a search for "index on" ends without `order`; row parents and the 005 target of W keep the real parents; `checkFailedRead` keeps its result. Depends on T031.
+
+### Implementation
+
+- [ ] T037 [US2] Implement plan.md D9 steps 1 to 5 in `src/git-service/history-view.ts` and `src/git-service/history-topology.ts`. Make T035 and the non-search T036 cases green. Control mutation 6: hide parent 2 without the reachability read; the branch-at-I case turns red. Depends on T035, T036.
+- [ ] T038 [US2] Implement plan.md D9 step 6 in `src/git-service/history-search.ts`. Make the T036 search case green. Control mutation 7: filter hidden OIDs in the topology but not in search; the search case turns red. Run `bun run test:git` for the 002 History suites. Depends on T037.
+
+---
+
+## Phase 7: WP5 — stash actions
+
+**Agent**: implementer-xhigh.
+
+### Foundation
+
+- [ ] T039 Export `stashValue` and `stashOf` from `src/git-service/switch.ts` and `conflicted` from `src/git-service/commit-actions.ts`. Add the `stashCheckpoint?(step: "before-drop")` seam to `WorkbenchContext` and the 5 actions to `STALE_REASONS` in `src/git-service/workbench-review.ts` (plan.md D2, D8). Depends on T032, T033.
+
+### Tests (write first)
+
+- [ ] T040 [P] [US1] Write failing tests in `tests/git/stash-push.test.ts` (SC-001): each option set of US1.1 to US1.6 equals `git stash push` on a copy; gitlink-only gives "Nothing to stash" with `created: null`; `--staged` exit 128 with an entry gives failed-with-effects and `workingUnchanged`; an untracked folder in place of a tracked file and a nested repository in an ignored folder refuse with `UNTRACKED_IN_WAY`; a message with LF and with a leading `-`; `unborn`, `nothing-staged`, `message-size`, and `CONFLICTED` refusals. Blocked by U-4 (T005). Depends on T039.
+- [ ] T041 [P] [US3] Write failing tests in `tests/git/stash-apply.test.ts` (SC-002): clean apply and pop equal Git; a conflict keeps the entry as `kept-conflicts`; parent-3 untracked in the way refuses with nothing changed; the `--index` failure gives no-effects with `retryWithoutIndex`; a local change on a touched file (Git refuses, no change) and on another file (applies); unmerged index refuses with `CONFLICTED`; `not-stash-like` and `stash-duplicate` refusals; an entry pushed or dropped after the review (US3.5, US3.6). Blocked by U-1 and U-7 (T005). Depends on T039.
+- [ ] T042 [P] [US4] Write failing tests in `tests/git/stash-drop.test.ts` and `tests/git/stash-races.test.ts` (SC-003): plain drop; another entry pushed after the review removes only the reviewed entry; the reviewed entry dropped after the review refuses with `STALE_REVIEW` `stash-changed` and keeps the list; the `before-drop` seam race (another entry pushed) gives failed-with-effects with the exact removed OIDs and the `git stash store <oid>` remedy; the last entry removes `refs/stash`. Depends on T039.
+- [ ] T043 [P] [US5] Write failing tests in `tests/git/stash-branch.test.ts`: a clean tree equals `git stash branch <name> <oid>` (HEAD, branch, index, working bytes, list); `name-exists`; `local-changes`; a conflict keeps the entry; the checkout in-the-way refusal. Blocked by U-5 (T005). Depends on T039.
+- [ ] T044 [P] Write failing tests in `tests/git/stash-refusals.test.ts` (SC-004) and `tests/git/stash-cancel.test.ts` (plan.md D12): every refusal leaves the index digest, the working bytes, and the list unchanged; Cancel before each step starts no process; Cancel between the Pop apply and its drop keeps the entry and reports the applied changes; no `index.lock` stays. Depends on T039.
+- [ ] T045 [P] Write failing tests in `tests/git/stash-hooks.test.ts` (SC-007): `reference-transaction`, `post-index-change`, and `post-checkout` hooks write no marker before the trust approval and write their markers after it, for each action. Depends on T039, T018.
+
+### Implementation
+
+- [ ] T046 [US1] Implement `stash-push` in `src/git-service/stash.ts` (plan.md D4, D11). Make T040 green. Control mutations 5 (skip `inTheWayCheck` for push) and 8 (decide "Nothing to stash" from exit 0 alone), one per verification run. Depends on T040.
+- [ ] T047 [US4] Implement the plan.md D8 removal and `stash-drop` in `src/git-service/stash.ts`. Make T042 green. Control mutations 1 (drop at the reviewed position) and 2 (remove the exactly-once check), and 10 only if T008 found a fixture where `%gD` and the ordinal differ. Depends on T042.
+- [ ] T048 [US3] Implement `stash-apply` and `stash-pop` in `src/git-service/stash.ts` (plan.md D6). Make T041 green. Control mutations 3 (let Pop drop after an apply with unmerged entries) and 4 (skip the parent-3 path check), one per run. Depends on T041, T047.
+- [ ] T049 [US5] Implement `stash-branch` in `src/git-service/stash.ts` (plan.md D7). Make T043 green. Control mutation: run the apply without `--index`; the staged oracle case turns red. Depends on T043, T048.
+- [ ] T050 Make T044 and T045 green across all actions. Run `bun run test:git` in full, with the 004 switch, 005, 008, 010, and 012 suites. Depends on T044, T045, T046, T048, T049, T047.
+
+---
+
+## Phase 8: WP6 — frontend
+
+**Agent**: frontend-implementer with `vercel-react-best-practices` and `web-design-guidelines`. Blocked by T006 (approved texts and layout). U-2 and U-3 block T052, T053, and T058.
+
+### Tests (write first)
+
+- [ ] T051 [P] Write failing DOM tests in `tests/contracts/stash-ui.test.tsx`: group heading with count, one Tab stop, ArrowUp, ArrowDown, Home, End, Shift+F10 and ContextMenu, Delete opens the drop dialog; menu items that cannot run stay focusable with their reason (FR-006); panel check-box rules (FR-011, FR-012); the popover "Restore staged changes" checked by default (FR-015); the alert dialog focuses Cancel first and Enter does not drop (FR-021); the History `stash` row group shows only for position 0 (FR-005); the details show three lists or the U-3 radio group. Depends on T006, T032.
+- [ ] T052 [P] Write failing DOM guards in `tests/contracts/commit-changes-parts.test.tsx` for the `CommitChanges` split (plan.md D5): History keeps its list, diff, 012 row menus, `HistoryConfirm`, and line actions; a stash part with no `revert` prop shows no 012 action. Blocked by U-3 (T005). Depends on T006.
+
+### Implementation
+
+- [ ] T053 Split `src/frontend/history/CommitChanges.tsx` into the exported list part and diff part with the `Pick<HistoryView, "subscribe" | "readView">` adapter; `CommitChanges` composes them unchanged (plan.md D5). Skip this task if U-3 picks the radio group. Make T052 green and keep the 005 and 012 DOM suites green. Depends on T052.
+- [ ] T054 Create `src/frontend/stash/texts.ts` with the plan.md "Texts" section word for word. Depends on T006.
+- [ ] T055 [US2] Create `src/frontend/stash/StashesGroup.tsx` (pattern `WorktreesGroup.tsx:17-53`, plain rows with a `shortcut:` comment) and mount it in the sidebar `after` slot of `src/frontend/app/Workbench.tsx:2216-2224`. Change the `src/frontend/refs/ReferencesSidebar.tsx:26` comment. Depends on T051, T054.
+- [ ] T056 [US1] Create `src/frontend/stash/StashPanel.tsx` (`DockedPanel`, message field without spell check, three check boxes, open review, Ctrl+Enter) and the toolbar Stash button beside Refresh (`Workbench.tsx:2492`). Depends on T051, T054.
+- [ ] T057 [US3] Create `src/frontend/stash/StashActions.tsx`: the row menu, the Apply and Pop popover with the FR-019 remedy, the Create branch popover with the 004 name rules, the Drop `AlertConfirm`, and the outcomes through `trackOperation`. Add the stash group to `useCommitActions` in `src/frontend/history/CommitActions.tsx`. Depends on T055.
+- [ ] T058 [US2] Create `src/frontend/stash/StashDetails.tsx` (entry facts, three `createInspection` instances, three lists with one shared diff, or the U-3 radio group) and mount it in the details dock (`Workbench.tsx:2148-2179`). Blocked by U-2 (T005). Depends on T053 (or the U-3 radio answer), T055.
+- [ ] T059 Map the 5 actions to `stash` in `WORKBENCH_TRUST` (`src/frontend/trust/ask.ts:47`), add the `readStashes` trigger to `src/frontend/state/requests.ts` (plan.md D3), and add a test for plan.md O-5 (no "References changed" notice after an in-app stash action). Make T051 green. Run `bun run test:contracts`. Control mutation: let Enter activate "Drop stash" in the DOM dialog; the T051 focus case turns red. Depends on T056, T057, T058.
+
+---
+
+## Phase 9: WP7 — packaged tests through an app-folder copy
+
+**Agent**: implementer writes (T061 to T064); scout runs (T060, T065 to T067). Local: Windows, package.
+
+- [ ] T060 Run research.md R15 on the app copy: 200 and 10,000 entries in plain rows; record paint time and input stall. If B7 misses, record it for a virtualization task (plan.md D10). Depends on T059.
+- [ ] T061 [P] Write `tests/windows/stash-packaged.test.ts` through CDP and UIA on the app copy: User Stories 1 to 5 by keyboard only (SC-008), accessible names, visible focus, contrast 4.5:1 in both themes and a contrast theme, forced colors, both densities, 150% and 225% text (FR-034). Control mutation 9: let Enter activate "Drop stash"; the dialog case turns red. Depends on T059, T026.
+- [ ] T062 [P] Write the packaged CDP IME record for the non-editable focus (constitution 4.1.0 VI) in `tests/windows/stash-packaged.test.ts`: on a Stashes row, `Input.imeSetComposition` starts no composition; Del, ArrowUp/Down, Home/End, Shift+F10, and ContextMenu arrive with `isComposing` false; the record cites the engine source that disables the IME for a non-editable focus. Record the WebView2 major version. Depends on T061.
+- [ ] T063 [P] Write the full packaged IME evidence for the editable targets in `tests/windows/stash-packaged.test.ts`: Ctrl+Enter and text entry in the stash message field, and the Create branch name field, during an IME composition. Depends on T061.
+- [ ] T064 Write `tests/windows/stash-perf.test.ts` for B1 to B8 and SC-009e with the fixed values of plan.md "Budgets". Record input latency, UI stalls (renderer long tasks), cold and warm timings, CPU seconds, and process-tree private bytes per run (constitution VII). Blocked by U-6 (T006). Depends on T059, T021.
+- [ ] T065 Run `bun run test:windows` for T061 to T063 on the app copy. Each run prints `ORIGIN` with the app SHA-256. Depends on T061, T062, T063.
+- [ ] T066 Run T064 on the agreed hardware: 10 warm runs and 1 warm-up run per budget, plus one cold run each. Record the WSL times of B3 and B4 with no budget. A miss stays a failure unless the user approves a trade-off. Depends on T064.
+- [ ] T067 Run research.md R12 on the app copy (an outside `git stash drop stash@{1}` on Windows; the WSL focus-return limit). Depends on T059.
+
+---
+
+## Phase 10: WP8 — WSL
+
+**Agent**: implementer writes; the run is alone on the host. Local: WSL.
+
+- [ ] T068 [US6] Write `tests/wsl/stash-wsl.test.ts`: the Git oracles of US1 to US5 in `Ubuntu-26.04` (SC-010), and Cancel during each action leaves no distro process. Depends on T050, T020.
+- [ ] T069 [US6] Run `bun run test:all` for `tests/wsl/stash-wsl.test.ts`, alone on the host. Control mutation: skip the parent-3 path check; the WSL apply case turns red. Depends on T068.
+
+---
+
+## Phase 11: WP9 — docs, analyze, and converge
+
+**Agent**: implementer.
+
+- [ ] T070 Add the stash actions to README "Features" (user-visible change only). Depends on T065, T069.
+- [ ] T071 Add one CHANGELOG section for the release that ships 015 (user-visible change only). Depends on T070.
+- [ ] T072 Record the T065, T066, and T069 evidence in `specs/015-stash-management/quickstart.md` and the requirement tick map below. Each record names the build, OS version, architecture, prerequisites, scenarios, and results (constitution VI); untested behavior stays marked unverified. Depends on T065, T066, T069.
+- [ ] T073 Run `/speckit-analyze` for 015. Fix every CRITICAL and HIGH finding. Depends on T072.
+- [ ] T074 Run `/speckit-converge` for 015. Depends on T073.
+
+---
+
+## Dependencies and parallel work
+
+- WP0: T001 → T002, T003, T004 → T005 → T006.
+- WPR: T007 to T019 run in parallel after T001 → T020 (WSL, alone) → T021.
+- WP1 (T022 to T024) waits for T005 and T021. WP2 (T025, T026) waits for T024 and T006.
+- WP3: T027, T028, T029, T030 in parallel → T031 → T032 → T033, T034.
+- WP4 (T035 to T038) waits for T031. It owns the `history-*` files, so it can run beside T032 to T034 only with a second implementer in a disjoint worktree; the default is one implementer at a time.
+- WP5: T039 → T040 to T045 in parallel → T047 → T048 → T049; T046 after T040; T050 last.
+- WP6 waits for T006 and WP5. T051, T052 → T053, T054 → T055, T056 → T057 → T058 → T059.
+- WP7 waits for WP2 and WP6. T064 waits for U-6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8.
+- Blocked by user decisions: U-1 (T041, T048), U-2 (T058), U-3 (T052, T053, T058), U-4 (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 (T022, T041); texts and M1 to M10 (T006 and all of WP6 and WP7).
+
+Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, and T019 are separate scratch probes and can run at once on the Windows host.
+
+## Requirement coverage
+
+| Requirement | Tasks |
+|---|---|
+| FR-001, FR-002 | T028, T032, T051, T055 |
+| FR-003 | T051, T056, T061 |
+| FR-004, FR-006 | T051, T057, T061 |
+| FR-005 | T051, T057 |
+| FR-007, FR-008 | T012, T013, T027, T028, T031, T032 |
+| FR-009, FR-010 | T029, T034, T052, T053, T058 |
+| FR-011, FR-012 | T022, T051, T056 |
+| FR-013 | T007, T010, T040, T046 |
+| FR-014 | T016, T041, T048 |
+| FR-015 to FR-019 | T041, T048, T051, T057 |
+| FR-020 to FR-022 | T008, T042, T047, T057, T061 |
+| FR-023 to FR-025 | T017, T043, T049, T057 |
+| FR-026, FR-027 | T014, T035 to T038 |
+| FR-028, FR-030, FR-031 | T044, T050 |
+| FR-029 | T018, T045, T059 |
+| FR-032 | T009, T041, T048 |
+| FR-033 | T020, T068, T069 |
+| FR-034 | T006, T054 |
+| FR-035 | T040, T041, T043 |
+| FR-036 | T041, T048 (U-1) |
+| FR-037 | T010, T040, T046 |
+| SC-001 to SC-004 | T040 to T050 |
+| SC-005 | T028 |
+| SC-006 | T036 |
+| SC-007 | T045 |
+| SC-008 | T061, T062, T063, T065 |
+| SC-009a to SC-009e | T064, T066 |
+| SC-010 | T068, T069 |
+| SC-011 | T050, T072 |
+
+## Implementation strategy
+
+- MVP: WP0, WPR, WP1 to WP3, WP5 push and drop (US1, US4), and WP6 group and panel give a usable create, list, and drop. Apply, Pop, and Create branch follow in the same branch before release.
+- The release waits for WP7 and WP8 evidence and the WP9 docs.

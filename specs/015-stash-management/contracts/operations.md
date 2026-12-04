@@ -1,0 +1,98 @@
+# Operation Contract Deltas: Stash Management
+
+This file lists only the changes to the feature 001 contract (`specs/001-desktop-qualification/contracts/operations.md`), the 004 deltas (`specs/004-workbench-ux/contracts/operations.md`), and the 005 deltas (`specs/005-inspection-file-actions/contracts/operations.md`). "001 §n", "004 Δn", and "005 Δn" name those sections. Every rule that no delta replaces stays in force. "dm §n" names a section of [data-model.md](../data-model.md). All names are drafts until WP1.
+
+## Δ1 Transport (001 §1)
+
+- New read operation `readStashes`. The Tauri shell allow-list (`src-tauri/src/ipc.rs`) gains it, with one command beside `readRefs` (plan D13).
+- `reviewWorkbench` gains the actions `stash-push`, `stash-apply`, `stash-pop`, `stash-drop`, and `stash-branch`. `runWorkbench` runs them.
+- `channel.ts` `WORKBENCH_ACTIONS` gains the 5 names. `WORKBENCH_STARTED_ACTIONS` gains the 5 names.
+- No new private native request.
+
+## Δ2 Envelope (001 §2)
+
+- `MUTATIONS` keeps `runWorkbench`. No new mutation operation.
+- New phases `stash-push`, `stash-apply`, and `stash-drop`, without counters. Create branch uses the 004 phase `branch` for its switch step. Pop runs `stash-apply` then `stash-drop`.
+- `readStashes` is a read. It is not a mutation and takes the `reads` trust gate.
+
+## Δ3 Public operations (001 §3)
+
+Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-locks` and `--literal-pathspecs`. `<oid>` matches the object format.
+
+### `readStashes` (new)
+
+- Request: the snapshot target of the workspace; empty payload.
+- Steps: `show-ref --exists refs/stash`. Absent: empty list, complete. Present: `log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --`.
+- Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists.
+- A newer `readStashes` supersedes an older pending one (001 §5 "Pending reads").
+
+### `readCommitChanges` and `readCommitFile` (005 Δ3)
+
+- The `viewId` can name a stash view of the last `readStashes` result (dm §3). The payload does not change.
+- A stash view with an OID that is not in the last served list, or a wrong part, gives `UNKNOWN_TARGET`.
+- `readSubmoduleChange` and blame work through the returned `changesId` (blame: R14).
+
+### `reviewWorkbench` (004 Δ3)
+
+- Payloads: dm §5. Refusals: dm §7. Plans: dm §6.
+- Each action takes the `workbench` trust class. No stash action is allowed while an operation marker exists.
+
+### `runWorkbench` (004 Δ3)
+
+- Results: dm §8. Outcome classes: dm §9.
+- Steps: plan D4 (push), D6 (apply, pop), D7 (create branch), D8 (removal). Git runs `stash push`, `stash apply`, `stash drop refs/stash@{n}`, and `switch -c --no-recurse-submodules`. Arbareto never runs `stash pop` or `stash branch`.
+- The 004 `stashDropArgs` changes to `refs/stash@{n}`. The 004 switch drop uses the same builder (004 Δ3 change).
+
+## Δ5 Finite bounds (001 §5)
+
+- Stash list: at most 10,000 entries (`REFLOG_SCAN_ENTRIES`), with `complete: false` beyond it.
+- Stash message: at most 8 KiB (`MERGE_MESSAGE_BYTES`) and within `WINDOWS_COMMAND_LINE_UNITS` for the whole step.
+- Parent-3 listing: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`.
+- Path lists in refusals and results: the first 100 paths (`IN_THE_WAY_PATHS`).
+
+## Δ7 Startup, trust, and environment (001 §7)
+
+- `TRUST_ACTIONS` gains `stash`. `WORKBENCH_TRUST` maps the 5 stash actions to it. The trust dialog states one sentence for it (plan D13 draft text).
+- Hooks that can run: `reference-transaction`, `post-index-change`, and `post-checkout` (R16). They run only after approval.
+
+## Δ8 Freshness, cancellation, and outcome (001 §8)
+
+- Fresh reads decide each outcome. The exit code alone never decides.
+- Cancel never reports rollback. A Cancel between the Pop apply and its drop keeps the entry.
+- The renderer starts `readStashes` on open, after a `readRefs` result that holds `refs/stash` or follows a non-empty list, and after each stash outcome. A WSL poll result starts no `readRefs`, so a WSL list updates at the next focus return or Refresh.
+
+## Δ9 Error codes (001 §9)
+
+- `WORKBENCH_UNAVAILABLE` reasons gain `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, and `local-changes`.
+- `STALE_REVIEW` reasons gain `stash-changed`.
+- The stash entry states gain `kept` (Apply).
+- No new error code.
+
+## Δ10 Required contract checks (001 §10)
+
+- `tests/contracts/stash-contract.test.ts`: the 5 payloads (the staged refine, the message bound, the name), the `readStashes` result, the phases, the reasons, the states, and the action lists.
+- `bun run export:schemas --check` stays green after the schema regeneration.
+- `cargo test`: the allow-list, the phase list, the started-action list, and the trust sentence.
+
+## Δ11 WSL repositories (001 §11)
+
+- Every operation runs through the distro Git. The `r.remedy` command is null for WSL, as today.
+- Cancel leaves no distro process (SC-010).
+
+## Δ15 Changes to 004 deltas
+
+- 004 Δ3 switch drop: the drop argument becomes `refs/stash@{n}`. If R2 finds a skipped record, the 004 position also comes from `%gD`.
+
+## Δ16 Changes to 005 deltas
+
+- 005 Δ3 `readCommitChanges`: a second target resolver for stash views.
+
+## Δ17 Changes to the 002 contract
+
+- 002 contract (`specs/002-full-history/contracts/operations.md:163`): "The sidebar does not show it" no longer holds. The sidebar shows the Stashes group (task T003 adds the note).
+- History scope `all` hides parents 2 and 3 of the newest stash commit unless another start reaches them (plan D9). A contradiction gives `HISTORY_CHANGED` reason `topology`.
+
+## Contract gaps
+
+- git-stash(1) documents no exit status. Fresh reads decide every outcome (spec Scope Boundaries).
+- `stash drop` takes no expected value, so the race between the fresh read and the drop cannot close. The result reports the exact removed set (plan D8).

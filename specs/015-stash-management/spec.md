@@ -32,6 +32,12 @@ The user was not available. Git facts settle questions 1, 2, and 5. Questions 3 
 - Q: Where does a selected stash entry show its changes? → Recommended default, not yet confirmed by the user: In the details pane of the History view, with the 005 details and diff. Git Extensions shows a stash selected in its left panel through the main revision grid and its diff views. The mockup confirms the layout (FR-009).
 - Q: Does a stash hold submodule changes? → Settled from Git facts, no user decision needed: Only a staged gitlink change, and Git never moves a submodule checkout (probe 2026-12-04). A gitlink change alone gives no entry. The panel and the outcome state that submodule changes stay in place (FR-013, FR-037).
 
+### Session 2026-12-04 (plan)
+
+The plan step aligned this spec with plan.md. No user decision changed.
+
+- FR-020: for Pop and Create branch from stash, a fresh read before the removal that does not show the reviewed ID once does not give a `STALE_REVIEW` refusal. The apply already ran, so the outcome reports the applied changes and keeps the entry (plan.md D8, FR-030).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Today the user can stash only through two flows. The 004 switch offers "Stash and reapply", and the 004 rebase offers Autostash. No view lists the stash entries. The References sidebar hides the stash (001 FR-056, 004 Scope Boundaries). History shows only the newest entry through `refs/stash` (002 FR-047). That row also pulls in the index commit and the untracked-files commit of the entry. `docs/project-brief.md` puts stash create, inspect, apply, pop, and drop in the daily-use scope. Git Extensions offers stash all, stash staged, a stash list, apply, pop, and drop.
@@ -224,7 +230,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 #### Drop
 
-- **FR-020**: Each action MUST bind to the reviewed commit ID. Just before Git starts, a fresh reflog read MUST show that ID exactly once. Otherwise the action MUST refuse with `STALE_REVIEW`. A removal MUST use the position of that read, not the reviewed position. After Git ends, a fresh read MUST show the ID absent and all other entries in order. Any other result MUST be reported exactly, with each removed commit ID.
+- **FR-020**: Each action MUST bind to the reviewed commit ID. Just before Git starts, a fresh reflog read MUST show that ID exactly once. Otherwise the action MUST refuse with `STALE_REVIEW`. For Pop and Create branch from stash, the apply already ran at that point, so the removal MUST NOT run and the outcome MUST report the applied changes and keep the entry. A removal MUST use the position of that read, not the reviewed position. After Git ends, a fresh read MUST show the ID absent and all other entries in order. Any other result MUST be reported exactly, with each removed commit ID.
 - **FR-021**: Drop MUST open the 008 alert dialog. Cancel MUST have the first focus. The dialog MUST name the selector, the message, and the commit ID. It MUST state that Arbareto cannot restore the entry. The action button MUST read "Drop stash".
 - **FR-022**: The drop outcome MUST name the dropped commit ID and Git's own command that stores it again, `git stash store <commit ID>`. The outcome MUST state that this works only until Git removes unreachable objects.
 

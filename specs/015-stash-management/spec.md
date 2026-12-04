@@ -30,7 +30,7 @@ The user was not available. Git facts settle questions 1, 2, and 5. Questions 3 
 - Q: Can Apply, Pop, or Create branch from stash run while the index has unmerged entries? → Settled from Git facts, no user decision needed: No. Git refuses all three (probe 2026-12-04). The review refuses first with `CONFLICTED` (FR-035).
 - Q: Can Apply and Pop run when the working tree has local changes? → Recommended default, not yet confirmed by the user: Yes. Arbareto requires no clean tree, as Git Extensions does not. Git refuses and changes no file when the entry touches a changed file (probe 2026-12-04). Fresh reads decide the outcome (FR-036).
 - Q: Where does a selected stash entry show its changes? → Recommended default, not yet confirmed by the user: In the details pane of the History view, with the 005 details and diff. Git Extensions shows a stash selected in its left panel through the main revision grid and its diff views. The mockup confirms the layout (FR-009).
-- Q: Does a stash hold submodule changes? → Settled from Git facts, no user decision needed: Only a staged gitlink change, and Git never moves a submodule checkout (probe 2026-12-04). A gitlink change alone gives no entry. The panel and the outcome state that submodule changes stay in place (FR-013, FR-037).
+- Q: Does a stash hold submodule changes? → Settled from Git facts, no user decision needed: Only a staged gitlink change, and Git never moves a submodule checkout (probe 2026-12-04). A gitlink change alone gives no entry. The panel and the outcome state that submodule changes stay in place (FR-013, FR-037). Correction (research R4, 2026-12-04): with `submodule.recurse=true`, `stash push --keep-index` moved the submodule checkout. FR-037 now requires a per-command override.
 
 ### Session 2026-12-04 (plan)
 
@@ -149,16 +149,22 @@ A developer works in a repository inside a WSL distro. All stash actions give th
 ### Edge Cases
 
 - Git creates no entry when there is nothing to stash. Git exits 0 and prints a message (verified, Git 2.56.0.windows.2). Arbareto reads `refs/stash` before and after. An unchanged value gives the outcome "Nothing to stash".
-- Git can exit non-zero after it created an entry. A probe ran `stash push --staged` with a staged and an unstaged change in one file. Git exited 128, created an entry, and left the index and the working files unchanged. The outcome names the new entry and states that the working files did not change.
+- Git can exit non-zero after it created an entry. A probe ran `stash push --staged` with a staged and an unstaged change in one file. Git exited non-zero, created an entry, and left the index and the working files unchanged. The outcome names the new entry and states that the working files did not change.
 - Linked worktrees share `refs/stash` and its reflog. A probe pushed an entry in a linked worktree, and the main worktree listed it. So every worktree of a repository shows the same Stashes group, and a fixture covers this case.
-- An apply with an untracked file in the way can still change files. In a probe, Git exited 128, applied the tracked changes, and restored no untracked file. The entry stayed. So the review refuses this case before Git starts (FR-014).
-- Git cannot restore the index of the entry. In a probe, `apply --index` exited 128 and changed no file. The outcome states that nothing changed, and suggests a retry with "Restore staged changes" cleared.
-- The index has unmerged entries. Git refuses a stash push with exit 128 (verified). Apply and Pop exit 128 and keep the entry, and `stash branch` exits 1 and creates no branch (verified). The review refuses each action first with `CONFLICTED` (FR-035).
+- An apply with an untracked file in the way can still change files. In a probe, Git failed, applied the tracked changes, and restored no untracked file. The entry stayed. So the review refuses this case before Git starts (FR-014).
+- Git cannot restore the index of the entry. In a probe, `apply --index` failed and changed no file. The outcome states that nothing changed, and suggests a retry with "Restore staged changes" cleared.
+- The index has unmerged entries. Git refuses a stash push (verified). Apply and Pop fail and keep the entry, and `stash branch` fails and creates no branch (verified). The review refuses each action first with `CONFLICTED` (FR-035).
 - An untracked folder sits in place of a tracked file. A push without "Include untracked files" deletes the folder and its files, and the entry does not hold them (verified). A push with that option stores them in parent 3 (verified). The review refuses the first case with `UNTRACKED_IN_WAY` (FR-013).
-- The working tree has local changes. An apply that touches a changed file exits 128 and changes no file (verified with one and with two touched files). An apply that touches only other files succeeds (verified). Fresh reads decide the outcome (FR-036).
+- The working tree has local changes. An apply that touches a changed file fails and changes no file (verified with one and with two touched files). An apply that touches only other files succeeds (verified). Fresh reads decide the outcome (FR-036).
 - A submodule has a changed checkout. A push with only gitlink changes exits 0 and creates no entry (verified). With other changes, the entry holds a staged gitlink change, and the submodule still shows as changed after the push (verified, FR-037).
-- The branch has no commit yet. Git refuses with exit 128 (verified). Stash is unavailable with its reason.
-- `refs/stash` is absent. The group shows its empty text. Arbareto does not run a reflog read, because Git refuses it with exit 128 (verified).
+- The branch has no commit yet. Git refuses the push (verified). Stash is unavailable with its reason.
+- `refs/stash` is absent. The group shows its empty text. Arbareto does not run a reflog read, because Git refuses it (verified).
+- Git exit codes for the same failure differ between Git versions. The same `error:` failures exit 128 on Git 2.56.0.windows.2 and 1 on Git 2.55.0 in WSL (verified, 21 commands). So a non-zero exit only means failure, and fresh reads decide the outcome.
+- An untracked nested repository sits in place of a tracked file. A push with "Include untracked files" deletes it, and parent 3 holds none of it (verified, Windows and WSL). The review refuses it for every option (FR-013).
+- A merge with resolved conflicts is in progress. A push exits 0 and removes `MERGE_HEAD`, so Git ends the merge (verified). The review refuses every stash action while an operation is in progress.
+- A blob of the entry is missing, as in a partial clone. With a missing untracked-file blob, Git changes tracked files before it fails (verified). The review checks every object of the entry, parent 3 included, and refuses with `UNKNOWN_TARGET` (FR-032).
+- An entry has fewer than 2 parents. Git refuses apply, drop, and store for it (verified). Plan U-7 holds the user decision for its row actions.
+- A replace ref replaces a stash commit. Git then reports the parents of the replacement (verified). The stash list read, the review object reads, and the apply and drop steps do not follow replace refs. The part lists of a replaced entry are an open plan item (O-8).
 - Another program pushes or drops an entry after the review. The `stash@{n}` selector then names another entry. Each action binds to the reviewed commit ID (FR-020).
 - A branch or tag points at the index commit or the untracked-files commit of an entry. History shows that commit as a row, because another ref reaches it (FR-026).
 - The stash list holds more entries than the reflog bound. The group shows the entries up to the bound and a limit text. Entries beyond the bound do not show.
@@ -216,15 +222,15 @@ This feature changes these requirements for builds that include it. The plan nam
 #### Create
 
 - **FR-011**: The stash panel MUST be a docked, non-modal panel. It MUST offer the field Message and three check boxes. These are "Include untracked files", "Keep staged changes", and "Stash staged changes only". All check boxes MUST start cleared each time.
-- **FR-012**: "Stash staged changes only" MUST clear and disable the two other check boxes. Git refuses `--staged` with `--include-untracked` (exit 128, verified). Git accepts `--staged` with `--keep-index`, but the combination has no documented effect, so the panel excludes it.
-- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. A submodule gitlink change does not count as a change in that scope (FR-037). The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound. When "Include untracked files" is cleared, the review MUST run the 004 FR-011 comparison of the untracked paths with the HEAD tree before Git starts. A path in the way MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This comparison also runs with "Stash staged changes only" until the plan research step verifies that case. With "Include untracked files" checked, the entry holds those files (verified). The nested-repository check of 010 research R2 P18 MUST run for every option, because the entry never holds ignored files.
+- **FR-012**: "Stash staged changes only" MUST clear and disable the two other check boxes. Git refuses `--staged` with `--include-untracked` (verified). Git accepts `--staged` with `--keep-index`, but the combination has no documented effect, so the panel excludes it.
+- **FR-013**: Stash MUST be unavailable, with its reason, in these states. HEAD has no commit. The index has unmerged entries. A fresh status read shows no change in the scope of the chosen options. A submodule gitlink change does not count as a change in that scope (FR-037). The message MUST be strict UTF-8, at most 8 KiB, and within the command-line bound. When "Include untracked files" is cleared, the review MUST run the 004 FR-011 comparison of the untracked paths with the HEAD tree before Git starts. A path in the way MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This comparison also runs with "Stash staged changes only". The plan research step found that Git deletes no file in that case (R1), so a later change can remove it. With "Include untracked files" checked, the entry holds those files (verified). The nested-repository check of 010 research R2 P18 MUST run for every option, because the entry never holds ignored files. An untracked nested repository in place of a tracked file MUST refuse for every option too, because Git deletes it and the entry does not hold it (verified).
 
 #### Apply and Pop
 
 - **FR-014**: An entry can hold untracked files. Then the review MUST compare the tree paths of parent 3 with the working tree. A path that exists MUST refuse with `UNTRACKED_IN_WAY` and list the first 100 paths. This rule also applies to Create branch from stash.
 - **FR-015**: Apply and Pop MUST offer the check box "Restore staged changes", checked by default. When it is checked, Git MUST restore the index of the entry.
 - **FR-016**: Apply MUST name the entry by its commit ID. Git accepts any stash-like commit for apply (git-stash(1) "apply").
-- **FR-017**: Pop MUST apply the entry by its commit ID first. It MUST then remove that entry with the FR-020 binding. The removal MUST run only after an apply with exit 0 and a fresh index read with no unmerged entry. Any other apply result MUST keep the entry and name its commit ID. Git refuses a commit ID for `pop` and `drop` (exit 128, verified).
+- **FR-017**: Pop MUST apply the entry by its commit ID first. It MUST then remove that entry with the FR-020 binding. The removal MUST run only after an apply with exit 0 and a fresh index read with no unmerged entry. Any other apply result MUST keep the entry and name its commit ID. Git refuses a commit ID for `pop` and `drop` (verified).
 - **FR-018**: After Apply or Pop, fresh reads MUST decide the outcome. The outcome MUST state the changed files, the conflicted files, and whether the entry stays. A kept entry MUST be named by its commit ID.
 - **FR-019**: A failed apply that changed no file MUST state that nothing changed. When "Restore staged changes" was checked, the outcome MUST offer a retry with it cleared.
 
@@ -248,7 +254,7 @@ This feature changes these requirements for builds that include it. The plan nam
 #### Common rules
 
 - **FR-028**: Every stash mutation MUST count as a mutation for the 001 mutation block. It MUST read `refs/stash` before and after.
-- **FR-029**: Every stash mutation MUST run only after trust approval of the `workbench` class. Stash push, apply, and pop run the `reference-transaction` and `post-index-change` hooks. Drop runs `reference-transaction`. Create branch from stash also runs `post-checkout` (verified by probe). Arbareto MUST pass no hook bypass.
+- **FR-029**: Every stash mutation MUST run only after trust approval of the `workbench` class. Stash push, apply, and pop run the `reference-transaction` and `post-index-change` hooks. Drop runs `reference-transaction` only when it removes the last entry. Create branch from stash also runs `post-checkout` (verified by probe, Windows and WSL). Arbareto MUST pass no hook bypass.
 - **FR-030**: Cancel MUST NOT be reported as rollback. After Cancel, failure, or interruption, the application MUST re-read the state and report the actual result (001 FR-023).
 - **FR-031**: A failed step MUST show its bounded output tail as plain text (001 contract §6).
 - **FR-032**: An action MUST NOT download objects. A missing object MUST refuse with `UNKNOWN_TARGET` before any change.
@@ -256,7 +262,7 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-034**: Every visible text MUST come from the plan. Keyboard access and visible focus MUST hold for every new control. The Stashes group MUST be one Tab stop with roving focus. The controls MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale.
 - **FR-035**: Apply, Pop, and Create branch from stash MUST refuse with `CONFLICTED` before Git starts when a fresh index read shows unmerged entries. Git refuses all three in that state (verified).
 - **FR-036**: Apply and Pop MUST NOT require a clean working tree. Git's own overwrite check decides. The FR-018 fresh reads MUST decide the outcome, and FR-019 applies when no file changed.
-- **FR-037**: Git stash never moves a submodule checkout. It holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
+- **FR-037**: A stash action MUST NOT move a submodule checkout. Under default configuration, Git stash does not move it. With `submodule.recurse=true`, a push with "Keep staged changes" moved it (verified). So each push and apply step MUST override that setting for the one command, and MUST NOT change the user configuration. The entry holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -302,23 +308,22 @@ The SC-009 runs use the packaged Windows build, warm, on the agreed hardware. Th
   - A push with nothing to stash exits 0 and creates no entry.
   - The entry has 2 parents, or 3 parents with `--include-untracked`.
   - `rev-list refs/stash` reaches the entry, its index commit, and its untracked-files commit.
-  - An apply with an untracked file in the way exits 128 but applies the tracked changes. The entry stays.
+  - An apply with an untracked file in the way fails but applies the tracked changes. The entry stays.
   - A pop with conflicts exits 1, and the entry stays.
-  - A failed index restore exits 128 and changes no file.
+  - A failed index restore changes no file.
   - Git refuses a push with unmerged entries, and a push on a branch with no commit.
   - `pop` and `drop` refuse a commit ID. `stash branch` with a commit ID removes no entry.
   - Git refuses `--staged` with `--include-untracked`, and accepts `--staged` with `--keep-index`.
   - A failed `--staged` push can still create an entry.
   - Push, apply, and pop run `reference-transaction` and `post-index-change`. `stash branch` also runs `post-checkout`.
   - `stash store <commit ID>` restores a dropped entry.
-  - Drop runs `reference-transaction`.
+  - Drop runs `reference-transaction`. The 2026-12-04 repeat found that this holds only for the drop of the last entry; a drop that leaves entries runs no hook (research.md R16).
   - Linked worktrees share `refs/stash` and its reflog.
 - Probes on Git 2.56.0.windows.2 on 2026-12-04 verified these facts:
   - A push without `--include-untracked`, also with `--keep-index`, deletes an untracked folder in place of a tracked file. The entry does not hold its files.
   - A push with `--include-untracked` stores that folder in parent 3. A push with `--staged` kept that folder in the probe case.
-  - With unmerged entries, `apply` and `pop` exit 128 and keep the entry. `stash branch` exits 1 and creates no branch.
-  - An apply that touches a locally changed file exits 128 and changes no file, with one and with two touched files. An apply that touches only other files exits 0.
-  - A push with only gitlink changes, staged or unstaged, exits 0 and creates no entry. With other changes, the entry holds a staged gitlink change and leaves out an unstaged one. The submodule checkout does not move.
-- Not verified: an untracked path in the way of a `--staged` push in general. The plan research step probes it.
-- Not verified: the same behavior on WSL Git 2.55. The plan research step runs the probes again in `Ubuntu-26.04`.
+  - With unmerged entries, `apply` and `pop` fail and keep the entry. `stash branch` fails and creates no branch.
+  - An apply that touches a locally changed file fails and changes no file, with one and with two touched files. An apply that touches only other files exits 0.
+  - A push with only gitlink changes, staged or unstaged, exits 0 and creates no entry. With other changes, the entry holds a staged gitlink change and leaves out an unstaged one. The submodule checkout does not move under default configuration (with `submodule.recurse=true`, see FR-037).
+- The plan research step (research.md R1 to R17, 2026-12-04) verified an untracked path in the way of a `--staged` push and repeated every fact on WSL Git 2.55.0 in `Ubuntu-26.04`. The effects are the same. The failures exit 128 on Windows and 1 in WSL.
 - Git Extensions facts come from DeepWiki for gitextensions/gitextensions. Git Extensions is GPL-3.0, so Arbareto takes ideas only. Branch from stash in Git Extensions is not verified. DeepWiki stated on 2026-12-04 that Git Extensions runs `stash apply` and `stash pop` with no clean-tree check. A stash selected in its left panel selects the revision in the main grid, and a double-click opens its stash dialog.

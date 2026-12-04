@@ -160,7 +160,7 @@ A view operation that ends without its result value carries `{reason?, remedy?}`
 ### `readRefs` (001 §3 "References result")
 
 - The patterns add `refs/stash`.
-- `RefEntry.kind` adds `stash`. The sidebar does not show it.
+- `RefEntry.kind` adds `stash`. The sidebar does not show it. Changed by 015 (2026-12-04): the sidebar shows the Stashes group (015 FR-001).
 - The result adds `refsDigest`, computed as in `openHistory`.
 
 ### `readHistory` (001 §3, "HistoryPage result")

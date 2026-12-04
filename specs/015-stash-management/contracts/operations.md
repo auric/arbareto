@@ -22,7 +22,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ### `readStashes` (new)
 
 - Request: the snapshot target of the workspace; empty payload.
-- Steps: `show-ref --exists refs/stash`. Absent: empty list, complete. Present: `log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --`.
+- Steps: `show-ref --exists refs/stash`. Absent: empty list, complete. Present: `--no-replace-objects log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --`.
 - Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists.
 - A newer `readStashes` supersedes an older pending one (001 §5 "Pending reads").
 
@@ -40,20 +40,20 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ### `runWorkbench` (004 Δ3)
 
 - Results: dm §8. Outcome classes: dm §9.
-- Steps: plan D4 (push), D6 (apply, pop), D7 (create branch), D8 (removal). Git runs `stash push`, `stash apply`, `stash drop refs/stash@{n}`, and `switch -c --no-recurse-submodules`. Arbareto never runs `stash pop` or `stash branch`.
-- The 004 `stashDropArgs` changes to `refs/stash@{n}`. The 004 switch drop uses the same builder (004 Δ3 change).
+- Steps: plan D4 (push), D6 (apply, pop), D7 (create branch), D8 (removal). Git runs `-c submodule.recurse=false stash push`, `--no-replace-objects -c submodule.recurse=false stash apply`, `--no-replace-objects stash drop refs/stash@{n}`, and `checkout --no-recurse-submodules -b`. Arbareto never runs `stash pop` or `stash branch`. Apply and Pop also read `--no-replace-objects rev-list --objects --missing=print` before the step (FR-032, research R3).
+- The 004 `stashDropArgs` changes to `refs/stash@{n}` with `--no-replace-objects`. The 004 switch drop uses the same builder (004 Δ3 change).
 
 ## Δ5 Finite bounds (001 §5)
 
 - Stash list: at most 10,000 entries (`REFLOG_SCAN_ENTRIES`), with `complete: false` beyond it.
 - Stash message: at most 8 KiB (`MERGE_MESSAGE_BYTES`) and within `WINDOWS_COMMAND_LINE_UNITS` for the whole step.
-- Parent-3 listing: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`.
+- Parent-3 listing and the `rev-list --objects --missing=print` read: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`.
 - Path lists in refusals and results: the first 100 paths (`IN_THE_WAY_PATHS`).
 
 ## Δ7 Startup, trust, and environment (001 §7)
 
 - `TRUST_ACTIONS` gains `stash`. `WORKBENCH_TRUST` maps the 5 stash actions to it. The trust dialog states one sentence for it (plan D13 draft text).
-- Hooks that can run: `reference-transaction`, `post-index-change`, and `post-checkout` (R16). They run only after approval.
+- Hooks that can run: `reference-transaction`, `post-index-change`, and `post-checkout` (R16). They run only after approval. A drop that leaves entries runs no hook (R16).
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 
@@ -81,7 +81,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ15 Changes to 004 deltas
 
-- 004 Δ3 switch drop: the drop argument becomes `refs/stash@{n}`. If R2 finds a skipped record, the 004 position also comes from `%gD`.
+- 004 Δ3 switch drop: the drop argument becomes `refs/stash@{n}`. R2 found that `log -g` can skip a record, so the 004 position also comes from `%gD`.
 
 ## Δ16 Changes to 005 deltas
 
@@ -94,5 +94,5 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Contract gaps
 
-- git-stash(1) documents no exit status. Fresh reads decide every outcome (spec Scope Boundaries).
+- git-stash(1) documents no exit status. The same `error:` failures exit 128 on Git 2.56.0.windows.2 and 1 on Git 2.55.0 (research "Exit codes differ"). A non-zero exit means failure only. Fresh reads decide every outcome (spec Scope Boundaries).
 - `stash drop` takes no expected value, so the race between the fresh read and the drop cannot close. The result reports the exact removed set (plan D8).

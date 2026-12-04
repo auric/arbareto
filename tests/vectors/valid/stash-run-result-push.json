@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"stash-push\",\"created\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"workingUnchanged\":false,\"remaining\":{\"tracked\":0,\"untracked\":0,\"submodules\":1}}"
+}

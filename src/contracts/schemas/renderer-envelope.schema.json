@@ -1053,7 +1053,8 @@
                 "reset",
                 "tag",
                 "cherry-pick",
-                "revert"
+                "revert",
+                "stash"
               ]
             }
           },
@@ -3807,6 +3808,135 @@
               ],
               "additionalProperties": false,
               "title": "ReviewHistoryCherryPickLines"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "stash-push"
+                },
+                "message": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 8192
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "includeUntracked": {
+                  "type": "boolean"
+                },
+                "keepIndex": {
+                  "type": "boolean"
+                },
+                "staged": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "action",
+                "message",
+                "includeUntracked",
+                "keepIndex",
+                "staged"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewStashPush"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "stash-apply"
+                },
+                "stash": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "restoreIndex": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "action",
+                "stash",
+                "restoreIndex"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewStashApply"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "stash-pop"
+                },
+                "stash": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "restoreIndex": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "action",
+                "stash",
+                "restoreIndex"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewStashPop"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "stash-drop"
+                },
+                "stash": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "action",
+                "stash"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewStashDrop"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "stash-branch"
+                },
+                "stash": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "stash",
+                "name"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewStashBranch"
             }
           ],
           "title": "ReviewWorkbenchPayload"

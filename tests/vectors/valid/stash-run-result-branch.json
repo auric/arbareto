@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"stash-branch\",\"head\":{\"state\":\"branch\",\"target\":\"refs/heads/topic\",\"oid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"refs\":[{\"ref\":\"refs/heads/topic\"}],\"stash\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"dropped\"},\"changed\":{\"count\":0,\"paths\":[]},\"conflicted\":{\"count\":0,\"paths\":[]}}"
+}

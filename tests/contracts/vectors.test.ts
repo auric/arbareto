@@ -43,6 +43,8 @@ const FAULT_SCHEMAS = [
   "read-git-settings-result",
   "review-commit-result",
   ...INSPECTION_RESULTS,
+  // Feature 015 contract Δ10.
+  "read-stashes-result",
 ];
 
 function repaired(value: unknown, repair: Record<string, unknown>): unknown {

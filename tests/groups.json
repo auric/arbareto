@@ -158,6 +158,7 @@
     "tests/contracts/spelling-page.test.tsx",
     "tests/contracts/stage-key.test.tsx",
     "tests/contracts/stall-notice.test.tsx",
+    "tests/contracts/stash-contract.test.ts",
     "tests/contracts/static-frame.test.ts",
     "tests/contracts/status-area.test.tsx",
     "tests/contracts/strict-json.test.ts",

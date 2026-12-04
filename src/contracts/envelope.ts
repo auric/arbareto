@@ -58,6 +58,7 @@ import {
   SUBMODULE_WORK_TARGETS,
   PUBLIC_REQUEST_BYTES,
   REF_LISTING_RECORDS,
+  REFLOG_SCAN_ENTRIES,
   REGISTERED_WORKSPACES,
   SPELLING_LANGUAGES,
   STATUS_LISTING_RECORDS,
@@ -401,6 +402,16 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z
       .strictObject({ action: z.literal("history-cherry-pick-lines"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId, patchId: Identifier, hunk: z.int().min(0), lines: LineOrdinals.optional() })
       .meta({ title: "ReviewHistoryCherryPickLines" }),
+    // Feature 015 data-model §5. `stash` names the entry by its object ID only. The renderer sends no position, parent, or path.
+    // Spec FR-012: Stash staged changes only clears and disables the two other options.
+    z
+      .strictObject({ action: z.literal("stash-push"), message: MergeMessage.nullable(), includeUntracked: z.boolean(), keepIndex: z.boolean(), staged: z.boolean() })
+      .refine((p) => !p.staged || (!p.includeUntracked && !p.keepIndex))
+      .meta({ title: "ReviewStashPush" }),
+    z.strictObject({ action: z.literal("stash-apply"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashApply" }),
+    z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
+    z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
+    z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -1896,7 +1907,8 @@ export const ReviewWorkbenchResult = z
     z
       .strictObject({
         // Feature 005 contract Δ3: an `ignore-save` review gives STALE_REVIEW with reason `ignore-changed`.
-        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...REVERT_REFUSALS]).optional(),
+        // Feature 015 contract Δ9: a stash review gives UNKNOWN_TARGET with reason `absent` or `missing-object`.
+        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS]).optional(),
         worktree: Text.min(1).optional(),
         ref: FullRef.optional(),
         remotes: z.array(RemoteName).min(2).max(SYNC_REMOTES).optional(),
@@ -2003,6 +2015,31 @@ export const ReadBranchesResult = z
   ])
   .meta({ title: "ReadBranchesResult" });
 
+// Feature 015 data-model §1. `position` comes from `%gD`, never from the record ordinal. `selector` is display text.
+// Fewer than 2 parents: the entry is not stash-like, and it stays listed.
+const StashEntry = z
+  .strictObject({
+    oid: ObjectId,
+    position: Count,
+    selector: z.string().min(1),
+    message: z.string(),
+    invalidUtf8: z.boolean(),
+    time: Count,
+    parents: z.array(ObjectId).max(HISTORY_PARENTS_PER_COMMIT),
+    author: z.strictObject({ name: z.string(), email: z.string() }).meta({ title: "StashAuthor" }),
+  })
+  .meta({ title: "StashEntry" });
+// Feature 015 data-model §2: the entries in reflog order. An OID can show more than once. `complete` is false only when record 10,001 exists.
+// A failed read gives MALFORMED_GIT_OUTPUT or GIT_FAILED with no value (contract Δ3).
+export const ReadStashesResult = z
+  .strictObject({
+    entries: z.array(StashEntry).max(REFLOG_SCAN_ENTRIES),
+    complete: z.boolean(),
+    views: z.strictObject({ working: Identifier, staged: Identifier, untracked: Identifier }).meta({ title: "StashViews" }),
+  })
+  .refine((r) => r.complete || (Array.isArray(r.entries) && r.entries.length === REFLOG_SCAN_ENTRIES))
+  .meta({ title: "ReadStashesResult" });
+
 // Data-model §8 `readWorktrees`. `invalidUtf8`: the path or the branch bytes are no valid UTF-8, so they are display text only. Reasons are Git's untrusted text.
 const WorktreeEntry = z
   .strictObject({
@@ -2079,6 +2116,16 @@ const HISTORY_REVERT_ACTIONS = [
   "history-cherry-pick-lines",
 ] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
+const STASH_ACTIONS = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"] as const;
+// Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
+const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
+const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
+// Feature 015 data-model §8 and spec FR-018: the count and the first IN_THE_WAY_PATHS paths as display text.
+const StashPaths = z
+  .strictObject({ count: Count, paths: z.array(Text.min(1)).max(IN_THE_WAY_PATHS) })
+  .refine((p) => Array.isArray(p.paths) && p.paths.length === Math.min(p.count, IN_THE_WAY_PATHS))
+  .meta({ title: "StashPaths" });
+const stashApplied = { changed: StashPaths, conflicted: StashPaths, outputTail: OutputTail.optional() };
 const RUN_ACTIONS = [
   "switch",
   ...BRANCH_ACTIONS,
@@ -2094,6 +2141,7 @@ const RUN_ACTIONS = [
   "create-tag",
   ...PICK_ACTIONS,
   ...HISTORY_REVERT_ACTIONS,
+  ...STASH_ACTIONS,
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2115,6 +2163,7 @@ const STALE_ACTIONS: Readonly<Record<string, string>> = {
   delete: "files-changed",
   "ignore-save": "ignore-changed",
   ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
+  ...Object.fromEntries(STASH_ACTIONS.map((action) => [action, "stash-changed"])),
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
@@ -2246,9 +2295,27 @@ export const RunWorkbenchResult = z
     z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
+    // Feature 015 data-model §8.
+    z
+      .strictObject({
+        action: z.literal("stash-push"),
+        created: ObjectId.nullable(),
+        workingUnchanged: z.boolean(),
+        remaining: z.strictObject({ tracked: Count, untracked: Count, submodules: Count }).meta({ title: "StashRemaining" }),
+        outputTail: OutputTail.optional(),
+      })
+      .meta({ title: "StashPushRun" }),
+    z
+      .strictObject({ action: z.literal("stash-apply"), stash: z.strictObject({ oid: ObjectId, state: z.enum(STASH_APPLY_STATES) }).meta({ title: "StashApplyState" }), ...stashApplied, retryWithoutIndex: z.boolean() })
+      .meta({ title: "StashApplyRun" }),
+    z.strictObject({ action: z.literal("stash-pop"), stash: StashState, ...stashApplied, retryWithoutIndex: z.boolean() }).meta({ title: "StashPopRun" }),
+    z
+      .strictObject({ action: z.literal("stash-drop"), removed: z.array(ObjectId).max(REFLOG_SCAN_ENTRIES), reviewedRemoved: z.boolean(), outputTail: OutputTail.optional() })
+      .meta({ title: "StashDropRun" }),
+    z.strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied }).meta({ title: "StashBranchRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),
@@ -2522,4 +2589,4 @@ export const ReadSubmoduleWorkResult = z
 export type SubmoduleWork = z.infer<typeof ReadSubmoduleWorkResult>;
 
 // Contract Δ3 `revealPath`: the `reveal` reply `absent` gives UNKNOWN_TARGET with this reason. A shown path gives no value.
-export const RevealPathResult = z.strictObject({ reason: z.enum(UNKNOWN_TARGET_REASONS) }).meta({ title: "RevealPathResult" });
+export const RevealPathResult = z.strictObject({ reason: z.enum(["absent"]) }).meta({ title: "RevealPathResult" });

@@ -211,6 +211,10 @@ export const PHASES = [
   "sync-revert",
   // Feature 011 contract Δ2: the local writes of the combined remote branch delete.
   "sync-delete-local",
+  // Feature 015 contract Δ2. Create branch uses `branch`, and Pop runs `stash-apply` then `stash-drop`.
+  "stash-push",
+  "stash-apply",
+  "stash-drop",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -220,7 +224,7 @@ const SYNC_COUNTERS = ["percent", "remoteIndex", "remoteCount"];
 const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(["sync-fetch", "sync-merge", "sync-rebase", "sync-push", "sync-continue", "clone", "pageant", "sync-cherry-pick", "sync-revert"].map((phase) => [phase, SYNC_COUNTERS])),
   ...Object.fromEntries(
-    ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "ignore-save", "preview", "revert-index", "reset", "tag", "cherry-pick", "revert-commit", "sync-delete-local"].map((phase) => [phase, []]),
+    ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "ignore-save", "preview", "revert-index", "reset", "tag", "cherry-pick", "revert-commit", "sync-delete-local", "stash-push", "stash-apply", "stash-drop"].map((phase) => [phase, []]),
   ),
   config: ["keyIndex", "keyCount"],
   "stage-files": ["fileIndex", "fileCount"],

@@ -1,0 +1,5 @@
+{
+  "schema": "read-stashes-result",
+  "expected": "valid",
+  "text": "{\"entries\":[{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"position\":0,\"selector\":\"stash@{0}\",\"message\":\"WIP on main: 1234567 Fix parser\",\"invalidUtf8\":false,\"time\":1764806400,\"parents\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"dddddddddddddddddddddddddddddddddddddddd\",\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"],\"author\":{\"name\":\"A U Thor\",\"email\":\"author@example.test\"}},{\"oid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"position\":2,\"selector\":\"stash@{2}\",\"message\":\"one parent\",\"invalidUtf8\":false,\"time\":1764800000,\"parents\":[\"dddddddddddddddddddddddddddddddddddddddd\"],\"author\":{\"name\":\"A U Thor\",\"email\":\"author@example.test\"}}],\"complete\":true,\"views\":{\"working\":\"0f0f0f0f-0000-4000-8000-000000000021\",\"staged\":\"0f0f0f0f-0000-4000-8000-000000000022\",\"untracked\":\"0f0f0f0f-0000-4000-8000-000000000023\"}}"
+}

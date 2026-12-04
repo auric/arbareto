@@ -47,6 +47,7 @@ import {
   ReadEntriesResult,
   ReadHistoryRowsResult,
   ReadRefsResult,
+  ReadStashesResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -121,6 +122,8 @@ export const EXPORTED = {
   "read-submodule-change-result": ReadSubmoduleChangeResult,
   "read-submodule-work-result": ReadSubmoduleWorkResult,
   "reveal-path-result": RevealPathResult,
+  // Feature 015 contract Δ3 and Δ10.
+  "read-stashes-result": ReadStashesResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

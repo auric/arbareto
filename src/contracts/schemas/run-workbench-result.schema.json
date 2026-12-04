@@ -1528,6 +1528,486 @@
       "properties": {
         "action": {
           "type": "string",
+          "const": "stash-push"
+        },
+        "created": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workingUnchanged": {
+          "type": "boolean"
+        },
+        "remaining": {
+          "type": "object",
+          "properties": {
+            "tracked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "untracked": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "submodules": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "tracked",
+            "untracked",
+            "submodules"
+          ],
+          "additionalProperties": false,
+          "title": "StashRemaining"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "created",
+        "workingUnchanged",
+        "remaining"
+      ],
+      "additionalProperties": false,
+      "title": "StashPushRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "stash-apply"
+        },
+        "stash": {
+          "type": "object",
+          "properties": {
+            "oid": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "kept",
+                "kept-conflicts",
+                "kept-failed-apply",
+                "kept-failed-checkout",
+                "kept-not-found",
+                "kept-stash-changed"
+              ]
+            }
+          },
+          "required": [
+            "oid",
+            "state"
+          ],
+          "additionalProperties": false,
+          "title": "StashApplyState"
+        },
+        "changed": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "paths": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "paths"
+          ],
+          "additionalProperties": false,
+          "title": "StashPaths"
+        },
+        "conflicted": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "paths": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "paths"
+          ],
+          "additionalProperties": false,
+          "title": "StashPaths"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "retryWithoutIndex": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "stash",
+        "changed",
+        "conflicted",
+        "retryWithoutIndex"
+      ],
+      "additionalProperties": false,
+      "title": "StashApplyRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "stash-pop"
+        },
+        "stash": {
+          "type": "object",
+          "properties": {
+            "oid": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "dropped",
+                "kept-conflicts",
+                "kept-failed-apply",
+                "kept-failed-checkout",
+                "kept-not-found",
+                "kept-stash-changed"
+              ]
+            }
+          },
+          "required": [
+            "oid",
+            "state"
+          ],
+          "additionalProperties": false,
+          "title": "StashState"
+        },
+        "changed": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "paths": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "paths"
+          ],
+          "additionalProperties": false,
+          "title": "StashPaths"
+        },
+        "conflicted": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "paths": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "paths"
+          ],
+          "additionalProperties": false,
+          "title": "StashPaths"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "retryWithoutIndex": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "stash",
+        "changed",
+        "conflicted",
+        "retryWithoutIndex"
+      ],
+      "additionalProperties": false,
+      "title": "StashPopRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "stash-drop"
+        },
+        "removed": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          }
+        },
+        "reviewedRemoved": {
+          "type": "boolean"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "removed",
+        "reviewedRemoved"
+      ],
+      "additionalProperties": false,
+      "title": "StashDropRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "stash-branch"
+        },
+        "head": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "branch"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "state",
+                "target",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "BranchHead"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "detached"
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "state",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "DetachedHead"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "unborn"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "target"
+              ],
+              "additionalProperties": false,
+              "title": "UnbornHead"
+            }
+          ],
+          "title": "Head"
+        },
+        "refs": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            },
+            "required": [
+              "ref"
+            ],
+            "additionalProperties": false,
+            "title": "RefChange"
+          }
+        },
+        "stash": {
+          "type": "object",
+          "properties": {
+            "oid": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "dropped",
+                "kept-conflicts",
+                "kept-failed-apply",
+                "kept-failed-checkout",
+                "kept-not-found",
+                "kept-stash-changed"
+              ]
+            }
+          },
+          "required": [
+            "oid",
+            "state"
+          ],
+          "additionalProperties": false,
+          "title": "StashState"
+        },
+        "changed": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "paths": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "paths"
+          ],
+          "additionalProperties": false,
+          "title": "StashPaths"
+        },
+        "conflicted": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "paths": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "count",
+            "paths"
+          ],
+          "additionalProperties": false,
+          "title": "StashPaths"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "head",
+        "refs",
+        "stash",
+        "changed",
+        "conflicted"
+      ],
+      "additionalProperties": false,
+      "title": "StashBranchRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "enum": [
             "delete",
             "ignore-save",
@@ -1539,7 +2019,12 @@
             "history-revert-lines",
             "history-cherry-pick-files",
             "history-reset-to-commit-files",
-            "history-cherry-pick-lines"
+            "history-cherry-pick-lines",
+            "stash-push",
+            "stash-apply",
+            "stash-pop",
+            "stash-drop",
+            "stash-branch"
           ]
         },
         "reason": {
@@ -1547,7 +2032,8 @@
           "enum": [
             "files-changed",
             "ignore-changed",
-            "revert-changed"
+            "revert-changed",
+            "stash-changed"
           ]
         }
       },
@@ -1590,7 +2076,12 @@
             "history-revert-lines",
             "history-cherry-pick-files",
             "history-reset-to-commit-files",
-            "history-cherry-pick-lines"
+            "history-cherry-pick-lines",
+            "stash-push",
+            "stash-apply",
+            "stash-pop",
+            "stash-drop",
+            "stash-branch"
           ]
         }
       },
@@ -1806,7 +2297,10 @@
             "revert-commit",
             "sync-cherry-pick",
             "sync-revert",
-            "sync-delete-local"
+            "sync-delete-local",
+            "stash-push",
+            "stash-apply",
+            "stash-drop"
           ]
         },
         "code": {

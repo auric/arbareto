@@ -1,0 +1,8 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"stash-pop\",\"stash\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"kept\"},\"changed\":{\"count\":0,\"paths\":[]},\"conflicted\":{\"count\":0,\"paths\":[]},\"retryWithoutIndex\":false}",
+  "repair": {
+    "stash.state": "kept-conflicts"
+  }
+}

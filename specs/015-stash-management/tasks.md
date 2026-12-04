@@ -143,6 +143,7 @@ description: "Task list for the Stash Management feature"
   - Done (2026-12-04): T035 and T036 green (14 pass). Control 7 turned only the search case red with `HISTORY_CHANGED` `order`. The 002 History suites ran as explicit `tests/git/history-*.test.ts` paths, not `bun run test:git` (main-session scope): the first run failed the T012 typed-array rule on the new hidden-ID list. After the fix, with `ARBARETO_PERF_CACHE` on the persistent cache: 361 pass, 0 fail, 2 skips (the H1M cases, on request only). The `tests/contracts` History files: 264 pass.
 - [x] T077 [US2] Meet B8 with plan.md D9 steps 2, 3, and 8: move the stash reads from `openHistory` into the first `loadHistory` or `searchHistory` of the view, and drop the parents read. Files: `src/git-service/workbench-commands.ts` (`onlyReachedArgs` gets `--ignore-missing`), `src/git-service/history-topology.ts` (filter set once before the first line; raw parents of W), `src/git-service/history-view.ts` (`W^k` stdin read; `open` keeps W and the other starts; `runLoad` runs the reads with the walk and holds the walk frames up to stop row + 2 lines; `runSearch` and loads without a finite stop run the reads first; step 8 results; `readRows` and `commitTarget` use the raw parents of W). Write the tests first in `tests/git/history-stash.test.ts`, `tests/git/history-topology-stash.test.ts`, and `tests/git/stash-parsers.test.ts`: `openHistory` runs no `rev-list`; the first row load runs 2 reads, and a second load runs none; a stash without `-u` and a one-parent W give the oracle rows without a failure; a row load gives the oracle rows with the reads held until the walk exits, and with the walk stdout paused until the reads end; a walk above stop row + 2 lines ends at that bound; an injected exit 128 of a read runs `checkFailedRead`; a filter set after a parsed line is refused. Control mutations, each turns its case red: (12) no replay of the held frames; (13) parse before the filter; (14) no hold bound; (15) no `--ignore-missing`, the no-`-u` case; (16) show I and U after a failed read. Run the 002 History suites. Depends on T038.
   - Done (2026-12-04): Red run: 15 of 87 cases failed, first the `--ignore-missing` argv vector. The no-`-u` and one-parent case passes before the change by design. Green: the 3 files 87 pass. The `tests/git/history-*.test.ts` files and `stash-parsers.test.ts` 434 pass, 2 skips (the H1M cases), 0 fail. The `tests/contracts` History files 264 pass. Controls 12 to 16 each turned their case red. Spawn timing (Git from Bun, shared clones, 1 + 10 runs, request to first rows): the stash adds +16 ms on M, +10 ms on M without a commit-graph, +26 ms on H200K with a commit-graph, and about 0 ms without one. The T037 design added +85, +92, +190, and +62 ms in the same runs.
+  - Review fixes (2026-12-04): Each reach read also excludes `^W^1` and the other candidate parent, so a crafted `refs/stash` whose parent 2 is an ancestor of parent 1 shows that parent. A failed read now maps after the topology check, a thrown read step is a failed read, and a load or row read of a hidden parent gives `none` without a walk. Red run: 3 new cases failed, first the crafted ref with `HISTORY_CHANGED`. Green: the `tests/git/history-*.test.ts` files and `stash-parsers.test.ts` 441 pass, 2 skips, 0 fail. The `tests/contracts` History files 264 pass. Controls 12, 15, 16, and the new 17 (no `^W^1`) each turned their case red.
 
 ---
 
@@ -213,7 +214,7 @@ description: "Task list for the Stash Management feature"
 
 **Agent**: implementer writes; the run is alone on the host. Local: WSL.
 
-- [ ] T068 [US6] Write `tests/wsl/stash-wsl.test.ts`: the Git oracles of US1 to US5 in `Ubuntu-26.04` (SC-010), the WSL `message-size` bound (research.md R9: record the WSL `stepUnits` value), and Cancel during each action leaves no distro process. Depends on T050, T020.
+- [ ] T068 [US6] Write `tests/wsl/stash-wsl.test.ts`: the Git oracles of US1 to US5 in `Ubuntu-26.04` (SC-010), the WSL `message-size` bound (research.md R9: record the WSL `stepUnits` value), and Cancel during each action leaves no distro process. Add a History stash-rows case: the oracle rows of a stash entry in scope `all` (plan.md D9). Depends on T050, T020.
 - [ ] T069 [US6] Run `bun run test:all` for `tests/wsl/stash-wsl.test.ts`, alone on the host. Control mutation: skip the parent-3 path check; the WSL apply case turns red. Depends on T068.
 
 ---
@@ -260,7 +261,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-015 to FR-019 | T041, T048, T051, T057 |
 | FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076 |
 | FR-023 to FR-025 | T017, T043, T049, T057 |
-| FR-026, FR-027 | T014, T035 to T038, T077 |
+| FR-026, FR-027 | T014, T035 to T038, T068, T077 |
 | FR-028, FR-030, FR-031 | T044, T050 |
 | FR-029 | T018, T045, T059 |
 | FR-032 | T009, T041, T048 |

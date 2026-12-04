@@ -264,7 +264,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 #### History rows
 
-- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the FR-047 set other than `refs/stash` reaches that commit. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
+- **FR-026**: History MUST NOT show parent 2 or parent 3 of a stash entry commit as a row. This holds only when no ref of the FR-047 set other than `refs/stash` reaches that commit. A parent that another parent of the stash commit reaches also shows. The rule MUST use the exact parent IDs of FR-007, never the commit subject.
 - **FR-027**: The newest stash commit MUST keep its row and its `stash` label (002 FR-047).
 
 #### Common rules

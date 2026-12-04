@@ -247,7 +247,7 @@ export class HistoryTopology {
     let parents = length / width - 1;
     if (parents > HISTORY_PARENTS_PER_COMMIT) return PARENTS_LIMIT;
     if (this.stashId >= 0) {
-      if (this.hiddenIds.some((id) => this.equals(id, 0))) return null;
+      for (let h = 0; h < this.hiddenIds.length; h++) if (this.equals(this.hiddenIds[h]!, 0)) return null;
       if (this.equals(this.stashId, 0)) {
         this.stashParentIds ??= Int32Array.from({ length: parents }, (_, p) => this.internAt((p + 1) * this.rawLength));
         parents = this.dropHidden(parents);

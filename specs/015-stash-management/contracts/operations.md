@@ -92,7 +92,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ## Δ17 Changes to the 002 contract
 
 - 002 contract (`specs/002-full-history/contracts/operations.md:163`): "The sidebar does not show it" no longer holds. The sidebar shows the Stashes group (task T003 adds the note).
-- History scope `all` hides parents 2 and 3 of the newest stash commit unless another start reaches them (plan D9). A contradiction gives `HISTORY_CHANGED` reason `topology`. `openHistory` runs no stash read. The first `loadHistory` or `searchHistory` of the view runs the two reads (plan D9 steps 2 and 3). A failed read ends that load or search as a failed walk step does (plan D9 step 8).
+- History scope `all` hides parents 2 and 3 of the newest stash commit unless another start or another parent of that commit reaches them (plan D9). A contradiction gives `HISTORY_CHANGED` reason `topology`. `openHistory` runs no stash read. The first `loadHistory` or `searchHistory` of the view runs the two reads (plan D9 steps 2 and 3). A failed read ends that load or search as a failed walk step does (plan D9 step 8).
 
 ## Contract gaps
 

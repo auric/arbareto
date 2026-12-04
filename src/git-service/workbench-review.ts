@@ -11,6 +11,7 @@ import { APPROVAL_LIFETIME_MS, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, SUBMODULE_U
 import type { OperationEvent } from "../contracts/outcome";
 import { buildRemedyCommand, type RemedyValue } from "../contracts/remedy-command";
 import type { StallRemedy } from "../contracts/submodules";
+import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
 import type { Exclusion } from "./exclusion";
 import { createCollector, PROCESS_LIMITS, RunnerRefusal, type GitExit } from "./git-runner";
@@ -46,9 +47,11 @@ export interface RevertCheckpoint {
 
 // The context of a handler. Its reader also maps an entry of a shown snapshot and reads the workspace. Its runner also sends the `wslFiles` walks.
 // Feature 008 plan.md D3: `comparisons` gives `revert-lines` the retained comparison.
+// Feature 012 data-model §3: `commits` gives the History actions the retained listing entry and the retained patch.
 export type WorkbenchContext = PublishContext & {
   reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection">;
   comparisons: Pick<ComparisonReader, "get">;
+  commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
 };
 
@@ -108,9 +111,11 @@ export interface WorkbenchHandler<A extends WorkbenchAction, B> {
 
 const handlers = new Map<string, WorkbenchHandler<WorkbenchAction, unknown>>();
 
-// The dispatcher of contract Δ3. An action without a handler gets SERVICE_UNAVAILABLE.
-export function registerWorkbenchAction<A extends WorkbenchAction, B>(action: A, handler: WorkbenchHandler<A, B>): void {
+// The dispatcher of contract Δ3. An action without a handler gets SERVICE_UNAVAILABLE. The result puts the earlier handler back.
+export function registerWorkbenchAction<A extends WorkbenchAction, B>(action: A, handler: WorkbenchHandler<A, B>): () => void {
+  const earlier = handlers.get(action);
   handlers.set(action, handler as unknown as WorkbenchHandler<WorkbenchAction, unknown>);
+  return () => void (earlier === undefined ? handlers.delete(action) : handlers.set(action, earlier));
 }
 
 // Contract Δ3 "Common refusals": these actions also run while an operation is in progress. `worktree-remove` checks its own worktree.
@@ -120,7 +125,18 @@ const IN_PROGRESS_ALLOWED: ReadonlySet<string> = new Set(["choose-side", "merget
 // Contract Δ7 "Mutation trust": `config-save` runs no repository program, so it needs no class. `mergetool` takes the class `mergetool`.
 // Every other action takes the class `workbench`.
 // Feature 005 contract Δ7: `delete` and `ignore-save` run no repository program either. Feature 008 contract Δ7: neither do the revert actions.
-const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged"] as const;
+// Feature 012 contract Δ2: a History action holds the 008 marker of its writes. The file actions can delete, and the line actions never delete.
+export const HISTORY_MARKERS = {
+  "history-revert-files": "revert-files",
+  "history-reset-files": "revert-files",
+  "history-cherry-pick-files": "revert-files",
+  "history-reset-to-commit-files": "revert-files",
+  "history-revert-lines": "revert-lines",
+  "history-cherry-pick-lines": "revert-lines",
+} as const satisfies Partial<Record<WorkbenchAction, NonNullable<MutationStarted["action"]>>>;
+export type HistoryAction = keyof typeof HISTORY_MARKERS;
+// Feature 012 contract Δ3: the History actions join the 008 frame, its stale reasons, and its fact refusals.
+const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged", ...(Object.keys(HISTORY_MARKERS) as HistoryAction[])] as const;
 const REVERTS: ReadonlySet<string> = new Set(REVERT_ACTIONS);
 const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS]);
 const classOf = (action: string): "workbench" | "mergetool" | null => (CLASSLESS.has(action) ? null : action === "mergetool" ? "mergetool" : "workbench");
@@ -204,6 +220,7 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
   trust: Trust;
   reader: WorkbenchContext["reader"];
   comparisons: WorkbenchContext["comparisons"];
+  commits: WorkbenchContext["commits"];
   registry: OperationRegistry;
   exclusion: Exclusion;
   respond: (response: Response) => unknown;
@@ -216,7 +233,7 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
 export function createWorkbench(o: WorkbenchOptions) {
   const { registry } = o;
   const now = o.now ?? (() => performance.now());
-  const sources = { reader: o.reader, comparisons: o.comparisons, ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }) };
+  const sources = { reader: o.reader, comparisons: o.comparisons, commits: o.commits, ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }) };
   const tokens = new Map<string, Issued>();
 
   // Contract §9 acceptance order: a consumed token answers the repeat before any other check. So does a token in use by another run.

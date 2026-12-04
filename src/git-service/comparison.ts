@@ -256,7 +256,7 @@ const factsOf = ({ comparisonId: _, hunks, ...rest }: RetainedComparison) => ({ 
 
 // The contract §4 whole-file remedy of an entry. Null for a WSL root without a route, or without a selected Git path.
 export type WholeFileRemedy = { text: string; command: string | null };
-export function wholeFileRemedy(t: Pick<ComparisonTarget, "entry" | "workspace" | "installation"> & { headUnborn: boolean }, path: Uint8Array): WholeFileRemedy | null {
+export function wholeFileRemedy(t: Pick<ComparisonTarget, "workspace" | "installation"> & { entry: Pick<ComparisonTarget["entry"], "category" | "sourcePathBytes">; headUnborn: boolean }, path: Uint8Array): WholeFileRemedy | null {
   const e = t.entry;
   const w = t.workspace;
   const kind = e.category !== "staged" ? "add" : t.headUnborn ? "rm-cached" : "restore-staged";

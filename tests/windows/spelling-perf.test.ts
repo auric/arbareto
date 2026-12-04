@@ -16,6 +16,7 @@ import { GIT } from "../git/git-binary";
 import { printOrigin } from "../origin";
 import { languageFixture } from "../support/language-fixture";
 import { MOD, type Cdp } from "./cdp";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
 import { appEnv, COMMIT_VIEW } from "./installed-app";
 import {
   ACTION_WAIT_MS,
@@ -57,7 +58,7 @@ import { close, ControlType, expand, invoke, toggle } from "./uia";
 import type { CatalogEntry } from "../../src/contracts/dictionaries";
 
 const SAMPLER = printOrigin("../../scripts/windows/measure-ram.ps1", import.meta.dir);
-for (const helper of ["./spelling-app.ts", "../support/language-fixture.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./event-timing.ts", "./spelling-app.ts", "../support/language-fixture.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T042";
 
@@ -85,8 +86,6 @@ const LOAD_POLL_MS = 50;
 const AFTER_MS = 5_000;
 // The page waits for each timed step at most this long. A step past it fails the case.
 const STEP_LIMIT_MS = 60_000;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
-const EVENT_THRESHOLD_MS = 16;
 // The 001 probe interval during a workload (001 plan.md "Responsiveness metrics").
 const PROBE_INTERVAL_MS = 100;
 // User budget decision of 2026-10-27 for SC-009: a p95 counts at least 20 probe inputs, so one slow frame does not decide it.
@@ -135,11 +134,10 @@ function fullMessage(): { text: string; words: number; last: string } {
 // The frame loop runs only while the page is visible (HTML "update the rendering"). The Long Tasks API reports each main thread task above 50 ms.
 const PAGE = `(() => {
   if (window.__t042 !== undefined) return true;
+  ${eventTimingPage("__t042")}
   window.__t042Keys = [];
-  window.__t042Events = [];
   window.__t042Long = [];
   addEventListener('keydown', (e) => window.__t042Keys.push(e.timeStamp), { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t042Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__t042Long.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'longtask' });
   window.__t042 = {
     arm(check, limit, types) {
@@ -205,10 +203,9 @@ function record(what: string, runs: number[], budget?: number): number {
 
 const openWindow = (c: Cdp) => c.evaluate(`(${PAGE}, window.__t042Keys = [], window.__t042Events = [], true)`);
 async function closeWindow(c: Cdp, label: string): Promise<void> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
-  const { keys, events } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[] }>("({ keys: window.__t042Keys, events: window.__t042Events })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
-  console.log(`OBSERVATION ${TASK}: FR-028 ${label}: ${durations.length} inputs, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(durations)}`);
+  const { durations: measured, late } = await keyDurations(c, "__t042");
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
+  console.log(`OBSERVATION ${TASK}: FR-028 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(measured)}`);
   expect(durations.length).toBeGreaterThan(0);
   expect({ label, p95: p95(durations) <= INPUT_P95_MS, max: Math.max(...durations) <= INPUT_MAX_MS }).toEqual({ label, p95: true, max: true });
 }

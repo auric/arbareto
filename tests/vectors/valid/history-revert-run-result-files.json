@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"history-revert-files\",\"counts\":{\"reverted\":2,\"unstaged-only\":0,\"not-changed\":1,\"changed-outside\":0,\"not-started\":1},\"files\":[{\"fileId\":4,\"outcome\":\"not-changed\",\"code\":\"refused\",\"reason\":\"read-only\"},{\"fileId\":9,\"outcome\":\"not-started\"}],\"foldersCreated\":[\"c3JjL25ldw==\"],\"index\":\"published\"}"
+}

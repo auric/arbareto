@@ -17,7 +17,7 @@ import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { close, ControlType, find, findAll, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
@@ -222,7 +222,8 @@ describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () =>
   }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 
-  const discovery = findInstalledApp();
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   if (installed !== null) console.log(`APP ${TASK}: exe=${installed.exe} sha256=${installed.sha256}`);
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());

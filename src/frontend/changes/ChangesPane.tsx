@@ -24,7 +24,7 @@ import { actionName, FOLDER_REASON, MORE_ACTIONS, REVERT_UNSTAGED_LABEL, revertF
 import type { IgnoreTarget } from "../state/workbench";
 import { KIND_TEXTS } from "../resolve/texts";
 import { changeText, EXTRA_ID, extraEntries, LOCAL_EDITS_TOOLTIP, marksOf, STAGE_UNCHANGED } from "./SubmodulePreview";
-import { changesRows, conflictedRows, derivedRequest, folderEntries, formatCount, overLimit, stagedRows, type FilesRequest, type Layout, type TreeRow } from "./file-tree";
+import { changesRows, conflictedRows, derivedRequest, folderEntries, formatCount, markIds, overLimit, stagedRows, type FilesRequest, type Layout, type TreeRow } from "./file-tree";
 
 // plan.md "Task flow and command placement", "Long text", "Keyboard and focus" (Roles, File list, Stage key row), and "Required visible states" (No selection, Empty/clean).
 // Feature 004 plan.md D8, D15 ("Commit view layout", "Virtual tree", "Limited status", "Multi-select", "Row and hunk buttons", "Ignore items"), spec FR-029 to FR-040, FR-045, FR-086.
@@ -626,19 +626,7 @@ export function ChangesPane(props: ChangesPaneProps) {
       // The Conflicted section has no multi-file action, so a mark key selects the row.
       if (list === "conflicted") return void (live.current.selection?.entryId === entry.entryId || live.current.onSelect(entry.entryId));
       const current = shownMarks?.list === list ? shownMarks : null;
-      const base = current?.ids ?? new Set(live.current.selection !== null && visible.some((e) => e.entryId === live.current.selection!.entryId) ? [live.current.selection.entryId] : []);
-      const anchor = current !== null ? current.anchor : (live.current.selection?.entryId ?? entry.entryId);
-      let ids: Set<string>;
-      if (mode === "toggle") {
-        ids = new Set(base);
-        if (ids.has(entry.entryId)) ids.delete(entry.entryId);
-        else ids.add(entry.entryId);
-      } else {
-        const a = anchor === null ? -1 : visible.findIndex((e) => e.entryId === anchor);
-        const b = visible.findIndex((e) => e.entryId === entry.entryId);
-        ids = new Set(a < 0 ? [entry.entryId] : visible.slice(Math.min(a, b), Math.max(a, b) + 1).map((e) => e.entryId));
-      }
-      const next = mode === "toggle" ? entry.entryId : anchor;
+      const { ids, anchor: next } = markIds(current, live.current.selection?.entryId ?? null, entry.entryId, mode, visible.map((e) => e.entryId));
       setMarked({ list, keys: new Set([...ids].flatMap((id) => keyOf(id) ?? [])), anchor: next === null ? null : keyOf(next) });
       if (live.current.selection?.entryId !== entry.entryId && ids.has(entry.entryId)) live.current.onSelect(entry.entryId);
     },

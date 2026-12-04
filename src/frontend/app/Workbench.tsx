@@ -38,7 +38,8 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "../components/ui/menubar";
-import { CommitChanges, HISTORY_PANES } from "../history/CommitChanges";
+import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/CommitChanges";
+import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { HistoryList, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
@@ -411,19 +412,20 @@ function noDecisionText(state: RequestState): string {
 }
 
 /** Feature 008 plan.md D12: a revert review with REVERT_CHECKING. A refusal opens the status area with its reason lines. */
-function trackRevertReview(staging: Staging, label: string, files: number, send: Parameters<typeof trackOperation>[2], refusal: (response: BridgeResponse) => string[]) {
+function trackRevertReview(staging: Staging, label: string, files: number, send: Parameters<typeof trackOperation>[2], refusal: (response: BridgeResponse) => string[], heading = REVERT_UNAVAILABLE(label)) {
   const texts: [string, string, string] = [label, "Reverting", label];
   const ended = (response: BridgeResponse): Partial<StatusOperation> => {
     if (response.state === "succeeded" || response.state === "canceled") return response.state === "succeeded" ? { outcome: "" } : {};
-    return { texts: [label, "Reverting", REVERT_UNAVAILABLE(label)], outcome: REVERT_UNAVAILABLE(label), lines: refusal(response), opens: true };
+    return { texts: [label, "Reverting", heading], outcome: heading, lines: refusal(response), opens: true };
   };
   return trackOperation("runWorkbench", undefined, send, (op) => staging.onOperation({ ...op, texts, ...(op.response === null ? { running: REVERT_CHECKING(files) } : ended(op.response)) }));
 }
-/** Feature 008 plan.md D12: a revert run with REVERT_PROGRESS and REVERT_RECONCILING. `outcome` gives the result line and the lines of the status area. */
-async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench", response: BridgeResponse) => void, repositoryId: string, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined) {
+/** Feature 008 plan.md D12: a revert run with REVERT_PROGRESS and REVERT_RECONCILING. `outcome` gives the result line and the lines of the status area. `text` replaces REVERT_PROGRESS (feature 012 forward and reset runs). */
+async function trackRevertRun(staging: Staging, ended: (operation: "runWorkbench", response: BridgeResponse) => void, repositoryId: string, token: string, label: string, outcome: (response: BridgeResponse) => { text: string; lines: string[] } | undefined, text: string | null = null) {
   const report = (op: StatusOperation) => {
     const counters = op.progress?.phase === "revert-files" ? op.progress.counters : {};
-    const running = op.progress?.state === "reconciling" ? { running: REVERT_RECONCILING } : counters.fileIndex === undefined || counters.fileCount === undefined ? {} : { running: REVERT_PROGRESS(counters.fileIndex, counters.fileCount) };
+    const running =
+      op.progress?.state === "reconciling" ? { running: REVERT_RECONCILING } : text !== null ? { running: text } : counters.fileIndex === undefined || counters.fileCount === undefined ? {} : { running: REVERT_PROGRESS(counters.fileIndex, counters.fileCount) };
     const result = op.response === null ? undefined : outcome(op.response);
     staging.onOperation({ ...op, texts: [label, "Reverting", label], ...running, ...(result === undefined ? {} : { outcome: result.text, ...(result.lines.length === 0 ? {} : { lines: result.lines, opens: true }) }) });
   };
@@ -925,6 +927,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       },
       // The view opens only while a repository is open (`createRequests` `history.open`).
       () => requests.target()!,
+      undefined,
+      requests.readsSettled,
     );
     const store = createWorkbench({
       bridge: { readBranches: (target, onProgress) => bridge.readBranches(target, onProgress) },
@@ -941,6 +945,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         cancel: (payload) => bridge.cancel(payload),
       },
       () => requests.target()!,
+      requests.readsSettled,
     );
     // Feature 005 plan.md D15 "State": the ignore editor of the Commit view.
     const ignore = createIgnoreEditor({
@@ -1577,7 +1582,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   useEffect(() => {
     const handle = createShortcutHandler();
     const onKey = (event: KeyboardEvent) => {
-      const { requests, menuOpen, modalOpen, switcherOpen } = live.current;
+      const { menuOpen, modalOpen, switcherOpen } = live.current;
       // The commit tray handles Ctrl+Enter.
       const action = handle(event, { messageField: null, comparisonPane: comparisonPane.current, modalOpen, menuOpen: menuOpen !== null || switcherOpen, commitEnabled: false });
       if (!action) return;
@@ -1762,7 +1767,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const fit = { client, textScale, density: preferences.density, bandRows, statusArea: 0 };
   const remembered = { ...fit, fileBand: panes.fileBand ?? band.default, tray: panes.tray ?? tray.default };
   const clamped = clampPanes({ ...remembered, dock: panes.commitDock ?? undefined });
-  const history = historyFit(fit);
+  const history = historyFit({ ...fit, referencesShown });
   const content = workArea - bandRows * m.bandRow;
   const detailsBounds = dockBounds("details", { width: client.width, available: content, density: preferences.density, textScale });
   const resizable = profile !== "constrained";
@@ -1920,6 +1925,27 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     toolbarSuccess,
     onToolbarSuccess: (entryId) => setToolbarSuccess({ entryId }),
   };
+  // Feature 012 plan.md D10: the History revert actions bind the shown status read (research.md R6, T029).
+  // Without a read, or while a status page or the reconcile read is not complete, the 008 busy reason blocks them and no review starts.
+  const historyRepository = state.repository === null || workspace === null ? null : { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation };
+  const historyRevert: HistoryRevert | undefined =
+    state.repository === null
+      ? undefined
+      : {
+          reason: running ? RUNNING_REASON : workspace === null ? BLOCKED_TEXT.loading : stagingBlocked !== null ? BLOCKED_TEXT[stagingBlocked] : deleteBlock(workspace.operationState, conflicted),
+          quiet: running,
+          review: async (payload, label, files, refusal) => {
+            if (historyRepository === null || workspace === null) return null;
+            setPaneStatus(null);
+            const full = { ...payload, snapshotId: workspace.snapshotId } as Parameters<Staging["bridge"]["reviewWorkbench"]>[1];
+            const response = await trackRevertReview(staging, label, files, (onProgress) => bridge.reviewWorkbench(historyRepository, full, onProgress), refusal, unavailableText(payload.action));
+            const result = response.result as { action?: unknown; workbenchToken?: unknown; plan?: unknown } | undefined;
+            return response.state === "succeeded" && result?.action === payload.action && typeof result.workbenchToken === "string" && result.plan !== undefined ? { token: result.workbenchToken, plan: result.plan } : null;
+          },
+          run: async (action, token, label, outcome) =>
+            historyRepository === null ? null : trackRevertRun(staging, (operation, response) => store.ended(operation, response, action), historyRepository.repositoryId, token, label, outcome, runningText(action)),
+          onStatus: setPaneStatus,
+        };
   const pane: WorkbenchPaneProps = {
     state,
     requests,
@@ -2141,6 +2167,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 onPanes={(next) => setHistoryPanes((p) => ({ ...p, ...next }))}
                 onTrust={() => approveTrust("read")}
                 submodules={view === "history" ? submoduleReader : undefined}
+                revert={historyRevert}
                 onBlame={(request) => {
                   blameReturn.current = null;
                   inspection.openBlame(request);
@@ -2181,8 +2208,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // 005 plan.md D3 "Layout" (012 T088): the open constrained Changes tab gets the height below the history list minimum, so the diff has a definite height.
   // 012 T090: the list then shrinks toward one row while the Dock is below `changesDockMin`. CSS `min-height` wins over `max-height`.
   // 001 plan.md "Constrained sizes" (012 T089): with the Commit tab, the Dock keeps its content height until the list reaches that minimum.
-  const detailsInDock = constrained && !docked && !blameOpen && panel === "details" && kept !== null && pushPanel === null;
-  const changesOpen = detailsInDock && detailsTab === "changes";
+  // 012 T092: the blame view shows the details of the selected blame line in the Dock, so the T089 rule applies there too.
+  const detailsInDock = constrained && !docked && pushPanel === null && (blameOpen ? lineOid !== null : panel === "details" && kept !== null);
+  const changesOpen = detailsInDock && !blameOpen && detailsTab === "changes";
   const listFloor = m.paneHeading + history.listMin;
   const refsSidebar = (
     <SidebarAfter

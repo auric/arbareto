@@ -337,8 +337,10 @@ test("the attribute, line-ending, and empty-tree reads are exact", () => {
   expect(commands.lineEndingArgs()).toEqual([...R, "ls-files", "--eol", "-z"]);
   expect(commands.emptyTreeArgs()).toEqual([...R, "hash-object", "-t", "tree", "--stdin"]);
 });
+// Feature 012 research.md R5: the two review writers are the only `hash-object` arrays with `-w`.
 test("`hash-object` arrays hold `--stdin` and never `-w`, and `hash-object -t tree --stdin` exists", () => {
-  const hashes = [...builderArrays(), commands.blobHashProofArgs("a.txt")].filter((args) => args.includes("hash-object"));
+  const writers = [commands.rawBlobWriteArgs(), commands.blobWriteArgs("a.txt")].map((args) => args.join("\0"));
+  const hashes = [...builderArrays(), commands.blobHashProofArgs("a.txt")].filter((args) => args.includes("hash-object") && !writers.includes(args.join("\0")));
   expect(hashes.length).toBeGreaterThanOrEqual(3);
   expect(hashes.some((args) => args.includes("-t") && args.includes("tree") && args.includes("--stdin"))).toBe(true);
   for (const args of hashes) {
@@ -375,6 +377,25 @@ test("the T104 mutation arrays are exact, and the ls-tree read takes one full co
     expect(args.join("\0")).not.toContain("GIT_INDEX_FILE");
   }
 });
+// Feature 012 contract Δ3: the review writers, `merge-file`, the attributes with `merge`, the flagged index read of paths, and the `merge.renormalize` read.
+test("the feature 012 review arrays are exact", () => {
+  const N = "--no-lazy-fetch";
+  expect(commands.mergeFileArgs(SHA1, SHA1, SHA1, "sha1")).toEqual([N, "merge-file", "--object-id", "--diff-algorithm=histogram", SHA1, SHA1, SHA1]);
+  expect(commands.mergeFileArgs(SHA256, SHA256, SHA256, "sha256")).toEqual([N, "merge-file", "--object-id", "--diff-algorithm=histogram", SHA256, SHA256, SHA256]);
+  for (const oid of ["HEAD", SHA256, "--all", ""]) expect(() => commands.mergeFileArgs(SHA1, oid, SHA1, "sha1")).toThrow(TypeError);
+  expect(commands.blobWriteArgs("--output=x")).toEqual([...R, "hash-object", "-w", "--stdin", "--path=--output=x"]);
+  expect(commands.rawBlobWriteArgs()).toEqual([N, "hash-object", "-w", "--no-filters", "--stdin"]);
+  const attributes = ["filter", "diff", "text", "eol", "crlf", "working-tree-encoding", "ident", "merge"];
+  expect(commands.mergeAttributeArgs()).toEqual([...R, "check-attr", "-z", "--stdin", ...attributes]);
+  expect(commands.cachedMergeAttributeArgs()).toEqual([...R, "check-attr", "--cached", "-z", "--stdin", ...attributes]);
+  expect(commands.indexEntryPathArgs(["-rf", "a b.txt"])).toEqual([...R, "ls-files", "-z", "--stage", "-v", "--", "-rf", "a b.txt"]);
+  expect(commands.renormalizeArgs()).toEqual([N, "--no-optional-locks", "config", "get", "--type=bool", "-z", "merge.renormalize"]);
+  for (const path of ["", "a\0b"]) {
+    expect(() => commands.blobWriteArgs(path)).toThrow(TypeError);
+    expect(() => commands.indexEntryPathArgs([path])).toThrow(TypeError);
+  }
+});
+
 // T199: the contract §4 "File staging" step 5 forms and the "Blob proof" reads. The update steps read their input on stdin.
 test("the T199 file-staging arrays and blob proofs are exact", () => {
   const N = "--no-lazy-fetch";

@@ -8,8 +8,8 @@ import { describe, expect, test } from "bun:test";
 import wslProcess from "../../src/contracts/wsl-process.json";
 import { WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
-import { commandLineUnits, exitKind, firstEnd, isDeadlineStop, settleSteps, wslCommandLineUnits, type EnvironmentPolicy, type GitExit, type WslLaunch } from "../../src/git-service/git-runner";
-import { gitlinkPatchArgs } from "../../src/git-service/commands";
+import { commandLineUnits, exitKind, firstEnd, isDeadlineStop, settleSteps, unitBatches, wslCommandLineUnits, type EnvironmentPolicy, type GitExit, type WslLaunch } from "../../src/git-service/git-runner";
+import { gitlinkPatchArgs, indexEntryPathArgs, statusArgs } from "../../src/git-service/commands";
 import { gitlinkBatches } from "../../src/git-service/submodule-review";
 
 printOrigin("../../src/git-service/git-runner.ts", import.meta.dir);
@@ -116,4 +116,70 @@ describe("firstEnd and settleSteps (T399)", () => {
     sibling.resolve(1);
     expect(await run).toEqual({ end: "X" });
   });
+});
+
+// Feature 012 T046: `unitBatches` keeps a running unit total. The oracle is the earlier builder, which measured each grown batch again.
+describe("unitBatches (contract §6 \"Process fields\")", () => {
+  function recount(groups: readonly string[][], units: (texts: string[]) => number): string[][] | number {
+    const batches: string[][] = [];
+    for (const [i, texts] of groups.entries()) {
+      const last = batches.at(-1);
+      if (last !== undefined && units([...last, ...texts]) <= WINDOWS_COMMAND_LINE_UNITS) last.push(...texts);
+      else if (units(texts) <= WINDOWS_COMMAND_LINE_UNITS) batches.push([...texts]);
+      else return i;
+    }
+    return batches;
+  }
+  const routes: [string, (texts: string[]) => number][] = [
+    ["windows ls-files", (texts) => commandLineUnits(String.raw`C:\Program Files\Git\cmd\git.exe`, indexEntryPathArgs(texts))],
+    ["windows status", (texts) => commandLineUnits(String.raw`C:\Program Files\Git\cmd\git.exe`, [...statusArgs(), "--", ...texts])],
+    ["wsl ls-files", (texts) => wslCommandLineUnits(LAUNCH, OPERATION, "read", "", ROOT, indexEntryPathArgs(texts))],
+    ["wsl status", (texts) => wslCommandLineUnits({ ...LAUNCH, noexpand: false }, OPERATION, "read", "", ROOT, [...statusArgs(), "--", ...texts])],
+  ];
+  // Pieces with quote and backslash costs, letters outside the BMP, and Cyrillic letters.
+  const PIECES = ["a", "dir/", " ", "\t", '"', "\\", "\\\\", 'x\\"', "\u{1F600}", "\u0444\u0430\u0439\u043B", "\u00E9", "n".repeat(40)];
+  function random(seed: number) {
+    let state = seed >>> 0;
+    return (n: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % n;
+    };
+  }
+  function path(next: (n: number) => number): string {
+    const parts = Array.from({ length: 1 + next(12) }, () => PIECES[next(PIECES.length)]!);
+    // A trailing backslash run doubles only before a closing quote.
+    return `p${next(1000)}/${parts.join("")}${next(4) === 0 ? "\\\\" : ""}`;
+  }
+  const sets: string[][][] = [];
+  for (let seed = 1; seed <= 60; seed++) {
+    const next = random(seed);
+    const size = [5, 400, 1500][seed % 3]!;
+    sets.push(Array.from({ length: size }, () => (seed % 4 === 0 ? [path(next), path(next)] : [path(next)])));
+  }
+
+  for (const [route, units] of routes)
+    test(`${route}: the running total gives the batches of the full recount for 60 path sets`, () => {
+      for (const groups of sets) expect(unitBatches(groups, units)).toEqual(recount(groups, units));
+    });
+
+  for (const [route, units] of routes)
+    test(`${route}: a batch that ends at the bound - 1, the bound, and the bound + 1 splits as the full recount splits`, () => {
+      const head = Array.from({ length: 300 }, (_, i) => [`h${i}/${"m".repeat(60)} \u{1F600}`]);
+      const one = recount(head, units) as string[][];
+      const used = units(one.at(-1)!);
+      const counts: number[] = [];
+      for (const delta of [-1, 0, 1]) {
+        // `units` grows by the path length plus one separator for a plain path.
+        const room = WINDOWS_COMMAND_LINE_UNITS - used - 1 + delta;
+        const groups = [...head, [`t/${"z".repeat(Math.max(1, room - 2))}`]];
+        const old = recount(groups, units);
+        expect({ delta, batches: unitBatches(groups, units) }).toEqual({ delta, batches: old });
+        counts.push((old as string[][]).length);
+      }
+      // The bound itself still fits, and one unit more starts a new batch.
+      expect(counts).toEqual([one.length, one.length, one.length + 1]);
+      const wide = [["a"], [`w/${"z".repeat(WINDOWS_COMMAND_LINE_UNITS)}`]];
+      expect(unitBatches(wide, units)).toBe(1);
+      expect(recount(wide, units)).toBe(1);
+    });
 });

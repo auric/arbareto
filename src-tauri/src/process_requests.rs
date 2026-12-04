@@ -1336,9 +1336,11 @@ impl ProcessRequests {
         let operation_id = parsed.operation_id;
         let mut state = self.state();
         check_active(&state, operation_id)?;
-        // The operation holds a `started` marker of action `delete-files`.
-        if state.started.get(operation_id) != Some(&Mutation::DeleteFiles) {
-            return Err(INVALID);
+        // The operation holds a `started` marker of action `delete-files`, or `revert-files` for `permanent` (feature 012 Δ6).
+        match (state.started.get(operation_id), parsed.mode) {
+            (Some(Mutation::DeleteFiles), _)
+            | (Some(Mutation::RevertFiles), file_delete::Mode::Permanent) => {}
+            _ => return Err(INVALID),
         }
         let repository = state
             .repositories
@@ -14816,6 +14818,54 @@ pub(crate) mod tests {
         assert!(file.exists());
         let operation = uuid();
         harness.started_as(&operation, Mutation::DeleteFiles, &workspace);
+        let call = uuid();
+        harness.send(file_delete_body(
+            &call,
+            &operation,
+            &workspace.repository,
+            "permanent",
+            entries,
+            json!([]),
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "fileDelete", "callId": call, "entries": [{ "result": "deleted" }], "folders": [] })
+        );
+        assert!(!file.exists(), "the checked file went");
+    }
+
+    /// Feature 012 contract Δ6: `permanent` also passes under `revert-files`; `recycle` keeps `delete-files` only.
+    #[test]
+    fn a_file_delete_permanent_passes_under_the_revert_files_marker() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let file = workspace.worktree.join("added.txt");
+        std::fs::write(&file, b"added\n").expect("file");
+        let entries = json!([{ "path": file.to_str().expect("path"), "expected": file_fact_of(b"added\n", &file) }]);
+        for (mutation, mode) in [
+            (Mutation::RevertLines, "permanent"),
+            (Mutation::RevertFiles, "recycle"),
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let call = uuid();
+            harness.send(file_delete_body(
+                &call,
+                &operation,
+                &workspace.repository,
+                mode,
+                entries.clone(),
+                json!([]),
+            ));
+            assert_eq!(
+                harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{mutation:?} {mode}"
+            );
+            assert!(file.exists());
+        }
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::RevertFiles, &workspace);
         let call = uuid();
         harness.send(file_delete_body(
             &call,

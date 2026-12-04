@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { delimiter, join, resolve } from "node:path";
 import { SUBMODULE_UPDATE_CEILING_MS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
-import { FIXTURE_HOME, fixtureDir, useFixtureRoot } from "./fixture-root";
+import { FIXTURE_HOME, fixtureDir, useFixtureRoot, WINDOWS_NAME, WINDOWS_PATH_NAMES, windowsAbsoluteName } from "./fixture-root";
 import { put, writeIndex } from "./fixtures";
 import { nativeEnv } from "./remote-fixtures";
 import { workingFileDigests } from "./git-oracle";
@@ -354,7 +354,7 @@ caseTest(TASK, "FR-093: without a merge.tool value, Open in merge tool gives no-
 caseTest("T181", "Windows path names: a conflicted index name with \\, a drive prefix, an absolute name, or .. gives path before the stage read", [...SHELL, "windows-path-rules"], async () => {
   const f = build("merge");
   const oid = git(f, ["hash-object", "-w", "--stdin"], [0], "one\n").stdout.toString().trim();
-  const names = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${f.dir.replaceAll("/", "\\")}\other`];
+  const names = [...WINDOWS_PATH_NAMES, WINDOWS_NAME.dotDot, "..", windowsAbsoluteName(f.dir)];
   writeIndex(resolve(f.dir, text(f, ["rev-parse", "--git-path", "index"]).trim()), names.flatMap((name) => ([1, 2, 3] as const).map((stage) => ({ name, oid, stage }))));
   await withSync("t181-resolve-names", async (service) => {
     const r = await open(service, f);

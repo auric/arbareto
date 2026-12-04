@@ -176,7 +176,8 @@ export function dockBounds(panel: Panel, input: PaneInput): Bounds {
   return { min, max, default: clamp(preferred, min, max) };
 }
 
-export type FitInput = { client: Size; textScale: number; density: Density; bandRows: number; statusArea: number };
+/** `referencesShown` is the state of the constrained references section. Only `historyFit` reads it. */
+export type FitInput = { client: Size; textScale: number; density: Density; bandRows: number; statusArea: number; referencesShown?: boolean };
 /** `dock` is the remembered commit panel height. Without it, the commit panel default applies. */
 export type ClampInput = FitInput & { fileBand: number; tray: number; dock?: number };
 /** `list` and `dock` exist in the wide and narrow profiles. `scrolls` is true only when the constrained work area cannot hold the reduced pane minima. */
@@ -242,8 +243,11 @@ export function clampPanes(input: ClampInput): ClampResult {
 export function historyFit(input: FitInput): { listMin: number; scrolls: boolean } {
   const m = metrics(input.density, input.textScale);
   if (chooseProfile(input.client, input.textScale, input.density) !== "constrained") return { listMin: m.row, scrolls: false };
-  const content = constrainedContent(input, m);
-  const fixed = m.referencesCollapsed + m.paneHeading + m.commitDetailsMin;
+  // 012 T093: a shown band can take its wrapper cap of two band rows (Workbench.tsx `notice-band`), its border and wrapped rows included.
+  const content = constrainedContent({ ...input, bandRows: input.bandRows > 0 ? 2 : 0 }, m);
+  // 012 T091: the 1 is the header bottom border (`border-b` in Workbench.tsx). The expanded references section takes at most `reducedPaneMin`, its border included.
+  // 012 T093: the collapsed references section is its heading row plus its 1 px `border-b`.
+  const fixed = 1 + (input.referencesShown ? m.reducedPaneMin : m.referencesCollapsed + 1) + m.paneHeading + m.commitDetailsMin;
   const listMin = clamp(content - fixed, m.row, m.constrainedListMin);
   return { listMin, scrolls: fixed + listMin > content };
 }

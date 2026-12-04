@@ -10,6 +10,7 @@ import { ReadCommitChangesResult, ReadCommitFileResult } from "../../src/contrac
 import { COMMIT_CHANGES_RESULT_BYTES, GIT_PROCESS_DEADLINE_MS, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { recheckArgs } from "../../src/git-service/commands";
 import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
+import { registerWorkbenchAction } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { once, siblingDeadline } from "./service-harness";
 import { FIXTURE_ROOT, fixturePath, serviceEnv, useFixtureRoot } from "./fixture-root";
@@ -69,6 +70,7 @@ interface Changes {
 interface CommitFile {
   changesId: string;
   fileId: number;
+  patchId: string;
   facts: { rename?: { oldPath: string; score: number }; mode?: { old: string; new: string }; submodule?: { old: string | null; new: string | null }; typeChange?: { old: string; new: string } };
   binary: boolean;
   patch: string | null;
@@ -527,6 +529,80 @@ describe("read gate, Cancel, and the deadline (contract Δ3, Δ7, plan.md D2)", 
       const ok = (await readChanges(service, v, built.oids.normal!)).result!;
       await readFile(service, v, ok.changesId, 0);
       expect(service.runner.calls.filter(isDiffTree).every((c) => c.limits?.deadlineMs === GIT_PROCESS_DEADLINE_MS)).toBe(true);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// Feature 012 T011: contract Δ3 `patchId` and Δ8. A test handler of `history-revert-lines` reads the retained patch through the review context `commits` (data-model §3).
+type Retained = { patchId: string; section: string | null };
+async function retainedOf(service: Service, v: Viewed, changesId: string, fileId: number): Promise<Retained | undefined> {
+  let seen: { value: Retained | undefined } | null = null;
+  const restore = registerWorkbenchAction("history-revert-lines", {
+    async observe(ctx, p) {
+      const shown = ctx.commits.shown(p.changesId, p.fileId);
+      seen = { value: shown === undefined ? undefined : { patchId: shown.patchId, section: shown.section === null ? null : Buffer.from(shown.section).toString("base64") } };
+      return { refused: "UNKNOWN_TARGET" };
+    },
+    started: () => "revert-lines",
+    run: async () => {},
+  });
+  try {
+    const payload = { action: "history-revert-lines", snapshotId: crypto.randomUUID(), changesId, fileId, patchId: crypto.randomUUID(), hunk: 0 };
+    const response = await service.request("reviewWorkbench", payload, { repositoryId: v.repositoryId, repositoryGeneration: v.repositoryGeneration });
+    expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "UNKNOWN_TARGET" });
+  } finally {
+    restore();
+  }
+  if (seen === null) throw new Error("the review did not reach the handler");
+  return (seen as { value: Retained | undefined }).value;
+}
+
+describe("readCommitFile patchId and the retained patch (feature 012 T011, contract Δ3, Δ8)", () => {
+  caseTest("T011", "each read gives a new patchId and retains its section, a later read replaces both, a patch-less read retains no section, and a dropped listing drops its patches", SHELL, () =>
+    withService("t011-patch", async (service) => {
+      const built = buildHistory(gitPath(), "t011-patch");
+      const v = await viewOf(service, built.repo);
+      const changes = (await readChanges(service, v, built.oids.normal!)).result!;
+      const text = changes.files.find((f) => f.kind === "file" && f.status === "modified")!;
+      expect(await retainedOf(service, v, changes.changesId, text.fileId)).toBeUndefined();
+      const first = (await readFile(service, v, changes.changesId, text.fileId)).result!;
+      expect(first.patch).not.toBeNull();
+      expect(await retainedOf(service, v, changes.changesId, text.fileId)).toEqual({ patchId: first.patchId, section: first.patch });
+      const second = (await readFile(service, v, changes.changesId, text.fileId)).result!;
+      expect(second.patchId).not.toBe(first.patchId);
+      expect(await retainedOf(service, v, changes.changesId, text.fileId)).toEqual({ patchId: second.patchId, section: second.patch });
+
+      // Contract Δ8: a new `readCommitChanges` of the view drops the older listing and its patches.
+      const binary = (await readChanges(service, v, built.oids.binary!)).result!;
+      expect(await retainedOf(service, v, changes.changesId, text.fileId)).toBeUndefined();
+      const bin = binary.files.find((f) => Buffer.from(f.pathBytes, "base64").toString("utf8") === "bin.dat")!;
+      const binRead = (await readFile(service, v, binary.changesId, bin.fileId)).result!;
+      expect({ binary: binRead.binary, patch: binRead.patch }).toEqual({ binary: true, patch: null });
+      expect(await retainedOf(service, v, binary.changesId, bin.fileId)).toEqual({ patchId: binRead.patchId, section: null });
+
+      // A History refresh with a new view releases the old view, and the release drops its listing (005 contract Δ8).
+      expect((await service.request("openHistory", { scope: "all" }, { repositoryId: v.repositoryId, repositoryGeneration: v.repositoryGeneration })).state).toBe("succeeded");
+      expect(await retainedOf(service, v, binary.changesId, bin.fileId)).toBeUndefined();
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Feature 012 T068 (contract Δ3, Δ5): each listing keeps only the patch of its last read.
+  caseTest("T068", "a read of a second file drops the retained patch of the first, and a review with the first patchId gives STALE_SELECTION", SHELL, () =>
+    withService("t068-patch", async (service) => {
+      const built = buildHistory(gitPath(), "t068-patch");
+      const v = await viewOf(service, built.repo);
+      const changes = (await readChanges(service, v, built.oids.normal!)).result!;
+      const [one, two] = changes.files.filter((f) => f.kind === "file");
+      const first = (await readFile(service, v, changes.changesId, one!.fileId)).result!;
+      expect(await retainedOf(service, v, changes.changesId, one!.fileId)).toEqual({ patchId: first.patchId, section: first.patch });
+      const second = (await readFile(service, v, changes.changesId, two!.fileId)).result!;
+      expect({ one: await retainedOf(service, v, changes.changesId, one!.fileId), two: await retainedOf(service, v, changes.changesId, two!.fileId) }).toEqual({ one: undefined, two: { patchId: second.patchId, section: second.patch } });
+      const read = await service.readWorkspace(v.repositoryId);
+      const payload = { action: "history-revert-lines", snapshotId: read.result!.snapshotId, changesId: changes.changesId, fileId: one!.fileId, patchId: first.patchId, hunk: 0 };
+      const response = await service.request("reviewWorkbench", payload, { repositoryId: v.repositoryId, repositoryGeneration: read.result!.generation });
+      expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "STALE_SELECTION" });
     }),
     TIMEOUT_MS,
   );

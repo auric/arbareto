@@ -240,12 +240,12 @@ function sectionNames(section: Uint8Array): [Uint8Array, Uint8Array] | null {
 }
 
 // One `--numstat -z` record: the counts, then `<path> NUL`, or `NUL <old> NUL <new> NUL` for a rename (git-diff(1) "Other diff formats").
-interface NumstatRecord {
+export interface NumstatRecord {
   binary: boolean;
   names: [Uint8Array, Uint8Array];
 }
 const COUNTS = /^(?:(-)\t-|(?:0|[1-9][0-9]*)\t(?:0|[1-9][0-9]*))\t/;
-function numstatRecords(raw: Uint8Array): NumstatRecord[] | null {
+export function numstatRecords(raw: Uint8Array): NumstatRecord[] | null {
   const records: NumstatRecord[] = [];
   for (let at = 0; at < raw.length; ) {
     const counts = COUNTS.exec(latin1(raw.subarray(at, at + 48)));
@@ -278,7 +278,7 @@ function numstatRecords(raw: Uint8Array): NumstatRecord[] | null {
 const below = (name: Uint8Array, prefixes: readonly Uint8Array[]) => prefixes.some((p) => name.length > p.length + 1 && name[p.length] === SLASH && Buffer.compare(name.subarray(0, p.length), p) === 0);
 
 // The sections of the entry itself, after the drop of the sections below its paths. Null for a section with another path.
-function ownOf<T>(items: readonly T[], names: (item: T) => [Uint8Array, Uint8Array] | null, entry: RawEntry): T[] | null {
+export function ownOf<T>(items: readonly T[], names: (item: T) => [Uint8Array, Uint8Array] | null, entry: RawEntry): T[] | null {
   const want: [Uint8Array, Uint8Array] = [entry.oldPath ?? entry.path, entry.path];
   const prefixes = entry.oldPath === undefined ? [entry.path] : [entry.path, entry.oldPath];
   const own: T[] = [];
@@ -312,12 +312,21 @@ export interface Listing {
   oid: string;
   // The parent index of the request.
   parent: number;
+  // Feature 012 data-model §7 `parent`: the parent count of the commit.
+  parents: number;
   // The parent or the empty tree. Null for the base `shallow`.
   base: string | null;
   objectFormat: ObjectFormat;
   // The raw records that the result shows, and the start offset of each record with the end of the last one.
   raw: Uint8Array;
   offsets: Uint32Array;
+  // Feature 012 contract Δ3, Δ5, and Δ8: the patch section of the last `readCommitFile` of the listing, by its `fileId`. Null: that read sent no patch.
+  shown: Map<number, Shown>;
+}
+
+export interface Shown {
+  patchId: string;
+  section: Uint8Array | null;
 }
 
 export interface CommitTarget {
@@ -386,7 +395,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     const w = t.workspace;
     drop(target.viewId);
     try {
-      const listing: Omit<Listing, "base" | "raw" | "offsets"> = { changesId: crypto.randomUUID(), repositoryId: w.repositoryId, viewId: target.viewId, oid: target.oid, parent, objectFormat: w.objectFormat };
+      const listing: Omit<Listing, "base" | "raw" | "offsets"> = { changesId: crypto.randomUUID(), repositoryId: w.repositoryId, viewId: target.viewId, oid: target.oid, parent, parents: target.parents.length, objectFormat: w.objectFormat, shown: new Map() };
       const parents = [...target.parents];
       const value = (base: object, files: unknown[], completeness: object) => ({ changesId: listing.changesId, viewId: target.viewId, oid: target.oid, parents, base, files, completeness });
       // Plan.md D3 step 3: a root that the view shallow set holds runs no command.
@@ -492,7 +501,14 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     if ("refused" in found) return { result: "failed", code: found.refused };
     const { listing, entry } = found;
     const facts = factsOf(entry);
-    const value = (binary: boolean, patch: string | null, completeness: object, remedy?: object) => ({ changesId, fileId, facts, binary, patch, completeness, ...(remedy === undefined ? {} : { remedy }) });
+    // Feature 012 contract Δ3 and Δ5: each read gives a new `patchId` and drops every retained patch of the listing first. A read without a result value leaves none.
+    listing.shown.clear();
+    const patchId = crypto.randomUUID();
+    const value = (binary: boolean, patch: Uint8Array | null, completeness: object, remedy?: object) => {
+      // Contract Δ8: the patch stays only with a listing that the service still retains. A copy, so it does not keep the output buffer.
+      if (byId.get(changesId) === listing) listing.shown.set(fileId, { patchId, section: patch === null ? null : patch.slice() });
+      return { changesId, fileId, patchId, facts, binary, patch: patch === null ? null : b64(patch), completeness, ...(remedy === undefined ? {} : { remedy }) };
+    };
     // Contract Δ3: an argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
     const names = (entry.kind === "submodule" ? [] : entry.oldPath === undefined ? [entry.path] : [entry.path, entry.oldPath]).map((p) => {
       try {
@@ -540,7 +556,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
         return { result: "failed", code: "MALFORMED_GIT_OUTPUT" };
       }
       // Data-model §2: a pure rename or mode change without a hunk sends no patch.
-      return { result: "succeeded", value: value(false, parsed.patch.hunks.length === 0 ? null : b64(section), { state: "complete" }) };
+      return { result: "succeeded", value: value(false, parsed.patch.hunks.length === 0 ? null : section, { state: "complete" }) };
     } catch (error) {
       if (error instanceof Stop) return error.outcome;
       throw error;
@@ -552,6 +568,10 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     readCommitFile,
     // The retained entry, for the acceptance checks of `readCommitFile` and `readBlame`.
     entry: entryOf,
+    // Feature 012 data-model §3: the retained patch of the last read of `fileId`. A dropped listing drops its patches.
+    shown: (changesId: string, fileId: number): Shown | undefined => byId.get(changesId)?.shown.get(fileId),
+    // Feature 012 data-model §3: the retained listing, for its commit, base, and parent.
+    listing: (changesId: string): Listing | undefined => byId.get(changesId),
     submoduleRecord,
     // Contract Δ8: a new call or a view release drops the listing of that view.
     dropView: drop,

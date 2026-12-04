@@ -973,6 +973,173 @@
       "properties": {
         "action": {
           "type": "string",
+          "enum": [
+            "history-revert-files",
+            "history-reset-files",
+            "history-revert-lines",
+            "history-cherry-pick-files",
+            "history-reset-to-commit-files",
+            "history-cherry-pick-lines"
+          ]
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "reverted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "unstaged-only": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "not-changed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "changed-outside": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "not-started": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            }
+          },
+          "required": [
+            "reverted",
+            "unstaged-only",
+            "not-changed",
+            "changed-outside",
+            "not-started"
+          ],
+          "additionalProperties": false,
+          "title": "RevertCounts"
+        },
+        "files": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fileId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99999
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "reverted",
+                  "unstaged-only",
+                  "not-changed",
+                  "changed-outside",
+                  "not-started"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "stale",
+                  "refused",
+                  "error"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "not-regular",
+                  "hard-link",
+                  "read-only",
+                  "encrypted",
+                  "owner",
+                  "security",
+                  "file-attributes",
+                  "xattr",
+                  "access-denied",
+                  "sharing-violation",
+                  "io-error",
+                  "other-error",
+                  "disk-full",
+                  "read-only-volume"
+                ]
+              }
+            },
+            "required": [
+              "fileId",
+              "outcome"
+            ],
+            "additionalProperties": false,
+            "title": "HistoryRevertFileOutcome"
+          }
+        },
+        "foldersCreated": {
+          "maxItems": 640000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "format": "base64",
+            "contentEncoding": "base64",
+            "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+          }
+        },
+        "index": {
+          "type": "string",
+          "enum": [
+            "published",
+            "none",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "revert-changed",
+            "sparse-index",
+            "split-index",
+            "index-change-hook",
+            "executable-monitor",
+            "unqualified-monitor",
+            "shared-repository"
+          ]
+        },
+        "remedy": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*$"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "title": "WorkbenchRemedy"
+        }
+      },
+      "required": [
+        "action",
+        "counts",
+        "files",
+        "foldersCreated",
+        "index"
+      ],
+      "additionalProperties": false,
+      "title": "HistoryRevertRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "const": "reset"
         },
         "mode": {
@@ -1366,7 +1533,13 @@
             "ignore-save",
             "revert-lines",
             "revert-files",
-            "revert-unstaged"
+            "revert-unstaged",
+            "history-revert-files",
+            "history-reset-files",
+            "history-revert-lines",
+            "history-cherry-pick-files",
+            "history-reset-to-commit-files",
+            "history-cherry-pick-lines"
           ]
         },
         "reason": {
@@ -1411,7 +1584,13 @@
             "reset",
             "create-tag",
             "cherry-pick",
-            "revert-commit"
+            "revert-commit",
+            "history-revert-files",
+            "history-reset-files",
+            "history-revert-lines",
+            "history-cherry-pick-files",
+            "history-reset-to-commit-files",
+            "history-cherry-pick-lines"
           ]
         }
       },

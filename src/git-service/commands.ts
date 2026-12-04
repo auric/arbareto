@@ -451,6 +451,41 @@ export function blobHashProofArgs(path: string): string[] {
   return read("hash-object", "--stdin", `--path=${pathItem(path)}`);
 }
 
+// Feature 012 contract Δ3 and research.md R5: a review writes loose blobs with these three steps only.
+// git-merge-file(1) `--object-id` without `-p`: Git writes the result blob and prints its ID. Exit 0 is clean, 1 to 127 count conflicts, and an error is negative (255).
+export function mergeFileArgs(ours: string, base: string, theirs: string, objectFormat: ObjectFormat): string[] {
+  return [NO_LAZY_FETCH, "merge-file", "--object-id", "--diff-algorithm=histogram", treeItem(ours, objectFormat), treeItem(base, objectFormat), treeItem(theirs, objectFormat)];
+}
+
+// The clean form of the stdin working bytes for `path`, written as a blob.
+export function blobWriteArgs(path: string): string[] {
+  return read("hash-object", "-w", "--stdin", `--path=${pathItem(path)}`);
+}
+
+// The stdin bytes as a blob, without a conversion.
+export function rawBlobWriteArgs(): string[] {
+  return [NO_LAZY_FETCH, "hash-object", "-w", "--no-filters", "--stdin"];
+}
+
+// Feature 012 contract Δ3: the attributes of `attributeArgs` in both directions, plus `merge`. Paths go only on stdin.
+export function mergeAttributeArgs(): string[] {
+  return read("check-attr", "-z", "--stdin", "filter", "diff", "text", "eol", "crlf", "working-tree-encoding", "ident", "merge");
+}
+
+export function cachedMergeAttributeArgs(): string[] {
+  return read("check-attr", "--cached", "-z", "--stdin", "filter", "diff", "text", "eol", "crlf", "working-tree-encoding", "ident", "merge");
+}
+
+// Feature 012 contract Δ3: the `indexEntryArgs` records of the literal paths after `--`.
+export function indexEntryPathArgs(paths: readonly string[]): string[] {
+  return read("ls-files", "-z", "--stage", "-v", "--", ...pathItems(paths));
+}
+
+// Feature 012 contract Δ3: the read runs only when the configuration list holds the key. Exit 0 gives `true` or `false` and NUL.
+export function renormalizeArgs(): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "config", "get", "--type=bool", "-z", "merge.renormalize"];
+}
+
 // T113: the reconciliation read of the actual commit tree. It takes one full commit OID, never a revision expression.
 export function commitTreeArgs(oid: string, objectFormat: ObjectFormat): string[] {
   return read("ls-tree", "-r", "-z", treeItem(oid, objectFormat));

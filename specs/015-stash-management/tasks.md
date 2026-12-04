@@ -137,10 +137,12 @@ description: "Task list for the Stash Management feature"
 
 ### Implementation
 
-- [x] T037 [US2] Implement plan.md D9 steps 1 to 5 in `src/git-service/history-view.ts` and `src/git-service/history-topology.ts`. Make T035 and the non-search T036 cases green. Control mutation 6: hide parent 2 without the reachability read; the branch-at-I case turns red. Depends on T035, T036.
-  - Done (2026-12-04): T035 and the non-search T036 cases green (13 pass); the search case failed with `order`, as D9 step 6 predicts. Control 6 turned the branch-at-I case red (also branch at W, child of I, and HEAD at W). `readStep` in `history.ts` takes an optional stdin for step 2. A stash adds 2 or 3 Git processes per open in 2 serial stages, not 2 as D9 "Cost" says: step 1, then the two step-2 reads. Git spawn timing on shared clones (10 runs, not B8): median added 83 ms on M, 188 ms on H200K with a commit-graph, 87 ms without. The 002 `history-refs` stash case now expects no row for the index commit 6.
-- [x] T038 [US2] Implement plan.md D9 step 6 in `src/git-service/history-search.ts`. Make the T036 search case green. Control mutation 7: filter hidden OIDs in the topology but not in search; the search case turns red. Run `bun run test:git` for the 002 History suites. Depends on T037.
+- [x] T037 [US2] Implement plan.md D9 steps 2 and 4 to 6 (then with a parents read, which T077 drops) in `src/git-service/history-view.ts` and `src/git-service/history-topology.ts`. Make T035 and the non-search T036 cases green. Control mutation 6: hide parent 2 without the reachability read; the branch-at-I case turns red. Depends on T035, T036.
+  - Done (2026-12-04): T035 and the non-search T036 cases green (13 pass); the search case failed with `order`, as D9 step 7 predicts. Control 6 turned the branch-at-I case red (also branch at W, child of I, and HEAD at W). `readStep` in `history.ts` takes an optional stdin for step 2. A stash adds 2 or 3 Git processes per open in 2 serial stages, not 2 as D9 "Cost" says: step 1, then the two step-2 reads. Git spawn timing on shared clones (10 runs, not B8): median added 83 ms on M, 188 ms on H200K with a commit-graph, 87 ms without. The 002 `history-refs` stash case now expects no row for the index commit 6.
+- [x] T038 [US2] Implement plan.md D9 step 7 in `src/git-service/history-search.ts`. Make the T036 search case green. Control mutation 7: filter hidden OIDs in the topology but not in search; the search case turns red. Run `bun run test:git` for the 002 History suites. Depends on T037.
   - Done (2026-12-04): T035 and T036 green (14 pass). Control 7 turned only the search case red with `HISTORY_CHANGED` `order`. The 002 History suites ran as explicit `tests/git/history-*.test.ts` paths, not `bun run test:git` (main-session scope): the first run failed the T012 typed-array rule on the new hidden-ID list. After the fix, with `ARBARETO_PERF_CACHE` on the persistent cache: 361 pass, 0 fail, 2 skips (the H1M cases, on request only). The `tests/contracts` History files: 264 pass.
+- [x] T077 [US2] Meet B8 with plan.md D9 steps 2, 3, and 8: move the stash reads from `openHistory` into the first `loadHistory` or `searchHistory` of the view, and drop the parents read. Files: `src/git-service/workbench-commands.ts` (`onlyReachedArgs` gets `--ignore-missing`), `src/git-service/history-topology.ts` (filter set once before the first line; raw parents of W), `src/git-service/history-view.ts` (`W^k` stdin read; `open` keeps W and the other starts; `runLoad` runs the reads with the walk and holds the walk frames up to stop row + 2 lines; `runSearch` and loads without a finite stop run the reads first; step 8 results; `readRows` and `commitTarget` use the raw parents of W). Write the tests first in `tests/git/history-stash.test.ts`, `tests/git/history-topology-stash.test.ts`, and `tests/git/stash-parsers.test.ts`: `openHistory` runs no `rev-list`; the first row load runs 2 reads, and a second load runs none; a stash without `-u` and a one-parent W give the oracle rows without a failure; a row load gives the oracle rows with the reads held until the walk exits, and with the walk stdout paused until the reads end; a walk above stop row + 2 lines ends at that bound; an injected exit 128 of a read runs `checkFailedRead`; a filter set after a parsed line is refused. Control mutations, each turns its case red: (12) no replay of the held frames; (13) parse before the filter; (14) no hold bound; (15) no `--ignore-missing`, the no-`-u` case; (16) show I and U after a failed read. Run the 002 History suites. Depends on T038.
+  - Done (2026-12-04): Red run: 15 of 87 cases failed, first the `--ignore-missing` argv vector. The no-`-u` and one-parent case passes before the change by design. Green: the 3 files 87 pass. The `tests/git/history-*.test.ts` files and `stash-parsers.test.ts` 434 pass, 2 skips (the H1M cases), 0 fail. The `tests/contracts` History files 264 pass. Controls 12 to 16 each turned their case red. Spawn timing (Git from Bun, shared clones, 1 + 10 runs, request to first rows): the stash adds +16 ms on M, +10 ms on M without a commit-graph, +26 ms on H200K with a commit-graph, and about 0 ms without one. The T037 design added +85, +92, +190, and +62 ms in the same runs.
 
 ---
 
@@ -200,7 +202,7 @@ description: "Task list for the Stash Management feature"
 - [ ] T061 [P] Write `tests/windows/stash-packaged.test.ts` through CDP and UIA on the app copy: User Stories 1 to 5 by keyboard only (SC-008), accessible names, visible focus, contrast 4.5:1 in both themes and a contrast theme, forced colors, both densities, 150% and 225% text (FR-034). Control mutation 9: let Enter activate "Drop stash"; the dialog case turns red. Depends on T059, T026.
 - [ ] T062 [P] Write the packaged CDP IME record for the non-editable focus (constitution 4.1.0 VI) in `tests/windows/stash-packaged.test.ts`: on a Stashes row, `Input.imeSetComposition` starts no composition; Del, ArrowUp/Down, Home/End, Shift+F10, and ContextMenu arrive with `isComposing` false; the record cites the engine source that disables the IME for a non-editable focus. Record the WebView2 major version. Depends on T061.
 - [ ] T063 [P] Write the full packaged IME evidence for the editable targets in `tests/windows/stash-packaged.test.ts`: Ctrl+Enter and text entry in the stash message field, and the Create branch name field, during an IME composition. Depends on T061.
-- [ ] T064 Write `tests/windows/stash-perf.test.ts` for B1 to B8 and SC-009e with the fixed values of plan.md "Budgets". Record input latency, UI stalls (renderer long tasks), cold and warm timings, CPU seconds, and process-tree private bytes per run (constitution VII). The budgets are fixed (U-6, 2026-12-04). Depends on T059, T021.
+- [ ] T064 Write `tests/windows/stash-perf.test.ts` for B1 to B8 and SC-009e with the fixed values of plan.md "Budgets". B8 measures from the History open request to the first shown rows. Record input latency, UI stalls (renderer long tasks), cold and warm timings, CPU seconds, and process-tree private bytes per run (constitution VII). The budgets are fixed (U-6, 2026-12-04). Depends on T059, T021.
 - [ ] T065 Run `bun run test:windows` for T061 to T063 on the app copy. Each run prints `ORIGIN` with the app SHA-256. Depends on T061, T062, T063.
 - [ ] T066 Run T064 on the agreed hardware: 10 warm runs and 1 warm-up run per budget, plus one cold run each. Record the WSL times of B3 and B4 with no budget. A miss stays a failure unless the user approves a trade-off. Depends on T064.
 - [ ] T067 Run research.md R12 on the app copy (an outside `git stash drop stash@{1}` on Windows; the WSL focus-return limit). Depends on T059.
@@ -258,7 +260,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-015 to FR-019 | T041, T048, T051, T057 |
 | FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076 |
 | FR-023 to FR-025 | T017, T043, T049, T057 |
-| FR-026, FR-027 | T014, T035 to T038 |
+| FR-026, FR-027 | T014, T035 to T038, T077 |
 | FR-028, FR-030, FR-031 | T044, T050 |
 | FR-029 | T018, T045, T059 |
 | FR-032 | T009, T041, T048 |
@@ -271,7 +273,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-039 | T028, T032, T075, T076 |
 | SC-001 to SC-004 | T040 to T050 |
 | SC-005 | T028 |
-| SC-006 | T036 |
+| SC-006 | T036, T077 |
 | SC-007 | T045 |
 | SC-008 | T061, T062, T063, T065 |
 | SC-009a to SC-009e | T064, T066 |

@@ -133,9 +133,9 @@ export function stashListArgs(): string[] {
   return read("--no-replace-objects", "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae", "-n", String(REFLOG_SCAN_ENTRIES + 1), "refs/stash", "--");
 }
 
-// Feature 015 plan.md D9 step 2: stdin holds the commit, then `^<start>` for each other start, one per line.
+// Feature 015 plan.md D9 step 2: stdin holds `W^k`, then `^<start>` for each other start, one per line. A `W^k` that does not resolve gives no output.
 export function onlyReachedArgs(): string[] {
-  return read("rev-list", "--topo-order", "-n", "1", "--stdin");
+  return read("rev-list", "--ignore-missing", "--topo-order", "-n", "1", "--stdin");
 }
 
 export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {

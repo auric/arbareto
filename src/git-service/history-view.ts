@@ -12,7 +12,6 @@ import {
   HISTORY_COMMIT_OBJECT_BYTES,
   HISTORY_LOAD_MARGIN,
   HISTORY_PAGE_BYTES,
-  HISTORY_PARENTS_PER_COMMIT,
   HISTORY_PROCESS_DEADLINE_MS,
   HISTORY_PROGRESS_EVENTS_PER_SECOND,
   HISTORY_TEXT_DEADLINE_MS,
@@ -38,7 +37,7 @@ import type { Workspace } from "./registration";
 import type { Head, ReadInstallation } from "./snapshot";
 import { hasPromisor, OBJECT_MISSING_REMEDY } from "./status";
 import type { Trust, TrustListing } from "./trust";
-import { onlyReachedArgs, parentsArgs } from "./workbench-commands";
+import { onlyReachedArgs } from "./workbench-commands";
 
 type Request<K extends ServiceRequest["operation"]> = Extract<ServiceRequest, { operation: K }>;
 type ProcessTarget = { operationId: string; signal: AbortSignal; workspace: Workspace };
@@ -96,8 +95,8 @@ interface View {
   shallow: Shallow;
   listing: TrustListing;
   topology: HistoryTopology;
-  // Feature 015 plan.md D9 step 5: W and its parents of step 1. The topology holds W without its hidden parents.
-  stash: { oid: string; parents: string[] } | null;
+  // Feature 015 plan.md D9 step 3: W and the other starts of the capture, until the reads of step 2 set the topology filter.
+  stash: { oid: string; others: string[] } | null;
   layout: HistoryLayout;
   // The rows that the view serves. They passed the fingerprint check of their load (contract Δ3 `loadHistory`).
   rows: number;
@@ -174,33 +173,28 @@ async function fileFingerprint(paths: { shallow: string; grafts: string }, objec
 
 const shallowDigest = (shallow: Shallow) => (shallow.kind === "file" ? shallow.fingerprint : ABSENT);
 
-// Feature 015 plan.md D9 steps 1 and 2: the parents of W, and its parents 2 and 3 that no start in `others` reaches.
-// `others`: the commits of every ref but `refs/stash`, and HEAD. Null: W has more parents than the walk accepts, so the walk refuses W.
-async function stashParents(runner: GitRunner, t: ProcessTarget, w: string, others: readonly string[]): Promise<{ parents: string[]; hidden: string[] } | null | Stop> {
-  const of = t.workspace.objectFormat;
-  const out = createCollector({ maxBytes: (HISTORY_PARENTS_PER_COMMIT + 1) * (w.length + 1) });
-  const exit = await readStep(runner, t, parentsArgs(w, of), out);
-  if (isStop(exit)) return exit;
-  if (out.limited) return null;
-  if (exit.exitCode !== 0) return { failed: "GIT_FAILED" };
-  const text = latin1(out.take());
-  const ids = text.endsWith("\n") ? text.slice(0, -1).split(" ") : null;
-  if (ids === null || ids[0] !== w || !ids.every((id) => isObjectId(id, of))) return { failed: "MALFORMED_GIT_OUTPUT" };
-  const parents = ids.slice(1);
+// Feature 015 plan.md D9 step 8: a reach read that exited nonzero.
+const EXITED = { exited: true } as const;
+type ReadEnd = Stop | typeof EXITED;
+
+// Feature 015 plan.md D9 step 2: parents 2 and 3 of W that no start in `others` reaches. `others`: the commits of every ref but `refs/stash`, and HEAD.
+async function hiddenParents(runner: GitRunner, t: ProcessTarget, stash: { oid: string; others: readonly string[] }): Promise<string[] | ReadEnd> {
+  const tail = stash.others.map((s) => `^${s}\n`).join("");
   const reads = await Promise.all(
-    parents.slice(1, 3).map(async (c): Promise<string | null | Stop> => {
+    [2, 3].map(async (k): Promise<string | null | ReadEnd> => {
       const reached = small();
-      const step = await readStep(runner, t, onlyReachedArgs(), reached, new TextEncoder().encode([c, ...others.map((s) => `^${s}`)].map((line) => `${line}\n`).join("")));
+      const step = await readStep(runner, t, onlyReachedArgs(), reached, new TextEncoder().encode(`${stash.oid}^${k}\n${tail}`));
       if (isStop(step)) return step;
-      if (step.exitCode !== 0) return { failed: "GIT_FAILED" };
+      if (step.exitCode !== 0) return EXITED;
       const answer = reached.limited ? null : latin1(reached.take());
-      // `c` is the only positive start, so `--topo-order -n 1` prints it unless another start reaches it.
-      if (answer === `${c}\n`) return c;
-      return answer === "" ? null : { failed: "MALFORMED_GIT_OUTPUT" };
+      if (answer === "") return null;
+      // `W^k` is the only positive start, so `--topo-order -n 1` prints parent k unless another start reaches it.
+      const oid = answer?.endsWith("\n") ? answer.slice(0, -1) : null;
+      return oid !== null && isObjectId(oid, t.workspace.objectFormat) ? oid : { failed: "MALFORMED_GIT_OUTPUT" };
     }),
   );
-  for (const read of reads) if (isStop(read)) return read;
-  return { parents, hidden: reads.filter((read): read is string => typeof read === "string") };
+  const end = firstEnd(reads.map((r) => (typeof r === "object" && r !== null ? r : null)), isDeadlineStop, (r) => r === CLOSED);
+  return end ?? reads.filter((r): r is string => typeof r === "string");
 }
 
 // A streamed `cat-file --batch-command -Z` answer with one `contents <oid>` command per OID (gitdoc git-cat-file "-Z").
@@ -389,6 +383,21 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     return failed(s.code, value(refusalOf(s)));
   }
 
+  // Feature 015 plan.md D9 step 8: a failed reach read ends the load or search as a failed walk step does.
+  async function lostRead(view: View, t: ProcessTarget, end: ReadEnd, value: (extra?: object) => object, closed: () => ViewOutcome): Promise<ViewOutcome> {
+    if ("exited" in end) return failedRead(view, t, value);
+    if (end === CLOSED) return closed();
+    if ("stop" in end) return end.stop === "deadline" ? { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) } : { result: "canceled", value: value() };
+    // Contract Δ8 condition 4. A runner refusal leaves the view fresh.
+    return STALE_PROBE_CODES.has(end.failed) ? failed(end.failed, value(refusalOf(stale(view, { code: end.failed })))) : failed(end.failed, value());
+  }
+
+  // Feature 015 plan.md D9 step 3: the reads ended, so the filter holds for the life of the view.
+  function filterRows(view: View, hidden: string[]): void {
+    view.topology.setStashFilter({ stash: view.stash!.oid, hidden });
+    view.stash = null;
+  }
+
   // Contract Δ3 `loadHistory` and plan.md D2. `quiet`: the load of a search, whose progress the search sends.
   async function runLoad(view: View, need: Request<"loadHistory">["payload"]["need"], t: ProcessTarget, quiet = false): Promise<ViewOutcome> {
     const value = (extra: object = {}) => ({ rows: view.rows, complete: view.complete, ...extra });
@@ -417,6 +426,14 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     }
     const topologyChanged = () => failed("HISTORY_CHANGED", value(refusalOf(stale(view, { code: "HISTORY_CHANGED", reason: "topology" }))));
     if (shallowDigest(files.shallow) !== view.fingerprint.shallow || files.grafts !== view.fingerprint.grafts) return topologyChanged();
+    // Feature 015 plan.md D9 step 3: only a stop row below the view bound runs the reads beside the walk.
+    const beside = view.stash !== null && stop < viewCommits;
+    if (view.stash !== null && !beside) {
+      const read = await hiddenParents(runner, t, view.stash);
+      if (t.signal.aborted || view.released) return { result: "canceled", value: value() };
+      if (!Array.isArray(read)) return lostRead(view, t, read, value, closed);
+      filterRows(view, read);
+    }
 
     // The replace records are read beside the Git start, in the Job of this load. A process `cancel` closes that Job, so the load waits for this check first.
     const fingerprint = (async (): Promise<"same" | "changed" | Stop> => {
@@ -441,47 +458,87 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     let lastProgress = 0;
     let streamedBytes = 0;
     topology.beginStep();
+    const parse = (chunk: Uint8Array): void => {
+      if (failure !== null || ended === "stop" || ended === "over") return;
+      if (ended === "bound") {
+        if (chunk.length === 0) return;
+        ended = "over";
+        return endAfterCheck();
+      }
+      const size = watch === null ? chunk.length : piece;
+      for (let at = 0; at < chunk.length; at += size) {
+        const limit = Math.min(stop, viewCommits);
+        failure = topology.push(chunk.subarray(at, at + size), limit);
+        if (failure !== null) return endAfterCheck();
+        if (watch !== null) {
+          const row = topology.rowOf(watch);
+          if (row >= 0) {
+            stop = Math.max(row + 1 + MARGIN, 2 * held);
+            watch = null;
+          }
+        }
+        // The held rows count only after their re-read. A stop row at the view bound is the bound.
+        if (topology.compared >= Math.min(stop, viewCommits)) {
+          ended = stop < viewCommits ? "stop" : topology.rest || at + size < chunk.length ? "over" : "bound";
+          if (ended !== "bound") endAfterCheck();
+          break;
+        }
+      }
+      if (verified) commit(view);
+      const now = performance.now();
+      if (!quiet && now - lastProgress >= PROGRESS_MS && registry.get(t.operationId)?.state === "running") {
+        lastProgress = now;
+        registry.progress(t.operationId, "history-load", { rows: view.rows });
+      }
+    };
+    // Feature 015 plan.md D9 step 3: copies of the frames that arrive before the filter, up to stop row + 2 complete lines.
+    // Plan.md O-23 leaves frame reuse by the runner open. At most 2 lines are hidden, so the bound holds the stop row.
+    let frames: Uint8Array[] | null = beside ? [] : null;
+    let lines = 0;
+    // A full collector stops only the walk (001 contract §6 "Byte caps"). A run `cancel` would close the Job of the reads too.
+    let full = false;
     const stdout: Collector = {
       push(chunk: Uint8Array): void {
         streamedBytes += chunk.length;
-        if (failure !== null || ended === "stop" || ended === "over") return;
-        if (ended === "bound") {
-          if (chunk.length === 0) return;
-          ended = "over";
-          return endAfterCheck();
+        if (frames === null) return parse(chunk);
+        if (full) return;
+        let end = chunk.length;
+        for (let at = chunk.indexOf(LF); at !== -1; at = chunk.indexOf(LF, at + 1)) {
+          if (++lines < stop + 2) continue;
+          end = at + 1;
+          full = true;
+          break;
         }
-        const size = watch === null ? chunk.length : piece;
-        for (let at = 0; at < chunk.length; at += size) {
-          const limit = Math.min(stop, viewCommits);
-          failure = topology.push(chunk.subarray(at, at + size), limit);
-          if (failure !== null) return endAfterCheck();
-          if (watch !== null) {
-            const row = topology.rowOf(watch);
-            if (row >= 0) {
-              stop = Math.max(row + 1 + MARGIN, 2 * held);
-              watch = null;
-            }
-          }
-          // The held rows count only after their re-read. A stop row at the view bound is the bound.
-          if (topology.compared >= Math.min(stop, viewCommits)) {
-            ended = stop < viewCommits ? "stop" : topology.rest || at + size < chunk.length ? "over" : "bound";
-            if (ended !== "bound") endAfterCheck();
-            break;
-          }
-        }
-        if (verified) commit(view);
-        const now = performance.now();
-        if (!quiet && now - lastProgress >= PROGRESS_MS && registry.get(t.operationId)?.state === "running") {
-          lastProgress = now;
-          registry.progress(t.operationId, "history-load", { rows: view.rows });
-        }
+        frames.push(chunk.slice(0, end));
       },
       get bytes() {
         return streamedBytes;
       },
       records: 0,
-      limited: false,
+      get limited() {
+        return full;
+      },
     };
+    const reads = beside
+      ? hiddenParents(runner, { ...t, signal: call.signal }, view.stash!).then((read): ReadEnd | null => {
+          if (!Array.isArray(read)) {
+            full = true;
+            endAfterCheck();
+            return read;
+          }
+          filterRows(view, read);
+          const held = frames!;
+          frames = full ? [] : null;
+          for (const frame of held) parse(frame);
+          return null;
+        }).catch((): ReadEnd => {
+          // A read step that throws is a failed read, as at the replace check. No rejection stays unhandled while the walk runs.
+          full = true;
+          endAfterCheck();
+          return { failed: "GIT_FAILED" };
+        })
+      : null;
+    let lost: ReadEnd | null = null;
 
     let exit: GitExit | null = null;
     let refused: ErrorCode | null = null;
@@ -501,6 +558,8 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       if (error instanceof RunnerRefusal) refused = error.code;
       else if (!call.signal.aborted) throw error;
     } finally {
+      // The walk can exit before the reads end, so the replay runs before the exit handling.
+      if (reads !== null) lost = await reads;
       t.signal.removeEventListener("abort", abortCall);
     }
     const checked = await fingerprint;
@@ -508,6 +567,11 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
 
     if (t.signal.aborted || view.released) return { result: "canceled", value: value() };
     if (refused !== null) return failed(refused, value());
+    if (lost !== null) {
+      // 001 contract §5 "Deadline outcomes": a deadline of the walk or the replace read closes the Job of the reads, so it decides first.
+      if (exit?.deadline !== undefined || isDeadlineStop(checked)) return { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) };
+      return lostRead(view, t, lost, value, closed);
+    }
     // The replace check ended at a Job close, so the fingerprint is unknown and no row passes. Only a `rev-list` deadline gives another result.
     if (checked === CLOSED) return exit?.deadline !== undefined ? { result: "deadline", value: value({ remedy: deadlineRemedy(view) }) } : closed();
     if (checked === "changed") return topologyChanged();
@@ -597,6 +661,13 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     const refused = (await fingerprintCheck(view, t)) ?? (await matching(view, s, t));
     if (refused !== null) return refused;
     if (t.signal.aborted || view.released) return { result: "canceled" };
+    // Feature 015 plan.md D9 steps 3 and 7: the filter is known before the grep stream.
+    if (view.stash !== null) {
+      const read = await hiddenParents(runner, t, view.stash);
+      if (t.signal.aborted || view.released) return { result: "canceled" };
+      if (!Array.isArray(read)) return lostRead(view, t, read, (extra = {}) => extra, () => failed("GIT_FAILED"));
+      filterRows(view, read);
+    }
 
     const call = new AbortController();
     const abortCall = () => call.abort();
@@ -818,7 +889,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     const head = view.head.state === "unborn" ? null : view.head.oid;
     const rows = oids.map((oid, i) => {
       const index = rowAt(i);
-      const row: Record<string, unknown> = { index: start + i, oid, parents: oid === view.stash?.oid ? view.stash.parents : topology.parents(index), cell: cells[i], labels: view.labels.get(oid) ?? [], checkout: oid === head };
+      const row: Record<string, unknown> = { index: start + i, oid, parents: topology.rawParents(index), cell: cells[i], labels: view.labels.get(oid) ?? [], checkout: oid === head };
       if (filter !== null && cells[i] !== null) Object.assign(row, filter.merge.reducedRow(start + i));
       if (s !== null) row.match = filter !== null || s.merge.stateOf(index);
       const found = text?.[i];
@@ -911,22 +982,15 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         const tip = head.state === "unborn" ? [] : [head.oid];
         // Contract Δ3 "Start points": ascending lowercase hex.
         const starts = [...new Set(scope === "all" ? [...commits, ...tip] : tip)].sort();
-        // Feature 015 plan.md D9: scope `current` has no filter.
+        // Feature 015 plan.md D9 step 3: scope `current` has no filter. The first load or search runs the reads.
         const w = scope === "all" ? (records.refs.find((ref) => ref.kind === "stash")?.commitId ?? null) : null;
         let stash: View["stash"] = null;
-        let hidden: string[] = [];
         if (w !== null) {
           const others = new Set(tip);
           for (const ref of records.refs) if (ref.kind !== "stash" && ref.commitId !== null) others.add(ref.commitId);
-          const read = await stashParents(runner, { operationId: t.operationId, signal: steps.signal, workspace: t.workspace }, w, [...others]);
-          if (t.signal.aborted) return { result: "canceled" };
-          if (isStop(read)) return "stop" in read ? { result: read.stop } : failed(read.failed);
-          if (read !== null) {
-            stash = { oid: w, parents: read.parents };
-            hidden = read.hidden;
-          }
+          stash = { oid: w, others: [...others] };
         }
-        const topology = new HistoryTopology(t.workspace.objectFormat, w === null ? undefined : { stash: w, hidden });
+        const topology = new HistoryTopology(t.workspace.objectFormat);
         const view: View = {
           viewId: crypto.randomUUID(),
           workspace: t.workspace,
@@ -1060,7 +1124,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       if (view === null || !isObjectId(oid, view.workspace.objectFormat)) return null;
       const row = view.topology.rowOf(oid);
       if (row < 0 || row >= view.rows) return null;
-      return { parents: oid === view.stash?.oid ? view.stash.parents : view.topology.parents(row), shallow: view.shallow.kind === "file" && view.shallow.commits.has(oid) };
+      return { parents: view.topology.rawParents(row), shallow: view.shallow.kind === "file" && view.shallow.commits.has(oid) };
     },
 
     // A workspace release ends its view.

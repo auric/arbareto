@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 T036 (SC-006): History rows of a stash entry through the in-process service (plan.md D9, spec FR-026, FR-027, 002 FR-047).
+// Feature 015 T036 (SC-006) and T077: History rows of a stash entry through the in-process service (plan.md D9, spec FR-026, FR-027, 002 FR-047).
 // The oracle decides a shown commit from the plain `rev-list` of the other starts. It shares no code with `history-view.ts`.
 
 import { describe, expect } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { HISTORY_LOAD_MARGIN } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { allRows, fold, git, gitPath, gitText, load, opened, oracle, search, type OracleRow, type ViewRow } from "./history-view-harness";
+import { allRows, fold, git, gitPath, gitText, isLoad, load, opened, oracle, search, waitFor, type OracleRow, type ViewRow } from "./history-view-harness";
 import { caseTest, openService, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
@@ -37,13 +38,26 @@ interface Stashed {
   h: string;
   w: string;
   i: string;
+  // Empty for an entry without `-u`.
   u: string;
 }
 
-// main: R, H. One entry from `git stash push -u`: W with parents H, I, and U (git-stash(1) "DISCUSSION").
-async function stashRepo(name: string): Promise<Stashed> {
+// `count` commits in one line on main, with rising committer dates before the dates of R and H.
+function lineStream(count: number): string {
+  let out = "";
+  for (let k = 1; k <= count; k++) out += `commit refs/heads/main\nmark :${k}\ncommitter L <l@example.invalid> ${1_600_000_000 + k} +0000\ndata 1\nL\n${k > 1 ? `from :${k - 1}\n` : ""}\n`;
+  return out;
+}
+
+// main: `line` commits, then R, H. One entry from `git stash push -u`: W with parents H, I, and U (git-stash(1) "DISCUSSION").
+// `untracked: false` pushes without `-u`, so W has parents H and I.
+async function stashRepo(name: string, { line = 0, untracked = true } = {}): Promise<Stashed> {
   const repo = fixtureDir(`${name}/repo`);
   git(repo, ["init", "-q", "-b", "main"]);
+  if (line > 0) {
+    git(repo, ["fast-import", "--quiet"], { input: Buffer.from(lineStream(line)) });
+    git(repo, ["reset", "-q", "--hard"]);
+  }
   await Bun.write(join(repo, "f.txt"), "1\n");
   git(repo, ["add", "f.txt"]);
   git(repo, ["commit", "-q", "--no-verify", "-m", "R"]);
@@ -54,10 +68,10 @@ async function stashRepo(name: string): Promise<Stashed> {
   git(repo, ["add", "f.txt"]);
   await Bun.write(join(repo, "f.txt"), "working\n");
   await Bun.write(join(repo, "u.txt"), "untracked\n");
-  git(repo, ["stash", "push", "-q", "-u", "-m", "entry"]);
-  const [w, h, i, u] = gitText(repo, ["rev-list", "--parents", "-n", "1", "refs/stash"]).trim().split(" ") as [string, string, string, string];
+  git(repo, ["stash", "push", "-q", ...(untracked ? ["-u"] : []), "-m", "entry"]);
+  const [w, h, i, u] = gitText(repo, ["rev-list", "--parents", "-n", "1", "refs/stash"]).trim().split(" ") as [string, string, string, string?];
   expect(gitText(repo, ["rev-parse", "HEAD"]).trim()).toBe(h);
-  return { repo, root, h, w, i, u };
+  return { repo, root, h, w, i, u: u ?? "" };
 }
 
 // The starts of every ref but `refs/stash`, and HEAD.
@@ -71,12 +85,13 @@ function otherStarts(repo: string): string[] {
 }
 
 // The FR-026 rows: the view order without parents 2 and 3 of W that no other start reaches. W keeps its real parents.
-function expected(s: Stashed): { rows: OracleRow[]; hidden: string[]; cellsOf: OracleRow[] } {
+function expected(s: Pick<Stashed, "repo" | "w">): { rows: OracleRow[]; hidden: string[]; cellsOf: OracleRow[] } {
   const reached = new Set(gitText(s.repo, ["rev-list", ...otherStarts(s.repo), "--"]).split("\n"));
-  const hidden = [s.i, s.u].filter((c) => !reached.has(c));
+  const parents = gitText(s.repo, ["rev-list", "--parents", "-n", "1", s.w]).trim().split(" ").slice(1);
+  const hidden = parents.slice(1, 3).filter((c) => !reached.has(c));
   const all = oracle(s.repo);
   const rows = all.filter((r) => !hidden.includes(r.oid));
-  // The layout uses the parents without the hidden commits (plan.md D9 step 5).
+  // The layout uses the parents without the hidden commits (plan.md D9 step 6).
   const cellsOf = rows.map((r) => (r.oid === s.w ? { oid: r.oid, parents: r.parents.filter((p) => !hidden.includes(p)) } : r));
   return { rows, hidden, cellsOf };
 }
@@ -115,7 +130,8 @@ describe("SC-006: stash rows in scope all (FR-026, FR-027)", () => {
       withService("t036-plain", async (service) => {
         const s = await stashRepo("t036-plain");
         await expectRows(service, s, [s.i, s.u]);
-        expect(service.runner.calls.filter(isParentsRead).length).toBe(1);
+        // T077: the walk line of W gives its raw parents, so no parents read runs (plan.md D9 step 2).
+        expect(service.runner.calls.filter(isParentsRead).length).toBe(0);
         expect(service.runner.calls.filter(isReachRead).length).toBe(2);
       }),
     TIMEOUT_MS,
@@ -231,7 +247,7 @@ describe("scope current, details, and failed reads (plan.md D9)", () => {
   );
 });
 
-describe("search (plan.md D9 step 6)", () => {
+describe("search (plan.md D9 step 7)", () => {
   caseTest(
     TASK,
     'a search for "index on" ends without order and matches no hidden commit',
@@ -244,6 +260,186 @@ describe("search (plan.md D9 step 6)", () => {
         const view = await opened(service, repositoryId, generation);
         const done = await search(service, repositoryId, view.viewId, "index on");
         expect({ state: done.state, code: done.code, result: done.result }).toEqual({ state: "succeeded", code: undefined, result: { matches: 0, shallow: false } });
+      }),
+    TIMEOUT_MS,
+  );
+});
+
+const T077 = "T077";
+// Contract Δ3 `loadHistory`: the stop row of a `{row: 0}` load in a new view.
+const STOP = 1 + 2 * HISTORY_LOAD_MARGIN;
+// Far above the hold bound of stop row + 2 lines and a 64 KiB pipe, so the walk cannot end by itself first.
+const LINE = 12_000;
+let big: Promise<Stashed> | null = null;
+const bigRepo = () => (big ??= stashRepo("t077-big", { line: LINE }));
+
+const rowsOf = (rows: readonly ViewRow[]) => rows.map((r) => ({ oid: r.oid, parents: r.parents }));
+// The calls from index `from` on: each one that `match` takes, and the ended ones among them.
+const asked = (service: Service, match: (call: { arguments: readonly string[] }) => boolean, from: number) => service.runner.calls.slice(from).filter(match);
+const ended = (service: Service, match: (call: { arguments: readonly string[] }) => boolean, from: number) => asked(service, match, from).filter((c) => c.exit !== undefined);
+
+describe("T077: the reads run in the first load or search (plan.md D9 steps 2, 3, and 8)", () => {
+  caseTest(
+    T077,
+    "openHistory runs no rev-list",
+    SHELL,
+    () =>
+      withService("t077-open", async (service) => {
+        const s = await stashRepo("t077-open");
+        const { repositoryId, generation } = await service.register(s.repo);
+        const before = service.runner.calls.length;
+        await opened(service, repositoryId, generation);
+        expect(service.runner.calls.slice(before).filter((c) => c.arguments.includes("rev-list")).map((c) => c.arguments)).toEqual([]);
+      }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    T077,
+    "the first row load runs the 2 reads, and a second load runs none",
+    SHELL,
+    () =>
+      withService("t077-second", async (service) => {
+        const s = await bigRepo();
+        const { repositoryId, generation } = await service.register(s.repo);
+        const view = await opened(service, repositoryId, generation);
+        const before = service.runner.calls.length;
+        const first = await load(service, repositoryId, view.viewId, { row: 0 });
+        expect({ state: first.state, code: first.code, rows: first.result?.rows, complete: first.result?.complete }).toEqual({ state: "succeeded", code: undefined, rows: STOP, complete: false });
+        expect(asked(service, isReachRead, before).length).toBe(2);
+        const second = await load(service, repositoryId, view.viewId, { end: true });
+        expect({ state: second.state, code: second.code, complete: second.result?.complete }).toEqual({ state: "succeeded", code: undefined, complete: true });
+        expect({ reads: asked(service, isReachRead, before).length, walks: asked(service, isLoad, before).length }).toEqual({ reads: 2, walks: 2 });
+        expect(rowsOf(await allRows(service, repositoryId, view.viewId, second.result!.rows))).toEqual(expected(s).rows);
+      }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    T077,
+    "a stash without -u and a one-parent W give the oracle rows without a failure",
+    SHELL,
+    () =>
+      withService("t077-parents", async (service) => {
+        const s = await stashRepo("t077-no-u", { untracked: false });
+        expect({ u: s.u, hidden: expected(s).hidden }).toEqual({ u: "", hidden: [s.i] });
+        expect(rowsOf((await viewRows(service, s.repo)).rows)).toEqual(expected(s).rows);
+        const o = await stashRepo("t077-one");
+        const w = gitText(o.repo, ["commit-tree", "-p", o.h, "-m", "one parent", `${o.h}^{tree}`]).trim();
+        git(o.repo, ["update-ref", "refs/stash", w]);
+        expect(expected({ repo: o.repo, w }).hidden).toEqual([]);
+        const { rows } = await viewRows(service, o.repo);
+        expect(rowsOf(rows)).toEqual(expected({ repo: o.repo, w }).rows);
+        expect(rows.find((r) => r.oid === w)?.labels).toContainEqual({ kind: "stash", name: "stash", invalidUtf8: false });
+      }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    T077,
+    "a row load gives the oracle rows with the reads held until the walk exits",
+    SHELL,
+    () =>
+      withService("t077-held", async (service) => {
+        const s = await stashRepo("t077-held");
+        const { repositoryId, generation } = await service.register(s.repo);
+        const view = await opened(service, repositoryId, generation);
+        const before = service.runner.calls.length;
+        const release = service.runner.holdStart(isReachRead);
+        try {
+          const pending = load(service, repositoryId, view.viewId, { row: 0 });
+          // A failed check before the await must not end the case through the disposed service.
+          pending.catch(() => {});
+          await waitFor("the walk exit", () => ended(service, isLoad, before).length === 1);
+          expect({ walk: ended(service, isLoad, before)[0]!.exit!.exitCode, asked: asked(service, isReachRead, before).length, ended: ended(service, isReachRead, before).length }).toEqual({ walk: 0, asked: 2, ended: 0 });
+          release();
+          const loaded = await pending;
+          expect({ state: loaded.state, code: loaded.code, complete: loaded.result?.complete }).toEqual({ state: "succeeded", code: undefined, complete: true });
+          expect(rowsOf(await allRows(service, repositoryId, view.viewId, loaded.result!.rows))).toEqual(expected(s).rows);
+        } finally {
+          release();
+        }
+      }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    T077,
+    "a row load gives the oracle rows with the walk stdout paused until the reads end",
+    SHELL,
+    () =>
+      withService("t077-paused", async (service) => {
+        const s = await stashRepo("t077-paused");
+        const { repositoryId, generation } = await service.register(s.repo);
+        const view = await opened(service, repositoryId, generation);
+        const before = service.runner.calls.length;
+        const resume = service.runner.pauseStdout(isLoad);
+        try {
+          const pending = load(service, repositoryId, view.viewId, { row: 0 });
+          // A failed check before the await must not end the case through the disposed service.
+          pending.catch(() => {});
+          await waitFor("both reads end", () => ended(service, isReachRead, before).length === 2);
+          expect(ended(service, isLoad, before).length).toBe(0);
+          resume();
+          const loaded = await pending;
+          expect({ state: loaded.state, code: loaded.code, complete: loaded.result?.complete }).toEqual({ state: "succeeded", code: undefined, complete: true });
+          expect(rowsOf(await allRows(service, repositoryId, view.viewId, loaded.result!.rows))).toEqual(expected(s).rows);
+        } finally {
+          resume();
+        }
+      }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    T077,
+    "a walk above stop row + 2 lines ends at that bound",
+    SHELL,
+    () =>
+      withService("t077-bound", async (service) => {
+        const s = await bigRepo();
+        const { repositoryId, generation } = await service.register(s.repo);
+        const view = await opened(service, repositoryId, generation);
+        const before = service.runner.calls.length;
+        const release = service.runner.holdStart(isReachRead);
+        try {
+          const pending = load(service, repositoryId, view.viewId, { row: 0 });
+          // A failed check before the await must not end the case through the disposed service.
+          pending.catch(() => {});
+          await waitFor("the walk exit", () => ended(service, isLoad, before).length === 1);
+          const walk = ended(service, isLoad, before)[0]!;
+          // A full collector stops only the walk (contract §6 "Byte caps"), so the held reads still wait.
+          expect({ exitCode: walk.exit!.exitCode, limited: walk.stdoutLimited, asked: asked(service, isReachRead, before).length, ended: ended(service, isReachRead, before).length }).toEqual({ exitCode: null, limited: true, asked: 2, ended: 0 });
+          release();
+          const loaded = await pending;
+          expect({ state: loaded.state, code: loaded.code, rows: loaded.result?.rows, complete: loaded.result?.complete }).toEqual({ state: "succeeded", code: undefined, rows: STOP, complete: false });
+          expect(rowsOf(await allRows(service, repositoryId, view.viewId, STOP))).toEqual(expected(s).rows.slice(0, STOP));
+        } finally {
+          release();
+        }
+      }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(
+    T077,
+    "an injected exit 128 of a read runs checkFailedRead, before the walk and beside it",
+    SHELL,
+    () =>
+      withService("t077-exit", async (service) => {
+        const s = await stashRepo("t077-exit");
+        service.runner.inject.exit = (call) => (isReachRead(call) ? 128 : undefined);
+        const { repositoryId, generation } = await service.register(s.repo);
+        for (const need of [{ end: true }, { row: 0 }] as const) {
+          const view = await opened(service, repositoryId, generation);
+          const before = service.runner.calls.length;
+          const failed = await load(service, repositoryId, view.viewId, need);
+          expect({ need, state: failed.state, code: failed.code }).toEqual({ need, state: "failed", code: "GIT_FAILED" });
+          const calls = service.runner.calls.slice(before);
+          const last = calls.findLastIndex(isReachRead);
+          // `checkFailedRead` ends with the object check (contract §7 "Missing objects").
+          expect({ reads: calls.filter(isReachRead).length, check: calls.slice(last + 1).some((c) => c.arguments.includes("--batch-check")) }).toEqual({ reads: 2, check: true });
+        }
       }),
     TIMEOUT_MS,
   );

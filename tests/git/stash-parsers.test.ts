@@ -230,5 +230,6 @@ describe("stash argv (plan.md D3, D4, D6, D9)", () => {
     expect(() => wb.stashApplyOidArgs(W, "sha256", true)).toThrow(TypeError);
   });
 
-  test("only-reached read", () => expect(wb.onlyReachedArgs()).toEqual([...R, "rev-list", "--topo-order", "-n", "1", "--stdin"]));
+  // T077: `--ignore-missing` drops a `W^3` that does not resolve (plan.md D9 step 2).
+  test("only-reached read", () => expect(wb.onlyReachedArgs()).toEqual([...R, "rev-list", "--ignore-missing", "--topo-order", "-n", "1", "--stdin"]));
 });

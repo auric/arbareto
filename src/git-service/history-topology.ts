@@ -14,13 +14,13 @@ export type TopologyFailure =
   | { code: Extract<ErrorCode, "OUTPUT_LIMIT">; reason: Extract<HistoryOutputLimitReason, "HISTORY_PARENTS_PER_COMMIT"> }
   | { code: Extract<ErrorCode, "HISTORY_CHANGED">; reason: Extract<HistoryChangedReason, "order" | "topology"> };
 
-/** Feature 015 plan.md D9 step 3: the newest stash commit W and its parents 2 and 3 that no other start reaches. */
+/** Feature 015 plan.md D9 step 4: the newest stash commit W and its parents 2 and 3 that no other start reaches. */
 export type StashFilter = { stash: string; hidden: readonly string[] };
 
 const MALFORMED: TopologyFailure = { code: "MALFORMED_GIT_OUTPUT" };
 const PARENTS_LIMIT: TopologyFailure = { code: "OUTPUT_LIMIT", reason: "HISTORY_PARENTS_PER_COMMIT" };
 const ORDER: TopologyFailure = { code: "HISTORY_CHANGED", reason: "order" };
-// Feature 015 plan.md D9 step 4: the graph changed between the reachability reads and the walk.
+// Feature 015 plan.md D9 step 5: the graph changed between the reachability reads and the walk.
 const CHANGED: TopologyFailure = { code: "HISTORY_CHANGED", reason: "topology" };
 
 const LF = 0x0a;
@@ -79,20 +79,28 @@ export class HistoryTopology {
   /** True when the last `push` reached its stop row with bytes left in the frame. Those bytes stay unparsed. */
   rest = false;
   // The IDs of the stash filter. -1 and no IDs without a filter.
-  private readonly stashId: number = -1;
-  private readonly hiddenIds: Int32Array = new Int32Array(0);
+  private stashId = -1;
+  private hiddenIds = new Int32Array(0);
+  private filterSet = false;
+  // The parent IDs of the W line before the filter, in Git order.
+  private stashParentIds: Int32Array | null = null;
 
-  constructor(objectFormat: ObjectFormat, filter?: StashFilter) {
+  constructor(objectFormat: ObjectFormat) {
     this.rawLength = objectFormat === "sha1" ? 20 : 32;
     this.hexLength = this.rawLength * 2;
     this.lineCap = (LINE_OIDS + 1) * (this.hexLength + 1);
     this.oids = new Uint8Array(1024 * this.rawLength);
     this.partial = new Uint8Array(this.lineCap);
     this.scratch = new Uint8Array((LINE_OIDS + 1) * this.rawLength);
-    if (filter !== undefined && filter.hidden.length > 0) {
-      this.stashId = this.intern(filter.stash);
-      this.hiddenIds = Int32Array.from(filter.hidden, (oid) => this.intern(oid));
-    }
+  }
+
+  /** Feature 015 plan.md D9 step 3: sets the stash filter once, before the first line. Each step compares from row 0, so a later filter is refused. */
+  setStashFilter(filter: StashFilter): void {
+    if (this.filterSet || this.rows > 0 || this.streamed > 0 || this.partialLength > 0 || this.failure !== null) throw new Error("stash filter after a parsed line");
+    this.filterSet = true;
+    if (filter.hidden.length === 0) return;
+    this.stashId = this.intern(filter.stash);
+    this.hiddenIds = Int32Array.from(filter.hidden, (oid) => this.intern(oid));
   }
 
   /** True for an ID of a hidden stash parent. Such an ID never becomes a row. */
@@ -159,6 +167,12 @@ export class HistoryTopology {
 
   parents(row: number): string[] {
     return Array.from(this.parentIds.subarray(this.parentStart[row]!, this.parentStart[row + 1]!), (id) => this.hex(id));
+  }
+
+  /** The parents of row `row` in Git order. The W row keeps the parents that the filter hides (plan.md D9 step 6). */
+  rawParents(row: number): string[] {
+    const raw = this.stashParentIds;
+    return raw !== null && this.rowToId[row] === this.stashId ? Array.from(raw, (id) => this.hex(id)) : this.parents(row);
   }
 
   /** The numeric ID of row `row`. `ReducedGraph.step` takes these IDs. */
@@ -234,7 +248,10 @@ export class HistoryTopology {
     if (parents > HISTORY_PARENTS_PER_COMMIT) return PARENTS_LIMIT;
     if (this.stashId >= 0) {
       if (this.hiddenIds.some((id) => this.equals(id, 0))) return null;
-      if (this.equals(this.stashId, 0)) parents = this.dropHidden(parents);
+      if (this.equals(this.stashId, 0)) {
+        this.stashParentIds ??= Int32Array.from({ length: parents }, (_, p) => this.internAt((p + 1) * this.rawLength));
+        parents = this.dropHidden(parents);
+      }
     }
     if (this.streamed < this.held) {
       if (!this.same(this.streamed++, parents)) return ORDER;

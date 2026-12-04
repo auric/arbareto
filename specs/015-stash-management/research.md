@@ -205,6 +205,9 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Classification (I, U): only main at H: hidden, hidden. Branch at W: shows, shows. Branch at I: shows, hidden. Branch at a child of I: shows, hidden. HEAD detached at W: shows, shows. Annotated tag at I: shows, hidden. Replace ref on W (replacement parent H only), with or without a branch at W: hidden, hidden.
 - Replace ref: `rev-list --parents -n 1 W` gives only H, and `log -g -z --format=%H%x00%P refs/stash` also gives only H. `--no-replace-objects` gives H, I, and U.
 - Cost (1 warm-up and 10 runs, Git from Git Bash on this host, fixtures M and H200K through `objects/info/alternates`): M 121 to 194 ms per read; H200K 224 to 320 ms per read. A plain `git version` spawn took 86 to 124 ms. H200K with `-c core.commitGraph=false` took 125 to 154 ms (3 runs). Whether Git loaded the fixture commit-graph through the alternate is not verified.
+- T037 spawn timing (2026-12-04, Git 2.56.0.windows.2 from Bun, shared clones of the cached fixtures, 1 warm-up and 10 runs): a `git version` spawn takes 30 ms median, and one `rev-list` read 36 ms. Two reach reads in parallel take 48 ms on M, 151 ms on H200K with a commit-graph, and 51 ms without one.
+- Commit-graph effect: with a commit-graph and excluded starts, `--topo-order` uses the incremental walk (`revision.c:432-436`). That walk explores down to the lowest generation of all starts (`revision.c:3916-3936`). So a commit-graph makes the reach read slower.
+- T077 probe (2026-12-04, 2.56.0.windows.2): with `--ignore-missing`, stdin `W^3` of a stash without `-u` gives exit 0 and empty output. Without the option, the read exits 128. With a replace ref on W whose replacement has parent H only, the reads for k = 2 and k = 3 give exit 0 and empty output, and the walk line of W names H only.
 - These numbers do not set B8. T066 measures B8 on the packaged app.
 - Not run: the cost in WSL (no budget needs it).
 

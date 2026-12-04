@@ -12,11 +12,16 @@ import type { ObjectFormat } from "./commands";
 export type TopologyFailure =
   | { code: Extract<ErrorCode, "MALFORMED_GIT_OUTPUT"> }
   | { code: Extract<ErrorCode, "OUTPUT_LIMIT">; reason: Extract<HistoryOutputLimitReason, "HISTORY_PARENTS_PER_COMMIT"> }
-  | { code: Extract<ErrorCode, "HISTORY_CHANGED">; reason: Extract<HistoryChangedReason, "order"> };
+  | { code: Extract<ErrorCode, "HISTORY_CHANGED">; reason: Extract<HistoryChangedReason, "order" | "topology"> };
+
+/** Feature 015 plan.md D9 step 3: the newest stash commit W and its parents 2 and 3 that no other start reaches. */
+export type StashFilter = { stash: string; hidden: readonly string[] };
 
 const MALFORMED: TopologyFailure = { code: "MALFORMED_GIT_OUTPUT" };
 const PARENTS_LIMIT: TopologyFailure = { code: "OUTPUT_LIMIT", reason: "HISTORY_PARENTS_PER_COMMIT" };
 const ORDER: TopologyFailure = { code: "HISTORY_CHANGED", reason: "order" };
+// Feature 015 plan.md D9 step 4: the graph changed between the reachability reads and the walk.
+const CHANGED: TopologyFailure = { code: "HISTORY_CHANGED", reason: "topology" };
 
 const LF = 0x0a;
 const SPACE = 0x20;
@@ -73,14 +78,26 @@ export class HistoryTopology {
   private failure: TopologyFailure | null = null;
   /** True when the last `push` reached its stop row with bytes left in the frame. Those bytes stay unparsed. */
   rest = false;
+  // The IDs of the stash filter. -1 and no IDs without a filter.
+  private readonly stashId: number = -1;
+  private readonly hiddenIds: Int32Array = new Int32Array(0);
 
-  constructor(objectFormat: ObjectFormat) {
+  constructor(objectFormat: ObjectFormat, filter?: StashFilter) {
     this.rawLength = objectFormat === "sha1" ? 20 : 32;
     this.hexLength = this.rawLength * 2;
     this.lineCap = (LINE_OIDS + 1) * (this.hexLength + 1);
     this.oids = new Uint8Array(1024 * this.rawLength);
     this.partial = new Uint8Array(this.lineCap);
     this.scratch = new Uint8Array((LINE_OIDS + 1) * this.rawLength);
+    if (filter !== undefined && filter.hidden.length > 0) {
+      this.stashId = this.intern(filter.stash);
+      this.hiddenIds = Int32Array.from(filter.hidden, (oid) => this.intern(oid));
+    }
+  }
+
+  /** True for an ID of a hidden stash parent. Such an ID never becomes a row. */
+  isHidden(id: number): boolean {
+    return this.hiddenIds.includes(id);
   }
 
   /** Starts a load step. The step streams from row 0 again. Its first `rows` lines must equal the held rows (plan.md D2). */
@@ -213,8 +230,12 @@ export class HistoryTopology {
     const length = end - start + 1;
     const width = this.hexLength + 1;
     if (length % width !== 0 || !this.decode(bytes, start, length / width)) return MALFORMED;
-    const parents = length / width - 1;
+    let parents = length / width - 1;
     if (parents > HISTORY_PARENTS_PER_COMMIT) return PARENTS_LIMIT;
+    if (this.stashId >= 0) {
+      if (this.hiddenIds.some((id) => this.equals(id, 0))) return null;
+      if (this.equals(this.stashId, 0)) parents = this.dropHidden(parents);
+    }
     if (this.streamed < this.held) {
       if (!this.same(this.streamed++, parents)) return ORDER;
       this.compared++;
@@ -227,6 +248,7 @@ export class HistoryTopology {
     for (let p = 1; p <= parents; p++) {
       const parent = this.find(p * this.rawLength);
       if (parent === id || (parent >= 0 && this.idToRow[parent]! !== PENDING)) return MALFORMED;
+      if (this.stashId >= 0 && this.isHidden(parent)) return CHANGED;
     }
     if (this.named[id] === 1) this.pending--;
     const row = this.rows++;
@@ -247,6 +269,17 @@ export class HistoryTopology {
     this.parentStart[this.rows] = first + parents;
     this.compared++;
     return null;
+  }
+
+  // Removes the hidden parent fields of the line in `scratch` and keeps the order of the others. Returns the new parent count.
+  private dropHidden(parents: number): number {
+    let kept = 0;
+    for (let p = 1; p <= parents; p++) {
+      if (this.hiddenIds.some((id) => this.equals(id, p * this.rawLength))) continue;
+      kept++;
+      if (kept !== p) this.scratch.copyWithin(kept * this.rawLength, p * this.rawLength, (p + 1) * this.rawLength);
+    }
+    return kept;
   }
 
   // Row `row` against the line in `scratch`, in OID and parents.

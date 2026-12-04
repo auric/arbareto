@@ -12,6 +12,7 @@ import {
   HISTORY_COMMIT_OBJECT_BYTES,
   HISTORY_LOAD_MARGIN,
   HISTORY_PAGE_BYTES,
+  HISTORY_PARENTS_PER_COMMIT,
   HISTORY_PROCESS_DEADLINE_MS,
   HISTORY_PROGRESS_EVENTS_PER_SECOND,
   HISTORY_TEXT_DEADLINE_MS,
@@ -31,12 +32,13 @@ import { MATCHING_REMEDY, matchStream, probeMatching, SearchMerge, type ProbeRun
 import { HistoryTopology, type TopologyFailure } from "./history-topology";
 import type { DiagnosticCause } from "./log";
 import type { OperationRegistry } from "./operations";
-import { contextOf, encodedBytes, readBounded } from "./read-steps";
+import { contextOf, encodedBytes, latin1, readBounded } from "./read-steps";
 import { parseHistoryRefs } from "./refs-parser";
 import type { Workspace } from "./registration";
 import type { Head, ReadInstallation } from "./snapshot";
 import { hasPromisor, OBJECT_MISSING_REMEDY } from "./status";
 import type { Trust, TrustListing } from "./trust";
+import { onlyReachedArgs, parentsArgs } from "./workbench-commands";
 
 type Request<K extends ServiceRequest["operation"]> = Extract<ServiceRequest, { operation: K }>;
 type ProcessTarget = { operationId: string; signal: AbortSignal; workspace: Workspace };
@@ -94,6 +96,8 @@ interface View {
   shallow: Shallow;
   listing: TrustListing;
   topology: HistoryTopology;
+  // Feature 015 plan.md D9 step 5: W and its parents of step 1. The topology holds W without its hidden parents.
+  stash: { oid: string; parents: string[] } | null;
   layout: HistoryLayout;
   // The rows that the view serves. They passed the fingerprint check of their load (contract Δ3 `loadHistory`).
   rows: number;
@@ -169,6 +173,35 @@ async function fileFingerprint(paths: { shallow: string; grafts: string }, objec
 }
 
 const shallowDigest = (shallow: Shallow) => (shallow.kind === "file" ? shallow.fingerprint : ABSENT);
+
+// Feature 015 plan.md D9 steps 1 and 2: the parents of W, and its parents 2 and 3 that no start in `others` reaches.
+// `others`: the commits of every ref but `refs/stash`, and HEAD. Null: W has more parents than the walk accepts, so the walk refuses W.
+async function stashParents(runner: GitRunner, t: ProcessTarget, w: string, others: readonly string[]): Promise<{ parents: string[]; hidden: string[] } | null | Stop> {
+  const of = t.workspace.objectFormat;
+  const out = createCollector({ maxBytes: (HISTORY_PARENTS_PER_COMMIT + 1) * (w.length + 1) });
+  const exit = await readStep(runner, t, parentsArgs(w, of), out);
+  if (isStop(exit)) return exit;
+  if (out.limited) return null;
+  if (exit.exitCode !== 0) return { failed: "GIT_FAILED" };
+  const text = latin1(out.take());
+  const ids = text.endsWith("\n") ? text.slice(0, -1).split(" ") : null;
+  if (ids === null || ids[0] !== w || !ids.every((id) => isObjectId(id, of))) return { failed: "MALFORMED_GIT_OUTPUT" };
+  const parents = ids.slice(1);
+  const reads = await Promise.all(
+    parents.slice(1, 3).map(async (c): Promise<string | null | Stop> => {
+      const reached = small();
+      const step = await readStep(runner, t, onlyReachedArgs(), reached, new TextEncoder().encode([c, ...others.map((s) => `^${s}`)].map((line) => `${line}\n`).join("")));
+      if (isStop(step)) return step;
+      if (step.exitCode !== 0) return { failed: "GIT_FAILED" };
+      const answer = reached.limited ? null : latin1(reached.take());
+      // `c` is the only positive start, so `--topo-order -n 1` prints it unless another start reaches it.
+      if (answer === `${c}\n`) return c;
+      return answer === "" ? null : { failed: "MALFORMED_GIT_OUTPUT" };
+    }),
+  );
+  for (const read of reads) if (isStop(read)) return read;
+  return { parents, hidden: reads.filter((read): read is string => typeof read === "string") };
+}
 
 // A streamed `cat-file --batch-command -Z` answer with one `contents <oid>` command per OID (gitdoc git-cat-file "-Z").
 // Content above HISTORY_COMMIT_OBJECT_BYTES is counted but not kept. A malformed answer stops the process through `limited`.
@@ -785,7 +818,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
     const head = view.head.state === "unborn" ? null : view.head.oid;
     const rows = oids.map((oid, i) => {
       const index = rowAt(i);
-      const row: Record<string, unknown> = { index: start + i, oid, parents: topology.parents(index), cell: cells[i], labels: view.labels.get(oid) ?? [], checkout: oid === head };
+      const row: Record<string, unknown> = { index: start + i, oid, parents: oid === view.stash?.oid ? view.stash.parents : topology.parents(index), cell: cells[i], labels: view.labels.get(oid) ?? [], checkout: oid === head };
       if (filter !== null && cells[i] !== null) Object.assign(row, filter.merge.reducedRow(start + i));
       if (s !== null) row.match = filter !== null || s.merge.stateOf(index);
       const found = text?.[i];
@@ -878,7 +911,22 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
         const tip = head.state === "unborn" ? [] : [head.oid];
         // Contract Δ3 "Start points": ascending lowercase hex.
         const starts = [...new Set(scope === "all" ? [...commits, ...tip] : tip)].sort();
-        const topology = new HistoryTopology(t.workspace.objectFormat);
+        // Feature 015 plan.md D9: scope `current` has no filter.
+        const w = scope === "all" ? (records.refs.find((ref) => ref.kind === "stash")?.commitId ?? null) : null;
+        let stash: View["stash"] = null;
+        let hidden: string[] = [];
+        if (w !== null) {
+          const others = new Set(tip);
+          for (const ref of records.refs) if (ref.kind !== "stash" && ref.commitId !== null) others.add(ref.commitId);
+          const read = await stashParents(runner, { operationId: t.operationId, signal: steps.signal, workspace: t.workspace }, w, [...others]);
+          if (t.signal.aborted) return { result: "canceled" };
+          if (isStop(read)) return "stop" in read ? { result: read.stop } : failed(read.failed);
+          if (read !== null) {
+            stash = { oid: w, parents: read.parents };
+            hidden = read.hidden;
+          }
+        }
+        const topology = new HistoryTopology(t.workspace.objectFormat, w === null ? undefined : { stash: w, hidden });
         const view: View = {
           viewId: crypto.randomUUID(),
           workspace: t.workspace,
@@ -893,6 +941,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
           shallow: files.shallow,
           listing: listed.listing,
           topology,
+          stash,
           layout: new HistoryLayout((i) => {
             const oid = topology.oid(i);
             return { oid, parents: topology.parents(i), shallow: files.shallow.kind === "file" && files.shallow.commits.has(oid) };
@@ -1011,7 +1060,7 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
       if (view === null || !isObjectId(oid, view.workspace.objectFormat)) return null;
       const row = view.topology.rowOf(oid);
       if (row < 0 || row >= view.rows) return null;
-      return { parents: view.topology.parents(row), shallow: view.shallow.kind === "file" && view.shallow.commits.has(oid) };
+      return { parents: oid === view.stash?.oid ? view.stash.parents : view.topology.parents(row), shallow: view.shallow.kind === "file" && view.shallow.commits.has(oid) };
     },
 
     // A workspace release ends its view.

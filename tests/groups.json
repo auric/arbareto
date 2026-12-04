@@ -261,6 +261,8 @@
     "tests/git/history-revert-races.test.ts",
     "tests/git/history-revert-refusal.test.ts",
     "tests/git/history-search-facts.test.ts",
+    "tests/git/history-stash.test.ts",
+    "tests/git/history-topology-stash.test.ts",
     "tests/git/history.test.ts",
     "tests/git/hunk-candidate.test.ts",
     "tests/git/hunk-mapping.test.ts",

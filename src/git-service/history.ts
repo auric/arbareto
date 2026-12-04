@@ -209,8 +209,8 @@ async function runStep(runner: GitRunner, t: ProcessTarget, args: string[], stdo
 export const small = () => createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
 
 // One read-policy Git step. A refusal, an abort, a deadline, a diagnostic limit, or a Job close gives its `Stop`.
-export async function readStep(runner: GitRunner, t: ProcessTarget, args: string[], stdout: Bytes): Promise<GitExit | Stop> {
-  const step = await runStep(runner, t, args, stdout);
+export async function readStep(runner: GitRunner, t: ProcessTarget, args: string[], stdout: Bytes, input?: Uint8Array): Promise<GitExit | Stop> {
+  const step = await runStep(runner, t, args, stdout, input);
   return stepStop(t.signal, [step]) ?? (step as Ran).exit;
 }
 

@@ -121,6 +121,8 @@ export class SearchMerge {
   add(oid: string, served: number): void {
     if (this.broken) return;
     const id = this.topology.intern(oid);
+    // Feature 015 plan.md D9 step 6: a hidden stash parent never becomes a row.
+    if (this.topology.isHidden(id)) return;
     if (this.queued.has(id)) return void (this.broken = true);
     const row = this.topology.rowOfId(id);
     if (row >= 0 && row < served) {

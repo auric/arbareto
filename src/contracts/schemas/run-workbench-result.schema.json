@@ -1547,16 +1547,6 @@
         "remaining": {
           "type": "object",
           "properties": {
-            "tracked": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "untracked": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
             "submodules": {
               "type": "integer",
               "minimum": 0,
@@ -1564,8 +1554,6 @@
             }
           },
           "required": [
-            "tracked",
-            "untracked",
             "submodules"
           ],
           "additionalProperties": false,
@@ -1775,6 +1763,31 @@
         },
         "retryWithoutIndex": {
           "type": "boolean"
+        },
+        "removed": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "oid": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "oid",
+              "command"
+            ],
+            "additionalProperties": false,
+            "title": "StashRemovedEntry"
+          }
         }
       },
       "required": [
@@ -1782,7 +1795,8 @@
         "stash",
         "changed",
         "conflicted",
-        "retryWithoutIndex"
+        "retryWithoutIndex",
+        "removed"
       ],
       "additionalProperties": false,
       "title": "StashPopRun"
@@ -1798,8 +1812,25 @@
           "maxItems": 10000,
           "type": "array",
           "items": {
-            "type": "string",
-            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            "type": "object",
+            "properties": {
+              "oid": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "oid",
+              "command"
+            ],
+            "additionalProperties": false,
+            "title": "StashRemovedEntry"
           }
         },
         "reviewedRemoved": {
@@ -1990,6 +2021,31 @@
         "outputTail": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"
+        },
+        "removed": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "oid": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "oid",
+              "command"
+            ],
+            "additionalProperties": false,
+            "title": "StashRemovedEntry"
+          }
         }
       },
       "required": [
@@ -1998,7 +2054,8 @@
         "refs",
         "stash",
         "changed",
-        "conflicted"
+        "conflicted",
+        "removed"
       ],
       "additionalProperties": false,
       "title": "StashBranchRun"

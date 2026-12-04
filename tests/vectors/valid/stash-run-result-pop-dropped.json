@@ -1,5 +1,5 @@
 {
   "schema": "run-workbench-result",
   "expected": "valid",
-  "text": "{\"action\":\"stash-pop\",\"stash\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"dropped\"},\"changed\":{\"count\":1,\"paths\":[\"src/a.ts\"]},\"conflicted\":{\"count\":0,\"paths\":[]},\"retryWithoutIndex\":false}"
+  "text": "{\"action\":\"stash-pop\",\"stash\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"dropped\"},\"changed\":{\"count\":1,\"paths\":[\"src/a.ts\"]},\"conflicted\":{\"count\":0,\"paths\":[]},\"retryWithoutIndex\":false,\"removed\":[{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"command\":\"& 'git' --no-lazy-fetch -C '//host/repo' stash store 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\"}]}"
 }

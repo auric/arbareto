@@ -1,113 +1,134 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "type": "object",
-  "properties": {
-    "entries": {
-      "maxItems": 10000,
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "oid": {
-            "type": "string",
-            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
-          },
-          "position": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "selector": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string"
-          },
-          "invalidUtf8": {
-            "type": "boolean"
-          },
-          "time": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "parents": {
-            "maxItems": 64,
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
-            }
-          },
-          "author": {
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
             "type": "object",
             "properties": {
-              "name": {
+              "oid": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "selector": {
+                "type": "string",
+                "minLength": 1
+              },
+              "message": {
                 "type": "string"
               },
-              "email": {
-                "type": "string"
+              "invalidUtf8": {
+                "type": "boolean"
+              },
+              "time": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "parents": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "author": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "email"
+                ],
+                "additionalProperties": false,
+                "title": "StashAuthor"
               }
             },
             "required": [
-              "name",
-              "email"
+              "oid",
+              "position",
+              "selector",
+              "message",
+              "invalidUtf8",
+              "time",
+              "parents",
+              "author"
             ],
             "additionalProperties": false,
-            "title": "StashAuthor"
+            "title": "StashEntry"
           }
         },
-        "required": [
-          "oid",
-          "position",
-          "selector",
-          "message",
-          "invalidUtf8",
-          "time",
-          "parents",
-          "author"
-        ],
-        "additionalProperties": false,
-        "title": "StashEntry"
-      }
-    },
-    "complete": {
-      "type": "boolean"
-    },
-    "views": {
-      "type": "object",
-      "properties": {
-        "working": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        "complete": {
+          "type": "boolean"
         },
-        "staged": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-        },
-        "untracked": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        "views": {
+          "type": "object",
+          "properties": {
+            "working": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "staged": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "untracked": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "working",
+            "staged",
+            "untracked"
+          ],
+          "additionalProperties": false,
+          "title": "StashViews"
         }
       },
       "required": [
-        "working",
-        "staged",
-        "untracked"
+        "entries",
+        "complete",
+        "views"
       ],
       "additionalProperties": false,
-      "title": "StashViews"
+      "title": "StashList"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "HISTORY_PARENTS_PER_COMMIT"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "StashListLimited"
     }
-  },
-  "required": [
-    "entries",
-    "complete",
-    "views"
   ],
-  "additionalProperties": false,
   "title": "ReadStashesResult"
 }

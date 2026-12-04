@@ -1864,6 +1864,11 @@ const INELIGIBLE: readonly string[] = INELIGIBLE_REASONS;
 const RevertRefusedFile = z
   .strictObject({ path: z.base64().min(1), reason: z.enum([...SUPPORT_REFUSALS, ...LINE_REFUSALS, ...REVERT_FILE_REASONS]) })
   .meta({ title: "RevertRefusedFile" });
+// Feature 015 data-model §6. No plan holds a position. Pop takes the Apply plan form.
+const StashPushPlan = z.strictObject({ submodules: z.boolean(), ignoredReplaced: Count }).meta({ title: "StashPushPlan" });
+const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean() }).meta({ title: "StashApplyPlan" });
+const StashDropPlan = z.strictObject({ selector: z.string().min(1), message: z.string() }).meta({ title: "StashDropPlan" });
+const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId }).meta({ title: "StashBranchPlan" });
 const reviewed = <A extends string, P extends z.ZodType>(action: A, plan: P, title: string) => z.strictObject({ action: z.literal(action), plan, workbenchToken: Identifier }).meta({ title });
 // Feature 008: the remedy of an eligibility reason, or of a LOCKED refusal with the lock `path` (001 FR-016).
 const WorkbenchRemedy = z.strictObject({ text: Text.min(1) }).meta({ title: "WorkbenchRemedy" });
@@ -1903,6 +1908,11 @@ export const ReviewWorkbenchResult = z
       reviewed("history-cherry-pick-files", HistoryRevertFilesPlan, "HistoryCherryPickFilesReviewed"),
       reviewed("history-reset-to-commit-files", HistoryResetCommitPlan, "HistoryResetToCommitFilesReviewed"),
       reviewed("history-cherry-pick-lines", HistoryRevertLinesPlan, "HistoryCherryPickLinesReviewed"),
+      reviewed("stash-push", StashPushPlan, "StashPushReviewed"),
+      reviewed("stash-apply", StashApplyPlan, "StashApplyReviewed"),
+      reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
+      reviewed("stash-drop", StashDropPlan, "StashDropReviewed"),
+      reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
     ]),
     z
       .strictObject({
@@ -1912,8 +1922,8 @@ export const ReviewWorkbenchResult = z
         worktree: Text.min(1).optional(),
         ref: FullRef.optional(),
         remotes: z.array(RemoteName).min(2).max(SYNC_REMOTES).optional(),
-        // A `dirty-tree` refusal of `worktree-remove` carries the counts (spec FR-055).
-        plan: z.union([MergePlan, RebasePlan, WorktreeRemovePlan]).optional(),
+        // A `dirty-tree` refusal of `worktree-remove` carries the counts (spec FR-055). A `nothing-to-stash` refusal carries the push plan (015 O-20).
+        plan: z.union([MergePlan, RebasePlan, WorktreeRemovePlan, StashPushPlan]).optional(),
         paths: z.array(Text.min(1)).min(1).max(IN_THE_WAY_PATHS).optional(),
         more: Count.optional(),
         unmerged: Count.optional(),
@@ -2030,14 +2040,19 @@ const StashEntry = z
   })
   .meta({ title: "StashEntry" });
 // Feature 015 data-model §2: the entries in reflog order. An OID can show more than once. `complete` is false only when record 10,001 exists.
-// A failed read gives MALFORMED_GIT_OUTPUT or GIT_FAILED with no value (contract Δ3).
+// A failed read gives MALFORMED_GIT_OUTPUT or GIT_FAILED with no value (contract Δ3). An entry above the parent bound gives OUTPUT_LIMIT with its reason (data-model §1).
 export const ReadStashesResult = z
-  .strictObject({
-    entries: z.array(StashEntry).max(REFLOG_SCAN_ENTRIES),
-    complete: z.boolean(),
-    views: z.strictObject({ working: Identifier, staged: Identifier, untracked: Identifier }).meta({ title: "StashViews" }),
-  })
-  .refine((r) => r.complete || (Array.isArray(r.entries) && r.entries.length === REFLOG_SCAN_ENTRIES))
+  .union([
+    z
+      .strictObject({
+        entries: z.array(StashEntry).max(REFLOG_SCAN_ENTRIES),
+        complete: z.boolean(),
+        views: z.strictObject({ working: Identifier, staged: Identifier, untracked: Identifier }).meta({ title: "StashViews" }),
+      })
+      .refine((r) => r.complete || (Array.isArray(r.entries) && r.entries.length === REFLOG_SCAN_ENTRIES))
+      .meta({ title: "StashList" }),
+    z.strictObject({ reason: z.enum(["HISTORY_PARENTS_PER_COMMIT"]) }).meta({ title: "StashListLimited" }),
+  ])
   .meta({ title: "ReadStashesResult" });
 
 // Data-model §8 `readWorktrees`. `invalidUtf8`: the path or the branch bytes are no valid UTF-8, so they are display text only. Reasons are Git's untrusted text.
@@ -2126,6 +2141,10 @@ const StashPaths = z
   .refine((p) => Array.isArray(p.paths) && p.paths.length === Math.min(p.count, IN_THE_WAY_PATHS))
   .meta({ title: "StashPaths" });
 const stashApplied = { changed: StashPaths, conflicted: StashPaths, outputTail: OutputTail.optional() };
+// Feature 015 data-model §8: the entries that left the list, each with the `git stash store` remedy. `command` is null for a WSL Git (O-17).
+const StashRemoved = z.array(z.strictObject({ oid: ObjectId, command: z.string().nullable() }).meta({ title: "StashRemovedEntry" })).max(REFLOG_SCAN_ENTRIES);
+const droppedWhenRemoved = (r: { stash: { oid: string; state: string }; removed: { oid: string }[] }) =>
+  Array.isArray(r.removed) && (r.stash?.state === "dropped") === r.removed.some((x) => x?.oid === r.stash?.oid);
 const RUN_ACTIONS = [
   "switch",
   ...BRANCH_ACTIONS,
@@ -2301,18 +2320,22 @@ export const RunWorkbenchResult = z
         action: z.literal("stash-push"),
         created: ObjectId.nullable(),
         workingUnchanged: z.boolean(),
-        remaining: z.strictObject({ tracked: Count, untracked: Count, submodules: Count }).meta({ title: "StashRemaining" }),
+        remaining: z.strictObject({ submodules: Count }).meta({ title: "StashRemaining" }),
         outputTail: OutputTail.optional(),
       })
       .meta({ title: "StashPushRun" }),
     z
       .strictObject({ action: z.literal("stash-apply"), stash: z.strictObject({ oid: ObjectId, state: z.enum(STASH_APPLY_STATES) }).meta({ title: "StashApplyState" }), ...stashApplied, retryWithoutIndex: z.boolean() })
       .meta({ title: "StashApplyRun" }),
-    z.strictObject({ action: z.literal("stash-pop"), stash: StashState, ...stashApplied, retryWithoutIndex: z.boolean() }).meta({ title: "StashPopRun" }),
     z
-      .strictObject({ action: z.literal("stash-drop"), removed: z.array(ObjectId).max(REFLOG_SCAN_ENTRIES), reviewedRemoved: z.boolean(), outputTail: OutputTail.optional() })
-      .meta({ title: "StashDropRun" }),
-    z.strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied }).meta({ title: "StashBranchRun" }),
+      .strictObject({ action: z.literal("stash-pop"), stash: StashState, ...stashApplied, retryWithoutIndex: z.boolean(), removed: StashRemoved })
+      .refine(droppedWhenRemoved)
+      .meta({ title: "StashPopRun" }),
+    z.strictObject({ action: z.literal("stash-drop"), removed: StashRemoved, reviewedRemoved: z.boolean(), outputTail: OutputTail.optional() }).meta({ title: "StashDropRun" }),
+    z
+      .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved })
+      .refine(droppedWhenRemoved)
+      .meta({ title: "StashBranchRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
       .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })

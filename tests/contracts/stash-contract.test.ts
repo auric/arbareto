@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // T022: the feature 015 contract changes (contract Δ1, Δ2, Δ3, Δ7, Δ9; data-model §1, §2, §5, §7, §8).
+// T075: the review plans, the `removed` items, the push `remaining`, and the readStashes limit result (data-model §2, §6, §8).
 
 import { describe, expect, test } from "bun:test";
 import type { z } from "zod";
@@ -233,6 +234,96 @@ describe("contract Δ3 readStashes result (data-model §1, §2)", () => {
     }
     expect(ok(R, list({ entries: [entry({ ordinal: 0 })] }))).toBe(false);
   });
+
+  test("an entry above HISTORY_PARENTS_PER_COMMIT parents gives the limit result (data-model §1, §2)", () => {
+    expect(ok(R, { reason: "HISTORY_PARENTS_PER_COMMIT" })).toBe(true);
+    for (const reason of ["REFLOG_SCAN_ENTRIES", "WORKTREE_RECORDS", "", 64]) expect({ reason, ok: ok(R, { reason }) }).toEqual({ reason, ok: false });
+    expect(ok(R, {})).toBe(false);
+    expect(ok(R, { reason: "HISTORY_PARENTS_PER_COMMIT", entries: [] })).toBe(false);
+    expect(ok(R, { ...list(), reason: "HISTORY_PARENTS_PER_COMMIT" })).toBe(false);
+  });
+});
+
+describe("contract Δ3 review plans (data-model §6)", () => {
+  const R = envelope.ReviewWorkbenchResult;
+  const token = id();
+  const PLANS: Record<string, Record<string, unknown>> = {
+    "stash-push": { submodules: false, ignoredReplaced: 0 },
+    "stash-apply": { selector: "stash@{0}", message: "WIP on main: 1234567 Fix parser", localChanges: false },
+    "stash-pop": { selector: "stash@{1}", message: "", localChanges: true },
+    "stash-drop": { selector: "stash@{0}", message: "On main: keep" },
+    "stash-branch": { selector: "stash@{2}", message: "WIP on main: 1234567 Fix parser", start: OID2 },
+  };
+  const reviewed = (action: string, plan: Record<string, unknown> = PLANS[action]!, fields: Record<string, unknown> = {}) => ({ action, plan, workbenchToken: token, ...fields });
+
+  for (const action of ACTIONS) {
+    test(`${action} gives its plan as a strict object with a token`, () => {
+      const plan = PLANS[action]!;
+      expect(ok(R, reviewed(action))).toBe(true);
+      expect(ok(R, reviewed(action, { ...plan, position: 0 }))).toBe(false);
+      for (const field of Object.keys(plan)) {
+        const { [field]: _, ...rest } = plan;
+        expect({ field, ok: ok(R, reviewed(action, rest)) }).toEqual({ field, ok: false });
+      }
+      const { workbenchToken: _, ...untokened } = reviewed(action);
+      expect(ok(R, untokened)).toBe(false);
+      expect(ok(R, reviewed(action, plan, { workbenchToken: "x" }))).toBe(false);
+    });
+  }
+
+  test("each plan takes only its own form", () => {
+    for (const action of ACTIONS) {
+      for (const other of ACTIONS) {
+        if (other === action || (["stash-apply", "stash-pop"].includes(action) && ["stash-apply", "stash-pop"].includes(other))) continue;
+        expect({ action, other, ok: ok(R, reviewed(action, PLANS[other])) }).toEqual({ action, other, ok: false });
+      }
+    }
+  });
+
+  test("the plan fields take their types", () => {
+    const push = PLANS["stash-push"]!;
+    expect(ok(R, reviewed("stash-push", { submodules: true, ignoredReplaced: 3 }))).toBe(true);
+    for (const [field, value] of [
+      ["submodules", 0],
+      ["submodules", 1],
+      ["ignoredReplaced", -1],
+      ["ignoredReplaced", 1.5],
+      ["ignoredReplaced", false],
+    ] as const) {
+      expect({ field, value, ok: ok(R, reviewed("stash-push", { ...push, [field]: value })) }).toEqual({ field, value, ok: false });
+    }
+    for (const action of ["stash-apply", "stash-pop"]) {
+      const plan = PLANS[action]!;
+      expect(ok(R, reviewed(action, { ...plan, localChanges: true }))).toBe(true);
+      // O-14: a boolean, never a count.
+      for (const localChanges of [1, 0, "true", null]) expect({ action, localChanges, ok: ok(R, reviewed(action, { ...plan, localChanges })) }).toEqual({ action, localChanges, ok: false });
+    }
+    for (const action of ["stash-apply", "stash-pop", "stash-drop", "stash-branch"]) {
+      const plan = PLANS[action]!;
+      expect(ok(R, reviewed(action, { ...plan, message: "bad � byte" }))).toBe(true);
+      for (const [field, value] of [
+        ["selector", ""],
+        ["selector", null],
+        ["message", null],
+        ["message", 0],
+      ] as const) {
+        expect({ action, field, value, ok: ok(R, reviewed(action, { ...plan, [field]: value })) }).toEqual({ action, field, value, ok: false });
+      }
+    }
+    const branch = PLANS["stash-branch"]!;
+    expect(ok(R, reviewed("stash-branch", { ...branch, start: OID256 }))).toBe(true);
+    for (const start of ["x", "A".repeat(40), null]) expect({ start, ok: ok(R, reviewed("stash-branch", { ...branch, start })) }).toEqual({ start, ok: false });
+  });
+
+  test("the nothing-to-stash refusal carries the push plan (O-20)", () => {
+    expect(ok(R, { reason: "nothing-to-stash", plan: { submodules: true, ignoredReplaced: 0 } })).toBe(true);
+    expect(ok(R, { reason: "nothing-to-stash", plan: { submodules: false, ignoredReplaced: 0 } })).toBe(true);
+    expect(ok(R, { reason: "nothing-to-stash" })).toBe(true);
+    expect(ok(R, { reason: "nothing-to-stash", plan: { submodules: true } })).toBe(false);
+    expect(ok(R, { reason: "nothing-to-stash", plan: { submodules: 1, ignoredReplaced: 0 } })).toBe(false);
+    expect(ok(R, { reason: "nothing-to-stash", plan: { submodules: true, ignoredReplaced: 0, tracked: 0 } })).toBe(false);
+    expect(ok(R, { reason: "nothing-to-stash", plan: PLANS["stash-drop"] })).toBe(false);
+  });
 });
 
 describe("contract Δ9 reasons (data-model §7)", () => {
@@ -277,15 +368,19 @@ describe("contract Δ3 run results and the entry states (data-model §8)", () =>
   const apply = (fields: Record<string, unknown> = {}) => ({ action: "stash-apply", stash: { oid: OID, state: "kept" }, changed: { count: 2, paths: paths(2) }, conflicted: none, retryWithoutIndex: false, ...fields });
   const head = { state: "branch", target: "refs/heads/topic", oid: OID2 };
   const tail = "error: could not restore untracked files from stash\n";
+  const removedItem = (oid: string, command: string | null = `& 'git' --no-lazy-fetch -C '//host/repo' stash store '${oid}'`) => ({ oid, command });
 
-  test("a push names the new entry or null, workingUnchanged, and the remaining counts", () => {
-    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-push", created: OID, workingUnchanged: false, remaining: { tracked: 0, untracked: 3, submodules: 1 }, ...fields });
+  test("a push names the new entry or null, workingUnchanged, and the remaining submodule count (O-19)", () => {
+    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-push", created: OID, workingUnchanged: false, remaining: { submodules: 1 }, ...fields });
     expect(ok(R, run())).toBe(true);
+    expect(ok(R, run({ remaining: { submodules: 0 } }))).toBe(true);
     expect(ok(R, run({ created: null, workingUnchanged: true }))).toBe(true);
     expect(ok(R, run({ outputTail: tail }))).toBe(true);
     expect(ok(R, run({ created: "x" }))).toBe(false);
-    expect(ok(R, run({ remaining: { tracked: 0, untracked: 3 } }))).toBe(false);
-    expect(ok(R, run({ remaining: { tracked: -1, untracked: 0, submodules: 0 } }))).toBe(false);
+    expect(ok(R, run({ remaining: {} }))).toBe(false);
+    expect(ok(R, run({ remaining: { submodules: -1 } }))).toBe(false);
+    expect(ok(R, run({ remaining: { submodules: true } }))).toBe(false);
+    expect(ok(R, run({ remaining: { tracked: 0, untracked: 3, submodules: 1 } }))).toBe(false);
     const { workingUnchanged: _, ...rest } = run();
     expect(ok(R, rest)).toBe(false);
   });
@@ -300,9 +395,40 @@ describe("contract Δ3 run results and the entry states (data-model §8)", () =>
   });
 
   test("Pop drops the entry or keeps it with a reason", () => {
-    expect(ok(R, apply({ action: "stash-pop", stash: { oid: OID, state: "dropped" } }))).toBe(true);
-    expect(ok(R, apply({ action: "stash-pop", stash: { oid: OID, state: "kept-stash-changed" } }))).toBe(true);
-    expect(ok(R, apply({ action: "stash-pop", stash: { oid: OID, state: "kept" } }))).toBe(false);
+    expect(ok(R, apply({ action: "stash-pop", stash: { oid: OID, state: "dropped" }, removed: [removedItem(OID)] }))).toBe(true);
+    expect(ok(R, apply({ action: "stash-pop", stash: { oid: OID, state: "kept-stash-changed" }, removed: [] }))).toBe(true);
+    expect(ok(R, apply({ action: "stash-pop", stash: { oid: OID, state: "kept" }, removed: [] }))).toBe(false);
+  });
+
+  // Data-model §8 (O-15): `dropped` exactly when `removed` holds the reviewed OID.
+  const removal: Record<"stash-pop" | "stash-branch", (fields?: Record<string, unknown>) => Record<string, unknown>> = {
+    "stash-pop": (fields: Record<string, unknown> = {}) => apply({ action: "stash-pop", stash: { oid: OID, state: "dropped" }, removed: [removedItem(OID)], ...fields }),
+    "stash-branch": (fields: Record<string, unknown> = {}) => ({ action: "stash-branch", head, refs: [{ ref: "refs/heads/topic" }], stash: { oid: OID, state: "dropped" }, changed: none, conflicted: none, removed: [removedItem(OID)], ...fields }),
+  };
+  for (const [action, run] of Object.entries(removal)) {
+    test(`${action} names the removed entries, and the state is dropped exactly when the reviewed OID left`, () => {
+      expect(ok(R, run())).toBe(true);
+      expect(ok(R, run({ removed: [removedItem(OID, null)] }))).toBe(true);
+      expect(ok(R, run({ removed: [removedItem(OID2), removedItem(OID)] }))).toBe(true);
+      expect(ok(R, run({ stash: { oid: OID, state: "kept-stash-changed" }, removed: [removedItem(OID2, null)] }))).toBe(true);
+      expect(ok(R, run({ stash: { oid: OID, state: "kept-stash-changed" }, removed: [] }))).toBe(true);
+      expect(ok(R, run({ stash: { oid: OID, state: "kept-conflicts" }, removed: [] }))).toBe(true);
+      expect(ok(R, run({ removed: [] }))).toBe(false);
+      expect(ok(R, run({ removed: [removedItem(OID2)] }))).toBe(false);
+      expect(ok(R, run({ stash: { oid: OID, state: "kept-stash-changed" }, removed: [removedItem(OID)] }))).toBe(false);
+      const { removed: _, ...rest } = run();
+      expect(ok(R, rest)).toBe(false);
+      expect(ok(R, { ...rest, stash: { oid: OID, state: "kept-conflicts" } })).toBe(false);
+    });
+  }
+
+  test("a removed item holds the OID and the remedy command or null", () => {
+    const pop = removal["stash-pop"];
+    for (const item of [{ oid: OID }, { command: null }, { oid: "x", command: null }, { oid: OID, command: 1 }, { ...removedItem(OID), text: "run" }, OID]) {
+      expect({ item, ok: ok(R, pop({ removed: [item] })) }).toEqual({ item, ok: false });
+    }
+    expect(ok(R, pop({ removed: Array.from({ length: limits.REFLOG_SCAN_ENTRIES }, () => removedItem(OID)) }))).toBe(true);
+    expect(ok(R, pop({ removed: Array.from({ length: limits.REFLOG_SCAN_ENTRIES + 1 }, () => removedItem(OID)) }))).toBe(false);
   });
 
   test("changed and conflicted hold a count and the first 100 paths", () => {
@@ -314,18 +440,20 @@ describe("contract Δ3 run results and the entry states (data-model §8)", () =>
     expect(ok(R, rest)).toBe(false);
   });
 
-  test("a drop names the removed OIDs and whether the reviewed one left", () => {
-    expect(ok(R, { action: "stash-drop", removed: [OID], reviewedRemoved: true })).toBe(true);
+  test("a drop names the removed entries with their remedy and whether the reviewed one left", () => {
+    expect(ok(R, { action: "stash-drop", removed: [removedItem(OID)], reviewedRemoved: true })).toBe(true);
     expect(ok(R, { action: "stash-drop", removed: [], reviewedRemoved: false })).toBe(true);
-    expect(ok(R, { action: "stash-drop", removed: [OID, OID2], reviewedRemoved: true, outputTail: tail })).toBe(true);
-    expect(ok(R, { action: "stash-drop", removed: ["x"], reviewedRemoved: true })).toBe(false);
-    expect(ok(R, { action: "stash-drop", removed: [OID] })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [removedItem(OID), removedItem(OID2, null)], reviewedRemoved: true, outputTail: tail })).toBe(true);
+    expect(ok(R, { action: "stash-drop", removed: [OID], reviewedRemoved: true })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [{ oid: "x", command: null }], reviewedRemoved: true })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [{ oid: OID }], reviewedRemoved: true })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [removedItem(OID)] })).toBe(false);
   });
 
   test("Create branch names the head, the refs, the entry state, and the apply forms", () => {
-    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-branch", head, refs: [{ ref: "refs/heads/topic" }], stash: { oid: OID, state: "dropped" }, changed: none, conflicted: none, ...fields });
+    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-branch", head, refs: [{ ref: "refs/heads/topic" }], stash: { oid: OID, state: "dropped" }, changed: none, conflicted: none, removed: [removedItem(OID)], ...fields });
     expect(ok(R, run())).toBe(true);
-    expect(ok(R, run({ stash: { oid: OID, state: "kept-failed-checkout" } }))).toBe(true);
+    expect(ok(R, run({ stash: { oid: OID, state: "kept-failed-checkout" }, removed: [] }))).toBe(true);
     expect(ok(R, run({ stash: { oid: OID, state: "kept" } }))).toBe(false);
     expect(ok(R, run({ retryWithoutIndex: false }))).toBe(false);
   });

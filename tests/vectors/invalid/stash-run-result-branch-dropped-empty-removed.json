@@ -1,0 +1,13 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"stash-branch\",\"head\":{\"state\":\"branch\",\"target\":\"refs/heads/topic\",\"oid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"refs\":[{\"ref\":\"refs/heads/topic\"}],\"stash\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"dropped\"},\"changed\":{\"count\":0,\"paths\":[]},\"conflicted\":{\"count\":0,\"paths\":[]},\"removed\":[]}",
+  "repair": {
+    "removed": [
+      {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": "& 'git' --no-lazy-fetch -C '//host/repo' stash store 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"
+      }
+    ]
+  }
+}

@@ -827,7 +827,7 @@ A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
 
 T085 stays open:
 
-- `spelling-perf` has no copy D run yet; T086 fixed the app resolution.
+- `spelling-perf` has no copy D run yet; T086 fixed the app resolution. Superseded: the m4 run ran `spelling-perf` (R7 "T085 runs on copy m4 (2026-12-04)").
 - Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone; fixed by T087, green on the fix copy and on fix2, R7 "T087 root cause and fix" and "T088"), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
 - After T087, copy D no longer represents the product. The open T085 runs use a copy with the T087 fix.
 - Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` suggestion-list window, because an earlier window of the same case failed. `history-revert-perf` ran only its 5 fast cases after the helper change.
@@ -1865,6 +1865,55 @@ Not checked (recorded only, no conclusion):
 
 - The shell share of the retained value (`split.txt`) is -3.5 to +2.0 MiB in runs 0 to 5. From run 6 it is +15.9 to +20.6 MiB in each run (run 11: +22.0 MiB).
 - The run 11 drift of 262.2 MiB.
+
+### T085 runs on copy m4 (2026-12-04)
+
+Result: all three open T085 files ran on copy m4. `remote-delete-perf` is green. `inspection-perf` and `spelling-perf` are red on real budgets. No budget changes. T085 stays open.
+
+- App: the app-folder copy m4 `arbareto-012-m4` (l9 329bd035, with the T087 fix), `arbareto.exe` SHA-256 0e4a0c2c…. Each run printed `ORIGIN` with copy m4. The CIM `ExecutablePath` of the first app of each run named copy m4.
+- The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after each file. No process showed the installed path.
+- Log: local scratch `t085-m4` (`results.md`, `watch.txt`, `session*.out.log`).
+
+| Command | Result | Minutes |
+| --- | --- | --- |
+| `remote-delete-perf` (full) | 7 pass, 0 fail | 14.4 |
+| `inspection-perf` (full) | 9 pass, 1 skip, 1 fail | 14.1 |
+| `spelling-perf` (full), attempt 3 | 87 pass, 1 skip, 2 fail | 117.1 |
+
+- Skips: `inspection-perf` "001 capture check" (missing capability `live-input`). `spelling-perf` "FR-028 during a download" (missing capability `network-download`).
+
+Red windows:
+
+```text
+OBSERVATION T061: SC-009 the permanent Delete of 1,000 files: 27 inputs, 15 below 16 ms (null), 0 late, p95 240 ms, max 256 ms, durations [256,240,160,104,56,24,null,16,16,16,null,null,null,null,null,null,null,null,16,16,null,null,16,null,null,null,null]
+OBSERVATION T042: FR-028 a 64 KiB round: 1 inputs, 0 below 16 ms (null), 0 late, p95 136 ms, max 136 ms, durations [136]
+OBSERVATION T042: FR-028 a Ukrainian load: 9 inputs, 6 below 16 ms (null), 0 late, p95 288 ms, max 288 ms, durations [288,184,96,null,null,null,null,null,null]
+```
+
+- `inspection-perf` Q32 SC-009: the red window is "the permanent Delete of 1,000 files" (target p95 100 ms). The case is the same as before, but the window is different.
+- On m4, "the name-case preview" window held: 20 inputs, p95 72 ms, max 168 ms. That window was red on the installed app (p95 176 ms), copy D (p95 200 ms), and f017 (160 ms). See R7 "T085 runs (2026-11-30 to 2026-12-01)".
+- It was also red on rc2 (p95 104 ms), see 007 research.md "Other tests/windows files on rc2 (2026-12-02)".
+- `spelling-perf` Q27 FR-028 "a 64 KiB round": 136 ms (target p95 100 ms). The installed app had 128 ms, f017 had 224 ms.
+- `spelling-perf` Q27 FR-028 "a Ukrainian load": p95 288 ms, max 288 ms. The installed app had p95 312 ms, f017 had 280 ms.
+- Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` "a suggestion list" window. An earlier window of the same case failed first. The log has no `OBSERVATION` line for either window.
+
+`remote-delete-perf` budget lines (cut after the warm-up value):
+
+```text
+OBSERVATION T020: SC-009a p95 14.9 ms (budget 100), every-open max 20.9 ms (budget 500); right-click p95 14.9 ms, Shift+F10 p95 14.1 ms
+OBSERVATION T020: SC-009b remote: counted [248.7,249.3,250.3,246,273.9,248.4,245.5,241.9,245.4,279.1] ms, median 248.6 ms (budget 500), every-run max 279.1 ms (budget 1000), warm-up 244.3 ms; …
+OBSERVATION T020: SC-009c remote only: counted [663.6,689.2,704.7,670.5,706.2,684,840.2,735.4,673.5,624.8] ms, median 686.6 ms (budget 1500), every-run max 840.2 ms (budget 3000), warm-up 710.5 ms; …
+OBSERVATION T020: SC-009d combined: counted [884.2,912.5,853.2,1051.4,833.5,972.6,998.9,910,757.2,876.2] ms, median 897.1 ms (budget 2000), every-run max 1051.4 ms (budget 4000), warm-up 808 ms; …
+```
+
+Run notes:
+
+- `spelling-perf` attempt 1 is not valid. `ARBARETO_DICTIONARY_CACHE` was not set, so 87 cases skipped.
+- The driver stopped attempt 2 at 04:19:08. It saw an `arbareto.exe` (pid 30528) with an empty CIM path. The process is not identified.
+- Attempt 3 is the result. In attempt 3, seven `arbareto.exe` processes had an unreadable path for a short time. Each had the test's own bun process (pid 12116) as its parent.
+- Five of them come from the process watch, two from the driver log. The driver read the path of the first one (pid 13120) as copy m4.
+- 007 research.md records the same event in the rc2 G4 step: "v0.1.5-rc2 gate records (2026-12-01 to 2026-12-02)", "Gate steps".
+- One lock held the dry run, `remote-delete-perf`, `inspection-perf`, and attempt 1. The lock was free between the `spelling-perf` attempts: 04:01:18 to 04:03:45 and 04:19:14 to 04:21:22.
 
 ## R8 Windows path names (005 research R19)
 

@@ -191,7 +191,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R7b Reflog delete of a one-parent record
 
-- Status: Verified Windows and WSL (probe run 2). It matters only if the user picks U-7 option (b).
+- Status: Verified Windows and WSL (probe run 2). It mattered only for U-7 option (b). The user picked option (a) on 2026-12-04.
 - Setup: the R7 one-parent commit O and 2 valid entries A and B, read with `log -g -z --format=%gD%x00%H%x00%P%x00%gs refs/stash`.
 - O in the middle (B, O, A): `git reflog delete --updateref --rewrite refs/stash@{1}` exits 0. After it, `@{0}` is B and `@{1}` is A, with the same OIDs and messages. `refs/stash` is B. `git stash list` shows B, then A.
 - O on top (O, B, A): `git reflog delete --updateref --rewrite refs/stash@{0}` exits 0. After it, `@{0}` is B and `@{1}` is A. `refs/stash` moved to B.

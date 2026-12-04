@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: a draft mockup exists in local scratch (`stash-mockup`, version 3 of 2026-12-04, 22 boards, checked against the probe facts). The user has not reviewed it. Task T004 made it for D5, D10, and M1 to M10. Task T005 holds the user review. Every visible text in this plan is a draft until T005 and T006 record the approved texts in a "Texts" section (D16).
+**Mockup**: a draft mockup exists in local scratch (`stash-mockup`, version 3 of 2026-12-04, 22 boards, checked against the probe facts). Task T004 made it for D5, D10, and M1 to M10. The user reviewed it on 2026-12-04 and accepted every recommended answer (T005). The approved texts are in "Texts" (D16, T006).
 
 **Base**: HEAD b4a2aa2a. It holds main 61493bc5, the 015 spec, all 012 code, and constitution 4.1.0 (merge of 012 into 015). Every file:line citation in this plan is for b4a2aa2a. research.md R0 lists the citations that changed from the design draft.
 
@@ -28,7 +28,7 @@ Add a Stashes group to the References sidebar, a toolbar Stash button with a doc
 
 **Project Type**: desktop app (Tauri 2 shell, compiled Bun Git service, React renderer).
 
-**Performance Goals**: B1 to B8 (section "Budgets"). They are reviewer defaults. The user fixes them before any measurement (U-6).
+**Performance Goals**: B1 to B8 (section "Budgets"). The user fixed them on 2026-12-04, before any measurement (U-6).
 
 **Constraints**: no heuristics; argument arrays; bounded output; Cancel; re-read after an interrupted step; selected Git only; no config writes; no hook bypass.
 
@@ -51,7 +51,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | V. Untrusted repositories | All stash mutations take the `workbench` trust class (`workbench-review.ts:142`), so hooks (`reference-transaction`, `post-index-change`, `post-checkout`) run only after approval (FR-029). `readStashes` takes the `reads` gate, as `commit-changes.ts:368-374` does. Messages show as plain text with the 002 rules. | Pass |
 | VI. Platform evidence: non-editable focus | Del, ArrowUp/Down, Home/End, Shift+F10, and ContextMenu on a Stashes row act on a non-editable focus. The packaged IME evidence is the CDP record of constitution 4.1.0 VI: `Input.imeSetComposition` on that focus starts no composition, the keys arrive with `isComposing` false, and the record cites the engine source that disables the IME for a non-editable focus (task T062). The record is taken again when the WebView2 major version changes. | Pass, evidence in WP7 |
 | VI. Platform evidence: editable targets | Ctrl+Enter in the stash message field and the keys in the Create branch name field act on editable targets. They keep the full packaged IME evidence (task T063). Packaged Windows tests cover the group keys, menus, dialog focus, panel, and B1 to B8 (WP7). WSL tests on `Ubuntu-26.04` cover every probe and story (WP8). | Pass, evidence in WP7 |
-| VII. Accessible and measured | One Tab stop with roving focus for the group (WorktreesGroup pattern). Drop sits in its own danger group with the key text "Del" (FR-004). B1 to B8 are proposed before any measurement and wait for the user (U-6). CPU seconds and process-tree private bytes are recorded in each budget run. A missed budget stays a failure unless the user approves a trade-off. | Pass after U-6 |
+| VII. Accessible and measured | One Tab stop with roving focus for the group (WorktreesGroup pattern). Drop sits in its own danger group with the key text "Del" (FR-004). The user fixed B1 to B8 on 2026-12-04, before any measurement (U-6). CPU seconds and process-tree private bytes are recorded in each budget run. A missed budget stays a failure unless the user approves a trade-off. | Pass (U-6 decided 2026-12-04) |
 | VIII. Locked dependencies | No dependency change. | Pass |
 | IX. One planning process | All artifacts stay in `specs/015-stash-management`. The D14 notes in earlier specs are one task (T003). | Pass |
 
@@ -111,7 +111,7 @@ tests/              contracts/stash-*.test.ts(x), contracts/commit-changes-parts
 - New read `readStashes` (snapshot target, empty payload). Result: `{entries: StashEntry[], complete: boolean, views: {working, staged, untracked}}`. `views` are three UUIDs, stable for the workspace registration (D5). StashEntry: {oid, position (from `%gD`), selector (the `%gd` text), message, invalidUtf8, time, parents, author: {name, email}}.
 - Phases (`src/contracts/operations.ts:183-215`): add `stash-push`, `stash-apply`, and `stash-drop`, all without counters (add them to the no-counter list at `operations.ts:223`). Create branch reuses the 004 phase `branch` for its checkout step. Pop is `stash-apply` then `stash-drop`.
 - Started actions (`WORKBENCH_STARTED_ACTIONS`, `channel.ts:928`): add `stash-push`, `stash-apply`, `stash-pop`, `stash-drop`, and `stash-branch`. 012 added none (012 contract Δ1); the stash actions add them because each runs a Git process that the shell close prompt must name.
-- Reasons: `WORKBENCH_UNAVAILABLE_REASONS` (`errors.ts:138`) gains `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, and `local-changes`. It reuses `unborn`, `message-size`, `limit`, `path`, `unreadable`, `invalid-name`, `reserved-name`, and `name-exists`. `STALE_REVIEW_REASONS` (`errors.ts:214`) gains `stash-changed`. `STASH_KEPT_REASONS` (`errors.ts:205`) and `STASH_STATES` (`envelope.ts:2068`) give the entry state of Pop and Create branch. Apply keeps the entry by design, so it adds the state `kept`. The `UNKNOWN_TARGET` reason `absent` (`errors.ts:215`) exists.
+- Reasons: `WORKBENCH_UNAVAILABLE_REASONS` (`errors.ts:138`) gains `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, and `local-changes`. It reuses `unborn`, `message-size`, `limit`, `path`, `unreadable`, `invalid-name`, `reserved-name`, and `name-exists`. `STALE_REVIEW_REASONS` (`errors.ts:214`) gains `stash-changed`. The `UNKNOWN_TARGET` reasons gain `missing-object` (O-10, user decision 2026-12-04). `STASH_KEPT_REASONS` (`errors.ts:205`) and `STASH_STATES` (`envelope.ts:2068`) give the entry state of Pop and Create branch. Apply keeps the entry by design, so it adds the state `kept`. The `UNKNOWN_TARGET` reason `absent` (`errors.ts:215`) exists.
 - Run results: Push {created: oid or null, workingUnchanged, remaining: {tracked, untracked, submodules}}; Apply and Pop {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex}, where `paths` holds the first 100 paths as display text (`IN_THE_WAY_PATHS`, `switch-check.ts:14`) (FR-018); Drop {removed: oid[], reviewedRemoved}; Create branch {head, refs, stash: {oid, state}, changed, conflicted} with the Apply forms. A remedy command uses `r.remedy` (`workbench-review.ts:302-306`; null for WSL, as today).
 
 ### D2 Review and run frame (reused, no frame change)
@@ -134,7 +134,7 @@ tests/              contracts/stash-*.test.ts(x), contracts/commit-changes-parts
 - Drop argument: `refs/stash@{n}`, not `stash@{n}`. Reason: `get_stash_info` sets `is_stash_ref` only when `repo_dwim_ref` finds exactly one ref (`builtin/stash.c:285-300`). R6 (verified Windows and WSL): with a branch or tag named `stash`, `stash drop stash@{0}` fails and removes nothing; `stash drop refs/stash@{0}` removes the newest entry and keeps the branch or tag. Change `stashDropArgs` (`workbench-commands.ts:305-308`) once, so the 004 switch drop gets the fix too.
 - Exit not 0: run step 1 again. Absent now: empty list. Present: `GIT_FAILED`.
 - Message: `%gs` bytes (and the `%gd` text) as strict UTF-8, else the 002 replacement form with `invalidUtf8: true`. Author `%an` and `%ae` the same way. The `stash list` oracle is `log --format=%gd: %gs -g --first-parent refs/stash --` (`builtin/stash.c:905-909`).
-- Parts (FR-008): Git's own rule is `assert_stash_like` (`builtin/stash.c:216-222`): parent 1 and parent 2 must exist; parent 3 gives the untracked part (`:283`). So 2 or more parents (read without replace refs) is stash-like, and parent 3 holds the untracked files. Fewer than 2 parents is `not-stash-like`: Apply, Pop, and Create branch refuse. R7 (verified Windows and WSL): Git also refuses `stash drop refs/stash@{n}` and `stash store` for a one-parent entry, and changes nothing. So Drop through `git stash drop` cannot work for such an entry. Copy commit ID stays. The Drop item is a user decision (U-7). Git ignores parents beyond 3, and so does Arbareto.
+- Parts (FR-008): Git's own rule is `assert_stash_like` (`builtin/stash.c:216-222`): parent 1 and parent 2 must exist; parent 3 gives the untracked part (`:283`). So 2 or more parents (read without replace refs) is stash-like, and parent 3 holds the untracked files. Fewer than 2 parents is `not-stash-like`: Apply, Pop, and Create branch refuse. R7 (verified Windows and WSL): Git also refuses `stash drop refs/stash@{n}` and `stash store` for a one-parent entry, and changes nothing. So Drop through `git stash drop` cannot work for such an entry. Copy commit ID stays. User decision U-7 (a), 2026-12-04: Drop refuses with `not-stash-like` too (D8). Git ignores parents beyond 3, and so does Arbareto.
 - Trigger (renderer): on repository open; after each `readRefs` result when the list holds `refs/stash` or the last stash list was not empty (`requests.ts:282-284`, `:408-415`); after each stash outcome (`mutationEnded` starts `readRefs`). A newer read supersedes an older one (contract §5 "Pending reads").
 - Freshness facts: the watcher is recursive on the common directory (`watch.ts:109`, `session.ts:262`). A write to `logs/refs/stash` gives a hint, then a full read, then `readRefs`, then `readStashes` (R12 verifies). Limit: a WSL poll result sends no `readRefs` (`requests.ts:284`). So an external drop of an older entry in a WSL repository shows at the next focus return or Refresh. D8 keeps every action safe in that state.
 
@@ -150,7 +150,7 @@ Observe, in this order (each refusal stops):
 6. In-the-way check: `inTheWayCheck(ctx, [resetCandidatesArgs(head.oid, of)])` (`switch.ts:164`, `workbench-commands.ts:239`) for every option. It is the 004 FR-011 comparison plus the 010 R2 P18 nested-repository check (`switch.ts:226-246`).
    - Without Include untracked files it is required (upstream `reset --hard`; spec Research inputs, probe of 2026-12-04).
    - With Stash staged changes only it is the FR-013 interim rule. Upstream `--staged` runs `apply -R` of the staged patch and then `reset -q --refresh` (`builtin/stash.c:1793-1818`). R1 (verified Windows and WSL): in cases a to d, Git deleted or changed no file under the path in the way. Cases a, c, and d fail and still create an entry (the D4 outcome covers it). So the check is not needed for data safety with `staged`. It stays in this feature and refuses cases that Git handles; a later change can drop it.
-   - With Include untracked files, Git first stores the untracked files in parent 3 (spec Research inputs). The full check then refuses a case that Git handles. It is the smallest safe form: `inTheWayCheck` stays unchanged. User decision U-4.
+   - With Include untracked files, Git first stores the untracked files in parent 3 (spec Research inputs). The full check then refuses a case that Git handles. It is the smallest safe form: `inTheWayCheck` stays unchanged. User decision U-4 (2026-12-04): refuse.
    - Nested repository, every option: R4b (verified Windows and WSL): `push --include-untracked` deleted an untracked nested repository in place of a tracked file, and parent 3 held none of it. Without `-u`, `reset --hard` deletes an untracked folder in place of a tracked file (spec edge). So the refusal covers a nested repository for every option, `-u` included, and also under the U-4 "allow" answer. Code read: `inTheWayCheck` counts a folder at a candidate path that the reset writes (`switch-check.ts:53-65`) and refuses it unless `check-ignore` lists it (`switch-check.ts:131-139`, `switch.ts:193-213`). The 010 R2 P18 check refuses a nested repository in an ignored folder (`switch.ts:226-245`). Not verified: that `resetCandidatesArgs` lists the path of R4b, where status shows a type change to a gitlink (`1 .T SC..`). Task T040 tests it for each option.
 7. Stash value P: `stashValue` (`switch.ts:63`, export it).
 
@@ -176,9 +176,9 @@ Outcome (fresh reads only):
 - `readCommitFile`, `readSubmoduleChange` (`session.ts:1029` uses only the retained listing), and blame of a commit file work through the returned `changesId` and `viewId`. Each view keeps its own retained listing (`commit-changes.ts:348-356`), so all three lists stay readable at once. R14 checks blame.
 - 012 interaction (open item O-7): the 012 History actions take a listing by `changesId` alone (`history-revert.ts:506-507`; `WorkbenchContext.commits`, `workbench-review.ts:54`). A stash listing in the same store is then a valid 012 target. The stash parts pass no `revert` prop to the list part (`CommitChanges.tsx:170`), so the renderer offers no 012 action on a stash part. The reviewer default: the service refuses a 012 action on a stash listing with `UNKNOWN_TARGET` (task T030).
 - Renderer: `StashDetails` shows the entry facts from the list (selector, message, ID, author, date, parent 1 as a 005 commit link, parts) and the changes. Three `createInspection` instances (`state/history-view.ts:840`) hold the three lists; each reads through its stash view ID.
-- Layout (spec FR-009 and US2.3, draft mockup 4a): three stacked lists (Staged changes, Working-file changes, Untracked files), each with its count or its empty text (FR-010), and one shared diff that shows the file selected in any list. `CommitChanges` (`CommitChanges.tsx:198-470`) already holds the file list in `FileTree` (`:545`) and the diff in `CommitDiff` (`:779`). Since 012 it also holds the row menus, `HistoryConfirm` (`:476`), and the line actions. Export two parts, the changed-file list section and the diff region, and keep `CommitChanges` as their composition for History. Each part reads its view ID through a `Pick<HistoryView, "subscribe" | "readView">` adapter, so History passes its view and the stash parts pass a constant. The 005 and 012 DOM and packaged tests guard the split (regression risk, WP6).
-- Smaller alternative (U-3): a "Show" radio group with one list at a time, like the 005 "Compare with" group (`CommitChanges.tsx:369-377`), with no `CommitChanges` split. It needs a user amendment of FR-009 and US2.3, because it shows one list at a time.
-- Mount (FR-009, unconfirmed U-2): the History details dock (`Workbench.tsx:2148-2179`) shows `StashDetails` when the selection is a stash entry. A "no" answer moves only this mount.
+- Layout (spec FR-009 and US2.3; user decision U-3 option A, 2026-12-04; mockup board 03): three stacked lists (Staged changes, Working-file changes, Untracked files), each with its count or its empty text (FR-010), and one shared diff that shows the file selected in any list. `CommitChanges` (`CommitChanges.tsx:198-470`) already holds the file list in `FileTree` (`:545`) and the diff in `CommitDiff` (`:779`). Since 012 it also holds the row menus, `HistoryConfirm` (`:476`), and the line actions. Export two parts, the changed-file list section and the diff region, and keep `CommitChanges` as their composition for History. Each part reads its view ID through a `Pick<HistoryView, "subscribe" | "readView">` adapter, so History passes its view and the stash parts pass a constant. The 005 and 012 DOM and packaged tests guard the split (regression risk, WP6).
+- Rejected alternative (U-3, 2026-12-04): a "Show" radio group with one list at a time, like the 005 "Compare with" group (`CommitChanges.tsx:369-377`), with no `CommitChanges` split.
+- Mount (FR-009, user decision U-2, 2026-12-04): the History details dock (`Workbench.tsx:2148-2179`) shows `StashDetails` when the selection is a stash entry.
 
 ### D6 Apply and Pop (FR-014 to FR-019, FR-035, FR-036)
 
@@ -187,11 +187,11 @@ Observe:
 1. Fresh stash list (D3). The reviewed OID must show exactly once. Else: absent gives `UNKNOWN_TARGET` `absent` at the review and `STALE_REVIEW` `stash-changed` at the run; twice or more gives `stash-duplicate`; absent from an incomplete list gives `limit`.
 2. Parts from `%P`: fewer than 2 parents gives `not-stash-like`.
 3. Objects, two reads (both with `--no-replace-objects`):
-   - One `cat-file --batch-command` read (`batchCommandArgs`, pattern `switch.ts:138-148`) with `info <oid>^{tree}` for W, H, I, and U. A `missing` answer gives `UNKNOWN_TARGET` (FR-032).
-   - One `rev-list --objects --missing=print W I [U] --not H` read (through `read`, so `--no-lazy-fetch` applies). A line `?<oid>` (git-rev-list(1) `--missing=print`) gives `UNKNOWN_TARGET` (FR-032). The output is bounded by `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`. Reason, R3 (verified Windows and WSL): a missing blob passes the tree check. With a missing untracked blob in parent 3 and a present tracked blob, `stash apply` changed a tracked file before it failed (W3c). The read lists the missing blobs of W, I, and U (R3 ran it with `--not H`; a missing blob of H was not probed).
+   - One `cat-file --batch-command` read (`batchCommandArgs`, pattern `switch.ts:138-148`) with `info <oid>^{tree}` for W, H, I, and U. A `missing` answer gives `UNKNOWN_TARGET` `missing-object` (FR-032).
+   - One `rev-list --objects --missing=print W I [U] --not H` read (through `read`, so `--no-lazy-fetch` applies). A line `?<oid>` (git-rev-list(1) `--missing=print`) gives `UNKNOWN_TARGET` `missing-object` (FR-032). The output is bounded by `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`. Reason, R3 (verified Windows and WSL): a missing blob passes the tree check. With a missing untracked blob in parent 3 and a present tracked blob, `stash apply` changed a tracked file before it failed (W3c). The read lists the missing blobs of W, I, and U (R3 ran it with `--not H`; a missing blob of H was not probed).
 4. Unmerged > 0: `CONFLICTED` (`conflicted`, `commit-actions.ts:33`, export it; FR-035).
 5. Parent 3 present: untracked restore check (FR-014). `ls-tree -r -z --full-tree --name-only U`, bounded by `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS` (else `limit`). Candidates: each path and each leading folder. One `requestFacts` call (`trust.ts`, as `switch.ts:189`) gives the OS facts without following links (O-6). Any entry at a path, or a non-folder at a leading folder, is in the way: `UNTRACKED_IN_WAY` with the first 100 paths (`IN_THE_WAY_PATHS`, `switch-check.ts:14`). Reason: Git runs `checkout-index --all` without `-f` after the tracked merge (`builtin/stash.c:469`, `:695-696`), so Git's own refusal comes after tracked changes were applied (spec edge). R10 (verified Windows and WSL): an ignored file, a folder, a link, and a file at a leading folder each made the apply fail after Git changed the tracked file; each needs this refusal. A path that the channel cannot carry gives `path` (as `switch.ts:177-187`).
-6. FR-036 (unconfirmed U-1): no clean-tree check. Git's overwrite check decides (spec Research inputs, 2026-12-04). A "no" answer adds one line here (tracked records > 0 gives `local-changes`), one text, and one test.
+6. FR-036 (user decision U-1, 2026-12-04): no clean-tree check. Git's overwrite check decides (spec Research inputs, 2026-12-04). `localChanges` in the plan feeds only the information line of the popover (Texts).
 7. Status digest: `status --porcelain=v2 -z --untracked-files=all --ignore-submodules=dirty`. It covers the untracked files that the apply restores.
 
 Bound: {oid, restoreIndex, digest}. Plan: {position, message, parts, localChanges}.
@@ -213,7 +213,7 @@ Outcome (fresh reads; `conclude`, `workbench-review.ts:158`):
 ### D7 Create branch from stash (FR-023 to FR-025)
 
 - Precheck: `nameRefusal` (`branch-ops.ts`, as `switch.ts:260`). Observe: `newName` (an existing name gives `name-exists`, FR-023), then D6 steps 1 to 5.
-- FR-025 reading (U-5): a tracked change (`trackedStatus`, `switch.ts:45`) gives `local-changes`. The checkout in-the-way check runs as for the 004 Discard switch: `inTheWayCheck(ctx, [changedPathsArgs(head.oid, H, of)])` (`switch.ts:301`).
+- FR-025 reading (user decision U-5, 2026-12-04): a tracked change (`trackedStatus`, `switch.ts:45`) gives `local-changes`. The checkout in-the-way check runs as for the 004 Discard switch: `inTheWayCheck(ctx, [changedPathsArgs(head.oid, H, of)])` (`switch.ts:301`).
 - Steps: `createSwitchArgs(name, H, of)` (`workbench-commands.ts:310`, phase `branch`), then `stashApplyOidArgs(W, of, true)` (phase `stash-apply`), then the D8 removal. Not `git stash branch`: its internal `checkout -b` has no `--no-recurse-submodules` (`builtin/stash.c:875-877`, source read). Settled by R4d (verified Windows and WSL): with `submodule.recurse=true` and a gitlink at H that differs from HEAD, `git stash branch` moved the submodule checkout from S2 to S1. The composed form (`switch -c --no-recurse-submodules`, then `stash apply --index`) kept it at S2. So the composed form stays. Task T043 repeats R4d with the 004 `checkout --no-recurse-submodules -b` form. R11 (verified Windows and WSL): under default config, the composed form gives the same HEAD, branch, index, and working bytes as `git stash branch <name> <oid>`; only the list differs, because `stash branch` with a commit ID removes no entry.
 - Git removes no entry for `stash branch` with a commit ID (spec Research inputs). The composed form removes the entry only through D8.
 - Outcome: head, new ref, conflicted count, entry state, as the switch result (`switch.ts:387`).
@@ -221,6 +221,8 @@ Outcome (fresh reads; `conclude`, `workbench-review.ts:158`):
 ### D8 Removal binding (FR-020 to FR-022)
 
 Drop, Pop, and Create branch use it.
+
+Drop review: D6 step 1 (fresh list, exactly once), then D6 step 2. Fewer than 2 parents gives `not-stash-like` (user decision U-7 (a), 2026-12-04). Git refuses `stash drop` for such an entry (R7).
 
 1. Fresh list read (D3) just before the step. The OID must show exactly once, at position n. Else no step runs: Drop gives no-effects with `STALE_REVIEW` `stash-changed`. For Pop and Create branch, the apply already ran, so a refusal would hide its effects (FR-030). The removal step does not run, and the outcome reports the applied changes with the entry state `kept-stash-changed` (spec FR-020, Session 2026-12-04 (plan)).
 2. Step (phase `stash-drop`): `stashDropArgs(n)` (`workbench-commands.ts:305-308`), changed to the argument `refs/stash@{n}` and the global option `--no-replace-objects` (D3).
@@ -254,7 +256,7 @@ Rule, in scope `all`, when the ref records hold `refs/stash` with commit W:
 
 - Stashes group: new `StashesGroup.tsx` after `WorktreesGroup` in the sidebar `after` slot (`Workbench.tsx:2216-2224`), after the Submodules group in the constrained profile. Pattern: `WorktreesGroup.tsx:17-53` (heading button with count, one Tab stop, ArrowUp, ArrowDown, Home, End, Shift+F10 and ContextMenu, Delete). Selection follows focus and docks `StashDetails` (mockup 1a). Rows: selector, message, relative date. Tooltip and accessible name: full message, ID, absolute date (FR-002). Empty text and limit text: M9.
 - Plain rows, as `WorktreesGroup` does, with a `shortcut:` comment. R15 measures 10,000 rows. Virtualize (TanStack Virtual, as `ReferencesSidebar.tsx:228`) only if R15 misses B7.
-- Row menu: `ActionMenu` (`components/action-menu.tsx:53`) with the groups Apply, Pop, Create branch from stash…; Copy commit ID; Drop stash… (danger style, key text "Del") (FR-004). An item that cannot run stays focusable with its reason (FR-006, mockup 2b).
+- Row menu: `ActionMenu` (`components/action-menu.tsx:53`) with the groups Apply, Pop, Create branch from stash…; Copy commit ID; Drop stash… (danger style, key text "Del") (FR-004). An item that cannot run stays focusable with its reason (FR-006, mockup boards 07 and 12). For a not-stash-like entry, Apply, Pop, Create branch from stash…, and Drop stash… state the reason (U-7 (a)).
 - History (FR-005): the 010 row menu (`useCommitActions`, `CommitActions.tsx:70`) gains a stash group when the row carries the `stash` label and its OID is position 0 of the last list. The label chip gets no own focus stop. Mockup M3.
 - Toolbar: a Stash icon button between Refresh (`Workbench.tsx:2492`) and Commit, as in Git Extensions and mockup 3a (M2). It opens the panel.
 - Stash panel: `DockedPanel` (`components/docked-panel.tsx:42`) in the dock below the history list (M4). A message field (plain textarea, no spell check) and three check boxes, all cleared on each open (FR-011). "Stash staged changes only" clears and disables the two others (FR-012). An open review on open and on each option change shows availability and the reason; its token stays unused. Stash (Ctrl+Enter) runs a new review and, on success, the run at once: the panel is the confirmation, and Stash is not destructive.
@@ -264,7 +266,8 @@ Rule, in scope `all`, when the ref records hold `refs/stash` with commit W:
 - Outcomes: `trackOperation` and `onOperation` (`CommitActions.tsx:104-122`), then `workbench.ended` (reconcile, refs, History refresh). Drop outcome text per mockup 6b (M6).
 - Enter on a stash row: no action (M5); the menu holds the actions.
 - Trust: `WORKBENCH_TRUST` (`trust/ask.ts:47`) maps the 5 actions to the new trust action `stash` (D13).
-- Texts: one `stash/texts.ts`. All are drafts until T005.
+- Texts: one `stash/texts.ts`. It copies plan.md "Texts" word for word.
+- Decided layout (2026-12-04): M2 to M10 as drawn on the mockup boards. M8 is the popover (option A).
 
 ### D11 Submodules (FR-037)
 
@@ -285,7 +288,7 @@ Rule, in scope `all`, when the ref records hold `refs/stash` with commit W:
 
 - `ipc.rs:30-100` allow-list: add `readStashes`. Add its command beside `readRefs` (`ipc.rs:757`) and register it in `lib.rs`.
 - `schema.rs` test lists: the phases (`schema.rs:2296-2320`) and the started workbench actions (`schema.rs:2357-2375`). Regenerate `src/contracts/schemas` with `bun run export:schemas`.
-- Trust dialog: a new trust action `stash` in `TRUST_ACTIONS` (`channel.ts:1001`) and in `WORKBENCH_TRUST` (`trust/ask.ts:47`) for all 5 actions, and its sentence in `action_sentence` (`dialogs.rs:439-460`) with the test at `dialogs.rs:1702`. Draft sentence: "Git runs them when you stash changes or apply a stash." Alternative: reuse `repository`; the dialog then names no action. The 012 actions map to null (`trust/ask.ts:70-76`) because no 012 command runs a hook; the stash commands run hooks (R16).
+- Trust dialog: a new trust action `stash` in `TRUST_ACTIONS` (`channel.ts:1001`) and in `WORKBENCH_TRUST` (`trust/ask.ts:47`) for all 5 actions, and its sentence in `action_sentence` (`dialogs.rs:439-460`) with the test at `dialogs.rs:1702`. User decision D13 option A (2026-12-04): a new sentence for `stash`. It names all five actions, because the trust action covers them. The text is in "Texts" (trust dialog). Rejected: reuse `repository`. The 012 actions map to null (`trust/ask.ts:70-76`) because no 012 command runs a hook; the stash commands run hooks (R16).
 - No new native gate. `readCommitChanges` keeps its payload. A grep of the literal `revert-commit` over `src-tauri/src` at b4a2aa2a finds only the two `schema.rs` test lists (`:2318`, `:2375`), so no other Rust file lists workbench actions. 012 changed `process_requests.rs` and `file_replace.rs` for its own marker gate only.
 
 ### D14 Earlier spec lines and docs
@@ -323,8 +326,8 @@ Frontend DOM tests (`tests/contracts/stash-*.test.tsx`): group keys and roving f
 
 ### D16 Texts (FR-034)
 
-- Every visible text comes from plan.md. The draft texts are in the draft mockup (local scratch `stash-mockup`) and in D10. T004 updates the mockup, T005 holds the user review, and T006 records each approved text in a "Texts" section of this plan (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes). `stash/texts.ts` copies plan.md word for word. The trust dialog sentence of D13 is one of these texts.
-- Refusal texts reuse the 004 and 010 texts where the reason is the same (`name-exists`, `unborn`, `CONFLICTED`, `UNTRACKED_IN_WAY`).
+- Every visible text comes from plan.md. The user approved the mockup texts on 2026-12-04 (local scratch `stash-mockup`). T006 records them in "Texts" below (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes). `stash/texts.ts` copies plan.md word for word. The trust dialog sentence of D13 is one of these texts.
+- Refusal texts reuse the existing app texts where the reason is the same (`name-exists`, `invalid-name`, `reserved-name`, `unborn`, `message-size`, `CONFLICTED`, `OPERATION_IN_PROGRESS`). `UNTRACKED_IN_WAY` uses the new approved texts.
 
 ### Invariants
 
@@ -339,11 +342,11 @@ Frontend DOM tests (`tests/contracts/stash-*.test.tsx`): group keys and roving f
 
 ## Budgets
 
-Reviewer defaults (U-6). The user fixes them before any measurement (constitution VII), as 012 did before its first measurement (012 plan.md "Budgets", decision of 2026-11-26).
+Fixed values. The user accepted the proposed table on 2026-12-04 ("do recommendations", U-6), before any measurement (constitution VII). 012 did the same before its first measurement (012 plan.md "Budgets", decision of 2026-11-26).
 
 Packaged Windows build, warm, agreed hardware. The warm-up run counts for the every-run bound, not for the median. Each B also has one cold run after a new app start, with 2 times the warm budget. Each run also records input latency, UI stalls (renderer long tasks), CPU seconds, and process-tree private bytes (constitution VII); these have no budget. The WSL times of B3 and B4 are recorded with no budget.
 
-| ID | Measure | Fixture and samples | Proposed budget |
+| ID | Measure | Fixture and samples | Budget |
 |---|---|---|---|
 | B1 | Input to busy state after a menu item, Del, or the Stash button | M, 10 + 1 | within 100 ms (012 B1) |
 | B2 | Input to menu paint on a stash row (right-click and Shift+F10) | 200 entries, 40 opens on distinct rows | p95 at most 100 ms, every open at most 500 ms (SC-009a) |
@@ -354,32 +357,229 @@ Packaged Windows build, warm, agreed hardware. The warm-up run counts for the ev
 | B7 | `readRefs` result to the updated Stashes group | 200 entries, 10 + 1 | median at most 150 ms, every run at most 300 ms; 10,000 entries recorded (R15) |
 | B8 | Added History open time with a stash present (D9 reads) | M and H200K, 10 + 1, stash 1 day old | median at most +40 ms on M, every run at most +100 ms; H200K recorded |
 
-B8 is a guess (two sequential Git spawns on Windows) until T066 measures it on the packaged app. R8 timed Git from Git Bash only (research R8); those numbers do not set B8. The other values copy SC-009a to SC-009d, 012 B1, and 012 B6. B4 adds Create branch to SC-009c; this is a reviewer default too.
+B8 came from an estimate (two sequential Git spawns on Windows), not from a measurement. The user fixed it before T066 measures it on the packaged app. R8 timed Git from Git Bash only (research R8); those numbers did not set B8. A B8 miss goes to the user as a product trade-off. The other values copy SC-009a to SC-009d, 012 B1, and 012 B6. B4 adds Create branch to SC-009c; the user accepted that too.
 
 SC-009e stays as stated: typing in the history filter during each B4 run keeps the 001 SC-005 targets, with at least 20 inputs per run.
 
-## User decisions (all open; recommended default first)
+## User decisions (decided 2026-12-04)
 
-- U-1 FR-036 (unconfirmed): Apply and Pop run on a tree with local changes, and Git's overwrite check decides. "No" adds one refusal line in the D6 observe, one text, and one test.
-- U-2 FR-009 (unconfirmed): a stash entry shows in the History details dock. "No" moves only the `StashDetails` mount (D5).
-- U-3 Mockup M1: three stacked lists with one shared diff (spec FR-009 and US2.3, draft mockup 4a; needs the `CommitChanges` split of D5), or a "Show" radio group with one list at a time (smaller; needs an FR-009 and US2.3 amendment by the user).
-- U-4 Include untracked files with an untracked path in the way: refuse in this feature (smallest, safe), or allow it (needs a new `inTheWayCheck` mode). R4b: either answer keeps the refusal of an untracked nested repository in place of a tracked file, because `push -u` deletes it and stores none of it.
-- U-5 FR-025 reading: Create branch from stash needs a tree without tracked changes, plus the 004 in-the-way check.
-- U-6 Budgets B1 to B8.
-- U-7 Non-stash-like entries (fewer than 2 parents): the row shows, Apply, Pop, and Create branch refuse, and Copy commit ID works. R7 (verified Windows and WSL): Git refuses `stash drop refs/stash@{n}` for such an entry and changes nothing, so the earlier draft "Drop works" is wrong. Options: (a) no Drop for such an entry: the Drop item stays focusable with the reason `not-stash-like` (FR-006); (b) Drop runs `git reflog delete --updateref --rewrite refs/stash@{n}` (git-reflog(1) "delete" removes one exact entry; `stash drop` calls the same `reflog_delete`, `builtin/stash.c:765`), with the D8 binding and one more step builder. R7b (verified Windows and WSL): the command removes exactly that record and keeps the other entries in order; the record as the only entry is not probed. Reviewer recommendation: (a). It adds no command and no step builder, and only a writer other than `git stash` can make such an entry. Its cost: the app cannot remove such an entry; the user runs `git reflog delete` outside the app. User decision.
+The user reviewed the T004 mockup (local scratch `stash-mockup`, `review.html` version 3) and replied "do recommendations" on 2026-12-04. So each recommended answer below is the decision. spec.md Clarifications "Session 2026-12-04 (review)" records the same answers.
 
-Mockup questions (texts and layout, all drafts):
+- U-1 FR-036. Decided: yes (option A). Apply and Pop run on a tree with local changes, and Git's overwrite check decides (D6 step 6). FR-036 stands.
+- U-2 FR-009. Decided: yes. A selected stash entry shows in the History details dock (D5). FR-009 stands.
+- U-3 Mockup M1. Decided: option A. Three stacked lists with one shared diff and the `CommitChanges` split of D5. No FR-009 or US2.3 amendment. Rejected: the "Show" radio group.
+- U-4 Include untracked files with an untracked path in the way. Decided: option A, refuse with `UNTRACKED_IN_WAY` (D4 step 6). `inTheWayCheck` gets no new mode. R4b: the refusal of an untracked nested repository in place of a tracked file holds for every option.
+- U-5 FR-025 reading. Decided: yes. Create branch from stash needs a tree without tracked changes (`local-changes`), plus the 004 in-the-way check (D7).
+- U-6 Budgets B1 to B8. Decided: accept the table as proposed. "Budgets" holds the fixed values.
+- U-7 Non-stash-like entries (fewer than 2 parents). Decided: option (a). There is no Drop for such an entry. The row shows. Apply, Pop, Create branch from stash…, and Drop stash… stay focusable and state the reason `not-stash-like` (FR-006). Copy commit ID works. R7 (verified Windows and WSL): Git refuses `stash drop refs/stash@{n}` for such an entry and changes nothing. Cost: the app cannot remove such an entry; the user runs `git reflog delete` outside the app. Rejected: option (b), `git reflog delete --updateref --rewrite refs/stash@{n}` (R7b).
+- O-10 Missing object. Decided: option A. `UNKNOWN_TARGET` gains the reason `missing-object` with its own text (D1, D6 step 3). Task T022 adds it to the contract tests.
+- D13 trust sentence. Decided: option A, a new trust action `stash` with its own sentence (Texts, trust dialog).
 
-- M1 = U-3.
-- M2 Stash button between Refresh and Commit.
-- M3 History stash actions in the row menu, no focus stop on the label chip.
-- M4 Panel in the dock below the history list.
-- M5 Enter on a stash row: no action; the menu holds the actions.
-- M6 Outcome in the status bar, and the drop remedy text.
-- M7 Relative date form.
-- M8 Apply/Pop popover or a direct action.
-- M9 Empty and limit texts.
-- M10 The "Apply again without the staged state" remedy.
+Mockup questions, all decided on 2026-12-04 as drawn:
+
+- M1 = U-3, option A.
+- M2 The Stash button sits between Refresh and Commit.
+- M3 The History stash actions are a group in the row menu. The label chip gets no own focus stop.
+- M4 The stash panel takes the dock below the history list.
+- M5 Enter on a stash row does nothing; the menu holds the actions.
+- M6 Outcomes show in the status bar, with the drop remedy text.
+- M7 The rows reuse the 005 relative date form word for word (`blame-time.ts`).
+- M8 Apply and Pop open a popover (option A).
+- M9 The empty and limit texts as drawn.
+- M10 The FR-019 remedy "Apply again without the staged state" is a button in the outcome.
+
+Text gaps. The main session decided them under the same reply (tasks.md T005 note):
+
+1. Board 13 had no outcome for a push that stored an entry, failed, and changed working files (D4 failed-with-effects, `workingUnchanged` false). "Texts" adds one.
+2. The board 20 sentence named only stash and apply. The trust action `stash` covers all five actions (D10, D13), so the sentence names all five.
+3. Board 11 had a separate text for "only untracked files changed". The contract has only `nothing-to-stash` for that case. That reason keeps one text that covers both cases. No contract change.
+
+## Texts
+
+Approved on 2026-12-04 (U-1 to U-7, M1 to M10, D13, O-10, and the three text gaps). `stash/texts.ts` copies each text word for word. Braces stand for values: `{selector}` is the `%gd` text, `{short ID}` the 12-character commit ID, `{commit ID}` the full ID, `{n}` a count, `{paths}` the first 100 paths, one per line. "Existing" marks an app text that 015 reuses unchanged; the file is named.
+
+Not listed: window chrome (Cancel, Close, Fetch, and the group names of other features), the 005 details labels ID, Author, Date, and Parents, and the 010 History row items. They stay as they are.
+
+### Stashes group (References sidebar)
+
+| Place | Text | Source |
+|---|---|---|
+| Group heading, with the entry count | `Stashes` | spec FR-001 |
+| Row | `{selector}`, `{message}`, and the relative date | spec FR-002 |
+| Row relative date | the 005 relative date form, word for word | existing, `blame-time.ts` (M7) |
+| Row tooltip, three lines | `{message}`, `{commit ID}`, and the absolute date in the 001 form | board 12 |
+| Row accessible name | `{selector}, {message}, commit {commit ID}, {absolute date}` | boards 02, 12, 14 |
+| Empty text | `No stash entries` | board 17 |
+| Limit text, after the last row | `The stash list has more than 10,000 entries. Arbareto shows the newest 10,000.` | board 17 |
+
+### Row menu (Stashes group and History `stash` row)
+
+| Place | Text | Source |
+|---|---|---|
+| Menu accessible name; History group heading | `{selector}` | boards 09, 12 |
+| Item | `Apply` | spec FR-004 |
+| Item | `Pop` | spec FR-004 |
+| Item | `Create branch from stash…` | spec FR-004 |
+| Item | `Copy commit ID` | existing, `history/commit-texts.ts:18` |
+| Item, danger group | `Drop stash…` | spec FR-004 |
+| Key text of Drop stash… | `Del` | spec FR-004 |
+| Reason `not-stash-like` (Apply, Pop, Create branch, Drop) | `This entry is not a stash commit. It has no index commit.` | board 07 |
+| Reason `OPERATION_IN_PROGRESS` | `A Git operation is in progress. Finish it first.` | existing, `integrate/texts.ts:69` |
+
+### Toolbar
+
+| Place | Text | Source |
+|---|---|---|
+| Stash button tooltip and accessible name | `Stash changes` | board 08 |
+
+### Stash panel
+
+| Place | Text | Source |
+|---|---|---|
+| Panel heading and accessible name | `Stash changes` | board 10 |
+| Close button accessible name | `Close stash panel` | board 10 |
+| Close button tooltip | `Close stash panel (Esc)` | board 10 |
+| Field label | `Message` | spec FR-011 |
+| Field hint | `Optional. Git adds the branch name before the message.` | board 10 |
+| Check box group accessible name | `Options` | board 10 |
+| Check box | `Include untracked files` | spec FR-011 |
+| Check box | `Keep staged changes` | spec FR-011 |
+| Check box | `Stash staged changes only` | spec FR-011 |
+| Note under a disabled check box | `Not available with "Stash staged changes only".` | board 10 |
+| Note under "Stash staged changes only" when checked | `The unstaged changes stay in the working files.` | board 10 |
+| Submodule note (FR-037) | `Submodule changes stay in place.` | board 10 |
+| Button, with the key text `Ctrl+Enter` | `Stash` | spec US1; key text existing, `keyboard/shortcuts.ts:193` |
+| Reason `nothing-to-stash` | `Nothing to stash. Untracked files go into a stash only with "Include untracked files".` | text gap 3 (replaces the two board 11 drafts) |
+| Reason `nothing-staged` | `No staged change to stash.` | board 11 |
+| Reason `unborn` | `The current branch has no commit yet. Git can stash only after the first commit.` | existing, `branches/texts.ts:72` |
+| Reason `CONFLICTED` | `Resolve the {n} conflicted files first.` | existing, `integrate/texts.ts:68` |
+| Reason `message-size` | `The message is too long. Use at most 8 KiB.` | existing, `history/commit-texts.ts:44` |
+| `UNTRACKED_IN_WAY` summary | `Untracked files are in the way.` | board 04 |
+| `UNTRACKED_IN_WAY` body, then `{paths}` | `These untracked files are in the place of tracked files:` | board 04 |
+| `UNTRACKED_IN_WAY` remedy | `Move these files first.` | board 04 |
+
+### Apply and Pop popover
+
+| Place | Text | Source |
+|---|---|---|
+| Apply title | `Apply {selector}` | board 15 |
+| Pop title | `Pop {selector}` | board 15 |
+| Entry line | `Entry: {selector} · {short ID} · {message}` | board 15 |
+| Check box, checked on each open | `Restore staged changes` | spec FR-015 |
+| Check box hint | `Git also restores the staged state of the entry.` | board 15 |
+| Pop note | `Pop drops the entry only after an apply without conflicts.` | board 15 |
+| Information line when the tree has local changes (U-1) | `The working tree has local changes. Git stops and changes nothing when the entry touches a changed file.` | board 01 |
+| Buttons, with the key text `Ctrl+Enter` | `Apply`, `Pop` | spec FR-004 |
+| `UNTRACKED_IN_WAY` summary | `Untracked files are in the way.` | board 16 |
+| `UNTRACKED_IN_WAY` body, then `{paths}` | `The entry holds untracked files with these names, and these files exist:` | board 16 |
+| `UNTRACKED_IN_WAY` remedy | `Move or delete these files, then try again.` | board 16 |
+| Reason `CONFLICTED` | `Resolve the {n} conflicted files first.` | existing, `integrate/texts.ts:68` |
+| `UNKNOWN_TARGET` `absent` | `This entry is no longer in the stash list. Nothing changed.` | board 16 |
+| `UNKNOWN_TARGET` `missing-object` | `An object of this entry is missing. Arbareto downloads nothing. Nothing changed.` | board 16 (O-10 option A) |
+| Reason `not-stash-like` | `This entry is not a stash commit. It has no index commit.` | board 07 |
+
+### Create branch from stash popover
+
+| Place | Text | Source |
+|---|---|---|
+| Title | `Create branch from {selector}` | board 05 |
+| Entry line | `Entry: {selector} · {short ID} · {message}` | board 05 |
+| Field label | `Branch name` | existing, `branches/texts.ts:47` |
+| Information line (`{short ID}` of parent 1) | `The branch starts at {short ID}, the commit where the entry was made. Arbareto switches to it and applies the entry. The entry leaves the list after an apply without conflicts.` | board 05 |
+| Button, with the key text `Ctrl+Enter` | `Create branch` | existing, `branches/BranchActions.tsx:95` |
+| Reason `name-exists` | `The branch {name} exists. Use another name.` | existing, `branches/texts.ts:140` |
+| Field remedy line for `name-exists` | `Use another name.` | board 05 |
+| Reason `invalid-name` | `Git does not accept this branch name.` | existing, `branches/texts.ts:139` (D16 reuse; no board) |
+| Reason `reserved-name` | `Git reads @ as HEAD. Use another branch name.` | existing, `branches/texts.ts:138` (D16 reuse; no board) |
+| Reason `local-changes` (U-5) | `Create branch from stash needs a working tree without local changes. Commit or stash them first.` | board 05 |
+| `local-changes` detail line | `The working tree has local changes.` | board 05 |
+
+### Details dock (selected entry)
+
+| Place | Text | Source |
+|---|---|---|
+| Title | `{message}` | board 02 |
+| Fact label, value `{selector}` | `Entry` | board 02 |
+| Date value | `{absolute date} ({relative date})` | board 02 |
+| Caption of parent 1 | `HEAD at stash time` | board 02 |
+| Caption of parent 2 | `index commit` | board 02 |
+| Caption of parent 3 | `untracked files` | board 02 |
+| List heading, with its count | `Staged changes` | spec FR-009 |
+| List heading, with its count | `Working-file changes` | spec FR-009 |
+| List heading, with its count | `Untracked files` | spec FR-009 |
+| Empty text, no staged part | `This entry holds no staged changes.` | board 03 |
+| Empty text, no parent 3 | `This entry holds no untracked files.` | board 03 |
+| Diff header | `{path}` and `{list heading} · +{added} −{deleted}` | board 02 |
+
+### Drop dialog
+
+| Place | Text | Source |
+|---|---|---|
+| Title | `Drop {selector}?` | board 19 |
+| Lead | `Arbareto drops this stash entry:` | board 19 |
+| Fact labels | `Entry`, `Message`, `ID` | board 19 |
+| Warning | `Arbareto cannot restore a dropped entry. Git can store it again by its commit ID, until Git removes unreachable objects.` | board 19 |
+| Buttons; Cancel has the first focus | `Cancel`, `Drop stash` | spec FR-021 |
+
+### Outcomes (status bar)
+
+| Outcome | Text | Source |
+|---|---|---|
+| Stash, intended | `Stashed as {selector} ({short ID}).` | board 13 |
+| Stash, a submodule change remains (FR-037), appended | `Submodule changes stay in place.` | board 13 |
+| Stash, no new entry | `Nothing to stash.` | board 13 |
+| Stash, failed after it stored an entry, working files unchanged | `Git stopped after it stored {selector} ({short ID}). The working files did not change.` | board 13 |
+| Stash, failed after it stored an entry, working files changed | `Git stopped after it stored {selector} ({short ID}). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.` | text gap 1 |
+| Apply, intended | `Applied {selector}: {n} files changed. The entry stays in the list.` | board 13 |
+| Pop, intended | `Popped {selector}: {n} files changed. The entry left the list.` | board 13 |
+| Apply or Pop with conflicts | `Applied {selector} with {n} conflicted files. The entry {short ID} stays in the list.` | board 13 |
+| Button after a conflict outcome | `Show files` | board 13 |
+| Heading of the conflicted path list (first 100 paths) | `Conflicted files` | board 13 |
+| Pop, the list changed before the drop | `Applied {selector}: {n} files changed. The stash list changed before the drop, so the entry {short ID} stays in the list.` | board 13 |
+| Apply or Pop, Git refused, nothing changed | `Git stopped. Nothing changed. The entry stays in the list.` | board 13 |
+| Apply or Pop, staged state not restored (FR-019) | `Git could not restore the staged state of {selector}. Nothing changed. The entry stays in the list.` | board 18 |
+| FR-019 remedy button | `Apply again without the staged state` | board 18 |
+| Create branch, intended | `Created {branch} at {short ID} and applied {selector}. The entry left the list.` | board 13 |
+| Drop, intended | `Dropped {selector} ({short ID}).` | board 13 |
+| Drop remedy lead, then the command | `To store it again, run` | board 13 |
+| Drop remedy command | `git stash store {commit ID}` | spec FR-022 |
+| Drop remedy limit | `This works only until Git removes unreachable objects.` | board 13 |
+| Drop, Git removed another entry too, then the command | `Git removed another entry too: {short ID}. To store it again, run` | board 13 |
+| Copy button of a remedy command, accessible name | `Copy command` | board 13 |
+| Stale review (`STALE_REVIEW` `stash-changed`) | `The stash list changed after the review. Nothing changed.` | board 13 |
+| Cancel, while the fresh reads run | `Checking the result…` | existing, `changes/revert-text.ts:26` |
+
+### Trust dialog (native task dialog)
+
+| Place | Text | Source |
+|---|---|---|
+| Instruction | `Do you trust this repository?` | existing, `dialogs.rs` `TRUST_INSTRUCTION` |
+| Body, first sentence | `This repository has its own programs.` | existing, `dialogs.rs` `trust_confirmation` |
+| Body, `stash` sentence | `Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.` | text gap 2 (D13 option A) |
+| Advice | `Trust it if you or your team set it up. Do not trust a folder from an unknown source, such as a downloaded archive.` | existing, `dialogs.rs` `TRUST_ADVICE` |
+
+### Rejected board texts (not used)
+
+- U-1 option B: `Apply needs a working tree without local changes. Commit or stash them first.`
+- Board 11: `No change to stash. The working tree and the index are clean.` and `Only untracked files changed. Check "Include untracked files" to stash them.` Text gap 3 replaces both with one `nothing-to-stash` text.
+- U-3 option B: the radio group label `Show`.
+- O-10 option B: `This entry is no longer in the stash list, or an object of it is missing. Nothing changed.`
+- D13 option B: `Git runs them for the actions that need them.`
+- The board 20 option A draft `Git runs them when you stash changes or apply a stash.` Text gap 2 replaces it.
+
+### Texts that no board shows (open, T006 stays open)
+
+The boards draw no text for these visible states. A text needs a user approval or a reuse rule before WP6.
+
+- `stash-duplicate`: the entry OID shows more than once (D6 step 1).
+- `limit` for an action: the OID is absent from an incomplete list, or the parent-3 listing or the missing-object read is over its bound (D6).
+- `path`: a parent-3 path that the channel cannot carry (D6 step 5).
+- More than 100 paths in an `UNTRACKED_IN_WAY` list or in a result path list (FR-018). The existing 010 tail form is `history/commit-texts.ts:66`.
+- Create branch, `UNTRACKED_IN_WAY` of the checkout in-the-way check (D7). The parent-3 texts of the Apply popover fit only the restore check.
+- Stash, differing effects: another writer changed `refs/stash` (D4, data-model §9).
+- Apply or Pop, failed with effects: Git failed after it changed files (`kept-failed-apply`, D6).
+- Create branch, a step failed after the switch (`failed-checkout`, `kept-failed-apply`, data-model §9).
+- Pop or Create branch, Cancel between the apply and the drop (D12).
 
 ## Open items and assumptions (unverified)
 
@@ -392,7 +592,7 @@ Mockup questions (texts and layout, all drafts):
 - O-7 Reviewer default: a 012 History action with a stash `changesId` refuses with `UNKNOWN_TARGET` (D5). Task T030 tests it.
 - O-8 Open: the D5 stash views read through `readCommitChanges`, which keeps replace refs. With a replace ref on W, I, or U, the lists would show the replacement trees. WP3 (task T029) decides whether the stash resolver passes `--no-replace-objects` to its reads; until then a replace ref on a stash commit is not covered.
 - O-9 Open: the steps add the global options `--no-replace-objects` and `-c submodule.recurse=false`. Service reads and steps already pass `-c` (`commands.ts:220`, `:314`, `:678`). No current builder passes `--no-replace-objects`. WP3 checks that the service and shell paths accept it (D13 "No new native gate").
-- O-10 Open: `UNKNOWN_TARGET` has one reason, `absent` (`errors.ts:215`). A missing object (FR-032, now reachable for a parent-3 blob, R3) and an entry that left the list share it, so one text must fit both. Options: one shared text, or a new reason such as `missing-object` (a contract change in task T022). Reviewer default: a new reason. It goes to the T005 review with board 16.
+- O-10 Closed (user decision 2026-12-04, option A): `UNKNOWN_TARGET` has one reason today, `absent` (`errors.ts:215`). A missing object (FR-032, also a parent-3 blob, R3) gets the new reason `missing-object` with its own text. Task T022 tests it, and T023 adds it to `errors.ts`.
 
 ## Left out (smallest design)
 
@@ -425,10 +625,10 @@ File-disjoint notes: WP3 and WP5 share `stash.ts` and run in sequence. WP4 owns 
 - D9 changes the hot path of the History topology and its re-stream comparison. A wrong skip breaks every History load. Mitigation: implementer-xhigh, unit tests on `line()`, the contradiction refusal, mutations 6 and 7, and B8.
 - B8: the reachability read can walk much history for an old stash in a large repository without a commit-graph. R8 timed Git from Git Bash only (121 to 320 ms per read on M and H200K); T066 measures the app. A miss is a product trade-off for the user, not a silent change.
 - D8: the race window between the fresh read and `stash drop` cannot close (Git has no drop with an expected value). The design reports the exact result and the `stash store` remedy.
-- U-4 default refuses a case that Git handles (Include untracked files with an untracked path in the way).
+- The U-4 decision refuses a case that Git handles (Include untracked files with an untracked path in the way).
 - The 004 switch drop uses the record ordinal (`switch.ts:362`). R2 showed that the ordinal and `%gD` differ when `log -g` skips a record. It is a latent 004 defect; task T033 fixes it once in shared code.
 - Upstream citations come from v2.52.0 source. The probes of 2026-12-04 confirmed the effects on 2.55.0 and 2.56.0.windows.2; the `error:` exit codes differ (128 and 1), so no rule depends on them.
-- The draft mockup is not reviewed. Texts and layout can change the WP6 scope (U-3 especially).
+- The user approved the mockup on 2026-12-04. U-3 option A keeps the `CommitChanges` split in the WP6 scope. "Texts" lists the visible states that still have no approved text.
 
 ## Agent context
 

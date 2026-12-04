@@ -14,7 +14,7 @@ Nothing is stored. Git holds every stash fact. The service keeps the last served
 | `message` | string | `%gs` as strict UTF-8, else the 002 replacement form. |
 | `invalidUtf8` | boolean | True when `%gs`, `%gd`, `%an`, or `%ae` was not valid UTF-8. |
 | `time` | integer | `%ct` (seconds). The stash time (spec Assumptions). |
-| `parents` | ObjectId[] | `%P`, read with `--no-replace-objects` (R8). 2 or more: stash-like. Parent 3 holds the untracked files. Fewer than 2: not stash-like; Git refuses apply and drop for it (R7, U-7). |
+| `parents` | ObjectId[] | `%P`, read with `--no-replace-objects` (R8). 2 or more: stash-like. Parent 3 holds the untracked files. Fewer than 2: not stash-like; Git refuses apply and drop for it (R7). Every action but Copy commit ID refuses (U-7 (a)). |
 | `author` | {name, email} | `%an`, `%ae`, same text rule. |
 
 Validation: 8 NUL-separated fields per record. Any other count, a bad OID, a bad time, or a bad `%gD` gives `MALFORMED_GIT_OUTPUT`.
@@ -78,15 +78,16 @@ A position is never part of a bound (plan D2). The run reads the list again befo
 | | `nothing-to-stash` | Scope count is 0 (plan D4 step 4). |
 | | `nothing-staged` | Staged only with 0 staged non-submodule records. |
 | | `message-size` | The step exceeds `WINDOWS_COMMAND_LINE_UNITS`. |
-| | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch; Drop too if U-7 is option (a)). |
+| | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch, and Drop; U-7 option (a), 2026-12-04). |
 | | `stash-duplicate` | The OID shows more than once. |
-| | `local-changes` | Create branch with tracked changes (U-5); Apply and Pop only if U-1 is "no". |
+| | `local-changes` | Create branch with tracked changes (U-5, 2026-12-04). Apply and Pop do not use it (U-1, FR-036). |
 | | `limit` | OID absent from an incomplete list; parent-3 listing or the missing-object read over its bound. |
 | | `path` | A parent-3 path that the channel cannot carry. |
 | | `invalid-name`, `reserved-name`, `name-exists` | Create branch name (004 rules). |
 | `CONFLICTED` | | Unmerged index entries (FR-035, push too). |
 | `UNTRACKED_IN_WAY` | | Push in-the-way check (FR-013), with an untracked nested repository refused for every option (R4b); parent-3 restore check (FR-014); Create branch checkout check. First 100 paths. |
-| `UNKNOWN_TARGET` | `absent` | Reviewed OID not in the list; missing object, also a missing blob of parent 3 (FR-032, R3). |
+| `UNKNOWN_TARGET` | `absent` | Reviewed OID not in the list. |
+| | `missing-object` | Missing object, also a missing blob of parent 3 (FR-032, R3). New reason (O-10 option A, 2026-12-04). |
 | `STALE_REVIEW` | `stash-changed` | A bound fact changed between review and run. |
 | `OPERATION_IN_PROGRESS` | | An operation marker exists (plan D2). |
 

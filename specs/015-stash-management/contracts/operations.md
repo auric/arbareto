@@ -52,7 +52,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ7 Startup, trust, and environment (001 §7)
 
-- `TRUST_ACTIONS` gains `stash`. `WORKBENCH_TRUST` maps the 5 stash actions to it. The trust dialog states one sentence for it (plan D13 draft text).
+- `TRUST_ACTIONS` gains `stash`. `WORKBENCH_TRUST` maps the 5 stash actions to it. The trust dialog states one sentence for it (plan "Texts", trust dialog).
 - Hooks that can run: `reference-transaction`, `post-index-change`, and `post-checkout` (R16). They run only after approval. A drop that leaves entries runs no hook (R16).
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
@@ -65,6 +65,8 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - `WORKBENCH_UNAVAILABLE` reasons gain `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, and `local-changes`.
 - `STALE_REVIEW` reasons gain `stash-changed`.
+- `UNKNOWN_TARGET` reasons gain `missing-object` for a missing object of the entry (FR-032; O-10 option A, 2026-12-04). `absent` stays for an entry that left the list.
+- `not-stash-like` also refuses `stash-drop` (U-7 option (a), 2026-12-04). Git refuses `stash drop` for such an entry (R7).
 - The stash entry states gain `kept` (Apply).
 - No new error code.
 

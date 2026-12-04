@@ -1,6 +1,6 @@
 # Quickstart: Stash Management
 
-This guide lists the checks that prove the feature end to end. The test files and the oracles come from plan.md D15. The contract comes from [contracts/operations.md](contracts/operations.md). The visible texts below are drafts until the user reviews the mockup (tasks.md T005).
+This guide lists the checks that prove the feature end to end. The test files and the oracles come from plan.md D15. The contract comes from [contracts/operations.md](contracts/operations.md). The visible texts below follow plan.md "Texts" (user review of 2026-12-04, tasks.md T005).
 
 ## Prerequisites
 

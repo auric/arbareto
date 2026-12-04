@@ -128,6 +128,16 @@ export function stashReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--");
 }
 
+// Feature 015 plan.md D3: research.md R8 shows that a replace ref on W changes `%P`.
+export function stashListArgs(): string[] {
+  return read("--no-replace-objects", "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae", "-n", String(REFLOG_SCAN_ENTRIES + 1), "refs/stash", "--");
+}
+
+// Feature 015 plan.md D9 step 2: stdin holds the commit, then `^<start>` for each other start, one per line.
+export function onlyReachedArgs(): string[] {
+  return read("rev-list", "--topo-order", "-n", "1", "--stdin");
+}
+
 export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {
   return read("diff-tree", "-r", "-z", "--no-renames", "--name-status", oid(head, objectFormat), oid(target, objectFormat));
 }
@@ -305,6 +315,35 @@ export function stashApplyArgs(stash: string, objectFormat: ObjectFormat): strin
 export function stashDropArgs(position: number): string[] {
   if (!Number.isSafeInteger(position) || position < 0) throw new TypeError("stash position refused");
   return [L, "stash", "drop", "--quiet", `stash@{${position}}`];
+}
+
+export interface StashCreateOptions {
+  message: string | null;
+  includeUntracked: boolean;
+  keepIndex: boolean;
+  staged: boolean;
+}
+
+// Feature 015 plan.md D4 and D11. Research.md R9: the message is one argv item, so a leading `-` stays message text. R17: no pathspec.
+export function stashCreateArgs(options: StashCreateOptions): string[] {
+  const { message, includeUntracked, keepIndex, staged } = options;
+  return [
+    L,
+    "-c",
+    "submodule.recurse=false",
+    "stash",
+    "push",
+    "--quiet",
+    ...(includeUntracked ? ["--include-untracked"] : []),
+    keepIndex ? "--keep-index" : "--no-keep-index",
+    ...(staged ? ["--staged"] : []),
+    ...(message === null ? [] : [`--message=${text(message)}`]),
+  ];
+}
+
+// Feature 015 plan.md D6 and D11. `--quiet` skips the `git status` child of `stash apply`.
+export function stashApplyOidArgs(stash: string, objectFormat: ObjectFormat, index: boolean): string[] {
+  return [L, "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", ...(index ? ["--index"] : []), oid(stash, objectFormat)];
 }
 
 export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {

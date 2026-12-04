@@ -303,6 +303,7 @@
     "tests/git/snapshot.test.ts",
     "tests/git/ssh-server.test.ts",
     "tests/git/stall.test.ts",
+    "tests/git/stash-parsers.test.ts",
     "tests/git/status-parser.test.ts",
     "tests/git/status.test.ts",
     "tests/git/submodule-notice.test.ts",

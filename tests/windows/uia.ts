@@ -769,6 +769,18 @@ export function foregroundSkip(processId: number): string | null {
   return foregroundPid() === processId ? null : `missing capability foreground: ${foregroundFacts()}`;
 }
 
+// Microsoft Learn SystemParametersInfoW: SPI_GETHIGHCONTRAST is 0x0042. HIGHCONTRASTW: UINT cbSize, DWORD dwFlags, LPWSTR lpszDefaultScheme.
+// The struct is 16 bytes on x64 (dwFlags at offset 4). HCF_HIGHCONTRASTON is 0x00000001. A zero return gives null (state unknown).
+const SPI_GETHIGHCONTRAST = 0x0042;
+const HCF_HIGHCONTRASTON = 0x00000001;
+
+export function contrastThemeOn(): boolean | null {
+  const hc = new Uint32Array(4);
+  hc[0] = hc.byteLength;
+  if (!lib().user32.SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.byteLength, ptr(hc), 0)) return null;
+  return (hc[1]! & HCF_HIGHCONTRASTON) !== 0;
+}
+
 // Microsoft Learn `OpenInputDesktop`, `GetUserObjectInformationW`, and "Desktop Security and Access Rights".
 const DESKTOP_READOBJECTS = 0x0001;
 const UOI_NAME = 2;

@@ -10,7 +10,6 @@
 // The IME case records the constitution VI evidence for a non-editable focus: CDP `Input.imeSetComposition` on the History file row starts no composition, and the keys arrive with `isComposing` false. It prints the WebView2 version and the key fields as `OBSERVATION T045` lines.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { dlopen, FFIType, ptr } from "bun:ffi";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { fixtureDir, FIXTURE_ROOT, ownedGit, useFixtureRoot } from "../git/fixture-root";
@@ -20,7 +19,7 @@ import { printOrigin } from "../origin";
 import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
-import { close, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
+import { close, contrastThemeOn, ControlType, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
 for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the app-folder binary and its SHA-256.
@@ -162,7 +161,7 @@ async function unnamed(c: Cdp, root: string): Promise<string[]> {
 const FOCUS_STYLE = `(() => { const s = getComputedStyle(document.activeElement); return { outline: s.outlineStyle, width: s.outlineWidth, shadow: s.boxShadow }; })()`;
 const focusVisible = (s: { outline: string; width: string; shadow: string }) => (s.outline !== "none" && Number.parseFloat(s.width) > 0) || s.shadow !== "none";
 type Scheme = "dark" | "light" | "forced" | "windows-contrast";
-async function emulate(c: Cdp, scheme: Scheme): Promise<void> {
+async function emulate(c: Cdp, scheme: Exclude<Scheme, "windows-contrast">): Promise<void> {
   const features = scheme === "forced" ? [{ name: "forced-colors", value: "active" }] : [{ name: "prefers-color-scheme", value: scheme }, { name: "forced-colors", value: "none" }];
   await c.send("Emulation.setEmulatedMedia", { features });
   await settle(c);
@@ -183,20 +182,6 @@ async function contrast(c: Cdp, scheme: Scheme, targets: [string, string][]): Pr
     const m = measure(image, { pair: `${scheme} ${pair}`, kind: "text", box });
     console.log(`CONTRAST ${TASK}: ${formatMeasurement(m)}`);
     expect({ scheme, pair, pass: m.ratio >= THRESHOLD.text }).toEqual({ scheme, pair, pass: true });
-  }
-}
-// Microsoft Learn SystemParametersInfoW: SPI_GETHIGHCONTRAST is 0x0042. HIGHCONTRASTW: UINT cbSize, DWORD dwFlags, LPWSTR lpszDefaultScheme.
-// The struct is 16 bytes on x64 (dwFlags at offset 4). HCF_HIGHCONTRASTON is 0x00000001. A zero return gives null (state unknown).
-function contrastThemeOn(): boolean | null {
-  const user32 = dlopen("user32.dll", { SystemParametersInfoW: { args: [FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.i32 } });
-  try {
-    const hc = new Uint8Array(16);
-    const view = new DataView(hc.buffer);
-    view.setUint32(0, hc.byteLength, true);
-    if (user32.symbols.SystemParametersInfoW(0x0042, hc.byteLength, ptr(hc), 0) === 0) return null;
-    return (view.getUint32(4, true) & 0x00000001) !== 0;
-  } finally {
-    user32.close();
   }
 }
 // Microsoft Learn "Make text bigger": HKCU\Software\Microsoft\Accessibility `TextScaleFactor` (DWORD, 100 to 225). An absent value is 100.

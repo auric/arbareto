@@ -500,6 +500,8 @@ const SetSpelling = op("setSpelling", {}, SpellingSetting);
 const OpenLicenceLink = op("openLicenceLink", {}, language());
 // Feature 007 contracts/release.md §5: the renderer sends only the target. The shell builds the URL.
 const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
+// Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
+const ReadStashes = op("readStashes", snapshot, empty());
 
 export const RendererEnvelope = z.discriminatedUnion("operation", [
   GetEnvironment,
@@ -569,6 +571,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   SetSpelling,
   OpenLicenceLink,
   OpenReleaseLink,
+  ReadStashes,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -661,6 +664,7 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   // Feature 006 contract Δ3 `importDictionary`: `folder` is the channel path that the shell picker returned.
   op("importDictionary", {}, z.strictObject({ language: LanguageId, folder: ChannelPath })),
   RemoveDictionary,
+  ReadStashes,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 

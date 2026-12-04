@@ -76,7 +76,8 @@
         "removeDictionary",
         "setSpelling",
         "openLicenceLink",
-        "openReleaseLink"
+        "openReleaseLink",
+        "readStashes"
       ]
     },
     "state": {

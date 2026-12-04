@@ -1228,6 +1228,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
+    readStashes: undefined,
   };
 
   function receiveHandshake(frame: Fields) {

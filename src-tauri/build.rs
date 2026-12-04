@@ -76,6 +76,7 @@ const COMMANDS: &[&str] = &[
     "set_spelling",
     "open_licence_link",
     "open_release_link",
+    "read_stashes",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

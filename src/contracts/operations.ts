@@ -80,6 +80,8 @@ export const OPERATION_NAMES = [
   "openLicenceLink",
   // Feature 007 contracts/release.md §5.
   "openReleaseLink",
+  // Feature 015 contract Δ1.
+  "readStashes",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];

@@ -4,9 +4,9 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 ## Δ1 Transport (001 §1)
 
-- New read operation `readStashes`. The Tauri shell allow-list (`src-tauri/src/ipc.rs`) gains it, with one command beside `readRefs` (plan D13).
+- New read operation `readStashes`. The Tauri shell allow-list (`src-tauri/src/ipc.rs`) gains it, with one command beside `readRefs` (plan D13). `OPERATION_NAMES`, `src-tauri/build.rs`, the allow-list, and the bridge keys gain it in one change (task T026), because `tests/contracts/bridge.test.ts` and `ipc.rs:1546` tie them.
 - `reviewWorkbench` gains the actions `stash-push`, `stash-apply`, `stash-pop`, `stash-drop`, and `stash-branch`. `runWorkbench` runs them.
-- `channel.ts` `WORKBENCH_ACTIONS` gains the 5 names. `WORKBENCH_STARTED_ACTIONS` gains the 5 names.
+- `channel.ts` `WORKBENCH_ACTIONS` gains the 5 names. `WORKBENCH_STARTED_ACTIONS` gains the 5 names. The shell `close.rs` maps each started action to a close prompt name, else it refuses the `started` frame (plan D13).
 - No new private native request.
 
 ## Δ2 Envelope (001 §2)
@@ -34,7 +34,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `reviewWorkbench` (004 Δ3)
 
-- Payloads: dm §5. Refusals: dm §7. Plans: dm §6.
+- Payloads: dm §5. Refusals: dm §7. Plans: dm §6 (field types; plan O-11 to O-14 are open).
 - Each action takes the `workbench` trust class. No stash action is allowed while an operation marker exists.
 
 ### `runWorkbench` (004 Δ3)
@@ -74,7 +74,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - `tests/contracts/stash-contract.test.ts`: the 5 payloads (the staged refine, the message bound, the name), the `readStashes` result, the phases, the reasons, the states, and the action lists.
 - `bun run export:schemas --check` stays green after the schema regeneration.
-- `cargo test`: the allow-list, the phase list, the started-action list, and the trust sentence.
+- `cargo test`: the allow-list, the phase list, the started-action list, the close prompt names, and the trust sentence.
 
 ## Δ11 WSL repositories (001 §11)
 

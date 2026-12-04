@@ -70,6 +70,29 @@ The renderer never sends a position, a parent, or a path.
 
 A position is never part of a bound (plan D2). The run reads the list again before a removal (plan D8).
 
+Plan field types (contract gap 2 of T023; task T075 writes the schemas). Each plan is a strict object, as every review plan of `envelope.ts` is. Pop uses the Apply plan form. `Count` is `operations.ts:135`. "Open" names a plan.md open item; T075 waits for its answer.
+
+| Plan | Field | Type | Source |
+|---|---|---|---|
+| `stash-push` | `changes` | Count | Plan D4 step 4 (scope count). Open O-11: with Include untracked files, does it count `?` records? |
+| | `untracked` | Count | Plan D4 step 2. Open O-12: without Include untracked files, the status read uses `--untracked-files=no` and gives no count. |
+| | `submodules` | Count | Plan D4 step 2 (records whose sub field starts with `S`), D11 note. |
+| | `ignoredReplaced` | Count | Plan D4 step 6. Pattern: 010 `ResetPlan.ignoredReplaced` (`envelope.ts`, 010 research R2 P4c). |
+| | `options` | {includeUntracked, keepIndex, staged: boolean} | §5 payload, with the same refine: `staged` needs `includeUntracked` and `keepIndex` false (FR-012). |
+| `stash-apply`, `stash-pop` | `position` | Count | `StashEntry.position` (§1). |
+| | `message` | string | `StashEntry.message` (§1). |
+| | `parts` | open | Open O-13: plan D6 step 2 names the parts but gives no shape. |
+| | `localChanges` | open | Open O-14: boolean or Count; tracked changes only, or untracked files too. Only the popover information line reads it (plan D6 step 6). |
+| `stash-drop` | `position` | Count | `StashEntry.position` (§1). |
+| | `selector` | string, at least 1 character | `StashEntry.selector` (§1). |
+| | `message` | string | `StashEntry.message` (§1). |
+| `stash-branch` | `position` | Count | `StashEntry.position` (§1). |
+| | `message` | string | `StashEntry.message` (§1). |
+| | `parts` | open | As Apply (O-13). |
+| | `start` | ObjectId | Parent 1, H (plan D7). Pattern: 004 `CreateBranchPlan.start`. |
+
+No plan holds a path list. The bounds stay in the service and are not part of the contract.
+
 ## 7. Refusal reasons
 
 | Code | Reason | When |
@@ -97,10 +120,12 @@ A position is never part of a bound (plan D2). The run reads the list again befo
 |---|---|
 | `stash-push` | {created: oid or null, workingUnchanged, remaining: {tracked, untracked, submodules}} |
 | `stash-apply`, `stash-pop` | {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex} |
-| `stash-drop` | {removed: oid[], reviewedRemoved} |
+| `stash-drop` | {removed: {oid, command}[], reviewedRemoved} |
 | `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted} |
 
 `paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. A failed removal adds a remedy `git stash store <oid>` per removed OID (null for WSL).
+
+Removal remedy field (contract gap 2 of T023; task T075): each item of `removed` is {oid: ObjectId, command: string or null}. `command` is the `r.remedy` result for `git stash store <oid>` (`workbench-review.ts:97`, `:302`); it is null for a WSL Git. The intended Drop shows the same command (plan "Texts", Drop remedy). The existing remedy forms `SyncRemedy` and `ViewRemedy` (`envelope.ts`) also carry `command: string or null` (`SyncRemedy`, `ViewRemedy`). The renderer holds the lead and limit texts, so the item has no `text`. The committed schema has `removed: ObjectId[]`; T075 changes it and the T022 vectors. Open O-15: the Pop and Create branch results have no `removed` list, so they cannot carry this remedy (plan D8 step 4).
 
 ## 9. Outcome classes (fresh reads only)
 

@@ -144,7 +144,7 @@ A developer cannot apply an entry cleanly because the branch moved on. The devel
 **Acceptance Scenarios**:
 
 1. **Given** an entry and a clean tree. **When** I select "Create branch from stash…", type a valid new name, and confirm. **Then** the new branch starts at the first parent of the entry. HEAD moves to it, the changes apply, and the entry leaves the list.
-2. **Given** a name that an existing branch has. **When** I type it. **Then** the panel refuses the name before Git starts.
+2. **Given** a name that an existing branch has. **When** I type it. **Then** the popover refuses the name before Git starts.
 
 ---
 

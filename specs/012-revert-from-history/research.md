@@ -1932,6 +1932,17 @@ Result: the user runs at 150% and 225% Text size failed in the test, not in the 
 - Open: the user reruns the cases at 150% and 225% Text size on copy m4.
 - Log: local scratch `t045-fix`.
 
+### T045 user reruns on copy m4 (2026-12-05)
+
+Result: the user reruns at 225% and 150% Text size were red at `history-revert-packaged.test.ts:767`. The History row menu and its five items lay outside the window in the constrained profile. The contrast theme case did not start, because the test gate waited silently behind the test run of another session.
+
+- Cause: in the constrained profile, the History file row is as wide as the window. `ActionMenu` opens a row menu at `inline-end` with a width of 300 DIPs.
+- Cause: `DropdownMenuContent` set no collision avoidance. Base UI 1.9.0 gives a top-level menu `fallbackAxisSide: "none"`, so `flip` can only swap the left and right sides.
+- Cause: no side fits, and Floating UI keeps the side with the smaller overflow. So the menu stays outside the window.
+- Fix: `DropdownMenuContent` passes `collisionAvoidance` to the positioner. `ActionMenu` passes `fallbackAxisSide: "end"` for a menu at `inline-end`. When neither side of the row fits, the menu opens below the row, or above it. Floating UI 1.8.0 `flip` leaves the side axis only when every placement on that axis overflows on the side, so wide and narrow profiles keep the placement.
+- DOM test: `workbench-views.test.tsx` "D16: a row as wide as the window gets the menu below the row" gives the row and the menu set sizes. A control without the prop turned it red (`inline-end`, not `bottom`).
+- Open: the user reruns the cases at 150% and 225% Text size on a new copy with the fix.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

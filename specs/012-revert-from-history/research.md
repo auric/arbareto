@@ -604,7 +604,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 
 - The reviewer found no critical or high data-safety defect.
 - The low findings F2, F3, and F5 and the lean findings F6 to F11 go to a fix in `src/` after 9bf9bac9.
-- F1 is a doc decision: the general `paths` list of the modal (spec FR-009) names the action 2 and action 4 deletes above 1 MiB (spec FR-025). T066 puts it on the user-review list.
+- F1 is a doc decision: the general `paths` list of the modal (spec FR-009) names the action 2 and action 4 deletes above 1 MiB (spec FR-025). T066 puts it on the user-review list. Confirmed by the user on 2026-12-04 ("do recommendations").
 - F4 is a doc decision: a collapsed folder keeps the marks of the rows that it hides, as the Changes list does (spec FR-022a, 004 multi-select rule).
 
 ### Review fix round 901325be (2026-11-27)
@@ -1815,7 +1815,9 @@ The user reviewed the T066 boards (local scratch `f012-mockup/t066/review.html`)
 8. A refusal list cannot print a path twice. Only `nothing-to-revert` has a one-file text that names the file and is not in `NAMES_FILE` (`history-revert-text.ts`). The service never puts it in a `files` list: the list gets only the row reasons of `history-revert.ts` (the `reasons.push` calls after `mergeRow` and `binaryReasons`), and `nothing-to-revert` returns the whole-set refusal without `files` (step 9). The contract `RevertRefusedFile` reason enum (`envelope.ts`) does not hold `nothing-to-revert`. No code change.
 9. "This commit is already in the history of the current branch." stays.
 
-The reply names the texts. It does not name the S and Shift+S keys or the decision on the general path list for deletes above 1 MiB (spec FR-025).
+The reply names the texts. It does not name the S and Shift+S keys or the decision on the general path list for deletes above 1 MiB (spec FR-025). Confirmed by the user on 2026-12-04 ("do recommendations").
+
+User decision (2026-12-04): the user wrote "do recommendations". This confirms the S and Shift+S keys (spec FR-066) and the general path list for deletes above 1 MiB (spec FR-025). Spec Session 2026-12-04 records both points.
 
 ### T085 partial rerun (2026-12-03)
 

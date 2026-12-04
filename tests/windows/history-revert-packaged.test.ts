@@ -394,6 +394,17 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     await press(s.c, "Home");
     for (let i = 0; i < WALK && (await s.c.evaluate<string | null>(selectedRow)) !== oid; i++) await press(s.c, "ArrowDown");
     await until<string | null>(s.c, `the selected commit ${short(oid)}`, selectedRow, (v) => v === oid);
+    // Workbench.tsx `data-profile`. CommitDetails.tsx: the constrained profile shows Changed files only on the Changes tab, and the tab opens on Commit.
+    const profile = await s.c.evaluate<string | null>(`document.querySelector('[data-profile]')?.dataset.profile ?? null`);
+    if (profile === "constrained") {
+      const tab = (name: string) => `[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === ${js(name)})`;
+      await focusOn(s.c, tab("Commit"), "the Commit tab");
+      await press(s.c, "ArrowRight");
+      await until<boolean>(s.c, "the focus on the Changes tab", `document.activeElement === (${tab("Changes")})`, (v) => v);
+      // Base UI Tabs.List `activateOnFocus` is false by default, so the focus alone does not select the tab.
+      await press(s.c, "Enter");
+      await until<boolean>(s.c, "the shown Changes panel", `(() => { const t = ${tab("Changes")}; const p = document.getElementById(t.getAttribute('aria-controls')); return t.getAttribute('aria-selected') === 'true' && p?.hidden === false && !p.inert; })()`, (v) => v);
+    } else if (profile !== "wide" && profile !== "narrow") throw new Error(`unknown layout profile ${js(profile)}: profiles.ts \`Profile\` is wide, narrow, or constrained`);
     await focusOn(s.c, fileRow(path, status), `the file row ${path}`);
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
   }

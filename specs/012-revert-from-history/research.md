@@ -1917,6 +1917,21 @@ Run notes:
 - 007 research.md records the same event in the rc2 G4 step: "v0.1.5-rc2 gate records (2026-12-01 to 2026-12-02)", "Gate steps".
 - One lock held the dry run, `remote-delete-perf`, `inspection-perf`, and attempt 1. The lock was free between the `spelling-perf` attempts: 04:01:18 to 04:03:45 and 04:19:14 to 04:21:22.
 
+### T045 user runs and the constrained tab fix (2026-12-04)
+
+Result: the user runs at 150% and 225% Text size failed in the test, not in the app. A test-only fix in `toFile` selects the Changes tab in the constrained profile. The control run on copy m4 went from red to green.
+
+- User runs (as the user reported them): 225% red and 150% red, both at `toFile` with "the file row f.txt has focus did not happen within 10000 ms". The contrast theme case at 100% was green.
+- Cause: at 150% and 225%, `chooseProfile` in `src/frontend/layout/profiles.ts` gives `constrained`. At 150%, `headerRows` has no measured row count, so the profile is constrained at each size. At 225%, the height floors exceed 800 (investigator diagnosis, not measured here).
+- In the constrained profile, `CommitDetails.tsx` shows the tabs Commit and Changes and opens on Commit. The Changes panel stays mounted, but it is `hidden` and `inert`. So `focus()` on the file row has no effect.
+- At 100% the profile is wide and has no tabs, so the earlier 100% runs passed.
+- Fix (`tests/windows/history-revert-packaged.test.ts` `toFile`): the test reads `data-profile` from the Workbench root. For `constrained`, it focuses the Commit tab and presses ArrowRight and Enter through CDP. Then it waits until the Changes tab is selected and its panel is shown. Base UI `Tabs.List` has `activateOnFocus` false by default, so Enter selects the tab. `wide` and `narrow` keep the old path. Another value fails the case.
+- Control on copy m4 at 100% Text size: a scratch copy of the test set the CDP size to 900 by 760 before `toFile`. A width below 960 gives `constrained`. Case "R reverts the change": the old `toFile` failed with the error above (0 pass, 1 fail). The fixed `toFile` passed (1 pass, 0 fail).
+- The real file at 100% on copy m4, filter "FR-045" (the four key cases and the IME case): 5 pass, 0 fail, 11 filtered out. The wide profile keeps the old path.
+- Each run printed `ORIGIN` with l10 test files and copy m4 (`arbareto.exe` SHA-256 0e4a0c2c…). The CIM `ExecutablePath` of the first app of each run named copy m4. The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after.
+- Open: the user reruns the cases at 150% and 225% Text size on copy m4.
+- Log: local scratch `t045-fix`.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

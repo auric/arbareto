@@ -23,7 +23,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Request: the snapshot target of the workspace; empty payload.
 - Steps: `show-ref --exists refs/stash`. Absent: empty list, complete. Present: `--no-replace-objects log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --`.
-- Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists.
+- Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists. An entry with more than 64 parents gives `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the 002 history read does (dm §1, §2; known limit).
 - A newer `readStashes` supersedes an older pending one (001 §5 "Pending reads").
 
 ### `readCommitChanges` and `readCommitFile` (005 Δ3)
@@ -34,7 +34,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `reviewWorkbench` (004 Δ3)
 
-- Payloads: dm §5. Refusals: dm §7. Plans: dm §6 (field types; plan O-11 to O-14 are open).
+- Payloads: dm §5. Refusals: dm §7. Plans: dm §6 (field types; plan O-11 to O-14, O-16, and O-20 are closed). The `nothing-to-stash` refusal carries the push plan (O-20).
 - Each action takes the `workbench` trust class. No stash action is allowed while an operation marker exists.
 
 ### `runWorkbench` (004 Δ3)
@@ -98,3 +98,4 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - git-stash(1) documents no exit status. The same `error:` failures exit 128 on Git 2.56.0.windows.2 and 1 on Git 2.55.0 (research "Exit codes differ"). A non-zero exit means failure only. Fresh reads decide every outcome (spec Scope Boundaries).
 - `stash drop` takes no expected value, so the race between the fresh read and the drop cannot close. The result reports the exact removed set (plan D8).
+- Known limit (2026-12-04): with the reviewed entry at position 0, a push inside the window makes `drop refs/stash@{0}` remove the new entry. No read sees that entry, so `removed` stays empty. The exact report holds only when the reviewed entry is at position 1 or later. Spec FR-020 states this limit. Pop then shows the "list changed before the drop" text, which is not accurate in this case.

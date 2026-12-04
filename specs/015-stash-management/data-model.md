@@ -19,6 +19,8 @@ Nothing is stored. Git holds every stash fact. The service keeps the last served
 
 Validation: 8 NUL-separated fields per record. Any other count, a bad OID, a bad time, or a bad `%gD` gives `MALFORMED_GIT_OUTPUT`.
 
+Parent bound (known limit, main-session decision 2026-12-04): the contract caps `parents` at `HISTORY_PARENTS_PER_COMMIT` (64, `limits.ts:32`). The parser keeps all parents (T031). An entry with more than 64 parents makes the whole read refuse with `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`. The 002 history read uses the same code and reason (`history-topology.ts:18`, `:217`; `history-parser.ts:135`). The Stashes group then shows no list. Task T032 maps it, and T028 tests it.
+
 ## 2. Stash list (`readStashes` result)
 
 | Field | Type | Rule |
@@ -28,6 +30,8 @@ Validation: 8 NUL-separated fields per record. Any other count, a bad OID, a bad
 | `views` | {working, staged, untracked} | Three UUIDs per workspace registration. They name the stash listings of `readCommitChanges` (§4). |
 
 An absent `refs/stash` gives `{entries: [], complete: true}` with no reflog read.
+
+Limit result: `{reason: "HISTORY_PARENTS_PER_COMMIT"}` with the response code `OUTPUT_LIMIT` (§1 parent bound). Pattern: `WorktreeListLimited` (`envelope.ts:2067`). The committed `ReadStashesResult` has no such variant; tasks T075 and T076 add it.
 
 Uniqueness: an OID can show more than once (`stash store` twice). Actions require exactly one match (`stash-duplicate`).
 
@@ -63,42 +67,40 @@ The renderer never sends a position, a parent, or a path.
 
 | Action | Bound (checked again at the run) | Plan (shown in the confirmation) |
 |---|---|---|
-| `stash-push` | {stash: `refs/stash` value P, digest of the status bytes} | {changes, untracked, submodules, ignoredReplaced, options} |
-| `stash-apply`, `stash-pop` | {oid, restoreIndex, digest} | {position, message, parts, localChanges} |
-| `stash-drop` | {oid} | {position, selector, message} |
-| `stash-branch` | {oid, name, digest} | {position, message, parts, start H} |
+| `stash-push` | {stash: `refs/stash` value P, digest of the status bytes, ignoredReplaced} | {submodules, ignoredReplaced} |
+| `stash-apply`, `stash-pop` | {oid, restoreIndex, digest} | {selector, message, localChanges} |
+| `stash-drop` | {oid} | {selector, message} |
+| `stash-branch` | {oid, name, digest} | {selector, message, start} |
 
-A position is never part of a bound (plan D2). The run reads the list again before a removal (plan D8).
+A position is never part of a bound or a plan (plan D2). The run reads the list again before a removal (plan D8).
 
-Plan field types (contract gap 2 of T023; task T075 writes the schemas). Each plan is a strict object, as every review plan of `envelope.ts` is. Pop uses the Apply plan form. `Count` is `operations.ts:135`. "Open" names a plan.md open item; T075 waits for its answer.
+A plan holds only the facts that a step or an approved text reads (plan "Texts"). The run compares the bound, not the plan (`workbench-review.ts:294`). So `submodules` and `localChanges` come from the bytes of the bound digest. The status digest does not cover ignored files, so the push bound holds `ignoredReplaced` itself (O-16). `start` comes from the reviewed commit. `selector` and `message` come from the fresh list of the review. A concurrent push can change them and does not stale the review (plan D2).
+
+Plan field types (tasks T075 and T076). Each plan is a strict object, as every review plan of `envelope.ts` is. Pop uses the Apply plan form. `Count` is `operations.ts:135`.
 
 | Plan | Field | Type | Source |
 |---|---|---|---|
-| `stash-push` | `changes` | Count | Plan D4 step 4 (scope count). Open O-11: with Include untracked files, does it count `?` records? |
-| | `untracked` | Count | Plan D4 step 2. Open O-12: without Include untracked files, the status read uses `--untracked-files=no` and gives no count. |
-| | `submodules` | Count | Plan D4 step 2 (records whose sub field starts with `S`), D11 note. |
-| | `ignoredReplaced` | Count | Plan D4 step 6. Pattern: 010 `ResetPlan.ignoredReplaced` (`envelope.ts`, 010 research R2 P4c). |
-| | `options` | {includeUntracked, keepIndex, staged: boolean} | §5 payload, with the same refine: `staged` needs `includeUntracked` and `keepIndex` false (FR-012). |
-| `stash-apply`, `stash-pop` | `position` | Count | `StashEntry.position` (§1). |
+| `stash-push` | `submodules` | boolean | Plan D4 step 2: true when a record has a sub field that starts with `S`. Only the panel note reads it (plan D11). Pattern: `WorktreeRemovePlan.submodules`. |
+| | `ignoredReplaced` | Count | Plan D4 step 6, the `ignored` value of `inTheWayCheck` with `countFolders` true, as 010 does (`commit-actions.ts:85`). Only the panel note reads it (plan "Texts", item 19). Pattern: 010 `ResetPlan.ignoredReplaced`. |
+| `stash-apply`, `stash-pop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1) of the plan D6 step 1 read. The title, the entry line, and the outcome texts read it. |
+| | `message` | string | `StashEntry.message` (§1). The entry line reads it. |
+| | `localChanges` | boolean | Plan D6 step 7 status bytes: true when a record is not a `?` record (`parseWorktreeStatus`, `tracked` above 0). These are the tracked records of `trackedStatus` (plan D7). Only the popover information line reads it (plan D6 step 6). |
+| `stash-drop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1). |
 | | `message` | string | `StashEntry.message` (§1). |
-| | `parts` | open | Open O-13: plan D6 step 2 names the parts but gives no shape. |
-| | `localChanges` | open | Open O-14: boolean or Count; tracked changes only, or untracked files too. Only the popover information line reads it (plan D6 step 6). |
-| `stash-drop` | `position` | Count | `StashEntry.position` (§1). |
-| | `selector` | string, at least 1 character | `StashEntry.selector` (§1). |
-| | `message` | string | `StashEntry.message` (§1). |
-| `stash-branch` | `position` | Count | `StashEntry.position` (§1). |
-| | `message` | string | `StashEntry.message` (§1). |
-| | `parts` | open | As Apply (O-13). |
-| | `start` | ObjectId | Parent 1, H (plan D7). Pattern: 004 `CreateBranchPlan.start`. |
+| `stash-branch` | `selector` | string, at least 1 character | As Apply. |
+| | `message` | string | As Apply. |
+| | `start` | ObjectId | Parent 1, H (plan D7). The information line and the outcome read it. Pattern: 004 `CreateBranchPlan.start`. |
 
-No plan holds a path list. The bounds stay in the service and are not part of the contract.
+The `nothing-to-stash` refusal carries the push plan, as the `worktree-remove` refusal carries its plan (`envelope.ts:1915-1916`; O-20). So the panel note of FR-037 shows for a gitlink-only tree. In that plan `ignoredReplaced` is 0: Git stops before its reset when it finds no change to save (`builtin/stash.c` `do_push_stash`, source read; task T040 tests it).
+
+No plan holds a position, a part list, a change count, the push options, or a path list. The bounds stay in the service and are not part of the contract.
 
 ## 7. Refusal reasons
 
 | Code | Reason | When |
 |---|---|---|
 | `WORKBENCH_UNAVAILABLE` | `unborn` | HEAD has no commit (push). |
-| | `nothing-to-stash` | Scope count is 0 (plan D4 step 4). |
+| | `nothing-to-stash` | Scope count is 0 (plan D4 step 4). The refusal carries the push plan (§6, O-20). |
 | | `nothing-staged` | Staged only with 0 staged non-submodule records. |
 | | `message-size` | The step exceeds `WINDOWS_COMMAND_LINE_UNITS`. |
 | | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch, and Drop; U-7 option (a), 2026-12-04). |
@@ -118,14 +120,17 @@ No plan holds a path list. The bounds stay in the service and are not part of th
 
 | Action | Result |
 |---|---|
-| `stash-push` | {created: oid or null, workingUnchanged, remaining: {tracked, untracked, submodules}} |
-| `stash-apply`, `stash-pop` | {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex} |
-| `stash-drop` | {removed: {oid, command}[], reviewedRemoved} |
-| `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted} |
+| `stash-push` | {created: oid or null, workingUnchanged, remaining: {submodules}} |
+| `stash-apply` | {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex} |
+| `stash-pop` | {stash: {oid, state}, changed, conflicted, retryWithoutIndex, removed} |
+| `stash-drop` | {removed, reviewedRemoved} |
+| `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted, removed} |
 
-`paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. A failed removal adds a remedy `git stash store <oid>` per removed OID (null for WSL).
+`paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. `removed` lists the entries that left the list (plan D8 step 3). It is the multiset difference of the step-1 list minus the after list, in step-1 order. It is empty when no removal step ran. It holds at most `REFLOG_SCAN_ENTRIES` items. Drop, Pop, and Create branch use the same form, because each runs the D8 removal (FR-020). For Pop and Create branch, `stash.state` is `dropped` exactly when `removed` holds `stash.oid`.
 
-Removal remedy field (contract gap 2 of T023; task T075): each item of `removed` is {oid: ObjectId, command: string or null}. `command` is the `r.remedy` result for `git stash store <oid>` (`workbench-review.ts:97`, `:302`); it is null for a WSL Git. The intended Drop shows the same command (plan "Texts", Drop remedy). The existing remedy forms `SyncRemedy` and `ViewRemedy` (`envelope.ts`) also carry `command: string or null` (`SyncRemedy`, `ViewRemedy`). The renderer holds the lead and limit texts, so the item has no `text`. The committed schema has `removed: ObjectId[]`; T075 changes it and the T022 vectors. Open O-15: the Pop and Create branch results have no `removed` list, so they cannot carry this remedy (plan D8 step 4).
+`remaining` keeps only the fact that a text reads: the FR-037 outcome note reads `submodules` (O-19).
+
+Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: ObjectId, command: string or null}. `command` is the `r.remedy` result for `git stash store <oid>` (`workbench-review.ts:97`, `:302`). The remedy forms `SyncRemedy` and `ViewRemedy` (`envelope.ts`) also carry `command: string or null`. The renderer holds the lead and limit texts, so the item has no `text`. The committed schema has `removed: ObjectId[]` on Drop only. T075 writes the failing tests and vectors. T076 changes the schema and adds `removed` to Pop and Create branch. The command form follows the 004 switch stash remedy (O-17). The template is `& {git} --no-lazy-fetch -C {root} stash store {oid}`, as `switch.ts:386` builds `stash apply {oid}`. For a Windows Git, `buildRemedyCommand` quotes each value in single quotes (`remedy-command.ts:41-55`): `& '<Git path>' --no-lazy-fetch -C '<worktree root>' stash store '<oid>'`. For a WSL Git or with no selected Git, `command` is null (`workbench-review.ts:302-305`). It is also null when the quoting refuses a value (`remedy-command.ts:66`). With a null command, 004 shows its remedy text and no command (`BranchActions.tsx:612-617`). The 015 item has no text. With a null command, the renderer shows the plan "Texts" item 22 line and the limit text, and no command.
 
 ## 9. Outcome classes (fresh reads only)
 
@@ -133,9 +138,9 @@ Removal remedy field (contract gap 2 of T023; task T075): each item of `removed`
 |---|---|---|---|---|
 | Push | exit 0 and a new entry | no new entry ("Nothing to stash") | exit not 0 and a new entry | `refs/stash` changed by another writer |
 | Apply | exit 0, no unmerged entry | exit not 0, digest and index unchanged | exit not 0 with a change | |
-| Pop | Apply intended plus removal = [oid] | as Apply | as Apply, or removal differs | list changed before the drop: `kept-stash-changed` |
+| Pop | Apply intended plus removal = [oid] | as Apply | as Apply, or removal differs | list changed before the drop, or another entry left and the reviewed entry stays: `kept-stash-changed` with `removed` |
 | Drop | removal = [oid], rest in order | list changed before the step | removal differs | |
-| Create branch | switch, apply, and removal as expected | as Apply | any step failed after the switch | |
+| Create branch | switch, apply, and removal as expected | as Apply | any step failed after the switch | as Pop: `kept-stash-changed` with `removed` |
 
 ## 10. View state (renderer, not stored)
 

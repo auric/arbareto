@@ -252,7 +252,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 #### Drop
 
-- **FR-020**: Each action MUST bind to the reviewed commit ID. Just before Git starts, a fresh reflog read MUST show that ID exactly once. Otherwise the action MUST refuse with `STALE_REVIEW`. For Pop and Create branch from stash, the apply already ran at that point, so the removal MUST NOT run and the outcome MUST report the applied changes and keep the entry. A removal MUST use the position of that read, not the reviewed position. After Git ends, a fresh read MUST show the ID absent and all other entries in order. Any other result MUST be reported exactly, with each removed commit ID.
+- **FR-020**: Each action MUST bind to the reviewed commit ID. Just before Git starts, a fresh reflog read MUST show that ID exactly once. Otherwise the action MUST refuse with `STALE_REVIEW`. For Pop and Create branch from stash, the apply already ran at that point, so the removal MUST NOT run and the outcome MUST report the applied changes and keep the entry. A removal MUST use the position of that read, not the reviewed position. After Git ends, a fresh read MUST show the ID absent and all other entries in order. Any other result MUST be reported exactly, with each removed commit ID. Known limit (plan.md D8, decision 2026-12-04): with the reviewed entry at position 0, a push by another program inside that window lets Git remove the new entry. No read sees that entry, so the outcome cannot name it. The exact report holds only when the reviewed entry is at position 1 or later.
 - **FR-021**: Drop MUST open the 008 alert dialog. Cancel MUST have the first focus. The dialog MUST name the selector, the message, and the commit ID. It MUST state that Arbareto cannot restore the entry. The action button MUST read "Drop stash".
 - **FR-022**: The drop outcome MUST name the dropped commit ID and Git's own command that stores it again, `git stash store <commit ID>`. The outcome MUST state that this works only until Git removes unreachable objects.
 
@@ -279,6 +279,8 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-035**: Apply, Pop, and Create branch from stash MUST refuse with `CONFLICTED` before Git starts when a fresh index read shows unmerged entries. Git refuses all three in that state (verified).
 - **FR-036**: Apply and Pop MUST NOT require a clean working tree. Git's own overwrite check decides. The FR-018 fresh reads MUST decide the outcome, and FR-019 applies when no file changed.
 - **FR-037**: A stash action MUST NOT move a submodule checkout. Under default configuration, Git stash does not move it. With `submodule.recurse=true`, a push with "Keep staged changes" moved it (verified). So each push and apply step MUST override that setting for the one command, and MUST NOT change the user configuration. The entry holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
+- **FR-038**: When Git replaces ignored files in the way of the stash, the stash panel MUST state their count before Stash runs (plan.md O-16).
+- **FR-039**: An entry with more than 64 parents MUST make the list read refuse with `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the history read does (known limit).
 
 ### Key Entities *(include if feature involves data)*
 

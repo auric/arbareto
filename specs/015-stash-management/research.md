@@ -11,6 +11,8 @@ Each R item carries one or more of these statuses:
 
 A probe has no implementation. It runs in a disposable repository with an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`, on Windows Git 2.56 and in `Ubuntu-26.04` Git 2.55 (R13 repeats all in WSL). Scripts and outputs stay in local scratch. Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Git and OS version. A failed probe is a finding, not a red task.
 
+Probe run 2 (2026-12-04, local scratch `f015-probes`, script `t021.sh`, `results-2.md`) ran R4c, R4d, R7b, and R8b on Windows and in WSL. Method: each repository copy is made with `cp -r`, then `git update-index -q --refresh` runs in the superproject and in the submodule. Without the refresh, the stat data of the copy is stale. A first Windows R4d copy A then failed with exit 1 and "not uptodate"; that is a copy effect, not a Git result. Run 2 masks the object IDs and compares the two outputs: exits, status records, and submodule HEAD moves are equal.
+
 ## R0 Citation check (2026-12-04)
 
 The plan design was written at 99716c96 (constitution 4.0.1, no 012 code). Commit b4a2aa2a merged 012 into 015. Every Arbareto file:line of the design was checked again at b4a2aa2a. The check mapped each line through `git diff -U0 99716c96 b4a2aa2a` and compared the symbol at the new line. Files that 012 did not change kept their lines; those lines were compared by content too.
@@ -134,7 +136,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R4 `submodule.recurse=true`
 
-- Status: Verified Windows and WSL (T010, T020), with a limit. R4c and R4d are open.
+- Status: Verified Windows and WSL (T010, T020), with a limit. R4c and R4d close the limit (probe run 2).
 - Setup: `submodule.recurse=true` in the owned global config; the submodule recorded at S1 with its checkout at S2; one file change.
 - Observations: `stash push`: S2 stays. `stash push --keep-index`: the checkout moved from S2 to S1. `stash apply <W>`: S2 stays. `switch -c br --no-recurse-submodules <H>` and then `stash apply --index <W>`: S2 stays. `git stash branch br2 <W>`: S2 stays.
 - Limit: H was the current HEAD, so no checkout changed the recorded gitlink.
@@ -148,15 +150,22 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R4c Effect of a per-command `-c submodule.recurse=false`
 
-- Status: Not run. The plan fix of D4 and D11 rests on it.
-- Probe: repeat the R4 `push --keep-index` case as `git -c submodule.recurse=false stash push --keep-index`, and the R4 apply case with a W whose gitlink differs from HEAD. Record `git -C sub rev-parse HEAD` before and after.
-- Task: the T040 and T041 fixtures with `submodule.recurse=true` verify it (control: remove the override).
+- Status: Verified Windows and WSL (probe run 2).
+- Setup: `submodule.recurse=true` in the owned global config.
+- Push: the submodule recorded at S1, its checkout at S2, one file change. `git stash push --keep-index` exits 0 and moves the checkout from S2 to S1. `git -c submodule.recurse=false stash push --keep-index` exits 0, and the checkout stays at S2. Status then shows `1 .M SC..` with HEAD and index at S1 for `sub`.
+- Apply: W records the gitlink S2 in I and in W. HEAD records S1, and the checkout is at S1. `git stash apply <W>` and `git -c submodule.recurse=false stash apply <W>` each exit 0, and the checkout stays at S1. Status then shows only the file record `f`: the apply did not put the gitlink S2 in the index.
+- Fact: the per-command `-c submodule.recurse=false` reaches the internal checkout of `push --keep-index`. Plain apply does not move the checkout, with or without the override. Plan D4 and D11 keep the override on the push and apply steps.
+- Not probed: `apply --index` with a gitlink staged in I. Task T041 adds that fixture.
+- Task: the T040 and T041 fixtures with `submodule.recurse=true` repeat it (control: remove the override).
 
 ### R4d `git stash branch` with a changed gitlink
 
-- Status: Not run. R4 did not settle plan D7.
-- Probe: `submodule.recurse=true`; H records the submodule at S1; HEAD is one commit past H and records S2, with the checkout at S2. Run `git stash branch nb <W>` on copy A and the composed form on copy B. Record `git -C sub rev-parse HEAD` on both.
-- Decides: whether `git stash branch` moves the submodule checkout. The composed form stays in either case (its checkout passes `--no-recurse-submodules`). Task T043 adds the fixture.
+- Status: Verified Windows and WSL (probe run 2).
+- Setup: `submodule.recurse=true`; H records the submodule at S1; HEAD is one commit past H and records S2, with the checkout at S2; W has parent H and one file change.
+- Copy A: `git stash branch nb <W>` exits 0. HEAD is H, and the checkout moves from S2 to S1. The entry stays, because W was given by its object ID.
+- Copy B: `git switch -c nb --no-recurse-submodules <H>` and then `git stash apply --index <W>` each exit 0. The checkout stays at S2. Status shows `1 .M SC..` for `sub` and the record of `f`.
+- Fact: `git stash branch` moves the submodule checkout under `submodule.recurse=true`; the composed form keeps it. Plan D7 keeps the composed form.
+- Limit: copy B used `switch -c`, not the 004 builder `checkout --no-recurse-submodules -b` (R11). Task T043 compares that form.
 
 ### R5 Push during a merge with resolved conflicts
 
@@ -182,8 +191,12 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R7b Reflog delete of a one-parent record
 
-- Status: Not run. It matters only if the user picks U-7 option (b).
-- Probe: on the R7 fixture with 2 more valid entries, run `git reflog delete --updateref --rewrite refs/stash@{n}` for the one-parent record. Record the exit, the list before and after, and `refs/stash`.
+- Status: Verified Windows and WSL (probe run 2). It matters only if the user picks U-7 option (b).
+- Setup: the R7 one-parent commit O and 2 valid entries A and B, read with `log -g -z --format=%gD%x00%H%x00%P%x00%gs refs/stash`.
+- O in the middle (B, O, A): `git reflog delete --updateref --rewrite refs/stash@{1}` exits 0. After it, `@{0}` is B and `@{1}` is A, with the same OIDs and messages. `refs/stash` is B. `git stash list` shows B, then A.
+- O on top (O, B, A): `git reflog delete --updateref --rewrite refs/stash@{0}` exits 0. After it, `@{0}` is B and `@{1}` is A. `refs/stash` moved to B.
+- Fact: the command removes exactly the one-parent record and keeps the other records in order.
+- Not probed: O as the only record. The state of `refs/stash` after that delete is not known.
 
 ### R8 History reachability read
 
@@ -194,6 +207,14 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Cost (1 warm-up and 10 runs, Git from Git Bash on this host, fixtures M and H200K through `objects/info/alternates`): M 121 to 194 ms per read; H200K 224 to 320 ms per read. A plain `git version` spawn took 86 to 124 ms. H200K with `-c core.commitGraph=false` took 125 to 154 ms (3 runs). Whether Git loaded the fixture commit-graph through the alternate is not verified.
 - These numbers do not set B8. T066 measures B8 on the packaged app.
 - Not run: the cost in WSL (no budget needs it).
+
+### R8b Apply and drop under a replace ref
+
+- Status: Verified Windows and WSL (probe run 2).
+- Setup: one entry W; `refs/replace/<W>` points at a commit with the tree of W and parent H only.
+- Without the option: `git stash apply <W>` exits 128 and changes no file and no index entry. `git stash drop refs/stash@{0}` exits 128 and keeps the entry.
+- With the option: `git --no-replace-objects stash apply <W>` exits 0; the working file changes, and the index stays. `git --no-replace-objects stash drop refs/stash@{0}` exits 0 and removes the entry; `refs/stash` is then absent.
+- Fact: Git reads W through the replace ref, refuses a replaced W with exit 128, and changes nothing. Plan D3, D6, and D8 keep `--no-replace-objects` on the apply and drop steps.
 
 ### R9 Message argv
 
@@ -223,7 +244,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R13 WSL repeat
 
-- Status: Verified WSL (T020) for "Facts already recorded" and R1 to R11, R16, and R17. Not run in WSL: the R8 cost and the R9 `stepUnits` value.
+- Status: Verified WSL (T020) for "Facts already recorded" and R1 to R11, R16, and R17; probe run 2 for R4c, R4d, R7b, and R8b. Not run in WSL: the R8 cost and the R9 `stepUnits` value.
 - Fact: every Windows effect holds in WSL. Only the `error:` exit code differs.
 
 ### R14 Blame with a stash listing
@@ -255,12 +276,12 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ## Open after the probe run
 
-- Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. Not probed: `stash apply` and `stash drop` under a replace ref, with and without the option. Tasks T028 and T041 add the fixture.
+- Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. Open: the D5 part reads (plan O-8).
 - `-c` pattern: the service already passes per-command `-c` values (`commands.ts:220` of 002, `commands.ts:314` of 005, `commands.ts:678` of 001 T231). No 004 or 012 builder uses `-c`; they pass `--no-recurse-submodules` to commands that take it (`workbench-commands.ts:284-311`, `:403`). `git stash` has no such option.
 
 ## Decisions
 
 - Decision: one new read `readStashes`; the parts reuse `readCommitChanges` through stash view IDs. Rationale: no new diff code. Alternative rejected: a new `readStashChanges` read (duplicate diff code).
 - Decision: Pop is apply by commit ID plus a bound drop. Rationale: Git refuses `pop <oid>` (verified Windows and WSL), and a position can change. Alternative rejected: `git stash pop stash@{n}` (binds to a position).
-- Decision: Create branch is a composed switch plus apply plus bound drop. Rationale: `git stash branch` has no `--no-recurse-submodules` (source read). Alternative rejected: `git stash branch` (source read: its checkout takes no `--no-recurse-submodules`; R4d is open).
+- Decision: Create branch is a composed switch plus apply plus bound drop. Rationale: `git stash branch` has no `--no-recurse-submodules` (source read). Alternative rejected: `git stash branch` (source read: its checkout takes no `--no-recurse-submodules`; R4d, verified Windows and WSL: under `submodule.recurse=true` it moves the submodule checkout, and the composed form keeps it).
 - Decision: History hides parents 2 and 3 of W with a reachability read before the walk. Rationale: exact. Alternative rejected: a zero-process rule while streaming (not exact, plan D9).

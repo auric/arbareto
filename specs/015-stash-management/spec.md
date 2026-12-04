@@ -123,7 +123,7 @@ A developer cannot apply an entry cleanly because the branch moved on. The devel
 
 **Why this priority**: This is a recovery path for an entry that conflicts. It is less frequent than the other actions.
 
-**Independent Test**: In disposable repositories, the result equals Git's own `stash branch <name> <entry>` on a copy. Compare HEAD, the branch, the index, the working-file bytes, and the stash list.
+**Independent Test**: In disposable repositories under default configuration, the result equals Git's own `stash branch <name> <entry>` on a copy. Compare HEAD, the branch, the index, the working-file bytes, and the stash list. With `submodule.recurse=true`, the submodule checkout stays, but `git stash branch` moves it (FR-037, research R4d).
 
 **Acceptance Scenarios**:
 

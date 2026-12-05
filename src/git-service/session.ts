@@ -37,6 +37,7 @@ import { createRefsReader, type RefsOutcome } from "./refs";
 import { createRecovery } from "./recovery";
 import { createRegistrations, dismissMarker, dismissWslMarker, type DismissalOutcome, type RegistrationOutcome, type Workspace } from "./registration";
 import type { ReadInstallation } from "./snapshot";
+import { createStashes } from "./stash";
 import { createSubmoduleReviewer } from "./submodule-review";
 import { createSubmoduleUpdater, type SubmoduleUpdaterOptions } from "./submodule-update";
 import { createWorkspaceReader, type ReadOutcome, type WorkspaceReaderOptions } from "./status";
@@ -245,7 +246,17 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const updater = createSubmoduleUpdater({ runner, trust, reader, reviews: submoduleReviews, approvals, registry, exclusion, respond, ...(submoduleCheckpoint === undefined ? {} : { submoduleCheckpoint }), ...(updateLanes === undefined ? {} : { updateLanes }) });
   const syncReviews = createSyncReviewer({ runner, trust, reader, approvals, listingTuple: reader.listingTuple });
   const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond });
-  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: commitChanges, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }) });
+  // Feature 015 plan.md D5: the served stash lists and the three stash view IDs of each workspace.
+  const stashes = createStashes();
+  // Feature 015 plan.md O-7: a 012 History action refuses a stash listing with UNKNOWN_TARGET.
+  const historyListings = {
+    ...commitChanges,
+    listing: (changesId: string) => {
+      const listing = commitChanges.listing(changesId);
+      return listing === undefined || stashes.isView(listing.viewId) ? undefined : listing;
+    },
+  };
+  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: historyListings, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }) });
   // Feature 005 data-model §7: one preview base per workspace and target, dropped at the workspace release.
   const previews = createIgnorePreview({ runner, trust });
   const submoduleReads = createSubmoduleReads({ runner, trust, environment, readDeadlineMs: readDeadlineMs ?? READ_DEADLINE_MS, ...(submoduleWorkPerTarget === undefined ? {} : { wslPerTarget: submoduleWorkPerTarget }) });
@@ -276,6 +287,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       approvals.release(workspace.repositoryId);
       workbench.release(workspace.repositoryId);
       previews.release(workspace.repositoryId);
+      stashes.release(workspace.repositoryId);
       for (const owners of [committer.owners, syncs.owners, updater.owners, publisher.owners]) for (const [operationId, id] of owners) if (id === workspace.repositoryId) owners.delete(operationId);
       trust.release(workspace, replaced);
       recovery.release(workspace);
@@ -472,6 +484,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "reviewWorkbench"
         | "readBranches"
         | "readWorktrees"
+        | "readStashes"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -625,6 +638,24 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       async (t) => factResult(await readWorktreeList({ runner, trust, reader, ...t, workspace, installation }), (v) => ({ entries: v.entries })),
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
+    );
+  };
+
+  // Feature 015 contract Δ3 `readStashes`: one read slot, and the generation decides at acceptance as for `readRefs`. A newer read cancels a pending one.
+  const readStashes: Handler<"readStashes"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readStashes", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    scheduleRead(
+      request,
+      async (t) => factResult(await stashes.readStashes({ runner, trust, reader, ...t, workspace, installation }), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+      "readStashes",
     );
   };
 
@@ -900,7 +931,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
     }
     const { viewId, oid, parent } = request.payload;
-    const target = views.commitTarget(request.repositoryId, viewId, oid);
+    const target = views.commitTarget(request.repositoryId, viewId, oid) ?? stashes.commitTarget(request.repositoryId, viewId, oid);
     if (target === null) return reject(request.requestId, "UNKNOWN_TARGET");
     // Contract Δ3: a row without parents takes only parent 0.
     if (parent >= Math.max(1, target.parents.length)) return reject(request.requestId, "INVALID_REQUEST");
@@ -1228,7 +1259,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
-    readStashes: undefined,
+    readStashes,
   };
 
   function receiveHandshake(frame: Fields) {

@@ -19,6 +19,7 @@ import {
   ReadCommitFileResult,
   ReadDictionaryResult,
   ReadGitSettingsResult,
+  ReadStashesResult,
   ReadWorktreesResult,
   RemoveDictionaryResult,
   ReviewCommitResult,
@@ -588,6 +589,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   downloadDictionary: DictionaryRunResult,
   importDictionary: DictionaryRunResult,
   removeDictionary: RemoveDictionaryResult,
+  // Feature 015 contract Δ3 (T028).
+  readStashes: ReadStashesResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {

@@ -124,8 +124,8 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
     const n = status.value.counts;
     if (n.unmerged > 0) return { refused: "CONFLICTED", result: { unmerged: n.unmerged } };
     const submodules = n.submodules > 0;
-    // `builtin/stash.c` `check_changes_tracked_files` ignores submodules. Git stops before its reset, so nothing is replaced (O-20).
-    if (n.records - n.submodules + (p.includeUntracked ? n.untracked : 0) === 0) return unavailable("nothing-to-stash", { plan: { submodules, ignoredReplaced: 0 } });
+    // Plan.md D4 step 4: `builtin/stash.c` `check_changes` skips the out-of-scope records. Git stops before its reset, so nothing is replaced (O-20).
+    if (n.records - n.outOfScope + (p.includeUntracked ? n.untracked : 0) === 0) return unavailable("nothing-to-stash", { plan: { submodules, ignoredReplaced: 0 } });
     if (p.staged && n.staged === 0) return unavailable("nothing-staged");
     if (stepUnits(ctx, "integrate", stashCreateArgs(p)) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("message-size");
     const way = await inTheWayCheck(ctx, [resetCandidatesArgs(head.oid, ctx.workspace.objectFormat)], true);

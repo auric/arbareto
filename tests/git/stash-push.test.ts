@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 T040: `reviewWorkbench` and `runWorkbench` with action `stash-push` (SC-001, spec US1, FR-011 to FR-013, FR-037, FR-038, plan.md D4, D11, data-model §6 to §9).
+// Feature 015 T040 and T082: `reviewWorkbench` and `runWorkbench` with action `stash-push` (SC-001, spec US1, FR-011 to FR-013, FR-037, FR-038, plan.md D4, D11, data-model §6 to §9).
 // The oracle is Git's own `git stash push` on a copy. Fresh Git reads decide every expectation, never message text.
 
 import { expect } from "bun:test";
@@ -21,6 +21,7 @@ for (const module of ["stash", "workbench-review", "switch", "session"]) printOr
 useFixtureRoot();
 
 const TASK = "T040";
+const T082 = "T082";
 const SHELL = ["shell-double"] as const;
 const L = "--no-lazy-fetch";
 const SUCCEEDED = { state: "succeeded", code: undefined };
@@ -495,5 +496,99 @@ describeGit("stash push (T040)", () => {
       });
       expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: before });
     }
+  }, TIMEOUT_MS);
+});
+
+// Research.md R4e P2 and P3: the folder of the gitlink `sub` replaced by a file, or deleted.
+const GITLINK_FOLDER: [string, (h: GitHost, repo: string) => void][] = [
+  [
+    "replaced-by-file",
+    (h, repo) => {
+      rmSync(native(`${repo}/sub`), { recursive: true, force: true });
+      h.write(`${repo}/sub`, "file\n");
+    },
+  ],
+  ["deleted", (_h, repo) => rmSync(native(`${repo}/sub`), { recursive: true, force: true })],
+];
+
+describeGit("stash push with gitlink paths (T082)", () => {
+  caseTest(T082, "FR-013, FR-037, research.md R4e P2, P3 and plan.md D15 control mutation 20: a gitlink folder replaced by a file and a deleted gitlink folder, alone, give nothing-to-stash with the plan submodules false for each option set; Git's own push exits 0 and stores no entry on a copy; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t082-folder-alone");
+    for (const [name, change] of GITLINK_FOLDER) {
+      const f = buildSuper(h, `folder-${name}`);
+      change(h, f.repo);
+      for (const [set, o] of SETS) {
+        const c = copyOf(h, f.repo);
+        expect({ name, set, exit: oraclePush(h, c, o, ANY_EXIT).exitCode, entry: stashOid(h, c) }).toEqual({ name, set, exit: 0, entry: "" });
+      }
+      const before = stateOf(h, f.repo);
+      await withSync(`t082-folder-alone-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const from = service.runner.calls.length;
+        for (const [set, o] of SETS) expect({ name, set, ...refusal(await review(service, r, PUSH(o))) }).toEqual({ name, set, ...nothing(false) });
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+      });
+      expect({ name, state: stateOf(h, f.repo) }).toEqual({ name, state: before });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(T082, "FR-037 and research.md R4e P2b, P3b: a gitlink folder replaced by a file or deleted, plus one file change, gives the plan submodules false; the run creates an entry with exit 0, as Git's own stash push on a copy", SHELL, async () => {
+    const h = hostFor("t082-folder-file");
+    for (const [name, change] of GITLINK_FOLDER) {
+      const f = buildSuper(h, `folder-file-${name}`);
+      change(h, f.repo);
+      h.write(`${f.repo}/f.txt`, "f local\n");
+      const c = copyOf(h, f.repo);
+      expect({ name, exit: oraclePush(h, c, DEFAULT, ANY_EXIT).exitCode, entry: stashOid(h, c) !== "" }).toEqual({ name, exit: 0, entry: true });
+      await withSync(`t082-folder-file-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const rv = await reviewed(service, r, PUSH());
+        expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
+        const from = service.runner.calls.length;
+        const response = await runToken(service, r, rv.workbenchToken);
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+        expect({ name, exits: pushExits(service, from) }).toEqual({ name, exits: [0] });
+      });
+      expect({ name, state: stateOf(h, f.repo) }).toEqual({ name, state: stateOf(h, c) });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(T082, "FR-013, FR-037 and research.md R4e P11: a staged gitlink alone gives nothing-to-stash with the plan submodules true for each option set; Git's own push exits 0 and stores no entry on a copy; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t082-staged-gitlink");
+    const f = buildSuper(h, "staged-gitlink");
+    gitRun(h, f.repo, ["add", "--", "sub"]);
+    for (const [set, o] of SETS) {
+      const c = copyOf(h, f.repo);
+      expect({ set, exit: oraclePush(h, c, o, ANY_EXIT).exitCode, entry: stashOid(h, c) }).toEqual({ set, exit: 0, entry: "" });
+    }
+    const before = stateOf(h, f.repo);
+    await withSync("t082-staged-gitlink", async (service) => {
+      const r = await approved(service, f.repo);
+      const from = service.runner.calls.length;
+      for (const [set, o] of SETS) expect({ set, ...refusal(await review(service, r, PUSH(o))) }).toEqual({ set, ...nothing(true) });
+      expect(steps(service, from)).toEqual([]);
+    });
+    expect(stateOf(h, f.repo)).toEqual(before);
+    expect(subHead(h, f.repo)).toBe(f.s2);
+  }, TIMEOUT_MS);
+
+  caseTest(T082, "FR-013, FR-037, research.md R4e P8 and plan.md D15 control mutation 21: with Stash staged changes only, a staged gitlink plus an unstaged file change gives the plan submodules true and ignoredReplaced 0; the run exits 0, creates the entry, gives remaining.submodules 1, and keeps the submodule checkout, as Git's own push on a copy", SHELL, async () => {
+    const h = hostFor("t082-p8");
+    const f = buildSuper(h, "p8");
+    gitRun(h, f.repo, ["add", "--", "sub"]);
+    h.write(`${f.repo}/f.txt`, "f local\n");
+    const c = copyOf(h, f.repo);
+    expect({ exit: oraclePush(h, c, OPTION_SETS.staged, ANY_EXIT).exitCode, entry: stashOid(h, c) !== "", sub: subHead(h, c) }).toEqual({ exit: 0, entry: true, sub: f.s2 });
+    await withSync("t082-p8", async (service) => {
+      const r = await approved(service, f.repo);
+      const rv = await reviewed(service, r, PUSH(OPTION_SETS.staged));
+      expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect(pushExits(service, from)).toEqual([0]);
+    });
+    expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
+    expect(subHead(h, f.repo)).toBe(f.s2);
   }, TIMEOUT_MS);
 });

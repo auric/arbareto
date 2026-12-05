@@ -277,21 +277,31 @@ export function statusRecords(stdout: Uint8Array, objectFormat: ObjectFormat, un
   return records;
 }
 
-// Plan.md D4 step 2. git-status(1): the `<sub>` field starts with `S` for a submodule, and `X` is the index status.
-// `staged` counts the records with `X` other than `.` that are no submodule record (plan.md D4 step 4).
-export function statusCounts(stdout: Uint8Array, objectFormat: ObjectFormat, untrackedRecords: boolean): { records: number; unmerged: number; untracked: number; submodules: number; staged: number } | null {
+const gitlinkOrAbsent = (mode: string) => mode === "000000" || mode === "160000";
+
+// Plan.md D4 steps 2 and 4. git-status(1): a `1` or `2` record holds `XY <sub> <mH> <mI> <mW>`. The `<sub>` letter does not decide.
+// `outOfScope`: `builtin/stash.c` `check_changes` skips the record (research.md R4e). `submodules`: out of scope with `<mW>` 160000.
+// `staged`: `X` other than `.`, a staged gitlink included, because `stash_staged` does not skip it.
+export function statusCounts(stdout: Uint8Array, objectFormat: ObjectFormat, untrackedRecords: boolean): { records: number; unmerged: number; untracked: number; outOfScope: number; submodules: number; staged: number } | null {
   const list = statusRecords(stdout, objectFormat, untrackedRecords);
   if (list === null) return null;
-  const counts = { records: 0, unmerged: 0, untracked: 0, submodules: 0, staged: 0 };
+  const counts = { records: 0, unmerged: 0, untracked: 0, outOfScope: 0, submodules: 0, staged: 0 };
   for (const { kind, record } of list) {
     if (kind === "?") {
       counts.untracked++;
       continue;
     }
     counts.records++;
-    if (kind === "u") counts.unmerged++;
-    if (record.split(" ", 3)[2]!.startsWith("S")) counts.submodules++;
-    else if (record[2] !== ".") counts.staged++;
+    if (record[2] !== ".") counts.staged++;
+    if (kind === "u") {
+      counts.unmerged++;
+      continue;
+    }
+    const [, xy, , mH, mI, mW] = record.split(" ", 6) as [string, string, string, string, string, string];
+    if ((xy[0] === "." || (gitlinkOrAbsent(mH) && gitlinkOrAbsent(mI))) && (xy[1] === "." || mI === "160000")) {
+      counts.outOfScope++;
+      if (mW === "160000") counts.submodules++;
+    }
   }
   return counts;
 }

@@ -150,16 +150,29 @@ describe("statusCounts with submodule, staged, and untracked records (plan.md D4
   const renamed = `2 R. N... 100644 100644 100644 ${W} ${W} R100 new name.txt\0old name.txt`;
   const unmerged = `u UU N... 100644 100644 100644 100644 ${W} ${H} ${W} u.txt`;
 
-  test("empty output counts nothing", () => expect(counts("")).toEqual({ records: 0, unmerged: 0, untracked: 0, submodules: 0, staged: 0 }));
+  test("empty output counts nothing", () => expect(counts("")).toEqual({ records: 0, unmerged: 0, untracked: 0, outOfScope: 0, submodules: 0, staged: 0 }));
 
   test("each kind of record", () => {
     const out = [ordinary(".M"), ordinary("M."), ordinary("A.", "N...", "100644", "a b.txt"), renamed, unmerged, ordinary(".M", "SC..", "160000", "sub"), ordinary("M.", "S...", "160000", "sub2"), "? new.txt", "? dir/n.txt"].join("\0") + "\0";
-    // `staged` counts staged records that are no submodule record (plan.md D4 step 4).
-    expect(counts(out)).toEqual({ records: 7, unmerged: 1, untracked: 2, submodules: 2, staged: 4 });
+    // `staged` counts every record with `X` other than `.`, a staged gitlink included (plan.md D4 step 4).
+    expect(counts(out)).toEqual({ records: 7, unmerged: 1, untracked: 2, outOfScope: 2, submodules: 2, staged: 5 });
   });
 
+  // Plan.md D4 step 4 and research.md R4e: the modes `<mH> <mI> <mW>` decide, not the `<sub>` letter.
+  const modes = (xy: string, sub: string, mH: string, mI: string, mW: string) => `1 ${xy} ${sub} ${mH} ${mI} ${mW} ${W} ${W} p\0`;
+  const scopes: [string, string, { outOfScope: number; submodules: number; staged: number }][] = [
+    ["a nested repository in place of a tracked file (R4b, P5) is in scope", modes(".T", "SC..", "100644", "100644", "160000"), { outOfScope: 0, submodules: 0, staged: 0 }],
+    ["a gitlink folder replaced by a file (P2) is out of scope and no submodule record", modes(".T", "S...", "160000", "160000", "100644"), { outOfScope: 1, submodules: 0, staged: 0 }],
+    ["a deleted gitlink folder (P3) is out of scope and no submodule record", modes(".D", "S...", "160000", "160000", "000000"), { outOfScope: 1, submodules: 0, staged: 0 }],
+    ["a file staged as a gitlink (P6) is in scope and staged", modes("T.", "S...", "100644", "160000", "160000"), { outOfScope: 0, submodules: 0, staged: 1 }],
+    ["a staged gitlink (P8, P11) is out of scope, a submodule record, and staged", modes("M.", "S...", "160000", "160000", "160000"), { outOfScope: 1, submodules: 1, staged: 1 }],
+  ];
+  for (const [name, record, expected] of scopes) {
+    test(name, () => expect(counts(record, false)).toEqual({ records: 1, unmerged: 0, untracked: 0, ...expected }));
+  }
+
   test("headers before the entries count as no record", () => {
-    expect(counts(`# stash 1\0${ordinary("M.")}\0`)).toEqual({ records: 1, unmerged: 0, untracked: 0, submodules: 0, staged: 1 });
+    expect(counts(`# stash 1\0${ordinary("M.")}\0`)).toEqual({ records: 1, unmerged: 0, untracked: 0, outOfScope: 0, submodules: 0, staged: 1 });
   });
 
   test("an untracked record without the untracked listing gives MALFORMED_GIT_OUTPUT", () => expect(counts("? new.txt\0", false)).toBeNull());

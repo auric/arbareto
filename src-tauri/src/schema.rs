@@ -1669,9 +1669,10 @@ mod tests {
         // Feature 010 T003 adds 5 `mutation-request` and 8 `progress` vectors (contract Δ10).
         // Feature 005 T115 adds the 2 `run` vectors of the `script` value `submoduleWork` (contract Δ10).
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
+        // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
         assert_eq!(
             checked,
-            if cfg!(windows) { 286 } else { 281 },
+            if cfg!(windows) { 289 } else { 284 },
             "shell-read vectors"
         );
     }
@@ -2324,6 +2325,10 @@ mod tests {
             "revert-commit",
             // Feature 011 contract Δ2.
             "sync-delete-local",
+            // Feature 015 contract Δ2.
+            "stash-push",
+            "stash-apply",
+            "stash-drop",
         ];
         for phase in bare {
             assert!(progress(&event(phase, json!({}))), "{phase}");
@@ -2379,6 +2384,12 @@ mod tests {
             "create-tag",
             "cherry-pick",
             "revert-commit",
+            // Feature 015 contract Δ1.
+            "stash-push",
+            "stash-apply",
+            "stash-pop",
+            "stash-drop",
+            "stash-branch",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

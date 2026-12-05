@@ -57,7 +57,7 @@ The 008 file plan (008 data-model §3) with these changes:
 
 Rules:
 - Every path with a `newIndex` other than `keep`, or with a `write` other than `keep`, is an index-part item. A path whose entry stays gets its current entry again (plan invariant 2).
-- A `delete` binds a digest only up to 1 MiB (005 contract Δ6). Action 1 refuses a larger file that it deletes with `size`: an added file and the new path of a reverted rename. Action 3 refuses a larger file that it deletes with `size`. Actions 2 and 4 delete a file of any size. They bind only the size and the last-write time of a larger file. The general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025, decision 2026-11-26, pending the user's review in tasks.md T066). The binding is a contract gap.
+- A `delete` binds a digest only up to 1 MiB (005 contract Δ6). Action 1 refuses a larger file that it deletes with `size`: an added file and the new path of a reverted rename. Action 3 refuses a larger file that it deletes with `size`. Actions 2 and 4 delete a file of any size. They bind only the size and the last-write time of a larger file. The general `paths` list of the modal (spec FR-009) names these deletes (spec FR-025, decision 2026-11-26, pending the user's review in tasks.md T066). Confirmed by the user on 2026-12-04 ("do recommendations"). The binding is a contract gap.
 - `write: bytes` re-reads the bytes at the run, checks the SHA-256, and sends them in `fileReplace` `working` `bytes` (008 contract Δ6). It is never used for an absent target.
 
 ## 5. Action rules per row

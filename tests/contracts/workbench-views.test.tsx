@@ -443,6 +443,48 @@ describe("action menu (FR-014, FR-085, plan.md D15, D16)", () => {
     expect(document.querySelector('[data-slot="dropdown-menu-content"]')?.getAttribute("data-side")).toBe("inline-end");
   });
 
+  // 012 T045 at 150% and 225% text: in the constrained profile, the History file row is as wide as the window.
+  test.each([
+    ["a row as wide as the window gets the menu below the row", 1024, "bottom"],
+    ["a row with room at its end keeps the menu beside the row", 400, "inline-end"],
+  ] as const)("D16: %s", async (_, rowWidth, side) => {
+    const view = { width: 1024, height: 768 };
+    const rect = (x: number, y: number, width: number, height: number) => ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height, toJSON: () => ({}) }) as DOMRect;
+    const proto = HTMLElement.prototype;
+    const saved = (["offsetWidth", "offsetHeight"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const);
+    const html = document.documentElement;
+    const positioner = (element: Element) => element.querySelector(':scope > [data-slot="dropdown-menu-content"]') !== null;
+    Object.defineProperty(proto, "offsetWidth", { configurable: true, get: function (this: Element) { return positioner(this) ? 300 : 0; } });
+    Object.defineProperty(proto, "offsetHeight", { configurable: true, get: function (this: Element) { return positioner(this) ? 150 : 0; } });
+    Object.defineProperty(html, "clientWidth", { configurable: true, get: () => view.width });
+    Object.defineProperty(html, "clientHeight", { configurable: true, get: () => view.height });
+    try {
+      function RowMenu() {
+        const [row, setRow] = useState<HTMLElement | null>(null);
+        const at = (element: HTMLElement | null) => {
+          if (element !== null) element.getBoundingClientRect = () => rect(0, 100, rowWidth, 24);
+          setRow(element);
+        };
+        return (
+          <>
+            <div ref={at}>f.txt</div>
+            {row === null ? null : <ActionMenu label="f.txt" groups={[[{ label: "Copy path", onSelect: () => {} }]]} open anchor={row} width={300} onOpenChange={() => {}} />}
+          </>
+        );
+      }
+      await render(<RowMenu />);
+      await settle();
+      expect(document.querySelector('[data-slot="dropdown-menu-content"]')?.getAttribute("data-side")).toBe(side);
+    } finally {
+      for (const [key, descriptor] of saved) {
+        if (descriptor === undefined) delete (proto as unknown as Record<string, unknown>)[key];
+        else Object.defineProperty(proto, key, descriptor);
+      }
+      delete (html as unknown as Record<string, unknown>).clientWidth;
+      delete (html as unknown as Record<string, unknown>).clientHeight;
+    }
+  });
+
   test("selectable text keeps the built-in menu with Copy, unless the element opens its own action menu", async () => {
     await mountWorkbench(workbench, createWorld());
     const fire = (target: Element) => {

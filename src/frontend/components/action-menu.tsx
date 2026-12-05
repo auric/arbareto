@@ -49,6 +49,9 @@ export type ActionMenuProps = {
   width?: number;
 };
 
+// D16 "Geometry": when neither side of the row fits, the menu opens below the row, or above it. Base UI 1.9.0 gives a top-level menu `fallbackAxisSide: "none"`.
+const BESIDE = { fallbackAxisSide: "end" } as const;
+
 /** The menu of D15. The accessible name of an item is its label only: the key goes to `aria-keyshortcuts`, and the key column is hidden from assistive technology. */
 export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor, side, byKey = false, finalFocus, width }: ActionMenuProps) {
   // Base UI 1.8.0 records no open method without a trigger, so it focuses the popup. The focused item becomes the highlighted item.
@@ -66,11 +69,12 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
     const element = popup.current;
     if (byKey && element !== null && document.activeElement === element) element.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]):not([aria-disabled="true"])')?.focus();
   }, [byKey, list]);
+  const at = side ?? (anchor ? "inline-end" : "bottom");
   return (
     <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)}>
       {trigger === undefined ? null : <DropdownMenuTrigger render={trigger} />}
       {/* D16 "Geometry": a row menu opens beside its row, so the row stays visible. */}
-      <DropdownMenuContent aria-label={label} anchor={anchor ?? undefined} side={side ?? (anchor ? "inline-end" : "bottom")} sideOffset={2} ref={focusFirst} finalFocus={finalFocus} className="w-auto max-w-[calc(100vw-32px)] min-w-[220px]" style={width === undefined ? undefined : { width }}>
+      <DropdownMenuContent aria-label={label} anchor={anchor ?? undefined} side={at} collisionAvoidance={at === "inline-end" ? BESIDE : undefined} sideOffset={2} ref={focusFirst} finalFocus={finalFocus} className="w-auto max-w-[calc(100vw-32px)] min-w-[220px]" style={width === undefined ? undefined : { width }}>
         {groups.map((group, index) => (
           <Fragment key={index}>
             {index === 0 ? null : <DropdownMenuSeparator />}

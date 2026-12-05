@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 contract Δ3 `readStashes` and the stash views of `readCommitChanges` (plan.md D3, D5, data-model §1 to §4).
+// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push` action (plan.md D3 to D5, D11, data-model §1 to §9).
+// `switch.ts` imports this module too, so its functions are used only inside handlers.
 
-import { HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES } from "../contracts/limits";
+import { HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { refExists } from "./branch-ops";
-import { createCollector } from "./git-runner";
+import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { observePolicy, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { encodedBytes } from "./read-steps";
-import { stashListArgs } from "./workbench-commands";
-import { parseStashList, type StashRecord } from "./workbench-parsers";
+import { unavailable } from "./ref-facts";
+import type { Head } from "./snapshot";
+import { inTheWayCheck, stashOf, stashValue } from "./switch";
+import { observe } from "./sync-integrate";
+import { refKey } from "./sync-review";
+import { resetCandidatesArgs, stashCreateArgs, stashListArgs, stashStatusArgs } from "./workbench-commands";
+import { parseStashList, statusCounts, type StashRecord } from "./workbench-parsers";
+import { conclude, killed, registerWorkbenchAction } from "./workbench-review";
 
 const STASH = "refs/stash";
+const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 const EMPTY = { value: { entries: [] as StashRecord[], complete: true } };
 
 export type StashViews = { working: string; staged: string; untracked: string };
@@ -84,3 +92,80 @@ export function createStashes() {
     },
   };
 }
+
+// ---- Stash create (plan.md D4, D11) ----
+
+type Counts = NonNullable<ReturnType<typeof statusCounts>>;
+
+// Plan.md D4 step 2. `digest` covers the status bytes, which hold no ignored file.
+async function pushStatus(ctx: ObserveContext, untracked: boolean): Promise<Fact<{ digest: string; counts: Counts }>> {
+  const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0 });
+  const step = await stepOf(ctx, stashStatusArgs(untracked), out);
+  if (!("exit" in step)) return step;
+  if (out.limited) return { code: "OUTPUT_LIMIT" };
+  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const bytes = out.take();
+  const counts = statusCounts(bytes, ctx.workspace.objectFormat, untracked);
+  return counts === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: { digest: sha256(bytes), counts } };
+}
+
+// Data-model §6 `stash-push`: P, the status digest, and the count of ignored files that Git replaces.
+interface PushBound {
+  stash: string | null;
+  digest: string;
+  ignoredReplaced: number;
+}
+
+registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
+  async observe(ctx, p, { head }) {
+    if (head.state === "unborn") return unavailable("unborn");
+    const status = await pushStatus(ctx, p.includeUntracked);
+    if (!("value" in status)) return status;
+    const n = status.value.counts;
+    if (n.unmerged > 0) return { refused: "CONFLICTED", result: { unmerged: n.unmerged } };
+    const submodules = n.submodules > 0;
+    // `builtin/stash.c` `check_changes_tracked_files` ignores submodules. Git stops before its reset, so nothing is replaced (O-20).
+    if (n.records - n.submodules + (p.includeUntracked ? n.untracked : 0) === 0) return unavailable("nothing-to-stash", { plan: { submodules, ignoredReplaced: 0 } });
+    if (p.staged && n.staged === 0) return unavailable("nothing-staged");
+    if (stepUnits(ctx, "integrate", stashCreateArgs(p)) > WINDOWS_COMMAND_LINE_UNITS) return unavailable("message-size");
+    const way = await inTheWayCheck(ctx, [resetCandidatesArgs(head.oid, ctx.workspace.objectFormat)], true);
+    if (!("value" in way)) return way;
+    // Plan.md O-21 (T040): `--staged` runs `apply -R` and no `reset --hard`, so Git keeps an ignored file in the way.
+    const ignoredReplaced = p.staged ? 0 : way.value.ignored;
+    const stash = await stashValue(ctx);
+    if (!("value" in stash)) return stash;
+    return { bound: { stash: stash.value, digest: status.value.digest, ignoredReplaced }, plan: { submodules, ignoredReplaced } };
+  },
+
+  started: () => "stash-push",
+
+  async run(r, p, b) {
+    const { q } = r;
+    // The run observation refuses an unborn HEAD before this step.
+    const head = r.common.head as Exclude<Head, { state: "unborn" }>;
+    const end = await r.step(stashCreateArgs(p), "stash-push");
+    const settled = await r.reconcile([end]);
+    if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action: "stash-push" });
+    const [observed, seen, status] = await Promise.all([observe(q, killed([end])), stashOf(q, b.stash, head.oid), pushStatus(q, p.includeUntracked)]);
+    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
+    if (!("value" in observed) || !("value" in seen) || !("value" in status)) return r.unknown(firstEnd([observed, seen, status].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "stash-push" });
+    const o = observed.value;
+    const stored = seen.value;
+    const workingUnchanged = status.value.digest === b.digest;
+    const exited = end.exit?.exitCode === 0;
+    // Data-model §9: another writer changed `refs/stash`, so the result names its current value.
+    const created = stored === "changed" ? (o.refs.get(refKey(STASH)) ?? null) : stored;
+    const result = { action: "stash-push", created, workingUnchanged, remaining: { submodules: status.value.counts.submodules } };
+    conclude(
+      r,
+      {
+        done: stored !== null && (exited || stored === "changed"),
+        intended: stored !== "changed" && !o.lock,
+        changed: stored !== null || o.lock || !workingUnchanged,
+        canceled: settled.canceled,
+        failed: exited ? null : end,
+      },
+      result,
+    );
+  },
+});

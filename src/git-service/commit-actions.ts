@@ -30,7 +30,7 @@ const TAGS = "refs/tags/";
 // Data-model §6: Git allows both states, and the review refuses them (plan.md D4 read 1, D5 read 1).
 const onBranch = (head: Head): Branch | Refused => (head.state === "unborn" ? unavailable("unborn") : head.state === "detached" ? unavailable("detached") : head);
 
-async function conflicted(ctx: ObserveContext): Promise<Fact<null> | Refused> {
+export async function conflicted(ctx: ObserveContext): Promise<Fact<null> | Refused> {
   const index = await indexState(ctx);
   if (!("value" in index)) return index;
   return index.value.unmerged > 0 ? { refused: "CONFLICTED", result: { unmerged: index.value.unmerged } } : { value: null };

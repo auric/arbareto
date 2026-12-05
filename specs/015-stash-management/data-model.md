@@ -85,7 +85,7 @@ Plan field types (tasks T075 and T076). Each plan is a strict object, as every r
 | Plan | Field | Type | Source |
 |---|---|---|---|
 | `stash-push` | `submodules` | boolean | Plan D4 step 2: true when a record has a sub field that starts with `S`. Only the panel note reads it (plan D11). Pattern: `WorktreeRemovePlan.submodules`. |
-| | `ignoredReplaced` | Count | Plan D4 step 6, the `ignored` value of `inTheWayCheck` with `countFolders` true, as 010 does (`commit-actions.ts:85`). Only the panel note reads it (plan "Texts", item 19). Pattern: 010 `ResetPlan.ignoredReplaced`. |
+| | `ignoredReplaced` | Count | Plan D4 step 6, the `ignored` value of `inTheWayCheck` with `countFolders` true, as 010 does (`commit-actions.ts:85`). It is 0 with Stash staged changes only (plan O-21). Only the panel note reads it (plan "Texts", item 19). Pattern: 010 `ResetPlan.ignoredReplaced`. |
 | `stash-apply`, `stash-pop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1) of the plan D6 step 1 read. The title, the entry line, and the outcome texts read it. |
 | | `message` | string | `StashEntry.message` (§1). The entry line reads it. |
 | | `localChanges` | boolean | Plan D6 step 7 status bytes: true when a record is not a `?` record (`parseWorktreeStatus`, `tracked` above 0). These are the tracked records of `trackedStatus` (plan D7). Only the popover information line reads it (plan D6 step 6). |

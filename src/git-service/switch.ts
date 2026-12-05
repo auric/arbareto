@@ -61,7 +61,7 @@ const oneOid = (ctx: ObserveContext, bytes: Uint8Array): Fact<string> => {
 };
 
 // Contract Δ3: `show-ref --exists refs/stash`, then `rev-parse --verify -q refs/stash`.
-async function stashValue(ctx: ObserveContext): Promise<Fact<string | null>> {
+export async function stashValue(ctx: ObserveContext): Promise<Fact<string | null>> {
   const exists = await refExists(ctx, STASH);
   if (!("value" in exists)) return exists;
   if (!exists.value) return { value: null };
@@ -93,7 +93,7 @@ async function firstParent(ctx: ObserveContext, commit: string): Promise<Fact<st
 }
 
 // Plan.md D3 stash protocol after an exit 0 push. Null: nothing was stashed. `changed`: any other observation, so the switch stops before the checkout.
-async function stashOf(ctx: ObserveContext, before: string | null, head: string): Promise<Fact<string | null | "changed">> {
+export async function stashOf(ctx: ObserveContext, before: string | null, head: string): Promise<Fact<string | null | "changed">> {
   const now = await stashValue(ctx);
   if (!("value" in now)) return now;
   if (now.value === before) return { value: null };

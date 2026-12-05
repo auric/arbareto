@@ -53,6 +53,8 @@ export type WorkbenchContext = PublishContext & {
   comparisons: Pick<ComparisonReader, "get">;
   commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
+  // Feature 015 plan.md D8: the in-process observer right before a stash removal step. Production passes none.
+  stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
 };
 
 // Contract Δ3 "Every review reads": the HEAD capture, the operation markers, and the trust listing.
@@ -144,7 +146,14 @@ const classOf = (action: string): "workbench" | "mergetool" | null => (CLASSLESS
 const REPOSITORY_GATE = { trustGate: "repository" } as const;
 // Feature 005 contract Δ9 `STALE_REVIEW` reasons of each action.
 // Feature 008 contract Δ9: `revert-changed`.
-const STALE_REASONS: Readonly<Record<string, string>> = { delete: "files-changed", "ignore-save": "ignore-changed", ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])) };
+// Feature 015 contract Δ9 and plan.md D2: `stash-changed`.
+const STASH_ACTIONS: readonly WorkbenchAction[] = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"];
+const STALE_REASONS: Readonly<Record<string, string>> = {
+  delete: "files-changed",
+  "ignore-save": "ignore-changed",
+  ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])),
+  ...Object.fromEntries(STASH_ACTIONS.map((a) => [a, "stash-changed"])),
+};
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
 // It also keeps the run result in RunWorkbenchResult, which has no form for a review refusal value.
@@ -228,12 +237,20 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
   now?: () => number;
   // Test seam only. Production never sets it.
   revertCheckpoint?: WorkbenchContext["revertCheckpoint"];
+  // Test seam only. Production never sets it.
+  stashCheckpoint?: WorkbenchContext["stashCheckpoint"];
 }
 
 export function createWorkbench(o: WorkbenchOptions) {
   const { registry } = o;
   const now = o.now ?? (() => performance.now());
-  const sources = { reader: o.reader, comparisons: o.comparisons, commits: o.commits, ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }) };
+  const sources = {
+    reader: o.reader,
+    comparisons: o.comparisons,
+    commits: o.commits,
+    ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }),
+    ...(o.stashCheckpoint === undefined ? {} : { stashCheckpoint: o.stashCheckpoint }),
+  };
   const tokens = new Map<string, Issued>();
 
   // Contract §9 acceptance order: a consumed token answers the repeat before any other check. So does a token in use by another run.

@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 015 T040: `reviewWorkbench` and `runWorkbench` with action `stash-push` (SC-001, spec US1, FR-011 to FR-013, FR-037, FR-038, plan.md D4, D11, data-model §6 to §9).
+// The oracle is Git's own `git stash push` on a copy. Fresh Git reads decide every expectation, never message text.
+
+import { expect } from "bun:test";
+import { existsSync, rmSync } from "node:fs";
+import { MERGE_MESSAGE_BYTES } from "../../src/contracts/limits";
+import { printOrigin } from "../origin";
+import { useFixtureRoot } from "./fixture-root";
+import { describeGit } from "./git-binary";
+import { fc, fiModes, gitOut, gitRun, importStream, markers, stageEntries, type GitHost } from "./remote-fixtures";
+import { caseTest, keepConfigs, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
+import { ANY_EXIT, hostFor, native, refreshIndex, register, TIMEOUT_MS, withSync as syncService } from "./sync-harness";
+
+// FR-037: each case keeps the bytes of every configuration file of the repositories that it registers.
+const withSync = (name: string, body: (service: Service) => Promise<void>) => syncService(name, (service) => keepConfigs(service, body));
+
+for (const module of ["stash", "workbench-review", "switch", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+useFixtureRoot();
+
+const TASK = "T040";
+const SHELL = ["shell-double"] as const;
+const L = "--no-lazy-fetch";
+const SUCCEEDED = { state: "succeeded", code: undefined };
+const WITH_EFFECTS = { state: "failed-with-effects", code: "FAILED_WITH_EFFECTS" };
+const outcome = (r: { state: string; code?: string }) => ({ state: r.state, code: r.code });
+const refusal = (r: ServiceResponse<unknown>) => ({ ...outcome(r), result: r.result });
+const unavailable = (reason: string, extra: object = {}) => ({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason, ...extra } });
+const inTheWay = (paths: string[]) => ({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });
+const nothing = (submodules: boolean) => unavailable("nothing-to-stash", { plan: { submodules, ignoredReplaced: 0 } });
+
+interface Options {
+  message: string | null;
+  includeUntracked: boolean;
+  keepIndex: boolean;
+  staged: boolean;
+}
+interface Plan {
+  submodules: boolean;
+  ignoredReplaced: number;
+}
+interface Reviewed {
+  action: string;
+  plan: Plan;
+  workbenchToken: string;
+}
+interface PushRun {
+  action: string;
+  created: string | null;
+  workingUnchanged: boolean;
+  remaining: { submodules: number };
+  outputTail?: string;
+}
+
+// US1.1 to US1.4: the defaults, Include untracked files, Keep staged changes, and Stash staged changes only (FR-012).
+const DEFAULT: Options = { message: null, includeUntracked: false, keepIndex: false, staged: false };
+const OPTION_SETS: Record<"default" | "untracked" | "keep" | "staged", Options> = {
+  default: DEFAULT,
+  untracked: { ...DEFAULT, includeUntracked: true },
+  keep: { ...DEFAULT, keepIndex: true },
+  staged: { ...DEFAULT, staged: true },
+};
+const SETS = Object.entries(OPTION_SETS);
+const PUSH = (o: Options = DEFAULT) => ({ action: "stash-push", ...o });
+// Plan.md D4 step argv. git(1) `-c` sets a value for this command only.
+const flags = (o: Options) => ["--quiet", ...(o.includeUntracked ? ["--include-untracked"] : []), o.keepIndex ? "--keep-index" : "--no-keep-index", ...(o.staged ? ["--staged"] : []), ...(o.message === null ? [] : [`--message=${o.message}`])];
+const stepArgs = (o: Options) => [L, "-c", "submodule.recurse=false", "stash", "push", ...flags(o)];
+const oraclePush = (h: GitHost, repo: string, o: Options, allowExit = [0]) => gitRun(h, repo, ["stash", "push", ...flags(o)], { allowExit });
+
+const review = (service: Service, r: RegistrationResult, payload: object) => service.request<Reviewed>("reviewWorkbench", payload, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
+const sendRun = (service: Service, r: RegistrationResult, token: string) => service.send("runWorkbench", { workbenchToken: token, start: true }, { repositoryId: r.repositoryId });
+const runToken = (service: Service, r: RegistrationResult, token: string) => service.response<PushRun>(sendRun(service, r, token));
+
+async function reviewed(service: Service, r: RegistrationResult, payload: object): Promise<Reviewed> {
+  const response = await review(service, r, payload);
+  expect({ ...outcome(response), result: response.state === "succeeded" ? "result" : response.result }).toEqual({ ...SUCCEEDED, result: "result" });
+  expect(typeof response.result!.workbenchToken).toBe("string");
+  return response.result!;
+}
+
+const steps = (service: Service, from = 0) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").map((c) => [...c.arguments]);
+const pushExits = (service: Service, from = 0) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").map((c) => c.exit?.exitCode);
+
+async function approved(service: Service, repo: string): Promise<RegistrationResult> {
+  const r = await register(service, repo);
+  const trust = await service.readTrust(r.repositoryId);
+  if (trust.result!.approvalRequired.workbench) expect((await service.approveTrust(r.repositoryId, "stash")).state).toBe("succeeded");
+  return r;
+}
+
+const stashOid = (h: GitHost, repo: string) => gitRun(h, repo, ["rev-parse", "--verify", "-q", "refs/stash"], { allowExit: [0, 1] }).stdout.toString("utf8").trim();
+const subHead = (h: GitHost, repo: string) => gitOut(h, `${repo}/sub`, ["rev-parse", "HEAD"]).trim();
+
+// Plan.md D15: HEAD, the index, the SHA-256 of each working file, the untracked files, and the stash reflog.
+// `nested: false` leaves out the files below a nested `.git` folder: Git keeps its own submodule bookkeeping there.
+function stateOf(h: GitHost, repo: string, nested = true) {
+  const files = Object.entries(h.digests(repo)).filter(([path]) => nested || !path.includes("/.git/"));
+  return {
+    head: gitRun(h, repo, ["symbolic-ref", "-q", "HEAD"], { allowExit: [0, 1] }).stdout.toString("utf8").trim(),
+    oid: gitRun(h, repo, ["rev-parse", "--verify", "-q", "HEAD"], { allowExit: [0, 1] }).stdout.toString("utf8").trim(),
+    index: stageEntries(h, repo),
+    files: Object.fromEntries(files),
+    untracked: gitOut(h, repo, ["ls-files", "-z", "--others", "--exclude-standard"]),
+    stash: stashOid(h, repo) === "" ? "" : gitOut(h, repo, ["log", "-g", "-z", "--format=%H%x00%gd%x00%gs", "refs/stash", "--"]),
+    markers: markers(h, repo),
+  };
+}
+
+function initRepo(h: GitHost, path: string): string {
+  gitRun(h, h.root, ["init", "-q", "-b", "main", "--", path]);
+  for (const [key, value] of [["core.autocrlf", "false"], ["core.eol", "lf"], ["core.safecrlf", "false"]] as const) gitRun(h, path, ["config", key, value]);
+  return path;
+}
+
+let builds = 0;
+// One commit H. `build.log` and `other.log` are tracked although `.gitignore` names `*.log`.
+function build(h: GitHost, name: string): string {
+  const repo = initRepo(h, `${h.root}/${name}-${++builds}`);
+  importStream(h, repo, [fc({ mark: 1, message: "base\n", files: { ".gitignore": "*.log\n", "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "build.log": "L\n", "other.log": "O\n" } })]);
+  gitRun(h, repo, ["reset", "-q", "--hard", "main"]);
+  return repo;
+}
+
+// A superproject whose HEAD records the submodule `sub` at s1, with the checkout at s2. A plain clone and `submodule init` need no `protocol.file.allow`.
+function buildSuper(h: GitHost, name: string): { repo: string; s1: string; s2: string } {
+  const sub = initRepo(h, `${h.root}/${name}-sub-${++builds}`);
+  const s = importStream(h, sub, [fc({ mark: 1, message: "s1\n", files: { "s.txt": "1\n" } }), fc({ mark: 2, message: "s2\n", from: 1, files: { "s.txt": "2\n" } })]);
+  const repo = initRepo(h, `${h.root}/${name}-${builds}`);
+  const gitmodules = `[submodule "sub"]\n\tpath = sub\n\turl = ${sub}\n`;
+  importStream(h, repo, [fiModes({ mark: 1, message: "c1\n", entries: { ".gitmodules": ["100644", gitmodules], sub: ["160000", s.get(1)!], "f.txt": ["100644", "f\n"] } })]);
+  gitRun(h, repo, ["reset", "-q", "--hard", "main"]);
+  gitRun(h, h.root, ["clone", "-q", "--no-checkout", "--", sub, `${repo}/sub`]);
+  gitRun(h, `${repo}/sub`, ["checkout", "-q", "--detach", s.get(2)!]);
+  gitRun(h, repo, ["submodule", "init"]);
+  return { repo, s1: s.get(1)!, s2: s.get(2)! };
+}
+
+let copies = 0;
+const copyOf = (h: GitHost, repo: string) => {
+  const to = `${h.root}/copy-${++copies}`;
+  h.copy(repo, to);
+  return refreshIndex(h, to);
+};
+
+// US1.1 to US1.4: a staged change in `a.txt`, unstaged changes in `b.txt` and `c.txt`, and the untracked file `u.txt`.
+function dirty(h: GitHost, repo: string): void {
+  stagedChange(h, repo);
+  h.write(`${repo}/b.txt`, "b local\n");
+  h.write(`${repo}/c.txt`, "c local\n");
+  h.write(`${repo}/u.txt`, "u\n");
+}
+
+function stagedChange(h: GitHost, repo: string): void {
+  h.write(`${repo}/a.txt`, "a staged\n");
+  gitRun(h, repo, ["add", "--", "a.txt"]);
+}
+
+// The tracked file `build.log` leaves the index, and an ignored file of the same name takes its place.
+function ignoredInWay(h: GitHost, repo: string): void {
+  gitRun(h, repo, ["rm", "-q", "--cached", "--", "build.log"]);
+  h.write(`${repo}/build.log`, "local\n");
+}
+
+// A nested repository with one commit.
+function nest(h: GitHost, dir: string): void {
+  gitRun(h, h.root, ["init", "-q", "--", dir]);
+  h.write(`${dir}/n.txt`, "n\n");
+  gitRun(h, dir, ["add", "--", "n.txt"]);
+  gitRun(h, dir, ["commit", "-q", "-m", "nested"]);
+}
+
+describeGit("stash push (T040)", () => {
+  caseTest(TASK, "SC-001 and US1.1 to US1.4: each option set equals Git's own stash push on a copy; the plan holds no submodule and no ignored file", SHELL, async () => {
+    const h = hostFor("t040-options");
+    for (const [name, o] of SETS) {
+      const repo = build(h, `options-${name}`);
+      dirty(h, repo);
+      const c = copyOf(h, repo);
+      oraclePush(h, c, o);
+      await withSync(`t040-options-${name}`, async (service) => {
+        const r = await approved(service, repo);
+        const reads = service.runner.calls.length;
+        const rv = await reviewed(service, r, PUSH(o));
+        expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
+        // Plan.md D4 step 2: one status read, with the untracked files only for Include untracked files.
+        const status = service.runner.calls.slice(reads).filter((c) => c.arguments.includes("status")).map((c) => [...c.arguments]);
+        expect({ name, status }).toEqual({ name, status: [[L, "--no-optional-locks", "--literal-pathspecs", "status", "--porcelain=v2", "-z", `--untracked-files=${o.includeUntracked ? "normal" : "no"}`, "--ignore-submodules=dirty"]] });
+        const from = service.runner.calls.length;
+        const response = await runToken(service, r, rv.workbenchToken);
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
+      });
+      expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: stateOf(h, c) });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "US1.5 and US1.6: a clean tree gives nothing-to-stash with the push plan for each option set; untracked files alone count only with Include untracked files; an unborn branch gives unborn; Git's own push stores nothing; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t040-nothing");
+    const clean = build(h, "clean");
+    const untracked = build(h, "untracked-only");
+    h.write(`${untracked}/u.txt`, "u\n");
+    const unborn = build(h, "unborn");
+    gitRun(h, unborn, ["checkout", "-q", "--orphan", "fresh"]);
+    // Git exits 0 and stores no entry when nothing is in scope. It refuses a push on an unborn branch.
+    for (const [repo, exit] of [[clean, "zero"], [untracked, "zero"], [unborn, "non-zero"]] as const) {
+      const c = copyOf(h, repo);
+      const git = oraclePush(h, c, DEFAULT, ANY_EXIT);
+      expect({ repo, exit: git.exitCode === 0 ? "zero" : "non-zero", entry: stashOid(h, c) }).toEqual({ repo, exit, entry: "" });
+    }
+    const expected: Record<string, (set: string) => object> = {
+      clean: () => nothing(false),
+      "untracked-only": (set) => (set === "untracked" ? SUCCEEDED : nothing(false)),
+      unborn: () => unavailable("unborn"),
+    };
+    for (const [name, repo] of [["clean", clean], ["untracked-only", untracked], ["unborn", unborn]] as const) {
+      const before = stateOf(h, repo);
+      await withSync(`t040-nothing-${name}`, async (service) => {
+        const r = await approved(service, repo);
+        const from = service.runner.calls.length;
+        for (const [set, o] of SETS) {
+          const response = await review(service, r, PUSH(o));
+          const got: object = response.state === "succeeded" ? outcome(response) : refusal(response);
+          expect({ name, set, got }).toEqual({ name, set, got: expected[name]!(set) });
+        }
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+      });
+      expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: before });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-037 and O-20: a gitlink-only tree refuses with nothing-to-stash and the push plan with submodules true and ignoredReplaced 0 for each option set; Git's own push exits 0 and stores no entry; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t040-gitlink-only");
+    const f = buildSuper(h, "gitlink-only");
+    const c = copyOf(h, f.repo);
+    expect({ exit: oraclePush(h, c, DEFAULT).exitCode, entry: stashOid(h, c) }).toEqual({ exit: 0, entry: "" });
+    const before = stateOf(h, f.repo);
+    await withSync("t040-gitlink-only", async (service) => {
+      const r = await approved(service, f.repo);
+      const from = service.runner.calls.length;
+      for (const [set, o] of SETS) expect({ set, ...refusal(await review(service, r, PUSH(o))) }).toEqual({ set, ...nothing(true) });
+      expect(steps(service, from)).toEqual([]);
+    });
+    expect(stateOf(h, f.repo)).toEqual(before);
+    expect(subHead(h, f.repo)).toBe(f.s2);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-037 and plan.md D15 control mutation 8: a gitlink change plus one tracked file change gives submodules true, creates an entry with exit 0, and keeps the submodule change, as Git's own stash push on a copy", SHELL, async () => {
+    const h = hostFor("t040-gitlink-file");
+    const f = buildSuper(h, "gitlink-file");
+    h.write(`${f.repo}/f.txt`, "f local\n");
+    const c = copyOf(h, f.repo);
+    expect(oraclePush(h, c, DEFAULT).exitCode).toBe(0);
+    expect(stashOid(h, c)).not.toBe("");
+    await withSync("t040-gitlink-file", async (service) => {
+      const r = await approved(service, f.repo);
+      const rv = await reviewed(service, r, PUSH());
+      expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect(pushExits(service, from)).toEqual([0]);
+    });
+    expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
+    expect(subHead(h, f.repo)).toBe(f.s2);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-037, plan.md D11 and D15 control mutation 11: with submodule.recurse=true, Keep staged changes keeps the submodule checkout, as Git's own push with -c submodule.recurse=false on a copy; Git's own push without it moves the checkout (research.md R4c)", SHELL, async () => {
+    const h = hostFor("t040-recurse");
+    const f = buildSuper(h, "recurse");
+    gitRun(h, f.repo, ["config", "submodule.recurse", "true"]);
+    h.write(`${f.repo}/f.txt`, "f local\n");
+    const [c, moved] = [copyOf(h, f.repo), copyOf(h, f.repo)];
+    gitRun(h, c, ["-c", "submodule.recurse=false", "stash", "push", ...flags(OPTION_SETS.keep)]);
+    gitRun(h, moved, ["stash", "push", ...flags(OPTION_SETS.keep)]);
+    expect({ override: subHead(h, c), plain: subHead(h, moved) }).toEqual({ override: f.s2, plain: f.s1 });
+    await withSync("t040-recurse", async (service) => {
+      const r = await approved(service, f.repo);
+      const rv = await reviewed(service, r, PUSH(OPTION_SETS.keep));
+      expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect(steps(service, from)).toEqual([stepArgs(OPTION_SETS.keep)]);
+    });
+    expect(subHead(h, f.repo)).toBe(f.s2);
+    expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-038 and O-16: an ignored file in the place of a tracked file gives ignoredReplaced 1 for each option set without Stash staged changes only, and the push replaces it as Git's own stash push on a copy; an ignored file added after the review gives STALE_REVIEW stash-changed and no step", SHELL, async () => {
+    const h = hostFor("t040-ignored");
+    const repo = build(h, "ignored");
+    ignoredInWay(h, repo);
+    const c = copyOf(h, repo);
+    oraclePush(h, c, DEFAULT);
+    expect(h.read(`${c}/build.log`)?.toString()).toBe("L\n");
+    await withSync("t040-ignored", async (service) => {
+      const r = await approved(service, repo);
+      for (const set of ["untracked", "keep"] as const) expect({ set, plan: (await reviewed(service, r, PUSH(OPTION_SETS[set]))).plan }).toEqual({ set, plan: { submodules: false, ignoredReplaced: 1 } });
+      const rv = await reviewed(service, r, PUSH());
+      expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 1 });
+      expect(outcome(await runToken(service, r, rv.workbenchToken))).toEqual(SUCCEEDED);
+    });
+    expect(stateOf(h, repo)).toEqual(stateOf(h, c));
+
+    // `other.log` leaves the index and the folder, so a file there later is an ignored file in the way that the status digest does not show.
+    const late = build(h, "ignored-late");
+    ignoredInWay(h, late);
+    gitRun(h, late, ["rm", "-q", "--", "other.log"]);
+    await withSync("t040-ignored-late", async (service) => {
+      const r = await approved(service, late);
+      const rv = await reviewed(service, r, PUSH());
+      expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 1 });
+      h.write(`${late}/other.log`, "late\n");
+      const before = stateOf(h, late);
+      const from = service.runner.calls.length;
+      expect(refusal(await runToken(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-push", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(stateOf(h, late)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+
+  // Plan.md O-21 record: `--staged` runs `apply -R` and no `reset --hard` (`builtin/stash.c` `do_push_stash`). Git refuses to create the path where the ignored file is.
+  caseTest(TASK, "plan.md O-21: with Stash staged changes only, Git's own push keeps an ignored file in the place of a tracked file and fails after it stores an entry; the plan gives ignoredReplaced 0, and the run equals Git's push on a copy with failed-with-effects and workingUnchanged", SHELL, async () => {
+    const h = hostFor("t040-o21");
+    const repo = build(h, "o21");
+    ignoredInWay(h, repo);
+    const c = copyOf(h, repo);
+    const git = oraclePush(h, c, OPTION_SETS.staged, ANY_EXIT);
+    expect({ failed: git.exitCode !== 0, entry: stashOid(h, c) !== "", bytes: h.read(`${c}/build.log`)?.toString() }).toEqual({ failed: true, entry: true, bytes: "local\n" });
+    await withSync("t040-o21", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH(OPTION_SETS.staged));
+      expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 0 });
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
+    });
+    expect(stateOf(h, repo)).toEqual(stateOf(h, c));
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "research.md R1 and spec edge: a staged and an unstaged change in one file make Stash staged changes only fail after Git stores an entry; the run gives failed-with-effects with the entry and workingUnchanged, as Git's own push on a copy", SHELL, async () => {
+    const h = hostFor("t040-staged-failed");
+    const repo = build(h, "staged-failed");
+    stagedChange(h, repo);
+    h.write(`${repo}/a.txt`, "a local\n");
+    const c = copyOf(h, repo);
+    const git = oraclePush(h, c, OPTION_SETS.staged, ANY_EXIT);
+    expect({ failed: git.exitCode !== 0, entry: stashOid(h, c) !== "" }).toEqual({ failed: true, entry: true });
+    await withSync("t040-staged-failed", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH(OPTION_SETS.staged));
+      expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 0 });
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
+      expect(pushExits(service, from)).toEqual([git.exitCode]);
+    });
+    expect(stateOf(h, repo)).toEqual(stateOf(h, c));
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-013: an untracked folder in place of a tracked file and a nested repository in an ignored folder in place of a tracked file refuse with UNTRACKED_IN_WAY for each option set; no step starts and every byte stays; Git's own push deletes the untracked folder on a copy", SHELL, async () => {
+    const h = hostFor("t040-in-the-way");
+    const folder = (repo: string) => {
+      rmSync(native(`${repo}/b.txt`));
+      h.write(`${repo}/b.txt/keep.txt`, "keep\n");
+    };
+    const cases: [string, (repo: string) => void, string[]][] = [
+      ["untracked folder in place of a tracked file", folder, ["b.txt"]],
+      [
+        "nested repository in an ignored folder",
+        (repo) => {
+          gitRun(h, repo, ["rm", "-q", "--", "build.log"]);
+          nest(h, `${repo}/build.log`);
+        },
+        ["build.log"],
+      ],
+    ];
+    for (const [name, prepare, paths] of cases) {
+      const repo = build(h, "way");
+      // A staged change, so Stash staged changes only reaches the check too.
+      stagedChange(h, repo);
+      prepare(repo);
+      const before = stateOf(h, repo);
+      await withSync(`t040-way-${paths[0]}`, async (service) => {
+        const r = await approved(service, repo);
+        const from = service.runner.calls.length;
+        for (const [set, o] of SETS) expect({ name, set, ...refusal(await review(service, r, PUSH(o))) }).toEqual({ name, set, ...inTheWay(paths) });
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+      });
+      expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: before });
+    }
+    // Spec edge: without Include untracked files, Git's own push deletes the untracked folder, and the entry does not hold it.
+    const lost = build(h, "way-lost");
+    folder(lost);
+    const c = copyOf(h, lost);
+    oraclePush(h, c, DEFAULT);
+    expect(existsSync(native(`${c}/b.txt/keep.txt`))).toBe(false);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-013 and research.md R4b: an untracked nested repository in place of a tracked file refuses with UNTRACKED_IN_WAY for each option set, Include untracked files included, alone and with a staged change; alone, Stash staged changes only gives nothing-staged; Git's own push -u deletes it on a copy; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t040-r4b");
+    const replace = (repo: string) => {
+      rmSync(native(`${repo}/b.txt`));
+      nest(h, `${repo}/b.txt`);
+    };
+    const alone = build(h, "r4b-alone");
+    replace(alone);
+    const withStaged = build(h, "r4b-staged");
+    stagedChange(h, withStaged);
+    replace(withStaged);
+    // R4b: Git's own push with Include untracked files deletes the nested repository and stores none of it.
+    const c = copyOf(h, alone);
+    oraclePush(h, c, OPTION_SETS.untracked);
+    expect(existsSync(native(`${c}/b.txt/.git`))).toBe(false);
+    // Git stores no entry for `--staged` without a staged change.
+    const s = copyOf(h, alone);
+    oraclePush(h, s, OPTION_SETS.staged, ANY_EXIT);
+    expect(stashOid(h, s)).toBe("");
+    for (const [name, repo] of [["with a staged change", withStaged], ["alone", alone]] as const) {
+      const before = stateOf(h, repo);
+      await withSync(`t040-r4b-${name.replaceAll(" ", "-")}`, async (service) => {
+        const r = await approved(service, repo);
+        const from = service.runner.calls.length;
+        for (const [set, o] of SETS) {
+          const expected = name === "alone" && set === "staged" ? unavailable("nothing-staged") : inTheWay(["b.txt"]);
+          expect({ name, set, ...refusal(await review(service, r, PUSH(o))) }).toEqual({ name, set, ...expected });
+        }
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+      });
+      expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: before });
+    }
+  }, TIMEOUT_MS);
+
+  // Research.md R9: on Windows the `MergeMessage` bound refuses before the `message-size` command-line bound. An escaped `"` takes 2 units, the most of any character.
+  caseTest(TASK, "plan.md D4 and research.md R9: a message with LF, a message with a leading -, and MERGE_MESSAGE_BYTES of the widest argv character each stay one message, as Git's own stash push --message on a copy; one more byte gives INVALID_REQUEST before any process", SHELL, async () => {
+    const h = hostFor("t040-message");
+    const messages = ["line1\nline2", "-x --include-untracked", '"'.repeat(MERGE_MESSAGE_BYTES)];
+    for (const [i, message] of messages.entries()) {
+      const repo = build(h, `message-${i}`);
+      h.write(`${repo}/b.txt`, "b local\n");
+      const o = { ...DEFAULT, message };
+      const c = copyOf(h, repo);
+      oraclePush(h, c, o);
+      await withSync(`t040-message-${i}`, async (service) => {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, PUSH(o));
+        const from = service.runner.calls.length;
+        expect({ i, ...outcome(await runToken(service, r, rv.workbenchToken)) }).toEqual({ i, ...SUCCEEDED });
+        expect({ i, steps: steps(service, from) }).toEqual({ i, steps: [stepArgs(o)] });
+      });
+      expect({ i, state: stateOf(h, repo) }).toEqual({ i, state: stateOf(h, c) });
+    }
+    // R9: Git turns LF into a space, and the leading `-` text stays message text without a third parent.
+    const [lf, dash] = [build(h, "message-lf"), build(h, "message-dash")];
+    for (const repo of [lf, dash]) h.write(`${repo}/b.txt`, "b local\n");
+    oraclePush(h, lf, { ...DEFAULT, message: messages[0]! });
+    oraclePush(h, dash, { ...DEFAULT, message: messages[1]! });
+    expect(gitOut(h, lf, ["log", "-g", "-1", "--format=%gs", "refs/stash", "--"])).toBe("On main: line1 line2\n");
+    expect(gitOut(h, dash, ["log", "-g", "-1", "--format=%gs%x00%P", "refs/stash", "--"]).split("\0").map((v, k) => (k === 1 ? v.trim().split(" ").length : v))).toEqual(["On main: -x --include-untracked", 2]);
+    const longer = build(h, "message-longer");
+    h.write(`${longer}/b.txt`, "b local\n");
+    await withSync("t040-message-longer", async (service) => {
+      const r = await approved(service, longer);
+      const from = service.runner.calls.length;
+      const response = await review(service, r, PUSH({ ...DEFAULT, message: "m".repeat(MERGE_MESSAGE_BYTES + 1) }));
+      expect({ ...outcome(response), calls: service.runner.calls.length - from }).toEqual({ state: "rejected", code: "INVALID_REQUEST", calls: 0 });
+    });
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "FR-013: unmerged index entries give CONFLICTED for each option set; Stash staged changes only with unstaged changes alone gives nothing-staged; Git's own push stores no entry for either on a copy; no step starts and every byte stays", SHELL, async () => {
+    const h = hostFor("t040-refusals");
+    const conflicted = build(h, "conflicted");
+    // Unmerged index entries without a marker (git-update-index(1) `--index-info`).
+    const blob = gitOut(h, conflicted, ["rev-parse", "HEAD:a.txt"]).trim();
+    gitRun(h, conflicted, ["update-index", "--index-info"], { input: Buffer.from(`0 ${"0".repeat(40)}\ta.txt\n100644 ${blob} 1\ta.txt\n100644 ${blob} 2\ta.txt\n100644 ${blob} 3\ta.txt\n`) });
+    const unstaged = build(h, "unstaged");
+    h.write(`${unstaged}/b.txt`, "b local\n");
+    for (const [repo, o] of [[conflicted, DEFAULT], [unstaged, OPTION_SETS.staged]] as const) {
+      const c = copyOf(h, repo);
+      oraclePush(h, c, o, ANY_EXIT);
+      expect({ repo, entry: stashOid(h, c) }).toEqual({ repo, entry: "" });
+    }
+    for (const [name, repo] of [["conflicted", conflicted], ["unstaged", unstaged]] as const) {
+      const before = stateOf(h, repo);
+      await withSync(`t040-refusal-${name}`, async (service) => {
+        const r = await approved(service, repo);
+        const from = service.runner.calls.length;
+        const sets = name === "conflicted" ? SETS : SETS.filter(([set]) => set === "staged");
+        for (const [set, o] of sets) {
+          const expected = name === "conflicted" ? { state: "failed", code: "CONFLICTED", result: { unmerged: 1 } } : unavailable("nothing-staged");
+          expect({ name, set, ...refusal(await review(service, r, PUSH(o))) }).toEqual({ name, set, ...expected });
+        }
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+      });
+      expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: before });
+    }
+  }, TIMEOUT_MS);
+});

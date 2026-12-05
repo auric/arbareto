@@ -80,6 +80,11 @@ export function trackedStatusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty");
 }
 
+// Feature 015 plan.md D4 step 2: the untracked files only with Include untracked files.
+export function stashStatusArgs(untracked: boolean): string[] {
+  return read("status", "--porcelain=v2", "-z", `--untracked-files=${untracked ? "normal" : "no"}`, "--ignore-submodules=dirty");
+}
+
 // Plan.md D6: builtin/rebase.c calls `require_clean_work_tree` with `ignore_submodules` 1, so a submodule change does not stop a rebase.
 export function rebaseStatusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=all");

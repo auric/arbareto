@@ -123,7 +123,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Status: Verified Windows and WSL (T008, T020).
 - Case 1: 3 entries; the W object of the middle entry deleted. `log -g` exits 0 with 2 records, `refs/stash@{0}` and `refs/stash@{2}`. The ordinal of the second record is 1, and its `%gD` is 2. `git stash drop -q refs/stash@{2}` removed the OID that `%gD` named.
 - Case 2: `update-ref` to the null ID deletes `refs/stash` and its reflog, so Git commands cannot write a null-new-ID record. A record with a null new ID written by a file edit: `log -g` returns `@{0}`, `@{1}`, `@{3}`, and `drop refs/stash@{3}` removed the OID of `@{3}`.
-- Fact: `%gD` and the ordinal differ when `log -g` skips a record. The 004 switch drop (`switch.ts:362`) needs the `%gD` fix, and control mutation 10 runs.
+- Fact: `%gD` and the ordinal differ when `log -g` skips a record. The 004 switch drop needed the `%gD` fix (done in T033, `switch.ts:363-364`), and control mutation 10 runs.
 
 ### R3 Missing objects
 
@@ -166,6 +166,41 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Copy B: `git switch -c nb --no-recurse-submodules <H>` and then `git stash apply --index <W>` each exit 0. The checkout stays at S2. Status shows `1 .M SC..` for `sub` and the record of `f`.
 - Fact: `git stash branch` moves the submodule checkout under `submodule.recurse=true`; the composed form keeps it. Plan D7 keeps the composed form.
 - Limit: copy B used `switch -c`, not the 004 builder `checkout --no-recurse-submodules -b` (R11). Task T043 compares that form.
+
+### R4e Gitlink paths in the push review (2026-12-05)
+
+- Status: Verified on Windows Git 2.56.0.windows.2 only. WSL not run. Temporary repositories, an empty owned global config, and `GIT_CONFIG_NOSYSTEM=1`. Scripts and outputs: local scratch `f015-d4gaps` (probe, probe2 to probe5). The P13 output was not saved in the first run; it was run again and saved on 2026-12-05.
+- Setup: a submodule `sub` with commits S1, S2, and S3. The superproject records `sub` at S1. "Status" is `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=dirty`. "Raw" is the `resetCandidatesArgs` or `changedPathsArgs` read with `--raw`.
+- Numbering: P11 to P16 are the probe4 cases. P11 is R1, P12 is R2, P13 is R3 with its probe5 rerun, P14 is R4, P15 is R5 and R7, and P16 is R6.
+- P1: checkout of `sub` at S2 plus a change of `f.txt`. Status `1 .M SC.. 160000 160000 160000`. Raw `:160000 160000 … M sub`. `--ignore-submodules=all` drops the `sub` record. `stash push` exits 0 and stores an entry; W and I record `sub` at S1. The checkout stays at S2.
+- P1b: the gitlink change alone. `stash push` exits 0 and stores no entry.
+- P2: the `sub` folder replaced by a file, alone. Status `1 .T S... 160000 160000 100644`. Raw `:100644 160000 … T sub`. `--ignore-submodules=all` drops the record. `stash push` exits 0 and stores no entry. The file stays.
+- P2b: P2 plus a change of `f.txt`. `stash push` exits 0 and stores an entry. W records `sub` as the blob of the file, and I records the gitlink S1. After the push, `sub` is an empty folder and status is clean.
+- P3: the `sub` folder deleted, alone. Status `1 .D S... 160000 160000 000000`. Raw `:000000 160000 … A sub`. `stash push` exits 0 and stores no entry. `sub` stays absent.
+- P3b: P3 plus a change of `f.txt`. `stash push` exits 0 and stores an entry. W holds no `sub`. After the push, `sub` is an empty folder and status is clean.
+- P4: `git rm --cached sub`, an untracked file at `sub`, and a change of `f.txt`. Status `1 D. S... 160000 000000 000000` and `? sub`. Raw `:000000 160000 … A sub`; `--ignore-submodules=all` drops it. `stash push` exits 0 and stores an entry; W records `sub` as the blob of the file. After it, `sub` is an empty folder. `push --include-untracked` gives the same result, and U also holds the blob.
+- P5: the R4b case alone (`b.txt` replaced by a nested repository). Status `1 .T SC.. 100644 100644 160000`. Raw `:160000 100644 … T b.txt`, so the dst mode is `100644`. `stash push` exits 0, stores an entry, and `b.txt` is the HEAD file again. `push --include-untracked` prints "Ignoring path b.txt/", stores an entry, and gives the same result.
+- P6: `x.txt` staged as the gitlink of a nested repository. Status `1 T. S... 100644 160000 160000`. Raw `:160000 100644 … T x.txt`. `stash push` exits 0, stores an entry, and `x.txt` is the HEAD file again. The nested repository is gone.
+- P7: `.gitmodules` sets `ignore = dirty`; the gitlink change alone. Status `1 .M SC..`. `stash push` exits 0 and stores an entry. The checkout stays at S2. So with this value Git counts a gitlink-only change.
+- P7b: `-c submodule.sub.ignore=none`; the gitlink change alone. `stash push` exits 0 and stores an entry. The value `untracked` was not probed.
+- P8: a staged gitlink (`1 M. S... 160000 160000 160000`, index S2) plus an unstaged change of `f.txt`, with `--staged`. `stash push` exits 0 and stores an entry, with the warning "unable to rmdir 'sub'". W and I record `sub` at S2. After it, the checkout stays at S2, `f.txt` keeps its change, and the index records S1 again.
+- P9a: 004 switch Stash and reapply with the gitlink change alone, to a branch with `sub` at S3. The raw candidate reads list `M sub`. The push exits 0 and stores no entry; the checkout of the branch exits 0. The submodule checkout stays at S2.
+- P9b: P9a plus a change of `f.txt`. The push stores an entry, the checkout and the apply exit 0, the submodule checkout stays at S2, and `f.txt` keeps its change.
+- P9c: a clean submodule at S1 plus a change of `f.txt`, to the same branch. `changedPathsArgs` lists `M sub`; `resetCandidatesArgs` lists only `f.txt`. The push stores an entry, the checkout and the apply exit 0, and the submodule checkout stays at S1.
+- P10a: 010 Hard reset from the branch (`sub` at S3, checkout at S3) to `main` (S1). `resetCandidatesArgs` lists `M sub`. `reset --hard` exits 0, and the submodule checkout stays at S3.
+- P10b: Hard reset to HEAD with the gitlink change alone. `resetCandidatesArgs` lists `M sub`. `reset --hard` exits 0, and the checkout stays at S2.
+- P10c: Hard reset to HEAD after `git rm --cached sub` with an untracked file at `sub`. Raw `:000000 160000 … A sub`; `--ignore-submodules=all` gives no record. `reset --hard` exits 0 and deletes the untracked file; `sub` is an empty folder.
+- P11: a staged gitlink alone (`1 M. S...`), with `--staged`, with `--keep-index`, and with no option. Each `stash push -q` exits 0 and stores no entry.
+- P12: the P8 case again. `stash push -q --staged` exits 0, stores an entry, and prints the same warning.
+- P13: `.gitmodules` sets `ignore = all`. `git add sub` skips the gitlink, so the first run staged nothing (status `.M SC..`), and `--staged` exited 128 with no entry. The rerun used `git add --force sub`: status `1 M. S...` for `sub` plus `.M` for `f.txt`. `stash push --staged` exits 128, prints "No staged changes", and stores no entry.
+- P14: an unstaged change of `f.txt` alone, with `--staged`. `stash push -q --staged` exits 128 and stores no entry.
+- P15: `--include-untracked` with only a folder that holds only an ignored file, and with only an empty untracked folder. Status is empty. `stash push -q -u` exits 0 and stores no entry.
+- P16: `--include-untracked` with only an untracked nested repository `n`. Status `? n/`. `stash push -q -u` exits 0, prints "Ignoring path n/", and stores an entry with an empty U tree. `n` stays with its `.git`.
+- QA: `git rm --cached sub` with the leftover nested repository at `sub`, plus a change of `f.txt`. Raw `:000000 160000 … A sub`; status `1 D. S... 160000 000000 000000` and `? sub/`. `reset --hard`, `stash push`, `push -u` ("Ignoring path sub/"), and `push --keep-index` ("unable to rmdir 'sub'") each exit 0 and keep the nested repository.
+- QB: as QA with a plain folder `sub/k.txt`. `reset --hard`, `stash push`, and `push --keep-index` keep `sub/k.txt`. `push -u` stores `sub/k.txt` in U and removes it.
+- QC: `checkout --no-recurse-submodules` to a branch that adds the gitlink `sub2`, with an untracked folder at `sub2`. `changedPathsArgs` lists `:000000 160000 … A sub2`. The checkout exits 0 and keeps the folder, for a plain folder and for a nested repository.
+- QD: a submodule with HEAD equal to the gitlink, plus a change of `f.txt`. With an untracked file in the submodule, status shows only `f.txt`; `stash push` and `reset --hard` keep the file. With a modified tracked file in the submodule, status shows only `f.txt`, the raw read without `--ignore-submodules` lists `M sub`, and the read with `--ignore-submodules=dirty` lists only `f.txt`; `stash push` and `reset --hard` keep the change.
+- Facts: Git leaves a folder at a gitlink path alone and replaces any other entry there (P2b, P3b, P4, QA to QC). Git decides "nothing to stash" without gitlink records (P1b, P2, P3, P11). With `--staged`, a staged gitlink counts in the second check (P8, P12), unless `ignore = all` (P13). Plan D4 steps 4 and 6 follow these facts.
 
 ### R5 Push during a merge with resolved conflicts
 

@@ -20,7 +20,7 @@
 
 ## R3 Stash and reapply, and Discard through a stash
 
-- Decision: `stash push --quiet -m <text>`, verified by the `refs/stash` value and reflog. Reapply with `stash apply --index <S>` by commit ID. Drop with `stash drop --quiet stash@{n}` after a reflog read finds S at n.
+- Decision: `stash push --quiet -m <text>`, verified by the `refs/stash` value and reflog. Reapply with `stash apply --index <S>` by commit ID. Drop with `stash drop --quiet stash@{n}` after a reflog read finds S at n. Changed by 015 (2026-12-05, T033): `stash drop --quiet refs/stash@{n}` with `--no-replace-objects`, position from `%gD`.
 - Rationale: `stash apply` accepts any commit that looks like a stash, so the commit ID binds the exact stash (doc, git-stash(1)). `stash drop` takes only a reflog entry (doc). `stash push` without changes prints a message, creates no stash, and exits 0 (source, builtin/stash.c `do_push_stash`). So an unchanged `refs/stash` after exit 0 means "nothing stashed".
 - Verification of S: S differs from the earlier value P, the reflog lists S then P, and S^1 equals the bound HEAD. An external stash between the steps gives another observation, and the switch stops before the checkout.
 - `--index`: Git tries to restore the index too, and can fail when the index changes conflict (doc). A refused apply keeps S, and the result offers `git stash apply <S>` without `--index` as a copyable command. F5 records whether a refused `--index` apply changes any file.

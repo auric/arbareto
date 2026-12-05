@@ -132,7 +132,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - `git --no-lazy-fetch rev-list --objects --missing=print W W^2 [W^3] --not H` exits 0 and prints each missing blob as `?<oid>`. git-rev-list(1) `--missing=print` documents this form.
 - Without `--no-lazy-fetch`, the W2 apply exits 0 (the lazy fetch ran).
 - Fact: the `info <oid>^{tree}` check does not find a missing blob. With a missing untracked blob, Git changes tracked files before it fails (W3c). Plan D6 step 3 adds the `rev-list --missing=print` read for every part, parent 3 included.
-- Not probed: a missing blob of H.
+- R18 M1 probes a missing blob of H. The walk misses it, and Git reads it.
 
 ### R4 `submodule.recurse=true`
 
@@ -155,7 +155,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Push: the submodule recorded at S1, its checkout at S2, one file change. `git stash push --keep-index` exits 0 and moves the checkout from S2 to S1. `git -c submodule.recurse=false stash push --keep-index` exits 0, and the checkout stays at S2. Status then shows `1 .M SC..` with HEAD and index at S1 for `sub`.
 - Apply: W records the gitlink S2 in I and in W. HEAD records S1, and the checkout is at S1. `git stash apply <W>` and `git -c submodule.recurse=false stash apply <W>` each exit 0, and the checkout stays at S1. Status then shows only the file record `f`: the apply did not put the gitlink S2 in the index.
 - Fact: the per-command `-c submodule.recurse=false` reaches the internal checkout of `push --keep-index`. Plain apply does not move the checkout, with or without the override. Plan D4 and D11 keep the override on the push and apply steps.
-- Not probed: `apply --index` with a gitlink staged in I. Task T041 adds that fixture.
+- T041 (Windows, Git 2.56.0.windows.2): `apply --index` of a W with the gitlink S2 staged in I puts S2 in the index. The checkout stays at S1, with and without `-c submodule.recurse=false`. WSL not run.
 - Task: the T040 and T041 fixtures with `submodule.recurse=true` repeat it (control: remove the override).
 
 ### R4d `git stash branch` with a changed gitlink
@@ -315,6 +315,46 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Status: Verified Windows and WSL (T019, T020).
 - Observation: `git stash push --quiet --no-keep-index` without `--` and without a pathspec exits 0. The entry has parents H and I, `diff-tree H W` gives `M f` and `M g`, `diff-tree H I` gives `M g`, and the status is clean.
 - Fact: the plan D4 argv works on Git 2.55.0 and 2.56.0.windows.2.
+
+### R18 Fix pass: objects that H reaches, the parent-3 restore, and Create branch (2026-12-05)
+
+- Status: Verified on Windows, Git 2.56.0.windows.2 only. WSL and Git 2.55 not run. Temporary repositories, an owned global config, and GIT_CONFIG_NOSYSTEM=1. Scripts and outputs: local scratch `f015-fixpass` (`m1.sh`, `m1b.sh`, `m1e2.sh`, `m2.sh`, `m2b.sh`, `m2c.sh`, `m2d.sh`, `g4.sh`, `g13.sh`, `l2.sh`, each with its log). The T049 probes 1, 1b, 2, and 3 are in local scratch `f015-wp5d`.
+- Source (Git v2.56.0): `do_apply_stash` runs the --index step, then the merge, then `restore_untracked`. A merge conflict or a merge error also goes to `restore_untracked`. That function runs `read-tree U` into a temporary index and `checkout-index --all` without -f. `checkout_entry_ca` refuses an existing path. `create_directories` stops at a non-folder. `read_mmblob` stops at a missing blob. `stash_working_tree` keeps a `git rm --cached` path in W. `merge_working_tree` uses the empty tree as the old tree of an unborn HEAD.
+- Partial clone setup (M1): a local server with uploadpack.allowFilter, and a `--filter=blob:none` clone of branch C1, which changes `f` after H. Then the server folder was renamed. So H:f is missing in the clone. The probes built each entry in the clone with `read-tree`, `update-index --cacheinfo`, `write-tree --missing-ok`, `commit-tree`, and `stash store`.
+- M1-a: W and C1 both change `f`. The walk (`rev-list --objects --missing=print W I --not H`) prints no `?` line. `diff-tree H W` lists `M f` with the source H:f. A `cat-file --batch-command -Z` `info` of H:f answers `missing` and fetches nothing. `stash apply` exits 128 ("could not fetch … from promisor remote"). Status and index stay.
+- M1-b: M1-a with parent 3. Exit 128. Git restores no untracked file.
+- M1-c: W changes only `g`, which C1 does not change. The `info` of H:g answers `blob`. The apply exits 0.
+- M1-d2: I stages a change of `f`; W keeps `f` at H. `diff-tree --no-commit-id --diff-merges=first-parent I` lists `M f` with the source H:f. `apply --index` exits 128 ("could not generate diff") and changes nothing. The apply without --index exits 0.
+- M1-e: the Create branch checkout from C1 to H exits 128 ("could not fetch"). HEAD stays.
+- M1-e2: H differs from C1 in four files, and only H:f is missing. The checkout exits 128 after it deleted `n`, a file that C1 adds. HEAD and the branch list stay.
+- M1-f: branch C2 renames folder `d` to `e` and edits both files. W adds `d/c`. `diff-tree H W` lists only `A d/c`. `diff-index --cached H` lists `D d/a`, `D d/b`, `A e/a`, and `A e/b`. The apply exits 128 on H:d/a (directory rename detection).
+- M1-f2: the same clone, but W changes only `g`. The apply exits 0.
+- M1-g2: U holds `u.txt` with the object ID of the missing H:f. The walk prints no `?` line. The apply changes `g`, then exits 128 ("unable to read sha1 file of u.txt").
+- M1-h2: W adds a gitlink with an absent object ID. Its `info` answers `missing`. The walk prints no `?` line. The apply exits 0.
+- The diff-tree form `--no-commit-id --diff-merges=first-parent <commit>` gives the first-parent diff for one or two parents. It gives no record for a root commit, with exit 0.
+- M2-a: tracked `d`; `git rm d`, folder `d` with `d/x`, `stash push -u`. After the push, `d` is a file again. `diff-tree H W` lists `D d`. `diff-index --cached H` and status are empty. The apply exits 0 with and without --index. Git removes `d` and restores `d/x`.
+- M2-i: M2-a with the skip-worktree bit, then with the assume-unchanged bit, on `d`. The result is the same.
+- M2-b: `git rm --cached p` with the file kept, then `stash push -u`. W and U both hold `p`. `apply --index` exits 128 ("p already exists, no checkout") after it changed `t`.
+- M2-c2: M2-a, then the branch commits a change of `d`. The apply gives a modify/delete conflict on `d`. Git restores `a/u1` and exits 128 ("cannot create directory at 'd'"). With --index, Git stops earlier with no change ("conflicts in index").
+- M2-d2: M2-a with an unstaged edit of `d`. The merge refuses for the local change. Git still restores `a/u1` and exits 128.
+- M2-j: a local edit of `t`, which W changes, and U holds `u`. The merge refuses for the local change. Git restores `u` and exits 128.
+- M2-e and M2-f: an untracked file at a path of U, or a path of U that the branch tracks. Git exits 128 ("already exists") after it changed `t`.
+- M2-g: `git rm -r k`, a file `k`, `stash push -u`. After the push, `k` is a folder with `k/y`. The apply exits 0 and restores the file `k`. M2-h: the same with an ignored file in `k`. Git exits 128 ("k already exists") after it changed `t`.
+- G4-a (probe 3): HEAD tracks `u.txt`, H does not, and U holds it. `changedPathsArgs(HEAD, H)` lists `D u.txt`. `git stash branch` and the composed form exit 0 and restore `u.txt`.
+- G4-b: the M2-a entry, with HEAD one commit past H. Both forms exit 0.
+- G4-c: `git rm --cached p`, `stash push -u`, then the branch commits the removal of `p`. `changedPathsArgs(HEAD, H)` lists `A p`. Both Create branch forms exit 128 ("p already exists") after the switch. Apply of the same entry exits 0 and restores `p`.
+- G4-d: G4-c with an edit of `p`. `diff-tree H W` lists `M p`. Apply gives a modify/delete conflict on `p` and exits 128 ("p already exists").
+- G4-e: G4-c without the commit, so HEAD tracks `p`. Both Create branch forms exit 128 after the switch.
+- G1-a: `git switch --orphan o`. `diff-tree <empty tree> H` exits 0 with an `A` record per file of H. `git stash branch` and the composed form exit 0. HEAD, the index, and the bytes of each file are equal.
+- G1-b: G1-a with an untracked `a.txt` at a path of H. The checkout exits 1 and changes nothing.
+- G3 (probe 1 B setup): a replace ref on H changes `a.txt`. The checkout listing gives another destination blob with and without --no-replace-objects. `git --no-replace-objects checkout --no-recurse-submodules -b nb H` exits 0, and the apply exits 0. The index and the bytes equal `git --no-replace-objects stash branch`. Without the option, the apply exits 128 after the checkout (probe 1b).
+- L2: a crafted entry R whose W and I trees equal the tree of H. `stash store` exits 0. `apply --index R` exits 0, and the status bytes and `ls-files --stage -z` stay. Then another writer pushes N with an untracked file, and `drop refs/stash@{0}` exits 0. The list is [R] again, and the status bytes and the index listing still stay.
+- Probe 1 (T049): from a clean tracked tree, `git stash branch` and the composed form exit 0 with no unmerged entry. This holds also when HEAD is one commit past H and changes the stashed file. Probe 2: an untracked file at a path that the entry adds. Both forms switch, then the apply exits 128.
+- Fact 1: the walk misses each object that H reaches. Git reads such blobs in the merge, in the --index patch, in the Create branch checkout, and in the parent-3 restore (M1-a, M1-d2, M1-e2, M1-f, M1-g2). Plan D6 step 3 adds the blob check.
+- Fact 2: Git restores parent 3 after its tracked step, also after a conflict or a refused merge (M2-c2, M2-d2, M2-j). Plan D6 step 5 compares U with the tree that the tracked step leaves.
+- Fact 3: the merge can empty a folder at a path of U (M2-g). The review still refuses it (known limit).
+- Fact 4: Create branch works from an unborn HEAD (G1-a). It works under a replace ref on H when the checkout passes --no-replace-objects (G3).
+- Not run: WSL, Git 2.55, a sparse checkout, a real remote server, and the 2.55 support of `--diff-merges` in diff-tree.
 
 ## Open after the probe run
 

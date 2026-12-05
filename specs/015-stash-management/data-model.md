@@ -88,7 +88,7 @@ Plan field types (tasks T075 and T076). Each plan is a strict object, as every r
 | | `ignoredReplaced` | Count | Plan D4 step 6, the `ignored` value of `inTheWayCheck` with `countFolders` true, as 010 does (`commit-actions.ts:85`). It is 0 with Stash staged changes only (plan O-21). Only the panel note reads it (plan "Texts", item 19). Pattern: 010 `ResetPlan.ignoredReplaced`. |
 | `stash-apply`, `stash-pop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1) of the plan D6 step 1 read. The title, the entry line, and the outcome texts read it. |
 | | `message` | string | `StashEntry.message` (§1). The entry line reads it. |
-| | `localChanges` | boolean | Plan D6 step 7 status bytes: true when a record is not a `?` record (`parseWorktreeStatus`, `tracked` above 0). These are the tracked records of `trackedStatus` (plan D7). Only the popover information line reads it (plan D6 step 6). |
+| | `localChanges` | boolean | Plan D6 step 7 status bytes: true when a record is not a `?` record (`parseWorktreeStatus`, `tracked` above 0). Plan D7 reads the same records for `local-changes`. Only the popover information line reads it (plan D6 step 6). |
 | `stash-drop` | `selector` | string, at least 1 character | `StashEntry.selector` (§1). |
 | | `message` | string | `StashEntry.message` (§1). |
 | `stash-branch` | `selector` | string, at least 1 character | As Apply. |
@@ -114,9 +114,9 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | | `path` | A parent-3 path that the channel cannot carry. |
 | | `invalid-name`, `reserved-name`, `name-exists` | Create branch name (004 rules). |
 | `CONFLICTED` | | Unmerged index entries (FR-035, push too). |
-| `UNTRACKED_IN_WAY` | | Push in-the-way check (FR-013), with an untracked nested repository refused for every option (R4b); parent-3 restore check (FR-014); Create branch checkout check. First 100 paths. |
+| `UNTRACKED_IN_WAY` | | Push in-the-way check (FR-013), with an untracked nested repository refused for every option (R4b); parent-3 restore check after the tracked step (FR-014, plan D6 step 5); Create branch checkout check. First 100 paths. |
 | `UNKNOWN_TARGET` | `absent` | Reviewed OID not in the list. |
-| | `missing-object` | Missing object, also a missing blob of parent 3 (FR-032, R3). New reason (O-10 option A, 2026-12-04). |
+| | `missing-object` | Missing object, also a missing blob of parent 3, and a missing blob that the stash base reaches and Git reads (FR-032, R3, R18). New reason (O-10 option A, 2026-12-04). |
 | `STALE_REVIEW` | `stash-changed` | A bound fact changed between review and run. |
 | `OPERATION_IN_PROGRESS` | | An operation marker exists (plan D2). |
 | `OUTPUT_LIMIT` | `STASH_LISTING_BYTES` | The list read or its result is above the bound (plan D3). The review or the run fails with no partial list (FR-040 known limit). It does not map to `WORKBENCH_UNAVAILABLE` `limit`. |
@@ -143,10 +143,18 @@ Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: Objec
 |---|---|---|---|---|
 | Push | exit 0 and a new entry | no new entry ("Nothing to stash") | exit not 0 and a new entry | `refs/stash` changed by another writer |
 | Apply | exit 0, no unmerged entry | exit not 0, digest and index unchanged | exit not 0 with a change | |
-| Pop | Apply intended plus removal = [oid] | as Apply | as Apply, or removal differs | list changed before the drop, or another entry left and the reviewed entry stays: `kept-stash-changed` with `removed` |
-| Drop | removal = [oid], rest in order | list changed before the step | removal differs | |
-| Drop, exit 0, a removal other than [oid] (also an empty one in the position-0 race) | | | failed-with-effects; `removed` lists the entries that left; `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28) | |
-| Create branch | switch, apply, and removal as expected | as Apply | any step failed after the switch | as Pop: `kept-stash-changed` with `removed` |
+| Pop | Apply intended, then removal case (a) | as Apply | as Apply; or Apply intended, then removal case (b), (d), or (f) | Apply intended, then removal case (c) or (e) |
+| Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
+| Create branch | switch and apply intended, HEAD on the new branch at H, then removal case (a) | the switch failed or did not start, and nothing changed | any step failed after the switch; or the apply is intended, then removal case (b), (d), or (f) | the apply is intended, then removal case (c) or (e) |
+
+Removal cases after an intended apply (Pop and Create branch, plan D8):
+
+- (a) The drop exits 0. `removed` is [oid], and the rest keeps its order. State `dropped`.
+- (b) The drop exits 0. `removed` holds the oid, but another entry left too, or the order changed. State `dropped`.
+- (c) The drop exits 0. `removed` holds other entries, but not the oid (position 1 or later). State `kept-stash-changed` (O-18, "Texts" item 20).
+- (d) The drop exits 0. `removed` is empty, and the reviewed entry stays. Git removed an entry that no read saw (the position-0 race). State `kept-stash-changed` (O-28; main-session decision 2026-12-05).
+- (e) The plan D8 step 1 list does not hold the oid exactly once, so no drop runs. State `kept-stash-changed`.
+- (f) A Cancel before the drop, or a drop that exits non-zero. State `kept-not-found`, or `dropped` when `removed` holds the oid.
 
 ## 10. View state (renderer, not stored)
 
@@ -159,11 +167,18 @@ Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: Objec
 
 ```text
 listed --Apply--> listed (kept)
+listed --Apply: conflicts--> listed (kept-conflicts)
 listed --Pop: apply ok, no unmerged, removal ok--> removed (dropped)
 listed --Pop: conflicts--> listed (kept-conflicts)
 listed --Pop: apply failed--> listed (kept-failed-apply)
-listed --Pop: list changed before drop--> listed or gone (kept-stash-changed)
+listed --Pop: list changed before the drop, or the drop removed another entry--> listed (kept-stash-changed)
+listed --Pop: Cancel before the drop, or a drop that did not finish--> listed (kept-not-found)
 listed --Drop: removal ok--> removed
 listed --Create branch: switch, apply, removal ok--> removed (dropped)
+listed --Create branch: switch failed, or Cancel before the switch--> listed (kept-failed-checkout)
+listed --Create branch: apply failed, or Cancel between the switch and the apply--> listed (kept-failed-apply)
+listed --Create branch: conflicts--> listed (kept-conflicts)
+listed --Create branch: list changed before the drop, or the drop removed another entry--> listed (kept-stash-changed)
+listed --Create branch: Cancel before the drop, or a drop that did not finish--> listed (kept-not-found)
 removed --git stash store <oid> (outside the app)--> listed, until Git prunes the objects
 ```

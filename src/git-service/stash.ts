@@ -1,25 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push` and `stash-drop` actions (plan.md D3 to D5, D8, D11, data-model §1 to §9).
-// `switch.ts` imports this module too, so its functions are used only inside handlers.
+// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push`, `stash-apply`, `stash-pop`, and `stash-drop` actions (plan.md D3 to D6, D8, D11, data-model §1 to §9).
+// This module and `switch.ts` import each other, also through `commit-actions.ts`. So their functions are used only inside handlers.
 
-import { HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { refExists } from "./branch-ops";
+import { isObjectId } from "./commands";
+import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { isStop, observePolicy, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { encodedBytes } from "./read-steps";
+import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { inTheWayCheck, stashOf, stashValue } from "./switch";
+import { IN_THE_WAY_PATHS, sortFacts } from "./switch-check";
 import { observe } from "./sync-integrate";
-import { refKey } from "./sync-review";
-import { resetCandidatesArgs, stashCreateArgs, stashDropArgs, stashListArgs, stashStatusArgs } from "./workbench-commands";
-import { parseStashList, statusCounts, type StashRecord } from "./workbench-parsers";
-import { conclude, killed, registerWorkbenchAction, type StepEnd, type WorkbenchRun } from "./workbench-review";
+import { indexState, refKey } from "./sync-review";
+import { isComponent, requestFacts } from "./trust";
+import { resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
+import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
+import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
 const STASH = "refs/stash";
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
 const EMPTY = { value: { entries: [] as StashRecord[], complete: true } };
 
 export type StashViews = { working: string; staged: string; untracked: string };
@@ -97,16 +103,20 @@ export function createStashes() {
 
 type Counts = NonNullable<ReturnType<typeof statusCounts>>;
 
-// Plan.md D4 step 2. `digest` covers the status bytes, which hold no ignored file.
-async function pushStatus(ctx: ObserveContext, untracked: boolean): Promise<Fact<{ digest: string; counts: Counts }>> {
+async function statusBytes(ctx: ObserveContext, args: string[]): Promise<Fact<Uint8Array>> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0 });
-  const step = await stepOf(ctx, stashStatusArgs(untracked), out);
+  const step = await stepOf(ctx, args, out);
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT" };
-  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const bytes = out.take();
-  const counts = statusCounts(bytes, ctx.workspace.objectFormat, untracked);
-  return counts === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: { digest: sha256(bytes), counts } };
+  return step.exit.exitCode === 0 ? { value: out.take() } : { code: "GIT_FAILED" };
+}
+
+// Plan.md D4 step 2. `digest` covers the status bytes, which hold no ignored file.
+async function pushStatus(ctx: ObserveContext, untracked: boolean): Promise<Fact<{ digest: string; counts: Counts }>> {
+  const bytes = await statusBytes(ctx, stashStatusArgs(untracked));
+  if (!("value" in bytes)) return bytes;
+  const counts = statusCounts(bytes.value, ctx.workspace.objectFormat, untracked);
+  return counts === null ? MALFORMED : { value: { digest: sha256(bytes.value), counts } };
 }
 
 // Data-model §6 `stash-push`: P, the status digest, and the count of ignored files that Git replaces.
@@ -252,3 +262,188 @@ registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
     conclude(r, { done: exited && exact, intended: !observed.value.lock, changed: exited || removed.length > 0 || observed.value.lock, canceled: settled.canceled, failed: exited ? null : s.end }, result);
   },
 });
+
+// ---- Apply and Pop (plan.md D6, D8, D11) ----
+
+type ApplyAction = "stash-apply" | "stash-pop";
+// Data-model §6 `stash-apply` and `stash-pop`.
+interface ApplyBound {
+  oid: string;
+  restoreIndex: boolean;
+  digest: string;
+}
+
+const MISSING: Refused = { refused: "UNKNOWN_TARGET", result: { reason: "missing-object" } };
+
+// Plan.md D6 step 7. `digest` covers the untracked files that the apply restores.
+async function applyStatus(ctx: ObserveContext): Promise<Fact<{ digest: string; records: StatusRecord[] }>> {
+  const bytes = await statusBytes(ctx, stashApplyStatusArgs());
+  if (!("value" in bytes)) return bytes;
+  const records = statusRecords(bytes.value, ctx.workspace.objectFormat, true);
+  return records === null ? MALFORMED : { value: { digest: sha256(bytes.value), records } };
+}
+
+// Plan.md D6 step 3 (FR-032). `parts` holds W, H, I, and U when it exists. Research.md R3: the tree check misses a missing blob, so the object walk runs too.
+async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Promise<Fact<null> | Refused> {
+  const of = ctx.workspace.objectFormat;
+  const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+  const step = await stepOf(ctx, stashTreesArgs(), out, new TextEncoder().encode(parts.map((part) => `info ${part}^{tree}\0`).join("")));
+  if (!("exit" in step)) return step;
+  if (out.limited || step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const answers = latin1(out.take()).split("\0");
+  if (answers.pop() !== "" || answers.length !== parts.length) return MALFORMED;
+  for (const [i, answer] of answers.entries()) {
+    // git-cat-file(1): a name that does not resolve gives `<name> missing`.
+    if (answer === `${parts[i]}^{tree} missing`) return MISSING;
+    const m = /^([0-9a-f]+) tree (?:0|[1-9][0-9]*)$/.exec(answer);
+    if (m === null || !isObjectId(m[1]!, of)) return MALFORMED;
+  }
+  const [w, h, ...rest] = parts as [string, string, ...string[]];
+  const listed = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0x0a });
+  const walk = await stepOf(ctx, stashObjectsArgs([w, ...rest], h, of), listed);
+  if (!("exit" in walk)) return walk;
+  if (listed.limited) return unavailable("limit");
+  if (walk.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const text = latin1(listed.take());
+  if (text !== "" && !text.endsWith("\n")) return MALFORMED;
+  let missing = false;
+  for (const line of text === "" ? [] : text.slice(0, -1).split("\n")) {
+    const mark = line.startsWith("?");
+    if (!isObjectId(mark ? line.slice(1) : line, of)) return MALFORMED;
+    missing ||= mark;
+  }
+  return missing ? MISSING : { value: null };
+}
+
+// Plan.md D6 step 5 (FR-014). Git restores U with `checkout-index` without `-f` after the tracked merge, so any entry at a path of U, or a non-folder at its leading folder, is in the way.
+// `sortFacts` gives that rule when each path of U is a write and its leading folders are not.
+async function untrackedCheck(ctx: ObserveContext, untracked: string): Promise<Fact<null> | Refused> {
+  const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0 });
+  const step = await stepOf(ctx, stashUntrackedArgs(untracked, ctx.workspace.objectFormat), out);
+  if (!("exit" in step)) return step;
+  if (out.limited) return unavailable("limit");
+  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const raw = latin1(out.take());
+  if (raw !== "" && !raw.endsWith("\0")) return MALFORMED;
+  const candidates = new Set<string>();
+  const writes = new Set<string>();
+  for (const path of raw === "" ? [] : raw.slice(0, -1).split("\0")) {
+    let text: string;
+    try {
+      text = strict.decode(Buffer.from(path, "latin1"));
+    } catch {
+      return unavailable("path");
+    }
+    // Contract §6 "File facts": a path that the channel cannot carry as worktree components refuses with reason `path`.
+    if (!text.split("/").every(isComponent)) return unavailable("path");
+    for (let at = text.indexOf("/"); at >= 0; at = text.indexOf("/", at + 1)) candidates.add(text.slice(0, at));
+    candidates.add(text);
+    writes.add(text);
+  }
+  if (candidates.size === 0) return { value: null };
+  const paths = [...candidates];
+  const facts = await requestFacts(ctx.runner, ctx.operationId, ctx.workspace, false, paths.map((path) => ({ root: "worktreeRoot", path: path.split("/") })), ctx.signal);
+  if (!Array.isArray(facts)) return "stop" in facts ? facts : { code: facts.code };
+  const sorted = sortFacts({ paths, writes }, facts);
+  if (sorted === "unknown") return unavailable("unreadable");
+  const way = new Set([...sorted.entries, ...sorted.folders]);
+  const found = paths.filter((path) => way.has(path));
+  if (found.length === 0) return { value: null };
+  return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: found.slice(0, IN_THE_WAY_PATHS), more: Math.max(0, found.length - IN_THE_WAY_PATHS) } };
+}
+
+async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): Promise<Observation<ApplyBound>> {
+  const list = await stashList(ctx);
+  if (!("value" in list)) return list;
+  const entry = entryOf(list.value, p.stash);
+  if (!("value" in entry)) return entry;
+  const e = entry.value;
+  // Plan.md D3 "Parts": Git's `assert_stash_like` needs parents 1 and 2. Git ignores parents beyond 3.
+  if (e.parents.length < 2) return unavailable("not-stash-like");
+  const parts = [e.oid, ...e.parents.slice(0, 3)];
+  const objects = await objectsCheck(ctx, parts);
+  if (!("value" in objects)) return objects;
+  const index = await conflicted(ctx);
+  if (!("value" in index)) return index;
+  if (parts[3] !== undefined) {
+    const way = await untrackedCheck(ctx, parts[3]);
+    if (!("value" in way)) return way;
+  }
+  const status = await applyStatus(ctx);
+  if (!("value" in status)) return status;
+  // Plan.md O-14: `localChanges` is `parseWorktreeStatus(bytes).tracked > 0`, the records that are no `?` record.
+  return { bound: { oid: e.oid, restoreIndex: p.restoreIndex, digest: status.value.digest }, plan: { selector: e.selector, message: e.message, localChanges: status.value.records.some((x) => x.kind !== "?") } };
+}
+
+// Data-model §8 `changed` and `conflicted`: the paths whose status record differs between the reads around the steps, and the paths of unmerged records.
+function changedPaths(before: readonly StatusRecord[], after: readonly StatusRecord[]): { changed: string[]; conflicted: string[] } {
+  const was = new Map(before.map((x) => [x.path, x.record]));
+  const now = new Set(after.map((x) => x.path));
+  return {
+    changed: [...after.filter((x) => was.get(x.path) !== x.record), ...before.filter((x) => !now.has(x.path))].map((x) => x.path),
+    conflicted: after.filter((x) => x.kind === "u").map((x) => x.path),
+  };
+}
+
+// Contract Δ5 "In-the-way paths in a result": the count and the first IN_THE_WAY_PATHS paths as UTF-8 display text.
+const shown = (paths: readonly string[]) => ({ count: paths.length, paths: paths.slice(0, IN_THE_WAY_PATHS).map((path) => Buffer.from(path, "latin1").toString("utf8")) });
+
+const NOTHING_REMOVED = { value: { removed: [] as { oid: string; command: string | null }[], exact: false } };
+
+async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction>, b: ApplyBound): Promise<void> {
+  const { action } = p;
+  const pop = action === "stash-pop";
+  // The records before the step give `changed`. The run observation checked the bound digest right before this read.
+  const pre = await applyStatus(r.ctx);
+  if (!("value" in pre) || pre.value.digest !== b.digest) {
+    const settled = await r.reconcile([]);
+    if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
+    if (settled.canceled || (isStop(pre) && pre.stop === "canceled")) return r.finish({ type: "no-effects", observed: "canceled" }, { action });
+    if ("value" in pre) return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action, reason: "stash-changed" });
+    return r.finish({ type: "no-effects", observed: "failed", ...(isStop(pre) ? { code: "DEADLINE" } : pre) }, { action });
+  }
+  const end = await r.step(stashApplyOidArgs(p.stash, r.ctx.workspace.objectFormat, p.restoreIndex), "stash-apply");
+  const exited = end.exit?.exitCode === 0;
+  const ends = [end];
+  // Spec FR-017: the removal runs only after an apply with exit 0 and a fresh index read with no unmerged entry.
+  let gate: Fact<unknown> | null = null;
+  let drop: Awaited<ReturnType<typeof dropStep>> | null = null;
+  if (pop && exited) {
+    const index = await indexState(r.q);
+    gate = index;
+    if ("value" in index && index.value.unmerged === 0) {
+      drop = await dropStep(r, p.stash);
+      if ("end" in drop) ends.push(drop.end);
+    }
+  }
+  const settled = await r.reconcile(ends);
+  if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
+  // A failed read before the drop leaves no fact about the list. A Cancel there keeps the entry (004 data-model §3, `kept-not-found`).
+  const broken = gate !== null && !("value" in gate) ? gate : drop !== null && !("end" in drop) && !("stale" in drop) && !(isStop(drop) && drop.stop === "canceled") ? drop : null;
+  if (broken !== null) return r.unknown(broken as Failure | Stop, { action });
+  const ran = drop !== null && "end" in drop ? drop : null;
+  const [observed, status, seen] = await Promise.all([observe(r.q, killed(ends)), applyStatus(r.q), ran === null ? NOTHING_REMOVED : removal(r, ran.before, p.stash)]);
+  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
+  if (!("value" in observed) || !("value" in status) || !("value" in seen)) return r.unknown(firstEnd([observed, status, seen].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action });
+  const o = observed.value;
+  const { removed, exact } = seen.value;
+  const unmerged = o.index.unmerged > 0;
+  const stale = drop !== null && "stale" in drop;
+  const dropExited = ran?.end.exit?.exitCode === 0;
+  const dropped = removed.some((x) => x.oid === p.stash);
+  const changed = o.lock || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0;
+  // Data-model §9 and 004 data-model §3: a drop that did not finish keeps the entry as `kept-not-found`.
+  const state = dropped ? "dropped" : unmerged ? "kept-conflicts" : !exited ? "kept-failed-apply" : !pop ? "kept" : stale || dropExited ? "kept-stash-changed" : "kept-not-found";
+  const paths = changedPaths(pre.value.records, status.value.records);
+  // Spec FR-019 and plan.md D6: Git exited non-zero and changed nothing.
+  const retryWithoutIndex = p.restoreIndex && end.exit !== null && end.exit.exitCode !== null && end.exit.exitCode !== 0 && !changed;
+  const result = { action, stash: { oid: p.stash, state }, changed: shown(paths.changed), conflicted: shown(paths.conflicted), retryWithoutIndex, ...(pop ? { removed } : {}) };
+  const applied = exited && !unmerged;
+  // Data-model §9 Pop: the list changed before the drop, or another entry left and the reviewed entry stays.
+  const differing = pop && applied && (stale || (dropExited && !dropped));
+  conclude(r, { done: pop ? differing || (applied && dropExited && exact) : applied, intended: !differing && !o.lock, changed, canceled: settled.canceled, failed: !exited ? end : ran !== null && !dropExited ? ran.end : null }, result);
+}
+
+for (const action of ["stash-apply", "stash-pop"] as const) {
+  registerWorkbenchAction<ApplyAction, ApplyBound>(action, { observe: (ctx, p) => applyObserve(ctx, p), started: () => action, run: applyRun });
+}

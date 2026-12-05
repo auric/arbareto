@@ -355,6 +355,27 @@ export function stashApplyOidArgs(stash: string, objectFormat: ObjectFormat, ind
   return [L, "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", ...(index ? ["--index"] : []), oid(stash, objectFormat)];
 }
 
+// Feature 015 plan.md D6 step 3: stdin holds `info <oid>^{tree}` commands. git-cat-file(1) `-Z`: NUL frames input and output.
+export function stashTreesArgs(): string[] {
+  return read("--no-replace-objects", "cat-file", "--batch-command", "-Z");
+}
+
+// Feature 015 plan.md D6 step 3 and research.md R3: git-rev-list(1) `--missing=print` prints `?<oid>` for a missing object. `--no-object-names` leaves out the path texts.
+export function stashObjectsArgs(parts: readonly string[], base: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", ...parts.map((part) => oid(part, objectFormat)), "--not", oid(base, objectFormat));
+}
+
+// Feature 015 plan.md D6 step 5: the file paths of the untracked part U.
+export function stashUntrackedArgs(untracked: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", "--name-only", oid(untracked, objectFormat));
+}
+
+// Feature 015 plan.md D6 step 7: the status covers the untracked files that the apply restores.
+// `status.showStash` adds a `# stash <n>` header, and a concurrent push changes it (plan.md D2), so the read turns it off (gitcli(7) `--no-` form).
+export function stashApplyStatusArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty");
+}
+
 export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {
   return [L, "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
 }

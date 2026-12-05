@@ -22,6 +22,7 @@ useFixtureRoot();
 
 const TASK = "T040";
 const T082 = "T082";
+const T046 = "T046";
 const SHELL = ["shell-double"] as const;
 const L = "--no-lazy-fetch";
 const SUCCEEDED = { state: "succeeded", code: undefined };
@@ -590,5 +591,31 @@ describeGit("stash push with gitlink paths (T082)", () => {
     });
     expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
     expect(subHead(h, f.repo)).toBe(f.s2);
+  }, TIMEOUT_MS);
+
+  // Plan.md D15 and research.md R4e QD: `--ignore-submodules=dirty` hides the dirty submodule from the status and candidate reads. The staged file change gives every option set an entry.
+  caseTest(T046, "FR-037 and research.md R4e QD: a submodule at its recorded commit with a modified tracked file, plus one tracked file change, gives the plan submodules false for each option set; the run equals Git's own stash push on a copy, and the submodule checkout and its changed file stay", SHELL, async () => {
+    const h = hostFor("t046-qd");
+    for (const [name, o] of SETS) {
+      const f = buildSuper(h, `qd-${name}`);
+      gitRun(h, `${f.repo}/sub`, ["checkout", "-q", "--detach", f.s1]);
+      h.write(`${f.repo}/sub/s.txt`, "local\n");
+      h.write(`${f.repo}/f.txt`, "f local\n");
+      gitRun(h, f.repo, ["add", "--", "f.txt"]);
+      const c = copyOf(h, f.repo);
+      expect({ name, exit: oraclePush(h, c, o, ANY_EXIT).exitCode, entry: stashOid(h, c) !== "" }).toEqual({ name, exit: 0, entry: true });
+      await withSync(`t046-qd-${name}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const rv = await reviewed(service, r, PUSH(o));
+        expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
+        const from = service.runner.calls.length;
+        const response = await runToken(service, r, rv.workbenchToken);
+        // Keep staged changes leaves the staged change in the index and the file, so the status bytes stay.
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
+      });
+      expect({ name, state: stateOf(h, f.repo, false) }).toEqual({ name, state: stateOf(h, c, false) });
+      expect({ name, sub: subHead(h, f.repo), file: h.read(`${f.repo}/sub/s.txt`)?.toString() }).toEqual({ name, sub: f.s1, file: "local\n" });
+    }
   }, TIMEOUT_MS);
 });

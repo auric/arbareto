@@ -243,6 +243,20 @@ describe("stash argv (plan.md D3, D4, D6, D9)", () => {
     expect(() => wb.stashApplyOidArgs(W, "sha256", true)).toThrow(TypeError);
   });
 
+  // T048: the plan.md D6 review reads.
+  test("stash apply review reads", () => {
+    expect(wb.stashTreesArgs()).toEqual([...R, "--no-replace-objects", "cat-file", "--batch-command", "-Z"]);
+    expect(wb.stashObjectsArgs([W, I, U], H, "sha1")).toEqual([...R, "--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", W, I, U, "--not", H]);
+    expect(wb.stashObjectsArgs([W2], H2, "sha256")).toEqual([...R, "--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", W2, "--not", H2]);
+    expect(wb.stashUntrackedArgs(U, "sha1")).toEqual([...R, "--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", "--name-only", U]);
+    expect(wb.stashApplyStatusArgs()).toEqual([...R, "status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty"]);
+  });
+  test("stash apply review reads refuse a non-OID", () => {
+    expect(() => wb.stashObjectsArgs(["--all"], H, "sha1")).toThrow(TypeError);
+    expect(() => wb.stashObjectsArgs([W], "HEAD", "sha1")).toThrow(TypeError);
+    expect(() => wb.stashUntrackedArgs(W2, "sha1")).toThrow(TypeError);
+  });
+
   // T077: `--ignore-missing` drops a `W^3` that does not resolve (plan.md D9 step 2).
   test("only-reached read", () => expect(wb.onlyReachedArgs()).toEqual([...R, "rev-list", "--ignore-missing", "--topo-order", "-n", "1", "--stdin"]));
 });

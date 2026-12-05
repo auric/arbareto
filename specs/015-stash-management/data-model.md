@@ -35,7 +35,7 @@ Byte bound (known limit, main-session decision 2026-12-05): the `log -g` output 
 
 Limit result: `{reason}` with the response code `OUTPUT_LIMIT`. The reason is `HISTORY_PARENTS_PER_COMMIT` (§1 parent bound), `STASH_LISTING_BYTES` (§2 byte bound), or `UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION` (the diagnostic bound of each Git step). Pattern: `WorktreeListLimited` (`envelope.ts:2086`). The committed `ReadStashesResult` holds this variant as `StashListLimited` (tasks T075, T076, T079, and T080).
 
-Uniqueness: an OID can show more than once (`stash store` twice). Actions require exactly one match (`stash-duplicate`).
+Uniqueness: an OID can show more than once. `stash store` writes a reflog record only when it changes the `refs/stash` value. So `stash store` W while W is `stash@{0}` writes no record (probe, Git 2.56.0.windows.2, T032; source read: Git v2.56.0 `builtin/stash.c:1142-1143`, `refs/files-backend.c:2857-2865` and `:3355-3356`). A duplicate comes from `stash store` W after another entry, or from two W records in the reflog file. Actions require exactly one match (`stash-duplicate`).
 
 ## 3. Entry parts
 

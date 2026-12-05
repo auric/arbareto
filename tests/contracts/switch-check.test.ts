@@ -15,60 +15,132 @@ printOrigin("../../src/git-service/switch-check.ts", import.meta.dir);
 const raw = (text: string): Uint8Array => Buffer.from(text, "latin1");
 const utf8 = (text: string): string => Buffer.from(text, "utf8").toString("latin1");
 const A = "a".repeat(40);
+const Z = "0".repeat(40);
+const GITLINK = "160000";
 
 const FILE: FileFact = { kind: "file", size: 1, lastWrite: "1" };
 const DIR: FileFact = { kind: "directory" };
 const ABSENT: FileFact = { kind: "absent" };
 const link = (component: number): FileFact => ({ kind: "link", component, tag: "symlink", target: "t", relative: true });
 
-const DIFF_TREE = "M\0a.txt\0A\0dir/x.txt\0D\0gone.txt\0A\0new.txt\0A\0deep/er/y.txt\0T\0swap\0";
+// git-diff(1) "Raw output format" with `-z`: `:<src mode> <dst mode> <src oid> <dst oid> <status>` NUL path NUL. The dst side is the target.
+const rec = (status: string, path: string, dst = status === "D" ? "000000" : "100644", src = status === "A" ? "000000" : "100644") => `:${src} ${dst} ${Z} ${A} ${status}\0${path}\0`;
+const DIFF_TREE = [rec("M", "a.txt"), rec("A", "dir/x.txt"), rec("D", "gone.txt"), rec("A", "new.txt"), rec("A", "deep/er/y.txt"), rec("T", "swap")].join("");
 const stage0 = (...paths: string[]) => raw(paths.map((p) => `100644 ${A} 0\t${p}\0`).join(""));
 
 describe("discard candidates (research.md R4)", () => {
   test("A, M, and T paths with each leading folder, and D paths", () => {
-    const c = discardCandidates(raw(DIFF_TREE));
+    const c = discardCandidates(raw(DIFF_TREE), "sha1");
     if (typeof c === "string") throw new Error(c);
     expect(c.paths).toEqual(["a.txt", "dir/x.txt", "dir", "gone.txt", "new.txt", "deep/er/y.txt", "deep", "deep/er", "swap"]);
     expect([...c.writes]).toEqual(["a.txt", "dir/x.txt", "new.txt", "deep/er/y.txt", "swap"]);
   });
 
   test("a folder that several paths share is one candidate", () => {
-    const c = discardCandidates(raw("A\0d/a\0A\0d/b\0"));
+    const c = discardCandidates(raw(rec("A", "d/a") + rec("A", "d/b")), "sha1");
     expect(typeof c !== "string" && c.paths).toEqual(["d/a", "d", "d/b"]);
   });
 
-  test("equal trees give no candidate", () => expect(discardCandidates(raw(""))).toEqual({ paths: [], writes: new Set() }));
+  test("equal trees give no candidate", () => expect(discardCandidates(raw(""), "sha1")).toEqual({ paths: [], writes: new Set() }));
 
   test("paths are byte strings", () => {
-    const c = discardCandidates(raw(utf8("A\0ä/ü.txt\0")));
+    const c = discardCandidates(raw(rec("A", utf8("ä/ü.txt"))), "sha1");
     expect(typeof c !== "string" && c.paths).toEqual([utf8("ä/ü.txt"), utf8("ä")]);
+  });
+
+  test("a SHA-256 repository gives 64-digit object IDs", () => {
+    const B = "b".repeat(64);
+    expect(discardCandidates(raw(`:100644 100644 ${B} ${B} M\0a\0`), "sha256")).toEqual({ paths: ["a"], writes: new Set(["a"]) });
+    expect(discardCandidates(raw(rec("M", "a")), "sha256")).toBe("malformed");
   });
 
   test(`above ${DISCARD_CHECK_PATHS} candidates the check refuses`, () => {
     expect(DISCARD_CHECK_PATHS).toBe(20_000);
-    const files = (n: number) => raw(Array.from({ length: n }, (_, i) => `A\0f${i}\0`).join(""));
-    expect(discardCandidates(files(20_000))).toMatchObject({ paths: { length: 20_000 } });
-    expect(discardCandidates(files(20_001))).toBe("limit");
+    const files = (n: number) => raw(Array.from({ length: n }, (_, i) => rec("A", `f${i}`)).join(""));
+    expect(discardCandidates(files(20_000), "sha1")).toMatchObject({ paths: { length: 20_000 } });
+    expect(discardCandidates(files(20_001), "sha1")).toBe("limit");
     // Each file in its own folder gives two candidates, so the leading folders count.
-    const nested = (n: number) => raw(Array.from({ length: n }, (_, i) => `A\0d${i}/f\0`).join(""));
-    expect(discardCandidates(nested(10_000))).toMatchObject({ paths: { length: 20_000 } });
-    expect(discardCandidates(nested(10_001))).toBe("limit");
+    const nested = (n: number) => raw(Array.from({ length: n }, (_, i) => rec("A", `d${i}/f`)).join(""));
+    expect(discardCandidates(nested(10_000), "sha1")).toMatchObject({ paths: { length: 20_000 } });
+    expect(discardCandidates(nested(10_001), "sha1")).toBe("limit");
+    // A gitlink path and its leading folders count too.
+    const gitlinks = (n: number) => raw(Array.from({ length: n }, (_, i) => rec("A", `g${i}/m`, GITLINK)).join(""));
+    expect(discardCandidates(gitlinks(10_000), "sha1")).toMatchObject({ paths: { length: 20_000 } });
+    expect(discardCandidates(gitlinks(10_001), "sha1")).toBe("limit");
   });
 
   const malformed: [string, string][] = [
-    ["no final NUL", "A\0a"],
-    ["a status without a path", "A\0"],
-    ["an empty path", "A\0\0"],
-    ["a rename status", "R100\0a\0b\0"],
-    ["an unknown status", "X\0a\0"],
-    ["a path with a leading slash", "A\0/a\0"],
-    ["a path with an empty component", "A\0a//b\0"],
+    ["no final NUL", rec("A", "a").slice(0, -1)],
+    ["a record without a path (odd field count)", `:000000 100644 ${Z} ${A} A\0`],
+    ["a path without a record (odd field count)", `${rec("A", "a")}b\0`],
+    ["an empty path", `:000000 100644 ${Z} ${A} A\0\0`],
+    ["a --name-status record", "A\0a\0"],
+    ["a record without the leading colon", `000000 100644 ${Z} ${A} A\0a\0`],
+    ["a five-digit mode", `:00000 100644 ${Z} ${A} A\0a\0`],
+    ["a mode with the digit 8", `:000000 100648 ${Z} ${A} A\0a\0`],
+    ["a 39-digit object ID", `:000000 100644 ${Z} ${"a".repeat(39)} A\0a\0`],
+    ["a 41-digit object ID", `:000000 100644 ${Z.slice(1)}00 ${A} A\0a\0`],
+    ["a 64-digit object ID in a SHA-1 repository", `:000000 100644 ${Z} ${"a".repeat(64)} A\0a\0`],
+    ["an uppercase object ID", `:000000 100644 ${Z} ${"A".repeat(40)} A\0a\0`],
+    ["a missing field", `:000000 100644 ${A} A\0a\0`],
+    ["a rename status", `:100644 100644 ${A} ${A} R100\0a\0b\0`],
+    ["an unknown status", rec("X", "a")],
+    ["an unmerged status", rec("U", "a")],
+    ["a path with a leading slash", rec("A", "/a")],
+    ["a path with an empty component", rec("A", "a//b")],
   ];
-  for (const [name, output] of malformed) test(`${name} is malformed`, () => expect(discardCandidates(raw(output))).toBe("malformed"));
+  for (const [name, output] of malformed) test(`${name} is malformed`, () => expect(discardCandidates(raw(output), "sha1")).toBe("malformed"));
+});
+
+// entry.c `checkout_entry_ca`: Git keeps a folder at a path where the target records a gitlink ("If it is a gitlink, leave it alone!"). It replaces any other entry there.
+describe("gitlink paths (entry.c checkout_entry_ca)", () => {
+  // A changed gitlink, a new gitlink below a folder, and a file of the target where the worktree has a gitlink.
+  const c = discardCandidates(raw(rec("M", "mod", GITLINK, GITLINK) + rec("A", "libs/mod", GITLINK) + rec("T", "b.txt", "100644", GITLINK)), "sha1");
+  if (typeof c === "string") throw new Error(c);
+  const facts = (overrides: Record<string, FileFact>) => c.paths.map((p) => overrides[p] ?? ABSENT);
+
+  test("a gitlink path and each leading folder are candidates; only a non-gitlink path is a write", () => {
+    expect(c.paths).toEqual(["mod", "libs/mod", "libs", "b.txt"]);
+    expect([...c.writes]).toEqual(["b.txt"]);
+  });
+
+  test("a folder at a gitlink path or at its leading folder is not in the way", () => {
+    expect(sortFacts(c, facts({ mod: DIR, "libs/mod": DIR, libs: DIR }))).toEqual({ entries: [], folders: [] });
+  });
+
+  test("a file, a link, or another entry at a gitlink path, and a file at its leading folder, need the index read", () => {
+    expect(sortFacts(c, facts({ mod: FILE, "libs/mod": link(2) }))).toEqual({ entries: ["mod", "libs/mod"], folders: [] });
+    expect(sortFacts(c, facts({ mod: { kind: "other" }, libs: FILE, "libs/mod": link(1) }))).toEqual({ entries: ["mod", "libs"], folders: [] });
+  });
+
+  test("a folder where the target writes a file in place of a gitlink is in the way", () => {
+    expect(sortFacts(c, facts({ "b.txt": DIR }))).toEqual({ entries: [], folders: ["b.txt"] });
+  });
+
+  test("a D record of a gitlink is a candidate and no write", () => {
+    expect(discardCandidates(raw(rec("D", "x/mod", "000000", GITLINK)), "sha1")).toEqual({ paths: ["x/mod"], writes: new Set() });
+  });
+});
+
+// Feature 010 research.md R2 P19: the `-v` read gives no mode, so each assume-unchanged path counts as the write of a file.
+describe("assume-unchanged paths in the candidates", () => {
+  test("they come after the records, with each leading folder, as writes", () => {
+    const c = discardCandidates(raw(rec("M", "a.txt") + rec("M", "mod", GITLINK, GITLINK)), "sha1", ["p.txt", "d/f", "a.txt"]);
+    if (typeof c === "string") throw new Error(c);
+    expect(c.paths).toEqual(["a.txt", "mod", "p.txt", "d/f", "d"]);
+    expect([...c.writes]).toEqual(["a.txt", "p.txt", "d/f"]);
+  });
+
+  test("they count against the limit, and an empty component is malformed", () => {
+    expect(discardCandidates(raw(""), "sha1", Array.from({ length: 20_000 }, (_, i) => `f${i}`))).toMatchObject({ paths: { length: 20_000 } });
+    expect(discardCandidates(raw(""), "sha1", Array.from({ length: 20_001 }, (_, i) => `f${i}`))).toBe("limit");
+    expect(discardCandidates(raw(""), "sha1", ["a//b"])).toBe("malformed");
+    expect(discardCandidates(raw(""), "sha1", ["/a"])).toBe("malformed");
+  });
 });
 
 describe("file facts (plan.md D3)", () => {
-  const c = discardCandidates(raw(DIFF_TREE));
+  const c = discardCandidates(raw(DIFF_TREE), "sha1");
   if (typeof c === "string") throw new Error(c);
   const facts = (overrides: Record<string, FileFact>) => c.paths.map((p) => overrides[p] ?? ABSENT);
 
@@ -191,10 +263,10 @@ describe("ignored files below the folders in the way", () => {
 
 // Feature 010 research.md R2 P19 and git-ls-files(1) `-t`, `-v`: a tag, a space, and the path. A lowercase tag marks the assume-unchanged bit.
 describe("assume-unchanged entries", () => {
-  test("each h entry becomes an M record of the --name-status -z form; other index tags give nothing", () => {
-    expect(Buffer.from(assumedOf(raw("H a.txt\0h p.txt\0S s.txt\0s both.txt\0M u.txt\0m v.txt\0h d/f\0")) as Uint8Array).toString("latin1")).toBe("M\0p.txt\0M\0d/f\0");
-    expect(Buffer.from(assumedOf(raw("")) as Uint8Array).toString("latin1")).toBe("");
-    expect(Buffer.from(assumedOf(raw(utf8("h ä b.txt\0"))) as Uint8Array).toString("latin1")).toBe(utf8("M\0ä b.txt\0"));
+  test("each h entry gives its path; other index tags give nothing", () => {
+    expect(assumedOf(raw("H a.txt\0h p.txt\0S s.txt\0s both.txt\0M u.txt\0m v.txt\0h d/f\0"))).toEqual(["p.txt", "d/f"]);
+    expect(assumedOf(raw(""))).toEqual([]);
+    expect(assumedOf(raw(utf8("h ä b.txt\0")))).toEqual([utf8("ä b.txt")]);
   });
 
   test("another tag, a missing space or path, or a missing NUL is malformed", () => {

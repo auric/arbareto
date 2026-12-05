@@ -453,14 +453,15 @@ function recordLines(raw: string): string[][] {
 // The plan.md D3 in-the-way check (research.md R4), built from its text. Git's own checkout is the oracle.
 // `bytes: false` counts a file only when the index holds no stage-0 entry at its path.
 function inTheWay(r: WbRepo, head: string, target: string, bytes = true): string[] {
-  const fields = stdout(wb(r, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--name-status", head, target])).split("\0");
+  const fields = stdout(wb(r, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", head, target])).split("\0");
   const writes = new Set<string>();
   const candidates = new Set<string>();
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [status, path] = [fields[i]!, fields[i + 1]!];
+    // `:<src mode> <dst mode> <src oid> <dst oid> <status>`. A gitlink dst writes no file (entry.c `checkout_entry_ca`).
+    const [meta, path] = [fields[i]!.split(" "), fields[i + 1]!];
     candidates.add(path);
-    if (status === "D") continue;
-    writes.add(path);
+    if (meta[4] === "D") continue;
+    if (meta[1] !== "160000") writes.add(path);
     const parts = path.split("/");
     for (let k = 1; k < parts.length; k++) candidates.add(parts.slice(0, k).join("/"));
   }
@@ -523,7 +524,8 @@ function f1(git: string): Observation[] {
 
   const u = shared(git, "switch-untracked");
   const ur = repoOf(u);
-  step("discard.diff-tree", ur, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--name-status", u.oids.base!, u.oids.target!], [0]);
+  step("discard.diff-tree", ur, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", u.oids.base!, u.oids.target!], [0]);
+  step("discard.diff-index", ur, [...READ, "diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", u.oids.base!, "--"], [0]);
   step("discard.ls-files", ur, [...READ, "ls-files", "-z", "--stage", "--", "a.txt", "new.txt"], [0]);
   step("discard.check-ignore", ur, [...READ_IGNORE, "check-ignore", "-z", "--stdin", "--no-index"], [0], { input: "new.txt\0build.log\0" });
   // Contract Δ3: Git exits 128 for this read with `--literal-pathspecs`.

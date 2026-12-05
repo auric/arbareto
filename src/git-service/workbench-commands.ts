@@ -82,8 +82,9 @@ export function trackedStatusArgs(): string[] {
 }
 
 // Feature 015 plan.md D4 step 2: the untracked files only with Include untracked files.
+// `status.showStash` adds a `# stash <n>` header, which the push changes, so the read turns it off (gitcli(7) `--no-` form).
 export function stashStatusArgs(untracked: boolean): string[] {
-  return read("status", "--porcelain=v2", "-z", `--untracked-files=${untracked ? "normal" : "no"}`, "--ignore-submodules=dirty");
+  return read("status", "--porcelain=v2", "-z", `--untracked-files=${untracked ? "normal" : "no"}`, "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md D6: builtin/rebase.c calls `require_clean_work_tree` with `ignore_submodules` 1, so a submodule change does not stop a rebase.
@@ -146,8 +147,9 @@ export function onlyReachedArgs(): string[] {
 }
 
 // Feature 004 research.md R4: `--ignore-submodules=dirty` sets `override_submodule_config` (diff.c), so `submodule.<name>.ignore = all` drops no gitlink record.
-export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(head, objectFormat), oid(target, objectFormat));
+// Feature 015 research.md R18 G3 and M1: `noReplace` lists the trees that the stash steps read, which pass `--no-replace-objects`.
+export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat, noReplace = false): string[] {
+  return read(...(noReplace ? ["--no-replace-objects"] : []), "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(head, objectFormat), oid(target, objectFormat));
 }
 
 // The caller splits long lists under the contract §6 command-line limit.
@@ -357,7 +359,7 @@ export function stashApplyOidArgs(stash: string, objectFormat: ObjectFormat, ind
   return [L, "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", ...(index ? ["--index"] : []), oid(stash, objectFormat)];
 }
 
-// Feature 015 plan.md D6 step 3: stdin holds `info <oid>^{tree}` commands. git-cat-file(1) `-Z`: NUL frames input and output.
+// Feature 015 plan.md D6 step 3: stdin holds `info <oid>^{tree}` commands, or `info <oid>` commands for the blob check. git-cat-file(1) `-Z`: NUL frames input and output.
 export function stashTreesArgs(): string[] {
   return read("--no-replace-objects", "cat-file", "--batch-command", "-Z");
 }
@@ -367,9 +369,19 @@ export function stashObjectsArgs(parts: readonly string[], base: string, objectF
   return read("--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", ...parts.map((part) => oid(part, objectFormat)), "--not", oid(base, objectFormat));
 }
 
-// Feature 015 plan.md D6 step 5: the file paths of the untracked part U.
+// Feature 015 plan.md D6 steps 3 and 5: the records of the untracked part U, with the object ID of each blob.
 export function stashUntrackedArgs(untracked: string, objectFormat: ObjectFormat): string[] {
-  return read("--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", "--name-only", oid(untracked, objectFormat));
+  return read("--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", oid(untracked, objectFormat));
+}
+
+// Feature 015 plan.md D6 step 3 listing L2: the index against the stash base H.
+export function stashIndexArgs(base: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "diff-index", "--cached", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(base, objectFormat), "--");
+}
+
+// Feature 015 plan.md D6 step 3 listing L3: the first-parent diff of the index commit I, which is Git's `W^2^..W^2` patch (research.md R18 M1-d2).
+export function stashIndexCommitArgs(index: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "diff-tree", "--no-commit-id", "--diff-merges=first-parent", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(index, objectFormat));
 }
 
 // Feature 015 plan.md D6 step 7: the status covers the untracked files that the apply restores.
@@ -378,8 +390,9 @@ export function stashApplyStatusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty");
 }
 
-export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {
-  return [L, "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
+// Feature 015 research.md R18 G3: `noReplace` checks out the tree that `stash apply --no-replace-objects` reads.
+export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false): string[] {
+  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
 }
 
 export function createArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {

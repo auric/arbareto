@@ -5,7 +5,7 @@
 // The dispatcher of `workbench-review.ts` holds the token, the common reads, and the run lifecycle. Each outcome comes from fresh reads after the step.
 
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MERGE_MESSAGE_BYTES, STATUS_LISTING_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
-import { batchCommandArgs, isObjectId, isRefName, type ObjectFormat } from "./commands";
+import { batchCommandArgs, EMPTY_TREE, isObjectId, isRefName } from "./commands";
 import { createCollector, stepUnits } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { latin1 } from "./read-steps";
@@ -159,9 +159,6 @@ export async function trackingRefOf(ctx: ObserveContext, head: Branch, entries: 
   if (!("value" in refs)) return refs;
   return { value: refs.value.has(refKey(tracking)) ? tracking : null };
 }
-
-// The empty tree of each object format (Git hash.c `empty_tree_oid`).
-const EMPTY_TREE: Record<ObjectFormat, string> = { sha1: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321" };
 
 // sequencer.c `is_original_commit_empty`: the tree equals the tree of the first parent, or the empty tree for a root commit.
 async function emptyOf(ctx: ObserveContext, commits: readonly WalkCommit[]): Promise<Fact<Set<string>>> {

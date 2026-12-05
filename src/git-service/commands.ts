@@ -23,6 +23,9 @@ export function isObjectId(value: string, objectFormat: ObjectFormat): boolean {
   return pattern !== undefined && pattern.test(value);
 }
 
+// The empty tree of each object format (Git hash.c `empty_tree_oid`). Git knows it without an object file.
+export const EMPTY_TREE: Readonly<Record<ObjectFormat, string>> = { sha1: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321" };
+
 // Research R2 and the T280 record in research R5: the 28 known hook events of githooks(5), in hook-list.h order. The probes and `trust.ts` share this list.
 export const HOOK_EVENTS: readonly string[] = Object.freeze([
   "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit",

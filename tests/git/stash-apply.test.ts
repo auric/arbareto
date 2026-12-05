@@ -5,19 +5,20 @@
 // The oracle is Git's own `stash apply` with the step argv on a copy, then `stash drop refs/stash@{n}` for Pop. Each oracle check runs before the service call.
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitPathOf, gitText, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult } from "./service-harness";
-import { approved, copyOf, dropArgs, NON_ZERO, outcome, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, SUCCEEDED, unavailable, WITH_EFFECTS } from "./stash-harness";
+import { approved, blob, committed, copyOf, dropArgs, expectMissing, NON_ZERO, outcome, partialClones, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, storeEntry, SUCCEEDED, unavailable, WITH_EFFECTS } from "./stash-harness";
 
 for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T041";
+const T083 = "T083";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
 const DIFFERING = { state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" };
@@ -30,6 +31,8 @@ const oracleApply = (c: string, oid: string, index: boolean, allowExit = [0]) =>
 const listed = (paths: string[]) => ({ count: paths.length, paths });
 const NONE = listed([]);
 const inTheWay = (paths: string[]) => ({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });
+const MISSING = { state: "failed", code: "UNKNOWN_TARGET", result: { reason: "missing-object" } };
+const unmerged = (repo: string) => gitText(repo, ["ls-files", "-z", "--unmerged"]).split("\0").filter((x) => x !== "").length;
 
 interface ApplyRun {
   action: string;
@@ -141,29 +144,32 @@ describe("stash apply and pop (T041)", () => {
     }
   }, TIMEOUT_MS);
 
-  // Plan.md D15 control mutation 3 (let Pop drop after an apply with unmerged entries) turns this case red.
-  caseTest(TASK, "US3.3 and FR-017: a Pop with conflicts keeps the entry as kept-conflicts, runs no drop, and names the conflicted file, as Git's own apply on a copy", SHELL, () =>
+  // Plan.md D15 control mutation 3 (let Pop drop after an apply with unmerged entries) turns the Pop case red. T083 adds the Apply case.
+  caseTest(TASK, "US3.3 and FR-017: an Apply or a Pop with conflicts gives failed-with-effects, keeps the entry as kept-conflicts, runs no drop, and names the conflicted file, as Git's own apply on a copy", SHELL, () =>
     withService({ name: "t041-conflict" }, async (service) => {
-      const repo = base("t041-conflict");
-      write(repo, "a.txt", "stash\n");
-      git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
-      const [w] = stashOids(repo) as [string];
-      write(repo, "a.txt", "head\n");
-      git(repo, ["commit", "-q", "--no-verify", "-am", "H2"]);
-      const c = copy(repo);
-      oracleApply(c, w, false, NON_ZERO);
-      expect(gitText(c, ["ls-files", "-z", "--unmerged"]).split("\0").filter((x) => x !== "").length).toBe(3);
-      const r = await approved(service, repo);
-      const rv = await reviewed(service, r, POP(w, false));
-      const from = service.runner.calls.length;
-      const response = await runApply(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({
-        ...WITH_EFFECTS,
-        result: { action: "stash-pop", stash: { oid: w, state: "kept-conflicts" }, changed: listed(["a.txt"]), conflicted: listed(["a.txt"]), retryWithoutIndex: false, removed: [], outputTail: expect.any(String) },
-      });
-      expect(steps(service, from)).toEqual([applyArgs(w, false)]);
-      expect(state(repo)).toEqual(state(c));
-      expect(stashOids(repo)).toEqual([w]);
+      for (const action of ["stash-apply", "stash-pop"] as const) {
+        const repo = base(`t041-conflict-${action}`);
+        write(repo, "a.txt", "stash\n");
+        git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+        const [w] = stashOids(repo) as [string];
+        write(repo, "a.txt", "head\n");
+        git(repo, ["commit", "-q", "--no-verify", "-am", "H2"]);
+        const c = copy(repo);
+        oracleApply(c, w, false, NON_ZERO);
+        expect({ action, unmerged: unmerged(c) }).toEqual({ action, unmerged: 3 });
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, { action, stash: w, restoreIndex: false });
+        const from = service.runner.calls.length;
+        const response = await runApply(service, r, rv.workbenchToken);
+        expect({ action, ...outcome(response), result: response.result }).toEqual({
+          action,
+          ...WITH_EFFECTS,
+          result: { action, stash: { oid: w, state: "kept-conflicts" }, changed: listed(["a.txt"]), conflicted: listed(["a.txt"]), retryWithoutIndex: false, ...(action === "stash-pop" ? { removed: [] } : {}), outputTail: expect.any(String) },
+        });
+        expect({ action, steps: steps(service, from) }).toEqual({ action, steps: [applyArgs(w, false)] });
+        expect({ action, state: state(repo) }).toEqual({ action, state: state(c) });
+        expect({ action, list: stashOids(repo) }).toEqual({ action, list: [w] });
+      }
     }),
     TIMEOUT_MS,
   );
@@ -535,6 +541,293 @@ describe("stash apply and pop (T041)", () => {
           result: { action: "stash-pop", stash: { oid: target, state: "kept-stash-changed" }, changed: listed(["f.txt"]), conflicted: NONE, retryWithoutIndex: false, removed: [removedItem(r, above)] },
         });
         expect(steps(service, from)).toEqual([applyArgs(target, true), dropArgs(1)]);
+        expect(state(repo)).toEqual(state(c));
+      },
+    );
+  }, TIMEOUT_MS);
+});
+
+// ---- Feature 015 fix pass, test-first (T083, research.md R18) ----
+
+// The review refuses each payload with `expected`. No step starts, and every byte stays.
+async function refuses(name: string, repo: string, payloads: readonly object[], expected: ReturnType<typeof refusal>): Promise<void> {
+  const before = state(repo);
+  await withService({ name }, async (service) => {
+    const r = await approved(service, repo);
+    const from = service.runner.calls.length;
+    for (const payload of payloads) expect({ payload, ...refusal(await review(service, r, payload)) }).toEqual({ payload, ...expected });
+    expect(steps(service, from)).toEqual([]);
+  });
+  expect(state(repo)).toEqual(before);
+}
+
+// The run equals Git's own apply with the step argv on a copy, then Git's own drop at position 0 for Pop.
+async function appliesAsGit(name: string, repo: string, payload: { action: string; stash: string; restoreIndex: boolean }, changed: string[]): Promise<void> {
+  const { action, stash: w, restoreIndex: index } = payload;
+  const pop = action === "stash-pop";
+  const c = copy(repo);
+  oracleApply(c, w, index);
+  if (pop) git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
+  await withService({ name }, async (service) => {
+    const r = await approved(service, repo);
+    const rv = await reviewed(service, r, payload);
+    const from = service.runner.calls.length;
+    const response = await runApply(service, r, rv.workbenchToken);
+    expect({ payload, ...outcome(response), result: response.result }).toEqual({
+      payload,
+      ...SUCCEEDED,
+      result: { action, stash: { oid: w, state: pop ? "dropped" : "kept" }, changed: listed(changed), conflicted: NONE, retryWithoutIndex: false, ...(pop ? { removed: [removedItem(r, w)] } : {}) },
+    });
+    expect({ payload, steps: steps(service, from) }).toEqual({ payload, steps: pop ? [applyArgs(w, index), dropArgs(0)] : [applyArgs(w, index)] });
+  });
+  expect({ payload, state: state(repo) }).toEqual({ payload, state: state(c) });
+}
+
+// Research.md R18 M1 fixture (local scratch m1.sh): H holds `f`, `g`, `d/a`, and `d/b`. Branch c1 changes `f`. Branch c2 runs `git mv d e` and edits `e/a` and `e/b`.
+// The blob:none clone of a branch lacks each H blob that its checkout did not fetch: the c1 clone lacks H:f, the c2 clone lacks H:d/a and H:d/b.
+function m1Clone(name: string, branch: "c1" | "c2"): { repo: string; h: string } {
+  const srv = join(fixtureDir(`${name}-${++builds}`), "srv");
+  mkdirSync(srv, { recursive: true });
+  git(srv, ["init", "-q", "-b", "main"]);
+  write(srv, "f", "f-H\n");
+  write(srv, "g", "g-H\n");
+  // Rename detection compares content, so each file is long and each edit adds one line.
+  for (const x of ["a", "b"]) write(srv, `d/${x}`, Array.from({ length: 60 }, (_, n) => `${x} line ${n + 1} of the file\n`).join(""));
+  git(srv, ["add", "--", "f", "g", "d"]);
+  git(srv, ["commit", "-q", "--no-verify", "-m", "H"]);
+  git(srv, ["switch", "-q", "-c", "c1"]);
+  write(srv, "f", "f-C\n");
+  git(srv, ["commit", "-q", "--no-verify", "-am", "C1"]);
+  git(srv, ["switch", "-q", "-c", "c2", "main"]);
+  git(srv, ["mv", "--", "d", "e"]);
+  for (const x of ["a", "b"]) appendFileSync(join(srv, "e", x), `${x} changed\n`);
+  git(srv, ["commit", "-q", "--no-verify", "-am", "C2"]);
+  const [repo] = partialClones(srv, [branch]) as [string];
+  return { repo, h: gitText(repo, ["rev-parse", "HEAD~1"]).trim() };
+}
+const blobAt = (repo: string, h: string, path: string) => gitText(repo, ["rev-parse", `${h}:${path}`]).trim();
+const changes = (repo: string, path: string, text: string) => [["100644", blob(repo, text), path]] as const;
+
+// Research.md R18 M2 fixture (local scratch m2.sh): H holds `d`, `t`, and `k/y`. The G4 fixture (g4.sh): H holds `p` and `t`.
+const m2Base = (name: string) => committed(name, { d: "d-H\n", t: "t-H\n", "k/y": "k-H\n" });
+const pBase = (name: string) => committed(name, { p: "p-H\n", t: "t-H\n" });
+const pushU = (repo: string) => {
+  git(repo, ["stash", "push", "--quiet", "--include-untracked", "-m", "entry"]);
+  return stashOids(repo)[0]!;
+};
+
+describe("stash apply and pop fix pass (T083)", () => {
+  caseTest(T083, "FR-032 and research.md R18 M1-a: W and the current branch both change `f`, and the blob H:f is missing; Apply and Pop refuse with UNKNOWN_TARGET missing-object; Git's own apply on a copy fails and changes nothing; no step starts, every byte stays, and the blob stays missing", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1a", "c1");
+    const hf = blobAt(repo, h, "f");
+    expectMissing(repo, hf);
+    const { w } = storeEntry(repo, h, { w: changes(repo, "f", "f-W\n") });
+    const c = copy(repo);
+    oracleApply(c, w, false, NON_ZERO);
+    expect(state(c)).toEqual(state(repo));
+    await refuses("t083-m1a", repo, [APPLY(w, false), POP(w, false)], MISSING);
+    for (const at of [repo, c]) expectMissing(at, hf);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032 and research.md R18 M1-c: W changes only `g`, whose H blob is present, while H:f is missing; Apply equals Git's own apply on a copy", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1c", "c1");
+    expectMissing(repo, blobAt(repo, h, "f"));
+    const { w } = storeEntry(repo, h, { w: changes(repo, "g", "g-W\n") });
+    await appliesAsGit("t083-m1c", repo, APPLY(w, false), ["g"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032, FR-019 and research.md R18 M1-d2: I stages `f`, W keeps H:f and changes `g`, and H:f is missing; with Restore staged changes, Apply and Pop refuse with UNKNOWN_TARGET missing-object, as Git's own apply --index on a copy fails and changes nothing; without it, Apply equals Git's own apply", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1d2", "c1");
+    const hf = blobAt(repo, h, "f");
+    expectMissing(repo, hf);
+    const { w } = storeEntry(repo, h, { w: changes(repo, "g", "g-W\n"), i: changes(repo, "f", "f-I\n") });
+    const c = copy(repo);
+    oracleApply(c, w, true, NON_ZERO);
+    expect(state(c)).toEqual(state(repo));
+    await appliesAsGit("t083-m1d2-plain", copy(repo), APPLY(w, false), ["g"]);
+    await refuses("t083-m1d2", repo, [APPLY(w), POP(w)], MISSING);
+    expectMissing(repo, hf);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032 and research.md R18 M1-f: the branch moved `d` to `e`, W adds `d/c`, and H:d/a is missing; Git's directory rename detection reads that blob, so Git's own apply on a copy fails and changes nothing; Apply and Pop refuse with UNKNOWN_TARGET missing-object", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1f", "c2");
+    const hda = blobAt(repo, h, "d/a");
+    expectMissing(repo, hda);
+    const { w } = storeEntry(repo, h, { w: changes(repo, "d/c", "gamma\n") });
+    const c = copy(repo);
+    oracleApply(c, w, false, NON_ZERO);
+    expect(state(c)).toEqual(state(repo));
+    await refuses("t083-m1f", repo, [APPLY(w, false), POP(w, false)], MISSING);
+    expectMissing(repo, hda);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032 and research.md R18 M1-f2: the branch moved `d` to `e`, H:d/a is missing, and W changes only `g`; Apply equals Git's own apply on a copy", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1f2", "c2");
+    expectMissing(repo, blobAt(repo, h, "d/a"));
+    const { w } = storeEntry(repo, h, { w: changes(repo, "g", "g-W\n") });
+    await appliesAsGit("t083-m1f2", repo, APPLY(w, false), ["g"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032 and research.md R18 M1-g2: U holds `u.txt` with the missing blob H:f, which the object walk skips; Git's own apply on a copy changes `g` and then fails on that blob; Apply and Pop refuse with UNKNOWN_TARGET missing-object; no step starts and every byte stays", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1g2", "c1");
+    const hf = blobAt(repo, h, "f");
+    expectMissing(repo, hf);
+    const { w } = storeEntry(repo, h, { w: changes(repo, "g", "g-W\n"), u: [["100644", hf, "u.txt"]] });
+    const before = state(repo);
+    const c = copy(repo);
+    oracleApply(c, w, false, NON_ZERO);
+    expect({ g: state(c).files["g"] !== before.files["g"], u: "u.txt" in state(c).files }).toEqual({ g: true, u: false });
+    await refuses("t083-m1g2", repo, [APPLY(w, false), POP(w, false)], MISSING);
+    expectMissing(repo, hf);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032 and research.md R18 M1-h2: W adds the gitlink `sub` at a commit that the repository lacks, and changes `g`; a gitlink names no blob of this repository, so Apply equals Git's own apply on a copy", SHELL, async () => {
+    const { repo, h } = m1Clone("t083-m1h2", "c1");
+    const gitlink = "1".repeat(40);
+    expectMissing(repo, gitlink);
+    const { w } = storeEntry(repo, h, { w: [["160000", gitlink, "sub"], ...changes(repo, "g", "g-W\n")] });
+    await appliesAsGit("t083-m1h2", repo, APPLY(w, false), ["g", "sub"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 M2-a: W deletes the tracked file `d` and U holds `d/x`; Apply with and without Restore staged changes and Pop equal Git's own steps on a copy", SHELL, async () => {
+    for (const [action, index] of [["stash-apply", true], ["stash-apply", false], ["stash-pop", true]] as const) {
+      const repo = m2Base(`t083-m2a-${action}-${index}`);
+      git(repo, ["rm", "-q", "--", "d"]);
+      write(repo, "d/x", "x\n");
+      write(repo, "t", "t-W\n");
+      const w = pushU(repo);
+      await appliesAsGit(`t083-m2a-${action}-${index}`, repo, { action, stash: w, restoreIndex: index }, ["d", "t", "d/x"]);
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 M2-c2: W deletes `d`, U holds `a/u1` and `d/x`, and a branch commit changes `d`; Git's own apply on a copy conflicts on `d` and restores `a/u1`; Apply and Pop refuse with UNTRACKED_IN_WAY d; no step starts and every byte stays", SHELL, async () => {
+    const repo = m2Base("t083-m2b");
+    git(repo, ["rm", "-q", "--", "d"]);
+    write(repo, "d/x", "x\n");
+    write(repo, "a/u1", "u1\n");
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    write(repo, "d", "d-C\n");
+    git(repo, ["commit", "-q", "--no-verify", "-am", "C"]);
+    const c = copy(repo);
+    oracleApply(c, w, false, NON_ZERO);
+    expect({ unmerged: unmerged(c) > 0, u1: "a/u1" in state(c).files }).toEqual({ unmerged: true, u1: true });
+    await refuses("t083-m2b", repo, [APPLY(w, false), POP(w, false)], inTheWay(["d"]));
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 M2-d2: W deletes `d`, U holds `a/u1` and `d/x`, and `d` has an unstaged edit; Git's own apply on a copy refuses the merge and restores `a/u1`; Apply and Pop refuse with UNTRACKED_IN_WAY d; no step starts and every byte stays", SHELL, async () => {
+    const repo = m2Base("t083-m2c");
+    git(repo, ["rm", "-q", "--", "d"]);
+    write(repo, "d/x", "x\n");
+    write(repo, "a/u1", "u1\n");
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    write(repo, "d", "d-local\n");
+    const before = state(repo);
+    const c = copy(repo);
+    oracleApply(c, w, false, NON_ZERO);
+    expect({ u1: "a/u1" in state(c).files, d: state(c).files["d"] }).toEqual({ u1: true, d: before.files["d"] });
+    await refuses("t083-m2c", repo, [APPLY(w, false), POP(w, false)], inTheWay(["d"]));
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 G4-d: W changes `p`, U holds `p`, and a branch commit removes `p`; Git's own apply on a copy conflicts on `p` and then refuses to restore `p`; Apply and Pop refuse with UNTRACKED_IN_WAY p; no step starts and every byte stays", SHELL, async () => {
+    const repo = pBase("t083-m2d");
+    git(repo, ["rm", "-q", "--cached", "--", "p"]);
+    write(repo, "p", "p-edit\n");
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    git(repo, ["rm", "-q", "--", "p"]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "C"]);
+    const c = copy(repo);
+    oracleApply(c, w, true, NON_ZERO);
+    expect(unmerged(c) > 0).toBe(true);
+    await refuses("t083-m2d", repo, [APPLY(w), POP(w)], inTheWay(["p"]));
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 G4-c: U holds `p`, W keeps `p` at H, and a branch commit removes `p`; Apply equals Git's own apply on a copy, which restores `p`", SHELL, async () => {
+    const repo = pBase("t083-m2e");
+    git(repo, ["rm", "-q", "--cached", "--", "p"]);
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    git(repo, ["rm", "-q", "--", "p"]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "C"]);
+    await appliesAsGit("t083-m2e", repo, APPLY(w), ["t", "p"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 M2-b: after git rm --cached p, W and U both hold `p`, and HEAD tracks `p`; Git's own apply on a copy changes `t` and then refuses to restore `p`; Apply and Pop refuse with UNTRACKED_IN_WAY p; no step starts and every byte stays", SHELL, async () => {
+    const repo = pBase("t083-m2f");
+    git(repo, ["rm", "-q", "--cached", "--", "p"]);
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    const before = state(repo);
+    const c = copy(repo);
+    oracleApply(c, w, true, NON_ZERO);
+    expect(state(c).files["t"] !== before.files["t"]).toBe(true);
+    await refuses("t083-m2f", repo, [APPLY(w), POP(w)], inTheWay(["p"]));
+  }, TIMEOUT_MS);
+
+  // Research.md R18 M2-g known limit: a folder at a U path stays in the way, also when the merge empties it. An exact rule needs every untracked, ignored, and empty folder below it.
+  caseTest(T083, "FR-014 and research.md R18 M2-g: W deletes `k/y` and U holds the file `k`; Git's own apply on a copy works, but Apply and Pop refuse with UNTRACKED_IN_WAY k (known limit); no step starts and every byte stays", SHELL, async () => {
+    const repo = m2Base("t083-m2g");
+    git(repo, ["rm", "-q", "-r", "--", "k"]);
+    write(repo, "k", "k-file\n");
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    const c = copy(repo);
+    oracleApply(c, w, true);
+    expect("k" in state(c).files).toBe(true);
+    await refuses("t083-m2g", repo, [APPLY(w), POP(w)], inTheWay(["k"]));
+  }, TIMEOUT_MS);
+
+  // Contract §6 "File facts": a U path that the channel cannot carry as worktree components refuses. Both path rule sets reject `..`.
+  caseTest(T083, "FR-014 and contract §6: U holds an entry named `..`; Git's own apply on a copy changes `t.txt` and then refuses the name; Apply and Pop refuse with WORKBENCH_UNAVAILABLE path; no step starts and every byte stays", SHELL, async () => {
+    const repo = base("t083-path");
+    const h = gitText(repo, ["rev-parse", "HEAD"]).trim();
+    // git-update-index(1) refuses the name `..`, so mktree(1) builds the U tree.
+    const tu = gitText(repo, ["mktree", "-z"], { input: Buffer.from(`100644 blob ${blob(repo, "u\n")}\t..\0`) }).trim();
+    const { w } = storeEntry(repo, h, { w: changes(repo, "t.txt", "t local\n"), u: tu });
+    const before = state(repo);
+    const c = copy(repo);
+    oracleApply(c, w, true, NON_ZERO);
+    expect(state(c).files["t.txt"] !== before.files["t.txt"]).toBe(true);
+    await refuses("t083-path", repo, [APPLY(w), POP(w)], unavailable("path"));
+  }, TIMEOUT_MS);
+
+  // Plan.md D8 step 4 (decision 2026-12-05, O-28): the drop at position 0 removed an entry that no read saw.
+  caseTest(T083, "plan.md D8 step 4 and research.md R18 L2: another writer pushes an entry at the before-drop seam, so the Pop drop at position 0 removes it and the reviewed entry stays; the run gives failed-with-effects with kept-stash-changed and an empty removed list, as Git's own steps on a copy", SHELL, async () => {
+    let writer: (() => void) | null = null;
+    await withService(
+      {
+        name: "t083-l2a",
+        stashCheckpoint: () => {
+          writer?.();
+          writer = null;
+        },
+      },
+      async (service) => {
+        const repo = base("t083-l2a");
+        const h = gitText(repo, ["rev-parse", "HEAD"]).trim();
+        // R: an entry with no change, so the apply changes no byte and no index entry.
+        const { w } = storeEntry(repo, h, {}, "no change");
+        const other = (at: string) => {
+          write(at, "z.txt", "z\n");
+          git(at, ["stash", "push", "--quiet", "--include-untracked", "-m", "N"]);
+        };
+        const c = copy(repo);
+        oracleApply(c, w, true);
+        other(c);
+        git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
+        expect(stashOids(c)).toEqual([w]);
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, POP(w));
+        writer = () => other(repo);
+        const from = service.runner.calls.length;
+        const response = await runApply(service, r, rv.workbenchToken);
+        expect({ ...outcome(response), result: response.result }).toEqual({
+          ...WITH_EFFECTS,
+          result: { action: "stash-pop", stash: { oid: w, state: "kept-stash-changed" }, changed: NONE, conflicted: NONE, retryWithoutIndex: false, removed: [] },
+        });
+        expect(steps(service, from)).toEqual([applyArgs(w, true), dropArgs(0)]);
         expect(state(repo)).toEqual(state(c));
       },
     );

@@ -248,8 +248,24 @@ describe("stash argv (plan.md D3, D4, D6, D9)", () => {
     expect(wb.stashTreesArgs()).toEqual([...R, "--no-replace-objects", "cat-file", "--batch-command", "-Z"]);
     expect(wb.stashObjectsArgs([W, I, U], H, "sha1")).toEqual([...R, "--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", W, I, U, "--not", H]);
     expect(wb.stashObjectsArgs([W2], H2, "sha256")).toEqual([...R, "--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", W2, "--not", H2]);
-    expect(wb.stashUntrackedArgs(U, "sha1")).toEqual([...R, "--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", "--name-only", U]);
+    // T083 (research.md R18 L5): the records keep the mode, the type, and the object ID of each U entry for the blob check.
+    expect(wb.stashUntrackedArgs(U, "sha1")).toEqual([...R, "--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", U]);
     expect(wb.stashApplyStatusArgs()).toEqual([...R, "status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty"]);
+  });
+
+  // T083: the research.md R18 M1 listings L2 and L3 of the blob check.
+  test("stash blob check listings", () => {
+    expect(wb.stashIndexArgs(H, "sha1")).toEqual([...R, "--no-replace-objects", "diff-index", "--cached", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", H, "--"]);
+    expect(wb.stashIndexCommitArgs(I, "sha1")).toEqual([...R, "--no-replace-objects", "diff-tree", "--no-commit-id", "--diff-merges=first-parent", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", I]);
+    expect(wb.stashIndexArgs(H2, "sha256")).toEqual([...R, "--no-replace-objects", "diff-index", "--cached", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", H2, "--"]);
+    expect(() => wb.stashIndexArgs("HEAD", "sha1")).toThrow(TypeError);
+    expect(() => wb.stashIndexCommitArgs(W2, "sha1")).toThrow(TypeError);
+  });
+
+  // T083: plan.md D4 step 2. `status.showStash` adds a `# stash <n>` header that the push changes (gitcli(7) `--no-` form).
+  test("stash push status read", () => {
+    expect(wb.stashStatusArgs(true)).toEqual([...R, "status", "--porcelain=v2", "-z", "--untracked-files=normal", "--ignore-submodules=dirty", "--no-show-stash"]);
+    expect(wb.stashStatusArgs(false)).toEqual([...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash"]);
   });
   test("stash apply review reads refuse a non-OID", () => {
     expect(() => wb.stashObjectsArgs(["--all"], H, "sha1")).toThrow(TypeError);

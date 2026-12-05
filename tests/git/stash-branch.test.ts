@@ -12,24 +12,28 @@ import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitText, until, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult, type Service } from "./service-harness";
-import { approved, copyOf, dropArgs, NON_ZERO, outcome, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, SUCCEEDED, unavailable, WITH_EFFECTS } from "./stash-harness";
+import { workingFileDigests } from "./git-oracle";
+import { approved, blob, committed, copyOf, dropArgs, expectMissing, NON_ZERO, outcome, partialClones, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, storeEntry, SUCCEEDED, treeWith, unavailable, WITH_EFFECTS } from "./stash-harness";
 
 for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T043";
+const T083 = "T083";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
 const DIFFERING = { state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" };
 const NAME = "nb";
 const REF = `refs/heads/${NAME}`;
 const BRANCH = (stash: string, name = NAME) => ({ action: "stash-branch", stash, name });
-// Plan.md D7 steps: the 004 `createSwitchArgs` checkout, then the D6 apply with `--index`. git(1) `-c` sets a value for this command only.
-const checkoutArgs = (start: string) => ["--no-lazy-fetch", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
+// Plan.md D7 steps: the `createSwitchArgs` checkout without replace refs (research.md R18 G3), then the D6 apply with `--index`. git(1) `-c` sets a value for this command only.
+const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
 const applyArgs = (oid: string) => ["--no-lazy-fetch", "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", "--index", oid];
 const listed = (paths: string[]) => ({ count: paths.length, paths });
 const NONE = listed([]);
 const onBranch = (oid: string) => ({ state: "branch", target: REF, oid });
+const inTheWay = (paths: string[]) => ({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths, more: 0 } });
+const MISSING = { state: "failed", code: "UNKNOWN_TARGET", result: { reason: "missing-object" } };
 
 interface BranchRun {
   action: string;
@@ -81,7 +85,7 @@ function full(repo: string, nested = true) {
 }
 
 const runBranch = (service: Service, r: RegistrationResult, token: string) => run<BranchRun>(service, r, token);
-const isCheckout = (call: { arguments: readonly string[] }) => call.arguments[1] === "checkout";
+const isCheckout = (call: { arguments: readonly string[] }) => call.arguments.includes("checkout");
 const isApply = (call: { arguments: readonly string[] }) => call.arguments.includes("stash") && call.arguments.includes("apply");
 
 // Starts the run, holds the first step that `match` accepts, runs `between`, then releases that step.
@@ -439,24 +443,240 @@ describe("create branch from stash (T043)", () => {
       },
     );
   }, TIMEOUT_MS);
+});
 
-  // Plan.md D7 gap: the in-the-way read compares HEAD with H, and an unborn HEAD has no commit. The review refuses, although Git's own `stash branch` works.
-  caseTest(TASK, "plan.md D7 gap: with an unborn HEAD, the review refuses with unborn before any step; Git's own `stash branch` on a copy works from the orphan branch", SHELL, () =>
-    withService({ name: "t043-unborn" }, async (service) => {
-      const repo = stashed("t043-unborn", ["entry"]);
-      const [w] = stashOids(repo) as [string];
-      git(repo, ["switch", "-q", "--orphan", "orphan"]);
-      const facts = (at: string) => ({ symbolic: gitText(at, ["symbolic-ref", "-q", "HEAD"]).trim(), index: gitText(at, ["ls-files", "-z", "--stage"]), list: stashOids(at), refs: gitText(at, ["for-each-ref", "--format=%(refname) %(objectname)"]) });
-      const before = facts(repo);
-      const c = copy(repo);
-      git(c, ["stash", "branch", NAME, w]);
-      expect({ symbolic: facts(c).symbolic, list: facts(c).list }).toEqual({ symbolic: REF, list: [w] });
+// ---- Feature 015 fix pass, test-first (T083, research.md R18) ----
+
+// The run equals Git's own `stash branch <name> <oid>` on a copy, then Git's own drop at position 0 (research.md R11: the OID form removes no entry).
+async function branchesAsGit(name: string, repo: string, w: string, changed: string[], gitOptions: string[] = []): Promise<void> {
+  const h = gitText(repo, ["--no-replace-objects", "rev-parse", `${w}^1`]).trim();
+  const c = copy(repo);
+  git(c, [...gitOptions, "stash", "branch", NAME, w]);
+  git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
+  await withService({ name }, async (service) => {
+    const r = await approved(service, repo);
+    const rv = await reviewed(service, r, BRANCH(w));
+    const from = service.runner.calls.length;
+    const response = await runBranch(service, r, rv.workbenchToken);
+    expect({ ...outcome(response), result: response.result }).toEqual({
+      ...SUCCEEDED,
+      result: { action: "stash-branch", head: onBranch(h), refs: [{ ref: REF }, { ref: "refs/stash" }], stash: { oid: w, state: "dropped" }, changed: listed(changed), conflicted: NONE, removed: [removedItem(r, w)] },
+    });
+    expect(steps(service, from)).toEqual([checkoutArgs(h), applyArgs(w), dropArgs(0)]);
+  });
+  expect(full(repo)).toEqual(full(c));
+}
+
+// The review refuses with `expected`. No step starts, and every byte stays.
+async function branchRefuses(name: string, repo: string, w: string, expected: ReturnType<typeof refusal>): Promise<void> {
+  const before = full(repo);
+  await withService({ name }, async (service) => {
+    const r = await approved(service, repo);
+    const from = service.runner.calls.length;
+    expect(refusal(await review(service, r, BRANCH(w)))).toEqual(expected);
+    expect(steps(service, from)).toEqual([]);
+  });
+  expect(full(repo)).toEqual(before);
+}
+
+const pushU = (repo: string) => {
+  git(repo, ["stash", "push", "--quiet", "--include-untracked", "-m", "entry"]);
+  return stashOids(repo)[0]!;
+};
+const commitAll = (repo: string, message: string) => void git(repo, ["commit", "-q", "--no-verify", "-am", message]);
+
+// Research.md R18 G4 fixture (local scratch g4.sh): H holds `p` and `t`. `git rm --cached p` leaves the file, so W and U both hold `p`.
+function cachedRemoval(name: string): { repo: string; w: string } {
+  const repo = committed(name, { p: "p-H\n", t: "t-H\n" });
+  git(repo, ["rm", "-q", "--cached", "--", "p"]);
+  write(repo, "t", "t-W\n");
+  return { repo, w: pushU(repo) };
+}
+
+// Research.md R18 G1 fixture (local scratch g13.sh): the entry stages `s.txt`, changes `a.txt`, and holds the untracked `u.txt`; then switch --orphan clears the index and the tracked files.
+function orphan(name: string): { repo: string; w: string } {
+  const repo = committed(name, { "a.txt": "1\n", "s.txt": "s\n" });
+  write(repo, "s.txt", "staged\n");
+  git(repo, ["add", "--", "s.txt"]);
+  write(repo, "a.txt", "x\n");
+  write(repo, "u.txt", "u\n");
+  const w = pushU(repo);
+  git(repo, ["switch", "-q", "--orphan", "orphan"]);
+  return { repo, w };
+}
+// An unborn HEAD has no commit, so `full` cannot read it.
+const unbornFacts = (at: string) => ({ symbolic: gitText(at, ["symbolic-ref", "-q", "HEAD"]).trim(), index: gitText(at, ["ls-files", "-z", "--stage"]), files: workingFileDigests(at), list: stashOids(at), refs: gitText(at, ["for-each-ref", "--format=%(refname) %(objectname)"]) });
+
+// Research.md R18 G3 (probe 1 B): H holds `a.txt` and `s.txt`. The entry stages `s.txt` and changes `a.txt`. HEAD, one commit past H, changes `a.txt`.
+// A replace ref swaps H for a root commit whose tree changes `a.txt`, and with `addR` adds `r.txt`.
+function replacedStart(name: string, addR: boolean): { repo: string; w: string } {
+  const repo = committed(name, { "a.txt": "1\n", "s.txt": "s\n" });
+  const h = head(repo);
+  write(repo, "s.txt", "staged\n");
+  git(repo, ["add", "--", "s.txt"]);
+  write(repo, "a.txt", "x\n");
+  git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+  const [w] = stashOids(repo) as [string];
+  write(repo, "a.txt", "head2\n");
+  commitAll(repo, "H2");
+  const tree = treeWith(repo, h, [["100644", blob(repo, "replaced\n"), "a.txt"], ...(addR ? ([["100644", blob(repo, "r\n"), "r.txt"]] as const) : [])]);
+  git(repo, ["replace", h, gitText(repo, ["commit-tree", "-m", "Hr", tree]).trim()]);
+  return { repo, w };
+}
+
+describe("create branch from stash fix pass (T083)", () => {
+  caseTest(T083, "FR-014 and research.md R18 G4-a: HEAD tracks `u.txt`, H does not, and U holds `u.txt`; the checkout to H removes `u.txt`, so Create branch equals Git's own `stash branch` on a copy", SHELL, async () => {
+    const repo = committed("t083-g4a", { "a.txt": "1\n" });
+    write(repo, "a.txt", "x\n");
+    write(repo, "u.txt", "stashed u\n");
+    const w = pushU(repo);
+    write(repo, "u.txt", "tracked u\n");
+    git(repo, ["add", "--", "u.txt"]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "H2"]);
+    await branchesAsGit("t083-g4a", repo, w, ["a.txt", "u.txt"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 G4-b: W deletes the tracked file `d`, U holds `d/x`, and HEAD is one commit past H; Create branch equals Git's own `stash branch` on a copy", SHELL, async () => {
+    const repo = committed("t083-g4b", { d: "d-H\n", t: "t-H\n" });
+    git(repo, ["rm", "-q", "--", "d"]);
+    write(repo, "d/x", "x\n");
+    write(repo, "t", "t-W\n");
+    const w = pushU(repo);
+    write(repo, "other", "o\n");
+    git(repo, ["add", "--", "other"]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "H2"]);
+    await branchesAsGit("t083-g4b", repo, w, ["d", "t", "d/x"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 G4-c: U holds `p`, H tracks `p`, and HEAD does not; the checkout to H writes `p`, so Git's own `stash branch` on a copy switches and then refuses to restore `p`; Create branch refuses with UNTRACKED_IN_WAY p; no step starts and every byte stays", SHELL, async () => {
+    const { repo, w } = cachedRemoval("t083-g4c");
+    git(repo, ["rm", "-q", "--", "p"]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "C"]);
+    const c = copy(repo);
+    git(c, ["stash", "branch", NAME, w], { allowExit: NON_ZERO });
+    expect({ symbolic: full(c).symbolic, list: stashOids(c) }).toEqual({ symbolic: REF, list: [w] });
+    await branchRefuses("t083-g4c", repo, w, inTheWay(["p"]));
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-014 and research.md R18 G4-e: U holds `p`, and HEAD and H both track `p`; Git's own `stash branch` on a copy switches and then refuses to restore `p`; Create branch refuses with UNTRACKED_IN_WAY p; no step starts and every byte stays", SHELL, async () => {
+    const { repo, w } = cachedRemoval("t083-g4e");
+    write(repo, "other", "o\n");
+    git(repo, ["add", "--", "other"]);
+    git(repo, ["commit", "-q", "--no-verify", "-m", "H2"]);
+    const c = copy(repo);
+    git(c, ["stash", "branch", NAME, w], { allowExit: NON_ZERO });
+    expect({ symbolic: full(c).symbolic, list: stashOids(c) }).toEqual({ symbolic: REF, list: [w] });
+    await branchRefuses("t083-g4e", repo, w, inTheWay(["p"]));
+  }, TIMEOUT_MS);
+
+  // Builtin/checkout.c `merge_working_tree`: with no old commit, Git checks out from the empty tree.
+  caseTest(T083, "research.md R18 G1-a: with an unborn HEAD after switch --orphan, Create branch equals Git's own `stash branch` on a copy in HEAD, the branch, the index, the working bytes, and the list", SHELL, async () => {
+    const { repo, w } = orphan("t083-g1a");
+    await branchesAsGit("t083-g1a", repo, w, ["a.txt", "s.txt", "u.txt"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "research.md R18 G1-b: with an unborn HEAD and an untracked `a.txt` at a path of H, Git's own `stash branch` on a copy fails and changes nothing; Create branch refuses with UNTRACKED_IN_WAY a.txt; no step starts and every byte stays", SHELL, async () => {
+    const { repo, w } = orphan("t083-g1b");
+    write(repo, "a.txt", "mine\n");
+    const before = unbornFacts(repo);
+    const c = copy(repo);
+    git(c, ["stash", "branch", NAME, w], { allowExit: NON_ZERO });
+    expect(unbornFacts(c)).toEqual(before);
+    await withService({ name: "t083-g1b" }, async (service) => {
       const r = await approved(service, repo);
       const from = service.runner.calls.length;
-      expect(refusal(await review(service, r, BRANCH(w)))).toEqual(unavailable("unborn"));
+      expect(refusal(await review(service, r, BRANCH(w)))).toEqual(inTheWay(["a.txt"]));
       expect(steps(service, from)).toEqual([]);
-      expect(facts(repo)).toEqual(before);
-    }),
-    TIMEOUT_MS,
-  );
+    });
+    expect(unbornFacts(repo)).toEqual(before);
+  }, TIMEOUT_MS);
+
+  // The status read follows the replace ref on H, so after the run `a.txt` holds a staged record too (research.md R18 G3: no action).
+  caseTest(T083, "research.md R18 G3: with a replace ref on H, Create branch checks out the raw tree of H and equals Git's own `git --no-replace-objects stash branch` on a copy; Git's own `stash branch` gives the same index", SHELL, async () => {
+    const { repo, w } = replacedStart("t083-g3", false);
+    const [raw, plain] = [copy(repo), copy(repo)];
+    git(raw, ["--no-replace-objects", "stash", "branch", NAME, w]);
+    git(plain, ["stash", "branch", NAME, w]);
+    expect(full(plain).index).toEqual(full(raw).index);
+    await branchesAsGit("t083-g3", repo, w, ["a.txt", "s.txt"], ["--no-replace-objects"]);
+  }, TIMEOUT_MS);
+
+  // The status read follows the replace ref on H, so after the run `r.txt` holds a staged deletion record beside its untracked record.
+  caseTest(T083, "research.md R18 G3b: the replacement tree of H adds `r.txt`, and an untracked `r.txt` exists; Git's own `stash branch` on a copy refuses it, but the raw tree of H lacks it; Create branch passes the review and equals Git's own `git --no-replace-objects stash branch` on a copy", SHELL, async () => {
+    const { repo, w } = replacedStart("t083-g3b", true);
+    write(repo, "r.txt", "mine\n");
+    const before = full(repo);
+    const plain = copy(repo);
+    git(plain, ["stash", "branch", NAME, w], { allowExit: NON_ZERO });
+    expect(full(plain)).toEqual(before);
+    await branchesAsGit("t083-g3b", repo, w, ["a.txt", "r.txt", "s.txt"], ["--no-replace-objects"]);
+  }, TIMEOUT_MS);
+
+  caseTest(T083, "FR-032 and research.md R18 M1-e2: in a blob:none clone, the checkout from HEAD to H needs the missing blobs H:f and H:r; Git's own `stash branch` on a copy fails after it deletes `n`; Create branch refuses with UNKNOWN_TARGET missing-object; no step starts, HEAD and `n` stay, and the blobs stay missing", SHELL, async () => {
+    const srv = join(fixtureDir(`t083-m1e2-${++builds}`), "srv");
+    mkdirSync(srv, { recursive: true });
+    git(srv, ["init", "-q", "-b", "main"]);
+    for (const x of ["a", "f", "z", "r"]) write(srv, x, `${x}-H\n`);
+    git(srv, ["add", "--", "a", "f", "z", "r"]);
+    git(srv, ["commit", "-q", "--no-verify", "-m", "H"]);
+    git(srv, ["switch", "-q", "-c", "c1"]);
+    for (const x of ["a", "f", "z"]) write(srv, x, `${x}-C\n`);
+    git(srv, ["rm", "-q", "--", "r"]);
+    write(srv, "n", "n\n");
+    git(srv, ["add", "--", "a", "f", "z", "n"]);
+    git(srv, ["commit", "-q", "--no-verify", "-m", "C1"]);
+    const [repo] = partialClones(srv, ["c1"]) as [string];
+    const h = gitText(repo, ["rev-parse", "HEAD~1"]).trim();
+    // The clone gets H:a and H:z back; H:f and H:r stay missing (local scratch m1e2.sh).
+    for (const x of ["a", "z"]) blob(repo, `${x}-H\n`);
+    const missing = ["f", "r"].map((x) => gitText(repo, ["rev-parse", `${h}:${x}`]).trim());
+    for (const oid of missing) expectMissing(repo, oid);
+    const { w } = storeEntry(repo, h, { w: [["100644", blob(repo, "a-W\n"), "a"]] });
+    const c = copy(repo);
+    git(c, ["--no-lazy-fetch", "stash", "branch", NAME, w], { allowExit: NON_ZERO });
+    const after = full(c);
+    expect({ symbolic: after.symbolic, n: "n" in after.files, branch: after.refs.includes(`${REF} `) }).toEqual({ symbolic: "refs/heads/c1", n: false, branch: false });
+    await branchRefuses("t083-m1e2", repo, w, MISSING);
+    for (const oid of missing) expectMissing(repo, oid);
+  }, TIMEOUT_MS);
+
+  // Plan.md D8 step 4 (decision 2026-12-05, O-28): the drop at position 0 removed an entry that no read saw.
+  caseTest(T083, "plan.md D8 step 4 and research.md R18 L2: another entry stored at the before-drop seam sits above the reviewed entry at position 0, so the drop removes it and the reviewed entry stays; the run gives failed-with-effects with kept-stash-changed and an empty removed list, as the same steps on a copy", SHELL, async () => {
+    let writer: (() => void) | null = null;
+    await withService(
+      {
+        name: "t083-l2b",
+        stashCheckpoint: () => {
+          writer?.();
+          writer = null;
+        },
+      },
+      async (service) => {
+        const repo = stashed("t083-l2b", ["reviewed"]);
+        // N: a stash commit outside the list, which another writer stores at the seam.
+        const n = push(repo, "newer");
+        git(repo, ["stash", "drop", "--quiet", "refs/stash@{0}"]);
+        const [target] = stashOids(repo) as [string];
+        const h = head(repo);
+        const c = copy(repo);
+        git(c, checkoutArgs(h));
+        git(c, applyArgs(target));
+        git(c, ["stash", "store", "-m", "newer", n]);
+        git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
+        expect(stashOids(c)).toEqual([target]);
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, BRANCH(target));
+        expect(rv.plan).toEqual({ selector: "stash@{0}", message: "On main: reviewed", start: h });
+        writer = () => void git(repo, ["stash", "store", "-m", "newer", n]);
+        const from = service.runner.calls.length;
+        const response = await runBranch(service, r, rv.workbenchToken);
+        expect({ ...outcome(response), result: response.result }).toEqual({
+          ...WITH_EFFECTS,
+          result: { action: "stash-branch", head: onBranch(h), refs: [{ ref: REF }], stash: { oid: target, state: "kept-stash-changed" }, changed: listed(["f.txt"]), conflicted: NONE, removed: [] },
+        });
+        expect(steps(service, from)).toEqual([checkoutArgs(h), applyArgs(target), dropArgs(0)]);
+        expect(full(repo)).toEqual(full(c));
+      },
+    );
+  }, TIMEOUT_MS);
 });

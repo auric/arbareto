@@ -5,8 +5,9 @@
 // Fixture Git runs with the owned configuration and `FIXED_TIMESTAMPS`, so the same steps in a copy give the same object IDs.
 
 import { expect } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { RunWorkbenchResult } from "../../src/contracts/envelope";
 import { fixtureDir } from "./fixture-root";
 import { workingFileDigests } from "./git-oracle";
@@ -28,14 +29,23 @@ export interface Reviewed {
 }
 
 let builds = 0;
-// One commit H, then Git's own push of one entry per message, oldest first.
-export function stashed(name: string, messages: readonly string[]): string {
+// One commit H with `files` (path to text).
+export function committed(name: string, files: Record<string, string>): string {
   const repo = join(fixtureDir(`${name}-${++builds}`), "repo");
   mkdirSync(repo, { recursive: true });
   git(repo, ["init", "-q", "-b", "main"]);
-  writeFileSync(join(repo, "f.txt"), "base\n");
-  git(repo, ["add", "f.txt"]);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+  git(repo, ["add", "--", ...Object.keys(files)]);
   git(repo, ["commit", "-q", "--no-verify", "-m", "H"]);
+  return repo;
+}
+
+// One commit H, then Git's own push of one entry per message, oldest first.
+export function stashed(name: string, messages: readonly string[]): string {
+  const repo = committed(name, { "f.txt": "base\n" });
   for (const message of messages) push(repo, message);
   return repo;
 }
@@ -99,3 +109,48 @@ export const dropArgs = (position: number) => ["--no-lazy-fetch", "--no-replace-
 
 // Data-model §8 removal remedy item. The service quotes each value in single quotes (contract §4 "Quoting rule").
 export const removedItem = (r: RegistrationResult, oid: string) => ({ oid, command: `& '${gitPath()}' --no-lazy-fetch -C '${r.worktreeRoot.replace(/[\\/]+$/, "")}' stash store '${oid}'` });
+
+// ---- Crafted entries and partial clones (T083, research.md R18) ----
+
+export type Entries = readonly (readonly [mode: string, oid: string, path: string])[];
+
+export const blob = (repo: string, text: string) => gitText(repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from(text) }).trim();
+
+// The tree of `base` (null: the empty tree) plus `entries`. A temporary index file keeps the index of the repository.
+// `update-index --cacheinfo` and `write-tree --missing-ok` read no object, so an entry can name a missing blob without creating it.
+export function treeWith(repo: string, base: string | null, entries: Entries = []): string {
+  const env = { GIT_INDEX_FILE: join(dirname(repo), "fixture-index") };
+  rmSync(env.GIT_INDEX_FILE, { force: true });
+  git(repo, ["--no-lazy-fetch", "read-tree", ...(base === null ? ["--empty"] : [base])], { env });
+  for (const [mode, oid, path] of entries) git(repo, ["--no-lazy-fetch", "update-index", "--add", "--cacheinfo", `${mode},${oid},${path}`], { env });
+  const tree = gitText(repo, ["--no-lazy-fetch", "write-tree", "--missing-ok"], { env }).trim();
+  rmSync(env.GIT_INDEX_FILE, { force: true });
+  return tree;
+}
+
+// Git's stash shape (builtin/stash.c `do_create_stash`): I has parent H, U has no parent, and W has parents H, I, and U when U exists.
+// W and I are the tree of H plus their entries; U is the empty tree plus its entries, or a given tree. `stash store` puts W on top of the list.
+export function storeEntry(repo: string, h: string, parts: { w?: Entries; i?: Entries; u?: Entries | string }, message = "entry"): { w: string; i: string; u: string | null } {
+  const commit = (tree: string, parents: string[], text: string) => gitText(repo, ["--no-lazy-fetch", "commit-tree", ...parents.flatMap((p) => ["-p", p]), "-m", text, tree]).trim();
+  const i = commit(treeWith(repo, h, parts.i), [h], "index on main");
+  const u = parts.u === undefined ? null : commit(typeof parts.u === "string" ? parts.u : treeWith(repo, null, parts.u), [], "untracked files on main");
+  const w = commit(treeWith(repo, h, parts.w), [h, i, ...(u === null ? [] : [u])], "WIP on main");
+  git(repo, ["--no-lazy-fetch", "stash", "store", "-m", message, w]);
+  return { w, i, u };
+}
+
+// A blob:none clone of each branch of `server` (git-clone(1) `--filter`). Then the server goes away, so no lazy fetch can fill a missing blob.
+export function partialClones(server: string, branches: readonly string[]): string[] {
+  git(server, ["config", "uploadpack.allowFilter", "true"]);
+  git(server, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+  const clones = branches.map((branch) => {
+    const to = join(dirname(server), `clone-${branch}`);
+    git(dirname(server), ["clone", "-q", "--no-local", "--filter=blob:none", "-b", branch, "--", pathToFileURL(server).href, to]);
+    return to;
+  });
+  rmSync(server, { recursive: true, force: true });
+  return clones;
+}
+
+// git-cat-file(1) `-e`: exit 0 only when the object exists.
+export const expectMissing = (repo: string, oid: string) => void git(repo, ["--no-lazy-fetch", "cat-file", "-e", oid], { allowExit: NON_ZERO });

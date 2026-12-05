@@ -23,6 +23,7 @@ useFixtureRoot();
 const TASK = "T040";
 const T082 = "T082";
 const T046 = "T046";
+const T083 = "T083";
 const SHELL = ["shell-double"] as const;
 const L = "--no-lazy-fetch";
 const SUCCEEDED = { state: "succeeded", code: undefined };
@@ -188,7 +189,7 @@ describeGit("stash push (T040)", () => {
         expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
         // Plan.md D4 step 2: one status read, with the untracked files only for Include untracked files.
         const status = service.runner.calls.slice(reads).filter((c) => c.arguments.includes("status")).map((c) => [...c.arguments]);
-        expect({ name, status }).toEqual({ name, status: [[L, "--no-optional-locks", "--literal-pathspecs", "status", "--porcelain=v2", "-z", `--untracked-files=${o.includeUntracked ? "normal" : "no"}`, "--ignore-submodules=dirty"]] });
+        expect({ name, status }).toEqual({ name, status: [[L, "--no-optional-locks", "--literal-pathspecs", "status", "--porcelain=v2", "-z", `--untracked-files=${o.includeUntracked ? "normal" : "no"}`, "--ignore-submodules=dirty", "--no-show-stash"]] });
         const from = service.runner.calls.length;
         const response = await runToken(service, r, rv.workbenchToken);
         expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
@@ -596,26 +597,33 @@ describeGit("stash push with gitlink paths (T082)", () => {
   // Plan.md D15 and research.md R4e QD: `--ignore-submodules=dirty` hides the dirty submodule from the status and candidate reads. The staged file change gives every option set an entry.
   caseTest(T046, "FR-037 and research.md R4e QD: a submodule at its recorded commit with a modified tracked file, plus one tracked file change, gives the plan submodules false for each option set; the run equals Git's own stash push on a copy, and the submodule checkout and its changed file stay", SHELL, async () => {
     const h = hostFor("t046-qd");
-    for (const [name, o] of SETS) {
-      const f = buildSuper(h, `qd-${name}`);
-      gitRun(h, `${f.repo}/sub`, ["checkout", "-q", "--detach", f.s1]);
-      h.write(`${f.repo}/sub/s.txt`, "local\n");
-      h.write(`${f.repo}/f.txt`, "f local\n");
-      gitRun(h, f.repo, ["add", "--", "f.txt"]);
-      const c = copyOf(h, f.repo);
-      expect({ name, exit: oraclePush(h, c, o, ANY_EXIT).exitCode, entry: stashOid(h, c) !== "" }).toEqual({ name, exit: 0, entry: true });
-      await withSync(`t046-qd-${name}`, async (service) => {
-        const r = await approved(service, f.repo);
-        const rv = await reviewed(service, r, PUSH(o));
-        expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
-        const from = service.runner.calls.length;
-        const response = await runToken(service, r, rv.workbenchToken);
-        // Keep staged changes leaves the staged change in the index and the file, so the status bytes stay.
-        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
-        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
-      });
-      expect({ name, state: stateOf(h, f.repo, false) }).toEqual({ name, state: stateOf(h, c, false) });
-      expect({ name, sub: subHead(h, f.repo), file: h.read(`${f.repo}/sub/s.txt`)?.toString() }).toEqual({ name, sub: f.s1, file: "local\n" });
-    }
+    for (const [name, o] of SETS) await qdPush(h, `t046-qd-${name}`, name, o);
   }, TIMEOUT_MS);
+
+  // Plan.md D4 step 2: without `--no-show-stash`, the `# stash <n>` header of `status.showStash` changes with the push, so the status digest differs.
+  caseTest(T083, "plan.md D4 step 2 and git-status(1) --no-show-stash: with status.showStash=true in the repository, Keep staged changes on the research.md R4e QD fixture gives workingUnchanged true; the run equals Git's own stash push on a copy", SHELL, () => qdPush(hostFor("t083-qd-show"), "t083-qd-show", "keep", OPTION_SETS.keep, true), TIMEOUT_MS);
 });
+
+// Research.md R4e QD: the submodule at its recorded commit with a modified tracked file, plus one staged file change.
+async function qdPush(h: GitHost, label: string, name: string, o: Options, showStash = false): Promise<void> {
+  const f = buildSuper(h, `qd-${name}`);
+  gitRun(h, `${f.repo}/sub`, ["checkout", "-q", "--detach", f.s1]);
+  h.write(`${f.repo}/sub/s.txt`, "local\n");
+  h.write(`${f.repo}/f.txt`, "f local\n");
+  gitRun(h, f.repo, ["add", "--", "f.txt"]);
+  if (showStash) gitRun(h, f.repo, ["config", "status.showStash", "true"]);
+  const c = copyOf(h, f.repo);
+  expect({ name, exit: oraclePush(h, c, o, ANY_EXIT).exitCode, entry: stashOid(h, c) !== "" }).toEqual({ name, exit: 0, entry: true });
+  await withSync(label, async (service) => {
+    const r = await approved(service, f.repo);
+    const rv = await reviewed(service, r, PUSH(o));
+    expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
+    const from = service.runner.calls.length;
+    const response = await runToken(service, r, rv.workbenchToken);
+    // Keep staged changes leaves the staged change in the index and the file, so the status bytes stay.
+    expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
+    expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
+  });
+  expect({ name, state: stateOf(h, f.repo, false) }).toEqual({ name, state: stateOf(h, c, false) });
+  expect({ name, sub: subHead(h, f.repo), file: h.read(`${f.repo}/sub/s.txt`)?.toString() }).toEqual({ name, sub: f.s1, file: "local\n" });
+}

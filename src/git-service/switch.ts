@@ -13,11 +13,10 @@ import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { stashList } from "./stash";
-import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nestedVerdict, sortFacts, untrackedOf } from "./switch-check";
+import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nestedVerdict, pathFacts, sortFacts, untrackedOf } from "./switch-check";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { indexState, readOut, refKey } from "./sync-review";
-import { isComponent, requestFacts } from "./trust";
 import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
 import { oidList, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
@@ -29,7 +28,6 @@ const STASH = "refs/stash";
 const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
 const LISTING_LIMIT = { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" } as const;
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Data-model §2 `switch`: the target object ID, the tracked status digest, `refs/stash`, and the detached commit that no ref holds.
 interface SwitchBound {
@@ -175,20 +173,9 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
   if (c === "malformed") return MALFORMED;
   if (c === "limit") return unavailable("limit");
   if (c.paths.length === 0) return { value: { ignored: 0 } };
-  // Contract §6 "File facts": a candidate that the channel cannot carry as worktree components refuses with reason `path`.
-  const texts = new Map<string, string>();
-  for (const path of c.paths) {
-    let text: string;
-    try {
-      text = strict.decode(Buffer.from(path, "latin1"));
-    } catch {
-      return unavailable("path");
-    }
-    if (!text.split("/").every(isComponent)) return unavailable("path");
-    texts.set(path, text);
-  }
-  const facts = await requestFacts(ctx.runner, ctx.operationId, w, false, c.paths.map((path) => ({ root: "worktreeRoot", path: texts.get(path)!.split("/") })), ctx.signal);
-  if (!Array.isArray(facts)) return "stop" in facts ? facts : { code: facts.code };
+  const known = await pathFacts(ctx, c.paths);
+  if (!("value" in known)) return known;
+  const { texts, facts } = known.value;
   const sorted = sortFacts(c, facts);
   if (sorted === "unknown") return unavailable("unreadable");
   const counted = new Set(sorted.folders);
@@ -226,21 +213,9 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
   }
   // Feature 010 research.md R2 P18: Git deletes a nested repository in an ignored folder in the way, so it is no replaceable file.
   if (nested.length > 0) {
-    const marks: string[][] = [];
-    for (const path of nested) {
-      let text: string;
-      try {
-        text = strict.decode(Buffer.from(path, "latin1"));
-      } catch {
-        return unavailable("path");
-      }
-      const parts = [...text.split("/"), ".git"];
-      if (!parts.every(isComponent)) return unavailable("path");
-      marks.push(parts);
-    }
-    const repos = await requestFacts(ctx.runner, ctx.operationId, w, false, marks.map((path) => ({ root: "worktreeRoot", path })), ctx.signal);
-    if (!Array.isArray(repos)) return "stop" in repos ? repos : { code: repos.code };
-    const found = nestedVerdict(nested, repos);
+    const repos = await pathFacts(ctx, nested, [".git"]);
+    if (!("value" in repos)) return repos;
+    const found = nestedVerdict(nested, repos.value.facts);
     if (found === "unknown") return unavailable("unreadable");
     if (found === "malformed") return MALFORMED;
     return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", ...found } };

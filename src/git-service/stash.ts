@@ -6,7 +6,7 @@
 
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { nameRefusal, newName, refExists } from "./branch-ops";
-import { isObjectId } from "./commands";
+import { EMPTY_TREE, isObjectId, type ObjectFormat } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { isStop, observePolicy, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
@@ -14,18 +14,16 @@ import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { inTheWayCheck, stashOf, stashValue } from "./switch";
-import { IN_THE_WAY_PATHS, sortFacts } from "./switch-check";
+import { GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe } from "./sync-integrate";
 import { indexState, refKey } from "./sync-review";
-import { isComponent, requestFacts } from "./trust";
-import { changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
+import { changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
 const STASH = "refs/stash";
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const MALFORMED = { code: "MALFORMED_GIT_OUTPUT" } as const;
 const EMPTY = { value: { entries: [] as StashRecord[], complete: true } };
 
@@ -323,45 +321,125 @@ async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Prom
   return missing ? MISSING : { value: null };
 }
 
-// Plan.md D6 step 5 (FR-014). Git restores U with `checkout-index` without `-f` after the tracked merge, so any entry at a path of U, or a non-folder at its leading folder, is in the way.
-// `sortFacts` gives that rule when each path of U is a write and its leading folders are not.
-async function untrackedCheck(ctx: ObserveContext, untracked: string): Promise<Fact<null> | Refused> {
+// One bounded `-z` listing. The record bound counts NUL-ended fields, so a `--raw` record counts twice.
+async function listing(ctx: ObserveContext, args: string[]): Promise<Fact<Uint8Array> | Refused> {
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0 });
-  const step = await stepOf(ctx, stashUntrackedArgs(untracked, ctx.workspace.objectFormat), out);
+  const step = await stepOf(ctx, args, out);
   if (!("exit" in step)) return step;
   if (out.limited) return unavailable("limit");
+  return step.exit.exitCode === 0 ? { value: out.take() } : { code: "GIT_FAILED" };
+}
+
+// git-ls-tree(1) with `-z`: `<mode> SP <type> SP <object> TAB <path>` NUL. `-r` gives no `tree` record. A `commit` record is a gitlink, so it names no blob.
+function untrackedRecords(stdout: Uint8Array, of: ObjectFormat): { blob: string | null; path: string }[] | null {
+  const raw = latin1(stdout);
+  if (raw === "") return [];
+  if (!raw.endsWith("\0")) return null;
+  const out: { blob: string | null; path: string }[] = [];
+  for (const record of raw.slice(0, -1).split("\0")) {
+    const m = /^[0-7]{6} (blob|commit) ([0-9a-f]+)\t([^]+)$/.exec(record);
+    if (m === null || !isObjectId(m[2]!, of)) return null;
+    out.push({ blob: m[1] === "blob" ? m[2]! : null, path: m[3]! });
+  }
+  return out;
+}
+
+function leadingFolders(path: string): string[] {
+  const out: string[] = [];
+  for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) out.push(path.slice(0, at));
+  return out;
+}
+
+// Plan.md D6 step 3 listings: L1 H to W, L2 the index against H (Apply and Pop), L3 the index commit (with `--index`), L4 the Create branch checkout, L5 the records of U.
+interface Listings {
+  hw: RawRecord[];
+  ix: RawRecord[];
+  ic: RawRecord[];
+  co: RawRecord[];
+  ut: { blob: string | null; path: string }[];
+}
+
+// Plan.md D6 step 3c (research.md R18 M1): the blobs that H reaches and Git reads. The walk of step 3b leaves out each object that H reaches.
+// Mode `000000` names no object, and a gitlink names a commit of another repository.
+function blobsOf(l: Listings): string[] {
+  const b = new Set<string>();
+  const side = (mode: string, oid: string) => {
+    if (mode !== "000000" && mode !== GITLINK) b.add(oid);
+  };
+  const changed = new Set(l.hw.map((x) => x.path));
+  const added = new Set(l.hw.filter((x) => x.status === "A").flatMap((x) => leadingFolders(x.path)));
+  for (const x of l.hw) {
+    side(x.srcMode, x.src);
+    side(x.dstMode, x.dst);
+  }
+  for (const x of l.ix) if (changed.has(x.path)) side(x.dstMode, x.dst);
+  // Directory rename detection reads the H blob of a path that the branch deleted from a folder where W adds a file (merge-ort.c `collect_rename_info`).
+  for (const x of l.ix) if (x.status === "D" && leadingFolders(x.path).some((f) => added.has(f))) side(x.srcMode, x.src);
+  for (const x of l.ic) {
+    side(x.srcMode, x.src);
+    side(x.dstMode, x.dst);
+  }
+  for (const x of l.co) side(x.dstMode, x.dst);
+  for (const x of l.ut) if (x.blob !== null) b.add(x.blob);
+  return [...b];
+}
+
+// git-cat-file(1) `--batch-command -Z` `info`: `<oid> missing`, or `<oid> SP <type> SP <size>`. Each answer ends with NUL.
+async function blobsCheck(ctx: ObserveContext, oids: readonly string[]): Promise<Fact<null> | Refused> {
+  if (oids.length === 0) return { value: null };
+  const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
+  const step = await stepOf(ctx, stashTreesArgs(), out, new TextEncoder().encode(oids.map((x) => `info ${x}\0`).join("")));
+  if (!("exit" in step)) return step;
+  if (out.limited) return { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" };
   if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const raw = latin1(out.take());
-  if (raw !== "" && !raw.endsWith("\0")) return MALFORMED;
+  const answers = latin1(out.take()).split("\0");
+  if (answers.pop() !== "" || answers.length !== oids.length) return MALFORMED;
+  for (const [i, answer] of answers.entries()) {
+    if (answer === `${oids[i]} missing`) return MISSING;
+    if (!answer.startsWith(`${oids[i]} blob `) || !/^(?:0|[1-9][0-9]*)$/.test(answer.slice(oids[i]!.length + 6))) return MALFORMED;
+  }
+  return { value: null };
+}
+
+// Plan.md D6 step 5 (FR-014, research.md R18 M2). Git restores U with `checkout-index` without `-f` after its tracked step, also after a conflict or a refused merge.
+// So an entry at a candidate is in the way unless the step removes it (R). A path that the step writes (E) is in the way of a path of U, and a written file is in the way of a leading folder.
+// `seen` holds the step 7 status paths. Paths stay byte strings until the facts request.
+async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean, seen: ReadonlySet<string>): Promise<Fact<null> | Refused> {
   const candidates = new Set<string>();
   const writes = new Set<string>();
-  for (const path of raw === "" ? [] : raw.slice(0, -1).split("\0")) {
-    let text: string;
-    try {
-      text = strict.decode(Buffer.from(path, "latin1"));
-    } catch {
-      return unavailable("path");
-    }
-    // Contract §6 "File facts": a path that the channel cannot carry as worktree components refuses with reason `path`.
-    if (!text.split("/").every(isComponent)) return unavailable("path");
-    for (let at = text.indexOf("/"); at >= 0; at = text.indexOf("/", at + 1)) candidates.add(text.slice(0, at));
-    candidates.add(text);
-    writes.add(text);
+  for (const { path } of l.ut) {
+    for (const folder of leadingFolders(path)) candidates.add(folder);
+    candidates.add(path);
+    writes.add(path);
   }
   if (candidates.size === 0) return { value: null };
   const paths = [...candidates];
-  const facts = await requestFacts(ctx.runner, ctx.operationId, ctx.workspace, false, paths.map((path) => ({ root: "worktreeRoot", path: path.split("/") })), ctx.signal);
-  if (!Array.isArray(facts)) return "stop" in facts ? facts : { code: facts.code };
-  const sorted = sortFacts({ paths, writes }, facts);
+  const known = await pathFacts(ctx, paths);
+  if (!("value" in known)) return known;
+  const sorted = sortFacts({ paths, writes }, known.value.facts);
   if (sorted === "unknown") return unavailable("unreadable");
-  const way = new Set([...sorted.entries, ...sorted.folders]);
-  const found = paths.filter((path) => way.has(path));
+  const hw = new Map(l.hw.map((x) => [x.path, x.status]));
+  const ix = new Set(l.ix.map((x) => x.path));
+  const co = new Map(l.co.map((x) => [x.path, x.status]));
+  // Apply and Pop: the merge result equals W where the index and the working file equal H. Create branch: the checkout leaves the index at H.
+  const removed = (p: string) => (create ? hw.get(p) === "D" || (co.get(p) === "D" && !hw.has(p)) : hw.get(p) === "D" && !ix.has(p) && !seen.has(p));
+  const written = new Map([...l.hw, ...l.co.filter((x) => !hw.has(x.path))].filter((x) => x.status !== "D").map((x) => [x.path, x.dstMode]));
+  const below = new Set([...written.keys()].flatMap(leadingFolders));
+  const entries = new Set(sorted.entries);
+  // Research.md R18 M2-g known limit: a folder at a path of U stays in the way, also when the step empties it.
+  const folders = new Set(sorted.folders);
+  const found = paths.filter((p) => (entries.has(p) && !removed(p)) || folders.has(p) || (writes.has(p) ? written.has(p) || below.has(p) : (written.get(p) ?? GITLINK) !== GITLINK));
   if (found.length === 0) return { value: null };
-  return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: found.slice(0, IN_THE_WAY_PATHS), more: Math.max(0, found.length - IN_THE_WAY_PATHS) } };
+  return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: found.slice(0, IN_THE_WAY_PATHS).map((p) => known.value.texts.get(p)!), more: Math.max(0, found.length - IN_THE_WAY_PATHS) } };
 }
 
-// Plan.md D6 steps 1 to 5 and 7. Create branch takes the same reads (plan.md D7).
-async function applyFacts(ctx: WorkbenchContext, oid: string): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[] }> | Refused> {
+// Plan.md D6 and D7: `index` is true when the apply step passes `--index`. `base` is the commit or the empty tree that the Create branch checkout starts from; null for Apply and Pop.
+type ApplyStep = { index: boolean; base: string | null };
+
+const bytesOf = (x: Fact<Uint8Array> | Refused | null) => (x !== null && "value" in x ? x.value : null);
+
+// Plan.md D6 steps 1 to 5 and 7. Create branch takes the same reads (plan.md D7). `checkout` is the L4 argv, which Create branch also gives to `inTheWayCheck`.
+async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[]; checkout: string[] | null }> | Refused> {
   const list = await stashList(ctx);
   if (!("value" in list)) return list;
   const entry = entryOf(list.value, oid);
@@ -372,22 +450,35 @@ async function applyFacts(ctx: WorkbenchContext, oid: string): Promise<Fact<{ en
   const parts = [e.oid, ...e.parents.slice(0, 3)];
   const objects = await objectsCheck(ctx, parts);
   if (!("value" in objects)) return objects;
+  // `--raw` gives a `U` record for an unmerged path, so the L2 listing runs after this check.
   const index = await conflicted(ctx);
   if (!("value" in index)) return index;
-  if (parts[3] !== undefined) {
-    const way = await untrackedCheck(ctx, parts[3]);
-    if (!("value" in way)) return way;
-  }
-  const status = await applyStatus(ctx);
+  const of = ctx.workspace.objectFormat;
+  const [w, h, i, u] = parts as [string, string, string, string | undefined];
+  const create = step.base !== null;
+  const checkout = step.base === null ? null : changedPathsArgs(step.base, h, of, true);
+  const wave = [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of)];
+  const [reads, status] = await Promise.all([Promise.all(wave.map((args) => (args === null ? null : listing(ctx, args)))), applyStatus(ctx)]);
+  // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads, so it decides first.
+  if (reads.some((x) => x !== null && !("value" in x)) || isDeadlineStop(status)) return firstEnd([...reads, status].map((x) => (x === null || "value" in x ? null : x)), isDeadlineStop)!;
+  const raw = reads.slice(0, 4).map((x) => rawRecords(bytesOf(x) ?? new Uint8Array(), of));
+  const ut = untrackedRecords(bytesOf(reads[4] ?? null) ?? new Uint8Array(), of);
+  if (raw.includes("malformed") || ut === null) return MALFORMED;
+  const [hw, ix, ic, co] = raw as RawRecord[][];
+  const l: Listings = { hw: hw!, ix: ix!, ic: ic!, co: co!, ut };
+  const blobs = await blobsCheck(ctx, blobsOf(l));
+  if (!("value" in blobs)) return blobs;
   if (!("value" in status)) return status;
-  return { value: { entry: e, ...status.value } };
+  const way = await untrackedCheck(ctx, l, create, new Set(status.value.records.map((x) => x.path)));
+  if (!("value" in way)) return way;
+  return { value: { entry: e, ...status.value, checkout } };
 }
 
 // Plan.md O-14: `localChanges` is `parseWorktreeStatus(bytes).tracked > 0`, the records that are no `?` record.
 const tracked = (records: readonly StatusRecord[]) => records.some((x) => x.kind !== "?");
 
 async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): Promise<Observation<ApplyBound>> {
-  const facts = await applyFacts(ctx, p.stash);
+  const facts = await applyFacts(ctx, p.stash, { index: p.restoreIndex, base: null });
   if (!("value" in facts)) return facts;
   const { entry: e, digest, records } = facts.value;
   return { bound: { oid: e.oid, restoreIndex: p.restoreIndex, digest }, plan: { selector: e.selector, message: e.message, localChanges: tracked(records) } };
@@ -424,8 +515,8 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   }
   const of = r.ctx.workspace.objectFormat;
   const ends: StepEnd[] = [];
-  // Plan.md D7: Create branch first runs the 004 checkout of the new branch at H. A failed checkout starts no apply.
-  const checkout = branch === null ? null : await r.step(createSwitchArgs(branch.name, branch.start, of), "branch");
+  // Plan.md D7: Create branch first runs the 004 checkout of the new branch at H, without replace refs (research.md R18 G3). A failed checkout starts no apply.
+  const checkout = branch === null ? null : await r.step(createSwitchArgs(branch.name, branch.start, of, true), "branch");
   if (checkout !== null) ends.push(checkout);
   const switched = checkout === null || checkout.exit?.exitCode === 0;
   const end = switched ? await r.step(stashApplyOidArgs(p.stash, of, "start" in b || b.restoreIndex), "stash-apply") : null;
@@ -460,14 +551,15 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   const refs = changedRefs(r.before.refs, o.refs);
   // Create branch: a new branch or a moved HEAD is an effect, also when the apply failed (004 `switch.ts` outcome).
   const moved = branch !== null && (refs.length > 0 || !Bun.deepEquals(o.head, r.before.head, true));
-  const changed = o.lock || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0 || moved;
+  // Plan.md D8 step 4: a drop with exit 0 removed an entry, also when no read saw which (the position-0 race).
+  const changed = o.lock || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0 || dropExited || moved;
   // Data-model §9 and 004 data-model §3: a drop that did not finish keeps the entry as `kept-not-found`.
   const state = dropped ? "dropped" : unmerged ? "kept-conflicts" : !switched ? "kept-failed-checkout" : !exited ? "kept-failed-apply" : !remove ? "kept" : stale || dropExited ? "kept-stash-changed" : "kept-not-found";
   const paths = changedPaths(pre.value.records, status.value.records);
   const stash = { oid: p.stash, state };
   const applied = exited && !unmerged;
-  // Data-model §9 Pop and Create branch: the list changed before the drop, or another entry left and the reviewed entry stays.
-  const differing = remove && applied && (stale || (dropExited && !dropped));
+  // Data-model §9 Pop and Create branch: the list changed before the drop, or another named entry left and the reviewed entry stays. An empty removal is failed-with-effects (D8 step 4).
+  const differing = remove && applied && (stale || (dropExited && !dropped && removed.length > 0));
   const failed = !switched ? checkout : !exited ? end : ran !== null && !dropExited ? ran.end : null;
   const done = remove ? differing || (applied && dropExited && exact) : applied;
   if (branch !== null) {
@@ -489,18 +581,18 @@ for (const action of ["stash-apply", "stash-pop"] as const) {
 registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
   precheck: (p) => nameRefusal(p.name),
   async observe(ctx, p, { head }) {
-    // Plan.md D7 gives no rule for an unborn HEAD: the in-the-way read compares the commit of HEAD with H.
-    if (head.state === "unborn") return unavailable("unborn");
     const fresh = await newName(ctx, p.name);
     if (!("value" in fresh)) return fresh;
-    const facts = await applyFacts(ctx, p.stash);
+    // Research.md R18 G1: with no HEAD commit, Git's checkout starts from the empty tree (builtin/checkout.c `merge_working_tree`).
+    const base = head.state === "unborn" ? EMPTY_TREE[ctx.workspace.objectFormat] : head.oid;
+    const facts = await applyFacts(ctx, p.stash, { index: true, base });
     if (!("value" in facts)) return facts;
-    const { entry: e, digest, records } = facts.value;
+    const { entry: e, digest, records, checkout } = facts.value;
     // Plan.md D7 (U-5): a tracked record refuses, by the rule of `localChanges`.
     if (tracked(records)) return unavailable("local-changes");
     const start = e.parents[0]!;
-    // Plan.md D7: the in-the-way check of the 004 Discard switch for the checkout from HEAD to H.
-    const way = await inTheWayCheck(ctx, [changedPathsArgs(head.oid, start, ctx.workspace.objectFormat)]);
+    // Plan.md D7: the in-the-way check of the 004 Discard switch for the checkout from `base` to H.
+    const way = await inTheWayCheck(ctx, [checkout!]);
     if (!("value" in way)) return way;
     return { bound: { oid: e.oid, name: p.name, start, digest }, plan: { selector: e.selector, message: e.message, start } };
   },

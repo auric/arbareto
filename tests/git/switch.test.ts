@@ -95,8 +95,10 @@ async function run(service: Service, r: RegistrationResult, payload: object): Pr
 const switchTo = (choice: string, target: object = { ref: TARGET }) => ({ action: "switch", target, choice });
 // The step arguments of the `integrate` policy (plan.md D2), in call order.
 const steps = (service: Service, from = 0) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").map((c) => [...c.arguments]);
-const subcommands = (service: Service, from = 0) => steps(service, from).map((a) => a.slice(1, a[1] === "stash" ? 3 : 2).join(" "));
-const isStep = (call: { arguments: readonly string[] }, ...words: string[]) => words.every((w, i) => call.arguments[i + 1] === w);
+// The step words after the global options. Feature 015 plan.md D3: the drop step has `--no-replace-objects`.
+const commandOf = (a: readonly string[]) => a.slice(a[1] === "--no-replace-objects" ? 2 : 1);
+const subcommands = (service: Service, from = 0) => steps(service, from).map((a) => commandOf(a).slice(0, commandOf(a)[0] === "stash" ? 2 : 1).join(" "));
+const isStep = (call: { arguments: readonly string[] }, ...words: string[]) => words.every((w, i) => commandOf(call.arguments)[i] === w);
 
 caseTest(TASK, "FR-009, FR-010, and SC-001: a clean review has no default choice and gives a token that runWorkbench uses at once; the result equals Git's own checkout on a copy", SHELL, async () => {
   const f = build("switch-clean");
@@ -176,7 +178,7 @@ caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and rea
       expect(response.result!.stash?.state ?? null).toBe(choice === "keep" ? null : "dropped");
       // FR-012: the reapply names S by its object ID, and the drop removes the entry at its reflog position.
       if (choice === "stash") expect(steps(service, from)[2]).toEqual(["--no-lazy-fetch", "stash", "apply", "--index", stashed!]);
-      if (choice !== "keep") expect(steps(service, from).at(-1)).toEqual(["--no-lazy-fetch", "stash", "drop", "--quiet", "stash@{0}"]);
+      if (choice !== "keep") expect(steps(service, from).at(-1)).toEqual(["--no-lazy-fetch", "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
     });
     for (const args of oracle[choice]!) {
       git(o, args);
@@ -608,7 +610,7 @@ caseTest(TASK, "plan.md D3 drop step: with two earlier stashes and a stash pushe
     expect(outcome(response)).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" });
     stash = response.result!.stash!.oid!;
     expect(response.result!.stash).toEqual({ oid: stash, state: "dropped" });
-    expect(steps(service).filter((a) => a[1] === "stash").slice(1)).toEqual([["--no-lazy-fetch", "stash", "apply", "--index", stash], ["--no-lazy-fetch", "stash", "drop", "--quiet", "stash@{1}"]]);
+    expect(steps(service).filter((a) => commandOf(a)[0] === "stash").slice(1)).toEqual([["--no-lazy-fetch", "stash", "apply", "--index", stash], ["--no-lazy-fetch", "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{1}"]]);
   });
   expect(git(f, ["stash", "list", "--format=%H"]).trim().split("\n")).toEqual([external, ...early]);
   git(o, ["stash", "push", "--quiet", "-m", MESSAGE]);
@@ -619,6 +621,32 @@ caseTest(TASK, "plan.md D3 drop step: with two earlier stashes and a stash pushe
   git(o, ["stash", "apply", "--index", stash]);
   git(o, ["stash", "drop", "--quiet", "stash@{1}"]);
   expect(stateOf(f)).toEqual(stateOf(o));
+}, TIMEOUT_MS);
+
+caseTest("T033", "015 research.md R2: with a skipped reflog record above S, the drop takes the position from %gD and removes exactly the entry S", SHELL, async () => {
+  const f = build("switch-dirty");
+  const external: string[] = [];
+  await withSync("t033-skipped-record", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const release = service.runner.holdStart((call) => isStep(call, "stash", "apply"));
+    const requestId = sendRun(service, r, rv.workbenchToken);
+    await until(() => service.runner.calls.some((c) => isStep(c, "stash", "apply")), "held stash apply");
+    for (const n of [1, 2]) {
+      put(f, "a.txt", `external ${n}\n`);
+      git(f, ["stash", "push", "--quiet", "-m", `external ${n}`, "--", "a.txt"]);
+      external.push(oid(f, "refs/stash"));
+    }
+    // Research.md R2 case 1: without its W object, `log -g` skips the record of external 1.
+    rmSync(git(f, ["rev-parse", "--path-format=absolute", "--git-path", `objects/${external[0]!.slice(0, 2)}/${external[0]!.slice(2)}`]).trim());
+    release();
+    const response = await service.response<SwitchResult>(requestId);
+    expect(outcome(response)).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" });
+    const stash = response.result!.stash!.oid!;
+    expect(response.result!.stash).toEqual({ oid: stash, state: "dropped" });
+    expect(steps(service).filter((a) => commandOf(a)[0] === "stash").slice(1)).toEqual([["--no-lazy-fetch", "stash", "apply", "--index", stash], ["--no-lazy-fetch", "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]]);
+  });
+  expect(git(f, ["log", "-g", "-z", "--format=%H%x00%gD", "refs/stash", "--"])).toBe(`${external[1]}\0refs/stash@{0}\0`);
 }, TIMEOUT_MS);
 
 caseTest(TASK, "FR-013 and research.md R21 F8: a remote branch with one, zero, and two mapping refspecs; zero refuses with no-tracking-refspec, and the other new branches and their branch.<name> keys equal Git's own checkout --track on a copy", SHELL, async () => {

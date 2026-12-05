@@ -1018,7 +1018,9 @@ export const sendRun = (s: Service, r: RegistrationResult, workbenchToken: strin
 export const runToken = (s: Service, r: RegistrationResult, workbenchToken: string) => s.response<RunResult>(sendRun(s, r, workbenchToken), RESPONSE_MS);
 export const reviewRun = async (s: Service, r: RegistrationResult, payload: object) => runToken(s, r, (await token(s, r, payload)).workbenchToken);
 export const steps = (s: Service, from = 0, policies = ["integrate"]) => s.runner.calls.slice(from).filter((c) => policies.includes(c.environmentPolicy)).map((c) => [...c.arguments]);
-export const subcommands = (s: Service, from = 0) => steps(s, from).map((a) => a.slice(1, a[1] === "stash" ? 3 : 2).join(" "));
+// Feature 015 plan.md D3: the drop step has `--no-replace-objects` after `--no-lazy-fetch`.
+const commandOf = (a: readonly string[]) => a.slice(a[1] === "--no-replace-objects" ? 2 : 1);
+export const subcommands = (s: Service, from = 0) => steps(s, from).map((a) => commandOf(a).slice(0, commandOf(a)[0] === "stash" ? 2 : 1).join(" "));
 export const confirms = (s: Service) => s.runner.frames.filter((f) => f.type === "confirm");
 export const own = (f: DistroFixture, args: string[], allowExit = [0], dir = f.repo) => gitRun(f.h, dir, args, { allowExit });
 export const switchTo = (choice: string, target: object = { ref: TARGET }) => ({ action: "switch", target, choice });

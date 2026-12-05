@@ -72,7 +72,7 @@ const STEPS: [string, string[], string[]][] = [
   ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", A, "--"]],
   ["stash push", wb.stashPushArgs("topic"), [L, "stash", "push", "--quiet", "-m", "Arbareto: switch to topic"]],
   ["stash apply", wb.stashApplyArgs(S, "sha256"), [L, "stash", "apply", "--index", S]],
-  ["stash drop", wb.stashDropArgs(2), [L, "stash", "drop", "--quiet", "stash@{2}"]],
+  ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
   ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
   ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", A]],
   ["rename", wb.renameArgs("old/name", "new/name"), [L, "branch", "-m", "--end-of-options", "old/name", "new/name"]],

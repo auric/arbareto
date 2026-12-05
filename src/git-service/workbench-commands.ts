@@ -123,12 +123,12 @@ export function stashValueArgs(): string[] {
   return read("rev-parse", "--verify", "-q", "refs/stash");
 }
 
-// Plan.md D3 stash protocol and the drop step. `log.showSignature` would run the signing program (git-config(1)).
+// Plan.md D3 stash protocol. `log.showSignature` would run the signing program (git-config(1)).
 export function stashReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--");
 }
 
-// Feature 015 plan.md D3: research.md R8 shows that a replace ref on W changes `%P`.
+// Feature 015 plan.md D3 and the 004 switch drop step: research.md R8 shows that a replace ref on W changes `%P`.
 export function stashListArgs(): string[] {
   return read("--no-replace-objects", "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae", "-n", String(REFLOG_SCAN_ENTRIES + 1), "refs/stash", "--");
 }
@@ -312,9 +312,11 @@ export function stashApplyArgs(stash: string, objectFormat: ObjectFormat): strin
   return [L, "stash", "apply", "--index", oid(stash, objectFormat)];
 }
 
+// Feature 015 plan.md D3: a branch or a tag named `stash` makes `stash@{n}` ambiguous, and Git then drops nothing (research.md R6).
+// Research.md R8b: under a replace ref on W, `stash drop` exits 128.
 export function stashDropArgs(position: number): string[] {
   if (!Number.isSafeInteger(position) || position < 0) throw new TypeError("stash position refused");
-  return [L, "stash", "drop", "--quiet", `stash@{${position}}`];
+  return [L, "--no-replace-objects", "stash", "drop", "--quiet", `refs/stash@{${position}}`];
 }
 
 export interface StashCreateOptions {

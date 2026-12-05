@@ -4,7 +4,7 @@
 // Feature 004 contract Δ3 `switch`, plan.md D3, data-model §3, and spec FR-009 to FR-013.
 // Discard never passes `--force`. Each stash step names S by its object ID, and fresh reads decide every outcome.
 
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_COMMIT_OBJECT_BYTES, REFLOG_SCAN_ENTRIES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_COMMIT_OBJECT_BYTES, REFLOG_SCAN_ENTRIES, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { nameRefusal, newName, refExists } from "./branch-ops";
 import { batchCommandArgs, isObjectId, isOneLevelRefName, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
@@ -17,8 +17,8 @@ import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { indexState, readOut, refKey } from "./sync-review";
 import { isComponent, requestFacts } from "./trust";
-import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
-import { oidList, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
+import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashListArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
+import { oidList, parseStashList, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 export const STASH_REMEDY_TEXT = "The stash keeps the changes. This command applies them again.";
@@ -78,6 +78,18 @@ async function stashEntries(ctx: ObserveContext): Promise<Fact<{ oids: string[];
   if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
   const oids = oidList(out.take(), ctx.workspace.objectFormat);
   return oids === null ? MALFORMED : { value: { oids, complete: !out.limited } };
+}
+
+// Feature 015 research.md R2: `log -g` skips unreadable records, so only `%gD` gives the position that `stash drop` counts.
+async function stashPositions(ctx: ObserveContext): Promise<Fact<{ entries: { oid: string; position: number }[]; complete: boolean }>> {
+  const out = createCollector({ maxBytes: STASH_LISTING_BYTES });
+  const step = await stepOf(ctx, stashListArgs(), out);
+  if (!("exit" in step)) return step;
+  // Contract §5: a reached bound stops the process, so its exit status proves nothing.
+  if (out.limited) return { code: "OUTPUT_LIMIT", reason: "STASH_LISTING_BYTES" };
+  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
+  const list = parseStashList(out.take(), ctx.workspace.objectFormat);
+  return list === null ? MALFORMED : { value: list };
 }
 
 // git-cat-file(1) `commit` prints the raw object. The header line after `tree` names the first parent.
@@ -358,8 +370,8 @@ registerWorkbenchAction("switch", {
         } else if (!ok) kept = "failed-checkout";
         if (applied) {
           // Plan.md D3 drop step: the one reflog entry n whose object ID is S.
-          const entries = await stashEntries(ctx);
-          const at = "value" in entries && entries.value.complete ? entries.value.oids.flatMap((oid, n) => (oid === stashed ? [n] : [])) : [];
+          const entries = await stashPositions(ctx);
+          const at = "value" in entries && entries.value.complete ? entries.value.entries.flatMap((e) => (e.oid === stashed ? [e.position] : [])) : [];
           const drop = at.length === 1 ? await step(stashDropArgs(at[0]!), "switch-drop") : null;
           if (drop?.exit?.exitCode !== 0) kept = "not-found";
           done = ok && kept === null;

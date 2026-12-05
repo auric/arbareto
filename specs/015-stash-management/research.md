@@ -252,8 +252,12 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R14 Blame with a stash listing
 
-- Status: Open (code check in task T034).
+- Status: Verified by a code read (T034, 2026-12-05).
 - Probe: read `readBlame` `BlameCommitFile` at WP3 time. Record whether it needs only the retained listing. If not, the stash details hide Blame (no new code).
+- Fact: a `BlameCommitFile` source (`envelope.ts:459`) needs only the retained listing. `readBlame` (`session.ts:973-978`) takes the listing and the row through `commitChanges.entry` (`commit-changes.ts:469-477`, `:570`). The target is `listing.oid` and the row path, or `listing.base` for a `D` row. No step calls `views.commitTarget` or reads served History rows.
+- Fact: the blame steps (`blame.ts:207`, `:309`) read Git only. `topologyPaths` (`blame.ts:195`, `history-view.ts:146`) reads the shallow and grafts paths from Git, not the History view.
+- Fact: the `untracked` listing keeps the empty tree as its base (`commit-changes.ts:409`, `:455`), so `listing.base` is never null for it. All its rows are added, so no `D` row reads the base.
+- Decision: the stash details keep Blame. Plan.md D5 needs no hidden Blame.
 
 ### R15 Group render
 

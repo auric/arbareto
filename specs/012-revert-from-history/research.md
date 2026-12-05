@@ -1943,6 +1943,19 @@ Result: the user reruns at 225% and 150% Text size were red at `history-revert-p
 - DOM test: `workbench-views.test.tsx` "D16: a row as wide as the window gets the menu below the row" gives the row and the menu set sizes. A control without the prop turned it red (`inline-end`, not `bottom`).
 - Open: the user reruns the cases at 150% and 225% Text size on a new copy with the fix.
 
+### T045 user reruns on copy m5 (2026-12-05)
+
+Result: 150% and the contrast theme were green. 225% was red at `history-revert-packaged.test.ts:767`, because the old check required every menu item inside the window at once. The test now checks each item when the keyboard highlights it.
+
+- Copy m5: built from 40b16800, `arbareto.exe` SHA-256 28ebf22b….
+- 225%: the row menu scrolled, and item 5 lay below the window.
+- Static finding (investigator, not measured): at 225% no placement shows the whole menu. Its natural height is about 759 px in a window of about 800 px.
+- Base UI 1.9.0 scrolls the highlighted item into view (floating-ui-react `useListNavigation.js`). So a scrolling menu stays usable by keyboard (spec SC-012).
+- Rule: a menu taller than the space beside its row scrolls (004 plan.md D16 "Action menu").
+- Test change: the text size case opens the row menu with Shift+F10 and moves with ArrowDown through the five items. For each item, the popup lies inside the window, and the item lies inside the popup and the window. Each step prints a `GEOMETRY` line with the popup, item, and row boxes, `data-side`, and the scroll values.
+- Finding (probe on copy m5): after Shift+F10, the first item has the DOM focus, but no item has `data-highlighted`. The first ArrowDown highlights the first item. So the test presses ArrowDown for the first item only when no item has the highlight. It waits until the focused item and the highlighted item have the same label.
+- Proof on copy m5 at 100% Text size, with temporary mutations: the 225% case ran at 100%, and CSS capped the menu at 120 px (`scrollHeight` 195, `clientHeight` 120). Sim: 1 pass, `scrollTop` went from 0 to 71.2, and each item was inside. Control with an empty `Element.prototype.scrollIntoView`: 1 fail, `scrollTop` stayed 0, and the last two items were outside. Log: local scratch `t045-scroll`.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

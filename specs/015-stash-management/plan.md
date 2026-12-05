@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: a draft mockup exists in local scratch (`stash-mockup`, version 3 of 2026-12-04, 22 boards, checked against the probe facts). Task T004 made it for D5, D10, and M1 to M10. The user reviewed it on 2026-12-04 and accepted every recommended answer (T005). The approved texts are in "Texts" (D16, T006). The texts in its last subsection wait for the user's review.
+**Mockup**: a draft mockup exists in local scratch (`stash-mockup`, version 3 of 2026-12-04, 22 boards, checked against the probe facts). Task T004 made it for D5, D10, and M1 to M10. The user reviewed it on 2026-12-04 and accepted every recommended answer (T005). The approved texts are in "Texts" (D16, T006). The user approved the texts in its last subsection on 2026-12-05.
 
 **Base**: HEAD b4a2aa2a. It holds main 61493bc5, the 015 spec, all 012 code, and constitution 4.1.0 (merge of 012 into 015). Every file:line citation in this plan is for b4a2aa2a. research.md R0 lists the citations that changed from the design draft.
 
@@ -343,7 +343,7 @@ Frontend DOM tests (`tests/contracts/stash-*.test.tsx`): group keys and roving f
 
 ### D16 Texts (FR-034)
 
-- Every visible text comes from plan.md. The user approved the mockup texts on 2026-12-04 (local scratch `stash-mockup`). T006 records them in "Texts" below (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes). `stash/texts.ts` copies plan.md word for word. The trust dialog sentence of D13 is one of these texts. Its wording, the two other gap texts, the drafts for the states that no board shows, and the 5 close prompt names wait for the user's review ("Texts", last subsection).
+- Every visible text comes from plan.md. The user approved the mockup texts on 2026-12-04 (local scratch `stash-mockup`). T006 records them in "Texts" below (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes). `stash/texts.ts` copies plan.md word for word. The trust dialog sentence of D13 is one of these texts. The user approved its wording, the two other gap texts, the texts for the states that no board shows, and the 5 close prompt names on 2026-12-05 ("Texts", last subsection).
 - Refusal texts reuse the existing app texts where the reason is the same (`name-exists`, `invalid-name`, `reserved-name`, `unborn`, `message-size`, `CONFLICTED`, `OPERATION_IN_PROGRESS`). `UNTRACKED_IN_WAY` uses the new approved texts.
 
 ### Invariants
@@ -391,6 +391,7 @@ The user reviewed the T004 mockup (local scratch `stash-mockup`, `review.html` v
 - U-7 Non-stash-like entries (fewer than 2 parents). Decided: option (a). There is no Drop for such an entry. The row shows. Apply, Pop, Create branch from stash…, and Drop stash… stay focusable and state the reason `not-stash-like` (FR-006). Copy commit ID works. R7 (verified Windows and WSL): Git refuses `stash drop refs/stash@{n}` for such an entry and changes nothing. Cost: the app cannot remove such an entry; the user runs `git reflog delete` outside the app. Rejected: option (b), `git reflog delete --updateref --rewrite refs/stash@{n}` (R7b).
 - O-10 Missing object. Decided: option A. `UNKNOWN_TARGET` gains the reason `missing-object` with its own text (D1, D6 step 3). Task T022 adds it to the contract tests.
 - D13 trust sentence. Decided: option A, a new trust action `stash` with its own sentence (Texts, trust dialog).
+- Texts of T006. Decided on 2026-12-05: the user replied "stash texts OK". This approves every text in "Texts that no board shows", N10, N11, the gap texts, the 5 close prompt names, items 19 to 22, and the FR-040 list limit (`STASH_LISTING_BYTES`, 8 MiB).
 
 Mockup questions, all decided on 2026-12-04 as drawn:
 
@@ -405,7 +406,7 @@ Mockup questions, all decided on 2026-12-04 as drawn:
 - M9 The empty and limit texts as drawn.
 - M10 The FR-019 remedy "Apply again without the staged state" is a button in the outcome.
 
-Text gaps. The main session decided them under the same reply (tasks.md T005 note). The user has not seen their wording, so it is pending ("Texts", last subsection):
+Text gaps. The main session decided them under the same reply (tasks.md T005 note). The user approved their wording on 2026-12-05 ("Texts", last subsection):
 
 1. Board 13 had no outcome for a push that stored an entry, failed, and changed working files (D4 failed-with-effects, `workingUnchanged` false). "Texts" adds one.
 2. The board 20 sentence named only stash and apply. The trust action `stash` covers all five actions (D10, D13), so the sentence names all five.
@@ -413,7 +414,7 @@ Text gaps. The main session decided them under the same reply (tasks.md T005 not
 
 ## Texts
 
-Approved on 2026-12-04 (U-1 to U-7, M1 to M10, D13, O-10). The main session wrote the wording of the three text gaps; the user has not seen it, so it is pending (last subsection). `stash/texts.ts` copies each text word for word. Braces stand for values: `{selector}` is the `%gd` text, `{short ID}` the 12-character commit ID, `{commit ID}` the full ID, `{n}` a count, `{paths}` the first 100 paths, one per line. "Existing" marks an app text that 015 reuses unchanged; the file is named.
+Approved on 2026-12-04 (U-1 to U-7, M1 to M10, D13, O-10). The main session wrote the wording of the three text gaps; the user approved it on 2026-12-05 (last subsection). `stash/texts.ts` copies each text word for word. Braces stand for values: `{selector}` is the `%gd` text, `{short ID}` the 12-character commit ID, `{commit ID}` the full ID, `{n}` a count, `{paths}` the first 100 paths, one per line. "Existing" marks an app text that 015 reuses unchanged; the file is named.
 
 Not listed: window chrome (Cancel, Close, Fetch, and the group names of other features), the 005 details labels ID, Author, Date, and Parents, and the 010 History row items. They stay as they are.
 
@@ -466,7 +467,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Note under "Stash staged changes only" when checked | `The unstaged changes stay in the working files.` | board 10 |
 | Submodule note (FR-037) | `Submodule changes stay in place.` | board 10 |
 | Button, with the key text `Ctrl+Enter` | `Stash` | spec US1; key text existing, `keyboard/shortcuts.ts:193` |
-| Reason `nothing-to-stash` | `Nothing to stash. Untracked files go into a stash only with "Include untracked files".` | text gap 3 (replaces the two board 11 drafts); wording pending (T006) |
+| Reason `nothing-to-stash` | `Nothing to stash. Untracked files go into a stash only with "Include untracked files".` | text gap 3 (replaces the two board 11 drafts); wording approved by the user (2026-12-05) |
 | Reason `nothing-staged` | `No staged change to stash.` | board 11 |
 | Reason `unborn` | `The current branch has no commit yet. Git can stash only after the first commit.` | existing, `branches/texts.ts:72` |
 | Reason `CONFLICTED` | `Resolve the {n} conflicted files first.` | existing, `integrate/texts.ts:68` |
@@ -546,7 +547,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Stash, a submodule change remains (FR-037), appended | `Submodule changes stay in place.` | board 13 |
 | Stash, no new entry | `Nothing to stash.` | board 13 |
 | Stash, failed after it stored an entry, working files unchanged | `Git stopped after it stored {selector} ({short ID}). The working files did not change.` | board 13 |
-| Stash, failed after it stored an entry, working files changed | `Git stopped after it stored {selector} ({short ID}). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.` | text gap 1; wording pending (T006) |
+| Stash, failed after it stored an entry, working files changed | `Git stopped after it stored {selector} ({short ID}). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.` | text gap 1; wording approved by the user (2026-12-05) |
 | Apply, intended | `Applied {selector}: {n} files changed. The entry stays in the list.` | board 13 |
 | Pop, intended | `Popped {selector}: {n} files changed. The entry left the list.` | board 13 |
 | Apply or Pop with conflicts | `Applied {selector} with {n} conflicted files. The entry {short ID} stays in the list.` | board 13 |
@@ -572,7 +573,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 |---|---|---|
 | Instruction | `Do you trust this repository?` | existing, `dialogs.rs` `TRUST_INSTRUCTION` |
 | Body, first sentence | `This repository has its own programs.` | existing, `dialogs.rs` `trust_confirmation` |
-| Body, `stash` sentence | `Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.` | text gap 2 (D13 option A); wording pending (T006) |
+| Body, `stash` sentence | `Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.` | text gap 2 (D13 option A); wording approved by the user (2026-12-05) |
 | Advice | `Trust it if you or your team set it up. Do not trust a folder from an unknown source, such as a downloaded archive.` | existing, `dialogs.rs` `TRUST_ADVICE` |
 
 ### Rejected board texts (not used)
@@ -584,47 +585,47 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 - D13 option B: `Git runs them for the actions that need them.`
 - The board 20 option A draft `Git runs them when you stash changes or apply a stash.` Text gap 2 replaces it.
 
-### Texts that no board shows (drafts, T006 stays open)
+### Texts that no board shows (approved 2026-12-05)
 
-The boards draw no text for these visible states. Each text below is "Draft, pending the user's review (2026-12-04)". WP2 and WP6 copy a text only after the user approves it; T006 then closes. Placeholders follow the legend of "Texts"; `{branch}` is the new branch name.
+The boards draw no text for these visible states. Each text below is "Approved by the user (2026-12-05)". T006 is done. Placeholders follow the legend of "Texts"; `{branch}` is the new branch name.
 
 | State | Draft text | Reuse source | Status |
 |---|---|---|---|
-| N1. `stash-duplicate` (D6 step 1) | `The stash list holds this entry more than once. Arbareto cannot pick one. Nothing changed.` | "Nothing changed." as in the approved `absent` text | Draft, pending the user's review (2026-12-04) |
-| N2. `limit` for an action (D6): the OID is absent from an incomplete list, or a parent-3 or object read is over its bound | `This entry is too large to check, or it is not among the newest 10,000 entries. Nothing changed.` | "10,000 entries" as in the approved limit text | Draft, pending the user's review (2026-12-04) |
-| N3. `path`: a parent-3 path that the channel cannot carry (D6 step 5) | `This path name is not supported.` then `Nothing changed.` | existing, word for word, `resolve/texts.ts:47` and `history/CommitChanges.tsx:54` | Draft, pending the user's review (2026-12-04) |
-| N4. More than 100 paths in an `UNTRACKED_IN_WAY` list or a result path list (FR-018), after the list | `1 more path does not show.` or `{n} more paths do not show.` | existing, word for word, first sentence of `inTheWayTail`, `history/commit-texts.ts:66`. Its second sentence "Move or delete them first." fits in-the-way lists only, so 015 leaves it out. | Draft, pending the user's review (2026-12-04) |
-| N5. Create branch, `UNTRACKED_IN_WAY` of the checkout check (D7): summary, body then `{paths}`, remedy | `Untracked files are in the way.` / `These untracked paths are in the way of the switch to {short ID}:` / `Move or delete these files, then try again.` | summary and remedy approved (boards 04, 16); body after the 010 lead `inTheWayLead`, `history/commit-texts.ts:65` | Draft, pending the user's review (2026-12-04) |
-| N6. Stash, differing effects: another writer changed `refs/stash` (D4, data-model §9) | `The stash list changed during the stash, so Arbareto cannot name the new entry. Check the Stashes list.` | form of the 004 text `branches/texts.ts:181` ("The stash list changed during the switch, …") | Draft, pending the user's review (2026-12-04) |
-| N7. Apply or Pop, failed with effects (`kept-failed-apply`, D6) | `Git stopped after it changed {n} files. The entry {short ID} stays in the list. Check the changes in the Commit view.` | "Git stopped after it …" and "Check the changes in the Commit view." as in the text gap 1 outcome | Draft, pending the user's review (2026-12-04) |
-| N8a. Create branch, the switch failed (`kept-failed-checkout`, data-model §9) | `Git did not switch. The entry {short ID} stays in the list.` | first sentence word for word, 004 `branches/texts.ts:179` | Draft, pending the user's review (2026-12-04) |
-| N8b. Create branch, the apply failed after the switch (`kept-failed-apply`, data-model §9) | `Created {branch} and switched to it. Git stopped during the apply. The entry {short ID} stays in the list. Check the changes in the Commit view.` | form of the approved Create branch outcome; last sentence as D7 | Draft, pending the user's review (2026-12-04) |
-| N9. Pop or Create branch, Cancel between the apply and the drop (D12) | Pop: `Applied {selector}: {n} files changed. You cancelled before the drop, so the entry {short ID} stays in the list.` Create branch: `Created {branch} and applied {selector}. You cancelled before the drop, so the entry {short ID} stays in the list.` | form of the approved "Pop, the list changed before the drop" outcome | Draft, pending the user's review (2026-12-04) |
-| N10. Stashes group, `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` | `The stash list is larger than this version can show.` | form of `REF_LISTING_BYTES` (`refs/ReferencesSidebar.tsx:42`) and `WORKTREE_LISTING_BYTES` (`worktrees/texts.ts:25`) | Draft, pending the user's review (2026-12-05) |
-| N11. Details dock of an entry with fewer than 2 parents, in place of the three lists | `This entry is not a stash commit. It has no index commit.` | the approved `not-stash-like` text, word for word (board 07) | Draft, pending the user's review (2026-12-05) |
+| N1. `stash-duplicate` (D6 step 1) | `The stash list holds this entry more than once. Arbareto cannot pick one. Nothing changed.` | "Nothing changed." as in the approved `absent` text | Approved by the user (2026-12-05) |
+| N2. `limit` for an action (D6): the OID is absent from an incomplete list, or a parent-3 or object read is over its bound | `This entry is too large to check, or it is not among the newest 10,000 entries. Nothing changed.` | "10,000 entries" as in the approved limit text | Approved by the user (2026-12-05) |
+| N3. `path`: a parent-3 path that the channel cannot carry (D6 step 5) | `This path name is not supported.` then `Nothing changed.` | existing, word for word, `resolve/texts.ts:47` and `history/CommitChanges.tsx:54` | Approved by the user (2026-12-05) |
+| N4. More than 100 paths in an `UNTRACKED_IN_WAY` list or a result path list (FR-018), after the list | `1 more path does not show.` or `{n} more paths do not show.` | existing, word for word, first sentence of `inTheWayTail`, `history/commit-texts.ts:66`. Its second sentence "Move or delete them first." fits in-the-way lists only, so 015 leaves it out. | Approved by the user (2026-12-05) |
+| N5. Create branch, `UNTRACKED_IN_WAY` of the checkout check (D7): summary, body then `{paths}`, remedy | `Untracked files are in the way.` / `These untracked paths are in the way of the switch to {short ID}:` / `Move or delete these files, then try again.` | summary and remedy approved (boards 04, 16); body after the 010 lead `inTheWayLead`, `history/commit-texts.ts:65` | Approved by the user (2026-12-05) |
+| N6. Stash, differing effects: another writer changed `refs/stash` (D4, data-model §9) | `The stash list changed during the stash, so Arbareto cannot name the new entry. Check the Stashes list.` | form of the 004 text `branches/texts.ts:181` ("The stash list changed during the switch, …") | Approved by the user (2026-12-05) |
+| N7. Apply or Pop, failed with effects (`kept-failed-apply`, D6) | `Git stopped after it changed {n} files. The entry {short ID} stays in the list. Check the changes in the Commit view.` | "Git stopped after it …" and "Check the changes in the Commit view." as in the text gap 1 outcome | Approved by the user (2026-12-05) |
+| N8a. Create branch, the switch failed (`kept-failed-checkout`, data-model §9) | `Git did not switch. The entry {short ID} stays in the list.` | first sentence word for word, 004 `branches/texts.ts:179` | Approved by the user (2026-12-05) |
+| N8b. Create branch, the apply failed after the switch (`kept-failed-apply`, data-model §9) | `Created {branch} and switched to it. Git stopped during the apply. The entry {short ID} stays in the list. Check the changes in the Commit view.` | form of the approved Create branch outcome; last sentence as D7 | Approved by the user (2026-12-05) |
+| N9. Pop or Create branch, Cancel between the apply and the drop (D12) | Pop: `Applied {selector}: {n} files changed. You cancelled before the drop, so the entry {short ID} stays in the list.` Create branch: `Created {branch} and applied {selector}. You cancelled before the drop, so the entry {short ID} stays in the list.` | form of the approved "Pop, the list changed before the drop" outcome | Approved by the user (2026-12-05) |
+| N10. Stashes group, `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` | `The stash list is larger than this version can show.` | form of `REF_LISTING_BYTES` (`refs/ReferencesSidebar.tsx:42`) and `WORKTREE_LISTING_BYTES` (`worktrees/texts.ts:25`) | Approved by the user (2026-12-05) |
+| N11. Details dock of an entry with fewer than 2 parents, in place of the three lists | `This entry is not a stash commit. It has no index commit.` | the approved `not-stash-like` text, word for word (board 07) | Approved by the user (2026-12-05) |
 
-Close prompt names (shell, `close.rs` `name`, D13). The prompt reads "{name} is running. Arbareto cannot guarantee a rollback if you interrupt it. The repository can keep a part of the change." (existing; test at `close.rs:636`). Each name is "Draft, pending the user's review (2026-12-04)".
+Close prompt names (shell, `close.rs` `name`, D13). The prompt reads "{name} is running. Arbareto cannot guarantee a rollback if you interrupt it. The repository can keep a part of the change." (existing; test at `close.rs:636`). Each name is "Approved by the user (2026-12-05)".
 
 | Action | Draft name | Reuse source | Status |
 |---|---|---|---|
-| `stash-push` | `Stash changes` | approved toolbar text (board 08) | Draft, pending the user's review (2026-12-04) |
-| `stash-apply` | `Apply stash` | none; form of the 010 name `Revert commit` (`close.rs:285`) | Draft, pending the user's review (2026-12-04) |
-| `stash-pop` | `Pop stash` | none; same form | Draft, pending the user's review (2026-12-04) |
-| `stash-drop` | `Drop stash` | approved Drop dialog button (spec FR-021) | Draft, pending the user's review (2026-12-04) |
-| `stash-branch` | `Create branch from stash` | approved menu item without the ellipsis (spec FR-004) | Draft, pending the user's review (2026-12-04) |
+| `stash-push` | `Stash changes` | approved toolbar text (board 08) | Approved by the user (2026-12-05) |
+| `stash-apply` | `Apply stash` | none; form of the 010 name `Revert commit` (`close.rs:285`) | Approved by the user (2026-12-05) |
+| `stash-pop` | `Pop stash` | none; same form | Approved by the user (2026-12-05) |
+| `stash-drop` | `Drop stash` | approved Drop dialog button (spec FR-021) | Approved by the user (2026-12-05) |
+| `stash-branch` | `Create branch from stash` | approved menu item without the ellipsis (spec FR-004) | Approved by the user (2026-12-05) |
 
-Gap texts with pending wording. The main session decided these three gaps; the user has not seen the wording. Each is "Draft, pending the user's review (2026-12-04)":
+Gap texts. The main session decided these three gaps; the user approved the wording on 2026-12-05. Each is "Approved by the user (2026-12-05)":
 
 - Text gap 1, Stash failed after it stored an entry, working files changed: `Git stopped after it stored {selector} ({short ID}). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.`
-- Text gap 2, trust dialog `stash` sentence: `Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.` The decision (a new `stash` sentence, D13 option A) is approved; the wording is not. T025 pins it in a `dialogs.rs` test, so a wording change reopens T025 and T026.
+- Text gap 2, trust dialog `stash` sentence: `Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.` The decision (a new `stash` sentence, D13 option A) and the wording are approved. T025 pins it in a `dialogs.rs` test, so a wording change reopens T025 and T026.
 - Text gap 3, reason `nothing-to-stash`: `Nothing to stash. Untracked files go into a stash only with "Include untracked files".`
 
-Texts 19 to 22 come from the main-session decisions O-16, O-17, and O-18. Each is "Draft, pending the user's review (2026-12-04)":
+Texts 19 to 22 come from the main-session decisions O-16, O-17, and O-18. Each is "Approved by the user (2026-12-05)":
 
-- Item 19, Stash panel note when the plan `ignoredReplaced` is above 0 (O-16): `Git replaces 1 ignored file with the file of the current commit.` or `Git replaces {n} ignored files with the files of the current commit.` Form of the 010 text `RESET.hardIgnored` (`history/commit-texts.ts:70`). The push plan holds no commit ID, so "the current commit" replaces `{short ID}`. Draft, pending the user's review (2026-12-04).
-- Item 20, Pop or Create branch outcome when another entry left the list and the reviewed entry stays (state `kept-stash-changed`, `removed` not empty; O-18), then the command: `Git removed another entry: {short ID}. To store it again, run` One line per removed entry. Form of the approved Drop text "Git removed another entry too: {short ID}. To store it again, run" (Outcomes), without "too". Draft, pending the user's review (2026-12-04).
-- Item 21, Create branch outcome, the list changed before the drop (`kept-stash-changed`): `Created {branch} and applied {selector}: {n} files changed. The stash list changed before the drop, so the entry {short ID} stays in the list.` Form of the approved Pop text "Pop, the list changed before the drop" (Outcomes), with the Create branch subject. Draft, pending the user's review (2026-12-04).
-- Item 22, remedy line for a removed entry when `command` is null (a WSL Git, or the quoting refused a value; O-17): `To store it again, run git stash store {commit ID} in this repository.` It holds the approved text `git stash store {commit ID}` (Outcomes, "Drop remedy command") as plain text. It replaces the remedy lead and the command of the Drop outcome and of item 20. Only this null case shows the approved command text. A Windows Git shows the copyable 004 form of data-model §8, as `BranchActions.tsx:612-617` does. Draft, pending the user's review (2026-12-04).
+- Item 19, Stash panel note when the plan `ignoredReplaced` is above 0 (O-16): `Git replaces 1 ignored file with the file of the current commit.` or `Git replaces {n} ignored files with the files of the current commit.` Form of the 010 text `RESET.hardIgnored` (`history/commit-texts.ts:70`). The push plan holds no commit ID, so "the current commit" replaces `{short ID}`. Approved by the user (2026-12-05).
+- Item 20, Pop or Create branch outcome when another entry left the list and the reviewed entry stays (state `kept-stash-changed`, `removed` not empty; O-18), then the command: `Git removed another entry: {short ID}. To store it again, run` One line per removed entry. Form of the approved Drop text "Git removed another entry too: {short ID}. To store it again, run" (Outcomes), without "too". Approved by the user (2026-12-05).
+- Item 21, Create branch outcome, the list changed before the drop (`kept-stash-changed`): `Created {branch} and applied {selector}: {n} files changed. The stash list changed before the drop, so the entry {short ID} stays in the list.` Form of the approved Pop text "Pop, the list changed before the drop" (Outcomes), with the Create branch subject. Approved by the user (2026-12-05).
+- Item 22, remedy line for a removed entry when `command` is null (a WSL Git, or the quoting refused a value; O-17): `To store it again, run git stash store {commit ID} in this repository.` It holds the approved text `git stash store {commit ID}` (Outcomes, "Drop remedy command") as plain text. It replaces the remedy lead and the command of the Drop outcome and of item 20. Only this null case shows the approved command text. A Windows Git shows the copyable 004 form of data-model §8, as `BranchActions.tsx:612-617` does. Approved by the user (2026-12-05).
 
 ## Open items and assumptions (unverified)
 
@@ -671,11 +672,11 @@ Stash of paths, hunks, or ignored files; Clear all; rename; export and import (`
 | WP0 | specs/015 plan.md, research.md, data-model.md, contracts/operations.md, quickstart.md, tasks.md; the D14 notes (T003); the mockup update (T004); the user review (T005); the approved texts and decisions in plan.md (T006) | none | implementer; mockup: frontend-implementer with the `arbareto-ux` skill, no code |
 | WPR | R1 to R11, R13, R16, R17 probe scripts and records (local scratch); research.md facts | WP0 documents (not the review) | scout (Windows); scout (WSL, alone on the host) |
 | WP1 | `envelope.ts`, `operations.ts`, `errors.ts`, `channel.ts`, schemas, `tests/contracts/stash-contract.test.ts` | T005, WPR | implementer |
-| WP2 | `ipc.rs`, `lib.rs`, `schema.rs`, `dialogs.rs`, `close.rs` and their tests; for the `readStashes` name (D13): `build.rs`, `capabilities/main.json`, the permission file, `operations.ts`, `envelope.ts`, schemas, `bridge.ts`, `bridge.test.ts`, and the `session.ts` handler key | WP1; T078 (the `readStashes` name) needs only T024; T025 and T026 need T006 (trust sentence wording, close prompt names) | implementer (local Rust) |
+| WP2 | `ipc.rs`, `lib.rs`, `schema.rs`, `dialogs.rs`, `close.rs` and their tests; for the `readStashes` name (D13): `build.rs`, `capabilities/main.json`, the permission file, `operations.ts`, `envelope.ts`, schemas, `bridge.ts`, `bridge.test.ts`, and the `session.ts` handler key | WP1; T078 (the `readStashes` name) needs only T024; T025 and T026 need T006 (done 2026-12-05: trust sentence wording, close prompt names) | implementer (local Rust) |
 | WP3 | `workbench-commands.ts` (list, create, apply, only-reached, objects args), `workbench-parsers.ts` (`parseStashList`, `statusCounts`, `statusRecords`), `stash.ts` (readStashes, targets), `session.ts` (the `readStashes` handler), `tests/git/stash-list.test.ts`, parser unit tests | WP1, T078 (operation name) | implementer |
 | WP4 | `history-view.ts`, `history-topology.ts`, `history-search.ts`, `tests/git/history-stash.test.ts`, topology unit test | WP3 | implementer-xhigh |
 | WP5 | `stash.ts` handlers, exports in `switch.ts` and `commit-actions.ts`, `workbench-review.ts` (STALE_REASONS, `stashCheckpoint` seam), `tests/git/stash-push`, `-apply`, `-drop`, `-branch`, `-races`, `-refusals`, `-hooks` tests | WP3 | implementer-xhigh |
-| WP6 | `src/frontend/stash/*`, `Workbench.tsx`, `CommitChanges.tsx` (list and diff split, D5), `CommitActions.tsx`, `ReferencesSidebar.tsx` (comment), `trust/ask.ts`, `state/requests.ts`, `tests/contracts/stash-*.test.tsx` | WP5, T006 | frontend-implementer |
+| WP6 | `src/frontend/stash/*`, `Workbench.tsx`, `CommitChanges.tsx` (list and diff split, D5), `CommitActions.tsx`, `ReferencesSidebar.tsx` (comment), `trust/ask.ts`, `state/requests.ts`, `tests/contracts/stash-*.test.tsx` | WP5, T006 (done 2026-12-05) | frontend-implementer |
 | WP7 | `tests/windows/stash-packaged.test.ts`, `tests/windows/stash-perf.test.ts`; R12 and R15 on the app copy | WP2, WP6 | implementer writes; scout runs |
 | WP8 | `tests/wsl/stash-wsl.test.ts` | WP5 | implementer (WSL runs alone) |
 | WP9 | README Features, CHANGELOG section, quickstart evidence, tick map; analyze and converge | WP7, WP8 | implementer |

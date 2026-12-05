@@ -54,6 +54,10 @@ The main session showed the T004 mockup (local scratch `stash-mockup`, `review.h
 - Q: Do you approve the draft texts and the D13 trust sentence? → Confirmed by the user on 2026-12-04 ("do recommendations"): Yes, as shown on the boards, with option A of D13 (a new trust action `stash` with its own sentence).
 - Text gaps: the main session decided three gaps under the same reply. These are not the user's own words. (1) Board 13 gains an outcome text for a push that stored an entry, failed, and changed working files. (2) The trust sentence names all five actions, because the trust action `stash` covers them (plan.md D10, D13). (3) `nothing-to-stash` keeps one text that also covers the case "only untracked files changed". The separate board 11 text goes, and the contract does not change.
 
+### Session 2026-12-05
+
+- Q: Are the draft stash texts, N10, N11, and the FR-040 list limit approved? → A: Yes ("stash texts OK").
+
 ## User Scenarios & Testing *(mandatory)*
 
 Today the user can stash only through two flows. The 004 switch offers "Stash and reapply", and the 004 rebase offers Autostash. No view lists the stash entries. The References sidebar hides the stash (001 FR-056, 004 Scope Boundaries). History shows only the newest entry through `refs/stash` (002 FR-047). That row also pulls in the index commit and the untracked-files commit of the entry. `docs/project-brief.md` puts stash create, inspect, apply, pop, and drop in the daily-use scope. Git Extensions offers stash all, stash staged, a stash list, apply, pop, and drop.
@@ -282,7 +286,7 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-037**: A stash action MUST NOT move a submodule checkout. Under default configuration, Git stash does not move it. With `submodule.recurse=true`, a push with "Keep staged changes" moved it (verified). So each push and apply step MUST override that setting for the one command, and MUST NOT change the user configuration. The entry holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
 - **FR-038**: When Git replaces ignored files in the way of the stash, the stash panel MUST state their count before Stash runs (plan.md O-16).
 - **FR-039**: An entry with more than 64 parents MUST make the list read refuse with `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the history read does (known limit).
-- **FR-040**: A list read whose Git output or encoded result is above 8 MiB MUST refuse with `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` (known limit, 2026-12-05).
+- **FR-040**: A list read whose Git output or encoded result is above 8 MiB MUST refuse with `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` (known limit, approved by the user on 2026-12-05).
 
 ### Key Entities *(include if feature involves data)*
 

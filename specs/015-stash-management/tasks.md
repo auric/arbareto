@@ -48,9 +48,10 @@ description: "Task list for the Stash Management feature"
 - [x] T005 Present the T004 mockup and plan.md "User decisions" to the user: U-1 to U-7, M1 to M10, every draft text, and the D13 trust sentence. Record each answer in spec.md Clarifications (a new session) and in plan.md "User decisions". Amend FR-009 and US2.3 only if the user picks the U-3 radio group. Amend FR-036 only if U-1 is "no". Depends on T004.
   - Note (2026-12-04): the mockup is version 3 (local scratch `stash-mockup`, `review.html`, checked against 6e164340). Boards 04, 06, 07, 10, 13, and 16 now follow the probe facts. Mockup fix before the review: board 07 option (b) still says "needs probe R7b". R7b ran (research.md R7b), so remove that clause. Board 16 shows the missing-object refusal. It shares `UNKNOWN_TARGET` `absent` with "no longer in the stash list", so the user picks one shared text or a new reason before WP1 (plan.md O-10). Draft-text gaps for the user review: (1) Board 13 has no text for "Stash failed after it stored an entry and the working files changed" (plan.md D4 outcome, failed-with-effects with `workingUnchanged` false). (2) The board 20 trust sentence names only stash and apply. The trust action `stash` covers all 5 actions (plan.md D10, D13). (3) Board 11 has a separate refusal text "Only untracked files changed". The contract has only `nothing-to-stash` for that case (data-model.md §7). The user picks one text for `nothing-to-stash`, or a new reason (a contract change in T022).
   - Done (2026-12-04): the user replied "do recommendations" and accepted every recommended answer; spec.md Clarifications "Session 2026-12-04 (review)" and plan.md "User decisions" record it, with the three text gaps decided by the main session.
-- [ ] T006 Add a "Texts" section to `specs/015-stash-management/plan.md` with every approved text of T005 (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes, trust sentence). Update plan.md "Budgets" with the U-6 answer before any measurement. Run `/speckit-analyze` again and fix CRITICAL and HIGH findings. Depends on T005.
+- [x] T006 Add a "Texts" section to `specs/015-stash-management/plan.md` with every approved text of T005 (group, rows, tooltips, menu items and reasons, panel, popovers, dialog, outcomes, remedies, notes, trust sentence). Update plan.md "Budgets" with the U-6 answer before any measurement. Run `/speckit-analyze` again and fix CRITICAL and HIGH findings. Depends on T005.
   - Note (2026-12-04): plan.md "Texts" holds every approved board text, and "Budgets" holds the fixed U-6 values. T006 stays open: the boards draw no text for 9 visible states (plan.md "Texts that no board shows"). Each needs a user approval or a reuse rule.
   - Note (2026-12-04, docs pass after WP1): plan.md "Texts" now holds drafts for the 9 states, the 5 close prompt names of `close.rs` (plan.md D13), and the pending wording of the three gap texts. Each is "Draft, pending the user's review (2026-12-04)". T006 closes after the user approves them.
+  - Done (2026-12-05): the user replied "stash texts OK". Each text in plan.md "Texts", last subsection, N10, N11, and the FR-040 list limit are "Approved by the user (2026-12-05)". spec.md Clarifications "Session 2026-12-05" and plan.md "User decisions" record it.
 
 ---
 
@@ -192,7 +193,7 @@ description: "Task list for the Stash Management feature"
 
 ## Phase 8: WP6 — frontend
 
-**Agent**: frontend-implementer with `vercel-react-best-practices` and `web-design-guidelines`. Blocked by T006 (approved texts). U-2 and U-3 are decided (2026-12-04): the details dock and three stacked lists.
+**Agent**: frontend-implementer with `vercel-react-best-practices` and `web-design-guidelines`. T006 (approved texts) is done (2026-12-05). U-2 and U-3 are decided (2026-12-04): the details dock and three stacked lists.
 
 ### Tests (write first)
 
@@ -251,13 +252,13 @@ description: "Task list for the Stash Management feature"
 
 - WP0: T001 → T002, T003, T004 → T005 → T006.
 - WPR: T007 to T019 run in parallel after T001 → T020 (WSL, alone) → T021.
-- WP1 (T022 to T024, T075, T076, T079, T080) waits for T005 and T021. T075 → T076 → T079 → T080. Plan.md O-11 to O-20 are closed (2026-12-04). WP2: T078 waits for T024 only, because the `readStashes` name has no visible text. T025 and T026 wait for T024 and T006: the shell shows the trust sentence and the 5 close prompt names, and their wording is pending (plan.md "Texts", last subsection). T026 also waits for T078, because both change `schema.rs` and need its golden vector test.
+- WP1 (T022 to T024, T075, T076, T079, T080) waits for T005 and T021. T075 → T076 → T079 → T080. Plan.md O-11 to O-20 are closed (2026-12-04). WP2: T078 waits for T024 only, because the `readStashes` name has no visible text. T025 and T026 wait for T024 and T006: the shell shows the trust sentence and the 5 close prompt names. T006 is done (2026-12-05): the user approved their wording (plan.md "Texts", last subsection). T026 also waits for T078, because both change `schema.rs` and need its golden vector test.
 - WP3: T027, T028, T029, T030 in parallel → T031 → T032 (also after T078, which adds the operation name, and T076, which adds the limit variant) → T033, T034. T028 and T032 also wait for T080, which adds `STASH_LISTING_BYTES` and the two limit reasons.
 - WP4 (T035 to T038) waits for T031. It owns the `history-*` files, so it can run beside T032 to T034 only with a second implementer in a disjoint worktree; the default is one implementer at a time.
 - WP5: T039 and T076 → T040 to T045 in parallel → T047 → T048 → T049; T046 after T040; T050 last.
-- WP6 waits for T006 and WP5. T051, T052 → T053, T054 → T055, T056 → T057 → T058 → T059.
+- WP6 waits for T006 (done 2026-12-05) and WP5. T051, T052 → T053, T054 → T055, T056 → T057 → T058 → T059.
 - WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8.
-- User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T025, T026, WP6, and WP7 still wait for T006 (the pending texts in plan.md "Texts", last subsection). T078, WP3, WP5, and WP8 do not.
+- User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
 Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, and T019 are separate scratch probes and can run at once on the Windows host.
 

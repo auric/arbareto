@@ -76,8 +76,9 @@ export function worktreeListArgs(): string[] {
 }
 
 // Plan.md D3: tracked changes only, so untracked files cost no listing.
+// The digest binds the bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`.
 export function trackedStatusArgs(): string[] {
-  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty");
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md D6: builtin/rebase.c calls `require_clean_work_tree` with `ignore_submodules` 1, so a submodule change does not stop a rebase.
@@ -86,8 +87,9 @@ export function rebaseStatusArgs(): string[] {
 }
 
 // Contract Δ3 `worktree-remove`: the status of that worktree.
+// The digest binds the bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`.
 export function worktreeStatusArgs(path: string): string[] {
-  return read("-C", item(path), "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty");
+  return read("-C", item(path), "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md O-20: the 001 trust listing commands, run in another worktree with `-C`.

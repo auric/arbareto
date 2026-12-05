@@ -167,7 +167,8 @@ Each phase writes its tests first. P0.2 to P0.4 are the riskiest proofs and run 
 
 ### D3 Branch switch
 
-- Review reads (contract Δ3 `reviewWorkbench` `switch`): the 001 HEAD capture and markers, `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=dirty` (tracked changes only, so 100,000 untracked files cost nothing here), the worktree list, and the target ref value.
+- Review reads (contract Δ3 `reviewWorkbench` `switch`): the 001 HEAD capture and markers, `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=dirty --no-show-stash` (tracked changes only, so 100,000 untracked files cost nothing here), the worktree list, and the target ref value.
+  - Note (2026-12-05, T183): The review binds the status bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`, so a stash change by another writer gives no false `STALE_REVIEW`. The `worktree-remove` status read passes it too.
 - Clean switch (spec FR-009): a pick in the branch list sends `reviewWorkbench`. When the review reports no tracked change and no unreachable detached commit, `runWorkbench` follows at once. A double-click always shows the confirmation.
 - Unreachable detached commit: with a detached HEAD C, `for-each-ref --contains=<C> --count=1 --format=%(refname)` prints nothing when no ref holds C. The confirmation then names C and states that only the reflog keeps it (spec FR-013).
 - Local target: `checkout --no-guess --no-recurse-submodules <branch> --`. `--no-guess` stops the remote DWIM when the branch vanished. `--` after the name stops the path reading (git-checkout(1)). This argv has no end-of-options marker, so a short name that starts with `-` refuses with reason `invalid-name` before any Git process. Git's own `check-ref-format --branch` refuses that name, but `update-ref` can create it (FR-004).

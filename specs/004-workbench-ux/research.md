@@ -15,7 +15,7 @@
 - Rationale: `--` after the branch makes Git read no path (doc). `--no-guess` turns off the DWIM that creates a tracking branch for a missing local name (doc). `checkout` honors `submodule.recurse` unless `--no-recurse-submodules` is given (doc, git-checkout(1) `--recurse-submodules`), and the 001 rule keeps Git out of submodules. `--track=direct` names the tracking mode, so `branch.autoSetupMerge=inherit` cannot change it (doc).
 - A branch that `-b` creates exists only after the switch succeeds: `switch_branches` returns when `merge_working_tree` fails, before `update_refs_for_switch` (source). The DeepWiki answer stated the call order but drew the opposite conclusion, so F2 checks it (experiment).
 - Default local name: for each remote, each `remote.<name>.fetch` refspec whose destination pattern matches the remote-tracking ref maps it back to its source. Exactly one mapping to a `refs/heads/` source gives the name. Zero or several give an empty field (spec FR-013). Git's own DWIM uses the same remote fetch refspecs (source, remote.c `query_refspecs`; unverified function name).
-- Clean check: `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=dirty`. Only tracked changes decide the choice (spec FR-010), so untracked files cost no listing.
+- Clean check: `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=dirty --no-show-stash`. Only tracked changes decide the choice (spec FR-010), so untracked files cost no listing.
 - Alternatives considered: `git switch` (its documentation marked it experimental in older versions; `checkout` covers every case); `git checkout <branch>` without `--` (a path of the same name changes the meaning).
 
 ## R3 Stash and reapply, and Discard through a stash

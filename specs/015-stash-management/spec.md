@@ -250,7 +250,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 #### Apply and Pop
 
-- **FR-014**: An entry can hold untracked files. Then the review MUST compare the tree paths of parent 3 with the working tree that Git's tracked step leaves. For Apply and Pop, that step is the merge. For Create branch from stash, it is the checkout to parent 1 and then the merge. A path MUST refuse with `UNTRACKED_IN_WAY` when that step keeps or writes an entry there. A leading folder MUST refuse when that step keeps or writes a file there. The refusal lists the first 100 paths. A folder at such a path MUST refuse, also when the step empties it (known limit, research R18).
+- **FR-014**: An entry can hold untracked files. Then the review MUST compare the tree paths of parent 3 with the working tree that Git's tracked step leaves. For Apply and Pop, that step is the merge. For Create branch from stash, it is the checkout to parent 1 and then the merge. A path MUST refuse with `UNTRACKED_IN_WAY` when that step keeps or writes an entry there. A leading folder MUST refuse when that step keeps or writes a file there. The refusal lists the first 100 paths. A folder at such a path MUST refuse, also when the step empties it (known limit, research R18). The review MUST count a tracked file with the assume-unchanged or the skip-worktree bit as kept by the step. So it refuses also when that file is unchanged and Git's apply exits 0 (known limit, research R18 M2-i). With no parent 3, Create branch MUST NOT refuse an edited file with either bit that the entry changes: Git's own `git stash branch` switches to the new branch and exits 128 at the merge, and the edit and the bit stay. Create branch runs the same steps and reports the new branch as an effect with `kept-failed-apply` (known limit, research R18, decision 2026-12-06). No user data is lost.
 - **FR-015**: Apply and Pop MUST offer the check box "Restore staged changes", checked by default. When it is checked, Git MUST restore the index of the entry.
 - **FR-016**: Apply MUST name the entry by its commit ID. Git accepts any stash-like commit for apply (git-stash(1) "apply").
 - **FR-017**: Pop MUST apply the entry by its commit ID first. It MUST then remove that entry with the FR-020 binding. The removal MUST run only after an apply with exit 0 and a fresh index read with no unmerged entry. Any other apply result MUST keep the entry and name its commit ID. Git refuses a commit ID for `pop` and `drop` (verified).
@@ -267,7 +267,7 @@ This feature changes these requirements for builds that include it. The plan nam
 
 - **FR-023**: The branch name MUST pass the 004 Create branch rules. An existing branch name MUST refuse before Git starts.
 - **FR-024**: The action MUST create the branch at parent 1 of the entry and switch to it. It MUST then apply the entry by its commit ID. After an apply with exit 0 and no unmerged entry, it MUST remove the entry with the FR-020 binding. Any other result MUST keep the entry and name its commit ID. Git removes no entry for `stash branch` with a commit ID (verified).
-- **FR-025**: The switch to parent 1 can overwrite changes in the working tree. Then the review MUST refuse with the 004 switch rules.
+- **FR-025**: The switch to parent 1 can overwrite changes in the working tree. Then the review MUST refuse with the 004 switch rules. An edited file with the assume-unchanged or the skip-worktree bit is a known limit (FR-014).
 
 #### History rows
 

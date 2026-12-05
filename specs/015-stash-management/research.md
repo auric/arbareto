@@ -359,7 +359,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Fact 3: the merge can empty a folder at a path of U (M2-g). The review still refuses it (known limit).
 - Fact 4: Create branch works from an unborn HEAD (G1-a). It works under a replace ref on H when the checkout passes --no-replace-objects (G3).
 - Fact 5: status shows no edit of a file with the assume-unchanged or the skip-worktree bit, but Git's merge checks the file (M2-i). Plan D6 step 5 keeps such a path out of R for Apply, Pop, and Create branch. Known limit: with a bit and no edit, Git's apply works, but the review refuses.
-- Not covered by R (same probe): without parent 3, an edited file with either bit that W changes passes the Create branch `local-changes` check. `git stash branch` then switches and exits 128 at the merge; the edit and the bit stay. The run reports the new branch as an effect with `kept-failed-apply`, as T043 does for an untracked file at a path that the entry adds (code read).
+- Not covered by R (same probe): without parent 3, an edited file with either bit that W changes passes the Create branch `local-changes` check. `git stash branch` then switches and exits 128 at the merge; the edit and the bit stay. The run reports the new branch as an effect with `kept-failed-apply`, as T043 does for an untracked file at a path that the entry adds (code read). Decided (2026-12-06): a known limit (spec FR-014). Arbareto follows Git exactly. A refusal for any path with a bit that the entry changes is rejected, because it refuses when the file is unchanged and Git exits 0.
 - Not run: WSL, Git 2.55, a sparse checkout, a real remote server, and the 2.55 support of `--diff-merges` in diff-tree.
 
 ## Open after the probe run

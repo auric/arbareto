@@ -277,7 +277,7 @@ export function f1(w: WslHost): Observation[] {
   step("readBranches.for-each-ref", br, [...READ, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(HEAD)%00%(symref)", "refs/heads", "refs/remotes"], [0]);
   step("readWorktrees", br, [...READ, "worktree", "list", "--porcelain", "-z"], [0]);
   step("readGitSettings", br, [...READ, "config", "list", "--show-scope", "--show-origin", "-z"], [0]);
-  step("switch.status", br, [...READ, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty"], [0]);
+  step("switch.status", br, [...READ, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash"], [0]);
   step("switch.rev-parse-commit", br, [...READ, "rev-parse", "--verify", "-q", "refs/heads/merged^{commit}"], [0]);
   step("switch.contains", br, [...READ, "for-each-ref", `--contains=${b.oids.unreachable}`, "--count=1", "--format=%(refname)"], [0]);
   step("switch.stash-exists", br, [...READ, "show-ref", "--exists", "refs/stash"], [2]);
@@ -289,7 +289,7 @@ export function f1(w: WslHost): Observation[] {
   step("delete-branch.reflog", br, [...READ, "log", "-g", "-z", "--no-show-signature", "--format=%H", "-n", "10000", "HEAD", "--"], [0]);
   step("amend.cat-file", br, [...READ, "cat-file", "commit", b.oids.main!], [0]);
   step("amend.upstream", br, [...READ, "for-each-ref", "--format=%(upstream)", "refs/heads/unmerged"], [0]);
-  step("worktree-remove.status", br, [...READ, "-C", `${b.root}/wt-other`, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], [0]);
+  step("worktree-remove.status", br, [...READ, "-C", `${b.root}/wt-other`, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-show-stash"], [0]);
 
   const u = shared(w, "switch-untracked");
   const ur = at(u);

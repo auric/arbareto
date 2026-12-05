@@ -709,6 +709,32 @@ describeGit("reset current branch to here (T007)", () => {
     }, { approvalClock: () => clock });
   }, TIMEOUT_MS);
 
+  caseTest("T183", "git-status(1) and gitcli(7): with status.showStash=true, a stash push by another writer between the Hard review and the run gives no STALE_REVIEW, and the run equals Git's own reset --hard on a copy", SHELL, async () => {
+    const h = hostFor("t183-show-stash");
+    const f = build(h, "show-stash");
+    gitRun(h, f.repo, ["config", "status.showStash", "true"]);
+    const stash = (n: number) => {
+      h.write(`${f.repo}/a.txt`, `a stashed ${n}\n`);
+      gitRun(h, f.repo, ["stash", "push", "-q"]);
+    };
+    stash(1);
+    stash(2);
+    const status = (...args: string[]) => gitOut(h, f.repo, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", ...args]);
+    expect([status(), status("--no-show-stash")]).toEqual(["# stash 2\0", ""]);
+    await withSync("t183-show-stash", async (service) => {
+      const r = await approved(service, f.repo);
+      const rv = await reviewed(service, r, RESET(f.c.m2, "hard"));
+      stash(3);
+      expect([status(), status("--no-show-stash")]).toEqual(["# stash 3\0", ""]);
+      const o = copyOf(h, f.repo);
+      const from = service.runner.calls.length;
+      expect(outcome(await service.response(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+      expect(steps(service, from)).toEqual([[L, "reset", "--quiet", "--no-recurse-submodules", "--hard", f.c.m2, "--"]]);
+      gitRun(h, o, ["reset", "--quiet", "--no-recurse-submodules", "--hard", f.c.m2, "--"]);
+      expect(stateOf(h, f.repo)).toEqual(stateOf(h, o));
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "FR-007: Cancel before the step starts no step and changes nothing; a step killed while index.lock exists gives failed-with-effects", SHELL, async () => {
     const h = hostFor("t007-cancel");
     const f = build(h, "cancel");

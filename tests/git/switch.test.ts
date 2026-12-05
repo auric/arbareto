@@ -934,6 +934,34 @@ caseTest(TASK, "git-status(1): with status.showStash=true the `# stash` header i
   expect(stateOf(f)).toEqual(stateOf(o));
 }, TIMEOUT_MS);
 
+// T183: a drop of stash@{1} keeps `refs/stash`, so only the `# stash <n>` header of the status read changes.
+caseTest("T183", "git-status(1) and gitcli(7): with status.showStash=true, a drop of stash@{1} by another writer between the review and the run gives no STALE_REVIEW, and the run equals Git's own checkout", SHELL, async () => {
+  const f = build("switch-clean");
+  const o = build("switch-clean");
+  for (const x of [f, o]) {
+    git(x, ["config", "status.showStash", "true"]);
+    for (const n of [1, 2]) {
+      put(x, "b.txt", `b stashed ${n}\n`);
+      git(x, ["stash", "push", "-q"]);
+    }
+  }
+  const status = (...args: string[]) => git(f, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", ...args]);
+  expect([status(), status("--no-show-stash")]).toEqual(["# stash 2\0", ""]);
+  await withSync("t183-drop-stash", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("keep"));
+    const top = oid(f, "refs/stash");
+    git(f, ["stash", "drop", "-q", "stash@{1}"]);
+    expect([oid(f, "refs/stash"), status(), status("--no-show-stash")]).toEqual([top, "# stash 1\0", ""]);
+    const from = service.runner.calls.length;
+    expect(outcome(await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+  });
+  git(o, ["stash", "drop", "-q", "stash@{1}"]);
+  git(o, ["checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]);
+  expect(stateOf(f)).toEqual(stateOf(o));
+}, TIMEOUT_MS);
+
 // T034: one code for a vanished target ref. The exact refs listing decides, as for the merge and rebase source (contract Δ3).
 caseTest("T034", "a missing switch, track, rename, or delete target gives UNKNOWN_TARGET before any token, and a target that vanishes after the review gives STALE_REVIEW and no step", SHELL, async () => {
   const f = build("switch-clean");

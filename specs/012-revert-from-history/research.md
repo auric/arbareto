@@ -537,7 +537,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 
 - `ORIGIN`: each app run printed `ORIGIN` with the copy and its SHA-256. `installed-app.test.ts` starts no app. Its real-discovery case reads the uninstall entry and printed `ORIGIN` of the installed app (read only).
 - Skips (capability, unverified): 012 text sizes 150% and 225%; 008 text sizes 150% and 225%, `full-volume`, `read-only-volume`.
-- SC-012 contrast theme (unverified): the T045 forced-colors case uses the CDP `forced-colors` emulation, not a Windows contrast theme (`history-revert-packaged.test.ts` header). No run used a real Windows contrast theme.
+- SC-012 contrast theme (unverified): the T045 forced-colors case uses the CDP `forced-colors` emulation, not a Windows contrast theme (`history-revert-packaged.test.ts` header). No run used a real Windows contrast theme. Closed on 2026-12-05: see R7 "T045 user reruns on copy m5 (2026-12-05)".
 - T045 IME, WebView2 `Edg/158.0.4370.45`, Bun 1.4.4: OBSERVATION T045: R, Shift+R, S, and Shift+S with `Input.imeSetComposition` on "f.txt, modified": composition events none; keydown `key` "r", "r", "s", "s", `keyCode` 82, 82, 83, 83, `isComposing` false, target the row. The WebView2 major version is unchanged (158).
 - T046 medians of 10 (ms), budgets of plan.md "Budgets":
 
@@ -1945,7 +1945,7 @@ Result: the user reruns at 225% and 150% Text size were red at `history-revert-p
 
 ### T045 user reruns on copy m5 (2026-12-05)
 
-Result: 150% and the contrast theme were green. 225% was red at `history-revert-packaged.test.ts:767`, because the old check required every menu item inside the window at once. The test now checks each item when the keyboard highlights it.
+Result: 150% and the contrast theme were green. 225% was red at `history-revert-packaged.test.ts:767`, because the old check required every menu item inside the window at once. The test now checks each item when the keyboard highlights it. The final 225% rerun t045-225e was green.
 
 - Copy m5: built from 40b16800, `arbareto.exe` SHA-256 28ebf22b….
 - 225%: the row menu scrolled, and item 5 lay below the window.
@@ -1960,7 +1960,12 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - Test fix: an item edge can pass the popup edge by at most 0.5 device pixel, in each direction. The item check accepts this tolerance, `0.5 / devicePixelRatio` CSS px. Each `GEOMETRY` line now prints `dpr`.
 - User rerun t045-150d (l10 head ab4e560a): green, 1 pass, 0 skip, 0 fail. The 150% menu did not scroll.
 - Proof of the test fix on copy m5, with the 120 px menu cap of `t045-scroll` at 100% Text size and `devicePixelRatio` 1.25: sim gave 1 pass, 0 fail. Control with `m.scrollTop = 0` before each measure gave 1 fail, and items 4 and 5 were outside. Log: local scratch `t045-half`.
-- Open: the user reruns 225% on copy m5 with the test fix.
+- User rerun t045-225e (2026-12-05 16:44, l10 head 1b48bb90, Text size 225%): green, exit 0, 1 pass, 0 skip, 0 fail. The run guard was true, and `appOrigins` was 1. `ORIGIN` named copy m5 (`arbareto.exe` SHA-256 28ebf22b…60ba8a). The installed `arbareto.exe` kept SHA-256 cb12f5bb…. WebView2 158.0.4370.45 and 158.0.4370.61 were present before and after.
+- t045-225e item 4: `GEOMETRY T045: 225% menu item "Reset file to the version before this commit…" {"dpr":1.25,"popup":{"top":4.800000190734863,"bottom":555.0999879837036},"itemRect":{"top":284.125,"bottom":555.375},"side":"top","scrollHeight":847,"clientHeight":550,"scrollTop":64.80000305175781}`. The item bottom passes the popup bottom by 0.275 CSS px. The tolerance is 0.5 / 1.25 = 0.4 CSS px.
+- t045-225e item 5: `GEOMETRY T045: 225% menu item "Reset file to the version in this commit…" {"dpr":1.25,"popup":{"top":4.800000190734863,"bottom":555.0999879837036},"itemRect":{"top":327.375,"bottom":554.75},"side":"top","scrollHeight":847,"clientHeight":550,"scrollTop":292.79998779296875}`. The item lies inside the popup.
+- The `GEOMETRY` excerpts above omit the `left`, `right`, `row`, and `innerHeight` fields. The full lines are in the log.
+- Host: Windows 11 Pro 10.0.26300 (UBR 9974), 64-bit (`AMD64`). Git for Windows 2.56.0.windows.2 (x86_64), Bun 1.4.4. The logs do not print the Windows build. A CIM query after the run gave it. The last boot was on 2026-11-11, before all m5 runs.
+- T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`.
 
 ## R8 Windows path names (005 research R19)
 

@@ -128,8 +128,9 @@ export function stashReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--");
 }
 
+// Feature 004 research.md R4: `--ignore-submodules=dirty` sets `override_submodule_config` (diff.c), so `submodule.<name>.ignore = all` drops no gitlink record.
 export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-tree", "-r", "-z", "--no-renames", "--raw", oid(head, objectFormat), oid(target, objectFormat));
+  return read("diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(head, objectFormat), oid(target, objectFormat));
 }
 
 // The caller splits long lists under the contract §6 command-line limit.
@@ -236,8 +237,9 @@ export function upstreamOfArgs(headRef: string): string[] {
 // Plan.md D4 read 7 and research.md R2 P15: the listing also names a path that `git rm --cached` removed. `diff-tree HEAD <target>` misses it.
 // Research.md R2 P17: without `--cached`, git-diff-index(1) compares the tree with the working files. `reset --hard` rewrites such a file also where the index equals the tree.
 // Feature 004 plan.md D3: `stash push` rolls the working files back to HEAD (git-stash(1)), so the switch passes HEAD.
+// Feature 004 research.md R4: `--ignore-submodules=dirty` keeps each gitlink record that a `submodule.<name>.ignore` value drops.
 export function resetCandidatesArgs(target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-index", "-R", "-z", "--no-renames", "--raw", oid(target, objectFormat), "--");
+  return read("diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(target, objectFormat), "--");
 }
 
 // Research.md R2 P19: `-v` gives a lowercase tag to an entry with the assume-unchanged bit (git-ls-files(1), git-update-index(1)).

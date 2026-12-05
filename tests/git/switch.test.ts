@@ -14,7 +14,7 @@ import { localNameOf } from "../../src/git-service/workbench-parsers";
 import { printOrigin } from "../origin";
 import type { RecordedCall } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
-import { sha256, workingFileDigests } from "./git-oracle";
+import { dstMode, sha256, workingFileDigests } from "./git-oracle";
 import { caseTest, siblingDeadline, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { gitExe, native, TIMEOUT_MS, until, withSync } from "./sync-harness";
 import { buildWorkbench, hookEvents, logHooks, repoOf, wb, type WbFixture, type WbFixtureName } from "./workbench-fixtures";
@@ -445,12 +445,6 @@ caseTest("T182", "FR-011: Stash and Discard with a changed gitlink (P9b) or with
     const s = stateOf(f);
     return { ...s, files: Object.fromEntries(Object.entries(s.files).filter(([path]) => !path.startsWith("mod/.git/"))), mod: oid(f, "HEAD", join(f.repo, "mod")) };
   };
-  // The dst mode of the `--raw -z` record of `path`, or null.
-  const dstMode = (listing: string, path: string) => {
-    const fields = listing.split("\0");
-    for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i + 1] === path) return fields[i]!.split(" ")[1]!;
-    return null;
-  };
   for (const [probe, at] of [["P9b", 1], ["P9c", 0]] as const) {
     for (const choice of ["stash", "discard"]) {
       const f = build("switch-clean");
@@ -459,7 +453,7 @@ caseTest("T182", "FR-011: Stash and Discard with a changed gitlink (P9b) or with
       gitlink(o, at);
       for (const x of [f, o]) put(x, "b.txt", "b changed\n");
       // Precondition: the candidate listings name `mod` as a gitlink of the target. P9b also changes the checkout.
-      const modes = [["diff-tree", "-r", "-z", "--no-renames", "--raw", "HEAD", "target"], ["diff-index", "-R", "-z", "--no-renames", "--raw", "HEAD", "--"]].map((args) => dstMode(git(f, args), "mod"));
+      const modes = [["diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "target"], ["diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "--"]].map((args) => dstMode(git(f, args), "mod"));
       expect({ probe, modes }).toEqual({ probe, modes: ["160000", probe === "P9b" ? "160000" : null] });
       await withSync(`t182-${probe}-${choice}`, async (service) => {
         const r = await open(service, f.repo);
@@ -472,6 +466,32 @@ caseTest("T182", "FR-011: Stash and Discard with a changed gitlink (P9b) or with
       expect({ probe, choice, state: outside(f) }).toEqual({ probe, choice, state: outside(o) });
       expect({ probe, choice, mod: outside(f).mod, s: readFileSync(join(f.repo, "mod", "s.txt"), "utf8") }).toEqual({ probe, choice, mod: s[at], s: `${at + 1}\n` });
     }
+  }
+}, TIMEOUT_MS);
+
+// Git's own `stash push` replaces an untracked file at a removed gitlink path by an empty folder. Without `--ignore-submodules`, `ignore = all` in `.gitmodules` drops both records (diff.c `is_submodule_ignored`).
+caseTest("T182", "FR-011: Stash and Discard with ignore = all in .gitmodules, the gitlink mod removed from the index, and an untracked file mod refuse with UNTRACKED_IN_WAY; every byte stays", SHELL, async () => {
+  for (const choice of ["stash", "discard"]) {
+    const f = build("switch-clean");
+    gitlink(f, 0);
+    put(f, ".gitmodules", '[submodule "mod"]\n\tpath = mod\n\turl = ./mod\n\tignore = all\n');
+    git(f, ["add", "--", ".gitmodules"]);
+    git(f, ["commit", "-q", "-m", "gitmodules"]);
+    git(f, ["rm", "-q", "--cached", "--", "mod"]);
+    rmSync(join(f.repo, "mod"), { recursive: true, force: true });
+    put(f, "mod", "untracked\n");
+    put(f, "b.txt", "b changed\n");
+    // Precondition: the product argv of both candidate listings name `mod`.
+    const listings = [["diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "target"], ["diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "--"]].map((args) => git(f, args).split("\0").includes("mod"));
+    expect({ choice, listings }).toEqual({ choice, listings: [true, true] });
+    const before = stateOf(f);
+    await withSync(`t182-ignore-all-${choice}`, async (service) => {
+      const r = await open(service, f.repo);
+      const from = service.runner.calls.length;
+      expect({ choice, ...refusalOf(await review(service, r, switchTo(choice))) }).toEqual({ choice, state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["mod"], more: 0 } });
+      expect({ choice, steps: steps(service, from) }).toEqual({ choice, steps: [] });
+    });
+    expect({ choice, state: stateOf(f) }).toEqual({ choice, state: before });
   }
 }, TIMEOUT_MS);
 

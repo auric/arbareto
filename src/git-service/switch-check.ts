@@ -27,7 +27,7 @@ export interface DiscardCandidates {
   writes: ReadonlySet<string>;
 }
 
-// git-diff(1) "Raw output format" with `-z`: `:<src mode> <dst mode> <src oid> <dst oid> <status>` NUL path NUL. The dst side is the target.
+// git-diff(1) "Raw output format" with `-z`: `:<src mode> <dst mode> <src oid> <dst oid> <status>` NUL path NUL. The dst side is the tree that the read names.
 const RAW_RECORD = /^:([0-7]{6}) ([0-7]{6}) ([0-9a-f]+) ([0-9a-f]+) ([ADMT])$/;
 const GITLINK = "160000";
 
@@ -37,23 +37,26 @@ const GITLINK = "160000";
 export function discardCandidates(stdout: Uint8Array, objectFormat: ObjectFormat, assumed: readonly string[] = []): DiscardCandidates | "malformed" | "limit" {
   const f = fields(stdout);
   if (f === null || f.length % 2 !== 0) return "malformed";
-  const records: [status: string, gitlink: boolean, path: string][] = [];
-  for (let i = 0; i < f.length; i += 2) {
-    const m = RAW_RECORD.exec(f[i]!);
-    if (m === null || !isObjectId(m[3]!, objectFormat) || !isObjectId(m[4]!, objectFormat)) return "malformed";
-    records.push([m[5]!, m[2] === GITLINK, f[i + 1]!]);
-  }
-  for (const path of assumed) records.push(["M", false, path]);
   const paths = new Set<string>();
   const writes = new Set<string>();
-  for (const [status, gitlink, path] of records) {
+  const add = (status: string, gitlink: boolean, path: string): "malformed" | "limit" | null => {
     if (path.split("/").includes("")) return "malformed";
     paths.add(path);
     if (status !== "D") {
       if (!gitlink) writes.add(path);
       for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) paths.add(path.slice(0, at));
     }
-    if (paths.size > DISCARD_CHECK_PATHS) return "limit";
+    return paths.size > DISCARD_CHECK_PATHS ? "limit" : null;
+  };
+  for (let i = 0; i < f.length; i += 2) {
+    const m = RAW_RECORD.exec(f[i]!);
+    if (m === null || !isObjectId(m[3]!, objectFormat) || !isObjectId(m[4]!, objectFormat)) return "malformed";
+    const refused = add(m[5]!, m[2] === GITLINK, f[i + 1]!);
+    if (refused !== null) return refused;
+  }
+  for (const path of assumed) {
+    const refused = add("M", false, path);
+    if (refused !== null) return refused;
   }
   return { paths: [...paths], writes };
 }

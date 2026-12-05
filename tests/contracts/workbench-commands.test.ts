@@ -30,7 +30,7 @@ const READS: [string, string[], string[]][] = [
   ["stash exists", commands.headRefExistsArgs("refs/stash"), [...R, "show-ref", "--exists", "refs/stash"]],
   ["stash value", wb.stashValueArgs(), [...R, "rev-parse", "--verify", "-q", "refs/stash"]],
   ["stash reflog of the S checks and the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
-  ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--raw", A, B]],
+  ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
   ["discard index stages", wb.stagesArgs(["a.txt", "dir/new.txt"]), [...R, "ls-files", "-z", "--stage", "--", "a.txt", "dir/new.txt"]],
   ["track name exists", commands.headRefExistsArgs("refs/heads/topic"), [...R, "show-ref", "--exists", "refs/heads/topic"]],
   ["branch name check", wb.branchNameCheckArgs("topic"), [...R, "check-ref-format", "--branch", "topic"]],
@@ -281,7 +281,7 @@ describe("refused inputs", () => {
 describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
   const throws = (f: () => unknown) => expect(f).toThrow(TypeError);
   const COMMIT_READS: [string, string[], string[]][] = [
-    ["reset Hard in-the-way candidates (P15, P17)", wb.resetCandidatesArgs(A, "sha1"), [...R, "diff-index", "-R", "-z", "--no-renames", "--raw", A, "--"]],
+    ["reset Hard in-the-way candidates (P15, P17)", wb.resetCandidatesArgs(A, "sha1"), [...R, "diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, "--"]],
     ["in-the-way assume-unchanged entries (P19)", wb.assumedArgs(), [...R, "ls-files", "-z", "-v"]],
     ["reset commits that leave", wb.rewrittenCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`]],
     ["reset commits that arrive", wb.gainCountArgs(A, "sha1"), [...R, "rev-list", "--count", `HEAD..${A}`]],

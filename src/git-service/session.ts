@@ -974,7 +974,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const found = commitChanges.entry(source.changesId, source.fileId);
       if ("refused" in found || found.listing.repositoryId !== request.repositoryId) return reject(request.requestId, "refused" in found ? found.refused : "UNKNOWN_TARGET");
       // Plan.md D12 "Sources": a deleted row blames its path at the chosen parent.
-      const target = { commit: found.entry.status === "D" ? found.listing.base! : found.listing.oid, path: found.entry.path };
+      const target = { commit: found.entry.status === "D" ? found.listing.base! : found.listing.oid, path: found.entry.path, noReplace: found.listing.noReplace };
       run = (t) => blames.readBlame({ ...t, workspace, installation }, target, options, progress(t.operationId));
     } else if ("snapshotId" in source) {
       const found = reader.entry(request.repositoryId, request.repositoryGeneration, source.snapshotId, source.entryId);

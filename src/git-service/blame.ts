@@ -21,7 +21,7 @@ import { isWindows, NATIVE } from "../contracts/native-path";
 import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { BlameStream, countLines, type ParsedBlame } from "./blame-parser";
 import { blameArgs, blameNumstatArgs, blameTreeArgs, blobArgs, blobDiffArgs, ignoreRevsArgs, isObjectId, type BlameFlags, type ObjectFormat } from "./commands";
-import { b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
+import { argsOf, b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
 import { parseNumstat } from "./diff-parser";
 import { createTailCollector } from "./discovery";
 import { createCollector, exitKind, RunnerRefusal, type Collector, type GitExit, type GitRunner } from "./git-runner";
@@ -39,6 +39,8 @@ export type BlameReason = BlameUnavailableReason;
 export interface BlameTarget {
   commit: string;
   path: Uint8Array;
+  // Feature 015 plan.md D3: a stash listing source.
+  noReplace?: boolean;
 }
 
 // Data-model §10: the latest result of a workspace, for "Blame before this commit".
@@ -98,7 +100,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
       exit = await runner.run({
         operationId: t.operationId,
         context: contextOf(t.workspace),
-        arguments: args,
+        arguments: argsOf(t, args),
         ...(o.input === undefined ? {} : { input: o.input }),
         environmentPolicy: "read",
         limits: { deadlineMs: o.deadlineMs ?? GIT_PROCESS_DEADLINE_MS },
@@ -205,6 +207,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
 
   // Plan.md D12 steps 1 to 6 for one target. `progress` sends the phase `blame` (contract Δ2).
   async function blame(t: InspectionTarget, target: BlameTarget, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<{ value: Record<string, unknown>; record: Retained }> {
+    if (target.noReplace === true) t = { ...t, noReplace: true };
     const w = t.workspace;
     const fmt = w.objectFormat;
     // A folder record ends with `/` (git-status(1)). A folder has no blame. The path check reads the record without that `/`.
@@ -324,24 +327,25 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     },
 
     // Contract Δ3 `{blameId, line}` acceptance: the group of `line` in the retained result. No Git process runs.
-    before(repositoryId: string, blameId: string, line: number): { origin: ParsedBlame["origins"][number]; orig: number } | { refused: "UNKNOWN_TARGET" | "INVALID_REQUEST" } | { reason: "no-previous" } {
+    before(repositoryId: string, blameId: string, line: number): { origin: ParsedBlame["origins"][number]; orig: number; noReplace: boolean } | { refused: "UNKNOWN_TARGET" | "INVALID_REQUEST" } | { reason: "no-previous" } {
       const r = retained.get(repositoryId);
       if (r === undefined || r.blameId !== blameId) return { refused: "UNKNOWN_TARGET" };
       if (line > r.lines) return { refused: "INVALID_REQUEST" };
       const g = r.parsed.groups.find((x) => x.finalStart <= line && line < x.finalStart + x.count)!;
       const origin = r.parsed.origins[g.origin]!;
       if (origin.previous === null) return { reason: "no-previous" };
-      return { origin, orig: g.origStart + (line - g.finalStart) };
+      return { origin, orig: g.origStart + (line - g.finalStart), noReplace: r.target.noReplace === true };
     },
 
     // Contract Δ3: steps 1 to 6 for (P, Q) first, so the refusals of the previous version come first. Then the zero-context hunks
     // between the previous version and the version of the line's commit give the mapped line (data-model §11).
-    async readBefore(t: InspectionTarget, from: { origin: ParsedBlame["origins"][number]; orig: number }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<InspectionOutcome> {
+    async readBefore(t: InspectionTarget, from: { origin: ParsedBlame["origins"][number]; orig: number; noReplace?: boolean }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<InspectionOutcome> {
+      if (from.noReplace === true) t = { ...t, noReplace: true };
       try {
         const previous = from.origin.previous!;
         const fmt = t.workspace.objectFormat;
         const [oldPath, newPath] = [textOf(t.workspace, previous.path), textOf(t.workspace, from.origin.filename)];
-        const done = await blame(t, { commit: previous.oid, path: previous.path }, options, progress);
+        const done = await blame(t, { commit: previous.oid, path: previous.path, noReplace: from.noReplace }, options, progress);
         const [oldBlob, newBlob] = await both(blobOf(t, previous.oid, oldPath, previous.path), blobOf(t, from.origin.oid, newPath, from.origin.filename));
         // Git named both versions in its blame output, so each must be a blob.
         if (typeof oldBlob !== "object" || typeof newBlob !== "object") throw fail("MALFORMED_GIT_OUTPUT");

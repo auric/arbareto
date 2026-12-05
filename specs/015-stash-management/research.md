@@ -283,7 +283,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ## Open after the probe run
 
-- Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. Open: the D5 part reads (plan O-8).
+- Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).
 - `-c` pattern: the service already passes per-command `-c` values (`commands.ts:220` of 002, `commands.ts:314` of 005, `commands.ts:678` of 001 T231). No 004 or 012 builder uses `-c`; they pass `--no-recurse-submodules` to commands that take it (`workbench-commands.ts:284-311`, `:403`). `git stash` has no such option.
 
 ## Decisions

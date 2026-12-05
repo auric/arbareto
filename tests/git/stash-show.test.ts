@@ -7,12 +7,13 @@
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { STASH_LISTING_BYTES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitText, outcome, readOk, SUCCEEDED, subcommand, withService } from "./hunk-harness";
 import { caseTest, type Capability, type Service, type ServiceResponse } from "./service-harness";
 
-for (const module of ["stash", "session", "commit-changes"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["stash", "session", "commit-changes", "blame"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T029";
@@ -61,8 +62,8 @@ function stashed(name: string): { repo: string; h: string; w: string; i: string;
 }
 
 // diff-format(5) raw `-z` records of Git's own listing between `base` and `oid`.
-function oracle(repo: string, base: string, oid: string) {
-  const out = git(repo, ["diff-tree", "-r", "-z", "--raw", "-M", "-l1000", base, oid]);
+function oracle(repo: string, base: string, oid: string, global: string[] = []) {
+  const out = git(repo, [...global, "diff-tree", "-r", "-z", "--raw", "-M", "-l1000", base, oid]);
   const parts: Buffer[] = [];
   for (let at = 0; at < out.length; ) {
     const nul = out.indexOf(0, at);
@@ -218,6 +219,65 @@ describe("entries without parts and crafted entries (data-model §3, §4)", () =
       expect(outcome(failed)).toEqual({ state: "failed", code: "GIT_FAILED" });
       service.runner.inject.exit = undefined;
       expect(shape(await changesOk(service, o, o.views.working, s.w))).toEqual(oracle(s.repo, s.h, s.w));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a limited readStashes keeps the last served list", SHELL, () =>
+    withService({ name: "t029-limited-read" }, async (service) => {
+      const s = stashed("limited-read");
+      const o = await opened(service, s.repo);
+      const target = await envelope(service, o.repositoryId);
+      service.runner.inject.stdout = (c) => (subcommand(c.arguments) === "log" && c.arguments.includes("-g") ? new Uint8Array(STASH_LISTING_BYTES + 1).fill(0x61) : undefined);
+      const limited = await service.request("readStashes", {}, target);
+      service.runner.inject.stdout = undefined;
+      expect(outcome(limited)).toEqual({ state: "failed", code: "OUTPUT_LIMIT" });
+      expect(shape(await changesOk(service, o, o.views.working, s.w))).toEqual(oracle(s.repo, s.h, s.w));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a released workspace drops its views: a new registration gets new view IDs, and an old view ID gives UNKNOWN_TARGET", SHELL, () =>
+    withService({ name: "t029-release" }, async (service) => {
+      const s = stashed("release");
+      const first = await opened(service, s.repo);
+      await changesOk(service, first, first.views.working, s.w);
+      // Contract §6 "Registration reuse and release": another registration releases the workspace.
+      await service.register(stashed("release-other").repo);
+      expect(outcome(await service.readWorkspace(first.repositoryId))).toEqual(unknown);
+      const again = await opened(service, s.repo);
+      expect(Object.values(again.views).filter((id) => Object.values(first.views).includes(id))).toEqual([]);
+      expect(outcome(await readChanges(service, again, first.views.working, s.w))).toEqual(unknown);
+      expect(shape(await changesOk(service, again, again.views.working, s.w))).toEqual(oracle(s.repo, s.h, s.w));
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+describe("replace refs (plan.md D3, research.md R8)", () => {
+  const REAL = ["--no-replace-objects"];
+  const OFF = { ignoreWhitespace: false, detectMoves: false, detectCopies: false, ignoreList: true };
+
+  caseTest(TASK, "under replace refs on W, I, and a blob of W, the views, readCommitFile, and Blame read the real objects", SHELL, () =>
+    withService({ name: "t029-replace" }, async (service) => {
+      const s = stashed("replace");
+      const blob = gitText(s.repo, ["rev-parse", `${s.w}:f.txt`]).trim();
+      const fake = gitText(s.repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from("replaced\n") }).trim();
+      git(s.repo, ["replace", s.w, commitTree(s.repo, `${s.h}^{tree}`, [s.h], "X")]);
+      git(s.repo, ["replace", s.i, commitTree(s.repo, `${s.u}^{tree}`, [s.h], "Y")]);
+      git(s.repo, ["replace", blob, fake]);
+      // The replace refs change what Git shows without the global option.
+      expect(oracle(s.repo, s.h, s.w)).not.toEqual(oracle(s.repo, s.h, s.w, REAL));
+      expect(oracle(s.repo, s.h, s.i)).not.toEqual(oracle(s.repo, s.h, s.i, REAL));
+      const o = await opened(service, s.repo);
+      const working = await changesOk(service, o, o.views.working, s.w);
+      expect(shape(working)).toEqual(oracle(s.repo, s.h, s.w, REAL));
+      expect(shape(await changesOk(service, o, o.views.staged, s.i))).toEqual(oracle(s.repo, s.h, s.i, REAL));
+      expect(changeLines(await patchOf(service, o, working, "f.txt"))).toBe(changeLines(gitText(s.repo, [...REAL, "diff", s.h, s.w, "--", "f.txt"])));
+      const file = working.files.find((f) => f.pathBytes === b64("f.txt"))!;
+      const blame = await service.request<{ content: string }>("readBlame", { source: { changesId: working.changesId, fileId: file.fileId }, options: OFF }, await envelope(service, o.repositoryId));
+      expect(outcome(blame)).toEqual(SUCCEEDED);
+      expect(Buffer.from(blame.result!.content, "base64").toString("utf8")).toBe("working\n");
     }),
     TIMEOUT_MS,
   );

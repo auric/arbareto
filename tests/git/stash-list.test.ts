@@ -291,6 +291,28 @@ describe("entry facts (data-model §1, research.md R6, R6b, R6e, R7, R8)", () =>
   );
 });
 
+// Plan.md D3 steps 1 and 2: the second `show-ref --exists` decides a failed log read. A parse failure refuses the list.
+describe("failed and malformed log reads (plan.md D3)", () => {
+  caseTest(TASK, "log -g exit 1 with an absent refs/stash at the second check gives the empty complete list; log -g stdout x NUL gives MALFORMED_GIT_OUTPUT", SHELL, () =>
+    withService({ name: "t028-vanished" }, async (service) => {
+      const { repo } = stashed("vanished");
+      const { repositoryId } = await service.register(repo);
+      const target = { repositoryId, repositoryGeneration: (await readOk(service, repositoryId)).generation };
+      let checks = 0;
+      const isStashCheck = (args: readonly string[]) => subcommand(args) === "show-ref" && args.includes("refs/stash");
+      service.runner.inject.exit = (c) => (isReflogRead(c.arguments) ? 1 : isStashCheck(c.arguments) && ++checks === 2 ? 2 : undefined);
+      const list = listed(await service.request<StashList>("readStashes", {}, target));
+      service.runner.inject.exit = undefined;
+      expect({ checks, entries: list.entries, complete: list.complete }).toEqual({ checks: 2, entries: [], complete: true });
+      service.runner.inject.stdout = (c) => (isReflogRead(c.arguments) ? Buffer.from("x\0", "latin1") : undefined);
+      const malformed = await service.request("readStashes", {}, target);
+      service.runner.inject.stdout = undefined;
+      expect(outcome(malformed)).toEqual({ state: "failed", code: "MALFORMED_GIT_OUTPUT" });
+    }),
+    TIMEOUT_MS,
+  );
+});
+
 // Plan.md D3 byte bound and data-model §2: either bound refuses the whole list.
 describe("byte bounds (plan.md D3, data-model §2)", () => {
   caseTest(TASK, "a log -g output of STASH_LISTING_BYTES + 1 bytes gives OUTPUT_LIMIT reason STASH_LISTING_BYTES", SHELL, () =>
@@ -298,6 +320,15 @@ describe("byte bounds (plan.md D3, data-model §2)", () => {
       const { repo } = stashed("bytes");
       service.runner.inject.stdout = (c) => (isReflogRead(c.arguments) ? new Uint8Array(STASH_LISTING_BYTES + 1).fill(0x61) : undefined);
       limited((await readStashes(service, repo)).response, "STASH_LISTING_BYTES");
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a log -g output of exactly STASH_LISTING_BYTES bytes is no OUTPUT_LIMIT: filler bytes give MALFORMED_GIT_OUTPUT", SHELL, () =>
+    withService({ name: "t028-bytes-exact" }, async (service) => {
+      const { repo } = stashed("bytes-exact");
+      service.runner.inject.stdout = (c) => (isReflogRead(c.arguments) ? new Uint8Array(STASH_LISTING_BYTES).fill(0x61) : undefined);
+      expect(outcome((await readStashes(service, repo)).response)).toEqual({ state: "failed", code: "MALFORMED_GIT_OUTPUT" });
     }),
     TIMEOUT_MS,
   );

@@ -47,6 +47,8 @@ Uniqueness: an OID can show more than once. `stash store` writes a reflog record
 
 Only a stash-like entry (§1) has parts. The `staged` view needs exactly one parent 1 among the served entries that hold its OID as parent 2. Git makes I with parent H (plan "Invariants"), so only crafted entries can differ. The `untracked` view takes no parent 1, so one served stash-like entry with its OID as parent 3 is enough. Any other view and OID pair gives `UNKNOWN_TARGET`. An OID not in the last served list gives `UNKNOWN_TARGET`.
 
+The stash views read with the global option `--no-replace-objects`, as `readStashes` and the steps do. This covers `readCommitFile` and Blame of a stash listing (plan O-8).
+
 ## 4. Service state (memory only)
 
 - Last served list per repository. Only a `succeeded` `readStashes` result replaces it, also the empty list of an absent `refs/stash`. A failed, limited, canceled, or deadline read keeps it. Released with the workspace (pattern `commit-changes.ts:579`).

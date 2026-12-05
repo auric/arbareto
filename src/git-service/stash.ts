@@ -18,7 +18,7 @@ export type StashViews = { working: string; staged: string; untracked: string };
 type List = { entries: StashRecord[]; complete: boolean };
 
 // Plan.md D3 steps 1 and 2. A failed log read with an absent `refs/stash` gives the empty list.
-async function stashList(ctx: ObserveContext): Promise<Fact<List>> {
+export async function stashList(ctx: ObserveContext): Promise<Fact<List>> {
   const exists = await refExists(ctx, STASH);
   if (!("value" in exists)) return exists;
   if (!exists.value) return EMPTY;
@@ -64,16 +64,16 @@ export function createStashes() {
     },
 
     // Plan.md D5 second resolver. Null for another view, a wrong part, or an OID outside the last served list.
-    commitTarget(repositoryId: string, viewId: string, oid: string): { parents: string[]; shallow: false } | null {
+    commitTarget(repositoryId: string, viewId: string, oid: string): { parents: string[]; shallow: false; noReplace: true } | null {
       const v = views.get(repositoryId);
       const part = v === undefined ? undefined : (Object.keys(PARTS) as (keyof typeof PARTS)[]).find((p) => v[p] === viewId);
       if (part === undefined) return null;
       const holders = (served.get(repositoryId) ?? []).filter((e) => e.parents.length >= 2 && PARTS[part](e) === oid);
       if (holders.length === 0) return null;
-      if (part === "untracked") return { parents: [], shallow: false };
+      if (part === "untracked") return { parents: [], shallow: false, noReplace: true };
       // Crafted entries can hold one index commit under two parent-1 commits.
       const bases = new Set(holders.map((e) => e.parents[0]!));
-      return bases.size === 1 ? { parents: [...bases], shallow: false } : null;
+      return bases.size === 1 ? { parents: [...bases], shallow: false, noReplace: true } : null;
     },
 
     isView: (viewId: string) => [...views.values()].some((v) => v.working === viewId || v.staged === viewId || v.untracked === viewId),

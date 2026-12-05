@@ -537,7 +537,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 
 - `ORIGIN`: each app run printed `ORIGIN` with the copy and its SHA-256. `installed-app.test.ts` starts no app. Its real-discovery case reads the uninstall entry and printed `ORIGIN` of the installed app (read only).
 - Skips (capability, unverified): 012 text sizes 150% and 225%; 008 text sizes 150% and 225%, `full-volume`, `read-only-volume`.
-- SC-012 contrast theme (unverified): the T045 forced-colors case uses the CDP `forced-colors` emulation, not a Windows contrast theme (`history-revert-packaged.test.ts` header). No run used a real Windows contrast theme.
+- SC-012 contrast theme (unverified): the T045 forced-colors case uses the CDP `forced-colors` emulation, not a Windows contrast theme (`history-revert-packaged.test.ts` header). No run used a real Windows contrast theme. Closed on 2026-12-05: see R7 "T045 user reruns on copy m5 (2026-12-05)".
 - T045 IME, WebView2 `Edg/158.0.4370.45`, Bun 1.4.4: OBSERVATION T045: R, Shift+R, S, and Shift+S with `Input.imeSetComposition` on "f.txt, modified": composition events none; keydown `key` "r", "r", "s", "s", `keyCode` 82, 82, 83, 83, `isComposing` false, target the row. The WebView2 major version is unchanged (158).
 - T046 medians of 10 (ms), budgets of plan.md "Budgets":
 
@@ -604,7 +604,7 @@ Control mutations, one at a time. Each restore gave the SHA-256 of the file befo
 
 - The reviewer found no critical or high data-safety defect.
 - The low findings F2, F3, and F5 and the lean findings F6 to F11 go to a fix in `src/` after 9bf9bac9.
-- F1 is a doc decision: the general `paths` list of the modal (spec FR-009) names the action 2 and action 4 deletes above 1 MiB (spec FR-025). T066 puts it on the user-review list.
+- F1 is a doc decision: the general `paths` list of the modal (spec FR-009) names the action 2 and action 4 deletes above 1 MiB (spec FR-025). T066 puts it on the user-review list. Confirmed by the user on 2026-12-04 ("do recommendations").
 - F4 is a doc decision: a collapsed folder keeps the marks of the rows that it hides, as the Changes list does (spec FR-022a, 004 multi-select rule).
 
 ### Review fix round 901325be (2026-11-27)
@@ -827,7 +827,7 @@ A/B (2026-12-01), `commit-menu-perf` "SC-010d, SC-011 on M-R":
 
 T085 stays open:
 
-- `spelling-perf` has no copy D run yet; T086 fixed the app resolution.
+- `spelling-perf` has no copy D run yet; T086 fixed the app resolution. Superseded: the m4 run ran `spelling-perf` (R7 "T085 runs on copy m4 (2026-12-04)").
 - Red on real budgets, with no budget change: `inspection-perf` Q32 SC-009, `spelling-perf` Q27 FR-028 (both on WebView2 158, as in f017), `commit-menu-perf` SC-010d and SC-011 on M-R (repeated alone; fixed by T087, green on the fix copy and on fix2, R7 "T087 root cause and fix" and "T088"), and the `revert-perf` 1 MiB case (one refresh wait in the full run; the case alone passed).
 - After T087, copy D no longer represents the product. The open T085 runs use a copy with the T087 fix.
 - Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` suggestion-list window, because an earlier window of the same case failed. `history-revert-perf` ran only its 5 fast cases after the helper change.
@@ -1815,7 +1815,9 @@ The user reviewed the T066 boards (local scratch `f012-mockup/t066/review.html`)
 8. A refusal list cannot print a path twice. Only `nothing-to-revert` has a one-file text that names the file and is not in `NAMES_FILE` (`history-revert-text.ts`). The service never puts it in a `files` list: the list gets only the row reasons of `history-revert.ts` (the `reasons.push` calls after `mergeRow` and `binaryReasons`), and `nothing-to-revert` returns the whole-set refusal without `files` (step 9). The contract `RevertRefusedFile` reason enum (`envelope.ts`) does not hold `nothing-to-revert`. No code change.
 9. "This commit is already in the history of the current branch." stays.
 
-The reply names the texts. It does not name the S and Shift+S keys or the decision on the general path list for deletes above 1 MiB (spec FR-025).
+The reply names the texts. It does not name the S and Shift+S keys or the decision on the general path list for deletes above 1 MiB (spec FR-025). Confirmed by the user on 2026-12-04 ("do recommendations").
+
+User decision (2026-12-04): the user wrote "do recommendations". This confirms the S and Shift+S keys (spec FR-066) and the general path list for deletes above 1 MiB (spec FR-025). Spec Session 2026-12-04 records both points.
 
 ### T085 partial rerun (2026-12-03)
 
@@ -1865,6 +1867,105 @@ Not checked (recorded only, no conclusion):
 
 - The shell share of the retained value (`split.txt`) is -3.5 to +2.0 MiB in runs 0 to 5. From run 6 it is +15.9 to +20.6 MiB in each run (run 11: +22.0 MiB).
 - The run 11 drift of 262.2 MiB.
+
+### T085 runs on copy m4 (2026-12-04)
+
+Result: all three open T085 files ran on copy m4. `remote-delete-perf` is green. `inspection-perf` and `spelling-perf` are red on real budgets. No budget changes. T085 stays open.
+
+- App: the app-folder copy m4 `arbareto-012-m4` (l9 329bd035, with the T087 fix), `arbareto.exe` SHA-256 0e4a0c2c…. Each run printed `ORIGIN` with copy m4. The CIM `ExecutablePath` of the first app of each run named copy m4.
+- The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after each file. No process showed the installed path.
+- Log: local scratch `t085-m4` (`results.md`, `watch.txt`, `session*.out.log`).
+
+| Command | Result | Minutes |
+| --- | --- | --- |
+| `remote-delete-perf` (full) | 7 pass, 0 fail | 14.4 |
+| `inspection-perf` (full) | 9 pass, 1 skip, 1 fail | 14.1 |
+| `spelling-perf` (full), attempt 3 | 87 pass, 1 skip, 2 fail | 117.1 |
+
+- Skips: `inspection-perf` "001 capture check" (missing capability `live-input`). `spelling-perf` "FR-028 during a download" (missing capability `network-download`).
+
+Red windows:
+
+```text
+OBSERVATION T061: SC-009 the permanent Delete of 1,000 files: 27 inputs, 15 below 16 ms (null), 0 late, p95 240 ms, max 256 ms, durations [256,240,160,104,56,24,null,16,16,16,null,null,null,null,null,null,null,null,16,16,null,null,16,null,null,null,null]
+OBSERVATION T042: FR-028 a 64 KiB round: 1 inputs, 0 below 16 ms (null), 0 late, p95 136 ms, max 136 ms, durations [136]
+OBSERVATION T042: FR-028 a Ukrainian load: 9 inputs, 6 below 16 ms (null), 0 late, p95 288 ms, max 288 ms, durations [288,184,96,null,null,null,null,null,null]
+```
+
+- `inspection-perf` Q32 SC-009: the red window is "the permanent Delete of 1,000 files" (target p95 100 ms). The case is the same as before, but the window is different.
+- On m4, "the name-case preview" window held: 20 inputs, p95 72 ms, max 168 ms. That window was red on the installed app (p95 176 ms), copy D (p95 200 ms), and f017 (160 ms). See R7 "T085 runs (2026-11-30 to 2026-12-01)".
+- It was also red on rc2 (p95 104 ms), see 007 research.md "Other tests/windows files on rc2 (2026-12-02)".
+- `spelling-perf` Q27 FR-028 "a 64 KiB round": 136 ms (target p95 100 ms). The installed app had 128 ms, f017 had 224 ms.
+- `spelling-perf` Q27 FR-028 "a Ukrainian load": p95 288 ms, max 288 ms. The installed app had p95 312 ms, f017 had 280 ms.
+- Not run: the `inspection-perf` "open of 100,000 untracked rows" window and the `spelling-perf` "a suggestion list" window. An earlier window of the same case failed first. The log has no `OBSERVATION` line for either window.
+
+`remote-delete-perf` budget lines (cut after the warm-up value):
+
+```text
+OBSERVATION T020: SC-009a p95 14.9 ms (budget 100), every-open max 20.9 ms (budget 500); right-click p95 14.9 ms, Shift+F10 p95 14.1 ms
+OBSERVATION T020: SC-009b remote: counted [248.7,249.3,250.3,246,273.9,248.4,245.5,241.9,245.4,279.1] ms, median 248.6 ms (budget 500), every-run max 279.1 ms (budget 1000), warm-up 244.3 ms; …
+OBSERVATION T020: SC-009c remote only: counted [663.6,689.2,704.7,670.5,706.2,684,840.2,735.4,673.5,624.8] ms, median 686.6 ms (budget 1500), every-run max 840.2 ms (budget 3000), warm-up 710.5 ms; …
+OBSERVATION T020: SC-009d combined: counted [884.2,912.5,853.2,1051.4,833.5,972.6,998.9,910,757.2,876.2] ms, median 897.1 ms (budget 2000), every-run max 1051.4 ms (budget 4000), warm-up 808 ms; …
+```
+
+Run notes:
+
+- `spelling-perf` attempt 1 is not valid. `ARBARETO_DICTIONARY_CACHE` was not set, so 87 cases skipped.
+- The driver stopped attempt 2 at 04:19:08. It saw an `arbareto.exe` (pid 30528) with an empty CIM path. The process is not identified.
+- Attempt 3 is the result. In attempt 3, seven `arbareto.exe` processes had an unreadable path for a short time. Each had the test's own bun process (pid 12116) as its parent.
+- Five of them come from the process watch, two from the driver log. The driver read the path of the first one (pid 13120) as copy m4.
+- 007 research.md records the same event in the rc2 G4 step: "v0.1.5-rc2 gate records (2026-12-01 to 2026-12-02)", "Gate steps".
+- One lock held the dry run, `remote-delete-perf`, `inspection-perf`, and attempt 1. The lock was free between the `spelling-perf` attempts: 04:01:18 to 04:03:45 and 04:19:14 to 04:21:22.
+
+### T045 user runs and the constrained tab fix (2026-12-04)
+
+Result: the user runs at 150% and 225% Text size failed in the test, not in the app. A test-only fix in `toFile` selects the Changes tab in the constrained profile. The control run on copy m4 went from red to green.
+
+- User runs (as the user reported them): 225% red and 150% red, both at `toFile` with "the file row f.txt has focus did not happen within 10000 ms". The contrast theme case at 100% was green.
+- Cause: at 150% and 225%, `chooseProfile` in `src/frontend/layout/profiles.ts` gives `constrained`. At 150%, `headerRows` has no measured row count, so the profile is constrained at each size. At 225%, the height floors exceed 800 (investigator diagnosis, not measured here).
+- In the constrained profile, `CommitDetails.tsx` shows the tabs Commit and Changes and opens on Commit. The Changes panel stays mounted, but it is `hidden` and `inert`. So `focus()` on the file row has no effect.
+- At 100% the profile is wide and has no tabs, so the earlier 100% runs passed.
+- Fix (`tests/windows/history-revert-packaged.test.ts` `toFile`): the test reads `data-profile` from the Workbench root. For `constrained`, it focuses the Commit tab and presses ArrowRight and Enter through CDP. Then it waits until the Changes tab is selected and its panel is shown. Base UI `Tabs.List` has `activateOnFocus` false by default, so Enter selects the tab. `wide` and `narrow` keep the old path. Another value fails the case.
+- Control on copy m4 at 100% Text size: a scratch copy of the test set the CDP size to 900 by 760 before `toFile`. A width below 960 gives `constrained`. Case "R reverts the change": the old `toFile` failed with the error above (0 pass, 1 fail). The fixed `toFile` passed (1 pass, 0 fail).
+- The real file at 100% on copy m4, filter "FR-045" (the four key cases and the IME case): 5 pass, 0 fail, 11 filtered out. The wide profile keeps the old path.
+- Each run printed `ORIGIN` with l10 test files and copy m4 (`arbareto.exe` SHA-256 0e4a0c2c…). The CIM `ExecutablePath` of the first app of each run named copy m4. The installed `arbareto.exe` kept SHA-256 CB12F5BB… before and after.
+- Open: the user reruns the cases at 150% and 225% Text size on copy m4.
+- Log: local scratch `t045-fix`.
+
+### T045 user reruns on copy m4 (2026-12-05)
+
+Result: the user reruns at 225% and 150% Text size were red at `history-revert-packaged.test.ts:767`. The History row menu and its five items lay outside the window in the constrained profile. The contrast theme case did not start, because the test gate waited silently behind the test run of another session.
+
+- Cause: in the constrained profile, the History file row is as wide as the window. `ActionMenu` opens a row menu at `inline-end` with a width of 300 DIPs.
+- Cause: `DropdownMenuContent` set no collision avoidance. Base UI 1.9.0 gives a top-level menu `fallbackAxisSide: "none"`, so `flip` can only swap the left and right sides.
+- Cause: no side fits, and Floating UI keeps the side with the smaller overflow. So the menu stays outside the window.
+- Fix: `DropdownMenuContent` passes `collisionAvoidance` to the positioner. `ActionMenu` passes `fallbackAxisSide: "end"` for a menu at `inline-end`. When neither side of the row fits, the menu opens below the row, or above it. Floating UI 1.8.0 `flip` leaves the side axis only when every placement on that axis overflows on the side, so wide and narrow profiles keep the placement.
+- DOM test: `workbench-views.test.tsx` "D16: a row as wide as the window gets the menu below the row" gives the row and the menu set sizes. A control without the prop turned it red (`inline-end`, not `bottom`).
+- Open: the user reruns the cases at 150% and 225% Text size on a new copy with the fix.
+
+### T045 user reruns on copy m5 (2026-12-05)
+
+Result: 150% and the contrast theme were green. 225% was red at `history-revert-packaged.test.ts:767`, because the old check required every menu item inside the window at once. The test now checks each item when the keyboard highlights it. The final 225% rerun t045-225e was green.
+
+- Copy m5: built from 40b16800, `arbareto.exe` SHA-256 28ebf22b….
+- 225%: the row menu scrolled, and item 5 lay below the window.
+- Static finding (investigator, not measured): at 225% no placement shows the whole menu. Its natural height is about 759 px in a window of about 800 px.
+- Base UI 1.9.0 scrolls the highlighted item into view (floating-ui-react `useListNavigation.js`). So a scrolling menu stays usable by keyboard (spec SC-012).
+- Rule: a menu taller than the space beside its row scrolls (004 plan.md D16 "Action menu").
+- Test change: the text size case opens the row menu with Shift+F10 and moves with ArrowDown through the five items. For each item, the popup lies inside the window, and the item lies inside the popup and the window. Each step prints a `GEOMETRY` line with the popup, item, and row boxes, `data-side`, and the scroll values.
+- Finding (probe on copy m5): after Shift+F10, the first item has the DOM focus, but no item has `data-highlighted`. The first ArrowDown highlights the first item. So the test presses ArrowDown for the first item only when no item has the highlight. It waits until the focused item and the highlighted item have the same label.
+- Proof on copy m5 at 100% Text size, with temporary mutations: the 225% case ran at 100%, and CSS capped the menu at 120 px (`scrollHeight` 195, `clientHeight` 120). Sim: 1 pass, `scrollTop` went from 0 to 71.2, and each item was inside. Control with an empty `Element.prototype.scrollIntoView`: 1 fail, `scrollTop` stayed 0, and the last two items were outside. Log: local scratch `t045-scroll`.
+- User rerun t045-225d (l10 head ab4e560a): red at `history-revert-packaged.test.ts:778`. Item 4 "Reset file to the version before this commit…" had a bottom of 555.375 px. The popup bottom was 555.1 px. So the item passed the popup bottom by 0.275 CSS px, at `devicePixelRatio` 1.25.
+- Cause: Chromium `PaintLayerScrollableArea::ScrollIntoView` rounds the scroll offset to whole device pixels (`paint_layer_scrollable_area.cc`, `ToRoundedVector2d`). Item 4 needed 81.34 device px of scroll and got 81. Base UI 1.9.0 scrolls instantly with `block: "nearest"`.
+- Test fix: an item edge can pass the popup edge by at most 0.5 device pixel, in each direction. The item check accepts this tolerance, `0.5 / devicePixelRatio` CSS px. Each `GEOMETRY` line now prints `dpr`.
+- User rerun t045-150d (l10 head ab4e560a): green, 1 pass, 0 skip, 0 fail. The 150% menu did not scroll.
+- Proof of the test fix on copy m5, with the 120 px menu cap of `t045-scroll` at 100% Text size and `devicePixelRatio` 1.25: sim gave 1 pass, 0 fail. Control with `m.scrollTop = 0` before each measure gave 1 fail, and items 4 and 5 were outside. Log: local scratch `t045-half`.
+- User rerun t045-225e (2026-12-05 16:44, l10 head 1b48bb90, Text size 225%): green, exit 0, 1 pass, 0 skip, 0 fail. The run guard was true, and `appOrigins` was 1. `ORIGIN` named copy m5 (`arbareto.exe` SHA-256 28ebf22b…60ba8a). The installed `arbareto.exe` kept SHA-256 cb12f5bb…. WebView2 158.0.4370.45 and 158.0.4370.61 were present before and after.
+- t045-225e item 4: `GEOMETRY T045: 225% menu item "Reset file to the version before this commit…" {"dpr":1.25,"popup":{"top":4.800000190734863,"bottom":555.0999879837036},"itemRect":{"top":284.125,"bottom":555.375},"side":"top","scrollHeight":847,"clientHeight":550,"scrollTop":64.80000305175781}`. The item bottom passes the popup bottom by 0.275 CSS px. The tolerance is 0.5 / 1.25 = 0.4 CSS px.
+- t045-225e item 5: `GEOMETRY T045: 225% menu item "Reset file to the version in this commit…" {"dpr":1.25,"popup":{"top":4.800000190734863,"bottom":555.0999879837036},"itemRect":{"top":327.375,"bottom":554.75},"side":"top","scrollHeight":847,"clientHeight":550,"scrollTop":292.79998779296875}`. The item lies inside the popup.
+- The `GEOMETRY` excerpts above omit the `left`, `right`, `row`, and `innerHeight` fields. The full lines are in the log.
+- Host: Windows 11 Pro 10.0.26300 (UBR 9974), 64-bit (`AMD64`). Git for Windows 2.56.0.windows.2 (x86_64), Bun 1.4.4. The logs do not print the Windows build. A CIM query after the run gave it. The last boot was on 2026-11-11, before all m5 runs.
+- T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`.
 
 ## R8 Windows path names (005 research R19)
 

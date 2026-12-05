@@ -235,9 +235,14 @@ describe("contract Δ3 readStashes result (data-model §1, §2)", () => {
     expect(ok(R, list({ entries: [entry({ ordinal: 0 })] }))).toBe(false);
   });
 
-  test("an entry above HISTORY_PARENTS_PER_COMMIT parents gives the limit result (data-model §1, §2)", () => {
-    expect(ok(R, { reason: "HISTORY_PARENTS_PER_COMMIT" })).toBe(true);
-    for (const reason of ["REFLOG_SCAN_ENTRIES", "WORKTREE_RECORDS", "", 64]) expect({ reason, ok: ok(R, { reason }) }).toEqual({ reason, ok: false });
+  test("STASH_LISTING_BYTES is 8 MiB, the history page bound (data-model §2, plan.md D3)", () => {
+    expect(limits.STASH_LISTING_BYTES).toBe(8 * 1024 * 1024);
+    expect(limits.STASH_LISTING_BYTES).toBe(limits.HISTORY_PAGE_BYTES);
+  });
+
+  test("the limit result takes the parent, listing byte, and diagnostic reasons (data-model §1, §2)", () => {
+    for (const reason of ["HISTORY_PARENTS_PER_COMMIT", "STASH_LISTING_BYTES", "UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION"]) expect({ reason, ok: ok(R, { reason }) }).toEqual({ reason, ok: true });
+    for (const reason of ["REFLOG_SCAN_ENTRIES", "WORKTREE_RECORDS", "REF_LISTING_BYTES", "", 64]) expect({ reason, ok: ok(R, { reason }) }).toEqual({ reason, ok: false });
     expect(ok(R, {})).toBe(false);
     expect(ok(R, { reason: "HISTORY_PARENTS_PER_COMMIT", entries: [] })).toBe(false);
     expect(ok(R, { ...list(), reason: "HISTORY_PARENTS_PER_COMMIT" })).toBe(false);

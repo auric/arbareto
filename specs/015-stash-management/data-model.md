@@ -14,7 +14,7 @@ Nothing is stored. Git holds every stash fact. The service keeps the last served
 | `message` | string | `%gs` as strict UTF-8, else the 002 replacement form. |
 | `invalidUtf8` | boolean | True when `%gs`, `%gd`, `%an`, or `%ae` was not valid UTF-8. |
 | `time` | integer | `%ct` (seconds). The stash time (spec Assumptions). |
-| `parents` | ObjectId[] | `%P`, read with `--no-replace-objects` (R8). 2 or more: stash-like. Parent 3 holds the untracked files. Fewer than 2: not stash-like; Git refuses apply and drop for it (R7). Every action but Copy commit ID refuses (U-7 (a)). |
+| `parents` | ObjectId[] | `%P`, read with `--no-replace-objects` (R8). 2 or more: stash-like. Parent 3 holds the untracked files. Fewer than 2: not stash-like; Git refuses apply and drop for it (R7). Every action but Copy commit ID refuses (U-7 (a)). Such an entry has no part (§3). |
 | `author` | {name, email} | `%an`, `%ae`, same text rule. |
 
 Validation: 8 NUL-separated fields per record. Any other count, a bad OID, a bad time, or a bad `%gD` gives `MALFORMED_GIT_OUTPUT`.
@@ -31,7 +31,9 @@ Parent bound (known limit, main-session decision 2026-12-04): the contract caps 
 
 An absent `refs/stash` gives `{entries: [], complete: true}` with no reflog read.
 
-Limit result: `{reason: "HISTORY_PARENTS_PER_COMMIT"}` with the response code `OUTPUT_LIMIT` (§1 parent bound). Pattern: `WorktreeListLimited` (`envelope.ts:2082`). The committed `ReadStashesResult` holds this variant as `StashListLimited` (tasks T075 and T076).
+Byte bound (known limit, main-session decision 2026-12-05): the `log -g` output and the encoded result each hold at most `STASH_LISTING_BYTES` (8 MiB, `HISTORY_PAGE_BYTES`). Above either bound, the read refuses with `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` and gives no list. Git bounds no `%gs`, `%an`, or `%ae`. `complete` stays a fact of the entry count only. The Stashes group then shows no list (plan D3).
+
+Limit result: `{reason}` with the response code `OUTPUT_LIMIT`. The reason is `HISTORY_PARENTS_PER_COMMIT` (§1 parent bound), `STASH_LISTING_BYTES` (§2 byte bound), or `UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION` (the diagnostic bound of each Git step). Pattern: `WorktreeListLimited` (`envelope.ts:2086`). The committed `ReadStashesResult` holds this variant as `StashListLimited` (tasks T075, T076, T079, and T080).
 
 Uniqueness: an OID can show more than once (`stash store` twice). Actions require exactly one match (`stash-duplicate`).
 
@@ -43,12 +45,12 @@ Uniqueness: an OID can show more than once (`stash store` twice). Actions requir
 | Staged changes | I (parent 2) | [H] | `staged` |
 | Untracked files | U (parent 3), optional | [] (empty tree) | `untracked` |
 
-Any other view and OID pair gives `UNKNOWN_TARGET`. An OID not in the last served list gives `UNKNOWN_TARGET`.
+Only a stash-like entry (§1) has parts. The `staged` view needs exactly one parent 1 among the served entries that hold its OID as parent 2. Git makes I with parent H (plan "Invariants"), so only crafted entries can differ. The `untracked` view takes no parent 1, so one served stash-like entry with its OID as parent 3 is enough. Any other view and OID pair gives `UNKNOWN_TARGET`. An OID not in the last served list gives `UNKNOWN_TARGET`.
 
 ## 4. Service state (memory only)
 
-- Last served list per repository. Replaced by each `readStashes` result. Released with the workspace (pattern `commit-changes.ts:579`).
-- Three view UUIDs per workspace. Each view keeps its own retained listing in `commit-changes.ts` (`byView`, `:348-356`).
+- Last served list per repository. Only a `succeeded` `readStashes` result replaces it, also the empty list of an absent `refs/stash`. A failed, limited, canceled, or deadline read keeps it. Released with the workspace (pattern `commit-changes.ts:579`).
+- Three view UUIDs per workspace. Each view keeps its own retained listing in `commit-changes.ts` (`byView`, `:348-356`). A retained listing stays readable by its `changesId` after its entry leaves the list, until the next `readCommitChanges` of that view.
 - A 012 History action with a stash listing `changesId` refuses with `UNKNOWN_TARGET` (plan O-7).
 
 ## 5. Review payloads (renderer to service)

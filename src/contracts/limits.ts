@@ -218,3 +218,7 @@ export const DICTIONARY_LANGUAGE_MEMORY_BYTES = 256 * MIB;
 // Research.md R11: the working bytes (at most 1 MiB), the restored lines of the other side (at most 1 MiB), and one CR per restored diff line.
 export const REVERT_FILE_BYTES = 2 * COMPARED_RAW_VERSION_BYTES + CANONICAL_DIFF_LINES;
 export const REVERT_PROGRESS_EVENTS_PER_SECOND = 4;
+
+// Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
+// The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
+export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;

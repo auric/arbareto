@@ -23,13 +23,14 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Request: the snapshot target of the workspace; empty payload.
 - Steps: `show-ref --exists refs/stash`. Absent: empty list, complete. Present: `--no-replace-objects log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --`.
-- Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists. An entry with more than 64 parents gives `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the 002 history read does (dm §1, §2; known limit).
+- Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists. An entry with more than 64 parents gives `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the 002 history read does (dm §1, §2; known limit). A Git output or an encoded result above `STASH_LISTING_BYTES` gives `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` (dm §2; known limit). Diagnostic output above its bound gives reason `UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION`.
 - A newer `readStashes` supersedes an older pending one (001 §5 "Pending reads").
 
 ### `readCommitChanges` and `readCommitFile` (005 Δ3)
 
 - The `viewId` can name a stash view of the last `readStashes` result (dm §3). The payload does not change.
-- A stash view with an OID that is not in the last served list, or a wrong part, gives `UNKNOWN_TARGET`.
+- A stash view with an OID that is not in the last served list, or a wrong part, gives `UNKNOWN_TARGET`. An entry with fewer than 2 parents has no part. A `staged` OID under two different parent-1 commits gives `UNKNOWN_TARGET` (dm §3).
+- Only a succeeded `readStashes` replaces the last served list. A failed, limited, canceled, or deadline read keeps it (dm §4).
 - `readSubmoduleChange` and blame work through the returned `changesId` (blame: R14).
 
 ### `reviewWorkbench` (004 Δ3)
@@ -45,7 +46,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ5 Finite bounds (001 §5)
 
-- Stash list: at most 10,000 entries (`REFLOG_SCAN_ENTRIES`), with `complete: false` beyond it.
+- Stash list: at most 10,000 entries (`REFLOG_SCAN_ENTRIES`), with `complete: false` beyond it. The `log -g` output and the encoded result: at most `STASH_LISTING_BYTES` (8 MiB) each, else `OUTPUT_LIMIT` with no list.
 - Stash message: at most 8 KiB (`MERGE_MESSAGE_BYTES`) and within `WINDOWS_COMMAND_LINE_UNITS` for the whole step.
 - Parent-3 listing and the `rev-list --objects --missing=print` read: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`.
 - Path lists in refusals and results: the first 100 paths (`IN_THE_WAY_PATHS`).

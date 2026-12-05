@@ -179,11 +179,12 @@ A developer works in a repository inside a WSL distro. All stash actions give th
 - An untracked nested repository sits in place of a tracked file. A push with "Include untracked files" deletes it, and parent 3 holds none of it (verified, Windows and WSL). The review refuses it for every option (FR-013).
 - A merge with resolved conflicts is in progress. A push exits 0 and removes `MERGE_HEAD`, so Git ends the merge (verified). The review refuses every stash action while an operation is in progress.
 - A blob of the entry is missing, as in a partial clone. With a missing untracked-file blob, Git changes tracked files before it fails (verified). The review checks every object of the entry, parent 3 included, and refuses with `UNKNOWN_TARGET` reason `missing-object` (FR-032).
-- An entry has fewer than 2 parents. Git refuses apply, drop, and store for it (verified). The row shows. Apply, Pop, Create branch from stash, and Drop state the reason `not-stash-like`. Copy commit ID works (user decision U-7, 2026-12-04).
+- An entry has fewer than 2 parents. Git refuses apply, drop, and store for it (verified). The row shows. Apply, Pop, Create branch from stash, and Drop state the reason `not-stash-like`. Copy commit ID works (user decision U-7, 2026-12-04). Its details show the entry facts and no change lists.
 - A replace ref replaces a stash commit. Git then reports the parents of the replacement (verified). The stash list read, the review object reads, and the apply and drop steps do not follow replace refs. The part lists of a replaced entry are an open plan item (O-8).
 - Another program pushes or drops an entry after the review. The `stash@{n}` selector then names another entry. Each action binds to the reviewed commit ID (FR-020).
 - A branch or tag points at the index commit or the untracked-files commit of an entry. History shows that commit as a row, because another ref reaches it (FR-026).
 - The stash list holds more entries than the reflog bound. The group shows the entries up to the bound and a limit text. Entries beyond the bound do not show.
+- The stash messages or author fields make the list read larger than 8 MiB. The group shows a limit text and no list (FR-040).
 - A stash message holds bytes that are not valid UTF-8, or control characters. The row shows the replacement form of the 002 text rules, and the full text in the tooltip.
 - The user cancels a running action. The application re-reads the state and reports the actual result. It never reports Cancel as rollback.
 
@@ -281,6 +282,7 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-037**: A stash action MUST NOT move a submodule checkout. Under default configuration, Git stash does not move it. With `submodule.recurse=true`, a push with "Keep staged changes" moved it (verified). So each push and apply step MUST override that setting for the one command, and MUST NOT change the user configuration. The entry holds a staged gitlink change and leaves out an unstaged one (verified). When a fresh status read shows a submodule change, the stash panel MUST state that submodule changes stay in place. The Stash outcome MUST state it too when a submodule change remains after Git ends.
 - **FR-038**: When Git replaces ignored files in the way of the stash, the stash panel MUST state their count before Stash runs (plan.md O-16).
 - **FR-039**: An entry with more than 64 parents MUST make the list read refuse with `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the history read does (known limit).
+- **FR-040**: A list read whose Git output or encoded result is above 8 MiB MUST refuse with `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` (known limit, 2026-12-05).
 
 ### Key Entities *(include if feature involves data)*
 

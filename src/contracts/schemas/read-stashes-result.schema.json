@@ -119,7 +119,9 @@
         "reason": {
           "type": "string",
           "enum": [
-            "HISTORY_PARENTS_PER_COMMIT"
+            "HISTORY_PARENTS_PER_COMMIT",
+            "STASH_LISTING_BYTES",
+            "UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION"
           ]
         }
       },

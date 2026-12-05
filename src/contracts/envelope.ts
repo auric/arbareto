@@ -2044,7 +2044,7 @@ const StashEntry = z
   })
   .meta({ title: "StashEntry" });
 // Feature 015 data-model §2: the entries in reflog order. An OID can show more than once. `complete` is false only when record 10,001 exists.
-// A failed read gives MALFORMED_GIT_OUTPUT or GIT_FAILED with no value (contract Δ3). An entry above the parent bound gives OUTPUT_LIMIT with its reason (data-model §1).
+// A failed read gives MALFORMED_GIT_OUTPUT or GIT_FAILED with no value (contract Δ3). The parent bound, the listing byte bound, and the diagnostic bound give OUTPUT_LIMIT with their reason (data-model §1, §2).
 export const ReadStashesResult = z
   .union([
     z
@@ -2055,7 +2055,7 @@ export const ReadStashesResult = z
       })
       .refine((r) => r.complete || (Array.isArray(r.entries) && r.entries.length === REFLOG_SCAN_ENTRIES))
       .meta({ title: "StashList" }),
-    z.strictObject({ reason: z.enum(["HISTORY_PARENTS_PER_COMMIT"]) }).meta({ title: "StashListLimited" }),
+    z.strictObject({ reason: z.enum(["HISTORY_PARENTS_PER_COMMIT", "STASH_LISTING_BYTES", "UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION"]) }).meta({ title: "StashListLimited" }),
   ])
   .meta({ title: "ReadStashesResult" });
 

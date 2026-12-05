@@ -9,7 +9,7 @@ import { expect } from "bun:test";
 import { existsSync, lstatSync, rmSync } from "node:fs";
 import { DISCARD_CHECK_PATHS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
-import { useFixtureRoot } from "./fixture-root";
+import { removeTree, useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { fc, fiModes, gitOut, gitPaths, gitRun, importStream, markers, refMap, type GitHost } from "./remote-fixtures";
 import type { RecordedCall } from "./bun-runner";
@@ -515,6 +515,84 @@ describeGit("reset current branch to here (T007)", () => {
       });
       expect({ layout, state: stateOf(h, f.repo), mark: existsSync(native(`${f.repo}/${mark}`)) }).toEqual({ layout, state: before, mark: true });
     }
+  }, TIMEOUT_MS);
+
+  // A nested repository at `<name>/mod` with the commits s1, s2, and s3 of `s.txt`, made before the fixture. Main then records the gitlink `mod` at s1 (mark 6) and at s3 (mark 7).
+  const withGitlink = (h: GitHost, name: string): { f: Fixture; s: string[] } => {
+    const dir = `${h.root}/${name}/mod`;
+    gitRun(h, h.root, ["init", "-q", "--", dir]);
+    const s = ["1", "2", "3"].map((v) => {
+      h.write(`${dir}/s.txt`, `${v}\n`);
+      gitRun(h, dir, ["add", "--", "s.txt"]);
+      gitRun(h, dir, ["commit", "-q", "-m", `s${v}`]);
+      return gitOut(h, dir, ["rev-parse", "HEAD"]).trim();
+    });
+    const f = build(h, name, [fiModes({ mark: 6, message: "s1\n", from: 4, entries: { mod: ["160000", s[0]!] } }), fiModes({ mark: 7, message: "s3\n", from: 6, entries: { mod: ["160000", s[2]!] } })]);
+    return { f, s };
+  };
+  // The nested repository keeps its own `.git` files, which hold stat data. The state leaves them out and names the nested HEAD.
+  const outside = (h: GitHost, repo: string) => {
+    const s = stateOf(h, repo);
+    return { ...s, files: Object.fromEntries(Object.entries(s.files).filter(([path]) => !path.startsWith("mod/.git/"))), mod: gitOut(h, `${repo}/mod`, ["rev-parse", "HEAD"]).trim() };
+  };
+
+  // Git's entry.c `checkout_entry_ca` keeps a folder at a path where the target records a gitlink, and replaces any other entry there. The probes P10a, QD, and P10c of 004 T182 ran Git's own reset.
+  caseTest("T182", "FR-043 and 004 FR-011: Hard with a target that records another gitlink (P10a) or with a dirty submodule (QD) runs as Git's own reset --hard on a copy and keeps the submodule folder; an untracked file at the gitlink path (P10c) still refuses with UNTRACKED_IN_WAY", SHELL, async () => {
+    const h = hostFor("t182-gitlink");
+    const cases: [string, (f: Fixture) => void, (f: Fixture) => string, string][] = [
+      ["P10a", () => {}, (f) => gitOut(h, f.repo, ["rev-parse", "HEAD~1"]).trim(), "3\n"],
+      [
+        "QD",
+        (f) => {
+          h.write(`${f.repo}/mod/s.txt`, "local\n");
+          h.write(`${f.repo}/a.txt`, "a local\n");
+        },
+        (f) => tipOf(h, f),
+        "local\n",
+      ],
+    ];
+    // The dst mode of the `--raw -z` record of `path`, or null.
+    const dstMode = (listing: string, path: string) => {
+      const fields = listing.split("\0");
+      for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i + 1] === path) return fields[i]!.split(" ")[1]!;
+      return null;
+    };
+    for (const [probe, prepare, target, kept] of cases) {
+      const { f, s } = withGitlink(h, `gitlink-${probe}`);
+      prepare(f);
+      const t = target(f);
+      // Precondition: the Hard candidate listing names `mod` as a gitlink of the target.
+      expect({ probe, mode: dstMode(gitOut(h, f.repo, ["diff-index", "-R", "-z", "--no-renames", "--raw", t, "--"]), "mod") }).toEqual({ probe, mode: "160000" });
+      const o = copyOf(h, f.repo);
+      gitRun(h, o, ["reset", "--quiet", "--no-recurse-submodules", "--hard", t, "--"]);
+      await withSync(`t182-${probe}`, async (service) => {
+        const r = await approved(service, f.repo);
+        const response = await review(service, r, RESET(t, "hard"));
+        expect({ probe, ...outcome(response), result: response.state === "succeeded" ? "result" : response.result }).toEqual({ probe, ...SUCCEEDED, result: "result" });
+        const ran = await service.response<ResetRun>(sendRun(service, r, response.result!.workbenchToken));
+        expect({ probe, ...outcome(ran), head: ran.result?.head.oid }).toEqual({ probe, ...SUCCEEDED, head: t });
+      });
+      expect({ probe, state: outside(h, f.repo) }).toEqual({ probe, state: outside(h, o) });
+      expect({ probe, mod: outside(h, f.repo).mod, s: h.read(`${f.repo}/mod/s.txt`)?.toString() }).toEqual({ probe, mod: s[2], s: kept });
+    }
+    // P10c: Git's own reset --hard replaces an untracked file at the gitlink path by an empty folder.
+    const { f } = withGitlink(h, "gitlink-P10c");
+    gitRun(h, f.repo, ["rm", "-q", "--cached", "--", "mod"]);
+    removeTree(native(`${f.repo}/mod`));
+    h.write(`${f.repo}/mod`, "untracked\n");
+    const t = tipOf(h, f);
+    expect(dstMode(gitOut(h, f.repo, ["diff-index", "-R", "-z", "--no-renames", "--raw", t, "--"]), "mod")).toBe("160000");
+    const o = copyOf(h, f.repo);
+    gitRun(h, o, ["reset", "--quiet", "--no-recurse-submodules", "--hard", t, "--"]);
+    expect({ lost: lstatSync(native(`${o}/mod`)).isDirectory() }).toEqual({ lost: true });
+    const before = stateOf(h, f.repo);
+    await withSync("t182-P10c", async (service) => {
+      const r = await approved(service, f.repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await review(service, r, RESET(t, "hard")))).toEqual({ state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["mod"], more: 0 } });
+      expect(steps(service, from)).toEqual([]);
+    });
+    expect(stateOf(h, f.repo)).toEqual(before);
   }, TIMEOUT_MS);
 
   // Research.md R2 P17: the working-file listing names each changed tracked file. A tracked file never counts as in the way, but it counts against the bound.

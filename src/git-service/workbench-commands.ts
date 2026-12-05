@@ -129,7 +129,7 @@ export function stashReflogArgs(): string[] {
 }
 
 export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-tree", "-r", "-z", "--no-renames", "--name-status", oid(head, objectFormat), oid(target, objectFormat));
+  return read("diff-tree", "-r", "-z", "--no-renames", "--raw", oid(head, objectFormat), oid(target, objectFormat));
 }
 
 // The caller splits long lists under the contract §6 command-line limit.
@@ -237,7 +237,7 @@ export function upstreamOfArgs(headRef: string): string[] {
 // Research.md R2 P17: without `--cached`, git-diff-index(1) compares the tree with the working files. `reset --hard` rewrites such a file also where the index equals the tree.
 // Feature 004 plan.md D3: `stash push` rolls the working files back to HEAD (git-stash(1)), so the switch passes HEAD.
 export function resetCandidatesArgs(target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-index", "-R", "-z", "--no-renames", "--name-status", oid(target, objectFormat), "--");
+  return read("diff-index", "-R", "-z", "--no-renames", "--raw", oid(target, objectFormat), "--");
 }
 
 // Research.md R2 P19: `-v` gives a lowercase tag to an entry with the assume-unchanged bit (git-ls-files(1), git-update-index(1)).

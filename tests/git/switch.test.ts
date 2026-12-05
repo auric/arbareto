@@ -411,6 +411,70 @@ caseTest(TASK, "FR-011 and SC-002: Stash and Discard with an assume-unchanged en
   }
 }, TIMEOUT_MS);
 
+// A nested repository at `mod` with the commits s1, s2, and s3 of `s.txt`. `main` records s1 and the target records s3 as the gitlink `mod`. The checkout stays at commit `at`.
+function gitlink(f: WbFixture, at: number): string[] {
+  const r = repoOf(f);
+  wb(r, ["init", "-q", "--", "mod"]);
+  const n = repoOf(f, join(f.repo, "mod"));
+  const s = ["1", "2", "3"].map((v) => {
+    put(f, "mod/s.txt", `${v}\n`);
+    wb(n, ["add", "--", "s.txt"]);
+    wb(n, ["commit", "-q", "-m", `s${v}`]);
+    return oid(f, "HEAD", n.dir);
+  });
+  const env = { GIT_INDEX_FILE: join(f.root, "gitlink-index") };
+  for (const [ref, commit] of [["refs/heads/main", s[0]!], [TARGET, s[2]!]] as const) {
+    wb(r, ["read-tree", ref], { env });
+    wb(r, ["update-index", "--add", "--cacheinfo", `160000,${commit},mod`], { env });
+    const tree = wb(r, ["write-tree"], { env }).stdout.toString("utf8").trim();
+    wb(r, ["update-ref", ref, wb(r, ["commit-tree", "-p", ref, "-m", "gitlink", tree]).stdout.toString("utf8").trim()]);
+  }
+  wb(r, ["reset", "-q", "--no-recurse-submodules", "--hard"]);
+  wb(n, ["checkout", "-q", "--detach", s[at]!]);
+  return s;
+}
+
+// Git's entry.c `checkout_entry_ca` keeps a folder at a path where the target records a gitlink. The probes P9b and P9c of 004 T182 ran Git's own commands.
+caseTest("T182", "FR-011: Stash and Discard with a changed gitlink (P9b) or with a target that records another gitlink (P9c) review without UNTRACKED_IN_WAY and equal Git's own commands on a copy; the submodule checkout stays", SHELL, async () => {
+  const oracle: Record<string, string[][]> = {
+    stash: [["stash", "push", "--quiet", "-m", MESSAGE], ["checkout", "-q", "--no-guess", "--no-recurse-submodules", "target", "--"], ["stash", "apply", "--index"], ["stash", "drop", "--quiet"]],
+    discard: [["stash", "push", "--quiet", "-m", MESSAGE], ["checkout", "-q", "--no-guess", "--no-recurse-submodules", "target", "--"], ["stash", "drop", "--quiet"]],
+  };
+  // The nested repository keeps its own `.git` files, which hold stat data. The state leaves them out and names the nested HEAD.
+  const outside = (f: WbFixture) => {
+    const s = stateOf(f);
+    return { ...s, files: Object.fromEntries(Object.entries(s.files).filter(([path]) => !path.startsWith("mod/.git/"))), mod: oid(f, "HEAD", join(f.repo, "mod")) };
+  };
+  // The dst mode of the `--raw -z` record of `path`, or null.
+  const dstMode = (listing: string, path: string) => {
+    const fields = listing.split("\0");
+    for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i + 1] === path) return fields[i]!.split(" ")[1]!;
+    return null;
+  };
+  for (const [probe, at] of [["P9b", 1], ["P9c", 0]] as const) {
+    for (const choice of ["stash", "discard"]) {
+      const f = build("switch-clean");
+      const o = build("switch-clean");
+      const s = gitlink(f, at);
+      gitlink(o, at);
+      for (const x of [f, o]) put(x, "b.txt", "b changed\n");
+      // Precondition: the candidate listings name `mod` as a gitlink of the target. P9b also changes the checkout.
+      const modes = [["diff-tree", "-r", "-z", "--no-renames", "--raw", "HEAD", "target"], ["diff-index", "-R", "-z", "--no-renames", "--raw", "HEAD", "--"]].map((args) => dstMode(git(f, args), "mod"));
+      expect({ probe, modes }).toEqual({ probe, modes: ["160000", probe === "P9b" ? "160000" : null] });
+      await withSync(`t182-${probe}-${choice}`, async (service) => {
+        const r = await open(service, f.repo);
+        const response = await review(service, r, switchTo(choice));
+        expect({ probe, choice, ...outcome(response), result: response.state === "succeeded" ? "result" : response.result }).toEqual({ probe, choice, ...SUCCEEDED, result: "result" });
+        const ran = await service.response<SwitchResult>(sendRun(service, r, (response.result as Reviewed).workbenchToken));
+        expect({ probe, choice, ...outcome(ran), head: ran.result?.head, stash: ran.result?.stash?.state }).toEqual({ probe, choice, ...SUCCEEDED, head: { state: "branch", target: TARGET, oid: oid(f, TARGET) }, stash: "dropped" });
+      });
+      for (const args of oracle[choice]!) git(o, args);
+      expect({ probe, choice, state: outside(f) }).toEqual({ probe, choice, state: outside(o) });
+      expect({ probe, choice, mod: outside(f).mod, s: readFileSync(join(f.repo, "mod", "s.txt"), "utf8") }).toEqual({ probe, choice, mod: s[at], s: `${at + 1}\n` });
+    }
+  }
+}, TIMEOUT_MS);
+
 // 010 research.md R2 P18: the listing runs for each ignored folder in the way, to find a nested repository.
 caseTest(TASK, "FR-011: Discard with an ignored folder in the way reviews as replaceable after one ls-files --others --ignored read; an output above STATUS_LISTING_BYTES refuses with OUTPUT_LIMIT", SHELL, async () => {
   const f = build("switch-clean");

@@ -27,19 +27,30 @@ export interface DiscardCandidates {
   writes: ReadonlySet<string>;
 }
 
-// `diff-tree -r -z --no-renames --name-status <HEAD> <target>`: a status field and a path field per record.
-// A, M, and T paths and their leading folders are candidates. A D path is a candidate.
-export function discardCandidates(stdout: Uint8Array): DiscardCandidates | "malformed" | "limit" {
+// git-diff(1) "Raw output format" with `-z`: `:<src mode> <dst mode> <src oid> <dst oid> <status>` NUL path NUL. The dst side is the target.
+const RAW_RECORD = /^:([0-7]{6}) ([0-7]{6}) ([0-9a-f]+) ([0-9a-f]+) ([ADMT])$/;
+const GITLINK = "160000";
+
+// The `--raw -z` listings of `diff-tree -r <HEAD> <target>` and `diff-index -R <target>`. A, M, and T paths and their leading folders are candidates. A D path is a candidate.
+// A non-D path is a write unless the target records a gitlink there: entry.c `checkout_entry_ca` keeps a folder at a gitlink path.
+// The `-v` read gives no mode, so each `assumed` path counts as a write after the records.
+export function discardCandidates(stdout: Uint8Array, objectFormat: ObjectFormat, assumed: readonly string[] = []): DiscardCandidates | "malformed" | "limit" {
   const f = fields(stdout);
   if (f === null || f.length % 2 !== 0) return "malformed";
+  const records: [status: string, gitlink: boolean, path: string][] = [];
+  for (let i = 0; i < f.length; i += 2) {
+    const m = RAW_RECORD.exec(f[i]!);
+    if (m === null || !isObjectId(m[3]!, objectFormat) || !isObjectId(m[4]!, objectFormat)) return "malformed";
+    records.push([m[5]!, m[2] === GITLINK, f[i + 1]!]);
+  }
+  for (const path of assumed) records.push(["M", false, path]);
   const paths = new Set<string>();
   const writes = new Set<string>();
-  for (let i = 0; i < f.length; i += 2) {
-    const [status, path] = [f[i]!, f[i + 1]!];
-    if (!["A", "D", "M", "T"].includes(status) || path.split("/").includes("")) return "malformed";
+  for (const [status, gitlink, path] of records) {
+    if (path.split("/").includes("")) return "malformed";
     paths.add(path);
     if (status !== "D") {
-      writes.add(path);
+      if (!gitlink) writes.add(path);
       for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) paths.add(path.slice(0, at));
     }
     if (paths.size > DISCARD_CHECK_PATHS) return "limit";
@@ -48,7 +59,7 @@ export function discardCandidates(stdout: Uint8Array): DiscardCandidates | "malf
 }
 
 // `facts` holds one `fileFacts` reply per candidate, in candidate order, read without following links.
-// `entries` need the index read. A folder counts only where the target writes a file.
+// `entries` need the index read. A folder counts only where the target writes a file, which a gitlink path is not.
 // Git's checkout refuses any untracked entry in the way that is no folder, so `other` counts as an entry (unpack-trees.c `verify_absent`).
 export function sortFacts(c: DiscardCandidates, facts: readonly FileFact[]): { entries: string[]; folders: string[] } | "unknown" {
   if (facts.length !== c.paths.length) throw new TypeError("fact count refused");
@@ -80,17 +91,17 @@ export function untrackedOf(entries: readonly string[], stdout: Uint8Array, obje
 
 // git-ls-files(1) `-t` and `-v`: each record is a tag, a space, and the path. A lowercase tag marks the assume-unchanged bit.
 // The read lists index entries only, so the tags are `H`, `S`, and `M`. `reset --hard` rewrites a changed `h` entry and keeps a skip-worktree entry (feature 010 research.md R2 P19).
-// The result is the `--name-status -z` form, with an `M` record for each `h` path.
+// The result holds each `h` path.
 const INDEX_TAGS = "HSMhsm";
-export function assumedOf(stdout: Uint8Array): Uint8Array | "malformed" {
+export function assumedOf(stdout: Uint8Array): string[] | "malformed" {
   const records = fields(stdout);
   if (records === null) return "malformed";
-  let out = "";
+  const out: string[] = [];
   for (const record of records) {
     if (record.length < 3 || record[1] !== " " || !INDEX_TAGS.includes(record[0]!)) return "malformed";
-    if (record[0] === "h") out += `M\0${record.slice(2)}\0`;
+    if (record[0] === "h") out.push(record.slice(2));
   }
-  return Buffer.from(out, "latin1");
+  return out;
 }
 
 // `ls-files -z --others --ignored` below `folders`: one NUL-ended path per file. Each path must lie below one of `folders`.

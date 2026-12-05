@@ -1955,6 +1955,12 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - Test change: the text size case opens the row menu with Shift+F10 and moves with ArrowDown through the five items. For each item, the popup lies inside the window, and the item lies inside the popup and the window. Each step prints a `GEOMETRY` line with the popup, item, and row boxes, `data-side`, and the scroll values.
 - Finding (probe on copy m5): after Shift+F10, the first item has the DOM focus, but no item has `data-highlighted`. The first ArrowDown highlights the first item. So the test presses ArrowDown for the first item only when no item has the highlight. It waits until the focused item and the highlighted item have the same label.
 - Proof on copy m5 at 100% Text size, with temporary mutations: the 225% case ran at 100%, and CSS capped the menu at 120 px (`scrollHeight` 195, `clientHeight` 120). Sim: 1 pass, `scrollTop` went from 0 to 71.2, and each item was inside. Control with an empty `Element.prototype.scrollIntoView`: 1 fail, `scrollTop` stayed 0, and the last two items were outside. Log: local scratch `t045-scroll`.
+- User rerun t045-225d (l10 head ab4e560a): red at `history-revert-packaged.test.ts:778`. Item 4 "Reset file to the version before this commit…" had a bottom of 555.375 px. The popup bottom was 555.1 px. So the item passed the popup bottom by 0.275 CSS px, at `devicePixelRatio` 1.25.
+- Cause: Chromium `PaintLayerScrollableArea::ScrollIntoView` rounds the scroll offset to whole device pixels (`paint_layer_scrollable_area.cc`, `ToRoundedVector2d`). Item 4 needed 81.34 device px of scroll and got 81. Base UI 1.9.0 scrolls instantly with `block: "nearest"`.
+- Test fix: an item edge can pass the popup edge by at most 0.5 device pixel, in each direction. The item check accepts this tolerance, `0.5 / devicePixelRatio` CSS px. Each `GEOMETRY` line now prints `dpr`.
+- User rerun t045-150d (l10 head ab4e560a): green, 1 pass, 0 skip, 0 fail. The 150% menu did not scroll.
+- Proof of the test fix on copy m5, with the 120 px menu cap of `t045-scroll` at 100% Text size and `devicePixelRatio` 1.25: sim gave 1 pass, 0 fail. Control with `m.scrollTop = 0` before each measure gave 1 fail, and items 4 and 5 were outside. Log: local scratch `t045-half`.
+- Open: the user reruns 225% on copy m5 with the test fix.
 
 ## R8 Windows path names (005 research R19)
 

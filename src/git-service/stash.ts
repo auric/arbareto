@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push` action (plan.md D3 to D5, D11, data-model §1 to §9).
+// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push` and `stash-drop` actions (plan.md D3 to D5, D8, D11, data-model §1 to §9).
 // `switch.ts` imports this module too, so its functions are used only inside handlers.
 
 import { HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { refExists } from "./branch-ops";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { observePolicy, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { isStop, observePolicy, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { encodedBytes } from "./read-steps";
-import { unavailable } from "./ref-facts";
+import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { inTheWayCheck, stashOf, stashValue } from "./switch";
 import { observe } from "./sync-integrate";
 import { refKey } from "./sync-review";
-import { resetCandidatesArgs, stashCreateArgs, stashListArgs, stashStatusArgs } from "./workbench-commands";
+import { resetCandidatesArgs, stashCreateArgs, stashDropArgs, stashListArgs, stashStatusArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, type StashRecord } from "./workbench-parsers";
-import { conclude, killed, registerWorkbenchAction } from "./workbench-review";
+import { conclude, killed, registerWorkbenchAction, type StepEnd, type WorkbenchRun } from "./workbench-review";
 
 const STASH = "refs/stash";
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -167,5 +167,88 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
       },
       result,
     );
+  },
+});
+
+// ---- Removal binding (plan.md D8): Drop, Pop, and Create branch ----
+
+// Plan.md D6 step 1: the reviewed OID exactly once in a fresh list.
+function entryOf(list: List, oid: string): { value: StashRecord } | Refused {
+  const found = list.entries.filter((e) => e.oid === oid);
+  if (found.length > 1) return unavailable("stash-duplicate");
+  if (found.length === 0) return list.complete ? { refused: "UNKNOWN_TARGET", result: { reason: "absent" } } : unavailable("limit");
+  return { value: found[0]! };
+}
+
+// Plan.md D8 steps 1 and 2. `stale`: the step 1 list does not hold the OID exactly once, so no step runs.
+async function dropStep(r: WorkbenchRun, oid: string): Promise<{ before: StashRecord[]; end: StepEnd } | { stale: true } | Failure | Stop> {
+  const list = await stashList(r.ctx);
+  if (!("value" in list)) return list;
+  const entry = entryOf(list.value, oid);
+  if (!("value" in entry)) return { stale: true };
+  await r.ctx.stashCheckpoint?.("before-drop");
+  return { before: list.value.entries, end: await r.step(stashDropArgs(entry.value.position), "stash-drop") };
+}
+
+// The multiset difference `a` minus `b` in the order of `a` (`gone`), and the other items of `a` (`rest`).
+function minus(a: readonly string[], b: readonly string[]): { gone: string[]; rest: string[] } {
+  const left = new Map<string, number>();
+  for (const x of b) left.set(x, (left.get(x) ?? 0) + 1);
+  const gone: string[] = [];
+  const rest: string[] = [];
+  for (const x of a) {
+    const n = left.get(x) ?? 0;
+    if (n === 0) gone.push(x);
+    else {
+      left.set(x, n - 1);
+      rest.push(x);
+    }
+  }
+  return { gone, rest };
+}
+
+// Plan.md D8 steps 3 and 4 after `r.reconcile`. `exact`: Git removed only `oid`, and the other entries keep their order. Entries that another writer added do not count.
+async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: string): Promise<Fact<{ removed: { oid: string; command: string | null }[]; exact: boolean }>> {
+  const after = await stashList(r.q);
+  if (!("value" in after)) return after;
+  const [was, now] = [before.map((e) => e.oid), after.value.entries.map((e) => e.oid)];
+  const { gone, rest } = minus(was, now);
+  // Data-model §8: the `git stash store` remedy of each removed entry. It is null for a WSL Git (O-17).
+  const removed = gone.map((x) => ({ oid: x, command: r.remedy("& {git} --no-lazy-fetch -C {root} stash store {oid}", { oid: { kind: "commitId", text: x } }) }));
+  return { value: { removed, exact: gone.length === 1 && gone[0] === oid && Bun.deepEquals(rest, minus(now, was).rest) } };
+}
+
+registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
+  async observe(ctx, p) {
+    const list = await stashList(ctx);
+    if (!("value" in list)) return list;
+    const entry = entryOf(list.value, p.stash);
+    if (!("value" in entry)) return entry;
+    // Research.md R7: Git refuses `stash drop` of an entry with one parent (U-7 (a)).
+    if (entry.value.parents.length < 2) return unavailable("not-stash-like");
+    return { bound: { oid: p.stash }, plan: { selector: entry.value.selector, message: entry.value.message } };
+  },
+
+  started: () => "stash-drop",
+
+  async run(r, p) {
+    const none = { action: "stash-drop", removed: [], reviewedRemoved: false };
+    const s = await dropStep(r, p.stash);
+    const settled = await r.reconcile("end" in s ? [s.end] : []);
+    if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action: "stash-drop" });
+    if (!("end" in s)) {
+      if (settled.canceled || (isStop(s) && s.stop === "canceled")) return r.finish({ type: "no-effects", observed: "canceled" }, none);
+      // Plan.md D8 step 1: the list changed after the run observation.
+      if ("stale" in s) return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action: "stash-drop", reason: "stash-changed" });
+      return r.finish({ type: "no-effects", observed: "failed", ...(isStop(s) ? { code: "DEADLINE" } : s) }, none);
+    }
+    const [observed, seen] = await Promise.all([observe(r.q, killed([s.end])), removal(r, s.before, p.stash)]);
+    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
+    if (!("value" in observed) || !("value" in seen)) return r.unknown(firstEnd([observed, seen].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "stash-drop" });
+    const { removed, exact } = seen.value;
+    const exited = s.end.exit?.exitCode === 0;
+    const result = { action: "stash-drop", removed, reviewedRemoved: removed.some((x) => x.oid === p.stash) };
+    // Plan.md D8 step 4 and data-model §9: after an exit 0 step, any removal other than [OID] is failed-with-effects.
+    conclude(r, { done: exited && exact, intended: !observed.value.lock, changed: exited || removed.length > 0 || observed.value.lock, canceled: settled.canceled, failed: exited ? null : s.end }, result);
   },
 });

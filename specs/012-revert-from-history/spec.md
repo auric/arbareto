@@ -55,7 +55,7 @@ The main session decided these points on 2026-11-25. They are decisions, not use
 
 1. Action 4 on a renamed file writes only the new path. The old path stays unchanged. This never removes a file without a write of the commit's content (FR-064).
 2. The close prompt shows "Revert files" or "Revert lines" during an action 3, action 4, or forward line run (contract Δ2).
-3. S opens the action 3 review, and Shift+S opens the action 4 review, in the History file list. S in the History diff opens the forward review of the selected lines or hunk. Git Extensions uses S for forward lines on a commit diff (FR-066).
+3. S opens the action 3 review, and Shift+S opens the action 4 review, in the History file list. S in the History diff opens the forward review of the selected lines or hunk. Git Extensions uses S for forward lines on a commit diff (FR-066). Confirmed by the user on 2026-12-04 ("do recommendations").
 4. The action 3 modal states "This commit is already in the history of the current branch." when the commit is in the history of HEAD (FR-061).
 5. Action 2 gets the action 4 no-write rule. A path that already equals the parent's version gets no write. A set without a write refuses `nothing-to-revert` (FR-024).
 6. Action 1 treats an already reverted rename as a no-op (FR-018). A merged index entry keeps the current index mode (FR-052).
@@ -74,14 +74,14 @@ The analyze pass of tasks.md T055 found gaps. The main session decided these poi
 4. FR-004 names each modal that states the history fact. The forward hunk and line modals follow the action 3 rule. The main session confirmed this point in the second analyze round.
 5. FR-016 refuses an added file without an index entry and with a file on disk with the 008 `untracked` reason.
 6. FR-032 and FR-062: the hunk items stay visible and show disabled with their reason.
-7. FR-045 gives S, Shift+R, and Shift+S on a folder row their own folder texts (pending the user's review). The main session confirmed this point in the second analyze round, with the texts of item 11 below.
+7. FR-045 gives S, Shift+R, and Shift+S on a folder row their own folder texts (pending the user's review). The main session confirmed this point in the second analyze round, with the texts of item 11 below. Approved by the user on 2026-12-03 (Session 2026-12-03 (texts)).
 
 The second analyze round of 2026-11-25 found more gaps. The main session decided these points on 2026-11-25. They are decisions, not user answers.
 
 8. FR-022a reuses `useCopy` and the "Copy path" label of the Changes row menu. The join of several marked paths is new behavior. On a folder row, "Copy path" copies the folder's own path, as the Changes menu does, and ignores the marks. Marks hold only file rows. On a marked file row, "Copy path" copies the same set that the destructive items of that menu act on. On a folder row, the destructive items show as disabled with the FR-045 folder reason.
 9. FR-019: the `binary` text needs two facts. Git's numstat record of the commit marks the file as binary, and the file has no `diff` attribute value (set, unset, or a driver name). Every other merge error keeps `cannot-merge`. A tasks.md T009 probe checks whether the `diff` attribute changes the numstat binary mark. Tasks.md T067 ran it on 2026-11-26: no row mislabels a file (research.md R7).
 10. FR-059: action 3 mirrors the FR-019 rule with its own text "<file> is a binary file that differs from its version before this commit. Use Reset file to the version in this commit." (pending the user's review). Superseded (2026-12-03): the user approved the text with "Arbareto changed nothing.". FR-059 and Session 2026-12-03 (texts) give the current text.
-11. FR-045 folder texts: R keeps the 008 text "Arbareto does not revert a folder. Select its files." S gets "Arbareto does not cherry-pick a folder. Select its files." Shift+R and Shift+S get "Arbareto does not reset a folder. Select its files." The new texts are pending the user's review (tasks.md T066).
+11. FR-045 folder texts: R keeps the 008 text "Arbareto does not revert a folder. Select its files." S gets "Arbareto does not cherry-pick a folder. Select its files." Shift+R and Shift+S get "Arbareto does not reset a folder. Select its files." The new texts are pending the user's review (tasks.md T066). Approved by the user on 2026-12-03 (Session 2026-12-03 (texts)).
 12. FR-034: a refusal of several files gives the 008 `files` list, the first 20 refused files in tree order, each with its reason.
 
 The third analyze round of 2026-11-25 found more gaps. The main session decided these points on 2026-11-25. They are decisions, not user answers.
@@ -111,7 +111,7 @@ The WP3 and WP5 results of 2026-11-26 changed these points. They are main-sessio
 - FR-062: the forward `A` refusal comes from the listing status. The 004 line code stays unchanged, so Commit-view staging of intent-to-add files keeps working (FR-066).
 - FR-042: the six actions never change refs, so the run end does not refresh History.
 - The History actions bind the shown status read. Without a complete read, every action shows the 008 busy reason and sends no review (plan.md D10, tasks.md T029).
-- FR-025, FR-026, FR-063: actions 2 and 4 delete files of any size. The general path list of FR-009 names a delete above 1 MiB, which binds only the size and the last-write time. This point is on the tasks.md T066 user-review list.
+- FR-025, FR-026, FR-063: actions 2 and 4 delete files of any size. The general path list of FR-009 names a delete above 1 MiB, which binds only the size and the last-write time. This point is on the tasks.md T066 user-review list. Confirmed by the user on 2026-12-04 ("do recommendations").
 - FR-022a: a collapsed folder keeps the marks of the rows that it hides, as the Changes list does (004 multi-select rule). R or S on a visible marked row acts on all marked rows.
 - R, Shift+R, S, and Shift+S act only on a non-editable focus. Their IME evidence follows constitution 4.1.0 VI: no composition starts on that focus, and no control mutation applies (plan.md D13 item 18).
 
@@ -126,6 +126,11 @@ The WP3 and WP5 results of 2026-11-26 changed these points. They are main-sessio
 ### Session 2026-12-03 (texts)
 
 - Q: Does the user approve the 012 texts of the T066 boards (tasks.md T066)? → A: "texts OK with your recommendations". Every text is approved with 9 changes: "Arbareto changed nothing." in each Git-state refusal, the action word in a mixed outcome, the action kind in the refusal heading, the folder row labels kept, the new action 4 text, one-file forms with "it", the next step of the `shallow` text, no double path in a refusal list, and the "already in the history" line kept (plan.md D11; research.md R7 "User decisions (2026-12-03)").
+
+### Session 2026-12-04
+
+- Q: Does the user approve the S and Shift+S keys of the T066 boards (tasks.md T066)? → A: "do recommendations". S opens action 3 and Shift+S opens action 4 in the History file list. S in the History diff opens the forward review of the selected lines or hunk (FR-066, scope decision 3).
+- Q: Does the user approve the decision on deletes above 1 MiB (tasks.md T066)? → A: "do recommendations". Actions 2 and 4 delete files of any size. The general path list of FR-009 names each delete above 1 MiB, which binds only the size and the last-write time (FR-025, FR-063, decision 2026-11-26).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -370,7 +375,7 @@ These texts stay unchanged:
 #### Action 2: Reset file to the version before this commit
 
 - **FR-024**: Action 2 MUST give each path its parent version, in the index and in the working tree. The bytes MUST equal Git's own restore of the path from the parent on a copy. Staged edits, unstaged edits, and later changes of these paths are lost. A path that already equals its parent version, in the index and in the working tree, MUST get no write. When no path of the set needs a write, action 2 MUST refuse with `nothing-to-revert` and the text "<file> already equals its version before this commit. Arbareto changed nothing.", or "The files already equal their version before this commit. Arbareto changed nothing." for several files (scope decision 5).
-- **FR-025**: The modal MUST list each file whose index entry or working file differs from HEAD. The list heading MUST be "These files have staged or unstaged changes. They are lost:". The modal MUST also list each file whose current content differs from the commit's version. That heading MUST be "These files changed after this commit. The later changes are lost:". Each list follows FR-009. Action 2 deletes a file of any size. Above 1 MiB, the delete binds only the size and the last-write time. The general path list of FR-009 names these deletes (decision, pending the user's review, tasks.md T066).
+- **FR-025**: The modal MUST list each file whose index entry or working file differs from HEAD. The list heading MUST be "These files have staged or unstaged changes. They are lost:". The modal MUST also list each file whose current content differs from the commit's version. That heading MUST be "These files changed after this commit. The later changes are lost:". Each list follows FR-009. Action 2 deletes a file of any size. Above 1 MiB, the delete binds only the size and the last-write time. The general path list of FR-009 names these deletes (decision, pending the user's review, tasks.md T066). Confirmed by the user on 2026-12-04 ("do recommendations").
 - **FR-026**: A path that the parent lacks MUST leave the index and the working tree. This covers a file that the commit added and the new path of a rename. The modal MUST state "<k> of these files did not exist before this commit. Arbareto deletes them." For <k> equal to 1, the line uses its one-file form (plan.md D11): "1 of these files did not exist before this commit. Arbareto deletes it." FR-025 gives the rule for a delete above 1 MiB.
 - **FR-027**: A rename row MUST reset both paths. The old path gets its parent version, and the new path follows FR-026. The modal MUST name both paths.
 - **FR-028**: Action 2 MUST support binary files, line-ending conversions, `ident`, and `working-tree-encoding`. It MUST have no size limit per file. The destructive group of FR-022 MUST also hold "Reset file to the version before this commit…". For several files, the item is "Reset <n> files to the version before this commit…". Its key is Shift+R in the History file list (approved through the defaults list, Session 2026-11-25 (scope)). The modal title MUST be "Reset <n> files to the version before <commit>?". For one file, it is "Reset <file> to the version before <commit>?". The text MUST be "Arbareto sets each file to its version before this commit, in the index and in the working file." The button MUST be "Reset files", or "Reset file" for one file.

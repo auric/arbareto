@@ -394,6 +394,17 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     await press(s.c, "Home");
     for (let i = 0; i < WALK && (await s.c.evaluate<string | null>(selectedRow)) !== oid; i++) await press(s.c, "ArrowDown");
     await until<string | null>(s.c, `the selected commit ${short(oid)}`, selectedRow, (v) => v === oid);
+    // Workbench.tsx `data-profile`. CommitDetails.tsx: the constrained profile shows Changed files only on the Changes tab, and the tab opens on Commit.
+    const profile = await s.c.evaluate<string | null>(`document.querySelector('[data-profile]')?.dataset.profile ?? null`);
+    if (profile === "constrained") {
+      const tab = (name: string) => `[...document.querySelectorAll('[data-section=commitDetails] [role=tab]')].find((e) => e.textContent.trim() === ${js(name)})`;
+      await focusOn(s.c, tab("Commit"), "the Commit tab");
+      await press(s.c, "ArrowRight");
+      await until<boolean>(s.c, "the focus on the Changes tab", `document.activeElement === (${tab("Changes")})`, (v) => v);
+      // Base UI Tabs.List `activateOnFocus` is false by default, so the focus alone does not select the tab.
+      await press(s.c, "Enter");
+      await until<boolean>(s.c, "the shown Changes panel", `(() => { const t = ${tab("Changes")}; const p = document.getElementById(t.getAttribute('aria-controls')); return t.getAttribute('aria-selected') === 'true' && p?.hidden === false && !p.inert; })()`, (v) => v);
+    } else if (profile !== "wide" && profile !== "narrow") throw new Error(`unknown layout profile ${js(profile)}: profiles.ts \`Profile\` is wide, narrow, or constrained`);
     await focusOn(s.c, fileRow(path, status), `the file row ${path}`);
     await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
   }
@@ -732,7 +743,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
     const scaleReason = reason ?? (scale === size ? null : `missing capability text-scale-${size}: the current text size is ${scale}% (set Settings > Accessibility > Text size to ${size}% and run again)`);
     if (scaleReason !== null && reason === null) console.log(`SKIP ${TASK} text scale ${size}%: ${scaleReason} (unverified)`);
     test.skipIf(scaleReason !== null)(
-      `SC-012 at text size ${size}%: the History revert modal and the row menu lie inside the window, the modal has no horizontal overflow, and Tab reaches the danger button`,
+      `SC-012 at text size ${size}%: the History revert modal and the row menu lie inside the window, each keyboard-highlighted menu item shows inside the menu and the window, the modal has no horizontal overflow, and Tab reaches the danger button`,
       async () => {
         const w = build(`scale-${size}`);
         const s = await session(`scale-${size}`, w);
@@ -750,10 +761,22 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
           await focusOn(s.c, fileRow("f.txt", "modified"), "the file row f.txt");
           await press(s.c, "F10", MOD.Shift);
           await until<boolean>(s.c, "the row menu", `!!(${MENU})`, (v) => v);
-          await settle(s.c);
-          const menu = await s.c.evaluate<{ menu: boolean; items: { label: string | null; inside: boolean }[] }>(`(() => { ${inside} const m = ${MENU}; return { menu: inside(m.getBoundingClientRect()), items: [...m.querySelectorAll('[role=menuitem]')].map((i) => ({ label: i.querySelector('[data-slot=menu-label]')?.textContent ?? null, inside: inside(i.getBoundingClientRect()) })) }; })()`);
-          console.log(`GEOMETRY ${TASK}: ${size}% menu ${js(menu)}`);
-          expect({ menu: menu.menu, outside: menu.items.filter((i) => !i.inside).map((i) => i.label) }).toEqual({ menu: true, outside: [] });
+          // Spec SC-012 "usable", 004 plan.md D16: a menu taller than the space beside its row scrolls. Each item must lie in the popup and the window when the keyboard highlights it.
+          // Chromium ScrollIntoView rounds the scroll offset to whole device pixels (paint_layer_scrollable_area.cc, ToRoundedVector2d), so an item edge can pass the popup edge by at most 0.5 device pixel.
+          const geometry = `(() => { ${inside} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r, row: box(${fileRow("f.txt", "modified")}), innerHeight, side: m.getAttribute('data-side'), scrollHeight: m.scrollHeight, clientHeight: m.clientHeight, scrollTop: m.scrollTop }; })()`;
+          const highlighted = `(${MENU})?.querySelector('[role=menuitem][data-highlighted]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
+          const outside: string[] = [];
+          await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === COPY_PATH);
+          for (const [index, { label }] of ROW_MENU.flat().entries()) {
+            // Base UI 1.9.0: a key-opened menu focuses its first item but highlights no item. The first ArrowDown highlights the first item.
+            if (index > 0 || (await s.c.evaluate<string | null>(highlighted)) !== label) await press(s.c, "ArrowDown");
+            await until<string | null>(s.c, `the focus and highlight on ${label}`, `(${FOCUSED_ITEM}) === (${highlighted}) ? ${FOCUSED_ITEM} : null`, (v) => v === label);
+            await settle(s.c);
+            const g = await s.c.evaluate<{ menu: boolean; item: boolean }>(geometry);
+            console.log(`GEOMETRY ${TASK}: ${size}% menu item ${js(label)} ${js(g)}`);
+            if (!g.menu || !g.item) outside.push(label);
+          }
+          expect({ size, outside }).toEqual({ size, outside: [] });
           await press(s.c, "Escape");
         } finally {
           await end(s);

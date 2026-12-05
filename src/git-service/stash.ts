@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push`, `stash-apply`, `stash-pop`, and `stash-drop` actions (plan.md D3 to D6, D8, D11, data-model §1 to §9).
+// Feature 015 contract Δ3 `readStashes`, the stash views of `readCommitChanges`, and the `stash-push`, `stash-apply`, `stash-pop`, `stash-drop`, and `stash-branch` actions (plan.md D3 to D8, D11, data-model §1 to §9).
 // This module and `switch.ts` import each other, also through `commit-actions.ts`. So their functions are used only inside handlers.
 
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, STASH_LISTING_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
-import { refExists } from "./branch-ops";
+import { nameRefusal, newName, refExists } from "./branch-ops";
 import { isObjectId } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
@@ -15,10 +15,11 @@ import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { inTheWayCheck, stashOf, stashValue } from "./switch";
 import { IN_THE_WAY_PATHS, sortFacts } from "./switch-check";
+import { changedRefs } from "./sync";
 import { observe } from "./sync-integrate";
 import { indexState, refKey } from "./sync-review";
 import { isComponent, requestFacts } from "./trust";
-import { resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
+import { changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
@@ -263,13 +264,20 @@ registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
   },
 });
 
-// ---- Apply and Pop (plan.md D6, D8, D11) ----
+// ---- Apply, Pop, and Create branch (plan.md D6, D7, D8, D11) ----
 
 type ApplyAction = "stash-apply" | "stash-pop";
 // Data-model §6 `stash-apply` and `stash-pop`.
 interface ApplyBound {
   oid: string;
   restoreIndex: boolean;
+  digest: string;
+}
+// Data-model §6 `stash-branch`. `start` is parent 1 of `oid` (plan.md D7), so it adds no fact to the bound.
+interface BranchBound {
+  oid: string;
+  name: string;
+  start: string;
   digest: string;
 }
 
@@ -352,10 +360,11 @@ async function untrackedCheck(ctx: ObserveContext, untracked: string): Promise<F
   return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: found.slice(0, IN_THE_WAY_PATHS), more: Math.max(0, found.length - IN_THE_WAY_PATHS) } };
 }
 
-async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): Promise<Observation<ApplyBound>> {
+// Plan.md D6 steps 1 to 5 and 7. Create branch takes the same reads (plan.md D7).
+async function applyFacts(ctx: WorkbenchContext, oid: string): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[] }> | Refused> {
   const list = await stashList(ctx);
   if (!("value" in list)) return list;
-  const entry = entryOf(list.value, p.stash);
+  const entry = entryOf(list.value, oid);
   if (!("value" in entry)) return entry;
   const e = entry.value;
   // Plan.md D3 "Parts": Git's `assert_stash_like` needs parents 1 and 2. Git ignores parents beyond 3.
@@ -371,8 +380,17 @@ async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): P
   }
   const status = await applyStatus(ctx);
   if (!("value" in status)) return status;
-  // Plan.md O-14: `localChanges` is `parseWorktreeStatus(bytes).tracked > 0`, the records that are no `?` record.
-  return { bound: { oid: e.oid, restoreIndex: p.restoreIndex, digest: status.value.digest }, plan: { selector: e.selector, message: e.message, localChanges: status.value.records.some((x) => x.kind !== "?") } };
+  return { value: { entry: e, ...status.value } };
+}
+
+// Plan.md O-14: `localChanges` is `parseWorktreeStatus(bytes).tracked > 0`, the records that are no `?` record.
+const tracked = (records: readonly StatusRecord[]) => records.some((x) => x.kind !== "?");
+
+async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): Promise<Observation<ApplyBound>> {
+  const facts = await applyFacts(ctx, p.stash);
+  if (!("value" in facts)) return facts;
+  const { entry: e, digest, records } = facts.value;
+  return { bound: { oid: e.oid, restoreIndex: p.restoreIndex, digest }, plan: { selector: e.selector, message: e.message, localChanges: tracked(records) } };
 }
 
 // Data-model §8 `changed` and `conflicted`: the paths whose status record differs between the reads around the steps, and the paths of unmerged records.
@@ -390,10 +408,12 @@ const shown = (paths: readonly string[]) => ({ count: paths.length, paths: paths
 
 const NOTHING_REMOVED = { value: { removed: [] as { oid: string; command: string | null }[], exact: false } };
 
-async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction>, b: ApplyBound): Promise<void> {
+async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branch">, b: ApplyBound | BranchBound): Promise<void> {
   const { action } = p;
-  const pop = action === "stash-pop";
-  // The records before the step give `changed`. The run observation checked the bound digest right before this read.
+  const branch = "start" in b ? b : null;
+  // Pop and Create branch remove the entry (plan.md D8).
+  const remove = action !== "stash-apply";
+  // The records before the steps give `changed`. The run observation checked the bound digest right before this read.
   const pre = await applyStatus(r.ctx);
   if (!("value" in pre) || pre.value.digest !== b.digest) {
     const settled = await r.reconcile([]);
@@ -402,13 +422,19 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction>, b: ApplyBoun
     if ("value" in pre) return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action, reason: "stash-changed" });
     return r.finish({ type: "no-effects", observed: "failed", ...(isStop(pre) ? { code: "DEADLINE" } : pre) }, { action });
   }
-  const end = await r.step(stashApplyOidArgs(p.stash, r.ctx.workspace.objectFormat, p.restoreIndex), "stash-apply");
-  const exited = end.exit?.exitCode === 0;
-  const ends = [end];
-  // Spec FR-017: the removal runs only after an apply with exit 0 and a fresh index read with no unmerged entry.
+  const of = r.ctx.workspace.objectFormat;
+  const ends: StepEnd[] = [];
+  // Plan.md D7: Create branch first runs the 004 checkout of the new branch at H. A failed checkout starts no apply.
+  const checkout = branch === null ? null : await r.step(createSwitchArgs(branch.name, branch.start, of), "branch");
+  if (checkout !== null) ends.push(checkout);
+  const switched = checkout === null || checkout.exit?.exitCode === 0;
+  const end = switched ? await r.step(stashApplyOidArgs(p.stash, of, "start" in b || b.restoreIndex), "stash-apply") : null;
+  if (end !== null) ends.push(end);
+  const exited = end?.exit?.exitCode === 0;
+  // Spec FR-017 and FR-024: the removal runs only after an apply with exit 0 and a fresh index read with no unmerged entry.
   let gate: Fact<unknown> | null = null;
   let drop: Awaited<ReturnType<typeof dropStep>> | null = null;
-  if (pop && exited) {
+  if (remove && exited) {
     const index = await indexState(r.q);
     gate = index;
     if ("value" in index && index.value.unmerged === 0) {
@@ -431,19 +457,53 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction>, b: ApplyBoun
   const stale = drop !== null && "stale" in drop;
   const dropExited = ran?.end.exit?.exitCode === 0;
   const dropped = removed.some((x) => x.oid === p.stash);
-  const changed = o.lock || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0;
+  const refs = changedRefs(r.before.refs, o.refs);
+  // Create branch: a new branch or a moved HEAD is an effect, also when the apply failed (004 `switch.ts` outcome).
+  const moved = branch !== null && (refs.length > 0 || !Bun.deepEquals(o.head, r.before.head, true));
+  const changed = o.lock || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0 || moved;
   // Data-model §9 and 004 data-model §3: a drop that did not finish keeps the entry as `kept-not-found`.
-  const state = dropped ? "dropped" : unmerged ? "kept-conflicts" : !exited ? "kept-failed-apply" : !pop ? "kept" : stale || dropExited ? "kept-stash-changed" : "kept-not-found";
+  const state = dropped ? "dropped" : unmerged ? "kept-conflicts" : !switched ? "kept-failed-checkout" : !exited ? "kept-failed-apply" : !remove ? "kept" : stale || dropExited ? "kept-stash-changed" : "kept-not-found";
   const paths = changedPaths(pre.value.records, status.value.records);
-  // Spec FR-019 and plan.md D6: Git exited non-zero and changed nothing.
-  const retryWithoutIndex = p.restoreIndex && end.exit !== null && end.exit.exitCode !== null && end.exit.exitCode !== 0 && !changed;
-  const result = { action, stash: { oid: p.stash, state }, changed: shown(paths.changed), conflicted: shown(paths.conflicted), retryWithoutIndex, ...(pop ? { removed } : {}) };
+  const stash = { oid: p.stash, state };
   const applied = exited && !unmerged;
-  // Data-model §9 Pop: the list changed before the drop, or another entry left and the reviewed entry stays.
-  const differing = pop && applied && (stale || (dropExited && !dropped));
-  conclude(r, { done: pop ? differing || (applied && dropExited && exact) : applied, intended: !differing && !o.lock, changed, canceled: settled.canceled, failed: !exited ? end : ran !== null && !dropExited ? ran.end : null }, result);
+  // Data-model §9 Pop and Create branch: the list changed before the drop, or another entry left and the reviewed entry stays.
+  const differing = remove && applied && (stale || (dropExited && !dropped));
+  const failed = !switched ? checkout : !exited ? end : ran !== null && !dropExited ? ran.end : null;
+  const done = remove ? differing || (applied && dropExited && exact) : applied;
+  if (branch !== null) {
+    // Plan.md D7: HEAD is the new branch at H.
+    const onBranch = Bun.deepEquals(o.head, { state: "branch", target: `refs/heads/${branch.name}`, oid: branch.start }, true);
+    const result = { action, head: o.head, refs, stash, changed: shown(paths.changed), conflicted: shown(paths.conflicted), removed };
+    return conclude(r, { done, intended: !differing && !o.lock && onBranch, changed, canceled: settled.canceled, failed }, result);
+  }
+  // Spec FR-019 and plan.md D6: Git exited non-zero and changed nothing.
+  const retryWithoutIndex = p.action !== "stash-branch" && p.restoreIndex && end !== null && end.exit !== null && end.exit.exitCode !== null && end.exit.exitCode !== 0 && !changed;
+  const result = { action, stash, changed: shown(paths.changed), conflicted: shown(paths.conflicted), retryWithoutIndex, ...(action === "stash-pop" ? { removed } : {}) };
+  conclude(r, { done, intended: !differing && !o.lock, changed, canceled: settled.canceled, failed }, result);
 }
 
 for (const action of ["stash-apply", "stash-pop"] as const) {
   registerWorkbenchAction<ApplyAction, ApplyBound>(action, { observe: (ctx, p) => applyObserve(ctx, p), started: () => action, run: applyRun });
 }
+
+registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
+  precheck: (p) => nameRefusal(p.name),
+  async observe(ctx, p, { head }) {
+    // Plan.md D7 gives no rule for an unborn HEAD: the in-the-way read compares the commit of HEAD with H.
+    if (head.state === "unborn") return unavailable("unborn");
+    const fresh = await newName(ctx, p.name);
+    if (!("value" in fresh)) return fresh;
+    const facts = await applyFacts(ctx, p.stash);
+    if (!("value" in facts)) return facts;
+    const { entry: e, digest, records } = facts.value;
+    // Plan.md D7 (U-5): a tracked record refuses, by the rule of `localChanges`.
+    if (tracked(records)) return unavailable("local-changes");
+    const start = e.parents[0]!;
+    // Plan.md D7: the in-the-way check of the 004 Discard switch for the checkout from HEAD to H.
+    const way = await inTheWayCheck(ctx, [changedPathsArgs(head.oid, start, ctx.workspace.objectFormat)]);
+    if (!("value" in way)) return way;
+    return { bound: { oid: e.oid, name: p.name, start, digest }, plan: { selector: e.selector, message: e.message, start } };
+  },
+  started: () => "stash-branch",
+  run: applyRun,
+});

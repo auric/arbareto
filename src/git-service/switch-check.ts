@@ -141,15 +141,15 @@ export function untrackedOf(entries: readonly string[], stdout: Uint8Array, obje
 
 // git-ls-files(1) `-t` and `-v`: each record is a tag, a space, and the path. A lowercase tag marks the assume-unchanged bit.
 // The read lists index entries only, so the tags are `H`, `S`, and `M`. `reset --hard` rewrites a changed `h` entry and keeps a skip-worktree entry (feature 010 research.md R2 P19).
-// The result holds each `h` path.
+// The result holds each path whose tag `marks` holds: the `h` paths by default.
 const INDEX_TAGS = "HSMhsm";
-export function assumedOf(stdout: Uint8Array): string[] | "malformed" {
+export function assumedOf(stdout: Uint8Array, marks = "h"): string[] | "malformed" {
   const records = fields(stdout);
   if (records === null) return "malformed";
   const out: string[] = [];
   for (const record of records) {
     if (record.length < 3 || record[1] !== " " || !INDEX_TAGS.includes(record[0]!)) return "malformed";
-    if (record[0] === "h") out.push(record.slice(2));
+    if (marks.includes(record[0]!)) out.push(record.slice(2));
   }
   return out;
 }

@@ -730,6 +730,43 @@ describe("stash apply and pop fix pass (T083)", () => {
     await refuses("t083-m2c", repo, [APPLY(w, false), POP(w, false)], inTheWay(["d"]));
   }, TIMEOUT_MS);
 
+  // Research.md R18 M2-i: status shows no edit of a file with either bit. Git's merge checks the file itself (unpack-trees.c `verify_uptodate_1` ignores both bits).
+  caseTest(T083, "FR-014 and research.md R18 M2-i: W deletes `d`, U holds `d/x`, and `d` has the assume-unchanged or the skip-worktree bit and an edit; Git's own apply on a copy, with and without --index, refuses the merge, keeps the edit, and does not restore `d/x`; Apply and Pop refuse with UNTRACKED_IN_WAY d; no step starts and every byte stays", SHELL, async () => {
+    for (const bit of ["assume-unchanged", "skip-worktree"]) {
+      const repo = m2Base(`t083-m2i-${bit}`);
+      git(repo, ["rm", "-q", "--", "d"]);
+      write(repo, "d/x", "x\n");
+      write(repo, "t", "t-W\n");
+      const w = pushU(repo);
+      git(repo, ["update-index", `--${bit}`, "--", "d"]);
+      write(repo, "d", "d-local\n");
+      const before = state(repo);
+      expect({ bit, status: gitText(repo, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--untracked-files=all"]) }).toEqual({ bit, status: "" });
+      for (const index of [false, true]) {
+        const c = copy(repo);
+        oracleApply(c, w, index, NON_ZERO);
+        expect({ bit, index, d: state(c).files["d"], dx: "d/x" in state(c).files }).toEqual({ bit, index, d: before.files["d"], dx: false });
+      }
+      await refuses(`t083-m2i-${bit}`, repo, [APPLY(w, false), APPLY(w), POP(w, false), POP(w)], inTheWay(["d"]));
+    }
+  }, TIMEOUT_MS);
+
+  // Research.md R18 M2-i known limit: with either bit and no edit, Git's own apply works, but the review cannot prove that the file equals the index.
+  caseTest(T083, "FR-014 and research.md R18 M2-i known limit: W deletes `d`, U holds `d/x`, and `d` has the assume-unchanged or the skip-worktree bit and no edit; Git's own apply on a copy works, but Apply refuses with UNTRACKED_IN_WAY d; no step starts and every byte stays", SHELL, async () => {
+    for (const bit of ["assume-unchanged", "skip-worktree"]) {
+      const repo = m2Base(`t083-m2i-limit-${bit}`);
+      git(repo, ["rm", "-q", "--", "d"]);
+      write(repo, "d/x", "x\n");
+      write(repo, "t", "t-W\n");
+      const w = pushU(repo);
+      git(repo, ["update-index", `--${bit}`, "--", "d"]);
+      const c = copy(repo);
+      oracleApply(c, w, true);
+      expect({ bit, dx: "d/x" in state(c).files }).toEqual({ bit, dx: true });
+      await refuses(`t083-m2i-limit-${bit}`, repo, [APPLY(w)], inTheWay(["d"]));
+    }
+  }, TIMEOUT_MS);
+
   caseTest(T083, "FR-014 and research.md R18 G4-d: W changes `p`, U holds `p`, and a branch commit removes `p`; Git's own apply on a copy conflicts on `p` and then refuses to restore `p`; Apply and Pop refuse with UNTRACKED_IN_WAY p; no step starts and every byte stays", SHELL, async () => {
     const repo = pBase("t083-m2d");
     git(repo, ["rm", "-q", "--cached", "--", "p"]);

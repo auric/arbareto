@@ -14,11 +14,11 @@ import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { inTheWayCheck, stashOf, stashValue } from "./switch";
-import { GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
+import { assumedOf, GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe } from "./sync-integrate";
 import { indexState, refKey } from "./sync-review";
-import { changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
+import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
@@ -321,9 +321,9 @@ async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Prom
   return missing ? MISSING : { value: null };
 }
 
-// One bounded `-z` listing. The record bound counts NUL-ended fields, so a `--raw` record counts twice.
-async function listing(ctx: ObserveContext, args: string[]): Promise<Fact<Uint8Array> | Refused> {
-  const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0 });
+// One bounded `-z` listing. The record bound counts NUL-ended fields, so a `--raw` record counts twice. `records: false` keeps the byte bound only.
+async function listing(ctx: ObserveContext, args: string[], records = true): Promise<Fact<Uint8Array> | Refused> {
+  const out = createCollector({ maxBytes: STATUS_LISTING_BYTES, ...(records ? { maxRecords: STATUS_LISTING_RECORDS, separator: 0 } : {}) });
   const step = await stepOf(ctx, args, out);
   if (!("exit" in step)) return step;
   if (out.limited) return unavailable("limit");
@@ -390,7 +390,7 @@ async function blobsCheck(ctx: ObserveContext, oids: readonly string[]): Promise
   const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
   const step = await stepOf(ctx, stashTreesArgs(), out, new TextEncoder().encode(oids.map((x) => `info ${x}\0`).join("")));
   if (!("exit" in step)) return step;
-  if (out.limited) return { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" };
+  if (out.limited) return unavailable("limit");
   if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
   const answers = latin1(out.take()).split("\0");
   if (answers.pop() !== "" || answers.length !== oids.length) return MALFORMED;
@@ -403,8 +403,8 @@ async function blobsCheck(ctx: ObserveContext, oids: readonly string[]): Promise
 
 // Plan.md D6 step 5 (FR-014, research.md R18 M2). Git restores U with `checkout-index` without `-f` after its tracked step, also after a conflict or a refused merge.
 // So an entry at a candidate is in the way unless the step removes it (R). A path that the step writes (E) is in the way of a path of U, and a written file is in the way of a leading folder.
-// `seen` holds the step 7 status paths. Paths stay byte strings until the facts request.
-async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean, seen: ReadonlySet<string>): Promise<Fact<null> | Refused> {
+// `seen` holds the step 7 status paths. `flagged` holds the index paths with the assume-unchanged or skip-worktree bit. Paths stay byte strings until the facts request.
+async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean, seen: ReadonlySet<string>, flagged: ReadonlySet<string>): Promise<Fact<null> | Refused> {
   const candidates = new Set<string>();
   const writes = new Set<string>();
   for (const { path } of l.ut) {
@@ -422,7 +422,8 @@ async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean,
   const ix = new Set(l.ix.map((x) => x.path));
   const co = new Map(l.co.map((x) => [x.path, x.status]));
   // Apply and Pop: the merge result equals W where the index and the working file equal H. Create branch: the checkout leaves the index at H.
-  const removed = (p: string) => (create ? hw.get(p) === "D" || (co.get(p) === "D" && !hw.has(p)) : hw.get(p) === "D" && !ix.has(p) && !seen.has(p));
+  // Research.md R18 M2-i: status shows no edit of a file with either bit, but Git's merge checks the file and refuses, so R never holds such a path.
+  const removed = (p: string) => !flagged.has(p) && (create ? hw.get(p) === "D" || (co.get(p) === "D" && !hw.has(p)) : hw.get(p) === "D" && !ix.has(p) && !seen.has(p));
   const written = new Map([...l.hw, ...l.co.filter((x) => !hw.has(x.path))].filter((x) => x.status !== "D").map((x) => [x.path, x.dstMode]));
   const below = new Set([...written.keys()].flatMap(leadingFolders));
   const entries = new Set(sorted.entries);
@@ -457,19 +458,22 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
   const [w, h, i, u] = parts as [string, string, string, string | undefined];
   const create = step.base !== null;
   const checkout = step.base === null ? null : changedPathsArgs(step.base, h, of, true);
-  const wave = [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of)];
-  const [reads, status] = await Promise.all([Promise.all(wave.map((args) => (args === null ? null : listing(ctx, args)))), applyStatus(ctx)]);
+  // The last read gives the index tags of step 5 (`ls-files -v`, as `inTheWayCheck`). It lists every index entry, so only the byte bound applies.
+  const wave = [changedPathsArgs(h, w, of, true), create ? null : stashIndexArgs(h, of), step.index ? stashIndexCommitArgs(i, of) : null, checkout, u === undefined ? null : stashUntrackedArgs(u, of), u === undefined ? null : assumedArgs()];
+  const [reads, status] = await Promise.all([Promise.all(wave.map((args, n) => (args === null ? null : listing(ctx, args, n < 5)))), applyStatus(ctx)]);
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads, so it decides first.
   if (reads.some((x) => x !== null && !("value" in x)) || isDeadlineStop(status)) return firstEnd([...reads, status].map((x) => (x === null || "value" in x ? null : x)), isDeadlineStop)!;
   const raw = reads.slice(0, 4).map((x) => rawRecords(bytesOf(x) ?? new Uint8Array(), of));
   const ut = untrackedRecords(bytesOf(reads[4] ?? null) ?? new Uint8Array(), of);
-  if (raw.includes("malformed") || ut === null) return MALFORMED;
+  // git-ls-files(1) `-v`: a lowercase tag marks the assume-unchanged bit, and `S` the skip-worktree bit.
+  const flagged = assumedOf(bytesOf(reads[5] ?? null) ?? new Uint8Array(), "hsmS");
+  if (raw.includes("malformed") || ut === null || flagged === "malformed") return MALFORMED;
   const [hw, ix, ic, co] = raw as RawRecord[][];
   const l: Listings = { hw: hw!, ix: ix!, ic: ic!, co: co!, ut };
   const blobs = await blobsCheck(ctx, blobsOf(l));
   if (!("value" in blobs)) return blobs;
   if (!("value" in status)) return status;
-  const way = await untrackedCheck(ctx, l, create, new Set(status.value.records.map((x) => x.path)));
+  const way = await untrackedCheck(ctx, l, create, new Set(status.value.records.map((x) => x.path)), new Set(flagged));
   if (!("value" in way)) return way;
   return { value: { entry: e, ...status.value, checkout } };
 }

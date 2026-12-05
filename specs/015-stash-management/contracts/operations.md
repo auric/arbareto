@@ -48,7 +48,9 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Stash list: at most 10,000 entries (`REFLOG_SCAN_ENTRIES`), with `complete: false` beyond it. The `log -g` output and the encoded result: at most `STASH_LISTING_BYTES` (8 MiB) each, else `OUTPUT_LIMIT` with no list.
 - Stash message: at most 8 KiB (`MERGE_MESSAGE_BYTES`) and within `WINDOWS_COMMAND_LINE_UNITS` for the whole step.
-- Parent-3 listing and the `rev-list --objects --missing=print` read: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `limit`.
+- The plan D6 step 3 listings L1 to L4 (`diff-tree` and `diff-index` with `--raw -z`), the parent-3 `ls-tree` listing (L5), and the `rev-list --objects --missing=print` read: `STATUS_LISTING_BYTES` and `STATUS_LISTING_RECORDS`, else `WORKBENCH_UNAVAILABLE` `limit`. The record bound counts NUL-ended fields, and a `--raw` record has two. So a listing of 50,001 changed paths refuses with `limit` (review measurement 2026-12-05; 40,000 paths pass in 2.6 s).
+- The blob-check `cat-file --batch-command -Z` answers: `STATUS_LISTING_BYTES`, else `limit`.
+- The step 5 `ls-files -z -v` read of the index tags: `STATUS_LISTING_BYTES` only, else `limit`. It lists every index entry, as the 004 `inTheWayCheck` read of the same argv.
 - Path lists in refusals and results: the first 100 paths (`IN_THE_WAY_PATHS`).
 
 ## Δ7 Startup, trust, and environment (001 §7)
@@ -60,6 +62,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Fresh reads decide each outcome. The exit code alone never decides.
 - Cancel never reports rollback. A Cancel between the Pop apply and its drop keeps the entry.
+- A Cancel in the run observation (004 Δ3 `runWorkbench` step 2) ends the run before any step, with no result (T044). A deadline or a failed read there gives the same form (code read). This is the current shared behavior of every workbench action (`sync.ts` `refuse`). The `Response` schema holds `result` as optional (`envelope.ts`). A `STALE_REVIEW` refusal there carries `{action, reason}`. Contract gap: 001 §2 says that a response contains "a typed result", but names no result for these refusals. No 004 or 010 test asserts a stop at the run observation.
 - The renderer starts `readStashes` on open, after a `readRefs` result that holds `refs/stash` or follows a non-empty list, and after each stash outcome. A WSL poll result starts no `readRefs`, so a WSL list updates at the next focus return or Refresh.
 
 ## Δ9 Error codes (001 §9)

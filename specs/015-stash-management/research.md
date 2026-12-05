@@ -308,6 +308,10 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - apply `--quiet --index <W>`: `post-index-change`, then `ORIG_HEAD`, HEAD, and `AUTO_MERGE` transactions, then `post-index-change`.
 - drop of `refs/stash@{0}` or `@{1}` while other entries remain: no hook ran.
 - drop of the last entry: `reference-transaction` for `refs/stash` (preparing, aborted, prepared, committed).
+- Create branch (the T045 fixture: one entry without a staged change; the plan D7 steps on Git 2.56.0.windows.2; local scratch `f015-t050`, `probe-hooks.sh`). T045 asserts that the service hook log equals these steps on a copy.
+  - `checkout --no-recurse-submodules -b nb H`: `post-index-change 1 0`, `reference-transaction` for `refs/heads/nb`, then for HEAD (preparing, prepared, committed each), then two `AUTO_MERGE` transactions (preparing, aborted, prepared, committed), then `post-checkout <H> <H> 1`.
+  - apply `--quiet --index <W>`: `post-index-change 0 0`, `reference-transaction` for `AUTO_MERGE` (preparing, prepared, committed), `post-index-change 1 0`, `post-index-change 0 0`. The entry holds no staged change, so Git skips the --index step.
+  - drop of the last entry: as above.
 - Fact: a drop that leaves entries runs no hook. Spec FR-029 changes.
 
 ### R17 Push without pathspec
@@ -333,7 +337,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - M1-h2: W adds a gitlink with an absent object ID. Its `info` answers `missing`. The walk prints no `?` line. The apply exits 0.
 - The diff-tree form `--no-commit-id --diff-merges=first-parent <commit>` gives the first-parent diff for one or two parents. It gives no record for a root commit, with exit 0.
 - M2-a: tracked `d`; `git rm d`, folder `d` with `d/x`, `stash push -u`. After the push, `d` is a file again. `diff-tree H W` lists `D d`. `diff-index --cached H` and status are empty. The apply exits 0 with and without --index. Git removes `d` and restores `d/x`.
-- M2-i: M2-a with the skip-worktree bit, then with the assume-unchanged bit, on `d`. The result is the same.
+- M2-i: M2-a with the skip-worktree bit, then with the assume-unchanged bit, on `d`, and no edit. The result is the same. With either bit and an edit of `d`, status shows nothing. Git's merge then refuses for the local change of `d`, the restore of `d/x` fails, and Git exits 128; with --index, Git also clears the bit (review probe, 2026-12-05). `git stash branch` switches to the new branch first, then fails the same way, also with HEAD one commit past H (local scratch `f015-t050`, `probe-branch.sh`). Before 8eb22b26 the review refused both forms. The fix pass rule passed the edited form, because status showed no record.
 - M2-b: `git rm --cached p` with the file kept, then `stash push -u`. W and U both hold `p`. `apply --index` exits 128 ("p already exists, no checkout") after it changed `t`.
 - M2-c2: M2-a, then the branch commits a change of `d`. The apply gives a modify/delete conflict on `d`. Git restores `a/u1` and exits 128 ("cannot create directory at 'd'"). With --index, Git stops earlier with no change ("conflicts in index").
 - M2-d2: M2-a with an unstaged edit of `d`. The merge refuses for the local change. Git still restores `a/u1` and exits 128.
@@ -354,6 +358,8 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Fact 2: Git restores parent 3 after its tracked step, also after a conflict or a refused merge (M2-c2, M2-d2, M2-j). Plan D6 step 5 compares U with the tree that the tracked step leaves.
 - Fact 3: the merge can empty a folder at a path of U (M2-g). The review still refuses it (known limit).
 - Fact 4: Create branch works from an unborn HEAD (G1-a). It works under a replace ref on H when the checkout passes --no-replace-objects (G3).
+- Fact 5: status shows no edit of a file with the assume-unchanged or the skip-worktree bit, but Git's merge checks the file (M2-i). Plan D6 step 5 keeps such a path out of R for Apply, Pop, and Create branch. Known limit: with a bit and no edit, Git's apply works, but the review refuses.
+- Not covered by R (same probe): without parent 3, an edited file with either bit that W changes passes the Create branch `local-changes` check. `git stash branch` then switches and exits 128 at the merge; the edit and the bit stay. The run reports the new branch as an effect with `kept-failed-apply`, as T043 does for an untracked file at a path that the entry adds (code read).
 - Not run: WSL, Git 2.55, a sparse checkout, a real remote server, and the 2.55 support of `--diff-merges` in diff-tree.
 
 ## Open after the probe run

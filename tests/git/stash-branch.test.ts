@@ -548,6 +548,24 @@ describe("create branch from stash fix pass (T083)", () => {
     await branchesAsGit("t083-g4b", repo, w, ["d", "t", "d/x"]);
   }, TIMEOUT_MS);
 
+  // Research.md R18 M2-i: status shows no edit of a file with either bit, so `local-changes` passes. The checkout from H to H keeps `d`.
+  caseTest(T083, "FR-014 and research.md R18 M2-i: W deletes `d`, U holds `d/x`, HEAD is H, and `d` has the assume-unchanged or the skip-worktree bit and an edit; Git's own `stash branch` on a copy switches, then refuses the merge, keeps the edit, and does not restore `d/x`; Create branch refuses with UNTRACKED_IN_WAY d; no step starts and every byte stays", SHELL, async () => {
+    for (const bit of ["assume-unchanged", "skip-worktree"]) {
+      const repo = committed(`t083-m2i-${bit}`, { d: "d-H\n", t: "t-H\n" });
+      git(repo, ["rm", "-q", "--", "d"]);
+      write(repo, "d/x", "x\n");
+      write(repo, "t", "t-W\n");
+      const w = pushU(repo);
+      git(repo, ["update-index", `--${bit}`, "--", "d"]);
+      write(repo, "d", "d-local\n");
+      const before = full(repo);
+      const c = copy(repo);
+      git(c, ["stash", "branch", NAME, w], { allowExit: NON_ZERO });
+      expect({ bit, symbolic: full(c).symbolic, list: stashOids(c), d: full(c).files["d"], dx: "d/x" in full(c).files }).toEqual({ bit, symbolic: REF, list: [w], d: before.files["d"], dx: false });
+      await branchRefuses(`t083-m2i-${bit}`, repo, w, inTheWay(["d"]));
+    }
+  }, TIMEOUT_MS);
+
   caseTest(T083, "FR-014 and research.md R18 G4-c: U holds `p`, H tracks `p`, and HEAD does not; the checkout to H writes `p`, so Git's own `stash branch` on a copy switches and then refuses to restore `p`; Create branch refuses with UNTRACKED_IN_WAY p; no step starts and every byte stays", SHELL, async () => {
     const { repo, w } = cachedRemoval("t083-g4c");
     git(repo, ["rm", "-q", "--", "p"]);

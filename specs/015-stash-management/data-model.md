@@ -110,7 +110,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch, and Drop; U-7 option (a), 2026-12-04). |
 | | `stash-duplicate` | The OID shows more than once. |
 | | `local-changes` | Create branch with tracked changes (U-5, 2026-12-04). Apply and Pop do not use it (U-1, FR-036). |
-| | `limit` | OID absent from an incomplete list (`complete` false, record 10,001 exists). Known limit: a copy of the same OID beyond the newest `REFLOG_SCAN_ENTRIES` entries is not detected (plan D6 step 1). Parent-3 listing or the missing-object read over its bound. |
+| | `limit` | OID absent from an incomplete list (`complete` false, record 10,001 exists). Known limit: a copy of the same OID beyond the newest `REFLOG_SCAN_ENTRIES` entries is not detected (plan D6 step 1). A plan D6 step 3 listing (L1 to L5), the missing-object walk, the blob-check `cat-file` answers, or the step 5 `ls-files -v` read over its bound. |
 | | `path` | A parent-3 path that the channel cannot carry. |
 | | `invalid-name`, `reserved-name`, `name-exists` | Create branch name (004 rules). |
 | `CONFLICTED` | | Unmerged index entries (FR-035, push too). |
@@ -119,7 +119,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | | `missing-object` | Missing object, also a missing blob of parent 3, and a missing blob that the stash base reaches and Git reads (FR-032, R3, R18). New reason (O-10 option A, 2026-12-04). |
 | `STALE_REVIEW` | `stash-changed` | A bound fact changed between review and run. |
 | `OPERATION_IN_PROGRESS` | | An operation marker exists (plan D2). |
-| `OUTPUT_LIMIT` | `STASH_LISTING_BYTES` | The list read or its result is above the bound (plan D3). The review or the run fails with no partial list (FR-040 known limit). It does not map to `WORKBENCH_UNAVAILABLE` `limit`. |
+| `OUTPUT_LIMIT` | `STASH_LISTING_BYTES` | The list read or its result is above the bound (plan D3). The review or the run fails with no partial list (FR-040 known limit). It does not map to `WORKBENCH_UNAVAILABLE` `limit`. The review response carries no reason: `ReviewWorkbenchResult` has no form for a `limits.ts` name, as for `reviewSync` (001 contract §9 names the reason for a `limited` read and for a mutation only). |
 
 ## 8. Run results
 
@@ -142,7 +142,7 @@ Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: Objec
 | Action | Intended | No effects | Failed with effects | Differing effects |
 |---|---|---|---|---|
 | Push | exit 0 and a new entry | no new entry ("Nothing to stash") | exit not 0 and a new entry | `refs/stash` changed by another writer |
-| Apply | exit 0, no unmerged entry | exit not 0, digest and index unchanged | exit not 0 with a change | |
+| Apply | exit 0, no unmerged entry | exit not 0, digest and index unchanged; or a Cancel before the apply step. A Cancel at the step gives the state `kept-failed-apply`. A Cancel in a read before it gives no state (contract Δ8). | exit not 0 with a change | |
 | Pop | Apply intended, then removal case (a) | as Apply | as Apply; or Apply intended, then removal case (b), (d), or (f) | Apply intended, then removal case (c) or (e) |
 | Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
 | Create branch | switch and apply intended, HEAD on the new branch at H, then removal case (a) | the switch failed or did not start, and nothing changed | any step failed after the switch; or the apply is intended, then removal case (b), (d), or (f) | the apply is intended, then removal case (c) or (e) |
@@ -170,7 +170,7 @@ listed --Apply--> listed (kept)
 listed --Apply: conflicts--> listed (kept-conflicts)
 listed --Pop: apply ok, no unmerged, removal ok--> removed (dropped)
 listed --Pop: conflicts--> listed (kept-conflicts)
-listed --Pop: apply failed--> listed (kept-failed-apply)
+listed --Apply or Pop: apply failed, or Cancel before the apply step--> listed (kept-failed-apply)
 listed --Pop: list changed before the drop, or the drop removed another entry--> listed (kept-stash-changed)
 listed --Pop: Cancel before the drop, or a drop that did not finish--> listed (kept-not-found)
 listed --Drop: removal ok--> removed

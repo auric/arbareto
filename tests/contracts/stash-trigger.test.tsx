@@ -107,6 +107,18 @@ describe("readStashes trigger (plan.md D3)", () => {
     expect(empty.of("readStashes")).toHaveLength(1);
   });
 
+  test("a readRefs result without refs/stash starts readStashes while no list has loaded; after the empty list it starts none", async () => {
+    const s = await opened(reply("failed", undefined, "TRUST_REQUIRED"));
+    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(false)));
+    expect(s.of("readStashes")).toHaveLength(2);
+    await s.resolve(s.of("readStashes")[1], reply("succeeded", list()));
+    expect(s.requests.state().stashes?.entries).toEqual([]);
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(false)));
+    expect(s.of("readStashes")).toHaveLength(2);
+  });
+
   test("a newer read supersedes an older one: the older response shows nothing, also when it ends last", async () => {
     const s = await opened(reply("succeeded", list(W0)));
     s.requests.refresh();
@@ -223,6 +235,22 @@ describe("Stash outcome selector (plan.md D4, D11; review MED 3)", () => {
     await settle();
     expect(statusBar()).toContain(COMPLETED);
     expect(statusBar()).not.toContain("Stashed as");
+  });
+});
+
+describe("an open read refused before the trust approval (plan.md D3)", () => {
+  test("a readRefs result without refs/stash reads again, and the group shows the empty text", async () => {
+    const world = createWorld();
+    let sent = 0;
+    world.answers.readStashes = () => (++sent === 1 ? { requestId: "r", operationId: fixtureId(0x15fd), state: "failed", code: "TRUST_REQUIRED" } : succeeded(list()));
+    const double = await mountWorkbench(workbench, world);
+    await settle();
+    // The constrained profile shows the references only after this toggle (pattern `stash-ui.test.tsx`).
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
+    expect(double.count("readRefs")).toBeGreaterThan(0);
+    expect(double.count("readStashes")).toBeGreaterThan(1);
+    expect(text()).toContain("No stash entries");
   });
 });
 

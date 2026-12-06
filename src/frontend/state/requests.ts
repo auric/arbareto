@@ -431,7 +431,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     }
     set({ refs: list, refsSeq: seq, refsFailure: null });
     // Feature 015 plan.md D3: only the exact ref `refs/stash` gives the kind `stash`. A drop of the last entry removes it, so a non-empty list also reads again.
-    if (list.refs.some((ref) => ref.kind === "stash") || (state.stashes?.entries.length ?? 0) > 0) requestStashes();
+    // A refused open read (TRUST_REQUIRED) loads no list, so the read repeats until one list loads.
+    if (state.stashes === null || state.stashes.entries.length > 0 || list.refs.some((ref) => ref.kind === "stash")) requestStashes();
   }
 
   // Feature 015 contract Δ3 and Δ8 `readStashes`. It takes no workspace read slot of this store, so the poll rules do not count it.

@@ -201,6 +201,10 @@ export const OUTCOME = {
   removedOther: (shortId: string) => `Git removed another entry: ${shortId}. To store it again, run`,
   // Item 22: the remedy line when `command` is null.
   remedyPlain: (oid: string) => `To store it again, run git stash store ${oid} in this repository.`,
+  // D1: the remedy line of a `ref-kept` entry when `command` is null.
+  remedyRefKept: (oid: string) => `To store it again, run git update-ref -d refs/stash ${oid} and then git stash store ${oid} in this repository.`,
+  // D2: the lead before the lock lines of a killed drop step.
+  lockLead: "Git stopped and left a lock file:",
   copyCommand: "Copy command",
   stale: "The stash list changed after the review. Nothing changed.",
   reconciling: "Checking the result…",

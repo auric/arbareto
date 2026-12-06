@@ -156,7 +156,7 @@ describe("Drop (data-model §9)", () => {
   });
 });
 
-// T091: data-model §8 `ref-kept`, `ref-kept-listed`, and `locks`. Plan.md "Texts" D1 and D2 are pending, so those cases keep the coded line.
+// T091: data-model §8 `ref-kept`, `ref-kept-listed`, and `locks`. Plan.md "Texts" D1 and D2 (approved by the user 2026-12-06).
 describe("Cancel during the drop step (T091)", () => {
   const kept = `& 'git.exe' --no-lazy-fetch -C 'repo' update-ref -d refs/stash '${W}'; & 'git.exe' --no-lazy-fetch -C 'repo' stash store -m 'On main: entry' '${W}'`;
   const REMEDY = "Another Git process or a crash left this lock. Remove it only after all Git tools stop, including other Arbareto windows.";
@@ -165,19 +165,23 @@ describe("Cancel during the drop step (T091)", () => {
     const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: kept, state: "ref-kept" }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
     expect([o.outcome, o.lines, o.commands]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", [`To store it again, run ${kept}`, LIMIT], [kept]]);
   });
-  test("a ref-kept entry without a command and a ref-kept-listed entry keep the coded line and never show the store text", () => {
-    for (const state of ["ref-kept", "ref-kept-listed"]) {
-      const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: null, state }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
-      expect({ state, outcome: o.outcome, lines: o.lines, commands: o.commands }).toEqual({ state, outcome: undefined, lines: [], commands: [] });
-    }
+  test("D1: a ref-kept entry without a command (a WSL Git) gives the drop text, the D1 line, and the limit, never the item 22 store text", () => {
+    const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: null, state: "ref-kept" }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
+    const d1 = `To store it again, run git update-ref -d refs/stash ${W} and then git stash store ${W} in this repository.`;
+    expect([o.outcome, o.lines, o.commands]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", [d1, LIMIT], []]);
     const pop = run("stash-pop", "failed-with-effects", applied("dropped", 4, 0, { removed: [{ oid: O, command: null, state: "ref-kept" }] }), "FAILED_WITH_EFFECTS");
-    expect([pop.outcome, pop.lines]).toEqual([undefined, []]);
+    const other = `To store it again, run git update-ref -d refs/stash ${O} and then git stash store ${O} in this repository.`;
+    expect([pop.outcome, pop.lines]).toEqual(["Popped stash@{0}: 4 files changed. The entry left the list.", [other, LIMIT]]);
   });
-  test("locks give each path line, then the remedy once, before the remedy lines; the status bar keeps its coded line", () => {
+  test("a ref-kept-listed entry keeps the coded line and shows no line, because no command is safe", () => {
+    const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: null, state: "ref-kept-listed" }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
+    expect([o.outcome, o.lines, o.commands]).toEqual([undefined, [], []]);
+  });
+  test("D2: locks give the D2 lead, each path line, then the remedy once, before the remedy lines", () => {
     const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: kept, state: "ref-kept" }], reviewedRemoved: true, locks: [lock("//host/repo/.git/refs/stash.lock"), lock("//host/repo/.git/packed-refs.lock")] }, "FAILED_WITH_EFFECTS");
-    expect([o.outcome, o.lines, o.commands]).toEqual([undefined, ["//host/repo/.git/refs/stash.lock", "//host/repo/.git/packed-refs.lock", REMEDY, `To store it again, run ${kept}`, LIMIT], [kept]]);
+    expect([o.outcome, o.lines, o.commands]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", ["Git stopped and left a lock file:", "//host/repo/.git/refs/stash.lock", "//host/repo/.git/packed-refs.lock", REMEDY, `To store it again, run ${kept}`, LIMIT], [kept]]);
     const branch = run("stash-branch", "failed-with-effects", { head: { state: "branch", target: "refs/heads/parser-trial", oid: H }, refs: [], ...applied("dropped", 4, 0, { removed: [{ oid: W, command: kept, state: "ref-kept" }], locks: [lock("//host/repo/.git/refs/stash.lock")] }) }, "FAILED_WITH_EFFECTS");
-    expect([branch.outcome, branch.lines]).toEqual([undefined, ["//host/repo/.git/refs/stash.lock", REMEDY]]);
+    expect([branch.outcome, branch.lines]).toEqual(["Created parser-trial at 1b7e5c3d9a20 and applied stash@{0}. The entry left the list.", ["Git stopped and left a lock file:", "//host/repo/.git/refs/stash.lock", REMEDY]]);
   });
   test("a LOCKED run start keeps the coded line and names the lock path and the remedy; a LOCKED review text gets them after the coded text", () => {
     const locked = reply("failed", { path: "//host/repo/.git/refs/stash.lock", remedy: { text: REMEDY } }, "LOCKED");

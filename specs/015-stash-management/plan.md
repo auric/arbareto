@@ -722,14 +722,14 @@ Running texts (status bar) and status area headings, in the order push, Apply, P
 | `stash-drop` | S-4 `Dropping stash` | H-4 `Drop stash details` | user 2026-12-06 |
 | `stash-branch` | S-5 `Creating branch from stash` | H-5 `Create branch from stash details` | user 2026-12-06 |
 
-### Texts pending user approval (task T091)
+### Texts approved 2026-12-06 (task T091)
 
-A `ref-kept` item with a command shows the approved lead `To store it again, run`, the command, and the approved limit line. Its command is the data-model §8 two-step form. Each found lock shows its path line, then the 001 lock remedy (`LOCKED_REMEDY`). A `LOCKED` review shows the coded text, then the path and the remedy. A `LOCKED` run start keeps the coded line, and the status area shows the path and the remedy. These use no new text. Until the user approves a draft below, the status bar keeps its coded line for that state. A `ref-kept` or `ref-kept-listed` item never shows the item 22 store text.
+A `ref-kept` item with a command shows the approved lead `To store it again, run`, the command, and the approved limit line. Its command is the data-model §8 two-step form. Each found lock shows its path line, then the 001 lock remedy (`LOCKED_REMEDY`). A `LOCKED` review shows the coded text, then the path and the remedy. A `LOCKED` run start keeps the coded line, and the status area shows the path and the remedy. These use no new text. The user approved D1 and D2 word for word on 2026-12-06. A `ref-kept` item with a null command shows D1 and the limit line. A `ref-kept-listed` item shows no line, because no command is safe; the status bar keeps its coded line. A result with `locks` shows D2 before the lock path lines. A `ref-kept` or `ref-kept-listed` item never shows the item 22 store text. Known limit: D1 names no `-m <subject>`, so the stored entry gets the default message of `git stash store`. Its subject then differs from the step-1 list. No data is lost.
 
-| ID | State | Draft text | Status |
+| ID | State | Text | Source |
 |---|---|---|---|
-| D1 | Removed item `ref-kept` with a null command (a WSL Git, `invalidUtf8`, or a refused value) | `To store it again, run git update-ref -d refs/stash {commit ID} and then git stash store {commit ID} in this repository.` | Pending user approval |
-| D2 | Lead before the lock path list (`locks`, data-model §8) | `Git stopped and left a lock file:` | Pending user approval |
+| D1 | Removed item `ref-kept` with a null command (a WSL Git, `invalidUtf8`, or a refused value) | `To store it again, run git update-ref -d refs/stash {commit ID} and then git stash store {commit ID} in this repository.` | user 2026-12-06 |
+| D2 | Lead before the lock path list (`locks`, data-model §8) | `Git stopped and left a lock file:` | user 2026-12-06 |
 
 ## Open items and assumptions (unverified)
 

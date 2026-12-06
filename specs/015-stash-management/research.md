@@ -256,10 +256,10 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R9 Message argv
 
-- Status: Verified Windows and WSL for the argv results (T015, T020). The WSL `stepUnits` value is not run.
+- Status: Verified Windows and WSL for the argv results (T015, T020). Verified WSL for the `stepUnits` value (T068).
 - Observations (`git stash push --quiet --no-keep-index "--message=<m>"`): 8 KiB of `a`: exit 0, `%gs` length 8,201 (`On main: ` plus 8,192). `line1` LF `line2`: exit 0, `%gs` `On main: line1 line2`. `-x --include-untracked`: exit 0, `%gs` `On main: -x --include-untracked`, no parent 3.
 - Windows `stepUnits` (`commandLineUnits` of `git-runner.ts`, Git for Windows `git.exe`, args `--no-lazy-fetch stash push --quiet --no-keep-index --message=<m>`): the longest admitted message is 32,650 UTF-16 units without a space and 32,648 with a space (limit 32,767). Git accepted 32,650 characters. 32,700 failed at the spawn.
-- WSL `stepUnits` value: not run. It needs a real WSL launch record for `wslCommandLineUnits`. Task T068 adds the WSL `message-size` case.
+- WSL `stepUnits` (T068, 2026-12-06, `Ubuntu-26.04`, Git 2.55.0; `wslCommandLineUnits` with the probe paths of the distro, the run operation ID, and an 83-character worktree path): the push step with 8 KiB of `"` takes 17,576 units. The longest admitted message is 31,575 units without a space and 31,573 with a space (limit 32,767). The value falls by one unit per character of the worktree path. So the 8 KiB `MergeMessage` bound refuses first in WSL too, and `message-size` does not fire for a valid payload.
 
 ### R10 Apply untracked check
 
@@ -282,7 +282,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R13 WSL repeat
 
-- Status: Verified WSL (T020) for "Facts already recorded" and R1 to R11, R16, and R17; probe run 2 for R4c, R4d, R7b, and R8b. Not run in WSL: the R8 cost and the R9 `stepUnits` value.
+- Status: Verified WSL (T020) for "Facts already recorded" and R1 to R11, R16, and R17; probe run 2 for R4c, R4d, R7b, and R8b. Not run in WSL: the R8 cost. T068 ran the R9 `stepUnits` value.
 - Fact: every Windows effect holds in WSL. Only the `error:` exit code differs.
 
 ### R14 Blame with a stash listing

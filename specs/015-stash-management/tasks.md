@@ -294,7 +294,8 @@ description: "Task list for the Stash Management feature"
 
 **Agent**: implementer writes; the run is alone on the host. Local: WSL.
 
-- [ ] T068 [US6] Write `tests/wsl/stash-wsl.test.ts`: the Git oracles of US1 to US5 in `Ubuntu-26.04` (SC-010), the WSL `message-size` bound (research.md R9: record the WSL `stepUnits` value), and Cancel during each action leaves no distro process. Add a History stash-rows case: the oracle rows of a stash entry in scope `all` (plan.md D9). Depends on T050, T020.
+- [x] T068 [US6] Write `tests/wsl/stash-wsl.test.ts`: the Git oracles of US1 to US5 in `Ubuntu-26.04` (SC-010), the WSL `message-size` bound (research.md R9: record the WSL `stepUnits` value), and Cancel during each action leaves no distro process. Add a History stash-rows case: the oracle rows of a stash entry in scope `all` (plan.md D9). Depends on T050, T020.
+  - Done (2026-12-06): 9 cases. Push (4 option sets), the R9 message bound, clean Apply and Pop, the parent-3 in-the-way refusal, `readStashes` plus Drop, Create branch, Cancel before the first step of 5 actions, Cancel during the step of 5 actions (sleeping hook), and the History rows in scope `all`. The targeted run in `Ubuntu-26.04` (Git 2.55.0) gave 9 pass, 0 fail, in 7.4 minutes. `ORIGIN` lines name the `arbareto-l11` checkout. Control (plan.md D15 mutation 4, skip the parent-3 path check): the in-the-way case turned red; `stash.ts` was restored by SHA-256 match. The WSL `stepUnits` value is in research.md R9 (31,575 units without a space). Observation: a Cancel during the drop of the last entry (in the `reference-transaction` hook) gave failed-with-effects with a changed state; the other four actions gave canceled with no change. T069 runs the file through `bun run test:all`.
 - [ ] T069 [US6] Run `bun run test:all` for `tests/wsl/stash-wsl.test.ts`, alone on the host. Control mutation: skip the parent-3 path check; the WSL apply case turns red. Depends on T068.
 
 ---
@@ -343,7 +344,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087 |
 | FR-023 to FR-025 | T017, T043, T049, T057, T083, T084 |
 | FR-026, FR-027 | T014, T035 to T038, T068, T077 |
-| FR-028, FR-030, FR-031 | T044, T050 |
+| FR-028, FR-030, FR-031 | T044, T050, T068 |
 | FR-029 | T018, T045, T059 |
 | FR-032 | T009, T041, T048, T083, T084 |
 | FR-033 | T020, T068, T069 |

@@ -49,6 +49,7 @@
     "tests/wsl/revert-facts.test.ts": "runs Perl probes in the distro",
     "tests/wsl/revert-wsl-files.test.ts": "WSL replace in the distro",
     "tests/wsl/revert-wsl.test.ts": "WSL revert in the distro",
+    "tests/wsl/stash-wsl.test.ts": "WSL stash actions in the distro",
     "tests/wsl/submodules.test.ts": "asserts the stall event within 20,000 ms of a step start",
     "tests/wsl/sync-wsl.test.ts": "runs Git fact cases inside the distro",
     "tests/wsl/workbench-wsl-branches.test.ts": "runs Git fact cases inside the distro",

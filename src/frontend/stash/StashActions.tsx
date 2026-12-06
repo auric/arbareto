@@ -20,7 +20,7 @@ import { isObject } from "../lib/utils";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { stashOutcome, type StashAction, type StashOutcome, type StashRunFacts } from "./outcome";
+import { stashOutcome, withLock, type StashAction, type StashOutcome, type StashRunFacts } from "./outcome";
 import type { StashEntry, StashList } from "./StashesGroup";
 import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_TEXTS } from "./texts";
 
@@ -106,7 +106,7 @@ function refusalOf(response: BridgeResponse, name = ""): string | null {
   return null;
 }
 // A refusal with no approved stash text takes the 004 code form.
-const refusalText = (response: BridgeResponse, name = "") => refusalOf(response, name) ?? fallbackText(response, name);
+const refusalText = (response: BridgeResponse, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name));
 
 /** Plan.md D4: the `%gd` of the entry `oid` when the list holds it exactly once, else null. */
 export function selectorOf(entries: readonly StashEntry[], oid: string): string | null {

@@ -261,6 +261,7 @@ Drop review: D6 step 1 (fresh list, exactly once), then D6 step 2. Fewer than 2 
    - Pop and Create branch, exit 0, an empty removal, and the reviewed entry stays (the position-0 race): failed-with-effects with the state `kept-stash-changed` and an empty `removed`, as Drop (main-session decision 2026-12-05; O-28). A removal of other named entries (position 1 or later) stays differing effects with `kept-stash-changed` (O-18). data-model §9 lists the removal cases (a) to (f).
    - The outcome fact `changed` includes "the drop exited 0", for Drop, Pop, and Create branch. Reason: the reads then show every step-1 entry, but the position-0 race can remove an entry that no read saw.
     - `changed` is the effects flag. The outcome class comes from the fresh reads (spec.md:205).
+   - Ref kept (task T091): a killed drop of the last entry can keep `refs/stash` at the removed OID with an empty reflog. `git stash store` of that value then writes no record. After a killed drop step, the service reads `refs/stash` when `removed` is not empty. An exit 0 drop reads nothing more. A removed OID equal to that value gets `ref-kept` with the two-step remedy (delete with the old value, then store with the step-1 subject) when the after list is complete and empty. With other entries listed, it gets `ref-kept-listed` and no command (data-model §8).
 
 - The race between step 1 and step 2 cannot close: `stash drop` takes no expected value (`reflog_delete`, `builtin/stash.c:765`). Constitution III: the design claims no serialization; step 4 reports the exact result.
 - Known limit (decision 2026-12-04): with the reviewed entry at position 0, a push inside the window makes `drop refs/stash@{0}` remove the new entry. No read sees that entry, so `removed` stays empty and the result does not name it. The exact report holds only when the reviewed entry is at position 1 or later. Pop and Create branch then give failed-with-effects with the state `kept-stash-changed` and an empty `removed`, as Drop (decision 2026-12-05). This is part of the known limit (spec FR-020). The outcome texts are "Texts" R-D, R-P, and R-B (O-28).
@@ -318,7 +319,10 @@ Rule, in scope `all`, when the ref records hold `refs/stash` with commit W:
 ### D12 Cancel and interruption (FR-030, FR-031)
 
 - `r.step` after Cancel starts no process (`workbench-review.ts:90`, `:341-342`). A Cancel between the Pop apply and the drop keeps the entry; the outcome reports the applied changes and the kept entry.
-- A killed step can leave `index.lock`; `observe(q, killed(ends))` checks it (`workbench-review.ts:155`).
+- A killed step can leave `index.lock`; `observe(q, killed(ends))` checks it (`workbench-review.ts:155`). Stash drop takes no `index.lock`.
+- A killed drop step can leave `refs/stash.lock` and `packed-refs.lock` (Git 2.55 and 2.56 probes, hook phase `prepared`, 2026-12-06). `refs/stash.lock` blocks every stash write of Git. After a killed drop step, Drop, Pop, and Create branch check `refs/stash.lock`, `logs/refs/stash.lock`, and `packed-refs.lock` through `rev-parse --git-path`. A found lock makes the outcome failed-with-effects and the result names it (`locks`, data-model §8). The shared `observe` stays unchanged.
+- Each stash review and run start refuses `LOCKED` when `refs/stash.lock` exists, with the path and the 001 lock remedy (data-model §7, the `revert.ts` `lockRefusal` form). The run start passes `LOCKED` through `staleOf` (`workbench-review.ts`), as `CONFLICTED`.
+- Known limit: these rules hold for the files ref backend. Reftable is unverified; its lock files have other names.
 - WSL: `r.reconcile` waits for the process-end fact (`workbench-review.ts:351-356`). SC-010: no distro process remains (WP8).
 - A failed step shows its bounded output tail (`conclude`, `workbench-review.ts:159`).
 
@@ -717,6 +721,15 @@ Running texts (status bar) and status area headings, in the order push, Apply, P
 | `stash-pop` | S-3 `Popping stash` | H-3 `Pop stash details` | user 2026-12-06 |
 | `stash-drop` | S-4 `Dropping stash` | H-4 `Drop stash details` | user 2026-12-06 |
 | `stash-branch` | S-5 `Creating branch from stash` | H-5 `Create branch from stash details` | user 2026-12-06 |
+
+### Texts pending user approval (task T091)
+
+A `ref-kept` item with a command shows the approved lead `To store it again, run`, the command, and the approved limit line. Its command is the data-model §8 two-step form. Each found lock shows its path line, then the 001 lock remedy (`LOCKED_REMEDY`). A `LOCKED` review shows the coded text, then the path and the remedy. A `LOCKED` run start keeps the coded line, and the status area shows the path and the remedy. These use no new text. Until the user approves a draft below, the status bar keeps its coded line for that state. A `ref-kept` or `ref-kept-listed` item never shows the item 22 store text.
+
+| ID | State | Draft text | Status |
+|---|---|---|---|
+| D1 | Removed item `ref-kept` with a null command (a WSL Git, `invalidUtf8`, or a refused value) | `To store it again, run git update-ref -d refs/stash {commit ID} and then git stash store {commit ID} in this repository.` | Pending user approval |
+| D2 | Lead before the lock path list (`locks`, data-model §8) | `Git stopped and left a lock file:` | Pending user approval |
 
 ## Open items and assumptions (unverified)
 

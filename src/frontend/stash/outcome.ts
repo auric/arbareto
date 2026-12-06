@@ -28,26 +28,36 @@ export type StashOutcome = {
   retry: boolean;
 };
 
-type Removed = { oid: string; command: string | null };
+type Removed = { oid: string; command: string | null; state?: unknown };
 
 const count = (value: unknown) => (isObject(value) && typeof value.count === "number" ? value.count : 0);
 const paths = (value: unknown) => (isObject(value) && Array.isArray(value.paths) ? value.paths.filter((p): p is string => typeof p === "string") : []);
 const removedOf = (value: unknown): Removed[] => (Array.isArray(value) ? value.filter((x): x is Removed => isObject(x) && typeof x.oid === "string" && (typeof x.command === "string" || x.command === null)) : []);
+// Data-model §8 `locks`: each lock path, then the 001 lock remedy text once (RepositoryStates `ErrorState` form).
+function lockLines(value: unknown): string[] {
+  const locks = Array.isArray(value) ? value.filter((x): x is { path: string; remedy: { text: string } } => isObject(x) && typeof x.path === "string" && isObject(x.remedy) && typeof x.remedy.text === "string") : [];
+  return [...locks.map((x) => x.path), ...new Set(locks.map((x) => x.remedy.text))];
+}
+/** A LOCKED refusal: the coded text, then the lock path and the remedy. */
+export const withLock = (response: BridgeResponse, text: string) => (response.code === "LOCKED" ? [text, ...lockLines([response.result])].join(" ") : text);
 
-/** The FR-022 lines of the given removed entries. `lead` gives the lead of an entry with a command. */
-function remedies(removed: Removed[], lead: (oid: string) => string): Pick<StashOutcome, "lines" | "commands"> {
+/** The FR-022 lines of the given removed entries. `lead` gives the lead of an entry with a command. `held`: an entry has no approved line. */
+function remedies(removed: Removed[], lead: (oid: string) => string): Pick<StashOutcome, "lines" | "commands"> & { held: boolean } {
   const lines: string[] = [];
   const commands: string[] = [];
+  let held = false;
   for (const x of removed) {
+    // Plan.md "Texts" D1 is pending, and the item 22 store text would change nothing for a ref-kept entry (data-model §8).
+    if (x.state !== undefined && x.command === null) held = true;
     // Item 22: a null command replaces the lead and the command with the plain line.
-    if (x.command === null) lines.push(OUTCOME.remedyPlain(x.oid));
+    else if (x.command === null) lines.push(OUTCOME.remedyPlain(x.oid));
     else {
       lines.push(`${lead(x.oid)} ${x.command}`);
       commands.push(x.command);
     }
   }
-  if (removed.length > 0) lines.push(OUTCOME.remedyLimit);
-  return { lines, commands };
+  if (lines.length > 0) lines.push(OUTCOME.remedyLimit);
+  return { lines, commands, held };
 }
 
 export function stashOutcome(action: StashAction, response: BridgeResponse, facts: StashRunFacts): StashOutcome {
@@ -55,6 +65,8 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
   const none: StashOutcome = { lines: [], commands: [], retry: false };
   const state = response.state;
   if (response.code === "STALE_REVIEW" && r.reason === "stash-changed") return { ...none, outcome: OUTCOME.stale };
+  // Contract Δ3: a lock at the run start keeps the coded line, and the status area names the lock.
+  if (response.code === "LOCKED") return { ...none, lines: lockLines([r]) };
   const short = shortId(facts.oid);
 
   if (action === "stash-push") {
@@ -71,12 +83,16 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
   }
 
   const removed = removedOf(r.removed);
+  const locks = lockLines(r.locks);
   const told = (from: StashOutcome, outcome: string | undefined): StashOutcome => (outcome === undefined ? from : { ...from, outcome });
   if (action === "stash-drop") {
     const reviewedRemoved = r.reviewedRemoved === true;
     // Plan.md O-28: "too" only when the reviewed entry left. Else each removed entry is another entry (item 20).
     const lead = (oid: string) => (oid === facts.oid ? OUTCOME.remedyLead : reviewedRemoved ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid)));
-    const lines: StashOutcome = { ...none, ...remedies(removed, lead) };
+    const { held, ...fixes } = remedies(removed, lead);
+    const lines: StashOutcome = { ...none, lines: [...locks, ...fixes.lines], commands: fixes.commands };
+    // Plan.md "Texts" D1 and D2 are pending, so the status bar keeps its coded line.
+    if (held || locks.length > 0) return lines;
     if (state === "succeeded" || (state === "failed-with-effects" && reviewedRemoved)) return told(lines, OUTCOME.dropped(facts.selector, short));
     if (state === "failed-with-effects") return told(lines, removed.length === 0 ? OUTCOME.dropKept(short) : OUTCOME.dropOthers(short));
     return lines;
@@ -94,11 +110,15 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
   const dropped = entryState === "dropped";
   // FR-022: the reviewed entry takes the remedy lead, as Drop does. Another entry: "too" when the reviewed entry left, else item 20 (O-18).
   const lead = (oid: string) => (oid === facts.oid ? OUTCOME.remedyLead : dropped ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid)));
-  const linesOf = (fixes: Pick<StashOutcome, "lines" | "commands">): StashOutcome => ({ ...none, lines: [...conflicted, ...fixes.lines], commands: fixes.commands });
-  const base = linesOf(remedies(removed, lead));
+  const linesOf = (fixes: Pick<StashOutcome, "lines" | "commands">): StashOutcome => ({ ...none, lines: [...locks, ...conflicted, ...fixes.lines], commands: fixes.commands });
+  const all = remedies(removed, lead);
+  const base = linesOf(all);
   // Board 13: only the intended "Popped" or "Created … at …" line drops the line of the reviewed entry.
-  const intended = linesOf(remedies(removed.filter((x) => x.oid !== facts.oid), lead));
-  const pick = (texts: Partial<Record<"stash-apply" | "stash-pop" | "stash-branch", string | undefined>>, from: StashOutcome = base) => told(from, texts[action]);
+  const shortened = remedies(removed.filter((x) => x.oid !== facts.oid), lead);
+  const intended = linesOf(shortened);
+  // Plan.md "Texts" D1 and D2 are pending, so the status bar keeps its coded line.
+  const coded = (from: StashOutcome) => locks.length > 0 || (from === base && all.held) || (from === intended && shortened.held);
+  const pick = (texts: Partial<Record<"stash-apply" | "stash-pop" | "stash-branch", string | undefined>>, from: StashOutcome = base) => told(from, coded(from) ? undefined : texts[action]);
   const head = isObject(r.head) ? r.head : null;
   const onBranch = facts.branch !== undefined && head !== null && head.state === "branch" && head.target === `refs/heads/${facts.branch}`;
   const atStart = onBranch && facts.start !== undefined && head?.oid === facts.start;

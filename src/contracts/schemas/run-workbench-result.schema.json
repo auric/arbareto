@@ -1779,6 +1779,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ref-kept",
+                  "ref-kept-listed"
+                ]
               }
             },
             "required": [
@@ -1787,6 +1794,42 @@
             ],
             "additionalProperties": false,
             "title": "StashRemovedEntry"
+          }
+        },
+        "locks": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              "remedy": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "title": "WorkbenchRemedy"
+              }
+            },
+            "required": [
+              "path",
+              "remedy"
+            ],
+            "additionalProperties": false,
+            "title": "StashLock"
           }
         }
       },
@@ -1823,6 +1866,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ref-kept",
+                  "ref-kept-listed"
+                ]
               }
             },
             "required": [
@@ -1835,6 +1885,42 @@
         },
         "reviewedRemoved": {
           "type": "boolean"
+        },
+        "locks": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              "remedy": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "title": "WorkbenchRemedy"
+              }
+            },
+            "required": [
+              "path",
+              "remedy"
+            ],
+            "additionalProperties": false,
+            "title": "StashLock"
+          }
         },
         "outputTail": {
           "type": "string",
@@ -2037,6 +2123,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ref-kept",
+                  "ref-kept-listed"
+                ]
               }
             },
             "required": [
@@ -2045,6 +2138,42 @@
             ],
             "additionalProperties": false,
             "title": "StashRemovedEntry"
+          }
+        },
+        "locks": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              "remedy": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "title": "WorkbenchRemedy"
+              }
+            },
+            "required": [
+              "path",
+              "remedy"
+            ],
+            "additionalProperties": false,
+            "title": "StashLock"
           }
         }
       },

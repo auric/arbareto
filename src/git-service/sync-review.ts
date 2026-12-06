@@ -292,15 +292,21 @@ async function gitPathOf(ctx: ObserveContext, name: string): Promise<Fact<string
   return path === null || !isChannelPath(path) ? { code: "MALFORMED_GIT_OUTPUT" } : { value: path };
 }
 
-export async function gitPathExists(ctx: ObserveContext, name: string): Promise<Fact<boolean>> {
+// The Git-resolved path of `name` when it exists, else null.
+export async function gitPathFound(ctx: ObserveContext, name: string): Promise<Fact<string | null>> {
   const path = await gitPathOf(ctx, name);
   if (!("value" in path)) return path;
   try {
     await stat(path.value);
-    return { value: true };
+    return path;
   } catch (error) {
-    return isMissing(error) ? { value: false } : { code: "GIT_FAILED" };
+    return isMissing(error) ? { value: null } : { code: "GIT_FAILED" };
   }
+}
+
+export async function gitPathExists(ctx: ObserveContext, name: string): Promise<Fact<boolean>> {
+  const path = await gitPathFound(ctx, name);
+  return "value" in path ? { value: path.value !== null } : path;
 }
 
 // Plan.md D7: the todo of a merge-backend rebase. Null: no todo file, as for the apply backend. `exec`: an `exec` line remains.

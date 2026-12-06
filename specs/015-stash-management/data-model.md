@@ -119,6 +119,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | | `missing-object` | Missing object, also a missing blob of parent 3, and a missing blob that the stash base reaches and Git reads (FR-032, R3, R18). New reason (O-10 option A, 2026-12-04). |
 | `STALE_REVIEW` | `stash-changed` | A bound fact changed between review and run. |
 | `OPERATION_IN_PROGRESS` | | An operation marker exists (plan D2). |
+| `LOCKED` | | `refs/stash.lock` exists, at each stash review and run start (task T091). The result holds the `--git-path` path and the 001 lock remedy. A stale lock blocks every stash write of Git. |
 | `OUTPUT_LIMIT` | `STASH_LISTING_BYTES` | The list read or its result is above the bound (plan D3). The review or the run fails with no partial list (FR-040 known limit). It does not map to `WORKBENCH_UNAVAILABLE` `limit`. The review response carries no reason: `ReviewWorkbenchResult` has no form for a `limits.ts` name, as for `reviewSync` (001 contract §9 names the reason for a `limited` read and for a mutation only). |
 
 ## 8. Run results
@@ -127,15 +128,24 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 |---|---|
 | `stash-push` | {created: oid or null, workingUnchanged, remaining: {submodules}} |
 | `stash-apply` | {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex} |
-| `stash-pop` | {stash: {oid, state}, changed, conflicted, retryWithoutIndex, removed} |
-| `stash-drop` | {removed, reviewedRemoved} |
-| `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted, removed} |
+| `stash-pop` | {stash: {oid, state}, changed, conflicted, retryWithoutIndex, removed, locks?} |
+| `stash-drop` | {removed, reviewedRemoved, locks?} |
+| `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted, removed, locks?} |
 
 `paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. `removed` holds only the entries that the after list proves gone (plan D8 step 3). With a complete after list, it is the multiset difference of the step-1 list minus the after list, in step-1 order. An incomplete after list proves fewer entries gone (plan D8 step 3, T086). It is empty when no removal step ran. It is also empty after the position-0 race of plan D8 (O-28). The reads then show every step-1 entry. It holds at most `REFLOG_SCAN_ENTRIES` items. Drop, Pop, and Create branch use the same form, because each runs the D8 removal (FR-020). For Pop and Create branch, `stash.state` is `dropped` exactly when `removed` holds `stash.oid`.
 
 `remaining` keeps only the fact that a text reads: the FR-037 outcome note reads `submodules`, the submodule record count of the fresh status read (plan D4 step 4, O-19).
 
 Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: ObjectId, command: string or null}. `command` is the `r.remedy` result for `git stash store <oid>` (`workbench-review.ts:97`, `:302`). The remedy forms `SyncRemedy` and `ViewRemedy` (`envelope.ts`) also carry `command: string or null`. The renderer holds the lead and limit texts, so the item has no `text`. The committed schema `StashRemoved` holds these items on Drop, Pop, and Create branch (tasks T075 and T076). The command form follows the 004 switch stash remedy (O-17). The template is `& {git} --no-lazy-fetch -C {root} stash store {oid}`, as `switch.ts:386` builds `stash apply {oid}`. For a Windows Git, `buildRemedyCommand` quotes each value in single quotes (`remedy-command.ts:41-55`): `& '<Git path>' --no-lazy-fetch -C '<worktree root>' stash store '<oid>'`. For a WSL Git or with no selected Git, `command` is null (`workbench-review.ts:302-305`). It is also null when the quoting refuses a value (`remedy-command.ts:66`). With a null command, 004 shows its remedy text and no command (`BranchActions.tsx:612-617`). The 015 item has no text. With a null command, the renderer shows the plan "Texts" item 22 line and the limit text, and no command.
+
+Ref-kept item (task T091). A Cancel can kill the drop after Git empties the reflog and before Git deletes `refs/stash` (Git 2.55 and 2.56 probes, 2026-12-06). `refs/stash` then still holds the removed commit ID. `git stash store` of the current value writes no record, because the ref does not change. So after a killed drop step, the service reads `refs/stash` (`stashValue`) when `removed` is not empty. An item whose `oid` equals that value carries `state`:
+
+- `ref-kept`: the after list is complete and empty. `command` is the template `& {git} --no-lazy-fetch -C {root} update-ref -d refs/stash {oid}; & {git} --no-lazy-fetch -C {root} stash store -m {subject} {oid}`. `{subject}` is the step-1 `%gs` of the entry. The delete passes the old value. The list then equals the step-1 list (probe 2026-12-06, Git 2.56.0.windows.2).
+- `ref-kept-listed`: the list holds other entries. The delete would also remove their records, so `command` is null.
+
+`command` is also null for a WSL Git, for an entry with `invalidUtf8`, and when the quoting refuses a value. Other items have no `state`. The rule holds for the files ref backend; reftable is unverified (plan.md D12).
+
+`locks` (Drop, Pop, and Create branch; task T091): after a killed drop step, each of `refs/stash.lock`, `logs/refs/stash.lock`, and `packed-refs.lock` that exists. Each item is {path, remedy: {text}}: the `rev-parse --path-format=absolute --git-path` path and the 001 lock remedy (`LOCKED_REMEDY`). The field is absent when no lock exists.
 
 ## 9. Outcome classes (fresh reads only)
 
@@ -144,10 +154,12 @@ Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: Objec
 | Push | exit 0 and a new entry | no new entry ("Nothing to stash") | exit not 0 and a new entry | `refs/stash` changed by another writer |
 | Apply | exit 0, no unmerged entry | exit not 0, digest and index unchanged; or a Cancel before the apply step. A Cancel at the step gives the state `kept-failed-apply`. A Cancel in a read before it gives no state (contract Δ8). | exit not 0 with a change | |
 | Pop | Apply intended, then removal case (a) | as Apply | as Apply; or Apply intended, then removal case (b), (d), or (f) | Apply intended, then removal case (c) or (e) |
-| Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race; or a killed step that leaves `index.lock` and removes no entry. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
+| Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race; or a killed step that leaves `refs/stash.lock`, `logs/refs/stash.lock`, or `packed-refs.lock` and removes no entry (`locks`, §8). Stash drop takes no `index.lock`. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
 | Create branch | switch and apply intended, HEAD on the new branch at H, then removal case (a) | the switch failed or did not start, and nothing changed | any step failed after the switch; or the apply is intended, then removal case (b), (d), or (f) | the apply is intended, then removal case (c) or (e) |
 
 Drop, Pop, and Create branch end as unknown when the list bound hides the fate of the reviewed entry (case (g)).
+
+A ref lock after a killed drop step makes Drop, Pop, and Create branch failed-with-effects, never canceled (task T091).
 
 Removal cases after an intended apply (Pop and Create branch, plan D8):
 
@@ -184,4 +196,5 @@ listed --Create branch: conflicts--> listed (kept-conflicts)
 listed --Create branch: list changed before the drop, or the drop removed another entry--> listed (kept-stash-changed)
 listed --Create branch: Cancel before the drop, or a drop that did not finish--> listed (kept-not-found)
 removed --git stash store <oid> (outside the app)--> listed, until Git prunes the objects
+removed (ref-kept) --git update-ref -d refs/stash <oid>, then git stash store -m <subject> <oid> (outside the app)--> listed, until Git prunes the objects
 ```

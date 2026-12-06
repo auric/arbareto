@@ -8,6 +8,8 @@
 
 import { expect } from "bun:test";
 import { MERGE_MESSAGE_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
+import { wslIdentityPath } from "../../src/contracts/wsl-route";
+import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import { wslCommandLineUnits, type WslLaunch } from "../../src/git-service/git-runner";
 import { stashCreateArgs } from "../../src/git-service/workbench-commands";
 import { printOrigin } from "../origin";
@@ -348,7 +350,13 @@ W(`${TASK} SC-010, FR-030 and plan.md D12 (FR-033): Cancel before the first step
 
 // The hook keeps its PID through `exec`, so the PID file names the sleeping process (the `sync-wsl.test.ts` T075 method).
 const HOOK_START_MS = 120_000;
-const sleepingHook = (pidFile: string) => `#!/bin/sh\necho $$ > '${pidFile}'\nexec /usr/bin/sleep 600\n`;
+// `phases` gets each hook phase (`$1`). The hook sleeps in phase `at`, or at its first call when `at` is null.
+const sleepingHook = (pidFile: string, phases = "/dev/null", at: string | null = null) =>
+  `#!/bin/sh\necho "$1" >> '${phases}'\n${at === null ? "" : `[ "$1" = ${at} ] || exit 0\n`}echo $$ > '${pidFile}'\nexec /usr/bin/sleep 600\n`;
+const phasesOf = (h: GitHost, file: string) => (h.read(file)?.toString("utf8") ?? "").split("\n").filter((l) => l !== "");
+// Plan.md D12 (T091): the files-backend ref locks of a killed `stash drop`.
+const REF_LOCKS = ["refs/stash.lock", "logs/refs/stash.lock", "packed-refs.lock"];
+const gitPathIn = (h: GitHost, repo: string, name: string) => gitOut(h, repo, ["rev-parse", "--path-format=absolute", "--git-path", name]).trimEnd();
 // proc(5) `/proc/<pid>/stat`: field 22 is the start time. The `comm` field can hold spaces, so the fields count after its closing `) `.
 const START_TIME = 's=$(cat "/proc/$1/stat" 2>/dev/null) || exit 3; s=${s##*) }; set -- $s; shift 19; printf %s "$1"';
 // The kill happens only while the PID still has the recorded start time, so a reused PID gets no signal. Exit 1: the hook is gone.
@@ -385,7 +393,8 @@ W(`${TASK} SC-010, FR-030, FR-031 and plan.md D12 (FR-033): Cancel while the ste
       if (c.name === "push") h.write(`${e.repo}/a.txt`, "a local\n");
       // The hook exists before the trust read, so the approval covers it. No read of the review writes the index or a ref.
       const pidFile = `${e.repo}-hook.pid`;
-      h.write(`${e.repo}/.git/hooks/${c.hook}`, sleepingHook(pidFile));
+      const phases = `${e.repo}-phases.txt`;
+      h.write(`${e.repo}/.git/hooks/${c.hook}`, sleepingHook(pidFile, phases));
       const before = full(w, h, e.repo);
       const r = await approved(s, w, e.repo);
       const rv = await token(s, r, c.payload(e.w));
@@ -403,12 +412,57 @@ W(`${TASK} SC-010, FR-030, FR-031 and plan.md D12 (FR-033): Cancel while the ste
         expect({ name: c.name, operation, scopes, hook: alive }).toEqual({ name: c.name, operation: [], scopes: [], hook: 1 });
         const after = full(w, h, e.repo);
         const unchanged = Bun.deepEquals(after, before, true);
-        console.log(`OBSERVATION ${TASK}: live-cancel ${c.name} hook=${c.hook} state=${response.state} code=${response.code ?? "none"} unchanged=${unchanged} stash=${JSON.stringify(response.result?.stash ?? null)} git=${w.gitVersion ?? "unknown"}`);
+        const facts = c.name === "drop" ? `removed=${JSON.stringify(response.result?.removed ?? null)} reviewedRemoved=${String(response.result?.reviewedRemoved)} locks=${JSON.stringify(response.result?.locks ?? null)}` : `stash=${JSON.stringify(response.result?.stash ?? null)}`;
+        console.log(`OBSERVATION ${TASK}: live-cancel ${c.name} hook=${c.hook} phases=${phasesOf(h, phases).join(",")} state=${response.state} code=${response.code ?? "none"} unchanged=${unchanged} ${facts} git=${w.gitVersion ?? "unknown"}`);
         expect({ name: c.name, ...outcome(response) }).toEqual({ name: c.name, ...(unchanged ? CANCELED : WITH_EFFECTS) });
+        // T091, data-model §8 ref-kept: Git emptied the reflog and kept `refs/stash` at W. A WSL Git gets no command.
+        if (c.name === "drop") {
+          const r = repoAt(w, h, e.repo);
+          expect({ phases: phasesOf(h, phases), removed: response.result?.removed, reviewedRemoved: response.result?.reviewedRemoved, locks: response.result?.locks ?? null }).toEqual({ phases: ["preparing"], removed: [{ oid: e.w, command: null, state: "ref-kept" }], reviewedRemoved: true, locks: null });
+          expect({ ref: stashValue(r), records: entries(w, h, e.repo).length, locks: h.existing(["index.lock", ...REF_LOCKS].map((name) => gitPathIn(h, e.repo, name))) }).toEqual({ ref: e.w, records: 0, locks: [] });
+        }
       } finally {
         if (hook !== undefined) hookExit(w, hook);
       }
       h.write(`${e.repo}/.git/hooks/${c.hook}`, "#!/bin/sh\nexit 0\n");
+    }
+  });
+});
+
+// T091: the hook passes `preparing` and sleeps in `prepared`, when Git holds `refs/stash.lock` and `packed-refs.lock` (probe 2026-12-06, Git 2.55).
+W(`${TASK} T091 plan.md D12 (FR-033): Cancel while the reference-transaction hook of the last-entry drop sleeps in prepared gives failed-with-effects with the ref locks that the distro Git left and the ref-kept item; the next Stash review refuses LOCKED with the refs/stash.lock path`, async (w) => {
+  const h = hostOf(w);
+  await withWsl(w, "t091-prepared", async (s) => {
+    const e = withEntry(w, h, "t091-prepared");
+    const pidFile = `${e.repo}-hook.pid`;
+    const phases = `${e.repo}-phases.txt`;
+    h.write(`${e.repo}/.git/hooks/reference-transaction`, sleepingHook(pidFile, phases, "prepared"));
+    const r = await approved(s, w, e.repo);
+    const rv = await token(s, r, DROP(e.w));
+    let hook: Hook | undefined;
+    try {
+      const requestId = sendRun(s, r, rv.workbenchToken);
+      const operationId = await s.operationId(requestId);
+      hook = await hookOf(w, h, pidFile);
+      expect((await s.cancel(operationId)).state).toBe("succeeded");
+      const response = await s.response<Run>(requestId, RESPONSE_MS);
+      await Bun.sleep(AFTER_CLOSE_MS);
+      const alive = hookExit(w, hook);
+      hook = undefined;
+      const left = REF_LOCKS.filter((name) => h.existing([gitPathIn(h, e.repo, name)]).length === 1);
+      const pathOf = (name: string) => wslIdentityPath(w.distro, gitPathIn(h, e.repo, name));
+      console.log(`OBSERVATION ${TASK}: T091 prepared phases=${phasesOf(h, phases).join(",")} state=${response.state} removed=${JSON.stringify(response.result?.removed ?? null)} reviewedRemoved=${String(response.result?.reviewedRemoved)} locks=${JSON.stringify(response.result?.locks ?? null)} left=${left.join(",")} git=${w.gitVersion ?? "unknown"}`);
+      expect({ hook: alive, last: phasesOf(h, phases).at(-1), left: left.includes("refs/stash.lock"), ref: stashValue(repoAt(w, h, e.repo)) }).toEqual({ hook: 1, last: "prepared", left: true, ref: e.w });
+      expect({ ...outcome(response), removed: response.result?.removed, reviewedRemoved: response.result?.reviewedRemoved, locks: response.result?.locks }).toEqual({
+        ...WITH_EFFECTS,
+        removed: [{ oid: e.w, command: null, state: "ref-kept" }],
+        reviewedRemoved: true,
+        locks: left.map((name) => ({ path: pathOf(name), remedy: { text: LOCKED_REMEDY } })),
+      });
+      h.write(`${e.repo}/a.txt`, "a local\n");
+      expect(refusalOf(await review(s, r, PUSH()))).toEqual({ state: "failed", code: "LOCKED", result: { path: pathOf("refs/stash.lock"), remedy: { text: LOCKED_REMEDY } } });
+    } finally {
+      if (hook !== undefined) hookExit(w, hook);
     }
   });
 });

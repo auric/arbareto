@@ -9,7 +9,8 @@ import { nameRefusal, newName, refExists } from "./branch-ops";
 import { EMPTY_TREE, isObjectId, type ObjectFormat } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { isStop, observePolicy, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { isStop, lingeringText, observePolicy, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
@@ -17,7 +18,7 @@ import { inTheWayCheck, stashOf, stashValue } from "./switch";
 import { assumedOf, GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
 import { observe } from "./sync-integrate";
-import { indexState, refKey } from "./sync-review";
+import { gitPathFound, indexState, refKey } from "./sync-review";
 import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
@@ -29,6 +30,31 @@ const EMPTY = { value: { entries: [] as StashRecord[], complete: true } };
 
 export type StashViews = { working: string; staged: string; untracked: string };
 type List = { entries: StashRecord[]; complete: boolean };
+// Data-model §8 removal remedy item.
+type Removed = { oid: string; command: string | null; state?: "ref-kept" | "ref-kept-listed" };
+type Lock = { path: string; remedy: { text: string } };
+
+// Git 2.55 and 2.56 (probes 2026-12-06): a killed ref transaction of `stash drop` can leave these files-backend locks (plan.md D12).
+const REF_LOCKS = ["refs/stash.lock", "logs/refs/stash.lock", "packed-refs.lock"];
+
+// Contract Δ3: `refs/stash.lock` blocks every stash write of Git, so each review and run start refuses it (the `revert.ts` `lockRefusal` form).
+async function lockRefusal(ctx: WorkbenchContext): Promise<Refused | Failure | Stop | null> {
+  const lock = await gitPathFound(ctx, REF_LOCKS[0]!);
+  if (!("value" in lock)) return lock;
+  if (lock.value === null) return null;
+  const w = ctx.workspace;
+  const count = await ctx.runner.lingeringCount(ctx.operationId, w.commonDirectory).catch(() => null);
+  return { refused: "LOCKED", result: { path: lock.value, remedy: { text: `${LOCKED_REMEDY}${lingeringText(typeof count === "number" ? count : null, ctx.trust.currentTrustId(w) !== undefined)}` } } };
+}
+
+// Data-model §8 `locks`: the ref locks after a killed drop step. The shared `observe` checks only `index.lock`.
+async function refLocks(q: ObserveContext, ends: readonly StepEnd[]): Promise<Fact<Lock[]>> {
+  if (!killed(ends)) return { value: [] };
+  const found = await Promise.all(REF_LOCKS.map((name) => gitPathFound(q, name)));
+  const failed = firstEnd(found.map((f) => ("value" in f ? null : f)), isDeadlineStop);
+  if (failed !== null) return failed;
+  return { value: found.flatMap((f) => ("value" in f && f.value !== null ? [{ path: f.value, remedy: { text: LOCKED_REMEDY } }] : [])) };
+}
 
 // Plan.md D3 steps 1 and 2. A failed log read with an absent `refs/stash` gives the empty list.
 export async function stashList(ctx: ObserveContext): Promise<Fact<List>> {
@@ -127,6 +153,8 @@ interface PushBound {
 
 registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
   async observe(ctx, p, { head }) {
+    const locked = await lockRefusal(ctx);
+    if (locked !== null) return locked;
     if (head.state === "unborn") return unavailable("unborn");
     const status = await pushStatus(ctx, p.includeUntracked);
     if (!("value" in status)) return status;
@@ -219,7 +247,8 @@ function minus(a: readonly string[], b: readonly string[]): { gone: string[]; re
 }
 
 // Plan.md D8 steps 3 and 4 after `r.reconcile`. `exact`: Git removed only `oid`, and the other entries keep their order. Entries that another writer added do not count.
-async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: string): Promise<Fact<{ removed: { oid: string; command: string | null }[]; exact: boolean }>> {
+// `cut`: the drop step did not exit (`killed`).
+async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: string, cut: boolean): Promise<Fact<{ removed: Removed[]; exact: boolean }>> {
   const after = await stashList(r.q);
   if (!("value" in after)) return after;
   const [was, now] = [before.map((e) => e.oid), after.value.entries.map((e) => e.oid)];
@@ -231,13 +260,27 @@ async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: str
   // Else only the gone entries above the oldest listed step-1 entry are proven, and the outcome needs a listed reviewed entry.
   if (!all && (!ordered || !rest.includes(oid))) return { code: "OUTPUT_LIMIT", reason: "REFLOG_SCAN_ENTRIES" };
   const named = all ? gone : gone.slice(0, last + 1 - rest.length);
+  // Data-model §8 ref-kept: `stash store` of the current `refs/stash` value writes no record, because the ref does not change.
+  const ref = !cut || named.length === 0 ? { value: null } : await stashValue(r.q);
+  if (!("value" in ref)) return ref;
+  const empty = after.value.complete && now.length === 0;
   // Data-model §8: the `git stash store` remedy of each removed entry. It is null for a WSL Git (O-17).
-  const removed = named.map((x) => ({ oid: x, command: r.remedy("& {git} --no-lazy-fetch -C {root} stash store {oid}", { oid: { kind: "commitId", text: x } }) }));
+  const removed = named.map((x): Removed => {
+    const at = { oid: { kind: "commitId", text: x } } as const;
+    if (x !== ref.value) return { oid: x, command: r.remedy("& {git} --no-lazy-fetch -C {root} stash store {oid}", at) };
+    // A delete also removes the records of the other entries.
+    if (!empty) return { oid: x, command: null, state: "ref-kept-listed" };
+    const e = before.find((b) => b.oid === x)!;
+    const command = e.invalidUtf8 ? null : r.remedy("& {git} --no-lazy-fetch -C {root} update-ref -d refs/stash {oid}; & {git} --no-lazy-fetch -C {root} stash store -m {subject} {oid}", { ...at, subject: { kind: "argument", text: e.message } });
+    return { oid: x, command, state: "ref-kept" };
+  });
   return { value: { removed, exact: named.length === 1 && named[0] === oid && ordered } };
 }
 
 registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
   async observe(ctx, p) {
+    const locked = await lockRefusal(ctx);
+    if (locked !== null) return locked;
     const list = await stashList(ctx);
     if (!("value" in list)) return list;
     const entry = entryOf(list.value, p.stash);
@@ -260,14 +303,14 @@ registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
       if ("stale" in s) return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action: "stash-drop", reason: "stash-changed" });
       return r.finish({ type: "no-effects", observed: "failed", ...(isStop(s) ? { code: "DEADLINE" } : s) }, none);
     }
-    const [observed, seen] = await Promise.all([observe(r.q, killed([s.end])), removal(r, s.before, p.stash)]);
-    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
-    if (!("value" in observed) || !("value" in seen)) return r.unknown(firstEnd([observed, seen].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "stash-drop" });
+    const [observed, seen, locks] = await Promise.all([observe(r.q, killed([s.end])), removal(r, s.before, p.stash, killed([s.end])), refLocks(r.q, [s.end])]);
+    // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
+    if (!("value" in observed) || !("value" in seen) || !("value" in locks)) return r.unknown(firstEnd([observed, seen, locks].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "stash-drop" });
     const { removed, exact } = seen.value;
     const exited = s.end.exit?.exitCode === 0;
-    const result = { action: "stash-drop", removed, reviewedRemoved: removed.some((x) => x.oid === p.stash) };
+    const result = { action: "stash-drop", removed, reviewedRemoved: removed.some((x) => x.oid === p.stash), ...(locks.value.length > 0 ? { locks: locks.value } : {}) };
     // Plan.md D8 step 4 and data-model §9: after an exit 0 step, any removal other than [OID] is failed-with-effects.
-    conclude(r, { done: exited && exact, intended: !observed.value.lock, changed: exited || removed.length > 0 || observed.value.lock, canceled: settled.canceled, failed: exited ? null : s.end }, result);
+    conclude(r, { done: exited && exact, intended: !observed.value.lock, changed: exited || removed.length > 0 || observed.value.lock || locks.value.length > 0, canceled: settled.canceled, failed: exited ? null : s.end }, result);
   },
 });
 
@@ -491,6 +534,8 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
 const tracked = (records: readonly StatusRecord[]) => records.some((x) => x.kind !== "?");
 
 async function applyObserve(ctx: WorkbenchContext, p: PayloadOf<ApplyAction>): Promise<Observation<ApplyBound>> {
+  const locked = await lockRefusal(ctx);
+  if (locked !== null) return locked;
   const facts = await applyFacts(ctx, p.stash, { index: p.restoreIndex, base: null });
   if (!("value" in facts)) return facts;
   const { entry: e, digest, records } = facts.value;
@@ -510,7 +555,7 @@ function changedPaths(before: readonly StatusRecord[], after: readonly StatusRec
 // Contract Δ5 "In-the-way paths in a result": the count and the first IN_THE_WAY_PATHS paths as UTF-8 display text.
 const shown = (paths: readonly string[]) => ({ count: paths.length, paths: paths.slice(0, IN_THE_WAY_PATHS).map((path) => Buffer.from(path, "latin1").toString("utf8")) });
 
-const NOTHING_REMOVED = { value: { removed: [] as { oid: string; command: string | null }[], exact: false } };
+const NOTHING_REMOVED = { value: { removed: [] as Removed[], exact: false } };
 
 async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branch">, b: ApplyBound | BranchBound): Promise<void> {
   const { action } = p;
@@ -552,9 +597,9 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   const broken = gate !== null && !("value" in gate) ? gate : drop !== null && !("end" in drop) && !("stale" in drop) && !(isStop(drop) && drop.stop === "canceled") ? drop : null;
   if (broken !== null) return r.unknown(broken as Failure | Stop, { action });
   const ran = drop !== null && "end" in drop ? drop : null;
-  const [observed, status, seen] = await Promise.all([observe(r.q, killed(ends)), applyStatus(r.q), ran === null ? NOTHING_REMOVED : removal(r, ran.before, p.stash)]);
+  const [observed, status, seen, locks] = await Promise.all([observe(r.q, killed(ends)), applyStatus(r.q), ran === null ? NOTHING_REMOVED : removal(r, ran.before, p.stash, killed([ran.end])), refLocks(r.q, ran === null ? [] : [ran.end])]);
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
-  if (!("value" in observed) || !("value" in status) || !("value" in seen)) return r.unknown(firstEnd([observed, status, seen].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action });
+  if (!("value" in observed) || !("value" in status) || !("value" in seen) || !("value" in locks)) return r.unknown(firstEnd([observed, status, seen, locks].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action });
   const o = observed.value;
   const { removed, exact } = seen.value;
   const unmerged = o.index.unmerged > 0;
@@ -565,7 +610,8 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   // Create branch: a new branch or a moved HEAD is an effect, also when the apply failed (004 `switch.ts` outcome).
   const moved = branch !== null && (refs.length > 0 || !Bun.deepEquals(o.head, r.before.head, true));
   // Plan.md D8 step 4: a drop with exit 0 removed an entry, also when no read saw which (the position-0 race).
-  const changed = o.lock || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0 || dropExited || moved;
+  const changed = o.lock || locks.value.length > 0 || status.value.digest !== b.digest || o.index.fingerprint !== r.before.index.fingerprint || removed.length > 0 || dropExited || moved;
+  const locked = locks.value.length > 0 ? { locks: locks.value } : {};
   // Data-model §9 and 004 data-model §3: a drop that did not finish keeps the entry as `kept-not-found`.
   const state = dropped ? "dropped" : unmerged ? "kept-conflicts" : !switched ? "kept-failed-checkout" : !exited ? "kept-failed-apply" : !remove ? "kept" : stale || dropExited ? "kept-stash-changed" : "kept-not-found";
   const paths = changedPaths(pre.value.records, status.value.records);
@@ -578,12 +624,12 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   if (branch !== null) {
     // Plan.md D7: HEAD is the new branch at H.
     const onBranch = Bun.deepEquals(o.head, { state: "branch", target: `refs/heads/${branch.name}`, oid: branch.start }, true);
-    const result = { action, head: o.head, refs, stash, changed: shown(paths.changed), conflicted: shown(paths.conflicted), removed };
+    const result = { action, head: o.head, refs, stash, changed: shown(paths.changed), conflicted: shown(paths.conflicted), removed, ...locked };
     return conclude(r, { done, intended: !differing && !o.lock && onBranch, changed, canceled: settled.canceled, failed }, result);
   }
   // Spec FR-019 and plan.md D6: Git exited non-zero and changed nothing.
   const retryWithoutIndex = p.action !== "stash-branch" && p.restoreIndex && end !== null && end.exit !== null && end.exit.exitCode !== null && end.exit.exitCode !== 0 && !changed;
-  const result = { action, stash, changed: shown(paths.changed), conflicted: shown(paths.conflicted), retryWithoutIndex, ...(action === "stash-pop" ? { removed } : {}) };
+  const result = { action, stash, changed: shown(paths.changed), conflicted: shown(paths.conflicted), retryWithoutIndex, ...(action === "stash-pop" ? { removed, ...locked } : {}) };
   conclude(r, { done, intended: !differing && !o.lock, changed, canceled: settled.canceled, failed }, result);
 }
 
@@ -594,6 +640,8 @@ for (const action of ["stash-apply", "stash-pop"] as const) {
 registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
   precheck: (p) => nameRefusal(p.name),
   async observe(ctx, p, { head }) {
+    const locked = await lockRefusal(ctx);
+    if (locked !== null) return locked;
     const fresh = await newName(ctx, p.name);
     if (!("value" in fresh)) return fresh;
     // Research.md R18 G1: with no HEAD commit, Git's checkout starts from the empty tree (builtin/checkout.c `merge_working_tree`).

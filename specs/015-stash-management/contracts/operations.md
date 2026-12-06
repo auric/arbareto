@@ -37,12 +37,16 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - Payloads: dm §5. Refusals: dm §7. Plans: dm §6 (field types; plan O-11 to O-14, O-16, and O-20 are closed). The `nothing-to-stash` refusal carries the push plan (O-20).
 - Each action takes the `workbench` trust class. No stash action is allowed while an operation marker exists.
+- `LOCKED` (task T091): each stash review refuses when `refs/stash.lock` exists. The result is `{path, remedy: {text}}`: the `rev-parse --path-format=absolute --git-path` path and the 001 lock remedy. A stale `refs/stash.lock` blocks every stash write of Git (probe 2026-12-06).
 
 ### `runWorkbench` (004 Δ3)
 
 - Results: dm §8. Outcome classes: dm §9.
 - Steps: plan D4 (push), D6 (apply, pop), D7 (create branch), D8 (removal). Git runs `-c submodule.recurse=false stash push`, `--no-replace-objects -c submodule.recurse=false stash apply`, `--no-replace-objects stash drop refs/stash@{n}`, and `checkout --no-recurse-submodules -b`. Arbareto never runs `stash pop` or `stash branch`. Apply and Pop also read `--no-replace-objects rev-list --objects --missing=print` before the step (FR-032, research R3).
 - The 004 `stashDropArgs` changes to `refs/stash@{n}` with `--no-replace-objects`. The 004 switch drop uses the same builder (004 Δ3 change).
+- The run start refuses `LOCKED` as the review does. `LOCKED` passes through the stale check, as `CONFLICTED` does.
+- `locks` (task T091): after a killed drop step, the Drop, Pop, and Create branch results name each ref lock that exists (`refs/stash.lock`, `logs/refs/stash.lock`, `packed-refs.lock`), with the same `{path, remedy}` form (dm §8). A found lock gives failed-with-effects. The field is absent when no lock exists.
+- A `removed` item can carry `state` `ref-kept` or `ref-kept-listed` (dm §8). Its `command` is the two-step remedy or null.
 
 ## Δ5 Finite bounds (001 §5)
 

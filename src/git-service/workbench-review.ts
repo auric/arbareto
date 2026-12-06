@@ -300,7 +300,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     const factsChanged = Object.hasOwn(STALE_REASONS, action) ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } } : { code: "STALE_REVIEW" as const };
     if ("refused" in again) {
       if (again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED") return { code: again.refused, result: again.result };
-      if (again.refused === "CONFLICTED") return { code: "CONFLICTED", result: again.result };
+      // Feature 015 contract Δ3: a stash lock at the run start gives LOCKED, as the review does.
+      if (again.refused === "CONFLICTED" || again.refused === "LOCKED") return { code: again.refused, result: again.result };
       if (Object.hasOwn(FACT_REFUSALS, action)) return FACT_REFUSALS[action]!.includes(again.refused) ? factsChanged : { code: again.refused, ...(again.result === undefined ? {} : { result: again.result }) };
       return factsChanged;
     }

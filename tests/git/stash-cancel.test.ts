@@ -5,16 +5,17 @@
 // Seams: `holdStart` on one call (pattern `tests/git/switch.test.ts:632`), `stashCheckpoint`, `inject.exit`, and `siblingDeadline`. Fresh Git reads decide every expectation, never message text.
 
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { RunWorkbenchResult } from "../../src/contracts/envelope";
+import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { git, gitPathOf, gitText, until, withService } from "./hunk-harness";
+import { git, gitPath, gitPathOf, gitText, until, withService } from "./hunk-harness";
 import { caseTest, siblingDeadline, type Capability, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { approved, committed, copyOf, outcome, refusal, review, reviewed, stashOids, stateOf, steps, WITH_EFFECTS } from "./stash-harness";
 
-for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["stash", "workbench-review", "session", "sync-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T044";
@@ -48,7 +49,10 @@ interface StashRun {
   head?: unknown;
   stash: { oid: string; state: string };
   changed: { count: number; paths: string[] };
-  removed?: { oid: string; command: string | null }[];
+  removed?: { oid: string; command: string | null; state?: string }[];
+  reviewedRemoved?: boolean;
+  locks?: unknown;
+  outputTail?: string;
 }
 
 const write = (repo: string, path: string, text: string) => {
@@ -457,6 +461,180 @@ describe("the plan.md D6 read wave (T044, WP5 gap 2)", () => {
       expect({ failed: failed > 0, ...outcome(response) }).toEqual({ failed: true, ...GIT_FAILED });
       expect(steps(service, from)).toEqual([]);
       expect(stateOf(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// ---- T091: Cancel during the drop step (plan.md D8 step 4, D12, data-model §8, §9) ----
+
+const T091 = "T091";
+const HOOK_MS = 60_000;
+// Plan.md D12: a killed ref transaction can leave these files-backend locks (Git 2.55 and 2.56 probes, 2026-12-06).
+const REF_LOCKS = ["refs/stash.lock", "logs/refs/stash.lock", "packed-refs.lock"];
+// Git's own path of `name`, in the form of the service read (`gitPathArgs`).
+const gitPathText = (repo: string, name: string) => gitText(repo, ["rev-parse", "--path-format=absolute", "--git-path", name]).trimEnd();
+const stashRef = (repo: string) => gitText(repo, ["rev-parse", "--verify", "-q", "refs/stash"], { allowExit: [0, 1] }).trim();
+// git-log(1) `-z`: each record ends with NUL.
+const records = (repo: string) => gitText(repo, ["log", "-g", "-z", "--format=%H", "refs/stash", "--"]).split("\0").length - 1;
+const locksOf = (repo: string) => ["index.lock", ...REF_LOCKS].filter((name) => existsSync(gitPathOf(repo, name)));
+const subjectOf = (repo: string) => gitText(repo, ["log", "-g", "-z", "--format=%gs", "refs/stash", "--"]).split("\0")[0]!;
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// Data-model §8 `ref-kept`: the delete with the old value, then the store with the step-1 subject. The service quotes each value (contract §4 "Quoting rule").
+function refKeptItem(r: RegistrationResult, oid: string, subject: string) {
+  const head = `& '${gitPath()}' --no-lazy-fetch -C '${r.worktreeRoot.replace(/[\\/]+$/, "")}'`;
+  return { oid, command: `${head} update-ref -d refs/stash '${oid}'; ${head} stash store -m '${subject.replaceAll("'", "''")}' '${oid}'`, state: "ref-kept" };
+}
+
+// A `reference-transaction` hook that writes each phase (`$1`) and sleeps in phase `at`. MSYS `/proc/<pid>/winpid` gives the Windows PID of the sleep.
+function sleepAt(repo: string, at: string) {
+  const dir = dirname(repo);
+  const [phases, pidFile] = [join(dir, "phases.txt"), join(dir, "sleep.pid")];
+  const sh = (path: string) => `'${path.replaceAll("\\", "/")}'`;
+  const hook = gitPathOf(repo, "hooks/reference-transaction");
+  mkdirSync(dirname(hook), { recursive: true });
+  writeFileSync(hook, `#!/bin/sh\necho "$1" >> ${sh(phases)}\nif [ "$1" = "${at}" ]; then\n  sleep 600 &\n  cat "/proc/$!/winpid" > ${sh(`${pidFile}.tmp`)} && mv ${sh(`${pidFile}.tmp`)} ${sh(pidFile)}\n  wait\nfi\nexit 0\n`);
+  const pid = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : null);
+  return {
+    phases: () => (existsSync(phases) ? readFileSync(phases, "utf8").split("\n").filter((l) => l !== "") : []),
+    pid,
+    // The hook ends with no sleep, and a sleep that the Job close missed ends by its PID.
+    end: () => {
+      writeFileSync(hook, "#!/bin/sh\nexit 0\n");
+      const p = pid();
+      if (p !== null && alive(p)) process.kill(p);
+    },
+  };
+}
+
+// Starts the reviewed Drop, waits until the hook sleeps, and cancels. The sleep must end with the Job.
+async function cancelInHook(service: Service, r: RegistrationResult, token: string, hook: ReturnType<typeof sleepAt>): Promise<ServiceResponse<StashRun>> {
+  const requestId = sendRun(service, r, token);
+  const operationId = await service.operationId(requestId);
+  await until(() => hook.pid() !== null, "hook sleep", HOOK_MS);
+  await cancel(service)(operationId);
+  const response = await ended(service, requestId);
+  await until(() => !alive(hook.pid()!), "sleep end", 5_000);
+  return response;
+}
+
+const PS = Bun.which("pwsh") ?? Bun.which("powershell");
+
+describe("Cancel during the drop step (T091, plan.md D8 step 4, D12, data-model §8, §9)", () => {
+  // Git 2.56 `do_drop_stash`: step 1 rewrites the reflog with no hook. Step 2 deletes `refs/stash` in a transaction, so the hook runs `preparing` first.
+  caseTest(T091, "data-model §8 ref-kept: a Cancel while the reference-transaction hook of the last-entry drop sleeps in preparing gives failed-with-effects; refs/stash keeps W with no record and no lock; the removed item offers update-ref -d with the old value, then stash store -m with the subject, which gives back the pre-drop list", SHELL, () =>
+    withService({ name: "t091-preparing" }, async (service) => {
+      const { repo, w } = withEntry("t091-preparing");
+      const pre = stateOf(repo).stash;
+      const subject = subjectOf(repo);
+      const hook = sleepAt(repo, "preparing");
+      try {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, DROP(w));
+        const response = await cancelInHook(service, r, rv.workbenchToken, hook);
+        console.log(`OBSERVATION ${T091}: preparing phases=${hook.phases().join(",")} state=${response.state} removed=${JSON.stringify(response.result?.removed)} reviewedRemoved=${response.result?.reviewedRemoved} locks=${JSON.stringify(response.result?.locks ?? null)}`);
+        expect({ phases: hook.phases(), ...outcome(response), result: response.result as unknown }).toEqual({ phases: ["preparing"], ...WITH_EFFECTS, result: { action: "stash-drop", removed: [refKeptItem(r, w, subject)], reviewedRemoved: true, outputTail: "" } });
+        expect({ ref: stashRef(repo), records: records(repo), locks: locksOf(repo) }).toEqual({ ref: w, records: 0, locks: [] });
+        hook.end();
+        const ran = Bun.spawnSync([PS!, "-NoProfile", "-NonInteractive", "-Command", response.result!.removed![0]!.command!]);
+        expect({ exit: ran.exitCode, list: stateOf(repo).stash }).toEqual({ exit: 0, list: pre });
+      } finally {
+        hook.end();
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // The WSL probe of 2026-12-06 saw `preparing`, `aborted`, and `prepared`; the hook sleeps at `prepared` with the ref locks held.
+  caseTest(T091, "plan.md D12: a Cancel while the hook sleeps in prepared gives failed-with-effects, never canceled; the result names each ref lock that Git left with the 001 remedy; the next Stash review refuses LOCKED with the refs/stash.lock path", SHELL, () =>
+    withService({ name: "t091-prepared" }, async (service) => {
+      const { repo, w } = withEntry("t091-prepared");
+      const subject = subjectOf(repo);
+      const hook = sleepAt(repo, "prepared");
+      try {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, DROP(w));
+        const response = await cancelInHook(service, r, rv.workbenchToken, hook);
+        const left = REF_LOCKS.filter((name) => existsSync(gitPathOf(repo, name)));
+        console.log(`OBSERVATION ${T091}: prepared phases=${hook.phases().join(",")} state=${response.state} removed=${JSON.stringify(response.result?.removed)} reviewedRemoved=${response.result?.reviewedRemoved} locks=${JSON.stringify(response.result?.locks ?? null)} left=${left.join(",")}`);
+        expect({ last: hook.phases().at(-1), left: left.includes("refs/stash.lock"), ref: stashRef(repo), records: records(repo) }).toEqual({ last: "prepared", left: true, ref: w, records: 0 });
+        expect({ ...outcome(response), result: response.result as unknown }).toEqual({
+          ...WITH_EFFECTS,
+          result: { action: "stash-drop", removed: [refKeptItem(r, w, subject)], reviewedRemoved: true, locks: left.map((name) => ({ path: gitPathText(repo, name), remedy: { text: LOCKED_REMEDY } })), outputTail: "" },
+        });
+        write(repo, "f.txt", "local\n");
+        expect(refusal(await review(service, r, PUSH))).toEqual({ state: "failed", code: "LOCKED", result: { path: gitPathText(repo, "refs/stash.lock"), remedy: { text: LOCKED_REMEDY } } });
+      } finally {
+        hook.end();
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Built from documented Git steps: git-reflog(1) `delete --rewrite` without `--updateref` drops the top record and keeps `refs/stash` at W.
+  caseTest(T091, "data-model §8 ref-kept-listed: refs/stash still equals the removed W while the list holds another entry; the removed item offers no command, because update-ref -d would delete every entry", SHELL, () =>
+    withService({ name: "t091-guard" }, async (service) => {
+      const { repo, w } = withEntry("t091-guard", true);
+      const older = stashOids(repo)[1]!;
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, DROP(w));
+      const response = await heldRun(service, r, rv.workbenchToken, isDrop, 1, async (operationId) => {
+        git(repo, ["reflog", "delete", "--rewrite", "refs/stash@{0}"]);
+        expect({ ref: stashRef(repo), list: stashOids(repo) }).toEqual({ ref: w, list: [older] });
+        await cancel(service)(operationId);
+      });
+      console.log(`OBSERVATION ${T091}: guard state=${response.state} removed=${JSON.stringify(response.result?.removed)}`);
+      expect({ ...outcome(response), result: response.result as unknown }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [{ oid: w, command: null, state: "ref-kept-listed" }], reviewedRemoved: true, outputTail: "" } });
+      expect({ ref: stashRef(repo), list: stashOids(repo), locks: locksOf(repo) }).toEqual({ ref: w, list: [older], locks: [] });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Git shares `refs/` among worktrees (gitrepository-layout(5)), so `--git-path` of a linked worktree names the common lock.
+  caseTest(T091, "contract Δ3: in a linked worktree, a refs/stash.lock refuses the Stash review and the reviewed Drop at its run start with LOCKED and the lock path that --git-path resolves; no step starts", SHELL, () =>
+    withService({ name: "t091-linked" }, async (service) => {
+      const { repo, w } = withEntry("t091-linked");
+      const linked = join(dirname(repo), "linked");
+      git(repo, ["worktree", "add", "-q", "--detach", linked]);
+      const path = gitPathText(linked, "refs/stash.lock");
+      expect(path).toBe(gitPathText(repo, "refs/stash.lock"));
+      const locked = { state: "failed", code: "LOCKED", result: { path, remedy: { text: LOCKED_REMEDY } } };
+      const r = await approved(service, linked);
+      const rv = await reviewed(service, r, DROP(w));
+      writeFileSync(path, "");
+      const before = stateOf(repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await ended(service, sendRun(service, r, rv.workbenchToken)))).toEqual(locked);
+      write(linked, "f.txt", "local\n");
+      expect(refusal(await review(service, r, PUSH))).toEqual(locked);
+      expect({ steps: steps(service, from), list: stateOf(repo).stash }).toEqual({ steps: [], list: before.stash });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // git-reflog(1) `delete --rewrite --updateref` of the only record is the first step of `stash drop` (`builtin/stash.c` `do_drop_stash`).
+  caseTest(T091, "contract §4 quoting rule: a ref-kept entry whose subject holds a double quote gets no command", SHELL, () =>
+    withService({ name: "t091-quote" }, async (service) => {
+      const repo = committed(`t091-quote-${++builds}`, { "f.txt": "f\n" });
+      write(repo, "f.txt", "quoted\n");
+      git(repo, ["stash", "push", "--quiet", "-m", 'say "hi"']);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, DROP(w));
+      const response = await heldRun(service, r, rv.workbenchToken, isDrop, 1, async (operationId) => {
+        git(repo, ["reflog", "delete", "--rewrite", "--updateref", "refs/stash@{0}"]);
+        expect({ ref: stashRef(repo), records: records(repo) }).toEqual({ ref: w, records: 0 });
+        await cancel(service)(operationId);
+      });
+      expect({ ...outcome(response), result: response.result as unknown }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [{ oid: w, command: null, state: "ref-kept" }], reviewedRemoved: true, outputTail: "" } });
     }),
     TIMEOUT_MS,
   );

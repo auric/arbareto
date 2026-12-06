@@ -443,3 +443,14 @@ describe("StashesGroup (review finding 9, gap 6)", () => {
     ]);
   });
 });
+
+// T091 and contract Δ3: a LOCKED review shows the coded text, the lock path, and the 001 lock remedy, as `ErrorState` does. No text is new.
+describe("StashPanel: a LOCKED review (T091)", () => {
+  test("the panel names the lock path and the remedy after the coded text", async () => {
+    const remedy = "Another Git process or a crash left this lock. Remove it only after all Git tools stop, including other Arbareto windows.";
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], { requestId: "r", state: "failed", code: "LOCKED", result: { path: "//host/repo/.git/refs/stash.lock", remedy: { text: remedy } } });
+    expect(text().includes(`The action did not start: LOCKED. //host/repo/.git/refs/stash.lock ${remedy}`)).toBe(true);
+  });
+});

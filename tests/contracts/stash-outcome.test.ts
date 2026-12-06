@@ -8,7 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
-import { stashOutcome, type StashAction } from "../../src/frontend/stash/outcome";
+import { stashOutcome, withLock, type StashAction } from "../../src/frontend/stash/outcome";
 import { OUTCOME, RUN_TEXTS } from "../../src/frontend/stash/texts";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 
@@ -153,6 +153,38 @@ describe("Drop (data-model §9)", () => {
   });
   test("a stale run gives the stale text", () => {
     expect(run("stash-drop", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The stash list changed after the review. Nothing changed.");
+  });
+});
+
+// T091: data-model §8 `ref-kept`, `ref-kept-listed`, and `locks`. Plan.md "Texts" D1 and D2 are pending, so those cases keep the coded line.
+describe("Cancel during the drop step (T091)", () => {
+  const kept = `& 'git.exe' --no-lazy-fetch -C 'repo' update-ref -d refs/stash '${W}'; & 'git.exe' --no-lazy-fetch -C 'repo' stash store -m 'On main: entry' '${W}'`;
+  const REMEDY = "Another Git process or a crash left this lock. Remove it only after all Git tools stop, including other Arbareto windows.";
+  const lock = (path: string) => ({ path, remedy: { text: REMEDY } });
+  test("a ref-kept entry with a command takes the approved lead, the two-step command, and the limit", () => {
+    const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: kept, state: "ref-kept" }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
+    expect([o.outcome, o.lines, o.commands]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", [`To store it again, run ${kept}`, LIMIT], [kept]]);
+  });
+  test("a ref-kept entry without a command and a ref-kept-listed entry keep the coded line and never show the store text", () => {
+    for (const state of ["ref-kept", "ref-kept-listed"]) {
+      const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: null, state }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
+      expect({ state, outcome: o.outcome, lines: o.lines, commands: o.commands }).toEqual({ state, outcome: undefined, lines: [], commands: [] });
+    }
+    const pop = run("stash-pop", "failed-with-effects", applied("dropped", 4, 0, { removed: [{ oid: O, command: null, state: "ref-kept" }] }), "FAILED_WITH_EFFECTS");
+    expect([pop.outcome, pop.lines]).toEqual([undefined, []]);
+  });
+  test("locks give each path line, then the remedy once, before the remedy lines; the status bar keeps its coded line", () => {
+    const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: kept, state: "ref-kept" }], reviewedRemoved: true, locks: [lock("//host/repo/.git/refs/stash.lock"), lock("//host/repo/.git/packed-refs.lock")] }, "FAILED_WITH_EFFECTS");
+    expect([o.outcome, o.lines, o.commands]).toEqual([undefined, ["//host/repo/.git/refs/stash.lock", "//host/repo/.git/packed-refs.lock", REMEDY, `To store it again, run ${kept}`, LIMIT], [kept]]);
+    const branch = run("stash-branch", "failed-with-effects", { head: { state: "branch", target: "refs/heads/parser-trial", oid: H }, refs: [], ...applied("dropped", 4, 0, { removed: [{ oid: W, command: kept, state: "ref-kept" }], locks: [lock("//host/repo/.git/refs/stash.lock")] }) }, "FAILED_WITH_EFFECTS");
+    expect([branch.outcome, branch.lines]).toEqual([undefined, ["//host/repo/.git/refs/stash.lock", REMEDY]]);
+  });
+  test("a LOCKED run start keeps the coded line and names the lock path and the remedy; a LOCKED review text gets them after the coded text", () => {
+    const locked = reply("failed", { path: "//host/repo/.git/refs/stash.lock", remedy: { text: REMEDY } }, "LOCKED");
+    const o = stashOutcome("stash-drop", locked, facts);
+    expect([o.outcome, o.lines, o.commands]).toEqual([undefined, ["//host/repo/.git/refs/stash.lock", REMEDY], []]);
+    expect(withLock(locked, "The action did not start: LOCKED.")).toBe(`The action did not start: LOCKED. //host/repo/.git/refs/stash.lock ${REMEDY}`);
+    expect(withLock(reply("failed", { reason: "limit" }, "WORKBENCH_UNAVAILABLE"), "coded")).toBe("coded");
   });
 });
 

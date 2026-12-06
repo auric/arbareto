@@ -455,6 +455,19 @@ describe("contract Δ3 run results and the entry states (data-model §8)", () =>
     expect(ok(R, { action: "stash-drop", removed: [removedItem(OID)] })).toBe(false);
   });
 
+  // T091, data-model §8: a removed item can name `ref-kept` or `ref-kept-listed`, and Drop, Pop, and Create branch can name the ref locks.
+  test("a removed item can carry a ref state, and a run can name 1 to 3 ref locks with the 001 remedy", () => {
+    const lock = { path: "//host/repo/.git/refs/stash.lock", remedy: { text: "Remove it." } };
+    expect(ok(R, { action: "stash-drop", removed: [{ ...removedItem(OID), state: "ref-kept" }], reviewedRemoved: true, locks: [lock] })).toBe(true);
+    expect(ok(R, { action: "stash-drop", removed: [removedItem(OID, null), { oid: OID2, command: null, state: "ref-kept-listed" }], reviewedRemoved: true })).toBe(true);
+    expect(ok(R, { action: "stash-drop", removed: [{ ...removedItem(OID), state: "ref-kept-listed" }], reviewedRemoved: true })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [{ ...removedItem(OID), state: "ref-gone" }], reviewedRemoved: true })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [], reviewedRemoved: false, locks: [] })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [], reviewedRemoved: false, locks: [lock, lock, lock, lock] })).toBe(false);
+    expect(ok(R, { action: "stash-drop", removed: [], reviewedRemoved: false, locks: [{ path: lock.path }] })).toBe(false);
+    expect(ok(R, { action: "stash-branch", head, refs: [], stash: { oid: OID, state: "kept-not-found" }, changed: none, conflicted: none, removed: [], locks: [lock] })).toBe(true);
+  });
+
   test("Create branch names the head, the refs, the entry state, and the apply forms", () => {
     const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-branch", head, refs: [{ ref: "refs/heads/topic" }], stash: { oid: OID, state: "dropped" }, changed: none, conflicted: none, removed: [removedItem(OID)], ...fields });
     expect(ok(R, run())).toBe(true);

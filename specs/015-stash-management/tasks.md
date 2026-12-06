@@ -341,10 +341,10 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-013 | T007, T010, T040, T046, T082, T083, T084 |
 | FR-014 | T016, T041, T043, T048, T049, T083, T084 |
 | FR-015 to FR-019 | T041, T048, T051, T057, T083, T084 |
-| FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087 |
+| FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087, T091 |
 | FR-023 to FR-025 | T017, T043, T049, T057, T083, T084 |
 | FR-026, FR-027 | T014, T035 to T038, T068, T077 |
-| FR-028, FR-030, FR-031 | T044, T050, T068 |
+| FR-028, FR-030, FR-031 | T044, T050, T068, T091 |
 | FR-029 | T018, T045, T059 |
 | FR-032 | T009, T041, T048, T083, T084 |
 | FR-033 | T020, T068, T069 |
@@ -382,3 +382,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
   - Done (2026-12-06, user decision): "it should look like in the Git Extensions, if the git extensions does show line counts, we should also show them." Git Extensions v7.2.1 shows no per-file added or deleted counts in the Stash dialog, the commit Diff tab, or the Commit dialog. Its only `--numstat` read is the Statistics plugin Impact chart (`src/plugins/Statistics/GitImpact/ImpactLoader.cs:168`), a separate history view. So the stash diff shows no line counts. plan.md "Texts" (Details dock) records that the shared `ChangesDiff` header with `{path}` (`src/frontend/history/CommitChanges.tsx:955-958`) replaces the second header line. `DETAILS.diffHeader` is removed from `src/frontend/stash/texts.ts`.
 - [x] T090 Record in plan.md "Texts" that N9, "Show files", and the N5 body stay unused (decisions U-8, U-9, U-12 option A), or remove the unused constants `popCancelled`, `branchCancelled`, `showFiles`, and `checkoutBody` from `src/frontend/stash/texts.ts`, per plan: Texts N5, N9, Outcomes "Show files" (unrequested)
   - Done (2026-12-06): `texts.ts` no longer holds `popCancelled`, `branchCancelled`, `showFiles`, or `checkoutBody`; src and tests have no other use. The singular-rule case drops its `popCancelled` line. plan.md "Texts" marks "Show files" (U-8), the N5 body (U-9), and N9 (U-12) as approved but unused in this version (option A, 2026-12-06), with their wording kept.
+
+## Phase 14: Drop cancel facts
+
+- [ ] T091 Report the true state after a Cancel during the drop step. A killed drop of the last entry can keep `refs/stash` at the removed commit ID with an empty reflog (`reference-transaction` phase `preparing`), or also leave `refs/stash.lock` and `packed-refs.lock` (phase `prepared`). Then `git stash store <commit ID>` changes nothing. Tests first: `tests/git/stash-cancel.test.ts` (real sleeping `reference-transaction` hook: the `preparing` and `prepared` cases, the two-entry guard case, a linked-worktree lock case, the run-start LOCKED case) and `tests/wsl/stash-wsl.test.ts` case 8 plus a `prepared` case (next WSL slot). Then spec FR-022, data-model §8, §9, §11, plan.md D8 step 4, D12, "Texts" (pending drafts D1 and D2), contract Δ3. Then `src/git-service/stash.ts` (`removal`: item state `ref-kept` with the command `update-ref -d refs/stash <commit ID>` then `stash store -m <subject> <commit ID>`, and `ref-kept-listed` with no command; the ref lock check after a killed drop step; the LOCKED refusal at review and run start), `src/git-service/sync-review.ts` (`gitPathFound`), `src/git-service/workbench-review.ts` (LOCKED passes through at run start), `src/contracts/envelope.ts`, the schemas, the golden vectors, and `src/frontend/stash/outcome.ts`, `StashActions.tsx`, and `StashPanel.tsx` (the lock path and remedy after a `LOCKED` refusal; `tests/contracts/stash-outcome.test.ts`, `stash-actions.test.tsx`, `stash-contract.test.ts`). Depends on T044, T068, T086.

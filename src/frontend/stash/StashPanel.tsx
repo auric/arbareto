@@ -12,7 +12,7 @@ import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { stashOutcome } from "./outcome";
+import { stashOutcome, withLock } from "./outcome";
 import { inTheWayOf, PathList, type InTheWay } from "./StashActions";
 import { OUTCOME, PANEL, RUN_TEXTS as RUNS } from "./texts";
 
@@ -64,7 +64,7 @@ function reviewOf(response: BridgeResponse): Review {
         ? INTEGRATE.operationInProgress
         : response.code === "WORKBENCH_UNAVAILABLE" && reason !== null && Object.hasOwn(REASONS, reason)
           ? REASONS[reason]!
-          : refusalText(response, "");
+          : withLock(response, refusalText(response, ""));
   return { token, plan, refusal, inTheWay: null };
 }
 

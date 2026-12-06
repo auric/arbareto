@@ -2146,7 +2146,21 @@ const StashPaths = z
   .meta({ title: "StashPaths" });
 const stashApplied = { changed: StashPaths, conflicted: StashPaths, outputTail: OutputTail.optional() };
 // Feature 015 data-model §8: the entries that left the list, each with the `git stash store` remedy. `command` is null for a WSL Git (O-17).
-const StashRemoved = z.array(z.strictObject({ oid: ObjectId, command: z.string().nullable() }).meta({ title: "StashRemovedEntry" })).max(REFLOG_SCAN_ENTRIES);
+// `state` (T091): `refs/stash` still holds the OID. `ref-kept-listed` has no command, because the delete would remove the other entries.
+const StashRemoved = z
+  .array(
+    z
+      .strictObject({ oid: ObjectId, command: z.string().nullable(), state: z.enum(["ref-kept", "ref-kept-listed"]).optional() })
+      .refine((x) => x.state !== "ref-kept-listed" || x.command === null)
+      .meta({ title: "StashRemovedEntry" }),
+  )
+  .max(REFLOG_SCAN_ENTRIES);
+// Feature 015 data-model §8 `locks` (T091): each ref lock after a killed drop step, with the 001 lock remedy.
+const StashLocks = z
+  .array(z.strictObject({ path: Text.min(1), remedy: WorkbenchRemedy }).meta({ title: "StashLock" }))
+  .min(1)
+  .max(3)
+  .optional();
 const droppedWhenRemoved = (r: { stash: { oid: string; state: string }; removed: { oid: string }[] }) =>
   Array.isArray(r.removed) && (r.stash?.state === "dropped") === r.removed.some((x) => x?.oid === r.stash?.oid);
 const RUN_ACTIONS = [
@@ -2332,12 +2346,12 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.literal("stash-apply"), stash: z.strictObject({ oid: ObjectId, state: z.enum(STASH_APPLY_STATES) }).meta({ title: "StashApplyState" }), ...stashApplied, retryWithoutIndex: z.boolean() })
       .meta({ title: "StashApplyRun" }),
     z
-      .strictObject({ action: z.literal("stash-pop"), stash: StashState, ...stashApplied, retryWithoutIndex: z.boolean(), removed: StashRemoved })
+      .strictObject({ action: z.literal("stash-pop"), stash: StashState, ...stashApplied, retryWithoutIndex: z.boolean(), removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashPopRun" }),
-    z.strictObject({ action: z.literal("stash-drop"), removed: StashRemoved, reviewedRemoved: z.boolean(), outputTail: OutputTail.optional() }).meta({ title: "StashDropRun" }),
+    z.strictObject({ action: z.literal("stash-drop"), removed: StashRemoved, reviewedRemoved: z.boolean(), locks: StashLocks, outputTail: OutputTail.optional() }).meta({ title: "StashDropRun" }),
     z
-      .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved })
+      .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.

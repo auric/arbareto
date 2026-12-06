@@ -70,8 +70,6 @@ function reviewOf(response: BridgeResponse): Review {
 
 /** Plan.md D10 (T088): the plan facts that the panel notes show. In-the-way paths come only with a refusal, which gives no token. */
 const samePlan = (a: Plan | null, b: Plan | null) => a === b || (a !== null && b !== null && a.submodules === b.submodules && a.ignoredReplaced === b.ignoredReplaced);
-/** T088: no approved text yet for the `role="alert"` line after a changed plan. The notes are not live regions. */
-const pending = (_id: "T088-notice"): string | null => null;
 
 function Option({ label, note, ...input }: { label: string; note: string | null } & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
@@ -113,6 +111,8 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   // The open review sends no message, so typing sends no review. Stash sends the message.
   const payload: Push = { action: "stash-push", message: null, includeUntracked, keepIndex, staged };
   const key = JSON.stringify(payload);
+  const currentKey = useRef(key);
+  currentKey.current = key;
   const send = (p: Push) => (target === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target, p), WORKBENCH_TRUST["stash-push"], askTrust));
   // Latest wins: each option change sends one review, and an older response is dropped.
   const seq = useRef(0);
@@ -139,14 +139,11 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
     setFailure(null);
     const response = await send({ ...payload, message: BLANK.test(message) ? null : message });
     busy.current = false;
-    if (response === null || !alive.current) return;
+    // An option change during the review owns the panel. The run is for the old options, so it does not start.
+    if (response === null || !alive.current || currentKey.current !== key) return;
     const again = reviewOf(response);
     if (again.token === null) return setFailure({ key, value: again });
-    if (!samePlan(again.plan, shown?.plan ?? null)) {
-      // An option change during the review owns the shown review.
-      setReview((current) => (current?.key === key ? { key, value: again } : current));
-      return setFailure({ key, value: { ...again, refusal: pending("T088-notice") } });
-    }
+    if (!samePlan(again.plan, shown?.plan ?? null)) return setReview({ key, value: again });
     const token = again.token;
     onClose();
     const t = target!;
@@ -173,6 +170,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   }
 
   const plan = shown?.plan ?? null;
+  const notes = plan !== null && (plan.submodules || plan.ignoredReplaced > 0);
   const failed = failure?.key === key ? failure.value : null;
   const inTheWay = (failed ?? shown)?.inTheWay ?? null;
   const failureText = failed?.refusal ?? null;
@@ -212,8 +210,11 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
             }}
           />
         </div>
-        {plan?.submodules === true ? <p className="text-muted-text">{PANEL.submodules}</p> : null}
-        {plan !== null && plan.ignoredReplaced > 0 ? <p className="text-muted-text">{PANEL.ignoredReplaced(plan.ignoredReplaced)}</p> : null}
+        {/* The region stays mounted, so a screen reader reads a changed note (T088). */}
+        <div role="status" className={notes ? "flex flex-col gap-2" : "sr-only"}>
+          {plan?.submodules === true ? <p className="text-muted-text">{PANEL.submodules}</p> : null}
+          {plan !== null && plan.ignoredReplaced > 0 ? <p className="text-muted-text">{PANEL.ignoredReplaced(plan.ignoredReplaced)}</p> : null}
+        </div>
         {failureText === null ? null : (
           <p role="alert" className="text-removed">
             {failureText}

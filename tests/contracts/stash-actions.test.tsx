@@ -317,6 +317,33 @@ describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-0
     await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
     expect([p.runs.length, text().includes("Git replaces 3 ignored files with the files of the current commit."), text().includes(IGNORED_1)]).toEqual([0, true, false]);
   });
+
+  test("an option change during the Stash review with an equal fresh plan: no run with the old options", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
+    await click(box);
+    await answer(p.reviews[1], reviewed(PUSH_PLAN));
+    expect([p.runs.length, p.state.closed, box.checked]).toEqual([0, 0, true]);
+    await answer(p.reviews[2], reviewed(PUSH_PLAN));
+    await stashByButton();
+    await answer(p.reviews[3], reviewed(PUSH_PLAN));
+    expect([p.reviews[3]!.payload.includeUntracked, p.runs.length, p.state.closed]).toEqual([true, 1, 1]);
+  });
+
+  test("the notes sit in one polite live region that keeps its node when the count changes", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed({ submodules: true, ignoredReplaced: 1 }));
+    const region = document.querySelector('[data-slot="stash-panel"] [role="status"]');
+    const before = text(region ?? document.createElement("p"));
+    await stashByButton();
+    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 3 }));
+    const after = document.querySelector('[data-slot="stash-panel"] [role="status"]');
+    expect([before, after === region, text(after ?? document.createElement("p"))]).toEqual([`${SUBMODULES}${IGNORED_1}`, true, `${SUBMODULES}Git replaces 3 ignored files with the files of the current commit.`]);
+  });
 });
 
 // ---- StashesGroup ----

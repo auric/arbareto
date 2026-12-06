@@ -186,6 +186,12 @@ Outcome (fresh reads only):
 - Layout (spec FR-009 and US2.3; user decision U-3 option A, 2026-12-04; mockup board 03): three stacked lists (Staged changes, Working-file changes, Untracked files), each with its count or its empty text (FR-010), and one shared diff that shows the file selected in any list. `CommitChanges` (`CommitChanges.tsx:242-275` since T053) already holds the file list in `FileTree` (`:580`) and the diff in `CommitDiff` (`:814`). Since 012 it also holds the row menus, `HistoryConfirm` (`:510`), and the line actions. Export two parts, the changed-file list section and the diff region, and keep `CommitChanges` as their composition for History. Each part reads its view ID through a `Pick<HistoryView, "subscribe" | "readView">` adapter, so History passes its view and the stash parts pass a constant. The 005 and 012 DOM and packaged tests guard the split (regression risk, WP6).
 - Rejected alternative (U-3, 2026-12-04): a "Show" radio group with one list at a time, like the 005 "Compare with" group (`CommitChanges.tsx:402-417`), with no `CommitChanges` split.
 - Mount (FR-009, user decision U-2, 2026-12-04): the History details dock (`Workbench.tsx:2166-2262`) shows `StashDetails` when the selection is a stash entry.
+- Built (T058, T087):
+  - The shared diff starts on the working list. When the working list is loaded and empty, it starts on the staged list, then on the untracked list (`StashDetails.tsx:35`, `:64`). A focus in a list tree moves the diff to that list (`:69`).
+  - F6 stops once at the entry facts (`commitDetails` section, `StashDetails.tsx:77`) and once at the active list (`changedFiles` section, `StashDetails.tsx:70`, `CommitChanges.tsx:393`).
+  - The stash lists hide the Filter files field and the layout buttons (board 03; `controls={false}`, `StashDetails.tsx:70`, `CommitChanges.tsx:403`, `:426`).
+  - The selection keeps the OID and the position (`Workbench.tsx:1120`). Each new list finds the entry by OID and position, else by OID (`rowOf`, `StashesGroup.tsx:39-42`). The details hide when the entry is gone (`Workbench.tsx:1247`).
+  - Each History row activation by click or key closes the details, also on the selected row (`HistoryList.tsx:414`, `:457`; `Workbench.tsx:1245`).
 
 ### D6 Apply and Pop (FR-014 to FR-019, FR-035, FR-036)
 

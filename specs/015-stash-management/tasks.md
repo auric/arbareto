@@ -363,3 +363,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 - MVP: WP0, WPR, WP1 to WP3, WP5 push and drop (US1, US4), and WP6 group and panel give a usable create, list, and drop. Apply, Pop, and Create branch follow in the same branch before release.
 - The release waits for WP7 and WP8 evidence and the WP9 docs.
+
+## Phase 12: Convergence
+
+- [ ] T088 [US1] CRITICAL: Make the Stash panel state the `ignoredReplaced` count of the review that the run uses before Git starts. Today `src/frontend/stash/StashPanel.tsx` `run` takes the token of the fresh Stash review and runs at once; it does not compare the fresh plan with the shown plan. When the fresh plan differs, show the fresh plan and do not run. Add a DOM case: the shown plan has 0, the Stash review has 1, and no `runWorkbench` call follows. This changes the plan.md D10 "the run at once" rule; record the decision in D10 first. Traces: per Constitution I and FR-038 (partial)

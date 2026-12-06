@@ -240,7 +240,7 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-007**: The list MUST come from one exact read of the stash reflog with NUL-separated fields. The fields are the commit ID, the selector, the message, the commit time, and the parent IDs.
 - **FR-008**: The parent count MUST decide which parts an entry has. Parent 1 is HEAD at stash time, and parent 2 is the index commit. A parent 3 holds the untracked files (git-stash(1) "DISCUSSION", verified).
 - **FR-009**: A selected row MUST show the commit details of the entry and three change lists in the details pane of the History view. Staged changes compare parent 1 with parent 2. Working-file changes compare parent 1 with the entry commit, as `stash show` does. So this list also holds the staged changes. Untracked files list the tree of parent 3.
-- **FR-010**: Each list MUST use the 005 changed-file list and diff view, with their bounds and their text rules. An absent part MUST show an empty text, not an empty list.
+- **FR-010**: Each list MUST use the 005 changed-file list and diff view, with their bounds and their text rules. An absent part MUST show an empty text, not an empty list. The stash lists use the 005 changed-file list without its filter field and layout buttons (mockup board 03).
 
 #### Create
 

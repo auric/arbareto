@@ -204,6 +204,41 @@ describe("stash drop with more than REFLOG_SCAN_ENTRIES entries (T086)", () => {
     expect({ ...outcome(response), cause, result: response.result }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", cause: "OUTPUT_LIMIT", result: { action: "stash-drop" } });
   }, TIMEOUT_MS);
 
+  // Review LOW-2: the apply already ran, and the unknown result does not carry its changes (plan.md D8 step 3).
+  caseTest("T086", "plan.md D8 step 3: for Pop, two pushes at the before-drop seam move the reviewed entry, the oldest step-1 entry, out of the bounded after list after the apply; the run gives unknown with the cause OUTPUT_LIMIT, and the repository matches Git's own steps on a copy", SHELL, () => {
+    const repo = stashed("t086-pop-unproven", ["reviewed"]);
+    const [target] = stashOids(repo) as [string];
+    writeStash(repo, [target, ...fillers(repo, target, REFLOG_SCAN_ENTRIES - 1)]);
+    const position = REFLOG_SCAN_ENTRIES - 1;
+    let writer: (() => void) | null = null;
+    return withService(
+      {
+        name: "t086-pop-unproven",
+        stashCheckpoint: () => {
+          writer?.();
+          writer = null;
+        },
+      },
+      async (service) => {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, { action: "stash-pop", stash: target, restoreIndex: true });
+        const c = copyOf(repo);
+        git(c, ["--no-replace-objects", "stash", "apply", "--quiet", "--index", target]);
+        for (const w of ["p1", "p2"]) push(c, w);
+        git(c, ["--no-replace-objects", "stash", "drop", "--quiet", `refs/stash@{${position}}`]);
+        writer = () => ["p1", "p2"].forEach((w) => push(repo, w));
+        const from = service.runner.calls.length;
+        const response = await run(service, r, rv.workbenchToken);
+        const cause = (service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined)?.cause;
+        const ran = steps(service, from);
+        expect({ count: ran.length, last: ran.at(-1) }).toEqual({ count: 2, last: dropArgs(position) });
+        expect(stashOids(repo).at(-1)).toBe(target);
+        expect(stateOf(repo)).toEqual(stateOf(c));
+        expect({ ...outcome(response), cause, result: response.result }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", cause: "OUTPUT_LIMIT", result: { action: "stash-pop" } });
+      },
+    );
+  }, TIMEOUT_MS);
+
   // Plan.md D8 step 3: a record below every step-1 entry proves that the after list holds each step-1 entry that stays.
   caseTest("T086", "plan.md D8 step 3: with no other writer, the drop at position 1 of a list with more than REFLOG_SCAN_ENTRIES entries removes only the reviewed entry; the run succeeds with removed [OID]", SHELL, async () => {
     const repo = stashed("t086-plain", ["reviewed", "top"]);

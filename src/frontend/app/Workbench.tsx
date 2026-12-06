@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { GitCommitIcon, RefreshIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, GitCommitIcon, RefreshIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Component, createContext, lazy, memo, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import type { ChangeEntry, Comparison as ComparisonResult, Environment, RecoveryStatement, RegistrationResult, RevertFilesPlan, WorkspaceSnapshot } from "../../contracts/envelope";
@@ -107,6 +107,9 @@ import { BranchButton } from "../branches/BranchButton";
 import { useWorktreeActions } from "../worktrees/WorktreeActions";
 import { WorktreeButton } from "../worktrees/WorktreeButton";
 import { WorktreesGroup } from "../worktrees/WorktreesGroup";
+import { StashesGroup, type StashList } from "../stash/StashesGroup";
+import { StashPanel } from "../stash/StashPanel";
+import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
 import { useCommitActions } from "../history/CommitActions";
@@ -1087,8 +1090,19 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [integrate, setIntegrate] = useState<{ key: string; request: IntegrateRequest; opener: Element | null } | null>(null);
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
+    setStash(null);
     setIntegrate({ key: viewKey, request, opener });
   };
+  // Feature 015 plan.md D10 and M4: the Stash panel of one worktree. `opened` remounts the panel, so each open starts cleared (FR-011).
+  const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
+  const openStash = (opener: Element | null) => {
+    worktrees.closeAdd();
+    setIntegrate(null);
+    store.setView(viewKey, "history");
+    setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
+  };
+  // Seam: task T059 fills the list from `readStashes` (plan.md D3).
+  const stashList: StashList | null = null;
   const openSettings = () => {
     setMainPanel(null);
     store.setView(viewKey, "settings");
@@ -1881,6 +1895,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onOpen: (worktree) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path: worktree }).then(openedWorktree))),
     onDock: () => {
       setIntegrate(null);
+      setStash(null);
       store.setView(viewKey, "history");
     },
   });
@@ -2114,12 +2129,28 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   };
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
-  const docked = integrateDocked || worktrees.addPanel !== null;
+  const stashDocked = stash !== null && stash.key === viewKey;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null;
   const dockedMax = 0.6 * workArea;
   const dock = (
     <DockRegion
       panel={
-        !integrateDocked ? worktrees.addPanel : (
+        stashDocked && !integrateDocked ? (
+          <StashPanel
+            key={stash.opened}
+            askTrust={askTrust}
+            bridge={bridge}
+            target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
+            blockedReason={mutationReason}
+            operationRunning={running}
+            onOperation={setOperation}
+            onEnded={(response) => store.ended("runWorkbench", response)}
+            opener={stash.opener}
+            onClose={() => setStash(null)}
+          />
+        ) : !integrateDocked ? (
+          worktrees.addPanel
+        ) : (
           <IntegratePanel
             askTrust={askTrust}
             request={integrate.request}
@@ -2219,6 +2250,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
+            <StashesGroup list={stashList} rowHeight={m.row} />
           </>
         )
       }
@@ -2490,6 +2522,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           </div>
           <span className="flex items-center gap-1" style={{ order: 7, minHeight: "var(--h-header)" }}>
             <IconButton icon={RefreshIcon} label="Refresh" keys={{ aria: "F5", text: "F5" }} disabled={!state.repository} onClick={refresh} />
+            {/* Feature 015 plan.md D10 and M2: the Stash button sits between Refresh and Commit. */}
+            <IconButton icon={Archive02Icon} label={STASH_BUTTON} disabled={!state.repository} onClick={(event) => openStash(event.currentTarget)} />
             {/* Feature 004 plan.md D15 top bar: the Commit icon opens the Commit view and focuses Working changes. */}
             <IconButton
               icon={GitCommitIcon}

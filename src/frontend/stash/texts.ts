@@ -126,7 +126,6 @@ export const DETAILS = {
   untracked: "Untracked files",
   noStaged: "This entry holds no staged changes.",
   noUntracked: "This entry holds no untracked files.",
-  diffHeader: (heading: string, added: number, deleted: number) => `${heading} · +${n(added)} −${n(deleted)}`,
   // N11: an entry with fewer than 2 parents, in place of the three lists.
   notStashLike: "This entry is not a stash commit. It has no index commit.",
 };

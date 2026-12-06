@@ -591,7 +591,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | List heading, with its count | `Untracked files` | spec FR-009; count form of board 03 |
 | Empty text, no staged part | `This entry holds no staged changes.` | board 03 |
 | Empty text, no parent 3 | `This entry holds no untracked files.` | board 03 |
-| Diff header | `{path}` and `{list heading} · +{added} −{deleted}` | board 02 |
+| Diff header | `{path}` and `{list heading} · +{added} −{deleted}` | board 02. The second line is replaced by user decision (2026-12-06): match Git Extensions, no line counts. The shared `ChangesDiff` header shows `{path}` (`history/CommitChanges.tsx:955-958`). |
 
 ### Drop dialog
 

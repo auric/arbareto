@@ -232,7 +232,7 @@ This feature changes these requirements for builds that include it. The plan nam
 - **FR-002**: Each row MUST show the selector, such as `stash@{0}`, the message, and the relative date. The tooltip and the accessible name MUST give the full message, the commit ID, and the absolute date.
 - **FR-003**: The toolbar MUST offer a Stash button with an icon, a tooltip, and an accessible name. It MUST open the stash panel.
 - **FR-004**: A stash row MUST offer a menu. The items are Apply, Pop, "Create branch from stash…", Copy commit ID, and "Drop stash…". Drop MUST sit in its own last group, in the danger style, with the key text "Del". Del on a focused stash row MUST open the drop review.
-- **FR-005**: The `stash` label on the History row MUST offer the same menu for the newest entry.
+- **FR-005**: The `stash` label on the History row MUST offer the same menu for the newest entry. The menu shows when the row commit ID equals the ID of position 0 in the last `readStashes` list.
 - **FR-006**: An item that cannot run MUST stay focusable and state its reason.
 
 #### List and show

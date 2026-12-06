@@ -104,24 +104,23 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
   const branch = facts.branch ?? "";
   const differing = state === "completed-with-effects";
   const dropped = entryState === "dropped";
-  // The reviewed entry gets no line, as an intended Pop (board 13). Another entry: "too" when the reviewed entry left, else item 20 (O-18).
-  const fixes = remedies(
-    removed.filter((x) => x.oid !== facts.oid),
-    (oid) => (dropped ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid))),
-  );
-  const base: StashOutcome = { ...none, lines: [...conflicted, ...fixes.lines], commands: fixes.commands };
+  // FR-022: the reviewed entry takes the remedy lead, as Drop does. Another entry: "too" when the reviewed entry left, else item 20 (O-18).
+  const lead = (oid: string) => (oid === facts.oid ? OUTCOME.remedyLead : dropped ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid)));
+  const linesOf = (fixes: Pick<StashOutcome, "lines" | "commands">): StashOutcome => ({ ...none, lines: [...conflicted, ...fixes.lines], commands: fixes.commands });
+  const base = linesOf(remedies(removed, lead));
+  // Board 13: only the intended "Popped" or "Created … at …" line drops the line of the reviewed entry.
+  const intended = linesOf(remedies(removed.filter((x) => x.oid !== facts.oid), lead));
   const pick = (texts: Partial<Record<"stash-apply" | "stash-pop" | "stash-branch", string | undefined>>, from: StashOutcome = base) => told(from, texts[action]);
   const head = isObject(r.head) ? r.head : null;
   const onBranch = facts.branch !== undefined && head !== null && head.state === "branch" && head.target === `refs/heads/${facts.branch}`;
   const atStart = onBranch && facts.start !== undefined && head?.oid === facts.start;
 
-  // Plan.md "Texts" lists the remedy for Drop and item 20 only, so an intended Pop or Create branch shows none (board 13).
   if (state === "succeeded") return pick({ "stash-apply": OUTCOME.applied(facts.selector, changed), "stash-pop": OUTCOME.popped(facts.selector, changed), "stash-branch": OUTCOME.branched(branch, shortId(facts.start ?? ""), facts.selector) }, none);
   // Data-model §9 removal cases (c) and (e): `kept-stash-changed` with differing effects.
   if (differing && entryState === "kept-stash-changed") return pick({ "stash-pop": OUTCOME.popListChanged(facts.selector, changed, short), "stash-branch": OUTCOME.branchListChanged(branch, facts.selector, changed, short) });
   if (state === "failed-with-effects") {
     // Removal cases (b) and (f) with the reviewed entry removed.
-    if (dropped) return pick({ "stash-pop": OUTCOME.popped(facts.selector, changed), "stash-branch": atStart ? OUTCOME.branched(branch, shortId(facts.start ?? ""), facts.selector) : undefined });
+    if (dropped) return pick({ "stash-pop": OUTCOME.popped(facts.selector, changed), "stash-branch": atStart ? OUTCOME.branched(branch, shortId(facts.start ?? ""), facts.selector) : undefined }, action === "stash-pop" || atStart ? intended : base);
     // Removal case (d), the position-0 race (O-28), and `kept-not-found` (N9 needs a Cancel fact that the result does not carry).
     if (entryState === "kept-stash-changed" || entryState === "kept-not-found") return pick({ "stash-pop": pending("R-P", facts.selector, changed, short), "stash-branch": onBranch ? pending("R-B", branch, facts.selector, changed, short) : undefined });
     if (entryState === "kept-conflicts") return pick({ "stash-apply": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-pop": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-branch": onBranch ? pending("C-1", branch, facts.selector, conflictedCount, short) : undefined });

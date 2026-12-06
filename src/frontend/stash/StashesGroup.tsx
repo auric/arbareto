@@ -18,6 +18,8 @@ import { GROUP } from "./texts";
 export type StashEntry = Extract<z.infer<typeof ReadStashesResult>, { entries: unknown }>["entries"][number];
 /** The last `readStashes` result that the group shows (data-model §10), or the code of a failed read (`OUTPUT_LIMIT` gives its reason). Task T059 fills it (plan.md D3). */
 export type StashList = { entries: StashEntry[]; complete: boolean } | { failure: string };
+/** The three stash view IDs of the `readStashes` result (plan.md D5). */
+export type StashViews = Extract<z.infer<typeof ReadStashesResult>, { entries: unknown }>["views"];
 
 export type StashesGroupProps = {
   /** Null until the first `readStashes` result. */

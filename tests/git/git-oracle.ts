@@ -188,3 +188,10 @@ export function operationMarkers(gitExe: string, repo: string): string[] {
   const paths = gitPath(gitExe, repo, OPERATION_MARKERS);
   return OPERATION_MARKERS.filter((_, i) => existsSync(paths[i]!));
 }
+
+// The dst mode of the `--raw -z` record of `path`, or null (git-diff(1) "Raw output format").
+export function dstMode(listing: string, path: string): string | null {
+  const fields = listing.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i + 1] === path) return fields[i]!.split(" ")[1]!;
+  return null;
+}

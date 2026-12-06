@@ -22,7 +22,7 @@ import { trackOperation, type StatusOperation } from "../status/OperationStatus"
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { stashOutcome, type StashAction, type StashOutcome, type StashRunFacts } from "./outcome";
 import type { StashEntry, StashList } from "./StashesGroup";
-import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_NAMES } from "./texts";
+import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_TEXTS } from "./texts";
 
 // Feature 015 spec FR-004 to FR-006, FR-014 to FR-025, FR-034, plan.md D6 to D8, D10 (row menu, Apply and Pop, Create branch, Drop, Outcomes), M3, M6, M8, M10; data-model §5 to §9.
 
@@ -151,8 +151,8 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     busy.current = true;
     try {
       onNotice(null);
-      const name = RUN_NAMES[action];
-      const texts: [string, string, string] = [name, name, `${name} details`];
+      const texts = RUN_TEXTS[action];
+      const name = texts[0];
       let shown: StashOutcome | null = null;
       const response = await trackOperation(
         "runWorkbench",

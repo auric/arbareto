@@ -8,6 +8,7 @@ import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react
 import type { z } from "zod";
 import type { ReadStashesResult } from "../../contracts/envelope";
 import { relativeDate } from "../blame/blame-time";
+import { unknownReadText } from "../app/RepositoryStates";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { LOCAL_DATE } from "../history/CommitDetails";
 import { GROUP } from "./texts";
@@ -34,6 +35,9 @@ export type StashesGroupProps = {
 };
 
 const absoluteDate = (seconds: number) => LOCAL_DATE.format(seconds * 1000);
+/** Plan.md "Texts" N10, G-1 to G-3. `failure` is the `OUTPUT_LIMIT` reason, else the code, else the response state (`requests.ts` `onStashes`). */
+const failureText = (failure: string) =>
+  failure === "STASH_LISTING_BYTES" ? GROUP.listingBytes : failure === "HISTORY_PARENTS_PER_COMMIT" ? GROUP.parentsLimit : failure === "succeeded" ? unknownReadText("The stash list") : GROUP.readFailed(failure);
 
 /** The row of an entry: the same OID at the same position, else the first row with the OID, else -1. */
 export function rowOf(entries: StashEntry[], shown: { oid: string; position: number }): number {
@@ -112,13 +116,10 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
           </span>
         )}
       </button>
-      {/* Plan.md "Texts" holds only N10 for a failed read. Another failure shows no body until texts G-1 to G-3 are approved. */}
       {!expanded || list === null ? null : !("entries" in list) ? (
-        list.failure === "STASH_LISTING_BYTES" ? (
-          <p role="alert" className="px-2">
-            {GROUP.listingBytes}
-          </p>
-        ) : null
+        <p role="alert" className="px-2">
+          {failureText(list.failure)}
+        </p>
       ) : entries.length === 0 ? (
         <p className="px-2 text-muted-text">{GROUP.empty}</p>
       ) : (

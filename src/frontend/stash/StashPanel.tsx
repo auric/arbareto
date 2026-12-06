@@ -14,7 +14,7 @@ import { trackOperation, type StatusOperation } from "../status/OperationStatus"
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { stashOutcome } from "./outcome";
 import { inTheWayOf, PathList, type InTheWay } from "./StashActions";
-import { OUTCOME, PANEL, RUN_NAMES } from "./texts";
+import { OUTCOME, PANEL, RUN_TEXTS as RUNS } from "./texts";
 
 // Feature 015 spec FR-003, FR-011 to FR-013, FR-037, plan.md D4, D10 "Stash panel", D11, M4; data-model §5, §6, §7.
 
@@ -44,8 +44,8 @@ type Plan = { submodules: boolean; ignoredReplaced: number };
 type Review = { token: string | null; plan: Plan | null; refusal: string | null; inTheWay: InTheWay | null };
 
 const BLANK = /^[ \t\n\r]*$/;
-const NAME = RUN_NAMES["stash-push"];
-const RUN_TEXTS: [string, string, string] = [NAME, NAME, `${NAME} details`];
+const RUN_TEXTS = RUNS["stash-push"];
+const NAME = RUN_TEXTS[0];
 const REASONS: Record<string, string> = { "nothing-to-stash": PANEL["nothing-to-stash"], "nothing-staged": PANEL["nothing-staged"], unborn: PANEL.unborn, "message-size": PANEL["message-size"] };
 
 function reviewOf(response: BridgeResponse): Review {
@@ -98,6 +98,8 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const [review, setReview] = useState<{ key: string; value: Review } | null>(null);
   // A refused Stash review shows apart from the open review, so Stash stays available for the next try. An option change clears it.
   const [failure, setFailure] = useState<{ key: string; value: Review } | null>(null);
+  // T-1 shows after a Stash press that did not run. The next review start clears it.
+  const [checkChanged, setCheckChanged] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const ids = { message: useId(), hint: useId() };
   useLayoutEffect(() => field.current?.focus(), []);
@@ -121,6 +123,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const repositoryId = target?.repositoryId ?? null;
   const generation = target?.repositoryGeneration ?? null;
   useEffect(() => {
+    setCheckChanged(false);
     const mine = ++seq.current;
     void latest.current(JSON.parse(key) as Push)?.then((response) => {
       if (mine === seq.current) setReview({ key, value: reviewOf(response) });
@@ -137,13 +140,18 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
     if (busy.current) return;
     busy.current = true;
     setFailure(null);
+    setCheckChanged(false);
     const response = await send({ ...payload, message: BLANK.test(message) ? null : message });
     busy.current = false;
     // An option change during the review owns the panel. The run is for the old options, so it does not start.
-    if (response === null || !alive.current || currentKey.current !== key) return;
+    if (response === null || !alive.current) return;
+    if (currentKey.current !== key) return setCheckChanged(true);
     const again = reviewOf(response);
     if (again.token === null) return setFailure({ key, value: again });
-    if (!samePlan(again.plan, shown?.plan ?? null)) return setReview({ key, value: again });
+    if (!samePlan(again.plan, shown?.plan ?? null)) {
+      setCheckChanged(true);
+      return setReview({ key, value: again });
+    }
     const token = again.token;
     onClose();
     const t = target!;
@@ -211,7 +219,8 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
           />
         </div>
         {/* The region stays mounted, so a screen reader reads a changed note (T088). */}
-        <div role="status" className={notes ? "flex flex-col gap-2" : "sr-only"}>
+        <div role="status" className={notes || checkChanged ? "flex flex-col gap-2" : "sr-only"}>
+          {checkChanged ? <p>{PANEL.checkChanged}</p> : null}
           {plan?.submodules === true ? <p className="text-muted-text">{PANEL.submodules}</p> : null}
           {plan !== null && plan.ignoredReplaced > 0 ? <p className="text-muted-text">{PANEL.ignoredReplaced(plan.ignoredReplaced)}</p> : null}
         </div>

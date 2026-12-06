@@ -12,18 +12,6 @@ const shortId = (oid: string) => oid.slice(0, 12);
 // The outcome comes only from the response state, the code, and the typed result fields.
 // A text that names the new branch needs the proof of `head` in the result: the branch for "Created {branch}", and also the start commit for "at {short ID}".
 
-/** The values of the draft texts that await user approval (plan.md O-28, decisions 2026-12-06). Each cell names its draft ID. */
-type Pending = {
-  "R-D": [shortId: string];
-  "D-1": [shortId: string];
-  "R-P": [selector: string, count: number, shortId: string];
-  "R-B": [branch: string, selector: string, count: number, shortId: string];
-  "C-1": [branch: string, selector: string, count: number, shortId: string];
-  "K-1": [shortId: string];
-};
-/** No draft text is approved yet, so each such cell keeps the coded line of the status bar. */
-const pending = <K extends keyof Pending>(_id: K, ..._values: Pending[K]): string | undefined => undefined;
-
 export type StashAction = "stash-push" | "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch";
 
 /** The reviewed facts of the run. `createdSelector` is the `%gd` of the new entry from a `readStashes` result, or null (plan.md D4). */
@@ -75,7 +63,7 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
     const named = created !== null && selector !== null;
     const submodules = isObject(r.remaining) && typeof r.remaining.submodules === "number" && r.remaining.submodules > 0;
     if (state === "succeeded" && named) return { ...none, outcome: submodules ? `${OUTCOME.stashed(selector, shortId(created))} ${OUTCOME.submodules}` : OUTCOME.stashed(selector, shortId(created)) };
-    // Data-model §9: differing effects is another writer of `refs/stash` (N6).
+    // Data-model §9: differing effects is another writer of `refs/stash` (N6').
     if (state === "completed-with-effects") return { ...none, outcome: OUTCOME.stashListChanged };
     if (state === "failed-with-effects" && named) return { ...none, outcome: r.workingUnchanged === true ? OUTCOME.stashStoppedUnchanged(selector, shortId(created)) : OUTCOME.stashStoppedChanged(selector, shortId(created)) };
     if (state === "failed" && "created" in r && r.created === null) return { ...none, outcome: OUTCOME.nothingToStash };
@@ -90,7 +78,7 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
     const lead = (oid: string) => (oid === facts.oid ? OUTCOME.remedyLead : reviewedRemoved ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid)));
     const lines: StashOutcome = { ...none, ...remedies(removed, lead) };
     if (state === "succeeded" || (state === "failed-with-effects" && reviewedRemoved)) return told(lines, OUTCOME.dropped(facts.selector, short));
-    if (state === "failed-with-effects") return told(lines, removed.length === 0 ? pending("R-D", short) : pending("D-1", short));
+    if (state === "failed-with-effects") return told(lines, removed.length === 0 ? OUTCOME.dropKept(short) : OUTCOME.dropOthers(short));
     return lines;
   }
 
@@ -122,9 +110,9 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
     // Removal cases (b) and (f) with the reviewed entry removed.
     if (dropped) return pick({ "stash-pop": OUTCOME.popped(facts.selector, changed), "stash-branch": atStart ? OUTCOME.branched(branch, shortId(facts.start ?? ""), facts.selector) : undefined }, action === "stash-pop" || atStart ? intended : base);
     // Removal case (d), the position-0 race (O-28), and `kept-not-found` (N9 needs a Cancel fact that the result does not carry).
-    if (entryState === "kept-stash-changed" || entryState === "kept-not-found") return pick({ "stash-pop": pending("R-P", facts.selector, changed, short), "stash-branch": onBranch ? pending("R-B", branch, facts.selector, changed, short) : undefined });
-    if (entryState === "kept-conflicts") return pick({ "stash-apply": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-pop": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-branch": onBranch ? pending("C-1", branch, facts.selector, conflictedCount, short) : undefined });
-    if (entryState === "kept-failed-checkout") return pick({ "stash-branch": pending("K-1", short) });
+    if (entryState === "kept-stash-changed" || entryState === "kept-not-found") return pick({ "stash-pop": OUTCOME.popKept(facts.selector, changed, short), "stash-branch": onBranch ? OUTCOME.branchKept(branch, facts.selector, changed, short) : undefined });
+    if (entryState === "kept-conflicts") return pick({ "stash-apply": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-pop": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-branch": onBranch ? OUTCOME.branchConflicts(branch, facts.selector, conflictedCount, short) : undefined });
+    if (entryState === "kept-failed-checkout") return pick({ "stash-branch": OUTCOME.switchIncomplete(short) });
     if (entryState === "kept-failed-apply") return pick({ "stash-apply": OUTCOME.applyStopped(changed, short), "stash-pop": OUTCOME.applyStopped(changed, short), "stash-branch": onBranch ? OUTCOME.branchApplyStopped(branch, short) : undefined });
     return base;
   }

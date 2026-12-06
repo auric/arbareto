@@ -83,7 +83,7 @@ async function render(node: ReactNode) {
 type Api = ReturnType<typeof useStashActions>;
 function actions(fields: Partial<Options> = {}) {
   const d = double();
-  const state = { api: null as Api | null, target: { repositoryId: "A", repositoryGeneration: 1 }, notices: [] as unknown[], outcomes: [] as string[] };
+  const state = { api: null as Api | null, target: { repositoryId: "A", repositoryGeneration: 1 }, notices: [] as unknown[], outcomes: [] as string[], texts: [] as unknown[] };
   function Harness({ repositoryId, blockedReason = null, blockedRunning = false }: { repositoryId: string; blockedReason?: string | null; blockedRunning?: boolean }) {
     state.api = useStashActions({
       bridge: d.bridge as never,
@@ -92,7 +92,10 @@ function actions(fields: Partial<Options> = {}) {
       list: LIST,
       blockedReason,
       blockedRunning,
-      onOperation: (op) => void (op.outcome === undefined ? undefined : state.outcomes.push(op.outcome)),
+      onOperation: (op) => {
+        state.texts.push(op.texts);
+        if (op.outcome !== undefined) state.outcomes.push(op.outcome);
+      },
       onNotice: (node) => void (node === null ? undefined : state.notices.push(node)),
       workbench: { ended: () => {} },
       ...fields,
@@ -127,6 +130,8 @@ describe("useStashActions (review findings 2 to 5 and 8)", () => {
     await click(buttonNamed("Drop stash"));
     expect(a.runs.length).toBe(1);
     expect(a.state.outcomes.at(-1)).toBe(`Dropped stash@{0} (${W1.slice(0, 12)}).`);
+    // S-4 and H-4.
+    expect(a.state.texts.at(-1)).toEqual(["Drop stash", "Dropping stash", "Drop stash details"]);
   });
 
   test("finding 3: an edit of the name drops the pending review of the old name", async () => {
@@ -190,7 +195,7 @@ describe("Ctrl+Enter on the confirm button (gap 7, plan.md M8)", () => {
 
 function panel() {
   const d = double();
-  const state = { closed: 0 };
+  const state = { closed: 0, texts: [] as unknown[] };
   function Harness() {
     const [open, setOpen] = useState(true);
     return open ? (
@@ -199,7 +204,7 @@ function panel() {
         target={{ repositoryId: "A", repositoryGeneration: 1 }}
         blockedReason={null}
         operationRunning={false}
-        onOperation={() => {}}
+        onOperation={(op) => void state.texts.push(op.texts)}
         onEnded={() => {}}
         opener={null}
         onClose={() => {
@@ -303,7 +308,36 @@ describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-0
     await answer(p.reviews[0], reviewed({ submodules: true, ignoredReplaced: 2 }));
     await stashByKey();
     await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 2 }));
-    expect([p.runs.length, p.state.closed]).toEqual([1, 1]);
+    // S-1 and H-1.
+    expect([p.runs.length, p.state.closed, p.state.texts.at(-1)]).toEqual([1, 1, ["Stash changes", "Stashing changes", "Stash changes details"]]);
+  });
+
+  const T1 = "The check changed. Check the panel and press Stash again.";
+  const region = () => document.querySelector<HTMLElement>('[data-slot="stash-panel"] [role="status"]')!;
+  test("T-1: a changed plan shows the notice in the live region; the next Stash press clears it", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    const before = [text(region()).includes(T1), region().className.includes("sr-only")];
+    await stashByButton();
+    await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    const shown = [text(region()).includes(T1), region().className.includes("sr-only"), p.runs.length];
+    await stashByButton();
+    const cleared = text(region()).includes(T1);
+    expect([before, shown, cleared]).toEqual([[false, true], [true, false, 0], false]);
+  });
+
+  test("T-1: an option change during the Stash review shows the notice; the next option change clears it", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    const box = () => [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
+    await click(box());
+    await answer(p.reviews[1], reviewed(PUSH_PLAN));
+    const shown = [text(region()).includes(T1), p.runs.length];
+    await click(box());
+    expect([shown, text(region()).includes(T1)]).toEqual([[true, 0], false]);
   });
 
   test("an option change during the Stash review keeps the newer open review", async () => {
@@ -342,7 +376,7 @@ describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-0
     await stashByButton();
     await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 3 }));
     const after = document.querySelector('[data-slot="stash-panel"] [role="status"]');
-    expect([before, after === region, text(after ?? document.createElement("p"))]).toEqual([`${SUBMODULES}${IGNORED_1}`, true, `${SUBMODULES}Git replaces 3 ignored files with the files of the current commit.`]);
+    expect([before, after === region, text(after ?? document.createElement("p"))]).toEqual([`${SUBMODULES}${IGNORED_1}`, true, `The check changed. Check the panel and press Stash again.${SUBMODULES}Git replaces 3 ignored files with the files of the current commit.`]);
   });
 });
 
@@ -361,11 +395,18 @@ describe("StashesGroup (review finding 9, gap 6)", () => {
     expect([now.length, now[0]?.startsWith("stash@{2}, WIP on main: Update the guide"), now[0]?.includes(W1)]).toEqual([1, true, true]);
   });
 
-  test("gap 6: only STASH_LISTING_BYTES shows N10; another failed read shows no body", async () => {
-    await render(<StashesGroup list={{ failure: "STASH_LISTING_BYTES" }} rowHeight={22} />);
-    const limit = text().includes("The stash list is larger than this version can show.");
-    for (const unmount of unmounts.splice(0)) await unmount();
-    await render(<StashesGroup list={{ failure: "GIT_FAILED" }} rowHeight={22} />);
-    expect([limit, text().includes("The stash list is larger than this version can show."), document.querySelectorAll('[role="alert"]').length]).toEqual([true, false, 0]);
+  test("gap 6: N10, G-1 with the code, G-2, and G-3 show as the failure of a read without a list", async () => {
+    const shown: string[] = [];
+    for (const failure of ["STASH_LISTING_BYTES", "GIT_FAILED", "HISTORY_PARENTS_PER_COMMIT", "succeeded"]) {
+      await render(<StashesGroup list={{ failure }} rowHeight={22} />);
+      shown.push([...document.querySelectorAll('[role="alert"]')].map((a) => text(a)).join("|"));
+      for (const unmount of unmounts.splice(0)) await unmount();
+    }
+    expect(shown).toEqual([
+      "The stash list is larger than this version can show.",
+      "Arbareto cannot read the stash list: GIT_FAILED.",
+      "A stash entry has more than 64 parents. Arbareto reads at most 64 parents of a commit.",
+      "The stash list did not load: the result has an unknown form.",
+    ]);
   });
 });

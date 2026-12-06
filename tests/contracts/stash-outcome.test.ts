@@ -2,14 +2,14 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 015 T057: the outcome map of data-model §9 and the removal cases (a) to (f) of plan.md D8, and the plan.md "Texts" singular rule (2026-12-06).
-// Expected texts are plan.md "Texts" literals. A cell whose draft text awaits user approval (plan.md O-28; R-D, D-1, R-P, R-B, C-1, K-1) expects no outcome, so the status bar keeps its coded line.
+// Expected texts are plan.md "Texts" literals, including R-D, D-1, R-P, R-B, C-1, K-1, N6', and N8b' (approved by the user 2026-12-06).
 // A text that names the new branch needs the `head` proof: the branch, and for "at {short ID}" also the start commit.
 // A Pop or Create branch that removed the reviewed entry gives its remedy line, except with the intended "Popped" or "Created … at …" line.
 
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import { stashOutcome, type StashAction } from "../../src/frontend/stash/outcome";
-import { OUTCOME } from "../../src/frontend/stash/texts";
+import { OUTCOME, RUN_TEXTS } from "../../src/frontend/stash/texts";
 import type { BridgeResponse } from "../../src/frontend/bridge";
 
 printOrigin("../../src/frontend/stash/outcome.ts", import.meta.dir);
@@ -38,6 +38,21 @@ describe("singular rule (plan.md Texts, 2026-12-06)", () => {
     expect(OUTCOME.popListChanged("stash@{0}", 1, "c41d7a2e9f03")).toBe("Applied stash@{0}: 1 file changed. The stash list changed before the drop, so the entry c41d7a2e9f03 stays in the list.");
     expect(OUTCOME.popCancelled("stash@{0}", 0, "c41d7a2e9f03")).toBe("Applied stash@{0}: 0 files changed. You cancelled before the drop, so the entry c41d7a2e9f03 stays in the list.");
     expect(OUTCOME.branchListChanged("b", "stash@{0}", 1, "c41d7a2e9f03")).toBe("Created b and applied stash@{0}: 1 file changed. The stash list changed before the drop, so the entry c41d7a2e9f03 stays in the list.");
+    expect(OUTCOME.popKept("stash@{0}", 1, "c41d7a2e9f03")).toBe("Applied stash@{0}: 1 file changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.");
+    expect(OUTCOME.branchKept("b", "stash@{0}", 1, "c41d7a2e9f03")).toBe("Created b and applied stash@{0}: 1 file changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.");
+    expect(OUTCOME.branchConflicts("b", "stash@{0}", 1, "c41d7a2e9f03")).toBe("Created b and applied stash@{0} with 1 conflicted file. The entry c41d7a2e9f03 stays in the list.");
+  });
+});
+
+describe("running texts and headings (plan.md Texts S-1 to S-5, H-1 to H-5)", () => {
+  test("each run has its close prompt name, running text, and status area heading", () => {
+    expect(RUN_TEXTS).toEqual({
+      "stash-push": ["Stash changes", "Stashing changes", "Stash changes details"],
+      "stash-apply": ["Apply stash", "Applying stash", "Apply stash details"],
+      "stash-pop": ["Pop stash", "Popping stash", "Pop stash details"],
+      "stash-drop": ["Drop stash", "Dropping stash", "Drop stash details"],
+      "stash-branch": ["Create branch from stash", "Creating branch from stash", "Create branch from stash details"],
+    });
   });
 });
 
@@ -56,7 +71,7 @@ describe("Stash (data-model §9 Push)", () => {
     expect(run("stash-push", "failed-with-effects", result(W, false), "FAILED_WITH_EFFECTS", f).outcome).toBe(
       "Git stopped after it stored stash@{0} (c41d7a2e9f03). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.",
     );
-    expect(run("stash-push", "completed-with-effects", result(O), "COMPLETED_WITH_EFFECTS").outcome).toBe("The stash list changed during the stash, so Arbareto cannot name the new entry. Check the Stashes list.");
+    expect(run("stash-push", "completed-with-effects", result(O), "COMPLETED_WITH_EFFECTS").outcome).toBe("The stash list changed during the stash, so Arbareto cannot tell which entry Git stored, if any. Check the Stashes list.");
     expect(run("stash-push", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The stash list changed after the review. Nothing changed.");
     expect(run("stash-push", "canceled", {}, "CANCELED").outcome).toBeUndefined();
   });
@@ -93,9 +108,9 @@ describe("Apply and Pop (data-model §9, removal cases a to f)", () => {
     expect(wsl.commands).toEqual([]);
   });
 
-  test("Pop (d), the position-0 race, is cell R-P: no outcome, so the coded line shows", () => {
+  test("Pop (d), the position-0 race, gives R-P and no line", () => {
     const d = run("stash-pop", "failed-with-effects", applied("kept-stash-changed", 4, 0, { removed: [] }), "FAILED_WITH_EFFECTS");
-    expect([d.outcome, d.lines]).toEqual([undefined, []]);
+    expect([d.outcome, d.lines]).toEqual(["Applied stash@{0}: 4 files changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.", []]);
   });
 
   test("Pop (b): failed with effects and dropped gives the Pop text; the reviewed entry has no line, another entry takes the too lead", () => {
@@ -113,9 +128,9 @@ describe("Apply and Pop (data-model §9, removal cases a to f)", () => {
     expect([c.outcome, c.lines, c.commands]).toEqual([undefined, [`To store it again, run ${cmd(W)}`, LIMIT], [cmd(W)]]);
   });
 
-  test("Pop kept-not-found is cell R-P: no outcome; another removed entry takes item 20", () => {
+  test("Pop kept-not-found gives R-P; another removed entry takes item 20", () => {
     const k = run("stash-pop", "failed-with-effects", applied("kept-not-found", 4, 0, { removed: [{ oid: O, command: cmd(O) }] }), "FAILED_WITH_EFFECTS");
-    expect([k.outcome, k.lines]).toEqual([undefined, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+    expect([k.outcome, k.lines]).toEqual(["Applied stash@{0}: 4 files changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.", [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
   });
 });
 
@@ -129,13 +144,13 @@ describe("Drop (data-model §9)", () => {
     const too = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
     expect([too.outcome, too.lines]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", [`To store it again, run ${cmd(W)}`, `Git removed another entry too: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
   });
-  test("cell D-1: the reviewed entry stays and another entry left: no outcome; item 20 for the removed entry", () => {
+  test("D-1: the reviewed entry stays and another entry left; item 20 for the removed entry", () => {
     const other = run("stash-drop", "failed-with-effects", { removed: [{ oid: O, command: cmd(O) }], reviewedRemoved: false }, "FAILED_WITH_EFFECTS");
-    expect([other.outcome, other.lines]).toEqual([undefined, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+    expect([other.outcome, other.lines]).toEqual(["The stash list changed during the drop. The entry c41d7a2e9f03 stays in the list.", [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
   });
-  test("cell R-D: an empty removal (the position-0 race) has no outcome and no line", () => {
+  test("R-D: an empty removal (the position-0 race) gives R-D and no line", () => {
     const race = run("stash-drop", "failed-with-effects", { removed: [], reviewedRemoved: false }, "FAILED_WITH_EFFECTS");
-    expect([race.outcome, race.lines, race.commands]).toEqual([undefined, [], []]);
+    expect([race.outcome, race.lines, race.commands]).toEqual(["The entry c41d7a2e9f03 stays in the list. Check the Stashes list.", [], []]);
   });
   test("a stale run gives the stale text", () => {
     expect(run("stash-drop", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The stash list changed after the review. Nothing changed.");
@@ -150,14 +165,16 @@ describe("Create branch (data-model §9)", () => {
       "Created parser-trial and applied stash@{0}: 4 files changed. The stash list changed before the drop, so the entry c41d7a2e9f03 stays in the list.",
     );
     expect(run("stash-branch", "failed-with-effects", branch("kept-failed-apply"), "FAILED_WITH_EFFECTS").outcome).toBe(
-      "Created parser-trial and switched to it. Git stopped during the apply. The entry c41d7a2e9f03 stays in the list. Check the changes in the Commit view.",
+      "Created parser-trial and switched to it. The apply did not complete. The entry c41d7a2e9f03 stays in the list. Check the changes in the Commit view.",
     );
     expect(run("stash-branch", "failed", branch("kept-failed-checkout"), "GIT_FAILED").outcome).toBe("Git did not switch. The entry c41d7a2e9f03 stays in the list.");
   });
   const elsewhere = { head: { state: "branch", target: "refs/heads/main", oid: H } };
   const moved = { head: { state: "branch", target: "refs/heads/parser-trial", oid: O } };
-  test("N8b needs the proof that HEAD is the new branch", () => {
+  test("N8b', R-B, and C-1 need the proof that HEAD is the new branch", () => {
     expect(run("stash-branch", "failed-with-effects", branch("kept-failed-apply", elsewhere), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
+    expect(run("stash-branch", "failed-with-effects", branch("kept-stash-changed", elsewhere), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
+    expect(run("stash-branch", "failed-with-effects", branch("kept-conflicts", { conflicted: paths(2), ...elsewhere }), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
   });
   test("failed with effects and dropped: the Create branch text needs HEAD on the branch at the start commit; another entry takes the too lead", () => {
     const removed = [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }];
@@ -178,13 +195,14 @@ describe("Create branch (data-model §9)", () => {
     const c = run("stash-branch", "completed-with-effects", branch("dropped", { removed: [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }], ...moved }), "COMPLETED_WITH_EFFECTS");
     expect([c.outcome, c.lines, c.commands]).toEqual([undefined, reviewedLines, [cmd(W), cmd(O)]]);
   });
-  test("cells R-B (race and kept-not-found), C-1, and K-1 have no outcome; kept-not-found gives item 20, conflicts give the path list", () => {
-    expect(run("stash-branch", "failed-with-effects", branch("kept-stash-changed"), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
+  test("R-B (race and kept-not-found), C-1, and K-1; kept-not-found gives item 20, conflicts give the path list", () => {
+    const rb = "Created parser-trial and applied stash@{0}: 4 files changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.";
+    expect(run("stash-branch", "failed-with-effects", branch("kept-stash-changed"), "FAILED_WITH_EFFECTS").outcome).toBe(rb);
     const notFound = run("stash-branch", "failed-with-effects", branch("kept-not-found", { removed: [{ oid: O, command: cmd(O) }] }), "FAILED_WITH_EFFECTS");
-    expect([notFound.outcome, notFound.lines]).toEqual([undefined, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+    expect([notFound.outcome, notFound.lines]).toEqual([rb, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
     const conflicts = run("stash-branch", "failed-with-effects", branch("kept-conflicts", { conflicted: paths(2) }), "FAILED_WITH_EFFECTS");
-    expect([conflicts.outcome, conflicts.lines]).toEqual([undefined, ["Conflicted files", "f0.txt", "f1.txt"]]);
+    expect([conflicts.outcome, conflicts.lines]).toEqual(["Created parser-trial and applied stash@{0} with 2 conflicted files. The entry c41d7a2e9f03 stays in the list.", ["Conflicted files", "f0.txt", "f1.txt"]]);
     const checkout = run("stash-branch", "failed-with-effects", branch("kept-failed-checkout", elsewhere), "FAILED_WITH_EFFECTS");
-    expect([checkout.outcome, checkout.lines]).toEqual([undefined, []]);
+    expect([checkout.outcome, checkout.lines]).toEqual(["The switch did not complete. The entry c41d7a2e9f03 stays in the list. Check the changes in the Commit view.", []]);
   });
 });

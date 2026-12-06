@@ -3,7 +3,7 @@
 
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 
-// Feature 015 plan.md "Texts" (D16, task T006), word for word. The shell owns the trust sentence (D13). `RUN_NAMES` copies the close prompt names of `close.rs`.
+// Feature 015 plan.md "Texts" (D16, task T006), word for word. The shell owns the trust sentence (D13). The `RUN_TEXTS` names copy the close prompt names of `close.rs`.
 
 const n = (count: number) => count.toLocaleString("en-US");
 // Plan.md "Texts" singular rule (2026-12-06): a count of 1 takes the singular noun of a plural-only count text.
@@ -18,6 +18,10 @@ export const GROUP = {
   limit: "The stash list has more than 10,000 entries. Arbareto shows the newest 10,000.",
   // N10: OUTPUT_LIMIT reason STASH_LISTING_BYTES.
   listingBytes: "The stash list is larger than this version can show.",
+  // G-1: every other failed read, with its code.
+  readFailed: (code: string) => `Arbareto cannot read the stash list: ${code}.`,
+  // G-2: OUTPUT_LIMIT reason HISTORY_PARENTS_PER_COMMIT.
+  parentsLimit: "A stash entry has more than 64 parents. Arbareto reads at most 64 parents of a commit.",
 };
 
 /** Row menu (Stashes group and History `stash` row). The menu name and the History group heading are the selector. */
@@ -32,14 +36,14 @@ export const MENU = {
   operationInProgress: INTEGRATE.operationInProgress,
 };
 
-/** Status bar name of each run: the approved close prompt names (plan.md "Texts", close prompt names). Plan.md has no running text, so the name serves (T056). */
-export const RUN_NAMES = {
-  "stash-push": "Stash changes",
-  "stash-apply": "Apply stash",
-  "stash-pop": "Pop stash",
-  "stash-drop": "Drop stash",
-  "stash-branch": "Create branch from stash",
-} as const;
+/** Status bar name, running text (S-1 to S-5), and status area heading (H-1 to H-5) of each run. The name is the close prompt name. */
+export const RUN_TEXTS: Record<"stash-push" | "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch", [name: string, running: string, heading: string]> = {
+  "stash-push": ["Stash changes", "Stashing changes", "Stash changes details"],
+  "stash-apply": ["Apply stash", "Applying stash", "Apply stash details"],
+  "stash-pop": ["Pop stash", "Popping stash", "Pop stash details"],
+  "stash-drop": ["Drop stash", "Dropping stash", "Drop stash details"],
+  "stash-branch": ["Create branch from stash", "Creating branch from stash", "Create branch from stash details"],
+};
 
 /** Toolbar Stash button: tooltip and accessible name. */
 export const STASH_BUTTON = "Stash changes";
@@ -61,6 +65,8 @@ export const PANEL = {
   // Item 19 (O-16).
   ignoredReplaced: (count: number) => (count === 1 ? "Git replaces 1 ignored file with the file of the current commit." : `Git replaces ${n(count)} ignored files with the files of the current commit.`),
   stash: "Stash",
+  // T-1: the final review found a changed plan or changed options, so Stash did not run.
+  checkChanged: "The check changed. Check the panel and press Stash again.",
   "nothing-to-stash": 'Nothing to stash. Untracked files go into a stash only with "Include untracked files".',
   "nothing-staged": "No staged change to stash.",
   unborn: "The current branch has no commit yet. Git can stash only after the first commit.",
@@ -108,6 +114,9 @@ export const BRANCH = {
 /** Details dock of the selected entry. */
 export const DETAILS = {
   entry: "Entry",
+  author: "Author",
+  dateLabel: "Date",
+  parents: "Parents",
   date: (absolute: string, relative: string) => `${absolute} (${relative})`,
   parent1: "HEAD at stash time",
   parent2: "index commit",
@@ -156,8 +165,8 @@ export const OUTCOME = {
   nothingToStash: "Nothing to stash.",
   stashStoppedUnchanged: (selector: string, shortId: string) => `Git stopped after it stored ${selector} (${shortId}). The working files did not change.`,
   stashStoppedChanged: (selector: string, shortId: string) => `Git stopped after it stored ${selector} (${shortId}). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.`,
-  // N6.
-  stashListChanged: "The stash list changed during the stash, so Arbareto cannot name the new entry. Check the Stashes list.",
+  // N6'.
+  stashListChanged: "The stash list changed during the stash, so Arbareto cannot tell which entry Git stored, if any. Check the Stashes list.",
   applied: (selector: string, count: number) => `Applied ${selector}: ${files(count)} changed. The entry stays in the list.`,
   popped: (selector: string, count: number) => `Popped ${selector}: ${files(count)} changed. The entry left the list.`,
   conflicts: (selector: string, count: number, shortId: string) => `Applied ${selector} with ${conflictedFiles(count)}. The entry ${shortId} stays in the list.`,
@@ -170,15 +179,26 @@ export const OUTCOME = {
   // N7: Apply or Pop, kept-failed-apply.
   applyStopped: (count: number, shortId: string) => `Git stopped after it changed ${files(count)}. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
   branched: (branch: string, shortId: string, selector: string) => `Created ${branch} at ${shortId} and applied ${selector}. The entry left the list.`,
-  // N8a, N8b.
+  // N8a, N8b'.
   noSwitch: (shortId: string) => `Git did not switch. The entry ${shortId} stays in the list.`,
-  branchApplyStopped: (branch: string, shortId: string) => `Created ${branch} and switched to it. Git stopped during the apply. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
+  branchApplyStopped: (branch: string, shortId: string) => `Created ${branch} and switched to it. The apply did not complete. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
+  // K-1: Create branch, kept-failed-checkout with effects.
+  switchIncomplete: (shortId: string) => `The switch did not complete. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
+  // R-P, R-B: the apply ran, and every step-1 entry is still in the list (O-28).
+  popKept: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${files(count)} changed. The entry ${shortId} stays in the list. Check the Stashes list.`,
+  branchKept: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector}: ${files(count)} changed. The entry ${shortId} stays in the list. Check the Stashes list.`,
+  // C-1.
+  branchConflicts: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector} with ${conflictedFiles(count)}. The entry ${shortId} stays in the list.`,
   // N9: Cancel between the apply and the drop.
   popCancelled: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${files(count)} changed. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
   branchCancelled: (branch: string, selector: string, shortId: string) => `Created ${branch} and applied ${selector}. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
   // Item 21.
   branchListChanged: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector}: ${files(count)} changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
   dropped: (selector: string, shortId: string) => `Dropped ${selector} (${shortId}).`,
+  // R-D: Drop, failed with effects, no entry removed.
+  dropKept: (shortId: string) => `The entry ${shortId} stays in the list. Check the Stashes list.`,
+  // D-1: Drop removed other entries, not the reviewed one. Item 20 lines follow.
+  dropOthers: (shortId: string) => `The stash list changed during the drop. The entry ${shortId} stays in the list.`,
   remedyLead: "To store it again, run",
   remedyCommand: (oid: string) => `git stash store ${oid}`,
   remedyLimit: "This works only until Git removes unreachable objects.",

@@ -3,7 +3,8 @@
 
 import { useId, useState } from "react";
 import { ChangedFilesList, ChangesDiff, useCommitChanges, type CommitChangesModel, type CommitChangesProps, type HistoryPanes, type ViewSource } from "../history/CommitChanges";
-import { CommitLink, DETAILS_WIDTH, shortId } from "../history/CommitDetails";
+import { relativeDate } from "../blame/blame-time";
+import { CommitLink, DETAILS_WIDTH, LOCAL_DATE, shortId } from "../history/CommitDetails";
 import type { Profile } from "../layout/profiles";
 import type { Inspection } from "../state/history-view";
 import type { StashEntry, StashViews } from "./StashesGroup";
@@ -83,19 +84,28 @@ export function StashDetails({ entry, views, inspections, profile, panes, onPane
           <dd className="font-mono">{entry.selector}</dd>
           <dt className="text-muted-text">{DROP.id}</dt>
           <dd className="min-w-0 font-mono break-all">{entry.oid}</dd>
+          <dt className="text-muted-text">{DETAILS.author}</dt>
+          <dd className="min-w-0 [overflow-wrap:anywhere]">
+            {entry.author.name} &lt;{entry.author.email}&gt;
+          </dd>
+          <dt className="text-muted-text">{DETAILS.dateLabel}</dt>
+          <dd className="num">{DETAILS.date(LOCAL_DATE.format(entry.time * 1000), relativeDate(entry.time, Date.now()))}</dd>
+          <dt className="text-muted-text">{DETAILS.parents}</dt>
+          <dd>
+            <ol className="flex flex-col items-start gap-1">
+              {entry.parents.map((parent, index) => (
+                <li key={index} className="flex flex-wrap items-center gap-x-2">
+                  {index === 0 ? (
+                    <CommitLink oid={parent} onSelect={onCommit} />
+                  ) : (
+                    <span className="font-mono">{shortId(parent)}</span>
+                  )}
+                  {stashLike && index < CAPTIONS.length ? <span className="text-muted-text">{CAPTIONS[index]}</span> : null}
+                </li>
+              ))}
+            </ol>
+          </dd>
         </dl>
-        <ol className="flex flex-col items-start gap-1">
-          {entry.parents.map((parent, index) => (
-            <li key={index} className="flex flex-wrap items-center gap-x-2">
-              {index === 0 ? (
-                <CommitLink oid={parent} onSelect={onCommit} />
-              ) : (
-                <span className="font-mono">{shortId(parent)}</span>
-              )}
-              {stashLike && index < CAPTIONS.length ? <span className="text-muted-text">{CAPTIONS[index]}</span> : null}
-            </li>
-          ))}
-        </ol>
       </div>
       {!stashLike ? (
         <p className="min-w-0 flex-1 p-3">{DETAILS.notStashLike}</p>

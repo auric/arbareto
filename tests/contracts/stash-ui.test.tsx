@@ -17,10 +17,13 @@ import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, sett
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitChanges.tsx", import.meta.dir);
+printOrigin("../../src/frontend/stash/StashDetails.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+const { LOCAL_DATE } = await import("../../src/frontend/history/CommitDetails");
+const { relativeDate } = await import("../../src/frontend/blame/blame-time");
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -400,6 +403,17 @@ describe("details of a selected entry (spec FR-009, FR-010; plan.md D5, U-3 opti
     expect(text(document.body).includes("This entry holds no untracked files.")).toBe(true);
   });
 
+  test("the facts show Author, Date, and Parents; only parent 1 is a commit link (user decision 2026-12-06)", async () => {
+    await mount();
+    await click(stashRow("stash@{0}"));
+    const box = document.querySelector('[data-slot="stash-details"] dl')!;
+    const labels = [...box.querySelectorAll("dt")].map((d) => text(d));
+    const values = Object.fromEntries([...box.querySelectorAll("dt")].map((d) => [text(d), d.nextElementSibling as HTMLElement]));
+    const date = `${LOCAL_DATE.format(STASH_0.time * 1000)} (${relativeDate(STASH_0.time, Date.now())})`;
+    const links = [...values.Parents!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect([labels, text(values.Author!), text(values.Date!), links, text(values.Parents!).includes(I0.slice(0, 12))]).toEqual([["Entry", "ID", "Author", "Date", "Parents"], "A <a@example.invalid>", date, [A], true]);
+  });
+
   test("an entry that is not stash-like shows the reason in place of the three lists", async () => {
     const double = await focusedList();
     await press(stashList(), "End");
@@ -465,7 +479,7 @@ describe("details lifetime (spec FR-009; T087 M1, M2)", () => {
     await click(stashRow("stash@{0}"));
     expect(facts()[0]).toBe("stash@{0}");
     await refreshWith(world, [entry(W3, 0, "On main: newer", [A, I3]), { ...STASH_0, position: 1, selector: "stash@{1}" }, { ...STASH_1, position: 2, selector: "stash@{2}" }]);
-    expect(facts()).toEqual(["stash@{1}", W0]);
+    expect(facts().slice(0, 2)).toEqual(["stash@{1}", W0]);
   });
 
   test("a shown entry that left the list hides the details", async () => {

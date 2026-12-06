@@ -153,7 +153,6 @@ export const REFUSAL = {
   more: (count: number) => (count === 1 ? "1 more path does not show." : `${n(count)} more paths do not show.`),
   // N5: Create branch, UNTRACKED_IN_WAY of the checkout check.
   checkoutSummary: "Untracked files are in the way.",
-  checkoutBody: (shortId: string) => `These untracked paths are in the way of the switch to ${shortId}:`,
   checkoutRemedy: "Move or delete these files, then try again.",
   "stash-changed": "The stash list changed after the review. Nothing changed.",
 };
@@ -170,7 +169,6 @@ export const OUTCOME = {
   applied: (selector: string, count: number) => `Applied ${selector}: ${files(count)} changed. The entry stays in the list.`,
   popped: (selector: string, count: number) => `Popped ${selector}: ${files(count)} changed. The entry left the list.`,
   conflicts: (selector: string, count: number, shortId: string) => `Applied ${selector} with ${conflictedFiles(count)}. The entry ${shortId} stays in the list.`,
-  showFiles: "Show files",
   conflictedFiles: "Conflicted files",
   popListChanged: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${files(count)} changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
   gitStopped: "Git stopped. Nothing changed. The entry stays in the list.",
@@ -189,9 +187,6 @@ export const OUTCOME = {
   branchKept: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector}: ${files(count)} changed. The entry ${shortId} stays in the list. Check the Stashes list.`,
   // C-1.
   branchConflicts: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector} with ${conflictedFiles(count)}. The entry ${shortId} stays in the list.`,
-  // N9: Cancel between the apply and the drop.
-  popCancelled: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${files(count)} changed. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
-  branchCancelled: (branch: string, selector: string, shortId: string) => `Created ${branch} and applied ${selector}. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
   // Item 21.
   branchListChanged: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector}: ${files(count)} changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
   dropped: (selector: string, shortId: string) => `Dropped ${selector} (${shortId}).`,

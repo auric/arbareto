@@ -36,7 +36,6 @@ describe("singular rule (plan.md Texts, 2026-12-06)", () => {
     ]);
     expect(OUTCOME.applyStopped(1, "c41d7a2e9f03")).toBe("Git stopped after it changed 1 file. The entry c41d7a2e9f03 stays in the list. Check the changes in the Commit view.");
     expect(OUTCOME.popListChanged("stash@{0}", 1, "c41d7a2e9f03")).toBe("Applied stash@{0}: 1 file changed. The stash list changed before the drop, so the entry c41d7a2e9f03 stays in the list.");
-    expect(OUTCOME.popCancelled("stash@{0}", 0, "c41d7a2e9f03")).toBe("Applied stash@{0}: 0 files changed. You cancelled before the drop, so the entry c41d7a2e9f03 stays in the list.");
     expect(OUTCOME.branchListChanged("b", "stash@{0}", 1, "c41d7a2e9f03")).toBe("Created b and applied stash@{0}: 1 file changed. The stash list changed before the drop, so the entry c41d7a2e9f03 stays in the list.");
     expect(OUTCOME.popKept("stash@{0}", 1, "c41d7a2e9f03")).toBe("Applied stash@{0}: 1 file changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.");
     expect(OUTCOME.branchKept("b", "stash@{0}", 1, "c41d7a2e9f03")).toBe("Created b and applied stash@{0}: 1 file changed. The entry c41d7a2e9f03 stays in the list. Check the Stashes list.");

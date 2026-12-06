@@ -247,6 +247,78 @@ describe("StashPanel (review findings 1, 6, and 7)", () => {
   });
 });
 
+describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-038)", () => {
+  const IGNORED_1 = "Git replaces 1 ignored file with the file of the current commit.";
+  const SUBMODULES = "Submodule changes stay in place.";
+  const stashByKey = () => press(document.querySelector("textarea")!, "Enter", { ctrlKey: true });
+  const stashByButton = () => click(buttonNamed("Stash ("));
+
+  for (const [how, stash] of [["the button", stashByButton], ["Ctrl+Enter", stashByKey]] as const) {
+    test(`ignoredReplaced 0 to 1 by ${how}: no run, the fresh count shows, and a second Stash runs`, async () => {
+      const p = panel();
+      await render(<p.Harness />);
+      await answer(p.reviews[0], reviewed(PUSH_PLAN));
+      const before = text().includes(IGNORED_1);
+      await stash();
+      await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
+      const stopped = [p.runs.length, p.state.closed, text().includes(IGNORED_1), document.querySelectorAll('[role="alert"]').length];
+      await stash();
+      await answer(p.reviews[2], reviewed({ submodules: false, ignoredReplaced: 1 }));
+      expect([before, stopped, p.runs.length, p.state.closed]).toEqual([false, [0, 0, true, 0], 1, 1]);
+    });
+  }
+
+  test("ignoredReplaced 1 to 0: no run, and the note goes away", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    const before = text().includes(IGNORED_1);
+    await stashByButton();
+    await answer(p.reviews[1], reviewed(PUSH_PLAN));
+    expect([before, p.runs.length, p.state.closed, text().includes(IGNORED_1)]).toEqual([true, 0, 0, false]);
+  });
+
+  test("the submodule note false to true: no run, and the note shows", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    const before = text().includes(SUBMODULES);
+    await stashByButton();
+    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 0 }));
+    expect([before, p.runs.length, p.state.closed, text().includes(SUBMODULES)]).toEqual([false, 0, 0, true]);
+  });
+
+  test("in-the-way paths in the Stash review: no run, and the paths show", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    await answer(p.reviews[1], { requestId: "r", state: "failed", code: "UNTRACKED_IN_WAY", result: { paths: ["a.txt"], more: 0 } });
+    expect([p.runs.length, p.state.closed, document.querySelectorAll('[data-slot="stash-panel"] li').length]).toEqual([0, 0, 1]);
+  });
+
+  test("an equal fresh plan runs at once", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed({ submodules: true, ignoredReplaced: 2 }));
+    await stashByKey();
+    await answer(p.reviews[1], reviewed({ submodules: true, ignoredReplaced: 2 }));
+    expect([p.runs.length, p.state.closed]).toEqual([1, 1]);
+  });
+
+  test("an option change during the Stash review keeps the newer open review", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
+    await click(box);
+    await answer(p.reviews[2], reviewed({ submodules: false, ignoredReplaced: 3 }));
+    await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    expect([p.runs.length, text().includes("Git replaces 3 ignored files with the files of the current commit."), text().includes(IGNORED_1)]).toEqual([0, true, false]);
+  });
+});
+
 // ---- StashesGroup ----
 
 describe("StashesGroup (review finding 9, gap 6)", () => {

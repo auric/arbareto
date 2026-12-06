@@ -68,6 +68,11 @@ function reviewOf(response: BridgeResponse): Review {
   return { token, plan, refusal, inTheWay: null };
 }
 
+/** Plan.md D10 (T088): the plan facts that the panel notes show. In-the-way paths come only with a refusal, which gives no token. */
+const samePlan = (a: Plan | null, b: Plan | null) => a === b || (a !== null && b !== null && a.submodules === b.submodules && a.ignoredReplaced === b.ignoredReplaced);
+/** T088: no approved text yet for the `role="alert"` line after a changed plan. The notes are not live regions. */
+const pending = (_id: "T088-notice"): string | null => null;
+
 function Option({ label, note, ...input }: { label: string; note: string | null } & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
   return (
@@ -85,7 +90,7 @@ function Option({ label, note, ...input }: { label: string; note: string | null 
   );
 }
 
-/** The docked Stash panel. The panel is the confirmation: Stash reviews again and runs at once (plan.md D10). */
+/** The docked Stash panel. The panel confirms the shown plan: Stash reviews again and runs at once only when the fresh plan is the same (plan.md D10). */
 export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust, createdSelector, onOutcome }: StashPanelProps) {
   // FR-011: every open mounts a new panel, so the field and the check boxes start cleared.
   const [message, setMessage] = useState("");
@@ -137,6 +142,11 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
     if (response === null || !alive.current) return;
     const again = reviewOf(response);
     if (again.token === null) return setFailure({ key, value: again });
+    if (!samePlan(again.plan, shown?.plan ?? null)) {
+      // An option change during the review owns the shown review.
+      setReview((current) => (current?.key === key ? { key, value: again } : current));
+      return setFailure({ key, value: { ...again, refusal: pending("T088-notice") } });
+    }
     const token = again.token;
     onClose();
     const t = target!;

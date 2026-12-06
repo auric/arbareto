@@ -101,5 +101,5 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ## Contract gaps
 
 - git-stash(1) documents no exit status. The same `error:` failures exit 128 on Git 2.56.0.windows.2 and 1 on Git 2.55.0 (research "Exit codes differ"). A non-zero exit means failure only. Fresh reads decide every outcome (spec Scope Boundaries).
-- `stash drop` takes no expected value, so the race between the fresh read and the drop cannot close. The result reports the exact removed set (plan D8).
+- `stash drop` takes no expected value, so the race between the fresh read and the drop cannot close. With a complete after list, the result reports the exact removed set (plan D8). With an incomplete after list, the result names only the entries that the list proves gone, or the run ends as unknown with `OUTPUT_LIMIT` (plan D8 step 3).
 - Known limit (2026-12-04): with the reviewed entry at position 0, a push inside the window makes `drop refs/stash@{0}` remove the new entry. No read sees that entry, so `removed` stays empty. The exact report holds only when the reviewed entry is at position 1 or later. Spec FR-020 states this limit. Pop and Create branch then give failed-with-effects with the state `kept-stash-changed` (data-model §9 removal case (d), plan D8 step 4, decision 2026-12-05).

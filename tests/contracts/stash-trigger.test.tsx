@@ -186,6 +186,20 @@ describe("stashesAfter (plan.md D4)", () => {
   });
 });
 
+describe("service restart (contract §8 \"Service restart\"; plan.md D3)", () => {
+  test("a restart clears the list, so a refused open read of another worktree reads again after readRefs", async () => {
+    const s = await opened(reply("succeeded", list()));
+    s.requests.serviceSession();
+    expect(s.requests.state().stashes).toBeNull();
+    await s.resolve(s.of("restoreWorkspace")[0], reply("succeeded", { repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) }));
+    expect(s.of("readStashes")).toHaveLength(2);
+    await s.resolve(s.of("readStashes")[1], reply("failed", undefined, "TRUST_REQUIRED"));
+    await s.resolve(s.of("readWorkspace").at(-1), reply("succeeded", snapshot));
+    await s.resolve(s.of("readRefs").at(-1), reply("succeeded", refs(false)));
+    expect(s.of("readStashes")).toHaveLength(3);
+  });
+});
+
 // ---- The Workbench (plan.md D4, D11, O-5) ----
 
 const STASHED = `Stashed as stash@{0} (${NEW.slice(0, 12)}).`;

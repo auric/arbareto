@@ -612,7 +612,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       reset();
       sessionBlocked = true;
       const e = epoch;
-      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false });
+      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false, stashes: null, stashesFailure: null });
       void bridge.restoreWorkspace().then((response) => {
         if (e !== epoch) return;
         if (response.state !== "succeeded" || !isRegistration(response.result)) return update({ readFailure: response });

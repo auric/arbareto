@@ -2,10 +2,8 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { useId, useState } from "react";
-import { TextTooltip } from "../components/text-tooltip";
-import { Button } from "../components/ui/button";
-import { ChangedFilesList, ChangesDiff, useCommitChanges, type CommitChangesProps, type HistoryPanes, type ViewSource } from "../history/CommitChanges";
-import { DETAILS_WIDTH } from "../history/CommitDetails";
+import { ChangedFilesList, ChangesDiff, useCommitChanges, type CommitChangesModel, type CommitChangesProps, type HistoryPanes, type ViewSource } from "../history/CommitChanges";
+import { CommitLink, DETAILS_WIDTH, shortId } from "../history/CommitDetails";
 import type { Profile } from "../layout/profiles";
 import type { Inspection } from "../state/history-view";
 import type { StashEntry, StashViews } from "./StashesGroup";
@@ -29,12 +27,12 @@ export type StashDetailsProps = {
   onCommit(oid: string): void;
 };
 
-// 001 plan.md "History graph design": a short ID is the first 12 hex digits.
-const shortId = (oid: string) => oid.slice(0, 12);
 const CAPTIONS = [DETAILS.parent1, DETAILS.parent2, DETAILS.parent3];
 const NO_SUBSCRIBE = () => () => undefined;
 /** Plan.md D5: a stash part reads through a constant view ID. Null sends no read. */
 const constant = (viewId: string | null): ViewSource => ({ subscribe: NO_SUBSCRIBE, readView: () => viewId });
+/** A loaded listing without files. A shallow base gives no count, so it is not empty. */
+const empty = (model: CommitChangesModel) => model.result !== null && model.result.base.kind !== "shallow" && model.result.files.length === 0;
 
 function EmptyPart({ heading, text }: { heading: string; text: string }) {
   const id = useId();
@@ -60,21 +58,23 @@ export function StashDetails({ entry, views, inspections, profile, panes, onPane
   const staged = useCommitChanges(inspections.staged, constant(stashLike ? views.staged : null), entry.parents[1] ?? "");
   const added = useCommitChanges(inspections.untracked, constant(untracked === null ? null : views.untracked), untracked ?? "");
   const models = { working, staged, untracked: added };
-  // The shared diff shows the selection of the list whose tree got the focus last. Boards 02 and 03 start on the working list.
-  const [active, setActive] = useState<StashPart>("working");
+  // The shared diff shows the selection of the list whose tree got the focus last.
+  // Boards 02 and 03 start on the working list. An empty working list starts on the next list with files in board order: staged, then untracked.
+  const [picked, setPicked] = useState<StashPart | null>(null);
+  const active: StashPart = picked ?? (!empty(working) ? "working" : !empty(staged) ? "staged" : untracked !== null && !empty(added) ? "untracked" : "working");
   const constrained = profile === "constrained";
 
   const list = (part: StashPart, heading: string) => (
     // A section shrinks below its content, so its tree scrolls by itself.
-    <div key={part} className="flex min-h-0 shrink flex-col [&>section]:min-h-0 [&>section]:shrink" onFocusCapture={(event) => (event.target as Element).closest('[role="tree"]') !== null && setActive(part)}>
-      <ChangedFilesList model={part === active ? models[part] : { ...models[part], file: null }} heading={heading} profile={profile} onTrust={onTrust} panes={panes} onPanes={onPanes} />
+    <div key={part} className="flex min-h-0 shrink flex-col [&>section]:min-h-0 [&>section]:shrink" onFocusCapture={(event) => (event.target as Element).closest('[role="tree"]') !== null && setPicked(part)}>
+      <ChangedFilesList model={part === active ? models[part] : { ...models[part], file: null }} heading={heading} profile={profile} onTrust={onTrust} panes={panes} onPanes={onPanes} controls={false} section={part === active} />
     </div>
   );
-  const stagedEmpty = staged.result !== null && staged.result.base.kind !== "shallow" && staged.result.files.length === 0;
+  const stagedEmpty = empty(staged);
 
   return (
     <section aria-labelledby={titleId} data-slot="stash-details" className={`flex h-full min-h-0 ${constrained ? "flex-col" : ""}`}>
-      <div className={`flex min-h-0 shrink-0 flex-col gap-1 overflow-auto p-3 select-text ${constrained ? "max-h-[30%] border-b border-divider" : ""}`} style={constrained ? undefined : { width: DETAILS_WIDTH }}>
+      <div data-section="commitDetails" tabIndex={-1} className={`flex min-h-0 shrink-0 flex-col gap-1 overflow-auto p-3 select-text ${constrained ? "max-h-[30%] border-b border-divider" : ""}`} style={constrained ? undefined : { width: DETAILS_WIDTH }}>
         <h2 id={titleId} className="break-words font-semibold">
           {entry.message}
         </h2>
@@ -88,11 +88,7 @@ export function StashDetails({ entry, views, inspections, profile, panes, onPane
           {entry.parents.map((parent, index) => (
             <li key={index} className="flex flex-wrap items-center gap-x-2">
               {index === 0 ? (
-                <TextTooltip text={parent}>
-                  <Button variant="outline" size="sm" className="font-mono" aria-label={parent} onClick={() => onCommit(parent)}>
-                    {shortId(parent)}
-                  </Button>
-                </TextTooltip>
+                <CommitLink oid={parent} onSelect={onCommit} />
               ) : (
                 <span className="font-mono">{shortId(parent)}</span>
               )}

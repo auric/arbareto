@@ -108,7 +108,7 @@ import { useWorktreeActions } from "../worktrees/WorktreeActions";
 import { WorktreeButton } from "../worktrees/WorktreeButton";
 import { WorktreesGroup } from "../worktrees/WorktreesGroup";
 import { StashDetails } from "../stash/StashDetails";
-import { StashesGroup, type StashEntry, type StashList, type StashViews } from "../stash/StashesGroup";
+import { rowOf, StashesGroup, type StashList, type StashViews } from "../stash/StashesGroup";
 import { StashPanel } from "../stash/StashPanel";
 import { selectorOf, useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
@@ -233,6 +233,8 @@ export type WorkbenchPaneProps = {
   filesFilterRef?: RefObject<HTMLInputElement | null>;
   /** Docks the panel of a history row. It starts no Git read. */
   onSelectRow(id: string): void;
+  /** Feature 015 FR-009: each history row activation, also of the selected row. */
+  onActivateRow?(): void;
   /** Absent in a mount without staging controls. */
   staging?: Staging;
   /** Feature 003 FR-019: the count label of each local branch by name. */
@@ -786,7 +788,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
 }
 
 /** The feature 002 history list with the Working directory and Index rows (plan.md D6). */
-export function HistoryViewMount({ state, history, density, profile, textScale, onSelectRow, filterRef, tracking, branches, commitMenu, submodules }: WorkbenchPaneProps) {
+export function HistoryViewMount({ state, history, density, profile, textScale, onSelectRow, onActivateRow, filterRef, tracking, branches, commitMenu, submodules }: WorkbenchPaneProps) {
   // Plan D19 "Rows": the Working directory count adds the rows with only local edits.
   const complete = state.workspace?.completeness.state === "complete" ? state.entries : null;
   const work = workOf(submodules?.work ?? null);
@@ -807,6 +809,7 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
       profile={profile}
       textScale={textScale}
       onSelect={onSelectRow}
+      onActivate={onActivateRow}
       onScope={onScope}
       filterRef={filterRef}
       tracking={tracking}
@@ -1112,8 +1115,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const stashFailure = state.stashes === null ? state.stashesFailure : null;
   const stashList = useMemo<StashList | null>(() => state.stashes ?? (stashFailure === null ? null : { failure: stashFailure }), [state.stashes, stashFailure]);
   const stashViews: StashViews | null = state.stashes?.views ?? null;
-  // Feature 015 FR-009 and U-2: the selected stash entry docks its details until a History row selection or another repository.
-  const [stashShown, setStashShown] = useState<{ repository: RequestState["repository"]; entry: StashEntry } | null>(null);
+  // Feature 015 FR-009 and U-2: the selected stash entry docks its details until a History row activation or another repository.
+  // An OID can show more than once (data-model §2), so the selection keeps the OID and the position, as the Stashes group does.
+  const [stashShown, setStashShown] = useState<{ repository: RequestState["repository"]; oid: string; position: number } | null>(null);
   const openSettings = () => {
     setMainPanel(null);
     store.setView(viewKey, "settings");
@@ -1238,7 +1242,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     setStashShown(null);
     setRow((r) => (r.repository === state.repository && r.id === id ? r : { repository: state.repository, id, epoch: r.epoch + 1 }));
   });
-  const stashEntry = stashShown !== null && stashShown.repository === state.repository && stashViews !== null ? stashShown.entry : null;
+  const onActivateRow = useLatest(() => setStashShown(null));
+  // An entry that left the current list shows no details.
+  const stashEntry = stashShown !== null && stashShown.repository === state.repository && state.stashes !== null ? (state.stashes.entries[rowOf(state.stashes.entries, stashShown)] ?? null) : null;
   // A Refresh also lists the submodule rows again after its read (spec FR-077).
   const refresh = useLatest(() => {
     submoduleUpdate.refreshed();
@@ -1252,7 +1258,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
 
   const statusStop = operation !== null || starting !== null;
   // Plan.md D15 F6 order: each view has its own order.
-  const sectionPanel: Panel | null = view === "commit" ? "commit" : view === "settings" ? "settings" : panel;
+  // Feature 015 plan.md D5: the stash details dock in place of the panel of the History row, so they take the details order.
+  const sectionPanel: Panel | null = view === "commit" ? "commit" : view === "settings" ? "settings" : stashEntry !== null ? "details" : panel;
   const live = useRef({ requests, menuOpen, modalOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view });
   live.current = { requests, menuOpen, modalOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view };
 
@@ -2003,6 +2010,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     historyListMin: history.listMin,
     selected: kept,
     onSelectRow,
+    onActivateRow,
     staging,
     history: historyView,
     filterRef,
@@ -2211,7 +2219,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         )
       ) : stashDetailsShown && stashEntry !== null && stashViews !== null ? (
         <StashDetails
-          key={`${stashEntry.position}:${stashEntry.oid}`}
+          key={`${stashShown?.position}:${stashEntry.oid}`}
           entry={stashEntry}
           views={stashViews}
           inspections={stashInspections}
@@ -2219,7 +2227,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           panes={historyPanes}
           onPanes={(next) => setHistoryPanes((p) => ({ ...p, ...next }))}
           onTrust={() => approveTrust("read")}
-          onCommit={(oid) => void historyView.selectOid(oid)}
+          onCommit={(oid) => {
+            setStashShown(null);
+            void historyView.selectOid(oid);
+          }}
           onBlame={(request) => {
             blameReturn.current = null;
             inspection.openBlame(request);
@@ -2300,7 +2311,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
-            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => setStashShown({ repository: state.repository, entry })} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
+            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position })} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }

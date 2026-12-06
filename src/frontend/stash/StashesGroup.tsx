@@ -35,11 +35,16 @@ export type StashesGroupProps = {
 
 const absoluteDate = (seconds: number) => LOCAL_DATE.format(seconds * 1000);
 
-/** The row of the selected entry: the same OID at the same position, else the first row with the OID, else the old position within the list. */
+/** The row of an entry: the same OID at the same position, else the first row with the OID, else -1. */
+export function rowOf(entries: StashEntry[], shown: { oid: string; position: number }): number {
+  const exact = entries.findIndex((e) => e.oid === shown.oid && e.position === shown.position);
+  return exact >= 0 ? exact : entries.findIndex((e) => e.oid === shown.oid);
+}
+
+/** The row of the selected entry: `rowOf`, else the old position within the list. */
 function indexOf(entries: StashEntry[], active: { oid: string; position: number } | null): number {
   if (active === null) return 0;
-  const exact = entries.findIndex((e) => e.oid === active.oid && e.position === active.position);
-  const same = exact >= 0 ? exact : entries.findIndex((e) => e.oid === active.oid);
+  const same = rowOf(entries, active);
   return same >= 0 ? same : Math.min(active.position, Math.max(0, entries.length - 1));
 }
 

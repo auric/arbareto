@@ -41,7 +41,7 @@ function Person({ person, seconds, dateFormat }: { person: HistoryRow["author"];
 }
 
 /** Feature 005 plan.md D15 "History view" (Main board): the 268 px region shows the short ID. The name and the tooltip give the full ID. */
-function CommitLink({ oid, onSelect }: { oid: string; onSelect(oid: string): void }) {
+export function CommitLink({ oid, onSelect }: { oid: string; onSelect(oid: string): void }) {
   return (
     <TextTooltip text={oid}>
       <Button variant="outline" size="sm" className="font-mono" aria-label={oid} onClick={() => onSelect(oid)}>
@@ -57,7 +57,7 @@ const ROOT_TEXT = "None. This is a root commit.";
 const SHALLOW_TEXT = "Not in this shallow clone.";
 const TEXT_LIMIT = "Arbareto does not show this commit, because its commit object is larger than 256 KiB.";
 // 001 plan.md "History graph design": a short ID is the first 12 hex digits.
-const shortId = (oid: string) => oid.slice(0, 12);
+export const shortId = (oid: string) => oid.slice(0, 12);
 const LABEL_WORD = { branch: "branch", remote: "remote-tracking branch", tag: "tag", stash: "stash" } as const;
 
 /** Contract Δ3 targets and outcomes other than `found`. Only target `none` says that the list lacks the commit. */

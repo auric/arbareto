@@ -278,10 +278,14 @@ export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrus
   model: CommitChangesModel;
   /** Feature 015 board 03: a stash part heading, then the count as a muted number. Without it, the heading is "Changed files (n)". */
   heading?: string;
+  /** Feature 015 board 03: false hides the Filter files field and the layout buttons. */
+  controls?: boolean;
+  /** False keeps the list out of the F6 order. The stash details make only the active list an F6 stop. */
+  section?: boolean;
 };
 
 /** Feature 015 plan.md D5: the Changed files section with its 012 marks and row menu. Without `revert`, the list has no marks and no row menu. */
-export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, onPanes, revert, heading: part }: ChangedFilesListProps) {
+export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, onPanes, revert, heading: part, controls = true, section = true }: ChangedFilesListProps) {
   const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
   const { width, layout } = panes;
   const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
@@ -386,7 +390,7 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
         ref={listRef}
         aria-labelledby={headingId}
         data-slot="changed-files"
-        data-section="changedFiles"
+        data-section={section ? "changedFiles" : undefined}
         tabIndex={-1}
         className={`flex min-h-0 flex-col ${profile === "constrained" ? "max-h-[50%] shrink-0 border-b border-divider" : "shrink-0"}`}
         style={profile === "constrained" ? undefined : { width }}
@@ -396,8 +400,12 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
             {heading}
             {part === undefined || total === null ? null : <span className="num font-normal text-muted-text"> {total}</span>}
           </h3>
-          <IconButton icon={ListTreeIcon} label="Tree layout" aria-pressed={layout === "tree"} onClick={() => setLayout("tree")} />
-          <IconButton icon={ListIcon} label="Flat layout" aria-pressed={layout === "flat"} onClick={() => setLayout("flat")} />
+          {controls ? (
+            <>
+              <IconButton icon={ListTreeIcon} label="Tree layout" aria-pressed={layout === "tree"} onClick={() => setLayout("tree")} />
+              <IconButton icon={ListIcon} label="Flat layout" aria-pressed={layout === "flat"} onClick={() => setLayout("flat")} />
+            </>
+          ) : null}
         </div>
         {parents.length >= 2 ? (
           // Spec FR-008: each parent in Git order, from the history read. Parent 1 starts selected.
@@ -415,28 +423,30 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
             ))}
           </div>
         ) : null}
-        <div className="relative flex shrink-0 items-center p-2">
-          <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-4 size-(--icon-size) text-muted-text" />
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <input
-                  ref={filterRef}
-                  type="text"
-                  aria-label={FILTER_FILES}
-                  aria-keyshortcuts="Control+F"
-                  placeholder={FILTER_FILES}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="h-(--h-button) w-full rounded-sm border border-control-border bg-surface pr-2 pl-8"
-                  value={query}
-                  onChange={(event) => onQuery(event.target.value)}
-                />
-              }
-            />
-            <TooltipContent>{`${FILTER_FILES} (Ctrl+F)`}</TooltipContent>
-          </Tooltip>
-        </div>
+        {controls ? (
+          <div className="relative flex shrink-0 items-center p-2">
+            <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-4 size-(--icon-size) text-muted-text" />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <input
+                    ref={filterRef}
+                    type="text"
+                    aria-label={FILTER_FILES}
+                    aria-keyshortcuts="Control+F"
+                    placeholder={FILTER_FILES}
+                    spellCheck={false}
+                    autoComplete="off"
+                    className="h-(--h-button) w-full rounded-sm border border-control-border bg-surface pr-2 pl-8"
+                    value={query}
+                    onChange={(event) => onQuery(event.target.value)}
+                  />
+                }
+              />
+              <TooltipContent>{`${FILTER_FILES} (Ctrl+F)`}</TooltipContent>
+            </Tooltip>
+          </div>
+        ) : null}
         <p role="status" className="shrink-0 px-2 text-muted-text">
           {noMatch ? NO_FILE_MATCH : null}
         </p>

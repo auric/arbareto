@@ -131,7 +131,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | `stash-drop` | {removed, reviewedRemoved} |
 | `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted, removed} |
 
-`paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. `removed` lists the entries that left the list (plan D8 step 3). It is the multiset difference of the step-1 list minus the after list, in step-1 order. It is empty when no removal step ran. It is also empty after the position-0 race of plan D8 (O-28). The reads then show every step-1 entry. It holds at most `REFLOG_SCAN_ENTRIES` items. Drop, Pop, and Create branch use the same form, because each runs the D8 removal (FR-020). For Pop and Create branch, `stash.state` is `dropped` exactly when `removed` holds `stash.oid`.
+`paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. `removed` holds only the entries that the after list proves gone (plan D8 step 3). With a complete after list, it is the multiset difference of the step-1 list minus the after list, in step-1 order. An incomplete after list proves fewer entries gone (plan D8 step 3, T086). It is empty when no removal step ran. It is also empty after the position-0 race of plan D8 (O-28). The reads then show every step-1 entry. It holds at most `REFLOG_SCAN_ENTRIES` items. Drop, Pop, and Create branch use the same form, because each runs the D8 removal (FR-020). For Pop and Create branch, `stash.state` is `dropped` exactly when `removed` holds `stash.oid`.
 
 `remaining` keeps only the fact that a text reads: the FR-037 outcome note reads `submodules`, the submodule record count of the fresh status read (plan D4 step 4, O-19).
 
@@ -147,6 +147,8 @@ Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: Objec
 | Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race; or a killed step that leaves `index.lock` and removes no entry. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
 | Create branch | switch and apply intended, HEAD on the new branch at H, then removal case (a) | the switch failed or did not start, and nothing changed | any step failed after the switch; or the apply is intended, then removal case (b), (d), or (f) | the apply is intended, then removal case (c) or (e) |
 
+Drop, Pop, and Create branch end as unknown when the list bound hides the fate of the reviewed entry (case (g)).
+
 Removal cases after an intended apply (Pop and Create branch, plan D8):
 
 - (a) The drop exits 0. `removed` is [oid], and the rest keeps its order. State `dropped`.
@@ -155,6 +157,7 @@ Removal cases after an intended apply (Pop and Create branch, plan D8):
 - (d) The drop exits 0. `removed` is empty, and the reviewed entry stays. The reads show every step-1 entry. The position-0 race gives this case (plan D8 known limit). State `kept-stash-changed` (O-28; main-session decision 2026-12-05).
 - (e) The plan D8 step 1 list does not hold the oid exactly once, so no drop runs. State `kept-stash-changed`.
 - (f) A Cancel before the drop, or a drop that exits non-zero. State `kept-not-found`, or `dropped` when `removed` holds the oid.
+- (g) The after list is incomplete (more than 10,000 entries), and it does not prove a missing step-1 entry gone. The list does not hold the reviewed entry, or it shows a changed order. The list bound then hides the fate of the reviewed entry. The run ends as unknown with `OUTPUT_LIMIT` and names no `removed` and no state (plan D8 step 3, T086). Drop uses this case too.
 
 ## 10. View state (renderer, not stored)
 

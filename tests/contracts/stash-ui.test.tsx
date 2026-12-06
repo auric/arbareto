@@ -408,3 +408,118 @@ describe("details of a selected entry (spec FR-009, FR-010; plan.md D5, U-3 opti
     expect(text(document.body).includes(NOT_STASH_LIKE)).toBe(true);
   });
 });
+
+// ---- Second WP6 review (T087) ----
+
+const details = () => document.querySelector<HTMLElement>('[data-slot="stash-details"]');
+const facts = () => [...(details()?.querySelectorAll("dd") ?? [])].map((d) => text(d));
+const historyRows = () => [...document.querySelectorAll<HTMLElement>('section[aria-label="History"] [role="option"]')];
+const historyListBox = () => document.querySelector<HTMLElement>('section[aria-label="History"] [data-history-list]')!;
+const refreshButton = () => [...document.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Refresh"))!;
+async function refreshWith(world: World, entries: unknown[]) {
+  world.answers.readStashes = () => succeeded({ entries, complete: true, views: VIEWS });
+  await click(refreshButton());
+  for (let i = 0; i < 6; i++) await settle();
+}
+const W3 = "b0b0b0b0b0b0".padEnd(40, "b");
+const I3 = "b1b1b1b1b1b1".padEnd(40, "c");
+const U3 = "b2b2b2b2b2b2".padEnd(40, "d");
+
+describe("details lifetime (spec FR-009; T087 M1, M2)", () => {
+  test("Parent 1 closes the details also when its commit is already the selected History row", async () => {
+    await mount();
+    await click(stashRow("stash@{0}"));
+    await click(details()!.querySelector<HTMLElement>(`button[aria-label="${A}"]`)!);
+    await settle();
+    expect(details()).toBeNull();
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await click(details()!.querySelector<HTMLElement>(`button[aria-label="${A}"]`)!);
+    await settle();
+    expect(details()).toBeNull();
+  });
+
+  test("a click on the selected History row closes the details", async () => {
+    await mount();
+    await click(historyRows()[1]!);
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await click(historyRows()[1]!);
+    expect(details()).toBeNull();
+  });
+
+  test("End on the selected last History row closes the details", async () => {
+    await mount();
+    await press(historyListBox(), "End");
+    await settle();
+    await click(stashRow("stash@{0}"));
+    expect(details()).not.toBeNull();
+    await press(historyListBox(), "End");
+    await settle();
+    expect(details()).toBeNull();
+  });
+
+  test("after a push, the details show the current selector of the shown entry", async () => {
+    const world = stashWorld();
+    await mount(world);
+    await click(stashRow("stash@{0}"));
+    expect(facts()[0]).toBe("stash@{0}");
+    await refreshWith(world, [entry(W3, 0, "On main: newer", [A, I3]), { ...STASH_0, position: 1, selector: "stash@{1}" }, { ...STASH_1, position: 2, selector: "stash@{2}" }]);
+    expect(facts()).toEqual(["stash@{1}", W0]);
+  });
+
+  test("a shown entry that left the list hides the details", async () => {
+    const world = stashWorld();
+    await mount(world);
+    await click(stashRow("stash@{0}"));
+    await refreshWith(world, [{ ...STASH_1, position: 0, selector: "stash@{0}" }]);
+    expect(details()).toBeNull();
+  });
+});
+
+describe("details keyboard and board 03 (plan.md D5; T087 M3)", () => {
+  test("the lists show no Filter files field and no layout buttons", async () => {
+    await mount();
+    await click(stashRow("stash@{0}"));
+    const names = [...details()!.querySelectorAll<HTMLElement>("input, button")].map((e) => e.getAttribute("aria-label") ?? "");
+    expect(names.filter((n) => n === "Filter files" || n === "Tree layout" || n === "Flat layout")).toEqual([]);
+  });
+
+  test("F6 stops once at the entry facts and once at the active list, also with the Index row selected", async () => {
+    await mount();
+    await click(historyRows()[1]!);
+    await click(stashRow("stash@{0}"));
+    const lists = () => [...details()!.querySelectorAll<HTMLElement>('[data-slot="changed-files"]')];
+    const working = () => lists().find((l) => text(l).startsWith("Working-file changes"))!;
+    expect(document.querySelectorAll('[data-section="changedFiles"]').length).toBe(1);
+    await act(async () => historyListBox().focus());
+    await press(historyListBox(), "F6");
+    expect(document.activeElement?.closest('[data-section="commitDetails"]')).not.toBeNull();
+    expect(details()!.contains(document.activeElement)).toBe(true);
+    await press(document.activeElement!, "F6");
+    expect(working().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.getAttribute("role")).toBe("treeitem");
+    await press(document.activeElement!, "F6");
+    expect(document.querySelector('[data-slot="history-diff"]')!.contains(document.activeElement)).toBe(true);
+    expect(text(document.querySelector('[data-slot="history-diff"]')!).includes("lexer.ts")).toBe(true);
+  });
+});
+
+describe("diff start (plan.md D5; T087 L4)", () => {
+  test("an entry with only untracked files starts the diff on the untracked list", async () => {
+    const world = stashWorld([entry(W3, 0, "On main: only new files", [A, I3, U3])]);
+    const readParts = world.answers.readCommitChanges!;
+    const EMPTY: Record<string, string[]> = { [`${VIEWS.working}:${W3}`]: [], [`${VIEWS.staged}:${I3}`]: [], [`${VIEWS.untracked}:${U3}`]: ["notes/only-new.md"] };
+    world.answers.readCommitChanges = (args) => {
+      const payload = args[1] as { viewId: string; oid: string };
+      const paths = EMPTY[`${payload.viewId}:${payload.oid}`];
+      if (paths === undefined) return readParts(args);
+      const parents = payload.viewId === VIEWS.untracked ? [] : [A];
+      return succeeded({ changesId: fixtureId(0x1680 + Object.keys(EMPTY).indexOf(`${payload.viewId}:${payload.oid}`)), viewId: payload.viewId, oid: payload.oid, parents, base: parents.length === 0 ? { kind: "empty-tree", oid: EMPTY_TREE } : { kind: "parent", index: 0, oid: A }, files: paths.map((path, fileId) => ({ fileId, status: "added", pathBytes: b64(path), kind: "file" })), completeness: { state: "complete" } });
+    };
+    await mount(world);
+    await click(stashRow("stash@{0}"));
+    await settle();
+    expect(text(document.querySelector('[data-slot="history-diff"]')!).includes("only-new.md")).toBe(true);
+  });
+});

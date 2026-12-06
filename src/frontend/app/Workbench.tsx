@@ -109,6 +109,7 @@ import { WorktreeButton } from "../worktrees/WorktreeButton";
 import { WorktreesGroup } from "../worktrees/WorktreesGroup";
 import { StashesGroup, type StashList } from "../stash/StashesGroup";
 import { StashPanel } from "../stash/StashPanel";
+import { useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
@@ -1863,6 +1864,19 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onShowBranchHistory: () => void historyView.setScope("current"),
     sync,
   });
+  // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
+  const stashActions = useStashActions({
+    bridge,
+    askTrust,
+    target: requests.target,
+    repositoryId,
+    list: stashList,
+    blockedReason: mutationReason,
+    blockedRunning: quietMutation,
+    onOperation: setOperation,
+    onNotice: setNotice,
+    workbench: store,
+  });
   // Feature 010 plan.md D1 and D13: the History commit menu. It blocks with the reason of the 004 actions.
   const commitMenu = useCommitActions({
     bridge,
@@ -1876,6 +1890,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onNotice: setNotice,
     workbench: store,
     branches,
+    stashGroup: stashActions.historyGroup,
   });
   // Feature 004 WP21 (spec FR-049 to FR-057): the worktree button, the sidebar Worktrees group, and the Add worktree panel.
   const worktrees = useWorktreeActions({
@@ -2138,6 +2153,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         stashDocked && !integrateDocked ? (
           <StashPanel
             key={stash.opened}
+            selectorOf={stashActions.selectorOf}
             askTrust={askTrust}
             bridge={bridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
@@ -2250,7 +2266,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
-            <StashesGroup list={stashList} rowHeight={m.row} />
+            <StashesGroup list={stashList} rowHeight={m.row} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }
@@ -2698,6 +2714,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         ) : null}
         {branches.overlays}
         {commitMenu.overlays}
+        {stashActions.overlays}
         {worktrees.overlays}
         {ignoreState.discard === null ? null : <DiscardConfirm file={ignoreState.discard.file} onKeep={ignore.keepEditing} onDiscard={ignore.discard} />}
         {keepPool ? (

@@ -3,10 +3,13 @@
 
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 
-// Feature 015 plan.md "Texts" (D16, task T006), word for word. The shell owns the trust sentence and the close prompt names (D13).
+// Feature 015 plan.md "Texts" (D16, task T006), word for word. The shell owns the trust sentence (D13). `RUN_NAMES` copies the close prompt names of `close.rs`.
 // Plan.md O-28 is open: no approved text exists for a Drop removal other than the reviewed entry, or for the Pop and Create branch position-0 race.
 
 const n = (count: number) => count.toLocaleString("en-US");
+// Plan.md "Texts" singular rule (2026-12-06): a count of 1 takes the singular noun of a plural-only count text.
+const files = (count: number) => (count === 1 ? "1 file" : `${n(count)} files`);
+const conflictedFiles = (count: number) => (count === 1 ? "1 conflicted file" : `${n(count)} conflicted files`);
 
 /** Stashes group (References sidebar). */
 export const GROUP = {
@@ -29,6 +32,15 @@ export const MENU = {
   notStashLike: "This entry is not a stash commit. It has no index commit.",
   operationInProgress: INTEGRATE.operationInProgress,
 };
+
+/** Status bar name of each run: the approved close prompt names (plan.md "Texts", close prompt names). Plan.md has no running text, so the name serves (T056). */
+export const RUN_NAMES = {
+  "stash-push": "Stash changes",
+  "stash-apply": "Apply stash",
+  "stash-pop": "Pop stash",
+  "stash-drop": "Drop stash",
+  "stash-branch": "Create branch from stash",
+} as const;
 
 /** Toolbar Stash button: tooltip and accessible name. */
 export const STASH_BUTTON = "Stash changes";
@@ -148,26 +160,26 @@ export const OUTCOME = {
   stashStoppedChanged: (selector: string, shortId: string) => `Git stopped after it stored ${selector} (${shortId}). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.`,
   // N6.
   stashListChanged: "The stash list changed during the stash, so Arbareto cannot name the new entry. Check the Stashes list.",
-  applied: (selector: string, count: number) => `Applied ${selector}: ${n(count)} files changed. The entry stays in the list.`,
-  popped: (selector: string, count: number) => `Popped ${selector}: ${n(count)} files changed. The entry left the list.`,
-  conflicts: (selector: string, count: number, shortId: string) => `Applied ${selector} with ${n(count)} conflicted files. The entry ${shortId} stays in the list.`,
+  applied: (selector: string, count: number) => `Applied ${selector}: ${files(count)} changed. The entry stays in the list.`,
+  popped: (selector: string, count: number) => `Popped ${selector}: ${files(count)} changed. The entry left the list.`,
+  conflicts: (selector: string, count: number, shortId: string) => `Applied ${selector} with ${conflictedFiles(count)}. The entry ${shortId} stays in the list.`,
   showFiles: "Show files",
   conflictedFiles: "Conflicted files",
-  popListChanged: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${n(count)} files changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
+  popListChanged: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${files(count)} changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
   gitStopped: "Git stopped. Nothing changed. The entry stays in the list.",
   noIndex: (selector: string) => `Git could not restore the staged state of ${selector}. Nothing changed. The entry stays in the list.`,
   retryWithoutIndex: "Apply again without the staged state",
   // N7: Apply or Pop, kept-failed-apply.
-  applyStopped: (count: number, shortId: string) => `Git stopped after it changed ${n(count)} files. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
+  applyStopped: (count: number, shortId: string) => `Git stopped after it changed ${files(count)}. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
   branched: (branch: string, shortId: string, selector: string) => `Created ${branch} at ${shortId} and applied ${selector}. The entry left the list.`,
   // N8a, N8b.
   noSwitch: (shortId: string) => `Git did not switch. The entry ${shortId} stays in the list.`,
   branchApplyStopped: (branch: string, shortId: string) => `Created ${branch} and switched to it. Git stopped during the apply. The entry ${shortId} stays in the list. Check the changes in the Commit view.`,
   // N9: Cancel between the apply and the drop.
-  popCancelled: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${n(count)} files changed. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
+  popCancelled: (selector: string, count: number, shortId: string) => `Applied ${selector}: ${files(count)} changed. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
   branchCancelled: (branch: string, selector: string, shortId: string) => `Created ${branch} and applied ${selector}. You cancelled before the drop, so the entry ${shortId} stays in the list.`,
   // Item 21.
-  branchListChanged: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector}: ${n(count)} files changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
+  branchListChanged: (branch: string, selector: string, count: number, shortId: string) => `Created ${branch} and applied ${selector}: ${files(count)} changed. The stash list changed before the drop, so the entry ${shortId} stays in the list.`,
   dropped: (selector: string, shortId: string) => `Dropped ${selector} (${shortId}).`,
   remedyLead: "To store it again, run",
   remedyCommand: (oid: string) => `git stash store ${oid}`,

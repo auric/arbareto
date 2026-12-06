@@ -465,6 +465,8 @@ Text gaps. The main session decided them under the same reply (tasks.md T005 not
 
 Approved on 2026-12-04 (U-1 to U-7, M1 to M10, D13, O-10). The main session wrote the wording of the three text gaps; the user approved it on 2026-12-05 (last subsection). `stash/texts.ts` copies each text word for word. Braces stand for values: `{selector}` is the `%gd` text, `{short ID}` the 12-character commit ID, `{commit ID}` the full ID, `{n}` a count, `{paths}` the first 100 paths, one per line. "Existing" marks an app text that 015 reuses unchanged; the file is named.
 
+Count rule (main-session decision, 2026-12-06): a text with only a plural count form takes the singular noun for a count of 1. Examples: "1 file changed", "1 conflicted file".
+
 Not listed: window chrome (Cancel, Close, Fetch, and the group names of other features), the 005 details labels ID, Author, Date, and Parents, and the 010 History row items. They stay as they are.
 
 ### Stashes group (References sidebar)

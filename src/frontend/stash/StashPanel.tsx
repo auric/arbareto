@@ -12,7 +12,8 @@ import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { PANEL, REFUSAL, STASH_BUTTON } from "./texts";
+import { stashOutcome } from "./outcome";
+import { OUTCOME, PANEL, REFUSAL, RUN_NAMES } from "./texts";
 
 // Feature 015 spec FR-003, FR-011 to FR-013, FR-037, plan.md D4, D10 "Stash panel", D11, M4; data-model §5, §6, §7.
 
@@ -23,8 +24,10 @@ export type StashPanelProps = {
   blockedReason: string | null;
   /** True while a mutation runs. Plan D15 running rule: the reason then shows only in the tooltip and the accessible description. */
   operationRunning: boolean;
-  /** Reports the run to the status bar (`StatusOperation` kind `runWorkbench`). Task T057 adds the outcome texts. */
+  /** Reports the run to the status bar (`StatusOperation` kind `runWorkbench`) with the plan.md "Texts" outcome. */
   onOperation(op: StatusOperation): void;
+  /** Plan.md D4: the `%gd` of an entry in the last `readStashes` result, or null. Task T059 gives the list. */
+  selectorOf?(oid: string): string | null;
   /** The store's `ended("runWorkbench", response)`. */
   onEnded(response: BridgeResponse): void;
   /** The control that opened the panel. Close returns the focus to it. */
@@ -38,8 +41,8 @@ type Plan = { submodules: boolean; ignoredReplaced: number };
 type Review = { token: string | null; plan: Plan | null; refusal: string | null; inTheWay: { paths: string[]; more: number } | null };
 
 const BLANK = /^[ \t\n\r]*$/;
-// The push run name. The shell close prompt uses the same approved name (plan.md "Texts", close prompt names).
-const RUN_TEXTS: [string, string, string] = [STASH_BUTTON, STASH_BUTTON, `${STASH_BUTTON} details`];
+const NAME = RUN_NAMES["stash-push"];
+const RUN_TEXTS: [string, string, string] = [NAME, NAME, `${NAME} details`];
 const REASONS: Record<string, string> = { "nothing-to-stash": PANEL["nothing-to-stash"], "nothing-staged": PANEL["nothing-staged"], unborn: PANEL.unborn, "message-size": PANEL["message-size"] };
 
 function reviewOf(response: BridgeResponse): Review {
@@ -81,7 +84,7 @@ function Option({ label, note, ...input }: { label: string; note: string | null 
 }
 
 /** The docked Stash panel. The panel is the confirmation: Stash reviews again and runs at once (plan.md D10). */
-export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust }: StashPanelProps) {
+export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust, selectorOf }: StashPanelProps) {
   // FR-011: every open mounts a new panel, so the field and the check boxes start cleared.
   const [message, setMessage] = useState("");
   const [includeUntracked, setIncludeUntracked] = useState(false);
@@ -133,7 +136,14 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
       "runWorkbench",
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
-      (op) => onOperation({ ...op, texts: RUN_TEXTS, ...(op.response?.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(STASH_BUTTON) } : {}) }),
+      (op) => {
+        const response = op.response;
+        if (response === null) return onOperation({ ...op, texts: RUN_TEXTS, ...(op.progress?.state === "reconciling" ? { running: OUTCOME.reconciling } : {}) });
+        if (response.code === "APPROVAL_EXPIRED") return onOperation({ ...op, texts: RUN_TEXTS, outcome: EXPIRED(NAME) });
+        const created = isObject(response.result) && typeof response.result.created === "string" ? response.result.created : null;
+        const { outcome } = stashOutcome("stash-push", response, { oid: created ?? "", selector: "", createdSelector: created === null ? null : (selectorOf?.(created) ?? null) });
+        onOperation({ ...op, texts: RUN_TEXTS, ...(outcome === undefined ? {} : { outcome }) });
+      },
     );
     onEnded(ended);
   }

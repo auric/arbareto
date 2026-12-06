@@ -118,7 +118,13 @@ function stashWorld(entries: unknown[] = ENTRIES): World {
   return world;
 }
 type Double = Awaited<ReturnType<typeof mountWorkbench>>;
-const mount = (world: World = stashWorld()) => mountWorkbench(workbench, world);
+/** Mounts the Workbench. The constrained profile shows the references first, as `workbench-worktrees.test.tsx` does. */
+async function mount(world: World = stashWorld()) {
+  const double = await mountWorkbench(workbench, world);
+  const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+  if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
+  return double;
+}
 
 // ---- Queries by role and accessible name ----
 
@@ -327,7 +333,7 @@ describe("Stash panel (spec FR-003, FR-011, FR-012)", () => {
     expect(headings().includes("Stash changes")).toBe(true);
     const message = [...document.querySelectorAll<HTMLTextAreaElement>("textarea")].filter((t) => t.getAttribute("aria-label") === "Message" || (t.labels?.[0] !== undefined && text(t.labels[0]) === "Message"));
     expect(message.length).toBe(1);
-    expect(message[0]!.spellcheck).toBe(false);
+    expect(message[0]!.getAttribute("spellcheck")).toBe("false");
     const names = ["Include untracked files", "Keep staged changes", "Stash staged changes only"];
     expect(names.map((n) => checked(checkbox(n)))).toEqual([false, false, false]);
     await click(checkbox("Include untracked files"));

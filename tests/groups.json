@@ -163,6 +163,7 @@
     "tests/contracts/stash-actions.test.tsx",
     "tests/contracts/stash-contract.test.ts",
     "tests/contracts/stash-outcome.test.ts",
+    "tests/contracts/stash-trigger.test.tsx",
     "tests/contracts/stash-ui.test.tsx",
     "tests/contracts/static-frame.test.ts",
     "tests/contracts/status-area.test.tsx",

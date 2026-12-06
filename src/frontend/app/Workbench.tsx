@@ -110,7 +110,7 @@ import { WorktreesGroup } from "../worktrees/WorktreesGroup";
 import { StashDetails } from "../stash/StashDetails";
 import { StashesGroup, type StashEntry, type StashList, type StashViews } from "../stash/StashesGroup";
 import { StashPanel } from "../stash/StashPanel";
-import { useStashActions } from "../stash/StashActions";
+import { selectorOf, useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
@@ -910,6 +910,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         restoreWorkspace: () => bridge.restoreWorkspace(onStart).then(endStart),
         readEntries: (target, payload) => bridge.readEntries(target, payload),
         readRefs: (target) => bridge.readRefs(target),
+        readStashes: (target) => bridge.readStashes(target),
         readComparison: (target, payload) => bridge.readComparison(target, payload),
         cancel: (payload) => bridge.cancel(payload),
         // Contract §3: only a `refresh: true` read carries `recovery`.
@@ -1107,9 +1108,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     store.setView(viewKey, "history");
     setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
   };
-  // Seam: task T059 fills the list and the views from `readStashes` (plan.md D3, D5).
-  const stashList: StashList | null = null;
-  const stashViews: StashViews | null = null;
+  // Feature 015 plan.md D3, D5, decisions gap 6: the last list stays after a failed read. A failure shows only while no list has loaded.
+  const stashFailure = state.stashes === null ? state.stashesFailure : null;
+  const stashList = useMemo<StashList | null>(() => state.stashes ?? (stashFailure === null ? null : { failure: stashFailure }), [state.stashes, stashFailure]);
+  const stashViews: StashViews | null = state.stashes?.views ?? null;
   // Feature 015 FR-009 and U-2: the selected stash entry docks its details until a History row selection or another repository.
   const [stashShown, setStashShown] = useState<{ repository: RequestState["repository"]; entry: StashEntry } | null>(null);
   const openSettings = () => {
@@ -2167,7 +2169,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         stashDocked && !integrateDocked ? (
           <StashPanel
             key={stash.opened}
-            selectorOf={stashActions.selectorOf}
+            createdSelector={(oid) => requests.stashesAfter().then((list) => (list === null ? null : selectorOf(list.entries, oid)))}
+            onOutcome={(requestId, outcome) => setOperation((op) => (op?.requestId === requestId ? { ...op, outcome } : op))}
             askTrust={askTrust}
             bridge={bridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}

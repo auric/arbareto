@@ -199,21 +199,23 @@ async function dropStep(r: WorkbenchRun, oid: string): Promise<{ before: StashRe
   return { before: list.value.entries, end: await r.step(stashDropArgs(entry.value.position), "stash-drop") };
 }
 
-// The multiset difference `a` minus `b` in the order of `a` (`gone`), and the other items of `a` (`rest`).
-function minus(a: readonly string[], b: readonly string[]): { gone: string[]; rest: string[] } {
+// The multiset difference `a` minus `b` in the order of `a` (`gone`), the other items of `a` (`rest`), and the index in `a` of the last `rest` item (`last`, -1 for none).
+function minus(a: readonly string[], b: readonly string[]): { gone: string[]; rest: string[]; last: number } {
   const left = new Map<string, number>();
   for (const x of b) left.set(x, (left.get(x) ?? 0) + 1);
   const gone: string[] = [];
   const rest: string[] = [];
-  for (const x of a) {
+  let last = -1;
+  for (const [k, x] of a.entries()) {
     const n = left.get(x) ?? 0;
     if (n === 0) gone.push(x);
     else {
       left.set(x, n - 1);
       rest.push(x);
+      last = k;
     }
   }
-  return { gone, rest };
+  return { gone, rest, last };
 }
 
 // Plan.md D8 steps 3 and 4 after `r.reconcile`. `exact`: Git removed only `oid`, and the other entries keep their order. Entries that another writer added do not count.
@@ -221,10 +223,17 @@ async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: str
   const after = await stashList(r.q);
   if (!("value" in after)) return after;
   const [was, now] = [before.map((e) => e.oid), after.value.entries.map((e) => e.oid)];
-  const { gone, rest } = minus(was, now);
+  const { gone, rest, last } = minus(was, now);
+  const kept = minus(now, was);
+  const ordered = Bun.deepEquals(rest, kept.rest);
+  // Plan.md D8 step 3: an incomplete after list holds only the newest records (D3). It proves every gone entry when it holds the oldest step-1 entry or a record below the step-1 entries.
+  const all = after.value.complete || gone.length === 0 || (ordered && rest.length > 0 && (last === was.length - 1 || kept.last < now.length - 1));
+  // Else only the gone entries above the oldest listed step-1 entry are proven, and the outcome needs a listed reviewed entry.
+  if (!all && (!ordered || !rest.includes(oid))) return { code: "OUTPUT_LIMIT", reason: "REFLOG_SCAN_ENTRIES" };
+  const named = all ? gone : gone.slice(0, last + 1 - rest.length);
   // Data-model §8: the `git stash store` remedy of each removed entry. It is null for a WSL Git (O-17).
-  const removed = gone.map((x) => ({ oid: x, command: r.remedy("& {git} --no-lazy-fetch -C {root} stash store {oid}", { oid: { kind: "commitId", text: x } }) }));
-  return { value: { removed, exact: gone.length === 1 && gone[0] === oid && Bun.deepEquals(rest, minus(now, was).rest) } };
+  const removed = named.map((x) => ({ oid: x, command: r.remedy("& {git} --no-lazy-fetch -C {root} stash store {oid}", { oid: { kind: "commitId", text: x } }) }));
+  return { value: { removed, exact: named.length === 1 && named[0] === oid && ordered } };
 }
 
 registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {

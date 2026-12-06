@@ -5,10 +5,13 @@
 // Seam: `stashCheckpoint` (`workbench-review.ts` `WorkbenchContext`). The oracle is the same Git steps on a copy.
 
 import { describe, expect } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { REFLOG_SCAN_ENTRIES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { git, withService } from "./hunk-harness";
-import { caseTest, type Capability } from "./service-harness";
+import { git, gitPathOf, gitText, withService } from "./hunk-harness";
+import { caseTest, type Capability, type RegistrationResult, type ServiceResponse } from "./service-harness";
 import { approved, copyOf, dropArgs, outcome, refusal, removedItem, review, reviewed, run, push, stashed, stashOids, stateOf, steps, SUCCEEDED, WITH_EFFECTS } from "./stash-harness";
 
 for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -18,6 +21,69 @@ const TASK = "T042";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
 const DROP = (stash: string) => ({ action: "stash-drop", stash });
+const ZERO = "0".repeat(40);
+
+// `count` new entries with the parents of `like`, from one fast-import run, oldest first. 10,000 `stash store` runs take too long (pattern `stash-list.test.ts`).
+function fillers(repo: string, like: string, count: number): string[] {
+  const [, ...parents] = gitText(repo, ["--no-replace-objects", "rev-list", "--parents", "-n", "1", like]).trim().split(" ");
+  let stream = "";
+  for (let k = 1; k <= count; k++) {
+    const message = `filler ${k}`;
+    stream += `commit refs/fixture/w\nmark :${k}\ncommitter A U Thor <a@example.com> ${1_700_000_000 + k} +0000\ndata ${message.length}\n${message}\nfrom ${parents[0]}\n${parents
+      .slice(1)
+      .map((p) => `merge ${p}\n`)
+      .join("")}\n`;
+  }
+  const marks = `${dirname(repo)}/marks.txt`;
+  git(repo, ["fast-import", "--quiet", `--export-marks=${marks}`], { input: Buffer.from(stream) });
+  git(repo, ["update-ref", "-d", "refs/fixture/w"]);
+  const oids = new Map(readFileSync(marks, "latin1").trim().split("\n").map((l) => l.split(" ") as [string, string]));
+  return Array.from({ length: count }, (_, k) => oids.get(`:${k + 1}`)!);
+}
+
+// Writes the `refs/stash` reflog with `oids`, oldest first, and points `refs/stash` at the last one.
+function writeStash(repo: string, oids: readonly string[]): void {
+  let old = ZERO;
+  let text = "";
+  for (const [k, oid] of oids.entries()) {
+    text += `${old} ${oid} A U Thor <a@example.com> ${1_700_000_000 + k} +0000\tOn main: entry ${k}\n`;
+    old = oid;
+  }
+  const log = gitPathOf(repo, "logs/refs/stash");
+  mkdirSync(dirname(log), { recursive: true });
+  writeFileSync(log, text);
+  writeFileSync(gitPathOf(repo, "refs/stash"), `${old}\n`);
+}
+
+// Runs the Drop of `target` with Git's own `push` of each of `writes` at the before-drop seam. The oracle runs the same Git steps on a copy.
+async function seamDrop(name: string, repo: string, target: string, position: number, writes: readonly string[]) {
+  let writer: (() => void) | null = null;
+  let seen = null as { r: RegistrationResult; response: ServiceResponse<unknown>; cause: string | undefined } | null;
+  await withService(
+    {
+      name,
+      stashCheckpoint: () => {
+        writer?.();
+        writer = null;
+      },
+    },
+    async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, DROP(target));
+      const c = copyOf(repo);
+      for (const w of writes) push(c, w);
+      git(c, ["--no-replace-objects", "stash", "drop", "--quiet", `refs/stash@{${position}}`]);
+      writer = () => writes.forEach((w) => push(repo, w));
+      const from = service.runner.calls.length;
+      const response = await run(service, r, rv.workbenchToken);
+      const entry = service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined;
+      expect(steps(service, from)).toEqual([dropArgs(position)]);
+      expect(stateOf(repo)).toEqual(stateOf(c));
+      seen = { r, response, cause: entry?.cause };
+    },
+  );
+  return seen!;
+}
 
 describe("stash drop races (T042)", () => {
   // Plan.md D15 control mutation 1 (drop at the reviewed position) turns this case red.
@@ -93,5 +159,57 @@ describe("stash drop races (T042)", () => {
         expect(stateOf(repo)).toEqual(stateOf(c));
       },
     );
+  }, TIMEOUT_MS);
+
+  // Plan.md D8 known limit (decision 2026-12-05, O-28), as the Pop case at `stash-apply.test.ts` and the Create branch case at `stash-branch.test.ts`.
+  caseTest("T086", "plan.md D8 step 4: another writer pushes an entry at the before-drop seam, so the drop at position 0 removes it and the reviewed entry stays; the run gives failed-with-effects with an empty removed list and reviewedRemoved false, as Git's own steps on a copy", SHELL, async () => {
+    const repo = stashed("t086-zero", ["reviewed"]);
+    const [target] = stashOids(repo) as [string];
+    const { response } = await seamDrop("t086-zero", repo, target, 0, ["newer"]);
+    expect(stashOids(repo)).toEqual([target]);
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [], reviewedRemoved: false } });
+  }, TIMEOUT_MS);
+});
+
+// Plan.md D3 and D8 step 3: the after list holds the newest REFLOG_SCAN_ENTRIES records only.
+describe("stash drop with more than REFLOG_SCAN_ENTRIES entries (T086)", () => {
+  // Decision E1 (2026-12-06): two pushes at the seam move the oldest step-1 entry out of the after list.
+  caseTest("T086", "plan.md D8 step 3: two pushes at the before-drop seam make the drop at position 1 remove a pushed entry and move the oldest step-1 entry out of the bounded after list; the run does not name that entry and gives no remedy for it; the reviewed entry stays", SHELL, async () => {
+    const repo = stashed("t086-bound", ["reviewed", "top"]);
+    const [top, target] = stashOids(repo) as [string, string];
+    const below = fillers(repo, target, REFLOG_SCAN_ENTRIES - 2);
+    writeStash(repo, [...below, target, top]);
+    const { response } = await seamDrop("t086-bound", repo, target, 1, ["p1", "p2"]);
+    expect(stashOids(repo).length).toBe(REFLOG_SCAN_ENTRIES + 1);
+    expect(stashOids(repo).at(-1)).toBe(below[0]);
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [], reviewedRemoved: false } });
+  }, TIMEOUT_MS);
+
+  caseTest("T086", "plan.md D8 step 3: two pushes at the before-drop seam make the drop at position 2 remove the newest step-1 entry and move the oldest step-1 entry out of the bounded after list; the run names only the newest step-1 entry with its remedy", SHELL, async () => {
+    const repo = stashed("t086-partial", ["reviewed", "mid", "top"]);
+    const [top, mid, target] = stashOids(repo) as [string, string, string];
+    const below = fillers(repo, target, REFLOG_SCAN_ENTRIES - 3);
+    writeStash(repo, [...below, target, mid, top]);
+    const { r, response } = await seamDrop("t086-partial", repo, target, 2, ["p1", "p2"]);
+    expect(stashOids(repo).at(-1)).toBe(below[0]);
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [removedItem(r, top)], reviewedRemoved: false } });
+  }, TIMEOUT_MS);
+
+  caseTest("T086", "plan.md D8 step 3: two pushes at the before-drop seam move the reviewed entry, the oldest step-1 entry, out of the bounded after list; no read proves whether it left, so the run gives unknown with the cause OUTPUT_LIMIT", SHELL, async () => {
+    const repo = stashed("t086-unproven", ["reviewed"]);
+    const [target] = stashOids(repo) as [string];
+    writeStash(repo, [target, ...fillers(repo, target, REFLOG_SCAN_ENTRIES - 1)]);
+    const { response, cause } = await seamDrop("t086-unproven", repo, target, REFLOG_SCAN_ENTRIES - 1, ["p1", "p2"]);
+    expect(stashOids(repo).at(-1)).toBe(target);
+    expect({ ...outcome(response), cause, result: response.result }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", cause: "OUTPUT_LIMIT", result: { action: "stash-drop" } });
+  }, TIMEOUT_MS);
+
+  // Plan.md D8 step 3: a record below every step-1 entry proves that the after list holds each step-1 entry that stays.
+  caseTest("T086", "plan.md D8 step 3: with no other writer, the drop at position 1 of a list with more than REFLOG_SCAN_ENTRIES entries removes only the reviewed entry; the run succeeds with removed [OID]", SHELL, async () => {
+    const repo = stashed("t086-plain", ["reviewed", "top"]);
+    const [top, target] = stashOids(repo) as [string, string];
+    writeStash(repo, [...fillers(repo, target, REFLOG_SCAN_ENTRIES), target, top]);
+    const { r, response } = await seamDrop("t086-plain", repo, target, 1, []);
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-drop", removed: [removedItem(r, target)], reviewedRemoved: true } });
   }, TIMEOUT_MS);
 });

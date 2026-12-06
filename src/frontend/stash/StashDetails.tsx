@@ -4,7 +4,7 @@
 import { useId, useState } from "react";
 import { ChangedFilesList, ChangesDiff, useCommitChanges, type CommitChangesModel, type CommitChangesProps, type HistoryPanes, type ViewSource } from "../history/CommitChanges";
 import { relativeDate } from "../blame/blame-time";
-import { CommitLink, DETAILS_WIDTH, LOCAL_DATE, shortId } from "../history/CommitDetails";
+import { CommitLink, DETAILS_WIDTH, isoText, LOCAL_DATE, shortId } from "../history/CommitDetails";
 import type { Profile } from "../layout/profiles";
 import type { Inspection } from "../state/history-view";
 import type { StashEntry, StashViews } from "./StashesGroup";
@@ -89,7 +89,9 @@ export function StashDetails({ entry, views, inspections, profile, panes, onPane
             {entry.author.name} &lt;{entry.author.email}&gt;
           </dd>
           <dt className="text-muted-text">{DETAILS.dateLabel}</dt>
-          <dd className="num">{DETAILS.date(LOCAL_DATE.format(entry.time * 1000), relativeDate(entry.time, Date.now()))}</dd>
+          <dd className="num">
+            <time dateTime={isoText(entry.time)}>{DETAILS.date(LOCAL_DATE.format(entry.time * 1000), relativeDate(entry.time, Date.now()))}</time>
+          </dd>
           <dt className="text-muted-text">{DETAILS.parents}</dt>
           <dd>
             <ol className="flex flex-col items-start gap-1">

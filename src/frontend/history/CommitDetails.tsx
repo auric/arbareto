@@ -23,7 +23,7 @@ export const INVALID_UTF8_TEXT = "Some bytes of this commit are not valid UTF-8 
 /** The time in the local time zone and the system locale, to the minute. */
 export const LOCAL_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 // `date` and `committerDate` are times in seconds (contract §3).
-const isoText = (seconds: number) => new Date(seconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+export const isoText = (seconds: number) => new Date(seconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** Copy message copies the subject, a blank line, and the body. A commit without a body copies the subject. */
 export const messageText = (row: Pick<HistoryRow, "subject" | "body">) => (row.body === "" ? row.subject : `${row.subject}\n\n${row.body}`);

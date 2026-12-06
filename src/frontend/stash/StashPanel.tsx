@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Archive02Icon } from "@hugeicons/core-free-icons";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type InputHTMLAttributes } from "react";
 import { MERGE_MESSAGE_BYTES } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText } from "../branches/texts";
@@ -98,7 +98,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const [review, setReview] = useState<{ key: string; value: Review } | null>(null);
   // A refused Stash review shows apart from the open review, so Stash stays available for the next try. An option change clears it.
   const [failure, setFailure] = useState<{ key: string; value: Review } | null>(null);
-  // T-1 shows after a Stash press that did not run. The next review start clears it.
+  // T-1 shows after a Stash press that did not run. Only the next Stash press or option change clears it, not a new repository generation.
   const [checkChanged, setCheckChanged] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const ids = { message: useId(), hint: useId() };
@@ -123,7 +123,6 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const repositoryId = target?.repositoryId ?? null;
   const generation = target?.repositoryGeneration ?? null;
   useEffect(() => {
-    setCheckChanged(false);
     const mine = ++seq.current;
     void latest.current(JSON.parse(key) as Push)?.then((response) => {
       if (mine === seq.current) setReview({ key, value: reviewOf(response) });
@@ -133,6 +132,8 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const shown = review?.key === key ? review.value : null;
   const messageReason = new TextEncoder().encode(message).length > MERGE_MESSAGE_BYTES ? PANEL["message-size"] : null;
   const reason = blockedReason ?? (shown === null ? INTEGRATE.pending : (shown.refusal ?? messageReason));
+  // T-1 asks for another press, so it shows only while Stash can run.
+  const changedNote = checkChanged && reason === null;
 
   // One Stash at a time: a second Ctrl+Enter during the review sends nothing.
   const busy = useRef(false);
@@ -183,6 +184,10 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const inTheWay = (failed ?? shown)?.inTheWay ?? null;
   const failureText = failed?.refusal ?? null;
   const notWithStaged = staged ? PANEL.notWithStaged : null;
+  const option = (set: (checked: boolean) => void) => (event: ChangeEvent<HTMLInputElement>) => {
+    setCheckChanged(false);
+    set(event.target.checked);
+  };
   return (
     <DockedPanel title={PANEL.heading} icon={Archive02Icon} closeLabel={PANEL.close} primary={{ label: PANEL.stash, reason, quiet: operationRunning, onRun: () => void run() }} opener={opener} onClose={onClose}>
       <div data-slot="stash-panel" className="flex flex-col gap-2">
@@ -204,23 +209,23 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
           </span>
         </div>
         <div role="group" aria-label={PANEL.options} className="flex flex-col gap-1">
-          <Option label={PANEL.includeUntracked} note={notWithStaged} disabled={staged} checked={includeUntracked} onChange={(event) => setIncludeUntracked(event.target.checked)} />
-          <Option label={PANEL.keepIndex} note={notWithStaged} disabled={staged} checked={keepIndex} onChange={(event) => setKeepIndex(event.target.checked)} />
+          <Option label={PANEL.includeUntracked} note={notWithStaged} disabled={staged} checked={includeUntracked} onChange={option(setIncludeUntracked)} />
+          <Option label={PANEL.keepIndex} note={notWithStaged} disabled={staged} checked={keepIndex} onChange={option(setKeepIndex)} />
           <Option
             label={PANEL.staged}
             note={staged ? PANEL.stagedNote : null}
             checked={staged}
-            onChange={(event) => {
+            onChange={option((checked) => {
               // FR-012: the staged option clears the two others.
-              setStaged(event.target.checked);
+              setStaged(checked);
               setIncludeUntracked(false);
               setKeepIndex(false);
-            }}
+            })}
           />
         </div>
         {/* The region stays mounted, so a screen reader reads a changed note (T088). */}
-        <div role="status" className={notes || checkChanged ? "flex flex-col gap-2" : "sr-only"}>
-          {checkChanged ? <p>{PANEL.checkChanged}</p> : null}
+        <div role="status" className={notes || changedNote ? "flex flex-col gap-2" : "sr-only"}>
+          {changedNote ? <p>{PANEL.checkChanged}</p> : null}
           {plan?.submodules === true ? <p className="text-muted-text">{PANEL.submodules}</p> : null}
           {plan !== null && plan.ignoredReplaced > 0 ? <p className="text-muted-text">{PANEL.ignoredReplaced(plan.ignoredReplaced)}</p> : null}
         </div>

@@ -23,7 +23,6 @@ mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
 const { LOCAL_DATE } = await import("../../src/frontend/history/CommitDetails");
-const { relativeDate } = await import("../../src/frontend/blame/blame-time");
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -409,9 +408,19 @@ describe("details of a selected entry (spec FR-009, FR-010; plan.md D5, U-3 opti
     const box = document.querySelector('[data-slot="stash-details"] dl')!;
     const labels = [...box.querySelectorAll("dt")].map((d) => text(d));
     const values = Object.fromEntries([...box.querySelectorAll("dt")].map((d) => [text(d), d.nextElementSibling as HTMLElement]));
-    const date = `${LOCAL_DATE.format(STASH_0.time * 1000)} (${relativeDate(STASH_0.time, Date.now())})`;
+    // The relative part depends on the clock, so the case checks the absolute part and the form only.
+    const date = text(values.Date!);
+    const absolute = `${LOCAL_DATE.format(STASH_0.time * 1000)} (`;
     const links = [...values.Parents!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect([labels, text(values.Author!), text(values.Date!), links, text(values.Parents!).includes(I0.slice(0, 12))]).toEqual([["Entry", "ID", "Author", "Date", "Parents"], "A <a@example.invalid>", date, [A], true]);
+    const time = values.Date!.querySelector("time")?.getAttribute("dateTime");
+    expect([labels, text(values.Author!), date.startsWith(absolute) && date.endsWith(")"), time, links, text(values.Parents!).includes(I0.slice(0, 12))]).toEqual([
+      ["Entry", "ID", "Author", "Date", "Parents"],
+      "A <a@example.invalid>",
+      true,
+      new Date(STASH_0.time * 1000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      [A],
+      true,
+    ]);
   });
 
   test("an entry that is not stash-like shows the reason in place of the three lists", async () => {

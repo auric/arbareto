@@ -8,6 +8,7 @@ import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react
 import type { z } from "zod";
 import type { ReadStashesResult } from "../../contracts/envelope";
 import { relativeDate } from "../blame/blame-time";
+import { TERMINAL_STATES } from "../../contracts/errors";
 import { unknownReadText } from "../app/RepositoryStates";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { LOCAL_DATE } from "../history/CommitDetails";
@@ -36,8 +37,9 @@ export type StashesGroupProps = {
 
 const absoluteDate = (seconds: number) => LOCAL_DATE.format(seconds * 1000);
 /** Plan.md "Texts" N10, G-1 to G-3. `failure` is the `OUTPUT_LIMIT` reason, else the code, else the response state (`requests.ts` `onStashes`). */
+// Contract §2 `Response.code` is optional, so a response state without a code is an unknown form (G-3). G-1 shows only a code or a reason.
 const failureText = (failure: string) =>
-  failure === "STASH_LISTING_BYTES" ? GROUP.listingBytes : failure === "HISTORY_PARENTS_PER_COMMIT" ? GROUP.parentsLimit : failure === "succeeded" ? unknownReadText("The stash list") : GROUP.readFailed(failure);
+  failure === "STASH_LISTING_BYTES" ? GROUP.listingBytes : failure === "HISTORY_PARENTS_PER_COMMIT" ? GROUP.parentsLimit : (TERMINAL_STATES as readonly string[]).includes(failure) ? unknownReadText("The stash list") : GROUP.readFailed(failure);
 
 /** The row of an entry: the same OID at the same position, else the first row with the OID, else -1. */
 export function rowOf(entries: StashEntry[], shown: { oid: string; position: number }): number {

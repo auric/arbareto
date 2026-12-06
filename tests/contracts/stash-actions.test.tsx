@@ -196,12 +196,12 @@ describe("Ctrl+Enter on the confirm button (gap 7, plan.md M8)", () => {
 function panel() {
   const d = double();
   const state = { closed: 0, texts: [] as unknown[] };
-  function Harness() {
+  function Harness({ generation = 1 }: { generation?: number }) {
     const [open, setOpen] = useState(true);
     return open ? (
       <StashPanel
         bridge={d.bridge as never}
-        target={{ repositoryId: "A", repositoryGeneration: 1 }}
+        target={{ repositoryId: "A", repositoryGeneration: generation }}
         blockedReason={null}
         operationRunning={false}
         onOperation={(op) => void state.texts.push(op.texts)}
@@ -327,6 +327,34 @@ describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-0
     expect([before, shown, cleared]).toEqual([[false, true], [true, false, 0], false]);
   });
 
+  test("T-1: a new repository generation keeps the notice (review MEDIUM-1)", async () => {
+    const p = panel();
+    const rerender = await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    const shown = text(region()).includes(T1);
+    await rerender(<p.Harness generation={2} />);
+    await settle();
+    const during = text(region()).includes(T1);
+    await answer(p.reviews[2], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    expect([shown, during, text(region()).includes(T1), p.reviews.length]).toEqual([true, true, true, 3]);
+  });
+
+  test("T-1 does not show next to a refusal, and shows again when Stash can run (review LOW-S2)", async () => {
+    const p = panel();
+    const rerender = await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await stashByButton();
+    await answer(p.reviews[1], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    await rerender(<p.Harness generation={2} />);
+    await answer(p.reviews[2], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-staged" } });
+    const refused = [text(region()).includes(T1), text().includes("No staged change to stash.")];
+    await rerender(<p.Harness generation={3} />);
+    await answer(p.reviews[3], reviewed({ submodules: false, ignoredReplaced: 1 }));
+    expect([refused, text(region()).includes(T1)]).toEqual([[false, true], true]);
+  });
+
   test("T-1: an option change during the Stash review shows the notice; the next option change clears it", async () => {
     const p = panel();
     await render(<p.Harness />);
@@ -335,9 +363,12 @@ describe("StashPanel: Stash runs only on the shown plan (T088, plan.md D10, FR-0
     const box = () => [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
     await click(box());
     await answer(p.reviews[1], reviewed(PUSH_PLAN));
-    const shown = [text(region()).includes(T1), p.runs.length];
+    // T-1 shows once the open review of the new options allows Stash.
+    const pending = text(region()).includes(T1);
+    await answer(p.reviews[2], reviewed(PUSH_PLAN));
+    const shown = [pending, text(region()).includes(T1), p.runs.length];
     await click(box());
-    expect([shown, text(region()).includes(T1)]).toEqual([[true, 0], false]);
+    expect([shown, text(region()).includes(T1)]).toEqual([[false, true, 0], false]);
   });
 
   test("an option change during the Stash review keeps the newer open review", async () => {
@@ -397,7 +428,7 @@ describe("StashesGroup (review finding 9, gap 6)", () => {
 
   test("gap 6: N10, G-1 with the code, G-2, and G-3 show as the failure of a read without a list", async () => {
     const shown: string[] = [];
-    for (const failure of ["STASH_LISTING_BYTES", "GIT_FAILED", "HISTORY_PARENTS_PER_COMMIT", "succeeded"]) {
+    for (const failure of ["STASH_LISTING_BYTES", "GIT_FAILED", "HISTORY_PARENTS_PER_COMMIT", "succeeded", "failed"]) {
       await render(<StashesGroup list={{ failure }} rowHeight={22} />);
       shown.push([...document.querySelectorAll('[role="alert"]')].map((a) => text(a)).join("|"));
       for (const unmount of unmounts.splice(0)) await unmount();
@@ -406,6 +437,8 @@ describe("StashesGroup (review finding 9, gap 6)", () => {
       "The stash list is larger than this version can show.",
       "Arbareto cannot read the stash list: GIT_FAILED.",
       "A stash entry has more than 64 parents. Arbareto reads at most 64 parents of a commit.",
+      "The stash list did not load: the result has an unknown form.",
+      // Contract §2: `code` is optional, so a failed response without a code is an unknown form, not G-1.
       "The stash list did not load: the result has an unknown form.",
     ]);
   });

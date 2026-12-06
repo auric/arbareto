@@ -234,7 +234,7 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
   // Contract Δ3 `readSubmoduleChange`: `record` is the `fileId` of the retained listing of this view, commit, and parent.
   const source = selected?.kind === "submodule" && result !== null ? { kind: "commit" as const, viewId: result.viewId, oid: result.oid, parent: index, record: selected.fileId } : null;
   const change = useSubmoduleChange(submodules, source, null);
-  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change };
+  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules };
 }
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
@@ -249,7 +249,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     if (response?.state === "succeeded") chosen.done?.();
   }
   const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} />;
-  const diff = <ChangesDiff model={model} onBlame={onBlame} submodules={submodules} revert={revert} />;
+  const diff = <ChangesDiff model={model} onBlame={onBlame} revert={revert} />;
   // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
   const treeStop = () => {
     const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
@@ -456,11 +456,11 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
   );
 }
 
-export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "submodules" | "revert"> & { model: CommitChangesModel };
+export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert"> & { model: CommitChangesModel };
 
 /** Feature 015 plan.md D5: the diff region of the selected file. Without `revert`, the diff has no hunk action and no line selection. */
-export function ChangesDiff({ model, onBlame, submodules, revert }: ChangesDiffProps) {
-  const { result, file, selected, listing, reviewing, setConfirm, change } = model;
+export function ChangesDiff({ model, onBlame, revert }: ChangesDiffProps) {
+  const { result, file, selected, listing, reviewing, setConfirm, change, submodules } = model;
   async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
     if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
     const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));

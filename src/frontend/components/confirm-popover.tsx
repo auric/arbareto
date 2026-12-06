@@ -31,10 +31,12 @@ export type ConfirmPopoverProps = {
    * Omit it while the action can run.
    */
   unavailable?: { reason: string | null };
+  /** The key of the confirm button. The label shows its text, and `aria-keyshortcuts` names it, as `DockedPanel` does. */
+  keys?: { aria: string; text: string };
 };
 
 /** A modal Base UI popover next to its row. Cancel has the first focus. */
-export function ConfirmPopover({ open, anchor, title, children, confirmLabel, cancelLabel = "Cancel", danger = false, onConfirm, onCancel, initialFocus, finalFocus, unavailable }: ConfirmPopoverProps) {
+export function ConfirmPopover({ open, anchor, title, children, confirmLabel, cancelLabel = "Cancel", danger = false, onConfirm, onCancel, initialFocus, finalFocus, unavailable, keys }: ConfirmPopoverProps) {
   const cancel = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
   const reason = unavailable?.reason ?? null;
@@ -67,9 +69,10 @@ export function ConfirmPopover({ open, anchor, title, children, confirmLabel, ca
                   disabled={unavailable !== undefined}
                   focusableWhenDisabled
                   aria-describedby={reason === null ? undefined : reasonId}
+                  aria-keyshortcuts={keys?.aria}
                   onClick={unavailable === undefined ? onConfirm : undefined}
                 >
-                  {confirmLabel}
+                  {keys === undefined ? confirmLabel : `${confirmLabel} (${keys.text})`}
                 </Button>
               )}
             </div>

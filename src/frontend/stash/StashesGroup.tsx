@@ -16,8 +16,8 @@ import { GROUP } from "./texts";
 // shortcut: plain rows, at most REFLOG_SCAN_ENTRIES (10,000). Virtualize like `ReferencesSidebar.tsx` if R15 misses budget B7 (plan.md D10).
 
 export type StashEntry = Extract<z.infer<typeof ReadStashesResult>, { entries: unknown }>["entries"][number];
-/** The last `readStashes` result that the group shows (data-model §10). Task T059 fills it (plan.md D3). */
-export type StashList = { entries: StashEntry[]; complete: boolean } | { limit: "STASH_LISTING_BYTES" };
+/** The last `readStashes` result that the group shows (data-model §10), or the code of a failed read (`OUTPUT_LIMIT` gives its reason). Task T059 fills it (plan.md D3). */
+export type StashList = { entries: StashEntry[]; complete: boolean } | { failure: string };
 
 export type StashesGroupProps = {
   /** Null until the first `readStashes` result. */
@@ -33,19 +33,29 @@ export type StashesGroupProps = {
 
 const absoluteDate = (seconds: number) => LOCAL_DATE.format(seconds * 1000);
 
+/** The row of the selected entry: the same OID at the same position, else the first row with the OID, else the old position within the list. */
+function indexOf(entries: StashEntry[], active: { oid: string; position: number } | null): number {
+  if (active === null) return 0;
+  const exact = entries.findIndex((e) => e.oid === active.oid && e.position === active.position);
+  const same = exact >= 0 ? exact : entries.findIndex((e) => e.oid === active.oid);
+  return same >= 0 ? same : Math.min(active.position, Math.max(0, entries.length - 1));
+}
+
 export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: StashesGroupProps) {
   const ids = { heading: useId(), row: useId() };
   const [expanded, setExpanded] = useState(true);
-  const [active, setActive] = useState(0);
+  // An OID can show more than once (data-model §2), so the selection keeps the OID and the position. A refresh can move the entry.
+  const [active, setActive] = useState<{ oid: string; position: number } | null>(null);
   const entries = list !== null && "entries" in list ? list.entries : [];
-  const at = Math.min(active, Math.max(0, entries.length - 1));
+  const at = indexOf(entries, active);
   const rowId = (index: number) => `${ids.row}-${index}`;
   const now = Date.now();
 
   function select(index: number) {
-    setActive(index);
     const entry = entries[index];
-    if (entry !== undefined) onSelect?.(entry);
+    if (entry === undefined) return;
+    setActive({ oid: entry.oid, position: entry.position });
+    onSelect?.(entry);
   }
   function openMenu(index: number, byKey: boolean) {
     const anchor = document.getElementById(rowId(index));
@@ -95,11 +105,13 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
           </span>
         )}
       </button>
-      {/* Plan.md "Texts" holds no text for a failed read or for the other two limit reasons, so the group then shows no body. */}
+      {/* Plan.md "Texts" holds only N10 for a failed read. Another failure shows no body until texts G-1 to G-3 are approved. */}
       {!expanded || list === null ? null : !("entries" in list) ? (
-        <p role="alert" className="px-2">
-          {GROUP.listingBytes}
-        </p>
+        list.failure === "STASH_LISTING_BYTES" ? (
+          <p role="alert" className="px-2">
+            {GROUP.listingBytes}
+          </p>
+        ) : null
       ) : entries.length === 0 ? (
         <p className="px-2 text-muted-text">{GROUP.empty}</p>
       ) : (

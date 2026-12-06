@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 015 T057 (WP6 fix pass): `useStashActions`, `StashPanel`, and `StashesGroup` with a bridge double whose reviews wait for the test.
+// Plan.md D6 to D8, D10, D15, M8; data-model §6. Expected texts are plan.md "Texts", word for word. The cases compare strings, booleans, and counts only.
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, useState, type ReactNode } from "react";
+import { registerDom } from "../dom";
+import { printOrigin } from "../origin";
+import { click, press, settle, text } from "./sync-fake";
+
+printOrigin("../../src/frontend/stash/StashActions.tsx", import.meta.dir);
+printOrigin("../../src/frontend/stash/StashPanel.tsx", import.meta.dir);
+printOrigin("../../src/frontend/stash/StashesGroup.tsx", import.meta.dir);
+printOrigin("../../src/frontend/components/confirm-popover.tsx", import.meta.dir);
+registerDom();
+const { createRoot } = await import("react-dom/client");
+const { useStashActions } = await import("../../src/frontend/stash/StashActions");
+const { StashPanel } = await import("../../src/frontend/stash/StashPanel");
+const { StashesGroup } = await import("../../src/frontend/stash/StashesGroup");
+type Options = Parameters<typeof useStashActions>[0];
+type List = NonNullable<Options["list"]>;
+
+const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
+const W1 = "f0f0f0f0f0f0".padEnd(40, "8");
+const W2 = "a0a0a0a0a0a0".padEnd(40, "a");
+const H = "1b7e5c3d9a20".padEnd(40, "3");
+const author = { name: "A", email: "a@example.invalid" };
+const entry = (oid: string, position: number, message: string) => ({ oid, position, selector: `stash@{${position}}`, message, invalidUtf8: false, time: 1_700_000_000 - position * 3600, parents: [H, oid.replace(/./, "9")], author });
+const ENTRIES = [entry(W0, 0, "On main: Try the new parser"), entry(W1, 1, "WIP on main: Update the guide"), entry(W2, 2, "On main: Old idea")];
+const LIST: List = { entries: ENTRIES, complete: true };
+
+type Reply = { requestId: string; state: string; code?: string; result?: unknown };
+type Pending = { payload: Record<string, unknown>; resolve(reply: Reply): void };
+const reviewed = (plan: Record<string, unknown>): Reply => ({ requestId: "r", state: "succeeded", result: { workbenchToken: "token", plan } });
+
+function double() {
+  const reviews: Pending[] = [];
+  const runs: unknown[] = [];
+  const bridge = {
+    reviewWorkbench: (_target: unknown, payload: Record<string, unknown>) => new Promise<Reply>((resolve) => reviews.push({ payload, resolve })),
+    runWorkbench: async (_target: unknown, payload: unknown) => {
+      runs.push(payload);
+      return { requestId: "run", state: "succeeded", result: { removed: [{ oid: W1, command: null }], reviewedRemoved: true } };
+    },
+  };
+  return { reviews, runs, bridge };
+}
+async function answer(pending: Pending | undefined, reply: Reply) {
+  if (pending === undefined) throw new Error("no pending review");
+  await act(async () => pending.resolve(reply));
+  await settle();
+}
+async function type(element: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
+const buttonText = (start: string) => [...document.querySelectorAll("button")].map((b) => text(b)).filter((t) => t.startsWith(start));
+const buttonNamed = (start: string) => [...document.querySelectorAll("button")].find((b) => text(b).startsWith(start))!;
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const unmount of unmounts.splice(0)) await unmount();
+});
+async function render(node: ReactNode) {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  await act(async () => root.render(node));
+  unmounts.push(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+  await settle();
+  return (next: ReactNode) => act(async () => root.render(next));
+}
+
+// ---- useStashActions ----
+
+type Api = ReturnType<typeof useStashActions>;
+function actions(fields: Partial<Options> = {}) {
+  const d = double();
+  const state = { api: null as Api | null, target: { repositoryId: "A", repositoryGeneration: 1 }, notices: [] as unknown[], outcomes: [] as string[] };
+  function Harness({ repositoryId, blockedReason = null, blockedRunning = false }: { repositoryId: string; blockedReason?: string | null; blockedRunning?: boolean }) {
+    state.api = useStashActions({
+      bridge: d.bridge as never,
+      target: () => state.target,
+      repositoryId,
+      list: LIST,
+      blockedReason,
+      blockedRunning,
+      onOperation: (op) => void (op.outcome === undefined ? undefined : state.outcomes.push(op.outcome)),
+      onNotice: (node) => void (node === null ? undefined : state.notices.push(node)),
+      workbench: { ended: () => {} },
+      ...fields,
+    });
+    return (
+      <>
+        <div id="stash-anchor" />
+        {state.api.overlays}
+      </>
+    );
+  }
+  return { ...d, state, Harness };
+}
+const anchor = () => document.getElementById("stash-anchor")!;
+async function select(api: Api, label: string) {
+  const group = api.historyGroup(W0, anchor(), () => {});
+  const item = group === null ? undefined : ("items" in group ? group.items : group).find((i) => i.label === label);
+  if (item === undefined) throw new Error(`no item ${label}`);
+  await act(async () => item.onSelect());
+  await settle();
+}
+
+describe("useStashActions (review findings 2 to 5 and 8)", () => {
+  test("finding 2: the Drop dialog and the outcome read the reviewed plan, not the cached list", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    await act(async () => a.state.api!.drop(ENTRIES[1]!, anchor()));
+    expect(a.reviews.length).toBe(1);
+    await answer(a.reviews[0], reviewed({ selector: "stash@{0}", message: "Reviewed message" }));
+    const body = text();
+    expect([body.includes("Drop stash@{0}?"), body.includes("Drop stash@{1}?"), body.includes("Reviewed message"), body.includes(ENTRIES[1]!.message)]).toEqual([true, false, true, false]);
+    await click(buttonNamed("Drop stash"));
+    expect(a.runs.length).toBe(1);
+    expect(a.state.outcomes.at(-1)).toBe(`Dropped stash@{0} (${W1.slice(0, 12)}).`);
+  });
+
+  test("finding 3: an edit of the name drops the pending review of the old name", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    await select(a.state.api!, "Create branch from stash…");
+    const field = document.querySelector<HTMLInputElement>("input:not([type])")!;
+    await type(field, "one");
+    await click(buttonNamed("Create branch"));
+    expect(a.reviews.map((r) => r.payload.name)).toEqual(["one"]);
+    await type(field, "two");
+    await answer(a.reviews[0], reviewed({ selector: "stash@{0}", message: "m", start: H }));
+    expect(a.runs.length).toBe(0);
+  });
+
+  test("finding 4: a late Drop review of repository A opens nothing over repository B", async () => {
+    const a = actions();
+    const rerender = await render(<a.Harness repositoryId="A" />);
+    await act(async () => a.state.api!.drop(ENTRIES[1]!, anchor()));
+    a.state.target = { repositoryId: "B", repositoryGeneration: 1 };
+    await rerender(<a.Harness repositoryId="B" />);
+    await answer(a.reviews[0], reviewed({ selector: "stash@{1}", message: "m" }));
+    expect(text().includes("Drop stash@{1}?")).toBe(false);
+  });
+
+  test("finding 5: opening Create branch drops a pending Drop review", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    await act(async () => a.state.api!.drop(ENTRIES[0]!, anchor()));
+    await select(a.state.api!, "Create branch from stash…");
+    await answer(a.reviews[0], reviewed({ selector: "stash@{0}", message: "m" }));
+    expect([text().includes("Drop stash@{0}?"), text().includes("Create branch from stash@{0}")]).toEqual([false, true]);
+  });
+
+  test("finding 8: Delete while a mutation runs shows no notice; another block reason shows", async () => {
+    const running = actions();
+    await render(<running.Harness repositoryId="A" blockedReason="Running" blockedRunning />);
+    await act(async () => running.state.api!.drop(ENTRIES[0]!, anchor()));
+    const blocked = actions();
+    await render(<blocked.Harness repositoryId="A" blockedReason="Blocked" />);
+    await act(async () => blocked.state.api!.drop(ENTRIES[0]!, anchor()));
+    expect([running.state.notices.length, running.reviews.length, blocked.state.notices]).toEqual([0, 0, ["Blocked"]]);
+  });
+});
+
+describe("Ctrl+Enter on the confirm button (gap 7, plan.md M8)", () => {
+  test("Apply, Pop, and Create branch show the key and name it in aria-keyshortcuts", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    const seen: (string | null)[] = [];
+    for (const [item, label] of [["Apply", "Apply"], ["Pop", "Pop"], ["Create branch from stash…", "Create branch"]] as const) {
+      await select(a.state.api!, item);
+      const button = buttonNamed(`${label} (`);
+      seen.push(button === undefined ? null : `${text(button)}|${button.getAttribute("aria-keyshortcuts")}`);
+    }
+    expect(seen).toEqual(["Apply (Ctrl+Enter)|Control+Enter", "Pop (Ctrl+Enter)|Control+Enter", "Create branch (Ctrl+Enter)|Control+Enter"]);
+  });
+});
+
+// ---- StashPanel ----
+
+function panel() {
+  const d = double();
+  const state = { closed: 0 };
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <StashPanel
+        bridge={d.bridge as never}
+        target={{ repositoryId: "A", repositoryGeneration: 1 }}
+        blockedReason={null}
+        operationRunning={false}
+        onOperation={() => {}}
+        onEnded={() => {}}
+        opener={null}
+        onClose={() => {
+          state.closed++;
+          setOpen(false);
+        }}
+      />
+    ) : null;
+  }
+  return { ...d, state, Harness };
+}
+const PUSH_PLAN = { submodules: false, ignoredReplaced: 0 };
+
+describe("StashPanel (review findings 1, 6, and 7)", () => {
+  test("finding 1: Close during the second review cancels the Stash", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await click(buttonNamed("Stash ("));
+    expect(p.reviews.length).toBe(2);
+    await click(document.querySelector('button[aria-label="Close stash panel"]')!);
+    await answer(p.reviews[1], reviewed(PUSH_PLAN));
+    expect([p.state.closed, p.runs.length]).toEqual([1, 0]);
+  });
+
+  test("finding 6: the in-the-way list has the height limit of the popover list and names its body", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], { requestId: "r", state: "failed", code: "UNTRACKED_IN_WAY", result: { paths: ["a.txt", "b.txt"], more: 3 } });
+    const list = document.querySelector('[data-slot="stash-panel"] ul')!;
+    const label = document.getElementById(list.getAttribute("aria-labelledby") ?? "");
+    expect([list.className.includes("max-h-[160px]"), list.className.includes("overflow-y-auto"), text(label ?? document.createElement("p")), list.children.length]).toEqual([true, true, "These untracked files are in the place of tracked files:", 2]);
+  });
+
+  test("finding 7: an option change clears a refused-run message", async () => {
+    const p = panel();
+    await render(<p.Harness />);
+    await answer(p.reviews[0], reviewed(PUSH_PLAN));
+    await click(buttonNamed("Stash ("));
+    await answer(p.reviews[1], { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "nothing-staged" } });
+    const before = text().includes("No staged change to stash.");
+    const box = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((b) => text(b.parentElement!) === "Include untracked files")!;
+    await click(box);
+    expect([before, text().includes("No staged change to stash.")]).toEqual([true, false]);
+  });
+});
+
+// ---- StashesGroup ----
+
+describe("StashesGroup (review finding 9, gap 6)", () => {
+  const selected = () => [...document.querySelectorAll('[role="option"]')].filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.getAttribute("aria-label") ?? "");
+
+  test("finding 9: the selection follows its entry after a refresh moves it", async () => {
+    const rerender = await render(<StashesGroup list={LIST} rowHeight={22} />);
+    await press(document.querySelector('[role="listbox"]')!, "ArrowDown");
+    const NEW = "b0b0b0b0b0b0".padEnd(40, "b");
+    await rerender(<StashesGroup list={{ entries: [entry(NEW, 0, "On main: New"), ...ENTRIES.map((e) => entry(e.oid, e.position + 1, e.message))], complete: true }} rowHeight={22} />);
+    await settle();
+    const now = selected();
+    expect([now.length, now[0]?.startsWith("stash@{2}, WIP on main: Update the guide"), now[0]?.includes(W1)]).toEqual([1, true, true]);
+  });
+
+  test("gap 6: only STASH_LISTING_BYTES shows N10; another failed read shows no body", async () => {
+    await render(<StashesGroup list={{ failure: "STASH_LISTING_BYTES" }} rowHeight={22} />);
+    const limit = text().includes("The stash list is larger than this version can show.");
+    for (const unmount of unmounts.splice(0)) await unmount();
+    await render(<StashesGroup list={{ failure: "GIT_FAILED" }} rowHeight={22} />);
+    expect([limit, text().includes("The stash list is larger than this version can show."), document.querySelectorAll('[role="alert"]').length]).toEqual([true, false, 0]);
+  });
+});

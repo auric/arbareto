@@ -4,7 +4,6 @@
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 
 // Feature 015 plan.md "Texts" (D16, task T006), word for word. The shell owns the trust sentence (D13). `RUN_NAMES` copies the close prompt names of `close.rs`.
-// Plan.md O-28 is open: no approved text exists for a Drop removal other than the reviewed entry, or for the Pop and Create branch position-0 race.
 
 const n = (count: number) => count.toLocaleString("en-US");
 // Plan.md "Texts" singular rule (2026-12-06): a count of 1 takes the singular noun of a plural-only count text.
@@ -100,7 +99,6 @@ export const BRANCH = {
   info: (shortId: string) => `The branch starts at ${shortId}, the commit where the entry was made. Arbareto switches to it and applies the entry. The entry leaves the list after an apply without conflicts.`,
   button: "Create branch",
   "name-exists": (name: string) => `The branch ${name} exists. Use another name.`,
-  nameExistsRemedy: "Use another name.",
   "invalid-name": "Git does not accept this branch name.",
   "reserved-name": "Git reads @ as HEAD. Use another branch name.",
   "local-changes": "Create branch from stash needs a working tree without local changes. Commit or stash them first.",

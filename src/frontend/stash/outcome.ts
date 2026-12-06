@@ -10,7 +10,19 @@ const shortId = (oid: string) => oid.slice(0, 12);
 
 // Feature 015 data-model §8 and §9, plan.md D4, D6 to D8, "Texts" (Outcomes, N6 to N8, items 20 to 22), FR-018, FR-019, FR-022.
 // The outcome comes only from the response state, the code, and the typed result fields.
-// Plan.md O-28 is open. Its cells return no `outcome`, so the status bar shows its coded line ("… did not complete and left effects: …").
+// A text that names the new branch needs the proof of `head` in the result: the branch for "Created {branch}", and also the start commit for "at {short ID}".
+
+/** The values of the draft texts that await user approval (plan.md O-28, decisions 2026-12-06). Each cell names its draft ID. */
+type Pending = {
+  "R-D": [shortId: string];
+  "D-1": [shortId: string];
+  "R-P": [selector: string, count: number, shortId: string];
+  "R-B": [branch: string, selector: string, count: number, shortId: string];
+  "C-1": [branch: string, selector: string, count: number, shortId: string];
+  "K-1": [shortId: string];
+};
+/** No draft text is approved yet, so each such cell keeps the coded line of the status bar. */
+const pending = <K extends keyof Pending>(_id: K, ..._values: Pending[K]): string | undefined => undefined;
 
 export type StashAction = "stash-push" | "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch";
 
@@ -34,7 +46,7 @@ const count = (value: unknown) => (isObject(value) && typeof value.count === "nu
 const paths = (value: unknown) => (isObject(value) && Array.isArray(value.paths) ? value.paths.filter((p): p is string => typeof p === "string") : []);
 const removedOf = (value: unknown): Removed[] => (Array.isArray(value) ? value.filter((x): x is Removed => isObject(x) && typeof x.oid === "string" && (typeof x.command === "string" || x.command === null)) : []);
 
-/** The FR-022 lines of every removed entry. `lead` gives the lead of an entry with a command. */
+/** The FR-022 lines of the given removed entries. `lead` gives the lead of an entry with a command. */
 function remedies(removed: Removed[], lead: (oid: string) => string): Pick<StashOutcome, "lines" | "commands"> {
   const lines: string[] = [];
   const commands: string[] = [];
@@ -71,11 +83,15 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
   }
 
   const removed = removedOf(r.removed);
+  const told = (from: StashOutcome, outcome: string | undefined): StashOutcome => (outcome === undefined ? from : { ...from, outcome });
   if (action === "stash-drop") {
     const reviewedRemoved = r.reviewedRemoved === true;
-    const lead = (oid: string) => (oid === facts.oid || !reviewedRemoved ? OUTCOME.remedyLead : OUTCOME.removedToo(shortId(oid)));
-    // Failed with effects is O-28 (D8 step 4) or a non-zero exit with a removal. Neither has an approved status line.
-    return { ...none, ...remedies(removed, lead), ...(state === "succeeded" ? { outcome: OUTCOME.dropped(facts.selector, short) } : {}) };
+    // Plan.md O-28: "too" only when the reviewed entry left. Else each removed entry is another entry (item 20).
+    const lead = (oid: string) => (oid === facts.oid ? OUTCOME.remedyLead : reviewedRemoved ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid)));
+    const lines: StashOutcome = { ...none, ...remedies(removed, lead) };
+    if (state === "succeeded" || (state === "failed-with-effects" && reviewedRemoved)) return told(lines, OUTCOME.dropped(facts.selector, short));
+    if (state === "failed-with-effects") return told(lines, removed.length === 0 ? pending("R-D", short) : pending("D-1", short));
+    return lines;
   }
 
   const entryState = isObject(r.stash) && typeof r.stash.state === "string" ? r.stash.state : null;
@@ -87,21 +103,30 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
   const conflicted = entryState !== "kept-conflicts" ? [] : [OUTCOME.conflictedFiles, ...shown, ...(conflictedCount > shown.length ? [REFUSAL.more(conflictedCount - shown.length)] : [])];
   const branch = facts.branch ?? "";
   const differing = state === "completed-with-effects";
-  // Item 20 (O-18): another entry left and the reviewed entry stays.
-  const lead = (oid: string) => (oid !== facts.oid && differing ? OUTCOME.removedOther(shortId(oid)) : OUTCOME.remedyLead);
-  const fixes = remedies(removed, lead);
+  const dropped = entryState === "dropped";
+  // The reviewed entry gets no line, as an intended Pop (board 13). Another entry: "too" when the reviewed entry left, else item 20 (O-18).
+  const fixes = remedies(
+    removed.filter((x) => x.oid !== facts.oid),
+    (oid) => (dropped ? OUTCOME.removedToo(shortId(oid)) : OUTCOME.removedOther(shortId(oid))),
+  );
   const base: StashOutcome = { ...none, lines: [...conflicted, ...fixes.lines], commands: fixes.commands };
-  const pick = (texts: Partial<Record<"stash-apply" | "stash-pop" | "stash-branch", string>>, from: StashOutcome = base) => ({ ...from, ...(texts[action] === undefined ? {} : { outcome: texts[action] }) });
+  const pick = (texts: Partial<Record<"stash-apply" | "stash-pop" | "stash-branch", string | undefined>>, from: StashOutcome = base) => told(from, texts[action]);
+  const head = isObject(r.head) ? r.head : null;
+  const onBranch = facts.branch !== undefined && head !== null && head.state === "branch" && head.target === `refs/heads/${facts.branch}`;
+  const atStart = onBranch && facts.start !== undefined && head?.oid === facts.start;
 
   // Plan.md "Texts" lists the remedy for Drop and item 20 only, so an intended Pop or Create branch shows none (board 13).
   if (state === "succeeded") return pick({ "stash-apply": OUTCOME.applied(facts.selector, changed), "stash-pop": OUTCOME.popped(facts.selector, changed), "stash-branch": OUTCOME.branched(branch, shortId(facts.start ?? ""), facts.selector) }, none);
   // Data-model §9 removal cases (c) and (e): `kept-stash-changed` with differing effects.
   if (differing && entryState === "kept-stash-changed") return pick({ "stash-pop": OUTCOME.popListChanged(facts.selector, changed, short), "stash-branch": OUTCOME.branchListChanged(branch, facts.selector, changed, short) });
   if (state === "failed-with-effects") {
-    // No approved text: Create branch with conflicts, a partial checkout, removal case (b), and `kept-not-found` (N9 needs a Cancel fact that the result does not carry).
-    // `kept-stash-changed` here is removal case (d), O-28.
-    if (entryState === "kept-conflicts") return pick({ "stash-apply": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-pop": OUTCOME.conflicts(facts.selector, conflictedCount, short) });
-    if (entryState === "kept-failed-apply") return pick({ "stash-apply": OUTCOME.applyStopped(changed, short), "stash-pop": OUTCOME.applyStopped(changed, short), "stash-branch": OUTCOME.branchApplyStopped(branch, short) });
+    // Removal cases (b) and (f) with the reviewed entry removed.
+    if (dropped) return pick({ "stash-pop": OUTCOME.popped(facts.selector, changed), "stash-branch": atStart ? OUTCOME.branched(branch, shortId(facts.start ?? ""), facts.selector) : undefined });
+    // Removal case (d), the position-0 race (O-28), and `kept-not-found` (N9 needs a Cancel fact that the result does not carry).
+    if (entryState === "kept-stash-changed" || entryState === "kept-not-found") return pick({ "stash-pop": pending("R-P", facts.selector, changed, short), "stash-branch": onBranch ? pending("R-B", branch, facts.selector, changed, short) : undefined });
+    if (entryState === "kept-conflicts") return pick({ "stash-apply": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-pop": OUTCOME.conflicts(facts.selector, conflictedCount, short), "stash-branch": onBranch ? pending("C-1", branch, facts.selector, conflictedCount, short) : undefined });
+    if (entryState === "kept-failed-checkout") return pick({ "stash-branch": pending("K-1", short) });
+    if (entryState === "kept-failed-apply") return pick({ "stash-apply": OUTCOME.applyStopped(changed, short), "stash-pop": OUTCOME.applyStopped(changed, short), "stash-branch": onBranch ? OUTCOME.branchApplyStopped(branch, short) : undefined });
     return base;
   }
   // No effects with a non-zero Git exit (`conclude`, GIT_FAILED). Other codes keep the coded line.

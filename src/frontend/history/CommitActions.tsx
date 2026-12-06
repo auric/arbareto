@@ -276,7 +276,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   const overlays = (
     <>
-      {menu === null ? null : <CommitMenu label={MENU_NAME(menu.oid)} groups={(copy) => groups(menu, copy)} anchor={menu.anchor} pointerX={menu.pointerX} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />}
+      {menu === null ? null : <RowMenu label={MENU_NAME(menu.oid)} side="bottom" groups={(copy) => groups(menu, copy)} anchor={menu.anchor} pointerX={menu.pointerX} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />}
       {overlay?.kind === "tag" ? <TagPopover o={overlay} field={field} fieldRef={fieldRef} finalFocus={focusList(overlay.anchor)} onChange={setOverlay} onConfirm={() => confirmTag(overlay)} onCancel={close} /> : null}
       {overlay?.kind === "reset" ? (
         <ResetPopover
@@ -347,8 +347,8 @@ function pickRefusal(response: BridgeResponse, pick: boolean, branch: string): s
   return refusalText(response, branch);
 }
 
-/** The menu reads the copy helper inside the `CopyFailed` provider of the window. */
-function CommitMenu({ label, groups, anchor, pointerX, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionGroup[]; anchor: Element; pointerX: number | null; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
+/** The row menu of a list (History, Stashes group). The menu reads the copy helper inside the `CopyFailed` provider of the window. */
+export function RowMenu({ label, groups, anchor, pointerX = null, side, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionGroup[]; anchor: Element; pointerX?: number | null; side?: "bottom"; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
   const copy = useCopy();
   // Mockup default 2: a right-click anchors the menu below the row at the pointer x. A key anchors it below the row start.
   const at = useMemo(() => (pointerX === null ? anchor : { contextElement: anchor, getBoundingClientRect: () => { const row = anchor.getBoundingClientRect(); return new DOMRect(pointerX, row.top, 0, row.height); } }), [anchor, pointerX]);
@@ -356,7 +356,7 @@ function CommitMenu({ label, groups, anchor, pointerX, byKey, handoff, onClose }
   const items = groups(copy);
   const reasoned = items.some((group) => ("items" in group ? group.items : group).some((item) => item.reason != null));
   // The option is no focus target under aria-activedescendant, so the focus goes back to its list.
-  return <ActionMenu label={label} groups={items} open anchor={at} side="bottom" width={reasoned ? 320 : undefined} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor.closest<HTMLElement>('[role="listbox"]') ?? true))} onOpenChange={(next) => void (next || onClose())} />;
+  return <ActionMenu label={label} groups={items} open anchor={at} side={side} width={reasoned ? 320 : undefined} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor.closest<HTMLElement>('[role="listbox"]') ?? true))} onOpenChange={(next) => void (next || onClose())} />;
 }
 
 type PopoverParts = { field: RefObject<HTMLElement | null>; fieldRef(element: HTMLElement | null): void; finalFocus(): HTMLElement | boolean; onCancel(): void; onConfirm(): void };

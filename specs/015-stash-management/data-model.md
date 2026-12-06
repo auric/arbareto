@@ -131,7 +131,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | `stash-drop` | {removed, reviewedRemoved} |
 | `stash-branch` | {head, refs, stash: {oid, state}, changed, conflicted, removed} |
 
-`paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. `removed` lists the entries that left the list (plan D8 step 3). It is the multiset difference of the step-1 list minus the after list, in step-1 order. It is empty when no removal step ran. It is also empty after the position-0 race of plan D8, where the step removed an entry that no read saw (O-28). It holds at most `REFLOG_SCAN_ENTRIES` items. Drop, Pop, and Create branch use the same form, because each runs the D8 removal (FR-020). For Pop and Create branch, `stash.state` is `dropped` exactly when `removed` holds `stash.oid`.
+`paths` holds the first 100 paths as display text. `state` takes a `STASH_STATES` value (`envelope.ts:2068`): `dropped` or `kept-<reason>` from `STASH_KEPT_REASONS` (`errors.ts:205`: `conflicts`, `failed-apply`, `failed-checkout`, `not-found`, `stash-changed`). Apply keeps the entry by design, so WP1 adds the state `kept` for Apply. `removed` lists the entries that left the list (plan D8 step 3). It is the multiset difference of the step-1 list minus the after list, in step-1 order. It is empty when no removal step ran. It is also empty after the position-0 race of plan D8 (O-28). The reads then show every step-1 entry. It holds at most `REFLOG_SCAN_ENTRIES` items. Drop, Pop, and Create branch use the same form, because each runs the D8 removal (FR-020). For Pop and Create branch, `stash.state` is `dropped` exactly when `removed` holds `stash.oid`.
 
 `remaining` keeps only the fact that a text reads: the FR-037 outcome note reads `submodules`, the submodule record count of the fresh status read (plan D4 step 4, O-19).
 
@@ -144,7 +144,7 @@ Removal remedy item (tasks T075 and T076): each item of `removed` is {oid: Objec
 | Push | exit 0 and a new entry | no new entry ("Nothing to stash") | exit not 0 and a new entry | `refs/stash` changed by another writer |
 | Apply | exit 0, no unmerged entry | exit not 0, digest and index unchanged; or a Cancel before the apply step. A Cancel at the step gives the state `kept-failed-apply`. A Cancel in a read before it gives no state (contract Δ8). | exit not 0 with a change | |
 | Pop | Apply intended, then removal case (a) | as Apply | as Apply; or Apply intended, then removal case (b), (d), or (f) | Apply intended, then removal case (c) or (e) |
-| Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
+| Drop | removal = [oid], rest in order | list changed before the step | exit not 0 with a removal; or exit 0 and a removal other than [oid], also an empty one in the position-0 race; or a killed step that leaves `index.lock` and removes no entry. `removed` lists the entries that left. `reviewedRemoved` says whether the reviewed entry left (plan D8 step 4, O-28). | |
 | Create branch | switch and apply intended, HEAD on the new branch at H, then removal case (a) | the switch failed or did not start, and nothing changed | any step failed after the switch; or the apply is intended, then removal case (b), (d), or (f) | the apply is intended, then removal case (c) or (e) |
 
 Removal cases after an intended apply (Pop and Create branch, plan D8):
@@ -152,7 +152,7 @@ Removal cases after an intended apply (Pop and Create branch, plan D8):
 - (a) The drop exits 0. `removed` is [oid], and the rest keeps its order. State `dropped`.
 - (b) The drop exits 0. `removed` holds the oid, but another entry left too, or the order changed. State `dropped`.
 - (c) The drop exits 0. `removed` holds other entries, but not the oid (position 1 or later). State `kept-stash-changed` (O-18, "Texts" item 20).
-- (d) The drop exits 0. `removed` is empty, and the reviewed entry stays. Git removed an entry that no read saw (the position-0 race). State `kept-stash-changed` (O-28; main-session decision 2026-12-05).
+- (d) The drop exits 0. `removed` is empty, and the reviewed entry stays. The reads show every step-1 entry. The position-0 race gives this case (plan D8 known limit). State `kept-stash-changed` (O-28; main-session decision 2026-12-05).
 - (e) The plan D8 step 1 list does not hold the oid exactly once, so no drop runs. State `kept-stash-changed`.
 - (f) A Cancel before the drop, or a drop that exits non-zero. State `kept-not-found`, or `dropped` when `removed` holds the oid.
 

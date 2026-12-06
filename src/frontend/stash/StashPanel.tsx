@@ -13,7 +13,8 @@ import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { stashOutcome } from "./outcome";
-import { OUTCOME, PANEL, REFUSAL, RUN_NAMES } from "./texts";
+import { inTheWayOf, PathList, type InTheWay } from "./StashActions";
+import { OUTCOME, PANEL, RUN_NAMES } from "./texts";
 
 // Feature 015 spec FR-003, FR-011 to FR-013, FR-037, plan.md D4, D10 "Stash panel", D11, M4; data-model §5, §6, §7.
 
@@ -38,7 +39,7 @@ export type StashPanelProps = {
 
 type Push = { action: "stash-push"; message: string | null; includeUntracked: boolean; keepIndex: boolean; staged: boolean };
 type Plan = { submodules: boolean; ignoredReplaced: number };
-type Review = { token: string | null; plan: Plan | null; refusal: string | null; inTheWay: { paths: string[]; more: number } | null };
+type Review = { token: string | null; plan: Plan | null; refusal: string | null; inTheWay: InTheWay | null };
 
 const BLANK = /^[ \t\n\r]*$/;
 const NAME = RUN_NAMES["stash-push"];
@@ -51,9 +52,8 @@ function reviewOf(response: BridgeResponse): Review {
   // The `nothing-to-stash` refusal carries the plan too (data-model §6, O-20).
   const plan = isObject(r.plan) && typeof r.plan.submodules === "boolean" && typeof r.plan.ignoredReplaced === "number" ? { submodules: r.plan.submodules, ignoredReplaced: r.plan.ignoredReplaced } : null;
   if (token !== null) return { token, plan, refusal: null, inTheWay: null };
-  if (response.code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths)) {
-    return { token, plan, refusal: PANEL.inTheWaySummary, inTheWay: { paths: r.paths.filter((p): p is string => typeof p === "string"), more: typeof r.more === "number" ? r.more : 0 } };
-  }
+  const inTheWay = inTheWayOf(response);
+  if (inTheWay !== null) return { token, plan, refusal: PANEL.inTheWaySummary, inTheWay };
   const reason = typeof r.reason === "string" ? r.reason : null;
   const refusal =
     response.code === "TRUST_REQUIRED" || response.code === "TRUST_CHANGED"
@@ -91,11 +91,17 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const [keepIndex, setKeepIndex] = useState(false);
   const [staged, setStaged] = useState(false);
   const [review, setReview] = useState<{ key: string; value: Review } | null>(null);
-  // A refused Stash review shows apart from the open review, so Stash stays available for the next try.
-  const [failure, setFailure] = useState<Review | null>(null);
+  // A refused Stash review shows apart from the open review, so Stash stays available for the next try. An option change clears it.
+  const [failure, setFailure] = useState<{ key: string; value: Review } | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const ids = { message: useId(), hint: useId(), paths: useId() };
+  const ids = { message: useId(), hint: useId() };
   useLayoutEffect(() => field.current?.focus(), []);
+  // Close and Esc unmount the panel. They cancel a pending Stash (constitution I).
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
 
   // The open review sends no message, so typing sends no review. Stash sends the message.
   const payload: Push = { action: "stash-push", message: null, includeUntracked, keepIndex, staged };
@@ -126,9 +132,9 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
     setFailure(null);
     const response = await send({ ...payload, message: BLANK.test(message) ? null : message });
     busy.current = false;
-    if (response === null) return;
+    if (response === null || !alive.current) return;
     const again = reviewOf(response);
-    if (again.token === null) return setFailure(again);
+    if (again.token === null) return setFailure({ key, value: again });
     const token = again.token;
     onClose();
     const t = target!;
@@ -149,8 +155,9 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   }
 
   const plan = shown?.plan ?? null;
-  const inTheWay = (failure ?? shown)?.inTheWay ?? null;
-  const failureText = failure?.refusal ?? null;
+  const failed = failure?.key === key ? failure.value : null;
+  const inTheWay = (failed ?? shown)?.inTheWay ?? null;
+  const failureText = failed?.refusal ?? null;
   const notWithStaged = staged ? PANEL.notWithStaged : null;
   return (
     <DockedPanel title={PANEL.heading} icon={Archive02Icon} closeLabel={PANEL.close} primary={{ label: PANEL.stash, reason, quiet: operationRunning, onRun: () => void run() }} opener={opener} onClose={onClose}>
@@ -194,18 +201,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
             {failureText}
           </p>
         )}
-        {inTheWay === null ? null : (
-          <div className="flex flex-col gap-1">
-            <p id={ids.paths}>{PANEL.inTheWayBody}</p>
-            <ul aria-labelledby={ids.paths} className="font-mono">
-              {inTheWay.paths.map((path) => (
-                <li key={path}>{path}</li>
-              ))}
-            </ul>
-            {inTheWay.more === 0 ? null : <p>{REFUSAL.more(inTheWay.more)}</p>}
-            <p>{PANEL.inTheWayRemedy}</p>
-          </div>
-        )}
+        {inTheWay === null ? null : <PathList inTheWay={inTheWay} body={PANEL.inTheWayBody} remedy={PANEL.inTheWayRemedy} />}
       </div>
     </DockedPanel>
   );

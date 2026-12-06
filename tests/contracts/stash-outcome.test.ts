@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 015 T057: the outcome map of data-model §9 and the removal cases (a) to (f) of plan.md D8, and the plan.md "Texts" singular rule (2026-12-06).
-// Expected texts are plan.md "Texts" literals. O-28 cells expect no outcome, so the status bar keeps its coded line.
+// Expected texts are plan.md "Texts" literals. A cell whose draft text awaits user approval (plan.md O-28; R-D, D-1, R-P, R-B, C-1, K-1) expects no outcome, so the status bar keeps its coded line.
+// A text that names the new branch needs the `head` proof: the branch, and for "at {short ID}" also the start commit.
 
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
@@ -91,15 +92,24 @@ describe("Apply and Pop (data-model §9, removal cases a to f)", () => {
     expect(wsl.commands).toEqual([]);
   });
 
-  test("Pop (d), the position-0 race, is O-28: no outcome, so the coded line shows", () => {
+  test("Pop (d), the position-0 race, is cell R-P: no outcome, so the coded line shows", () => {
     const d = run("stash-pop", "failed-with-effects", applied("kept-stash-changed", 4, 0, { removed: [] }), "FAILED_WITH_EFFECTS");
     expect([d.outcome, d.lines]).toEqual([undefined, []]);
   });
 
-  test("Pop (b) and (f) have no approved status line; every removed entry keeps its remedy line", () => {
+  test("Pop (b): failed with effects and dropped gives the Pop text; the reviewed entry has no line, another entry takes the too lead", () => {
     const b = run("stash-pop", "failed-with-effects", applied("dropped", 4, 0, { removed: [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }] }), "FAILED_WITH_EFFECTS");
-    expect([b.outcome, b.lines]).toEqual([undefined, [`To store it again, run ${cmd(W)}`, `To store it again, run ${cmd(O)}`, LIMIT]]);
-    expect(run("stash-pop", "failed-with-effects", applied("kept-not-found", 4, 0, { removed: [] }), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
+    expect([b.outcome, b.lines, b.commands]).toEqual(["Popped stash@{0}: 4 files changed. The entry left the list.", [`Git removed another entry too: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT], [cmd(O)]]);
+  });
+
+  test("Pop (f): a drop with a non-zero exit that removed the entry gives the Pop text and no line", () => {
+    const f = run("stash-pop", "failed-with-effects", applied("dropped", 4, 0, { removed: [{ oid: W, command: cmd(W) }] }), "FAILED_WITH_EFFECTS");
+    expect([f.outcome, f.lines, f.commands]).toEqual(["Popped stash@{0}: 4 files changed. The entry left the list.", [], []]);
+  });
+
+  test("Pop kept-not-found is cell R-P: no outcome; another removed entry takes item 20", () => {
+    const k = run("stash-pop", "failed-with-effects", applied("kept-not-found", 4, 0, { removed: [{ oid: O, command: cmd(O) }] }), "FAILED_WITH_EFFECTS");
+    expect([k.outcome, k.lines]).toEqual([undefined, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
   });
 });
 
@@ -109,11 +119,15 @@ describe("Drop (data-model §9)", () => {
     expect(o.outcome).toBe("Dropped stash@{0} (c41d7a2e9f03).");
     expect(o.lines).toEqual([`To store it again, run ${cmd(W)}`, LIMIT]);
   });
-  test("O-28: a removal other than the reviewed entry, also an empty one, has no outcome; each removed entry keeps its remedy", () => {
+  test("failed with effects, the reviewed entry removed: the drop text; another entry takes the too lead", () => {
     const too = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
-    expect([too.outcome, too.lines]).toEqual([undefined, [`To store it again, run ${cmd(W)}`, `Git removed another entry too: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+    expect([too.outcome, too.lines]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", [`To store it again, run ${cmd(W)}`, `Git removed another entry too: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+  });
+  test("cell D-1: the reviewed entry stays and another entry left: no outcome; item 20 for the removed entry", () => {
     const other = run("stash-drop", "failed-with-effects", { removed: [{ oid: O, command: cmd(O) }], reviewedRemoved: false }, "FAILED_WITH_EFFECTS");
-    expect([other.outcome, other.lines]).toEqual([undefined, [`To store it again, run ${cmd(O)}`, LIMIT]]);
+    expect([other.outcome, other.lines]).toEqual([undefined, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+  });
+  test("cell R-D: an empty removal (the position-0 race) has no outcome and no line", () => {
     const race = run("stash-drop", "failed-with-effects", { removed: [], reviewedRemoved: false }, "FAILED_WITH_EFFECTS");
     expect([race.outcome, race.lines, race.commands]).toEqual([undefined, [], []]);
   });
@@ -134,9 +148,30 @@ describe("Create branch (data-model §9)", () => {
     );
     expect(run("stash-branch", "failed", branch("kept-failed-checkout"), "GIT_FAILED").outcome).toBe("Git did not switch. The entry c41d7a2e9f03 stays in the list.");
   });
-  test("the position-0 race (d) is O-28, and conflicts have no approved Create branch line", () => {
+  const elsewhere = { head: { state: "branch", target: "refs/heads/main", oid: H } };
+  const moved = { head: { state: "branch", target: "refs/heads/parser-trial", oid: O } };
+  test("N8b needs the proof that HEAD is the new branch", () => {
+    expect(run("stash-branch", "failed-with-effects", branch("kept-failed-apply", elsewhere), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
+  });
+  test("failed with effects and dropped: the Create branch text needs HEAD on the branch at the start commit; another entry takes the too lead", () => {
+    const removed = [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }];
+    const proved = run("stash-branch", "failed-with-effects", branch("dropped", { removed }), "FAILED_WITH_EFFECTS");
+    expect([proved.outcome, proved.lines]).toEqual(["Created parser-trial at 1b7e5c3d9a20 and applied stash@{0}. The entry left the list.", [`Git removed another entry too: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+    const other = run("stash-branch", "failed-with-effects", branch("dropped", { removed, ...elsewhere }), "FAILED_WITH_EFFECTS");
+    const notAtStart = run("stash-branch", "failed-with-effects", branch("dropped", { removed, ...moved }), "FAILED_WITH_EFFECTS");
+    expect([other.outcome, notAtStart.outcome, other.lines.length]).toEqual([undefined, undefined, 2]);
+  });
+  test("completed with effects and dropped keeps the generic line; another entry takes the too lead", () => {
+    const c = run("stash-branch", "completed-with-effects", branch("dropped", { removed: [{ oid: W, command: cmd(W) }, { oid: O, command: cmd(O) }], ...moved }), "COMPLETED_WITH_EFFECTS");
+    expect([c.outcome, c.lines]).toEqual([undefined, [`Git removed another entry too: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
+  });
+  test("cells R-B (race and kept-not-found), C-1, and K-1 have no outcome; kept-not-found gives item 20, conflicts give the path list", () => {
     expect(run("stash-branch", "failed-with-effects", branch("kept-stash-changed"), "FAILED_WITH_EFFECTS").outcome).toBeUndefined();
+    const notFound = run("stash-branch", "failed-with-effects", branch("kept-not-found", { removed: [{ oid: O, command: cmd(O) }] }), "FAILED_WITH_EFFECTS");
+    expect([notFound.outcome, notFound.lines]).toEqual([undefined, [`Git removed another entry: 3a9c6e1b7f25. To store it again, run ${cmd(O)}`, LIMIT]]);
     const conflicts = run("stash-branch", "failed-with-effects", branch("kept-conflicts", { conflicted: paths(2) }), "FAILED_WITH_EFFECTS");
     expect([conflicts.outcome, conflicts.lines]).toEqual([undefined, ["Conflicted files", "f0.txt", "f1.txt"]]);
+    const checkout = run("stash-branch", "failed-with-effects", branch("kept-failed-checkout", elsewhere), "FAILED_WITH_EFFECTS");
+    expect([checkout.outcome, checkout.lines]).toEqual([undefined, []]);
   });
 });

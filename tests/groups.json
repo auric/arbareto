@@ -160,6 +160,7 @@
     "tests/contracts/spelling-page.test.tsx",
     "tests/contracts/stage-key.test.tsx",
     "tests/contracts/stall-notice.test.tsx",
+    "tests/contracts/stash-actions.test.tsx",
     "tests/contracts/stash-contract.test.ts",
     "tests/contracts/stash-outcome.test.ts",
     "tests/contracts/stash-ui.test.tsx",

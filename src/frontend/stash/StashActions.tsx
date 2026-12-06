@@ -8,10 +8,11 @@ import { branchNameRefusal } from "../../contracts/branch-name";
 import { useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText as fallbackText } from "../branches/texts";
-import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
+import type { ActionGroup, ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
 import { Button } from "../components/ui/button";
 import { AlertConfirm } from "../changes/RevertConfirm";
+import { RowMenu } from "../history/CommitActions";
 import { EXPIRED } from "../history/commit-texts";
 import { TEXTS as INTEGRATE } from "../integrate/texts";
 import { KEYS } from "../keyboard/shortcuts";
@@ -28,12 +29,14 @@ import { APPLY, BRANCH, DROP, MENU, OUTCOME, REFUSAL, RUN_NAMES } from "./texts"
 type Bridge = ReturnType<typeof createBridge>;
 type Target = { repositoryId: string; repositoryGeneration: number };
 type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
-type InTheWay = { paths: string[]; more: number };
+export type InTheWay = { paths: string[]; more: number };
+/** The reviewed plan (data-model §6). The title, the entry line, and the outcome texts read `selector` and `message`. */
+type Plan = { selector: string; message: string; localChanges: boolean; start: string | undefined };
 
 type Overlay =
-  | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; localChanges: boolean; refusal: string | null; inTheWay: InTheWay | null }
+  | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; plan: Plan | null; refusal: string | null; inTheWay: InTheWay | null }
   | { kind: "branch"; entry: StashEntry; anchor: Element | null; name: string; refusal: string | null; detail: boolean; inTheWay: InTheWay | null }
-  | { kind: "drop"; entry: StashEntry; anchor: Element | null; token: string };
+  | { kind: "drop"; entry: StashEntry; anchor: Element | null; token: string; plan: Plan };
 
 export type StashActionsOptions = {
   bridge: Pick<Bridge, "reviewWorkbench" | "runWorkbench">;
@@ -51,8 +54,13 @@ export type StashActionsOptions = {
   askTrust?: AskTrust;
 };
 
-const reviewedOf = (response: BridgeResponse) => (response.state === "succeeded" && isObject(response.result) && typeof response.result.workbenchToken === "string" && isObject(response.result.plan) ? { plan: response.result.plan, token: response.result.workbenchToken } : null);
-const inTheWayOf = (response: BridgeResponse): InTheWay | null => {
+function reviewedOf(response: BridgeResponse): { plan: Plan; token: string } | null {
+  const r = isObject(response.result) ? response.result : {};
+  const p = isObject(r.plan) ? r.plan : {};
+  if (response.state !== "succeeded" || typeof r.workbenchToken !== "string" || typeof p.selector !== "string" || typeof p.message !== "string") return null;
+  return { token: r.workbenchToken, plan: { selector: p.selector, message: p.message, localChanges: p.localChanges === true, start: typeof p.start === "string" ? p.start : undefined } };
+}
+export const inTheWayOf = (response: BridgeResponse): InTheWay | null => {
   const r = isObject(response.result) ? response.result : {};
   return response.code === "UNTRACKED_IN_WAY" && Array.isArray(r.paths) ? { paths: r.paths.filter((p): p is string => typeof p === "string"), more: typeof r.more === "number" ? r.more : 0 } : null;
 };
@@ -111,24 +119,25 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
     setShownFor(repositoryId);
+    seq.current++;
     setMenu(null);
     setOverlay(null);
   }
   const entries = list !== null && "entries" in list ? list.entries : [];
 
-  async function review(payload: Payload): Promise<BridgeResponse | null> {
-    const t = target();
-    return t === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
-  }
+  // Latest wins: a newer review, an opened or closed overlay, or another repository drops the pending response.
   async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void) {
+    const t = target();
+    if (t === null) return;
     const mine = ++seq.current;
-    const response = await review(payload);
-    if (response !== null && mine === seq.current) apply(response);
+    const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
+    if (mine === seq.current && target()?.repositoryId === t.repositoryId) apply(response);
   }
-  const close = () => {
+  const show = (next: Overlay | null) => {
     seq.current++;
-    setOverlay(null);
+    setOverlay(next);
   };
+  const close = () => show(null);
 
   async function run(token: string, action: Exclude<StashAction, "stash-push">, facts: StashRunFacts, entry: StashEntry) {
     const t = target();
@@ -169,20 +178,20 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       setOverlay((o) =>
         o?.kind === "apply" && o.entry.oid === entry.oid && o.restoreIndex === restoreIndex
           ? reviewed !== null
-            ? { ...o, token: reviewed.token, localChanges: reviewed.plan.localChanges === true, refusal: null, inTheWay: null }
-            : { ...o, token: null, refusal: inTheWay === null ? refusalText(response) : APPLY.inTheWaySummary, inTheWay }
+            ? { ...o, token: reviewed.token, plan: reviewed.plan, refusal: null, inTheWay: null }
+            : { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response) : APPLY.inTheWaySummary, inTheWay }
           : o,
       );
     });
   }
   function startApply(entry: StashEntry, pop: boolean, anchor: Element | null, restoreIndex = true) {
-    setOverlay({ kind: "apply", pop, entry, anchor, restoreIndex, token: null, localChanges: false, refusal: null, inTheWay: null });
+    show({ kind: "apply", pop, entry, anchor, restoreIndex, token: null, plan: null, refusal: null, inTheWay: null });
     reviewApply(entry, pop, restoreIndex);
   }
   function confirmApply(o: Extract<Overlay, { kind: "apply" }>) {
-    if (o.token === null) return;
+    if (o.token === null || o.plan === null) return;
     close();
-    void run(o.token, o.pop ? "stash-pop" : "stash-apply", { oid: o.entry.oid, selector: o.entry.selector }, o.entry);
+    void run(o.token, o.pop ? "stash-pop" : "stash-apply", { oid: o.entry.oid, selector: o.plan.selector }, o.entry);
   }
 
   // ---- Create branch from stash (plan.md D7, FR-023) ----
@@ -199,20 +208,20 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
         return setOverlay((x) => (x?.kind === "branch" ? { ...x, refusal: inTheWay === null ? refusalText(response, o.name) : REFUSAL.checkoutSummary, detail: reason === "local-changes", inTheWay } : x));
       }
       close();
-      const start = typeof reviewed.plan.start === "string" ? reviewed.plan.start : (o.entry.parents[0] ?? "");
-      void run(reviewed.token, "stash-branch", { oid: o.entry.oid, selector: o.entry.selector, branch: o.name, start }, o.entry);
+      void run(reviewed.token, "stash-branch", { oid: o.entry.oid, selector: reviewed.plan.selector, branch: o.name, ...(reviewed.plan.start === undefined ? {} : { start: reviewed.plan.start }) }, o.entry);
     });
   }
 
   // ---- Drop (plan.md D8, D10, FR-020 to FR-022) ----
 
   function startDrop(entry: StashEntry, anchor: Element | null) {
-    if (blockedReason !== null) return onNotice(blockedReason);
+    // Plan.md D15 running rule: the running reason shows only in the tooltip and the accessible description.
+    if (blockedReason !== null) return blockedRunning ? undefined : onNotice(blockedReason);
     if (!stashLike(entry)) return onNotice(MENU.notStashLike);
     void reviewLatest({ action: "stash-drop", stash: entry.oid }, (response) => {
       const reviewed = reviewedOf(response);
       if (reviewed === null) return onNotice(refusalText(response));
-      setOverlay({ kind: "drop", entry, anchor, token: reviewed.token });
+      show({ kind: "drop", entry, anchor, token: reviewed.token, plan: reviewed.plan });
     });
   }
 
@@ -232,7 +241,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
       ...extra,
     });
     return [
-      [item(MENU.apply, Download04Icon, () => startApply(entry, false, anchor)), item(MENU.pop, Upload04Icon, () => startApply(entry, true, anchor)), item(MENU.branch, GitBranchIcon, () => setOverlay({ kind: "branch", entry, anchor, name: "", refusal: null, detail: false, inTheWay: null }))],
+      [item(MENU.apply, Download04Icon, () => startApply(entry, false, anchor)), item(MENU.pop, Upload04Icon, () => startApply(entry, true, anchor)), item(MENU.branch, GitBranchIcon, () => show({ kind: "branch", entry, anchor, name: "", refusal: null, detail: false, inTheWay: null }))],
       // Drop opens its dialog only after the review, so the menu returns the focus to the list first.
       [item(MENU.drop, Delete02Icon, () => startDrop(entry, anchor), { danger: true, keys: { aria: KEYS.delete.aria, text: MENU.dropKey }, onSelect: () => (done(false), reason === null && startDrop(entry, anchor)) })],
     ];
@@ -243,7 +252,7 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
   const overlays = (
     <>
       {menu === null ? null : (
-        <StashMenu
+        <RowMenu
           label={menu.entry.selector}
           groups={(copy) => {
             const [run, drop] = items(menu.entry, menu.anchor, (starts) => {
@@ -259,10 +268,11 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
         />
       )}
       {overlay?.kind === "apply" ? <ApplyPopover o={overlay} finalFocus={listFocus(overlay.anchor)} onChange={(restoreIndex) => startApply(overlay.entry, overlay.pop, overlay.anchor, restoreIndex)} onConfirm={() => confirmApply(overlay)} onCancel={close} /> : null}
-      {overlay?.kind === "branch" ? <BranchPopover o={overlay} finalFocus={listFocus(overlay.anchor)} onChange={(name) => setOverlay({ ...overlay, name, refusal: null, detail: false, inTheWay: null })} onConfirm={() => confirmBranch(overlay)} onCancel={close} /> : null}
+      {/* A pending review of the old name runs nothing. */}
+      {overlay?.kind === "branch" ? <BranchPopover o={overlay} finalFocus={listFocus(overlay.anchor)} onChange={(name) => show({ ...overlay, name, refusal: null, detail: false, inTheWay: null })} onConfirm={() => confirmBranch(overlay)} onCancel={close} /> : null}
       {overlay?.kind === "drop" ? (
         <AlertConfirm
-          title={DROP.title(overlay.entry.selector)}
+          title={DROP.title(overlay.plan.selector)}
           body={DROP.lead}
           paths={null}
           more={null}
@@ -272,16 +282,16 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
           cancel={DROP.cancel}
           onConfirm={() => {
             close();
-            void run(overlay.token, "stash-drop", { oid: overlay.entry.oid, selector: overlay.entry.selector }, overlay.entry);
+            void run(overlay.token, "stash-drop", { oid: overlay.entry.oid, selector: overlay.plan.selector }, overlay.entry);
           }}
           onCancel={close}
           finalFocus={listFocus(overlay.anchor)}
         >
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <dt className="text-muted-text">{DROP.entry}</dt>
-            <dd className="font-mono">{overlay.entry.selector}</dd>
+            <dd className="font-mono">{overlay.plan.selector}</dd>
             <dt className="text-muted-text">{DROP.message}</dt>
-            <dd className="[overflow-wrap:anywhere]">{overlay.entry.message}</dd>
+            <dd className="[overflow-wrap:anywhere]">{overlay.plan.message}</dd>
             <dt className="text-muted-text">{DROP.id}</dt>
             <dd className="font-mono break-all select-text">{overlay.entry.oid}</dd>
           </dl>
@@ -312,15 +322,6 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
   };
 }
 
-/** The menu reads the copy helper inside the `CopyFailed` provider of the window. */
-function StashMenu({ label, groups, anchor, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; byKey: boolean; handoff: { current: boolean }; onClose(): void }) {
-  const copy = useCopy();
-  const items = groups(copy);
-  const reasoned = items.some((group) => group.some((item) => item.reason != null));
-  // A row under `aria-activedescendant` is no focus target, so the focus goes back to its list.
-  return <ActionMenu label={label} groups={items} open anchor={anchor} width={reasoned ? 320 : undefined} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor.closest<HTMLElement>('[role="listbox"]') ?? true))} onOpenChange={(next) => void (next || onClose())} />;
-}
-
 /** M8: Ctrl+Enter confirms. Events of the portal popover bubble through the React tree to this element. */
 function ctrlEnter(onConfirm: (() => void) | undefined) {
   return (event: ReactKeyboardEvent) => {
@@ -330,11 +331,12 @@ function ctrlEnter(onConfirm: (() => void) | undefined) {
   };
 }
 
-function PathList({ inTheWay, body, remedy }: { inTheWay: InTheWay; body: string | null; remedy: string }) {
+export function PathList({ inTheWay, body, remedy }: { inTheWay: InTheWay; body: string | null; remedy: string }) {
+  const id = useId();
   return (
     <div className="flex min-h-0 flex-col gap-1">
-      {body === null ? null : <p>{body}</p>}
-      <ul className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
+      {body === null ? null : <p id={id}>{body}</p>}
+      <ul aria-labelledby={body === null ? undefined : id} className="max-h-[160px] min-h-0 overflow-y-auto rounded-sm border border-divider bg-canvas px-2 py-1.5 font-mono leading-[18px] select-text">
         {inTheWay.paths.map((path) => (
           <li key={path} className="break-all">
             {path}
@@ -363,19 +365,22 @@ function ApplyPopover({ o, finalFocus, onChange, onConfirm, onCancel }: PopoverP
   const ready = o.token !== null;
   const refused = o.refusal !== null;
   const confirm = ready ? onConfirm : undefined;
+  // The list values show until the review returns its plan.
+  const selector = o.plan?.selector ?? o.entry.selector;
   return (
     <div className="contents" onKeyDown={ctrlEnter(confirm)}>
       <ConfirmPopover
         open
         anchor={o.anchor}
-        title={o.pop ? APPLY.popTitle(o.entry.selector) : APPLY.applyTitle(o.entry.selector)}
+        title={o.pop ? APPLY.popTitle(selector) : APPLY.applyTitle(selector)}
         confirmLabel={o.pop ? APPLY.pop : APPLY.apply}
+        keys={KEYS.primary}
         finalFocus={finalFocus}
         onConfirm={refused ? undefined : onConfirm}
         unavailable={ready || refused ? undefined : { reason: INTEGRATE.pending }}
         onCancel={onCancel}
       >
-        <p className="[overflow-wrap:anywhere]">{APPLY.entry(o.entry.selector, shortId(o.entry.oid), o.entry.message)}</p>
+        <p className="[overflow-wrap:anywhere]">{APPLY.entry(selector, shortId(o.entry.oid), o.plan?.message ?? o.entry.message)}</p>
         <div className="flex flex-col gap-0.5">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={o.restoreIndex} aria-describedby={hint} onChange={(event) => onChange(event.target.checked)} />
@@ -386,7 +391,7 @@ function ApplyPopover({ o, finalFocus, onChange, onConfirm, onCancel }: PopoverP
           </span>
         </div>
         {o.pop ? <p>{APPLY.popNote}</p> : null}
-        {ready && o.localChanges ? <p>{APPLY.localChanges}</p> : null}
+        {ready && o.plan?.localChanges === true ? <p>{APPLY.localChanges}</p> : null}
         {o.refusal === null ? null : <Refusal text={o.refusal} />}
         {o.inTheWay === null ? null : <PathList inTheWay={o.inTheWay} body={APPLY.inTheWayBody} remedy={APPLY.inTheWayRemedy} />}
       </ConfirmPopover>
@@ -405,6 +410,7 @@ function BranchPopover({ o, finalFocus, onChange, onConfirm, onCancel }: Popover
         anchor={o.anchor}
         title={BRANCH.title(o.entry.selector)}
         confirmLabel={BRANCH.button}
+        keys={KEYS.primary}
         initialFocus={field}
         finalFocus={finalFocus}
         onConfirm={onConfirm}

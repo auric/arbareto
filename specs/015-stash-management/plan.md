@@ -167,7 +167,7 @@ Outcome (fresh reads only):
 - `stashOf(ctx, P, head.oid)` (`switch.ts:95`, export it): null means no new entry; an OID means a new entry whose parent 1 is HEAD and whose next entry is P; `changed` means another writer.
 - A fresh status read with the same arguments gives `remaining.submodules` for the submodule note (FR-037, O-19).
 - The result holds no selector. For "Stashed as {selector}", the renderer takes the `%gd` of the new entry from the next `readStashes` result (decision 2026-12-04).
-- Exit 0 and a new entry: intended. Exit not 0 and a new entry: failed-with-effects; `workingUnchanged` is digest equality (spec edge: a failed `--staged` push with an entry; R1 cases a, c, and d). No new entry: no-effects with `created: null` ("Nothing to stash"). `changed`: differing-effects that names the current `refs/stash` value.
+- Exit 0 and a new entry: intended. Exit not 0 and a new entry: failed-with-effects; `workingUnchanged` is digest equality (spec edge: a failed `--staged` push with an entry; R1 cases a, c, and d). No new entry: no-effects with `created: null` ("Nothing to stash"). `changed`: differing-effects that names the current `refs/stash` value. `o.lock` is read only after a killed step, and a killed step has no exit 0. So differing effects means `stashOf` gave `changed`.
 
 ### D5 Show an entry (FR-009, FR-010)
 
@@ -251,10 +251,11 @@ Drop review: D6 step 1 (fresh list, exactly once), then D6 step 2. Fewer than 2 
 4. Removed equals [OID] and the rest keeps its order: intended. Any other result: failed-with-effects with every removed OID and, per removed OID, the remedy `git stash store <oid>` (FR-022, `r.remedy`). The text states the limit: it works until Git removes unreachable objects. Pop and Create branch carry `removed` in the Drop item form (O-15). When another entry left and the reviewed entry stays, the state is `kept-stash-changed` (O-18; "Texts" item 20). The state is `dropped` exactly when `removed` holds the reviewed OID (data-model §8).
    - Drop, exit 0, a removal other than [OID] (also an empty one in the position-0 race): failed-with-effects; `removed` lists the entries that left; `reviewedRemoved` says whether the reviewed entry left (main-session decision 2026-12-05, T047; O-28).
    - Pop and Create branch, exit 0, an empty removal, and the reviewed entry stays (the position-0 race): failed-with-effects with the state `kept-stash-changed` and an empty `removed`, as Drop (main-session decision 2026-12-05; O-28). A removal of other named entries (position 1 or later) stays differing effects with `kept-stash-changed` (O-18). data-model §9 lists the removal cases (a) to (f).
-   - The outcome fact `changed` includes "the drop exited 0", for Drop, Pop, and Create branch. Reason: Git removed an entry even when no read saw which (the position-0 race).
+   - The outcome fact `changed` includes "the drop exited 0", for Drop, Pop, and Create branch. Reason: the reads then show every step-1 entry, but the position-0 race can remove an entry that no read saw.
+    - `changed` is the effects flag. The outcome class comes from the fresh reads (spec.md:205).
 
 - The race between step 1 and step 2 cannot close: `stash drop` takes no expected value (`reflog_delete`, `builtin/stash.c:765`). Constitution III: the design claims no serialization; step 4 reports the exact result.
-- Known limit (decision 2026-12-04): with the reviewed entry at position 0, a push inside the window makes `drop refs/stash@{0}` remove the new entry. No read sees that entry, so `removed` stays empty and the result does not name it. The exact report holds only when the reviewed entry is at position 1 or later. Pop and Create branch then give failed-with-effects with the state `kept-stash-changed` and an empty `removed`, as Drop (decision 2026-12-05). This is part of the known limit (spec FR-020). The text for this outcome is open for Drop, Pop, and Create branch (O-28).
+- Known limit (decision 2026-12-04): with the reviewed entry at position 0, a push inside the window makes `drop refs/stash@{0}` remove the new entry. No read sees that entry, so `removed` stays empty and the result does not name it. The exact report holds only when the reviewed entry is at position 1 or later. Pop and Create branch then give failed-with-effects with the state `kept-stash-changed` and an empty `removed`, as Drop (decision 2026-12-05). This is part of the known limit (spec FR-020). The outcome texts are "Texts" R-D, R-P, and R-B (O-28).
 - Test seam: `WorkbenchContext.stashCheckpoint?(step: "before-drop")`, like the 012 `revertCheckpoint` (`RevertCheckpoint`, `workbench-review.ts:42-56`; option at `:230`, `:236`; calls at `revert.ts:900`, `:1026`, `:1094`). Production passes none.
 - When the reflog becomes empty, Git deletes `refs/stash` (`builtin/stash.c:776-777`). The after read then takes the D3 absent path.
 
@@ -285,7 +286,7 @@ Rule, in scope `all`, when the ref records hold `refs/stash` with commit W:
 - Stashes group: new `StashesGroup.tsx` after `WorktreesGroup` in the sidebar `after` slot (`Workbench.tsx:2216-2224`), after the Submodules group in the constrained profile. Pattern: `WorktreesGroup.tsx:17-53` (heading button with count, one Tab stop, ArrowUp, ArrowDown, Home, End, Shift+F10 and ContextMenu, Delete). Selection follows focus and docks `StashDetails` (mockup 1a). Rows: selector, message, relative date. Tooltip and accessible name: full message, ID, absolute date (FR-002). Empty text and limit text: M9.
 - Plain rows, as `WorktreesGroup` does, with a `shortcut:` comment. R15 measures 10,000 rows. Virtualize (TanStack Virtual, as `ReferencesSidebar.tsx:228`) only if R15 misses B7.
 - Row menu: `ActionMenu` (`components/action-menu.tsx:53`) with the groups Apply, Pop, Create branch from stash…; Copy commit ID; Drop stash… (danger style, key text "Del") (FR-004). An item that cannot run stays focusable with its reason (FR-006, mockup boards 07 and 12). For a not-stash-like entry, Apply, Pop, Create branch from stash…, and Drop stash… state the reason (U-7 (a)).
-- History (FR-005): the 010 row menu (`useCommitActions`, `CommitActions.tsx:70`) gains a stash group when the row carries the `stash` label and its OID is position 0 of the last list. The label chip gets no own focus stop. Mockup M3.
+- History (FR-005): the 010 row menu (`useCommitActions`, `CommitActions.tsx:70`) gains a stash group when the row OID equals the OID of the position-0 entry of the last `readStashes` list (`StashActions.tsx:303`). The menu does not read the label. Each review reads the list again (D6 step 1). The label chip gets no own focus stop. Mockup M3.
 - Toolbar: a Stash icon button between Refresh (`Workbench.tsx:2492`) and Commit, as in Git Extensions and mockup 3a (M2). It opens the panel.
 - Stash panel: `DockedPanel` (`components/docked-panel.tsx:42`) in the dock below the history list (M4). A message field (plain textarea, no spell check) and three check boxes, all cleared on each open (FR-011). "Stash staged changes only" clears and disables the two others (FR-012). An open review on open and on each option change shows availability and the reason; its token stays unused. Stash (Ctrl+Enter) runs a new review and, on success, the run at once: the panel is the confirmation, and Stash is not destructive.
 - Apply and Pop: `ConfirmPopover` (`components/confirm-popover.tsx:37`) with "Restore staged changes" checked by default (FR-015), the refusal with its paths (mockup 5b), and Ctrl+Enter (M8). An FR-019 outcome offers "Apply again without the staged state", which reviews with `restoreIndex: false` (M10).
@@ -573,9 +574,9 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Caption of parent 1 | `HEAD at stash time` | board 02 |
 | Caption of parent 2 | `index commit` | board 02 |
 | Caption of parent 3 | `untracked files` | board 02 |
-| List heading, with its count | `Staged changes` | spec FR-009 |
-| List heading, with its count | `Working-file changes` | spec FR-009 |
-| List heading, with its count | `Untracked files` | spec FR-009 |
+| List heading, with its count | `Staged changes` | spec FR-009; count form of board 03 |
+| List heading, with its count | `Working-file changes` | spec FR-009; count form of board 03 |
+| List heading, with its count | `Untracked files` | spec FR-009; count form of board 03 |
 | Empty text, no staged part | `This entry holds no staged changes.` | board 03 |
 | Empty text, no parent 3 | `This entry holds no untracked files.` | board 03 |
 | Diff header | `{path}` and `{list heading} · +{added} −{deleted}` | board 02 |
@@ -708,7 +709,7 @@ Texts 19 to 22 come from the main-session decisions O-16, O-17, and O-18. Each i
 - O-26 Recorded only: the History deadline remedy says that a commit-graph makes the read faster. For the reach read it is slower (T037 on H200K: 151 ms with one, 51 ms without one).
 - O-27 Closed (main-session decision, 2026-12-05; T032 gaps): `STASH_LISTING_BYTES` bounds the list read and its result (D3). A non-stash-like entry has no part, and a `staged` OID under two parent-1 commits refuses (D5). Only a succeeded read replaces the served list (D5). Tasks T079, T080, T028, T029, and T032.
 - Known limit (2026-12-04): the position-0 race of D8. With the reviewed entry at position 0, a push inside the window loses the new entry, and `removed` stays empty. Spec FR-020 states the limit. Drop, Pop, and Create branch then give failed-with-effects with an empty `removed` (O-28; decision 2026-12-05).
-- O-28 Open (main-session decision, 2026-12-05; T047): Drop with exit 0 and a removal other than [OID] gives failed-with-effects (D8 step 4, data-model §9). The position-0 race (known limit above) gives this outcome with an empty `removed`. WP6 maps this outcome to an approved text. If no approved text fits, the main session asks the user. Pop and Create branch use the same outcome for the position-0 race, with the state `kept-stash-changed` (decision 2026-12-05). WP6 maps it to a text.
+- O-28 Closed (main-session decision, 2026-12-06; texts await user approval). Each D8 step 4 cell maps from the result fields only. The texts state only what the reads prove: the reviewed entry and every step-1 entry are still in the list. They do not state that Git removed an unread entry (spec "no heuristics").
 - Push outcome selector (2026-12-04): no plan field holds it. The renderer takes `%gd` from the next `readStashes` result (D4, D11).
 
 ## Left out (smallest design)

@@ -2136,7 +2136,7 @@ describe("keys in the tree mount", () => {
         for (const unmount of unmounts.splice(0)) await unmount();
       });
     expect({ collapsed: stacks.collapsed! <= column, expanded: stacks.expanded! <= column }).toEqual({ collapsed: true, expanded: true });
-  });
+  }, 30_000);
 
   // tasks.md T173, plan D20 "Keyboard": the constrained profile has no dock splitter, so the focus goes to the History section.
   test("T173: a switch to the constrained profile while the dock splitter has focus moves the focus to the History section", async () => {

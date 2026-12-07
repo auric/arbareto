@@ -177,6 +177,16 @@ describe("Cancel during the drop step (T091)", () => {
     const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: null, state: "ref-kept-listed" }], reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
     expect([o.outcome, o.lines, o.commands]).toEqual([undefined, [], []]);
   });
+  // T092: the result of a drop with exit 0 that also removed a duplicate at the `refs/stash` value (`stash-races.test.ts`).
+  test("a ref-kept-listed entry that is not the reviewed entry shows no line and keeps the intended Drop, Pop, and Create branch texts", () => {
+    const removed = [{ oid: W, command: cmd(W) }, { oid: O, command: null, state: "ref-kept-listed" }];
+    const o = run("stash-drop", "failed-with-effects", { removed, reviewedRemoved: true }, "FAILED_WITH_EFFECTS");
+    expect([o.outcome, o.lines, o.commands]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", [`To store it again, run ${cmd(W)}`, LIMIT], [cmd(W)]]);
+    const pop = run("stash-pop", "failed-with-effects", applied("dropped", 4, 0, { removed }), "FAILED_WITH_EFFECTS");
+    expect([pop.outcome, pop.lines, pop.commands]).toEqual(["Popped stash@{0}: 4 files changed. The entry left the list.", [], []]);
+    const branch = run("stash-branch", "failed-with-effects", { head: { state: "branch", target: "refs/heads/parser-trial", oid: H }, refs: [], ...applied("dropped", 4, 0, { removed }) }, "FAILED_WITH_EFFECTS");
+    expect([branch.outcome, branch.lines, branch.commands]).toEqual(["Created parser-trial at 1b7e5c3d9a20 and applied stash@{0}. The entry left the list.", [], []]);
+  });
   test("D2: locks give the D2 lead, each path line, then the remedy once, before the remedy lines", () => {
     const o = run("stash-drop", "failed-with-effects", { removed: [{ oid: W, command: kept, state: "ref-kept" }], reviewedRemoved: true, locks: [lock("//host/repo/.git/refs/stash.lock"), lock("//host/repo/.git/packed-refs.lock")] }, "FAILED_WITH_EFFECTS");
     expect([o.outcome, o.lines, o.commands]).toEqual(["Dropped stash@{0} (c41d7a2e9f03).", ["Git stopped and left a lock file:", "//host/repo/.git/refs/stash.lock", "//host/repo/.git/packed-refs.lock", REMEDY, `To store it again, run ${kept}`, LIMIT], [kept]]);

@@ -55,8 +55,9 @@ function writeStash(repo: string, oids: readonly string[]): void {
   writeFileSync(gitPathOf(repo, "refs/stash"), `${old}\n`);
 }
 
-// Runs the Drop of `target` with Git's own `push` of each of `writes` at the before-drop seam. The oracle runs the same Git steps on a copy.
-async function seamDrop(name: string, repo: string, target: string, position: number, writes: readonly string[]) {
+// Runs the Drop of `target` with Git's own `push` of each of `writes`, or the given Git steps, at the before-drop seam. The oracle runs the same Git steps on a copy.
+async function seamDrop(name: string, repo: string, target: string, position: number, writes: readonly string[] | ((into: string) => void)) {
+  const write = (into: string) => (typeof writes === "function" ? writes(into) : writes.forEach((w) => push(into, w)));
   let writer: (() => void) | null = null;
   let seen = null as { r: RegistrationResult; response: ServiceResponse<unknown>; cause: string | undefined } | null;
   await withService(
@@ -71,9 +72,9 @@ async function seamDrop(name: string, repo: string, target: string, position: nu
       const r = await approved(service, repo);
       const rv = await reviewed(service, r, DROP(target));
       const c = copyOf(repo);
-      for (const w of writes) push(c, w);
+      write(c);
       git(c, ["--no-replace-objects", "stash", "drop", "--quiet", `refs/stash@{${position}}`]);
-      writer = () => writes.forEach((w) => push(repo, w));
+      writer = () => write(repo);
       const from = service.runner.calls.length;
       const response = await run(service, r, rv.workbenchToken);
       const entry = service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined;
@@ -245,6 +246,88 @@ describe("stash drop with more than REFLOG_SCAN_ENTRIES entries (T086)", () => {
     const [top, target] = stashOids(repo) as [string, string];
     writeStash(repo, [...fillers(repo, target, REFLOG_SCAN_ENTRIES), target, top]);
     const { r, response } = await seamDrop("t086-plain", repo, target, 1, []);
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-drop", removed: [removedItem(r, target)], reviewedRemoved: true } });
+  }, TIMEOUT_MS);
+});
+
+// Data-model §8 (T092): plan.md D8 step 1 binds a reviewed OID that the list holds once. So only another writer and a duplicated entry let a drop with exit 0 leave `refs/stash` at a removed OID.
+describe("drop step with exit 0 and refs/stash at a removed entry (T092)", () => {
+  const stashRef = (repo: string) => gitText(repo, ["rev-parse", "--verify", "-q", "refs/stash"], { allowExit: [0, 1] }).trim();
+  const listed = (oid: string) => ({ oid, command: null, state: "ref-kept-listed" });
+  // The plain remedy on a copy: `stash store` of the current `refs/stash` value writes no record.
+  const storeChangesNothing = (repo: string, oid: string) => {
+    const c = copyOf(repo);
+    git(c, ["--no-lazy-fetch", "stash", "store", oid]);
+    expect({ ref: stashRef(c), list: stashOids(c) }).toEqual({ ref: stashRef(repo), list: stashOids(repo) });
+  };
+  const dropAt = (position: number) => (into: string) => git(into, ["stash", "drop", "--quiet", `refs/stash@{${position}}`]);
+
+  caseTest("T092", "data-model §8 ref-kept-listed: step-1 list R, W, W; another writer drops R at the before-drop seam, so the drop of stash@{0} exits 0 on the list W, W and leaves W with refs/stash at W; the removed W offers no command, and R keeps its git stash store remedy", SHELL, async () => {
+    const repo = stashed("t092-top", ["w", "x"]);
+    const w = stashOids(repo)[1]!;
+    git(repo, ["stash", "store", "-m", "again", w]);
+    git(repo, ["stash", "drop", "--quiet", "refs/stash@{1}"]);
+    const target = push(repo, "reviewed");
+    expect(stashOids(repo)).toEqual([target, w, w]);
+    const { r, response } = await seamDrop("t092-top", repo, target, 0, dropAt(0));
+    expect({ ref: stashRef(repo), list: stashOids(repo) }).toEqual({ ref: w, list: [w] });
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [removedItem(r, target), listed(w)], reviewedRemoved: true } });
+    storeChangesNothing(repo, w);
+  }, TIMEOUT_MS);
+
+  caseTest("T092", "data-model §8 ref-kept-listed: step-1 list W, X, R, W; another writer drops R at the before-drop seam, so the drop of stash@{2} exits 0 on the list W, X, W and removes the lower W while refs/stash stays at W; that W offers no command", SHELL, async () => {
+    const repo = stashed("t092-below", ["w", "reviewed", "x"]);
+    const [x, target, w] = stashOids(repo) as [string, string, string];
+    git(repo, ["stash", "store", "-m", "again", w]);
+    expect(stashOids(repo)).toEqual([w, x, target, w]);
+    const { r, response } = await seamDrop("t092-below", repo, target, 2, dropAt(2));
+    expect({ ref: stashRef(repo), list: stashOids(repo) }).toEqual({ ref: w, list: [w, x] });
+    expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-drop", removed: [removedItem(r, target), listed(w)], reviewedRemoved: true } });
+    storeChangesNothing(repo, w);
+  }, TIMEOUT_MS);
+
+  // The pattern of the T086 Pop case above: Git's own apply, the seam writer, and the drop on a copy.
+  caseTest("T092", "data-model §8 ref-kept-listed: Pop of R with step-1 list R, W, W; another writer drops R at the before-drop seam, so the drop of stash@{0} exits 0 and leaves W with refs/stash at W; the state is dropped, R keeps its git stash store remedy, and the removed W offers no command", SHELL, () => {
+    const repo = stashed("t092-pop", ["w", "x"]);
+    const w = stashOids(repo)[1]!;
+    git(repo, ["stash", "store", "-m", "again", w]);
+    git(repo, ["stash", "drop", "--quiet", "refs/stash@{1}"]);
+    const target = push(repo, "reviewed");
+    expect(stashOids(repo)).toEqual([target, w, w]);
+    let writer: (() => void) | null = null;
+    return withService(
+      {
+        name: "t092-pop",
+        stashCheckpoint: () => {
+          writer?.();
+          writer = null;
+        },
+      },
+      async (service) => {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, { action: "stash-pop", stash: target, restoreIndex: true });
+        const c = copyOf(repo);
+        git(c, ["--no-replace-objects", "stash", "apply", "--quiet", "--index", target]);
+        dropAt(0)(c);
+        git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
+        writer = () => dropAt(0)(repo);
+        const from = service.runner.calls.length;
+        const response = await run<{ stash?: unknown; removed?: unknown }>(service, r, rv.workbenchToken);
+        const ran = steps(service, from);
+        expect({ count: ran.length, last: ran.at(-1) }).toEqual({ count: 2, last: dropArgs(0) });
+        expect({ ref: stashRef(repo), list: stashOids(repo) }).toEqual({ ref: w, list: [w] });
+        expect(stateOf(repo)).toEqual(stateOf(c));
+        expect({ ...outcome(response), stash: response.result?.stash, removed: response.result?.removed }).toEqual({ ...WITH_EFFECTS, stash: { oid: target, state: "dropped" }, removed: [removedItem(r, target), listed(w)] });
+        storeChangesNothing(repo, w);
+      },
+    );
+  }, TIMEOUT_MS);
+
+  caseTest("T092", "FR-022: with no duplicate, the drop of stash@{0} moves refs/stash to the next entry; the removed entry keeps its git stash store remedy", SHELL, async () => {
+    const repo = stashed("t092-plain", ["w", "reviewed"]);
+    const [target, w] = stashOids(repo) as [string, string];
+    const { r, response } = await seamDrop("t092-plain", repo, target, 0, []);
+    expect({ ref: stashRef(repo), list: stashOids(repo) }).toEqual({ ref: w, list: [w] });
     expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-drop", removed: [removedItem(r, target)], reviewedRemoved: true } });
   }, TIMEOUT_MS);
 });

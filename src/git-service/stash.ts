@@ -17,7 +17,7 @@ import type { Head } from "./snapshot";
 import { inTheWayCheck, stashOf, stashValue } from "./switch";
 import { assumedOf, GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts, type RawRecord } from "./switch-check";
 import { changedRefs } from "./sync";
-import { observe } from "./sync-integrate";
+import { observe, type Observed } from "./sync-integrate";
 import { gitPathFound, indexState, refKey } from "./sync-review";
 import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
@@ -247,8 +247,8 @@ function minus(a: readonly string[], b: readonly string[]): { gone: string[]; re
 }
 
 // Plan.md D8 steps 3 and 4 after `r.reconcile`. `exact`: Git removed only `oid`, and the other entries keep their order. Entries that another writer added do not count.
-// `cut`: the drop step did not exit (`killed`).
-async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: string, cut: boolean): Promise<Fact<{ removed: Removed[]; exact: boolean }>> {
+// `cut`: the drop step did not exit (`killed`). `observed`: the `observe` read of the same run.
+async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: string, cut: boolean, observed: Promise<Fact<Observed>>): Promise<Fact<{ removed: Removed[]; exact: boolean }>> {
   const after = await stashList(r.q);
   if (!("value" in after)) return after;
   const [was, now] = [before.map((e) => e.oid), after.value.entries.map((e) => e.oid)];
@@ -261,7 +261,7 @@ async function removal(r: WorkbenchRun, before: readonly StashRecord[], oid: str
   if (!all && (!ordered || !rest.includes(oid))) return { code: "OUTPUT_LIMIT", reason: "REFLOG_SCAN_ENTRIES" };
   const named = all ? gone : gone.slice(0, last + 1 - rest.length);
   // Data-model §8 ref-kept: `stash store` of the current `refs/stash` value writes no record, because the ref does not change.
-  const ref = !cut || named.length === 0 ? { value: null } : await stashValue(r.q);
+  const ref = named.length === 0 ? { value: null } : cut ? await stashValue(r.q) : await observed.then((o) => ("value" in o ? { value: o.value.refs.get(refKey(STASH)) ?? null } : o));
   if (!("value" in ref)) return ref;
   const empty = after.value.complete && now.length === 0;
   // Data-model §8: the `git stash store` remedy of each removed entry. It is null for a WSL Git (O-17).
@@ -303,7 +303,8 @@ registerWorkbenchAction<"stash-drop", { oid: string }>("stash-drop", {
       if ("stale" in s) return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action: "stash-drop", reason: "stash-changed" });
       return r.finish({ type: "no-effects", observed: "failed", ...(isStop(s) ? { code: "DEADLINE" } : s) }, none);
     }
-    const [observed, seen, locks] = await Promise.all([observe(r.q, killed([s.end])), removal(r, s.before, p.stash, killed([s.end])), refLocks(r.q, [s.end])]);
+    const observing = observe(r.q, killed([s.end]));
+    const [observed, seen, locks] = await Promise.all([observing, removal(r, s.before, p.stash, killed([s.end]), observing), refLocks(r.q, [s.end])]);
     // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
     if (!("value" in observed) || !("value" in seen) || !("value" in locks)) return r.unknown(firstEnd([observed, seen, locks].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action: "stash-drop" });
     const { removed, exact } = seen.value;
@@ -597,7 +598,8 @@ async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branc
   const broken = gate !== null && !("value" in gate) ? gate : drop !== null && !("end" in drop) && !("stale" in drop) && !(isStop(drop) && drop.stop === "canceled") ? drop : null;
   if (broken !== null) return r.unknown(broken as Failure | Stop, { action });
   const ran = drop !== null && "end" in drop ? drop : null;
-  const [observed, status, seen, locks] = await Promise.all([observe(r.q, killed(ends)), applyStatus(r.q), ran === null ? NOTHING_REMOVED : removal(r, ran.before, p.stash, killed([ran.end])), refLocks(r.q, ran === null ? [] : [ran.end])]);
+  const observing = observe(r.q, killed(ends));
+  const [observed, status, seen, locks] = await Promise.all([observing, applyStatus(r.q), ran === null ? NOTHING_REMOVED : removal(r, ran.before, p.stash, killed([ran.end]), observing), refLocks(r.q, ran === null ? [] : [ran.end])]);
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other reads.
   if (!("value" in observed) || !("value" in status) || !("value" in seen) || !("value" in locks)) return r.unknown(firstEnd([observed, status, seen, locks].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, { action });
   const o = observed.value;

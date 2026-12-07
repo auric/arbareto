@@ -638,4 +638,28 @@ describe("Cancel during the drop step (T091, plan.md D8 step 4, D12, data-model 
     }),
     TIMEOUT_MS,
   );
+
+  // T092: the hook stops Git between the reflog rewrite and the ref delete, so the fresh reads equal the `preparing` case. The exit code does not decide.
+  caseTest("T092", "data-model §8 ref-kept: a reference-transaction hook that rejects the last-entry drop in prepared gives failed-with-effects with refs/stash still at W and no record; the removed item offers the two-step remedy; with the hook still rejecting, the command changes nothing; after the hook exits 0, the command gives back the pre-drop list", SHELL, () =>
+    withService({ name: "t092-hook" }, async (service) => {
+      const { repo, w } = withEntry("t092-hook");
+      const pre = stateOf(repo).stash;
+      const subject = subjectOf(repo);
+      const hook = gitPathOf(repo, "hooks/reference-transaction");
+      mkdirSync(dirname(hook), { recursive: true });
+      writeFileSync(hook, '#!/bin/sh\nif [ "$1" = prepared ]; then exit 1; fi\nexit 0\n');
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, DROP(w));
+      const response = await ended(service, sendRun(service, r, rv.workbenchToken));
+      expect({ ...outcome(response), removed: response.result?.removed, reviewedRemoved: response.result?.reviewedRemoved }).toEqual({ ...WITH_EFFECTS, removed: [refKeptItem(r, w, subject)], reviewedRemoved: true });
+      expect({ ref: stashRef(repo), records: records(repo) }).toEqual({ ref: w, records: 0 });
+      const command = response.result!.removed![0]!.command!;
+      Bun.spawnSync([PS!, "-NoProfile", "-NonInteractive", "-Command", command]);
+      expect({ ref: stashRef(repo), records: records(repo) }).toEqual({ ref: w, records: 0 });
+      writeFileSync(hook, "#!/bin/sh\nexit 0\n");
+      const ran = Bun.spawnSync([PS!, "-NoProfile", "-NonInteractive", "-Command", command]);
+      expect({ exit: ran.exitCode, list: stateOf(repo).stash }).toEqual({ exit: 0, list: pre });
+    }),
+    TIMEOUT_MS,
+  );
 });

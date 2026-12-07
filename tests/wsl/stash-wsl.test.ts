@@ -467,6 +467,21 @@ W(`${TASK} T091 plan.md D12 (FR-033): Cancel while the reference-transaction hoo
   });
 });
 
+// T092: a hook that rejects `prepared` stops the distro Git after the reflog rewrite and before the ref delete. Git exits non-zero, and the fresh reads equal the `preparing` case.
+W(`${TASK} T092 data-model §8 ref-kept (FR-022, FR-033): a reference-transaction hook that rejects the last-entry drop in prepared gives failed-with-effects; refs/stash keeps W with no record; the removed item is ref-kept with no command, because the Git is a WSL Git`, async (w) => {
+  const h = hostOf(w);
+  await withWsl(w, "t092-hook", async (s) => {
+    const e = withEntry(w, h, "t092-hook");
+    h.write(`${e.repo}/.git/hooks/reference-transaction`, '#!/bin/sh\nif [ "$1" = prepared ]; then exit 1; fi\nexit 0\n');
+    const r = await approved(s, w, e.repo);
+    const rv = await token(s, r, DROP(e.w));
+    const { response } = await runOf(s, r, rv.workbenchToken);
+    console.log(`OBSERVATION ${TASK}: T092 hook state=${response.state} removed=${JSON.stringify(response.result?.removed ?? null)} git=${w.gitVersion ?? "unknown"}`);
+    expect({ ...outcome(response), removed: response.result?.removed, reviewedRemoved: response.result?.reviewedRemoved, locks: response.result?.locks ?? null }).toEqual({ ...WITH_EFFECTS, removed: [{ oid: e.w, command: null, state: "ref-kept" }], reviewedRemoved: true, locks: null });
+    expect({ ref: stashValue(repoAt(w, h, e.repo)), records: entries(w, h, e.repo).length }).toEqual({ ref: e.w, records: 0 });
+  });
+});
+
 // The FR-026 hidden parents: parent 2 and parent 3 of W that no other start reaches (plan.md D9 step 2). The other starts are each ref of
 // `refs/heads`, `refs/remotes`, and `refs/tags` that peels to a commit, HEAD, parent 1 of W, and the other candidate parent. Plain `rev-list` only.
 function hiddenParents(h: GitHost, repo: string, oid: string): string[] {

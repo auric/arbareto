@@ -11,7 +11,7 @@ import { MULTI_FILE_ACTION_FILES, STATUS_LISTING_RECORDS } from "../../src/contr
 import { printOrigin } from "../origin";
 import { HOST_SCRIPT, type RecordedCall } from "./bun-runner";
 import { cachedF16Status } from "../windows/fixture-cache";
-import { fixtureDir, useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot, WINDOWS_NAME, WINDOWS_PATH_NAMES, windowsAbsoluteName } from "./fixture-root";
 import { buildF04Stage, put, writeIndex } from "./fixtures";
 import { indexEntries, rawIndexDigest, workingFileDigests } from "./git-oracle";
 import { candidateFiles, copyRepo, git, gitPath, gitPathOf, gitText, outcome, readOk, repoOf, review, subcommand, SUCCEEDED, until, valuesOf, withService as hunkService } from "./hunk-harness";
@@ -245,7 +245,7 @@ describe("refusals stage nothing (spec FR-038 to FR-040)", () => {
       const oid = gitText(repo, ["hash-object", "-w", "--stdin"], { input: Buffer.from("one\n") }).trim();
       put(repo, "ok", "two\n");
       // The last name is no valid UTF-8. `check-attr --stdin` takes its raw bytes.
-      const names: Uint8Array[] = [String.raw`C:\nonexist_zz9\x`, String.raw`\\.\C:\nonexist_zz9\x`, String.raw`sub\b`, String.raw`x\..\other`, "..", String.raw`${repo.replaceAll("/", "\\")}\other`].map((n) => Buffer.from(n));
+      const names: Uint8Array[] = [...WINDOWS_PATH_NAMES, WINDOWS_NAME.dotDot, "..", windowsAbsoluteName(repo)].map((n) => Buffer.from(n));
       names.push(Buffer.concat([Buffer.from(String.raw`C:\nonexist_zz9\zz`), Uint8Array.of(0xff)]));
       writeIndex(join(repo, ".git", "index"), [...names, "ok"].map((name) => ({ name, oid })));
       const { repositoryId } = await service.register(repo);

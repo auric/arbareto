@@ -18,7 +18,7 @@ import type { GitHost } from "../git/remote-fixtures";
 import { openService, type RegistrationResult, type Service, type ServiceResponse, type WorkspaceResult } from "../git/service-harness";
 import { gitExe } from "../git/sync-harness";
 import { distroGitHost, globalConfig, sh } from "./fixtures";
-import { listScopes, pgrep, uncPath, useWslFolder, WSL_FILES_TEXT, wslExec, wslTest, type WslCapability, type WslHost } from "./wsl-host";
+import { listScopes, pgrep, secondGroup, SET_USER_TEST, uncPath, useWslFolder, WSL_FILES_TEXT, wslExec, wslTest, type WslCapability, type WslHost } from "./wsl-host";
 
 for (const module of ["revert", "workbench-review", "wsl-files"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -113,9 +113,9 @@ function copyOf(r: Repo): Repo {
 
 // One program as root in the distro, for a file of another distro user. False without root access.
 const asRoot = (w: WslHost, program: string[]) => wslExec(["--distribution", w.distro, "--user", "root", "--cd", "/", "--exec", ...program]).exitCode === 0;
-// `SYS_setxattr` from `syscall.ph`, as probe L6 sets `user.test` (research.md R15). False when the call fails.
+// `SET_USER_TEST` on one repository file. False when the call fails.
 const setUserTest = (r: Repo, path: string) =>
-  wslExec(["--distribution", r.w.distro, "--cd", "/", "--exec", PERL, "-e", 'require "syscall.ph"; my ($path, $name, $value) = (@ARGV, "user.test", "v"); syscall(main::SYS_setxattr(), $path, $name, $value, 1, 0) == 0 or exit 1', "--", owned(r.w, `${r.dir}/${path}`)]).exitCode === 0;
+  wslExec(["--distribution", r.w.distro, "--cd", "/", "--exec", PERL, "-e", SET_USER_TEST, "--", owned(r.w, `${r.dir}/${path}`)]).exitCode === 0;
 
 // ---- The hunk text and the partial patch (plan.md D3 `unstage` rule), as `tests/git/revert-lines.test.ts` builds them ----
 
@@ -213,7 +213,7 @@ const MIXED = TWELVE.replace("l2\n", "L2\n").replace("l5\n", "l5\nnew\n").replac
 const THIRTY = Array.from({ length: 30 }, (_, i) => `t${i + 1}\n`).join("");
 const TWO_HUNKS = THIRTY.replace("t3\n", "T3\nT3b\n").replace("t25\n", "");
 
-const W = (name: string, body: (w: WslHost) => Promise<void>) => wslTest(name, NEEDS, (w) => body(w), CASE_MS);
+const W = (name: string, body: (w: WslHost) => Promise<void>, needs: WslCapability[] = []) => wslTest(name, [...NEEDS, ...needs], (w) => body(w), CASE_MS);
 
 describe("T042 the revert actions in the distro equal Git's own commands on a copy (spec US5, SC-008, plan.md D9)", () => {
   W("US1 lines and a hunk: the working bytes equal git apply -R on a copy; the 0755 mode, owner, group, and link count stay; the index stays", async (w) => {
@@ -306,32 +306,28 @@ describe("T042 the revert actions in the distro equal Git's own commands on a co
   });
 
   W("the gid copy keeps a supplementary group; a file of another distro user refuses with owner at the review, a group outside the user's groups at the write; both keep their bytes", async (w) => {
-    const groups = sh(w, "id -G").stdout.trim().split(/\s+/).map(Number);
-    const second = groups.find((g) => g !== Number(sh(w, "id -g").stdout.trim()));
+    const second = secondGroup(w);
+    expect(second).not.toBeNull();
     const repo = build(w, "owner", { "grp.txt": "g1\n", "other.txt": "o1\n", "foreign.txt": "f1\n" }, (r) => {
       for (const name of ["grp.txt", "other.txt", "foreign.txt"]) put(r, name, `${name} changed\n`);
     });
-    if (second !== undefined) inRepo(repo, 'chgrp -- "$1" grp.txt', [String(second)]);
-    else console.log("SKIP supplementary-group: the distro user has one group (unverified)");
-    const root = asRoot(w, ["/usr/bin/chown", "0", "--", `${repo.dir}/other.txt`]) && asRoot(w, ["/usr/bin/chgrp", "0", "--", `${repo.dir}/foreign.txt`]);
-    if (!root) console.log("SKIP second-distro-user: no root access for a file of another distro user (unverified)");
+    inRepo(repo, 'chgrp -- "$1" grp.txt', [String(second)]);
+    expect(asRoot(w, ["/usr/bin/chown", "0", "--", `${repo.dir}/other.txt`])).toBe(true);
+    expect(asRoot(w, ["/usr/bin/chgrp", "0", "--", `${repo.dir}/foreign.txt`])).toBe(true);
     const copy = copyOf(repo);
     git(copy, ["--literal-pathspecs", "restore", "--worktree", "--", "grp.txt"]);
     await withWsl(w, "t042-owner", async (s) => {
       const r = await s.register(uncPath(w, repo.dir));
-      if (second !== undefined) {
-        const before = stats(repo, ["grp.txt"]);
-        const read = await readOk(s, r.repositoryId);
-        const done = await run(s, r, (await reviewOk(s, r, read, { action: "revert-files", entryIds: [idOf(read, "grp.txt", "unstaged")] })).workbenchToken);
-        expect({ ...outcome(done), ...listed(done) }).toEqual({ ...SUCCEEDED, ...ONE_REVERTED });
-        expect({ stats: stats(repo, ["grp.txt"]), digest: state(repo).files["grp.txt"] }).toEqual({ stats: before, digest: state(copy).files["grp.txt"] });
-        expect(before["grp.txt"]!.split(" ")[2]).toBe(String(second));
-      }
-      if (!root) return;
+      const before = stats(repo, ["grp.txt"]);
+      let read = await readOk(s, r.repositoryId);
+      const grpDone = await run(s, r, (await reviewOk(s, r, read, { action: "revert-files", entryIds: [idOf(read, "grp.txt", "unstaged")] })).workbenchToken);
+      expect({ ...outcome(grpDone), ...listed(grpDone) }).toEqual({ ...SUCCEEDED, ...ONE_REVERTED });
+      expect({ stats: stats(repo, ["grp.txt"]), digest: state(repo).files["grp.txt"] }).toEqual({ stats: before, digest: state(copy).files["grp.txt"] });
+      expect(before["grp.txt"]!.split(" ")[2]).toBe(String(second));
       const kept = (name: string) => ({ stats: stats(repo, [name]), digest: state(repo).files[name], temps: temps(repo) });
       // The `detail` read gives `own: false` by the rule of the write (`st_uid == $>`, plan.md D9), so the review refuses.
       const other = kept("other.txt");
-      let read = await readOk(s, r.repositoryId);
+      read = await readOk(s, r.repositoryId);
       expect(refusal(await review(s, r, read, { action: "revert-files", entryIds: [idOf(read, "other.txt", "unstaged")] }))).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "owner", files: [{ path: b64("other.txt"), reason: "owner" }], more: 0 } });
       expect(kept("other.txt")).toEqual(other);
       // The group needs the write: `fchown(-1, old gid)` on the temporary file gives EPERM, which refuses with owner (plan.md D9).
@@ -342,14 +338,11 @@ describe("T042 the revert actions in the distro equal Git's own commands on a co
       expect(refusal(done)).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { action: "revert-files", counts: { ...NONE, "not-changed": 1 }, files: [{ entryId: id, outcome: "not-changed", code: "refused", reason: "owner" }], foldersCreated: [], index: "none" } });
       expect(kept("foreign.txt")).toEqual(foreign);
     });
-  });
+  }, ["supplementary-group", "distro-root"]);
 
   W("xattr: a file with an extended attribute refuses each action at the review with xattr, and nothing changes", async (w) => {
     const repo = build(w, "xattr", { "x.txt": TWELVE }, (r) => put(r, "x.txt", MIXED));
-    if (!setUserTest(repo, "x.txt")) {
-      console.log("SKIP user-xattr: setxattr failed (unverified)");
-      return;
-    }
+    expect(setUserTest(repo, "x.txt")).toBe(true);
     const before = state(repo);
     await withWsl(w, "t042-xattr", async (s) => {
       const r = await s.register(uncPath(w, repo.dir));
@@ -361,7 +354,7 @@ describe("T042 the revert actions in the distro equal Git's own commands on a co
       expect(refusal(await review(s, r, read, { action: "revert-lines", comparisonId: c.comparisonId, hunkId: c.hunkIds[0]! }))).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "xattr" } });
     });
     expect(state(repo)).toEqual(before);
-  });
+  }, ["user-xattr"]);
 
   W("core.sharedRepository refuses a staged part with shared-repository; the revert of unstaged lines stays available and equals git apply -R on a copy", async (w) => {
     const repo = build(w, "shared", { "s.txt": TWELVE, "u.txt": THIRTY }, (r) => {
@@ -589,10 +582,7 @@ describe("T045 a stop between link and unlink without syscall.ph (research.md R1
 describe("T045 a file of another distro user is unavailable at the review (spec US5 scenario 2, data-model §7 `owner`)", () => {
   W("Revert file and Revert lines of a file that another distro user owns refuse at the review with owner", async (w) => {
     const repo = build(w, "owner-review", { "login.ts": TWELVE }, (r) => put(r, "login.ts", MIXED));
-    if (!asRoot(w, ["/usr/bin/chown", "0", "--", `${repo.dir}/login.ts`])) {
-      console.log("SKIP second-distro-user: no root access for a file of another distro user (unverified)");
-      return;
-    }
+    expect(asRoot(w, ["/usr/bin/chown", "0", "--", `${repo.dir}/login.ts`])).toBe(true);
     await withWsl(w, "t042-owner-review", async (s) => {
       const r = await s.register(uncPath(w, repo.dir));
       const read = await readOk(s, r.repositoryId);
@@ -604,5 +594,5 @@ describe("T045 a file of another distro user is unavailable at the review (spec 
         lines: { state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "owner" } },
       });
     });
-  });
+  }, ["distro-root"]);
 });

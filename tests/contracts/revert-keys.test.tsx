@@ -168,7 +168,8 @@ describe("R in the staged diff (US4)", () => {
 });
 
 describe("R in the History commit diff (FR-006)", () => {
-  test("R in the History diff does nothing", async () => {
+  // Feature 012 T034: flipped on purpose. Feature 012 spec FR-029 gives R in the History diff the 012 review.
+  test("R in the History diff opens the feature 012 review of the selected hunk", async () => {
     const fake = createFake({ total: 10, loaded: 10 });
     const view = createHistoryView(fake.bridge, TARGET);
     await act(async () => void (await view.open("all", false)));
@@ -176,9 +177,11 @@ describe("R in the History commit diff (FR-006)", () => {
     const calls: { operation: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void }[] = [];
     const call = (operation: string) => (_: unknown, payload: Record<string, unknown>) => new Promise<BridgeResponse>((resolve) => void calls.push({ operation, payload, resolve }));
     const inspection = createInspection(contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) }), TARGET);
+    const reviewed: unknown[] = [];
+    const revert = { reason: null, quiet: false, review: async (payload: unknown) => (reviewed.push(payload), null), run: async () => null, onStatus: () => {} };
     function WithPanes() {
       const [panes, setPanes] = useState(HISTORY_PANES);
-      return <CommitChanges inspection={inspection} view={view} oid={oid(2)} profile="wide" onTrust={async () => true} onBlame={() => {}} panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} />;
+      return <CommitChanges inspection={inspection} view={view} oid={oid(2)} profile="wide" onTrust={async () => true} onBlame={() => {}} panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} revert={revert} />;
     }
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
@@ -189,15 +192,17 @@ describe("R in the History commit diff (FR-006)", () => {
     const files = [{ fileId: 0, status: "modified", pathBytes: Buffer.from("login.ts").toString("base64"), kind: "file" }];
     await act(async () => calls.find((c) => c.operation === "readCommitChanges")!.resolve(succeeded({ changesId, viewId, oid: oid(2), parents: ["1".repeat(40)], base: { kind: "parent", index: 0, oid: "1".repeat(40) }, files, completeness: { state: "complete" } }) as BridgeResponse));
     await settle();
-    await act(async () => calls.find((c) => c.operation === "readCommitFile")!.resolve(succeeded({ changesId, fileId: 0, facts: {}, binary: false, patch: Buffer.from("diff --git a/login.ts b/login.ts\n--- a/login.ts\n+++ b/login.ts\n@@ -1 +1 @@\n-a\n+b\n").toString("base64"), completeness: { state: "complete" } }) as BridgeResponse));
+    await act(async () => calls.find((c) => c.operation === "readCommitFile")!.resolve(succeeded({ changesId, fileId: 0, patchId: fixtureId(0x8a1), facts: {}, binary: false, patch: Buffer.from("diff --git a/login.ts b/login.ts\n--- a/login.ts\n+++ b/login.ts\n@@ -1 +1 @@\n-a\n+b\n").toString("base64"), completeness: { state: "complete" } }) as BridgeResponse));
     await settle();
     const body = host.querySelector<HTMLElement>('[data-slot="history-diff"] [data-slot="diff-body"]')!;
     expect(body).not.toBeNull();
     await act(async () => body.focus());
-    const before = calls.length;
+    const next = [...host.querySelectorAll<HTMLElement>('[data-slot="history-diff"] button')].find((b) => b.getAttribute("aria-label") === "Next hunk")!;
+    await act(async () => next.click());
+    await settle();
     const event = await pressKey(body, "r");
-    expect(event.defaultPrevented).toBe(false);
-    expect(calls.length).toBe(before);
+    expect(event.defaultPrevented).toBe(true);
+    expect(reviewed).toEqual([{ action: "history-revert-lines", changesId, fileId: 0, patchId: fixtureId(0x8a1), hunk: 0 }]);
     expect(alertDialog()).toBeNull();
     await act(async () => root.unmount());
     host.remove();

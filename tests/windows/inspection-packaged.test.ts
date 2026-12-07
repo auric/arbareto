@@ -482,7 +482,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
   );
 
   test.skipIf(reason !== null)(
-    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock",
+    "012 T088, spec FR-005: in the constrained profile, the open Changes tab leaves the History section its heading and the historyFit list minimum on M-R and on a 2,000-line commit; the Dock takes the rest, the diff reaches its last line, and nothing passes the window; 012 T089: the Commit tab gives the list the rest with a short message, and with a 200-line message the list keeps that minimum and the message scrolls to its last line inside the Dock; 012 T092: the same holds in the blame view; 012 T090: at short sizes the list shrinks toward one row so the diff keeps 5 lines; 012 T091: at 720x480 with References expanded, the Dock ends inside its column; 012 T093: with one notice row at 720x480, the Dock ends inside its column",
     async () => {
       const repo = copyMr(GIT!, ensureMr(GIT!), "t088-mr");
       const tip = git(repo, ["rev-parse", "HEAD"]).trim();
@@ -567,6 +567,20 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
         console.log(`T089_GEOMETRY 200-line message: ${js(tall)} body=${js(end)} floor=${listFloor}`);
         expect({ listFloor: tall.hist.height >= listFloor - 1, ...inWindow(tall), ...end }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
+        // 012 T092: the blame view shows the details of its selected line in the Dock. The T089 rule applies: the list keeps its minimum, and the message scrolls.
+        await select(message, "the 200-line message");
+        const blameButton = `[...document.querySelectorAll('[data-slot=history-diff] button')].find((b) => b.getBoundingClientRect().height > 0 && b.textContent.trim() === 'Blame')`;
+        await until<boolean>(c, "the Blame button", `!!(${blameButton})`, (v) => v, ACTION_WAIT_MS);
+        await c.evaluate(`(${blameButton}).click(); true`);
+        await until<boolean>(c, "the blame view with the 200-line message", `!!document.querySelector('section[data-slot=blame-view]') && !!${body}?.querySelector('[data-slot=message]')?.textContent.includes('body line 200')`, (v) => v, ACTION_WAIT_MS);
+        await settle(c);
+        const blamed = await c.evaluate<Geometry>(GEOMETRY);
+        const blamedEnd = await c.evaluate<{ scrolls: boolean; end: boolean; lastLine: boolean }>(`(() => { const b = ${body}; const before = b.scrollHeight > b.clientHeight; b.scrollTop = b.scrollHeight; const r = b.getBoundingClientRect(); const m = b.querySelector('[data-slot=message]').getBoundingClientRect();
+          return { scrolls: before, end: Math.abs(b.scrollTop + b.clientHeight - b.scrollHeight) <= 1, lastLine: m.bottom <= Math.min(r.bottom, innerHeight) + 1 && m.bottom > r.top }; })()`);
+        console.log(`T092_GEOMETRY blame, 200-line message: ${js(blamed)} body=${js(blamedEnd)} floor=${listFloor}`);
+        expect({ listFloor: blamed.hist.height >= listFloor - 1, ...inWindow(blamed), ...blamedEnd }).toEqual({ listFloor: true, dockInWindow: true, documentScrolls: false, scrolls: true, end: true, lastLine: true });
+        await c.evaluate(`document.querySelector('section[data-slot=blame-view] button[aria-label="Back"]').click(); true`);
+        await until<boolean>(c, "the History list after Back", `!document.querySelector('section[data-slot=blame-view]') && !!${list}`, (v) => v, ACTION_WAIT_MS);
         // 012 T090: the list shrinks from its minimum toward one row so the diff keeps 5 lines. With one row and fewer than 5 lines, the diff takes the rest.
         // Sizes: the smallest supported window (src-tauri `min_inner_size`, NATIVE_MINIMUM); a 720 DIP wide window where the list sits between one row and its minimum; 960 DIPs wide at one DIP below the narrow floor, where the height alone selects the constrained profile.
         const m = metrics(commit.density, commit.scale);
@@ -601,6 +615,44 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
           if (i === 0) sizes.push({ width: NATIVE_MINIMUM.width, height: between }, { width: 960, height: floor - 1 });
         }
         expect(checks).toEqual(checks.map((x) => ({ ...x, ok: Object.fromEntries(Object.keys(x.ok).map((k) => [k, true])) })));
+        // 012 T091: at the native minimum with the references section expanded, the Dock ends inside its column on both tabs. The expanded state lives in the page only, not in the profile.
+        await c.send("Emulation.setDeviceMetricsOverride", { width: NATIVE_MINIMUM.width, height: NATIVE_MINIMUM.height, deviceScaleFactor: 0, mobile: false });
+        await until<Geometry>(c, "the 720x480 layout", GEOMETRY, (v) => v.w === NATIVE_MINIMUM.width && v.h === NATIVE_MINIMUM.height && v.profile === "constrained");
+        await select(tip, "M-R");
+        const toggle = `document.querySelector('[data-section="references"] button[aria-label="Show references"]')`;
+        await c.evaluate(`(${toggle}).click(); true`);
+        await until<boolean>(c, "the expanded references", `${toggle}?.getAttribute('aria-expanded') === 'true'`, (v) => v, ACTION_WAIT_MS);
+        const refs = `document.querySelector('[data-section="references"]').getBoundingClientRect().height`;
+        const fits: Record<string, boolean> = {};
+        for (const name of ["Changes", "Commit"]) {
+          await c.evaluate(`(${tab(name)}).click(); true`);
+          await settle(c);
+          const g = await c.evaluate<Geometry>(GEOMETRY);
+          console.log(`OBSERVATION ${TASK}: T091 720x480 references expanded, ${name} tab: references ${await c.evaluate<number>(refs)} px, History ${g.hist.height} px, Dock ${g.dock.height} px, column ${g.column.height} px, Dock bottom ${g.dock.bottom} px, column bottom ${g.column.bottom} px`);
+          fits[name] = g.dock.bottom <= g.column.bottom + 0.5;
+        }
+        expect(fits).toEqual({ Changes: true, Commit: true });
+        // 012 T093: one notice row at the native minimum. An index gitlink without a `.git` entry at its path gives the submodule row (status.ts `submoduleNotice`).
+        git(repo, ["update-index", "--add", "--cacheinfo", `160000,${tip},t093-sub`]);
+        await focusOn(c, list, "the History list");
+        await press(c, "F5");
+        const band = `document.querySelector('[data-slot="notice-band"]')`;
+        await until<boolean>(c, "the submodule notice row", `!!${band}?.querySelector('[data-slot=submodule-notice]')`, (v) => v, ACTION_WAIT_MS);
+        await select(tip, "M-R");
+        const notice: Record<string, boolean> = {};
+        for (const expanded of [false, true]) {
+          if ((await c.evaluate<string | null>(`${toggle}?.getAttribute('aria-expanded') ?? null`)) !== String(expanded)) await c.evaluate(`(${toggle}).click(); true`);
+          await until<boolean>(c, `References ${expanded ? "expanded" : "collapsed"}`, `${toggle}?.getAttribute('aria-expanded') === ${js(String(expanded))}`, (v) => v, ACTION_WAIT_MS);
+          for (const name of ["Changes", "Commit"]) {
+            await c.evaluate(`(${tab(name)}).click(); true`);
+            await settle(c);
+            const g = await c.evaluate<Geometry>(GEOMETRY);
+            const rows = await c.evaluate<number[]>(`[...${band}.querySelectorAll('section > div > *')].map((e) => e.getBoundingClientRect().height)`);
+            console.log(`OBSERVATION ${TASK}: T093 720x480 one notice row, References ${expanded ? "expanded" : "collapsed"}, ${name} tab: band ${await c.evaluate<number>(`${band}.getBoundingClientRect().height`)} px (rows ${js(rows)}), references ${await c.evaluate<number>(refs)} px, History ${g.hist.height} px, Dock ${g.dock.height} px, column ${g.column.height} px, Dock bottom ${g.dock.bottom} px, column bottom ${g.column.bottom} px`);
+            notice[`${expanded ? "expanded" : "collapsed"} ${name}`] = g.dock.bottom <= g.column.bottom + 0.5;
+          }
+        }
+        expect(notice).toEqual({ "collapsed Changes": true, "collapsed Commit": true, "expanded Changes": true, "expanded Commit": true });
       } finally {
         await end(s);
       }

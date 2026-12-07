@@ -410,7 +410,7 @@ describe("data-model §1 commit changes", () => {
 });
 
 describe("data-model §2 commit file", () => {
-  const commitFile = (fields: Record<string, unknown> = {}) => ({ changesId: id(), fileId: 1, facts: {}, binary: false, patch: b64("diff --git a/x b/x\n"), completeness: { state: "complete" }, ...fields });
+  const commitFile = (fields: Record<string, unknown> = {}) => ({ changesId: id(), fileId: 1, patchId: id(), facts: {}, binary: false, patch: b64("diff --git a/x b/x\n"), completeness: { state: "complete" }, ...fields });
   const R = () => V.ReadCommitFileResult;
 
   test("a patch, a rename, a mode change, a submodule, and a type change fit", () => {

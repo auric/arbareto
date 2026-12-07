@@ -221,14 +221,15 @@ export function kindsOf(r: Repo, paths: string[]): string[] {
 
 // The plan.md D3 in-the-way check (research.md R4), built from its text. `bytes: false` counts a file only without a stage-0 entry at its path.
 export function inTheWay(r: Repo, head: string, target: string, compareBytes = true): string[] {
-  const fields = out(r, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--name-status", head, target]).split("\0");
+  const fields = out(r, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", head, target]).split("\0");
   const writes = new Set<string>();
   const candidates = new Set<string>();
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [status, path] = [fields[i]!, fields[i + 1]!];
+    // `:<src mode> <dst mode> <src oid> <dst oid> <status>`. A gitlink dst writes no file (entry.c `checkout_entry_ca`).
+    const [meta, path] = [fields[i]!.split(" "), fields[i + 1]!];
     candidates.add(path);
-    if (status === "D") continue;
-    writes.add(path);
+    if (meta[4] === "D") continue;
+    if (meta[1] !== "160000") writes.add(path);
     const parts = path.split("/");
     for (let k = 1; k < parts.length; k++) candidates.add(parts.slice(0, k).join("/"));
   }
@@ -276,7 +277,7 @@ export function f1(w: WslHost): Observation[] {
   step("readBranches.for-each-ref", br, [...READ, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(HEAD)%00%(symref)", "refs/heads", "refs/remotes"], [0]);
   step("readWorktrees", br, [...READ, "worktree", "list", "--porcelain", "-z"], [0]);
   step("readGitSettings", br, [...READ, "config", "list", "--show-scope", "--show-origin", "-z"], [0]);
-  step("switch.status", br, [...READ, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty"], [0]);
+  step("switch.status", br, [...READ, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash"], [0]);
   step("switch.rev-parse-commit", br, [...READ, "rev-parse", "--verify", "-q", "refs/heads/merged^{commit}"], [0]);
   step("switch.contains", br, [...READ, "for-each-ref", `--contains=${b.oids.unreachable}`, "--count=1", "--format=%(refname)"], [0]);
   step("switch.stash-exists", br, [...READ, "show-ref", "--exists", "refs/stash"], [2]);
@@ -288,11 +289,12 @@ export function f1(w: WslHost): Observation[] {
   step("delete-branch.reflog", br, [...READ, "log", "-g", "-z", "--no-show-signature", "--format=%H", "-n", "10000", "HEAD", "--"], [0]);
   step("amend.cat-file", br, [...READ, "cat-file", "commit", b.oids.main!], [0]);
   step("amend.upstream", br, [...READ, "for-each-ref", "--format=%(upstream)", "refs/heads/unmerged"], [0]);
-  step("worktree-remove.status", br, [...READ, "-C", `${b.root}/wt-other`, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty"], [0]);
+  step("worktree-remove.status", br, [...READ, "-C", `${b.root}/wt-other`, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-show-stash"], [0]);
 
   const u = shared(w, "switch-untracked");
   const ur = at(u);
-  step("discard.diff-tree", ur, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--name-status", u.oids.base!, u.oids.target!], [0]);
+  step("discard.diff-tree", ur, [...READ, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", u.oids.base!, u.oids.target!], [0]);
+  step("discard.diff-index", ur, [...READ, "diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", u.oids.base!, "--"], [0]);
   step("discard.ls-files", ur, [...READ, "ls-files", "-z", "--stage", "--", "a.txt", "new.txt"], [0]);
   step("discard.check-ignore", ur, [...READ_IGNORE, "check-ignore", "-z", "--stdin", "--no-index"], [0], { input: bytes("new.txt\0build.log\0") });
   step("discard.check-ignore.with-literal-pathspecs", ur, [...READ, "check-ignore", "-z", "--stdin", "--no-index"], [128], { input: bytes("new.txt\0build.log\0") });
@@ -1023,10 +1025,10 @@ export const confirms = (s: Service) => s.runner.frames.filter((f) => f.type ===
 export const own = (f: DistroFixture, args: string[], allowExit = [0], dir = f.repo) => gitRun(f.h, dir, args, { allowExit });
 export const switchTo = (choice: string, target: object = { ref: TARGET }) => ({ action: "switch", target, choice });
 
-export const W = (name: string, body: (w: WslHost) => Promise<void>) =>
+export const W = (name: string, body: (w: WslHost) => Promise<void>, needs: WslCapability[] = []) =>
   wslTest(
     name,
-    NEEDS,
+    [...NEEDS, ...needs],
     (w) => {
       hostOf(w);
       return body(w);

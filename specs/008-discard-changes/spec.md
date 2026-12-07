@@ -30,7 +30,7 @@ The clarify pass of 2026-10-27 resolved these points. The sources are the facts 
 - Q: Does a revert run during a merge, a rebase, or with conflicts? → A: No. Feature 001 FR-016 blocks mutations then, as it blocks Delete (FR-002).
 - Q: Does a revert need trust approval? → A: No. It runs no repository program. A file with a filter driver or Git LFS refuses, because Git's working-tree conversion would run that driver. Git LFS can also download objects, which 001 FR-025 forbids (FR-004, FR-038).
 - Q: Does a binary file revert? → A: Revert file, yes. Git's own working-tree conversion gives the exact bytes. Lines and hunks of a binary file, no (FR-024, FR-038).
-- Q: Where do the actions show? → A: Only in the Commit view: the Changes list, the Staged list, and the diff. History offers no revert. Git's commit revert is a later feature (FR-006).
+- Q: Where do the actions show? → A: Only in the Commit view: the Changes list, the Staged list, and the diff. History offers no revert. Git's commit revert is a later feature (FR-006). Superseded in part by 012 (2026-11-25): History offers the 012 actions. The 008 actions stay in the Commit view.
 - Q: Which dialog asks? → A: The in-app modal of the 005 Delete confirmation, with no default button (FR-008).
 - Q: What does Revert all unstaged changes do with a submodule entry? → A: It leaves the entry unchanged, as Git's own `git restore .` does without `--recurse-submodules`. The confirmation counts these entries (FR-027).
 - Q: What happens when the index part succeeds and the working-file part stops? → A: The index part stays. The result names the exact state. Arbareto does not undo the index part (FR-017, FR-039).
@@ -158,7 +158,7 @@ A developer uses the same actions in a WSL repository. The write runs inside the
 - The user presses R and holds it. The key repeat opens at most one modal, and no repeat confirms it.
 - The user presses R during an IME composition. Nothing happens.
 - The confirmation stays open for more than 60 seconds. The review expires, and the run changes nothing (FR-011).
-- The user presses R in the History commit diff. Nothing happens, because History offers no revert (FR-006).
+- The user presses R in the History commit diff. Nothing happens, because History offers no revert (FR-006). Superseded in part by 012 (2026-11-25): R in the History commit diff opens the 012 review of the selected hunk or lines.
 - The selected lines include the Git marker "No newline at end of file" on either side. Only the whole hunk can revert, as for line staging (004 FR-044).
 - The selected hunk belongs to an unstaged deletion or a staged deletion. Lines and hunks are unavailable with "Arbareto does not revert lines or hunks of a deleted file. Use Revert file."
 - The selected lines belong to a staged new file. Lines and hunks are unavailable with "Arbareto does not revert lines or hunks of a staged new file. Use Revert file."
@@ -190,7 +190,7 @@ A developer uses the same actions in a WSL repository. The write runs inside the
 
 Include Revert selected lines and Revert hunk in the unstaged diff and in the staged diff. Include Revert file for one or several rows of the Changes list and of the Staged list. Include Revert all unstaged changes. Include their reviews, confirmations, refusals, results, keys, menus, and WSL parity.
 
-Exclude the revert of untracked files: the 005 Delete flow covers them. Exclude a backup, an undo, and a Recycle Bin copy of reverted content. Exclude Revert folder and Revert all changes, which would be Git's `reset --hard`. Exclude a revert to another revision (005 excludes "Reset file to a revision"). Exclude Git's commit revert, branch reset, and stash. Exclude the revert of submodules, symbolic links, renames, mode changes, type changes, and conflicted files. Exclude files with a filter driver or Git LFS. Exclude any revert action in History. Exclude Bitbucket and Jira integration and the Linux qualification (feature 009). Note (2026-11-04, user decision): Feature 010 adds Git's commit revert and branch reset from the History commit menu. Its Reset Hard covers "Revert all changes", which would be Git's `reset --hard`. The 008 revert actions stay out of History.
+Exclude the revert of untracked files: the 005 Delete flow covers them. Exclude a backup, an undo, and a Recycle Bin copy of reverted content. Exclude Revert folder and Revert all changes, which would be Git's `reset --hard`. Exclude a revert to another revision (005 excludes "Reset file to a revision"). Exclude Git's commit revert, branch reset, and stash. Exclude the revert of submodules, symbolic links, renames, mode changes, type changes, and conflicted files. Exclude files with a filter driver or Git LFS. Exclude any revert action in History. Exclude Bitbucket and Jira integration and the Linux qualification (feature 009). Note (2026-11-04, user decision): Feature 010 adds Git's commit revert and branch reset from the History commit menu. Its Reset Hard covers "Revert all changes", which would be Git's `reset --hard`. The 008 revert actions stay out of History. Superseded in part by 012 (2026-11-25): feature 012 adds a revert and a cherry-pick of one commit's change, a reset to the parent of a commit, and a reset to the commit's own version in History. The 008 actions stay out of History.
 
 The no-heuristics rule applies to every requirement. Every decision comes from exact parses of machine-readable Git output, from Git exit codes that the Git documentation defines for that command, from OS facts, or from contract-defined values. Git message text, timing, retry counts, and name patterns never decide an outcome.
 
@@ -214,7 +214,7 @@ This feature changes these requirements for builds that include it. The earlier 
 - **004 Research inputs** (`specs/004-workbench-ux/spec.md:548`): "Reset selected lines asks for an explicit Yes." The Git Extensions fact stays. Arbareto differs on purpose: Cancel has the first focus, and no button is the default (FR-008).
 - **005 FR-023** (`specs/005-inspection-file-actions/spec.md:330`): "The row menu MUST show a separate labelled group with "Delete…" (Del) and "Delete permanently…" (Shift+Del)." A separate group directly above it holds "Revert file…" (R) (FR-018).
 - **005 FR-020** (`specs/005-inspection-file-actions/spec.md:327`): "Staged-list rows MUST NOT offer Delete." The rule stays. Staged-list rows get their own destructive group with "Revert file…" (FR-018).
-- These texts stay unchanged: 003 `spec.md:226` (reset and revert of branches stay excluded), 005 `spec.md:266` ("Reset file to a revision" stays excluded), and the project brief `docs/project-brief.md:49` (reset variants stay in the power-user release).
+- These texts stay unchanged: 003 `spec.md:226` (reset and revert of branches stay excluded), 005 `spec.md:338` ("Reset file to a revision" stays excluded), and the project brief `docs/project-brief.md:49` (reset variants stay in the power-user release). Superseded in part by 012 (2026-11-25): feature 012 adds notes to 005 `spec.md:338` and to the brief rows.
 - The project brief `docs/project-brief.md:101` names the label "Discard changes". The user named the actions "Revert" on 2026-10-27. The plan decides whether the brief changes.
 
 ### Functional Requirements
@@ -226,7 +226,7 @@ This feature changes these requirements for builds that include it. The earlier 
 - **FR-003**: Every path MUST pass to Git as a literal value after an end-of-options marker where Git supports one.
 - **FR-004**: A revert MUST run no repository program: no hook, no filter driver, no textconv driver, no external diff, and no `core.fsmonitor` command. It MUST NOT need trust approval. Reads that load the index MUST wait behind the 001 read gate. The `post-checkout` hook does not run (Clarifications, 2026-10-27).
 - **FR-005**: A revert MUST NOT download objects (001 FR-025). A missing object MUST refuse the action before any change, with the 001 missing-object remedy.
-- **FR-006**: Only the Commit view MUST offer revert actions: the Changes list, the Staged list, and the diff. History, the History commit diff, and the commit details MUST NOT offer one. Note (2026-11-04, user decision): "Revert commit…" (`ITEM_REVERT`) of the feature 010 History commit menu is no 008 revert action. This requirement stays valid for the 008 actions.
+- **FR-006**: Only the Commit view MUST offer revert actions: the Changes list, the Staged list, and the diff. History, the History commit diff, and the commit details MUST NOT offer one. Note (2026-11-04, user decision): "Revert commit…" (`ITEM_REVERT`) of the feature 010 History commit menu is no 008 revert action. This requirement stays valid for the 008 actions. Superseded in part by 012 (2026-11-25): the History file list and the History diff offer the 012 actions. The commit details offer none. This requirement stays valid for the 008 actions.
 
 #### Review and confirmation
 

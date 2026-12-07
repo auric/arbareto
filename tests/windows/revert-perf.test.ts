@@ -10,7 +10,7 @@
 // Probe W9: a run that gives `failed` with `access-denied` and keeps the old bytes is a typed outcome. The case asserts it, prints an OBSERVATION line, and leaves the run out of the median (spec FR-037: no retry).
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { appendFileSync, closeSync, cpSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, cpSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync, writeSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { sizeDeadlineMs } from "../../src/git-service/git-runner";
 import { faGit } from "../git/file-actions-fixtures";
@@ -20,13 +20,13 @@ import { sha256 } from "../git/git-oracle";
 import { printOrigin } from "../origin";
 import { inDistro, missingCapability, uncPath, useWslFolder, wslExec, wslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, holdIpc, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming } from "./cdp";
-import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
+import { appEnv, COMMIT_VIEW, descendants, findInstalledApp, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { fullWindow, growth, median, mib, perfMemory } from "./perf-memory";
 import { applyRevertChanges, ensureRevertFixture, RV_BINARY, RV_BOTH, RV_SMALL, RV_TEXT, rvBinary, rvBothPath, rvSmall, rvSmallPath, rvText } from "./revert-fixtures";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
 
-// tests/windows/measure-ram-split.ps1 gives the total of scripts/windows/measure-ram.ps1 -Json and the bytes of each process kind.
-const SAMPLER = printOrigin("./measure-ram-split.ps1", import.meta.dir);
-for (const helper of ["./cdp.ts", "./installed-app.ts", "./uia.ts", "./revert-fixtures.ts", "./perf-fixtures.ts", "../wsl/wsl-host.ts", "../git/file-actions-fixtures.ts", "../../src/git-service/git-runner.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./event-timing.ts", "./cdp.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts", "./revert-fixtures.ts", "./perf-fixtures.ts", "../wsl/wsl-host.ts", "../git/file-actions-fixtures.ts", "../../src/git-service/git-runner.ts"]) printOrigin(helper, import.meta.dir);
 
 const TASK = "T048";
 const STEP_MS = MAX_WAIT_MS + MAX_CALL_MS;
@@ -36,14 +36,8 @@ const RUNS = 10;
 // The page waits for each step at most this long. A step past it fails the case.
 const STEP_LIMIT_MS = 60_000;
 const OPEN_WAIT_MS = 120_000;
-// The sampler interval of scripts/windows/measure-ram.ps1 `-IntervalMs`.
-const SAMPLE_MS = 250;
 // The poll interval of the wait for pending reads before R.
 const IDLE_POLL_MS = 10;
-// The retained growth is read this long after the run end (T048 RCA request of 2026-11-02).
-const RETAIN_MS = 30_000;
-// SC-007 memory (user decision 2026-11-03): the length of the windows whose medians give the baseline and the retained value.
-const WINDOW_MS = 5_000;
 const MIB = 1024 * 1024;
 
 // ---- Budgets (spec SC-007, SC-011; research.md R11) ----
@@ -75,8 +69,6 @@ const INPUT_P95_MS = 100;
 const INPUT_MAX_MS = 500;
 // Research.md R11: the deadline rule of whole files assumes at least 64 MiB/s of local disk throughput.
 const DISK_MIBPS = 64;
-// The Event Timing API reports no entry below its 16 ms minimum `durationThreshold`, so such an input counts as 16 ms.
-const EVENT_THRESHOLD_MS = 16;
 // The 001 probe interval during a workload (001 plan.md "Responsiveness metrics").
 const PROBE_INTERVAL_MS = 100;
 // The lines case selects the hunk and then this many rows with Shift+Down.
@@ -158,10 +150,9 @@ async function focusOn(c: Cdp, expression: string, what: string): Promise<void> 
 // A check that holds at `arm`, an event before `arm`, or a negative time gives `ok: false`. The frame loop runs only while the page is visible.
 const PAGE = `(() => {
   if (window.__t048 !== undefined) return true;
+  ${eventTimingPage("__t048")}
   window.__t048Keys = [];
-  window.__t048Events = [];
   addEventListener('keydown', (e) => window.__t048Keys.push(e.timeStamp), { capture: true });
-  new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === 'keydown') window.__t048Events.push({ start: e.startTime, duration: e.duration }); }).observe({ type: 'event', durationThreshold: ${EVENT_THRESHOLD_MS} });
   window.__t048 = {
     arm(checks, limit) {
       const armed = performance.now();
@@ -246,10 +237,6 @@ async function timed(c: Cdp, name: string, checks: string[], act: () => Promise<
   return r.times as number[];
 }
 
-const median = (xs: number[]) => {
-  const s = xs.toSorted((a, b) => a - b);
-  return s.length % 2 === 1 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
-};
 // 001 plan.md "Responsiveness metrics": the nearest-rank p95.
 const p95 = (xs: number[]) => xs.toSorted((a, b) => a - b)[Math.max(0, Math.ceil(0.95 * xs.length) - 1)]!;
 const rounded = (xs: number[]) => xs.map((x) => Math.round(x * 10) / 10);
@@ -265,10 +252,9 @@ function record(what: string, runs: number[], budget?: number): number {
 
 const openWindow = (c: Cdp) => c.evaluate("(window.__t048Keys = [], window.__t048Events = [], true)");
 async function closeWindow(c: Cdp, label: string): Promise<void> {
-  await c.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(true), 50))))");
-  const { keys, events } = await c.evaluate<{ keys: number[]; events: { start: number; duration: number }[] }>("({ keys: window.__t048Keys, events: window.__t048Events })");
-  const durations = keys.map((k) => events.find((e) => e.start === k)?.duration ?? EVENT_THRESHOLD_MS);
-  console.log(`OBSERVATION ${TASK}: SC-011 ${label}: ${durations.length} inputs, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(durations)}`);
+  const { durations: measured, late } = await keyDurations(c, "__t048");
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
+  console.log(`OBSERVATION ${TASK}: SC-011 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 ${durations.length === 0 ? "-" : p95(durations)} ms, max ${durations.length === 0 ? "-" : Math.max(...durations)} ms, durations ${js(measured)}`);
   expect(durations.length).toBeGreaterThan(0);
   expect({ label, p95: p95(durations) <= INPUT_P95_MS, max: Math.max(...durations) <= INPUT_MAX_MS }).toEqual({ label, p95: true, max: true });
 }
@@ -292,116 +278,12 @@ async function probing<T>(c: Cdp, label: string, probe: () => Promise<void>, tri
   return value;
 }
 
-// ---- Memory (the scripts/windows/measure-ram.ps1 -Json counter with a split by process kind, as tests/windows/spelling-perf.test.ts T042) ----
+// ---- Memory (perf-memory.ts: the scripts/windows/measure-ram.ps1 -Json counter with a split by process kind, as tests/windows/spelling-perf.test.ts T042) ----
 
-const KINDS = ["shell", "service", "git", "wvBrowser", "wvRenderer", "wvGpu", "wvOther", "other"] as const;
-type Kind = (typeof KINDS)[number];
-type Sample = { timeMs: number; rootPid: number; processes: number; webView2PrivateBytes: number; totalPrivateBytes: number; gitCount: number } & Record<Kind, number>;
-interface Sampler {
-  samples: Sample[];
-  stop(): Promise<void>;
-}
-// One JSON line per sample on stdout. The sampler is a child of this process, so `kill` ends it by its own handle.
-function startSampler(rootPid: number): Sampler {
-  const ps = join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const proc = Bun.spawn([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SAMPLER, "-RootPid", String(rootPid), "-IntervalMs", String(SAMPLE_MS)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const samples: Sample[] = [];
-  const reading = (async () => {
-    const decoder = new TextDecoder();
-    let rest = "";
-    for await (const chunk of proc.stdout) {
-      rest += decoder.decode(chunk, { stream: true });
-      for (let i = rest.indexOf("\n"); i >= 0; i = rest.indexOf("\n")) {
-        const line = rest.slice(0, i).trim();
-        rest = rest.slice(i + 1);
-        if (line !== "") samples.push(JSON.parse(line) as Sample);
-      }
-    }
-  })();
-  return {
-    samples,
-    async stop() {
-      proc.kill();
-      await proc.exited;
-      await reading;
-      const err = await new Response(proc.stderr).text();
-      if (err.trim() !== "") console.log(`SAMPLER_STDERR ${TASK}: ${err.trim()}`);
-    },
-  };
-}
-// Waits for the first sample after `timeMs` (Unix ms), at most STEP_LIMIT_MS.
-async function sampleAfter(s: Sampler, timeMs: number): Promise<Sample> {
-  for (const end = Date.now() + STEP_LIMIT_MS; Date.now() < end; await Bun.sleep(SAMPLE_MS / 2)) {
-    const found = s.samples.find((x) => x.timeMs > timeMs);
-    if (found !== undefined) return found;
-  }
-  throw new Error(`no memory sample after ${timeMs} within ${STEP_LIMIT_MS} ms`);
-}
-// SC-007 memory (amended 2026-11-03, user decision): the baseline is the median of the WINDOW_MS window that ends at the last sample before `from`.
-// `growth` is the peak sample up to the first sample after `to` minus that baseline. `retained` is the median of the WINDOW_MS window that ends at the first sample RETAIN_MS after `to` minus that baseline.
-// The `sample*` values and `split` use the single last sample before `from`. They are observations only.
-async function growth(s: Sampler, from: number, to: number) {
-  const after = await sampleAfter(s, to);
-  const before = s.samples.filter((x) => x.timeMs <= from).at(-1);
-  if (before === undefined) throw new Error("no memory sample before the run");
-  const peakSample = s.samples.filter((x) => x.timeMs > from && x.timeMs <= after.timeMs).reduce((a, b) => (b.totalPrivateBytes > a.totalPrivateBytes ? b : a));
-  const later = await sampleAfter(s, to + RETAIN_MS);
-  const split = (x: Sample) => Object.fromEntries(KINDS.map((k) => [k, x[k] - before[k]])) as Record<Kind, number>;
-  const beforeWindow = windowTotals(s.samples, before.timeMs, "the run start");
-  const before5sMedian = median(beforeWindow);
-  const before5sMin = Math.min(...beforeWindow);
-  const after5sMedian = median(windowTotals(s.samples, later.timeMs, "the retained point"));
-  return {
-    before: before.totalPrivateBytes,
-    beforeSplit: Object.fromEntries(KINDS.map((k) => [k, before[k]])) as Record<Kind, number>,
-    peak: peakSample.totalPrivateBytes,
-    growth: peakSample.totalPrivateBytes - before5sMedian,
-    sampleGrowth: peakSample.totalPrivateBytes - before.totalPrivateBytes,
-    split: split(peakSample),
-    retained: after5sMedian - before5sMedian,
-    sampleRetained: later.totalPrivateBytes - before.totalPrivateBytes,
-    retainedSplit: split(later),
-    afterMs: later.timeMs,
-    before5sMedian,
-    before5sMin,
-    after5sMedian,
-  };
-}
-// The totals of the samples in the WINDOW_MS window that ends at `endMs`, that sample included.
-// A window needs a sample at or before its start, so it holds a full WINDOW_MS of samples. A shorter window fails the run.
-function windowTotals(samples: Sample[], endMs: number, what: string): number[] {
-  if (!samples.some((x) => x.timeMs <= endMs - WINDOW_MS)) throw new Error(`less than ${WINDOW_MS} ms of memory samples before ${what} at ${endMs}`);
-  return samples.filter((x) => x.timeMs > endMs - WINDOW_MS && x.timeMs <= endMs).map((x) => x.totalPrivateBytes);
-}
-// Waits until the sampler holds WINDOW_MS of samples, so the baseline window of run 0 is full.
-async function fullWindow(s: Sampler): Promise<void> {
-  const first = await sampleAfter(s, 0);
-  await sampleAfter(s, first.timeMs + WINDOW_MS);
-}
-// With ARBARETO_PERF_SAMPLES_DIR set, writes each sample once to `<dir>/<name>-<start time>.jsonl`, tagged with the run whose after sample ends its range, plus one mark line per run for `from`, the end, and the after sample.
-function samplesWriter(name: string): (s: Sampler, run: number, fromMark: string, fromMs: number, toMs: number, g: Awaited<ReturnType<typeof growth>>) => void {
-  const dir = process.env.ARBARETO_PERF_SAMPLES_DIR;
-  if (dir === undefined || dir === "") return () => {};
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, `${name}-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`);
-  console.log(`OBSERVATION ${TASK}: memory samples of ${name} go to ${path}`);
-  let next = 0;
-  return (s, run, fromMark, fromMs, toMs, g) => {
-    const upTo = s.samples.findIndex((x) => x.timeMs > g.afterMs);
-    const rows = s.samples.slice(next, upTo < 0 ? s.samples.length : upTo).map((x) => ({ run, ...x }));
-    next += rows.length;
-    const marks = [[fromMark, fromMs], ["end", toMs], ["after", g.afterMs]].map(([mark, timeMs]) => ({ run, mark, timeMs }));
-    appendFileSync(path, [...rows, ...marks].map((x) => `${js(x)}\n`).join(""));
-  };
-}
-const mib = (n: number) => (n / MIB).toFixed(1);
+const { startSampler, samplesWriter, memoryLine } = perfMemory(TASK);
+
 // 001 spec.md "warm-up" rule: a bound for every run includes the warm-up run 0. A median never includes it.
 const runsText = (runs: number[]) => `runs ${js(runs)}`;
-const splitText = (x: Record<Kind, number>) => KINDS.map((k) => `${k} ${mib(x[k])}`).join(", ");
-// The memory lines of one run: the counted growth and retained growth from the window medians, then the single-sample values and the split by process kind.
-const memoryLine = (what: string, run: number, g: Awaited<ReturnType<typeof growth>>, peakBudget: number, retainedBudget?: number) =>
-  `OBSERVATION ${TASK}: ${what} run ${run}: ${WINDOW_MS / 1000} s windows: before5sMedian ${g.before5sMedian}, before5sMin ${g.before5sMin}, after5sMedian ${g.after5sMedian}; peak ${g.peak}; growth from the median ${mib(g.growth)} MiB, budget ${mib(peakBudget)} MiB, from the min ${mib(g.peak - g.before5sMin)} MiB; retained from the median ${mib(g.retained)} MiB${retainedBudget === undefined ? "" : `, budget ${mib(retainedBudget)} MiB`}, from the min ${mib(g.after5sMedian - g.before5sMin)} MiB` +
-  `\nOBSERVATION ${TASK}: ${what} run ${run}: single samples: private bytes before ${g.before} (MiB: ${splitText(g.beforeSplit)}), growth ${mib(g.sampleGrowth)} MiB; peak split MiB: ${splitText(g.split)}; retained ${RETAIN_MS / 1000} s after the end ${mib(g.sampleRetained)} MiB: ${splitText(g.retainedSplit)}`;
 
 // ---- Host facts ----
 
@@ -480,7 +362,8 @@ describe.skipIf(process.platform !== "win32")("T048 packaged revert budgets", ()
   });
   useFixtureRoot();
 
-  const discovery = findInstalledApp();
+  // Feature 012 T049: `ARBARETO_APP_DIR` selects the app-folder copy. Without it, the uninstall entry names the app.
+  const discovery = findInstalledApp(readAppFolder);
   const installed = "app" in discovery ? discovery.app : null;
   const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
   const defender = process.platform === "win32" ? defenderRealTime() : "off";

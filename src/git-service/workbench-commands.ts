@@ -76,8 +76,9 @@ export function worktreeListArgs(): string[] {
 }
 
 // Plan.md D3: tracked changes only, so untracked files cost no listing.
+// The digest binds the bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`.
 export function trackedStatusArgs(): string[] {
-  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty");
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md D6: builtin/rebase.c calls `require_clean_work_tree` with `ignore_submodules` 1, so a submodule change does not stop a rebase.
@@ -86,8 +87,9 @@ export function rebaseStatusArgs(): string[] {
 }
 
 // Contract Δ3 `worktree-remove`: the status of that worktree.
+// The digest binds the bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`.
 export function worktreeStatusArgs(path: string): string[] {
-  return read("-C", item(path), "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty");
+  return read("-C", item(path), "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md O-20: the 001 trust listing commands, run in another worktree with `-C`.
@@ -128,8 +130,9 @@ export function stashReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--");
 }
 
+// Feature 004 research.md R4: `--ignore-submodules=dirty` sets `override_submodule_config` (diff.c), so `submodule.<name>.ignore = all` drops no gitlink record.
 export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-tree", "-r", "-z", "--no-renames", "--name-status", oid(head, objectFormat), oid(target, objectFormat));
+  return read("diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(head, objectFormat), oid(target, objectFormat));
 }
 
 // The caller splits long lists under the contract §6 command-line limit.
@@ -236,8 +239,9 @@ export function upstreamOfArgs(headRef: string): string[] {
 // Plan.md D4 read 7 and research.md R2 P15: the listing also names a path that `git rm --cached` removed. `diff-tree HEAD <target>` misses it.
 // Research.md R2 P17: without `--cached`, git-diff-index(1) compares the tree with the working files. `reset --hard` rewrites such a file also where the index equals the tree.
 // Feature 004 plan.md D3: `stash push` rolls the working files back to HEAD (git-stash(1)), so the switch passes HEAD.
+// Feature 004 research.md R4: `--ignore-submodules=dirty` keeps each gitlink record that a `submodule.<name>.ignore` value drops.
 export function resetCandidatesArgs(target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-index", "-R", "-z", "--no-renames", "--name-status", oid(target, objectFormat), "--");
+  return read("diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(target, objectFormat), "--");
 }
 
 // Research.md R2 P19: `-v` gives a lowercase tag to an entry with the assume-unchanged bit (git-ls-files(1), git-update-index(1)).

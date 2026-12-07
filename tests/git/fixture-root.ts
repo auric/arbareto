@@ -20,6 +20,12 @@ export const FIXTURE_GLOBAL_CONFIG = join(FIXTURE_HOME, ".gitconfig");
 export const FIXED_IDENTITY = { name: "Arbareto Fixture", email: "fixture@arbareto.invalid" } as const;
 export const FIXED_TIMESTAMPS = { GIT_AUTHOR_DATE: "2026-01-01T00:00:00+0000", GIT_COMMITTER_DATE: "2026-01-01T00:00:00+0000" } as const;
 
+// 005 research R19: Git for Windows resolves these names on disk before it refuses them. Each case keeps its own subset and order.
+export const WINDOWS_NAME = { drive: String.raw`C:\nonexist_zz9\x`, device: String.raw`\\.\C:\nonexist_zz9\x`, backslash: String.raw`sub\b`, dotDot: String.raw`x\..\other`, driveRelative: "C:other" } as const;
+export const WINDOWS_PATH_NAMES = [WINDOWS_NAME.drive, WINDOWS_NAME.device, WINDOWS_NAME.backslash] as const;
+// An absolute name inside `folder`, in Windows form.
+export const windowsAbsoluteName = (folder: string): string => String.raw`${folder.replaceAll("/", "\\")}\other`;
+
 // Read-only. Git prints the global files that the real environment selects (`git var GIT_CONFIG_GLOBAL`).
 export function realGlobalConfigDigests(git: string): string[] {
   const proc = Bun.spawnSync([fixtureGitPath(git), "var", "GIT_CONFIG_GLOBAL"], { cwd: tmpdir(), stdin: "ignore", stdout: "pipe", stderr: "pipe" });

@@ -159,7 +159,7 @@ function batches(paths: readonly string[], ctx: ObserveContext, args: (list: str
 }
 
 // Plan.md D3 and research.md R4: the untracked-in-the-way check of Discard and Stash. Paths stay byte strings (`latin1`) until an argv or a `fileFacts` entry needs text.
-// Each of `listings` reads candidates in the `--name-status -z` form, and the check takes all of them (plan.md D3 note of 2026-11-06).
+// Each of `listings` reads candidates in the `--raw -z` form, and the check takes all of them (plan.md D3 notes of 2026-11-06 and 2026-12-05).
 // `ignored` counts the ignored files in the way, which Git replaces (feature 010 research.md R2 P4c). Without `countFolders`, an ignored folder counts as one.
 export async function inTheWayCheck(ctx: ObserveContext, listings: readonly string[][], countFolders = false): Promise<Fact<{ ignored: number }> | Refused> {
   const w = ctx.workspace;
@@ -170,7 +170,7 @@ export async function inTheWayCheck(ctx: ObserveContext, listings: readonly stri
   const outputs = reads.map((r) => ("value" in r ? r.value : new Uint8Array()));
   const assumed = assumedOf(outputs.pop()!);
   if (assumed === "malformed") return MALFORMED;
-  const c = discardCandidates(Buffer.concat([...outputs, assumed]));
+  const c = discardCandidates(Buffer.concat(outputs), w.objectFormat, assumed);
   if (c === "malformed") return MALFORMED;
   if (c === "limit") return unavailable("limit");
   if (c.paths.length === 0) return { value: { ignored: 0 } };

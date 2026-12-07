@@ -25,7 +25,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `reviewWorkbench` (004 Δ3)
 
-- New payload forms (data-model §1):
+- New payload forms (data-model §1): Superseded in part by 012 (2026-11-25): the 012 actions `history-revert-files`, `history-reset-files`, `history-revert-lines`, `history-cherry-pick-files`, `history-reset-to-commit-files`, and `history-cherry-pick-lines` share this review and run frame (012 contract Δ3).
   - `{action: "revert-lines", snapshotId, comparisonId, hunkId, lines?}`.
   - `{action: "revert-files", snapshotId, entryIds}` with 1 to 10,000 unique IDs.
   - `{action: "revert-unstaged", snapshotId}`.
@@ -46,7 +46,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `checkout-index` deadline: `GIT_PROCESS_DEADLINE_MS` plus 1 s for each started 64 MiB of the batch blob sizes (research R11). This size rule replaces `REGISTERED_DEADLINE_CAP_MS` for `checkout-index --temp`, for `fileReplace` with `source`, and for `fileFacts` with `stream`, so a large file gets a finite deadline and no size limit. Cancel stops each of them.
 - Run frame `limits` (001 §6): a `registeredOperation` `run` takes a `deadlineMs` above `REGISTERED_DEADLINE_CAP_MS` only with the exact array `--no-lazy-fetch checkout-index --temp --stdin -z`. The frame bound of that deadline is the safe integer range. Every other `run` keeps the cap.
 - Cancel stops the run before the next request. A started `fileReplace` runs to its end.
-- Response state and per-file outcomes: plan D10 and data-model §8. An `unstaged-only` outcome carries `code` and `reason` under the same rules as `not-changed`.
+- Response state and per-file outcomes: plan D10 and data-model §8. An `unstaged-only` outcome carries `code` and `reason` under the same rules as `not-changed`. Superseded in part by 012 (2026-11-25): the result of a 012 action carries `fileId` items, with the outcomes folded per file (012 data-model §9).
 - The result counts each outcome and lists the first 20 files that did not revert, in tree order. It lists no `reverted` file (data-model §9).
 - File result fields `reason` and `remedy` (data-model §9):
   - `reason: "revert-changed"`: a `STALE_REVIEW` result in which no file changed. `index` is `none` or `refused`.
@@ -71,7 +71,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - `fileReplace {repositoryId, target: "working", path, expected, facts, bytes | source, folders, gitMode}`.
   - `path`: an absolute path below the worktree root by `file_facts::below`. A first component equal to `.git` (ASCII case folded) or a path inside the Git directory or the common directory by identity gives `INVALID_REQUEST`.
   - `expected`: `absent` or `{size, sha256}`. `facts`: the bound facts of data-model §3 `working`. `bytes`: 0 to `REVERT_FILE_BYTES`. `source`: `{name, size, sha256}` of Git's temporary file; `name` is one path component in the worktree root and never `.git` (ASCII case folded). Exactly one of `bytes` and `source`. `folders`: 0 to 64 folder names below the deepest existing folder, only with `expected: absent`. `gitMode`: the Git mode of the index entry, `100644` or `100755`, exactly when `expected` is `absent`. The ignore targets take no `gitMode`. Windows checks it and ignores it. WSL creates the file with `0666` or `0777` minus the umask, as Git's checkout does (`entry.c` `create_file`).
-  - Rules: the operation holds a `started` marker of kind `workbench` with action `revert-lines`, `revert-files`, or `revert-unstaged`. Another operation gets `INVALID_REQUEST`.
+  - Rules: the operation holds a `started` marker of kind `workbench` with action `revert-lines`, `revert-files`, or `revert-unstaged`. Another operation gets `INVALID_REQUEST`. Superseded in part by 012 (2026-11-25): the 012 runs reuse the `revert-files` and `revert-lines` markers, and `fileDelete` accepts `revert-files` (012 contract Δ6).
   - Windows: plan D8. WSL: `wslFiles` mode `replace` with root `worktree` (Δ11).
   - Windows rename (005 T128, user decision 2026-11-24): the 001 §6 rule applies. A POSIX rename that gives Win32 87, 50, or 1 gets one classic replace on the same temporary handle. That classic replace is one other operation that a not-supported status selects. It is not an FR-037 retry. Another status gets no second rename. The reply maps the status of the last rename. Over SMB, the `working` replace fails before the rename (005 research.md R9).
   - `source`: the shell opens the file relative to the held worktree root without following a link. It needs a regular file with one link and the requested size. It copies it beside the target with a streamed SHA-256, which must equal `sha256`, else `stale`. It deletes the source through its handle only after its streamed SHA-256 matched `sha256`: after the rename, or after a later failure. A size or digest mismatch, `not-regular`, `hard-link`, and each failure before the digest match keep the source, and the service removes it with `tempRemove` (plan D5a step 6). Just before the rename, the target name must still name the held file (Windows: the same `FileIdInfo`; WSL: the same `lstat` device, inode, size, modification time, and change time). Another file gives `stale`, and no rename runs.
@@ -99,7 +99,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ9 Error codes (001 §9)
 
-- New `WORKBENCH_UNAVAILABLE` reasons: `untracked`, `in-the-way`, `attributes`, `ident`, `unstaged-changes`, `not-regular`, `hard-link`, `read-only`, `encrypted`, `owner`, `security`, `file-attributes`, `xattr`, `nothing-to-revert`. `limit` exists (004). Probe G9 gave Git's restore bytes in every fixture (research R15), so no reason covers `checkout-index --temp` output.
+- New `WORKBENCH_UNAVAILABLE` reasons: `untracked`, `in-the-way`, `attributes`, `ident`, `unstaged-changes`, `not-regular`, `hard-link`, `read-only`, `encrypted`, `owner`, `security`, `file-attributes`, `xattr`, `nothing-to-revert`. `limit` exists (004). Probe G9 gave Git's restore bytes in every fixture (research R15), so no reason covers `checkout-index --temp` output. Superseded in part by 012 (2026-11-25): feature 012 adds `overlap`, `cannot-merge`, `not-tracked`, `merge-attribute`, `shallow`, and `merge-renormalize` (012 contract Δ9).
 - New `STALE_REVIEW` reason: `revert-changed`.
 - The per-file outcomes of data-model §8 are result fields, not codes.
 

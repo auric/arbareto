@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"history-cherry-pick-lines\",\"plan\":{\"commit\":\"1111111111111111111111111111111111111111\",\"base\":\"2222222222222222222222222222222222222222\",\"parent\":null,\"outside\":false,\"fileBytes\":\"c3JjL2EudHh0\",\"lines\":null},\"workbenchToken\":\"0f0f0f0f-0000-4000-8000-00000000000e\"}"
+}

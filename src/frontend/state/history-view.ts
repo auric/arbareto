@@ -130,8 +130,8 @@ export function refsChanged(view: Pick<Opened, "refsDigest" | "head"> | null, re
 
 export type HistoryView = ReturnType<typeof createHistoryView>;
 
-/** One history view of one repository. `target` gives the repository of each request. */
-export function createHistoryView(bridge: HistoryBridge, target: () => { repositoryId: string; repositoryGeneration: number }, cacheLimit = HISTORY_RENDERER_CACHE_BYTES) {
+/** One history view of one repository. `target` gives the repository of each request. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
+export function createHistoryView(bridge: HistoryBridge, target: () => { repositoryId: string; repositoryGeneration: number }, cacheLimit = HISTORY_RENDERER_CACHE_BYTES, readsSettled: () => Promise<void> = () => Promise.resolve()) {
   let state: HistoryState = { ...INITIAL, scope: "all" };
   const listeners = new Set<() => void>();
   // LRU order: Map insertion order, oldest first.
@@ -444,9 +444,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     loading = null;
     // Spec FR-034: a repository open shows no selected row.
     set({ ...INITIAL, scope, opening: true, selection: keep ? state.selection : null, version: state.version + 1 });
+    // A select() during the open replaces this object. The newer selection of the user then stays.
+    const kept = state.selection;
     let response = await bridge.openHistory(target(), { scope });
     // Feature 001 contract §9 rule, kept by plan.md P7: REPOSITORY_CHANGED sends one new request with the current generation.
-    if (mine === epoch && response.code === "REPOSITORY_CHANGED") response = await bridge.openHistory(target(), { scope });
+    // A workspace read in flight can hold a newer generation, so the request waits for its reply.
+    if (mine === epoch && response.code === "REPOSITORY_CHANGED") {
+      await readsSettled();
+      if (mine === epoch) response = await bridge.openHistory(target(), { scope });
+    }
     if (mine !== epoch) return;
     const result = response.result as (Opened & Refusal) | undefined;
     if (response.state !== "succeeded" || result?.viewId === undefined) {
@@ -458,7 +464,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     // A running search blocks scroll loads from the first render of the new view: the filter sends only `searchHistory` (plan.md D6).
     set({ view: result, openedSeq: nextRequestSeq(), opening: false, complete: result.startCount === 0, ...(again ? { search: { ...search, state: "running", searchId: null, matches: 0, settled: 0 } } : {}) });
     if (again) {
-      await runSearch(search.text, search.mode, oid);
+      await runSearch(search.text, search.mode, oid, kept);
       // Plan.md D3 "Selection": the panes read only after a select() in this view. A search end without one keeps the commit by the FR-008 rule.
       if (mine !== epoch || oid === null || searching() || state.selectedIn === state.view?.viewId) return;
     } else if (oid === null) return pump();
@@ -467,14 +473,17 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (mine !== epoch) return;
     if (loaded === null || loaded.state === "succeeded") {
       const found = await readAt({ oid }, "full", "none");
+      if (state.selection !== kept) return;
       if (found?.target === "found") return select(oid, found.rows[0]!.index, "full");
     }
+    if (state.selection !== kept) return;
     await selectFallback();
   }
 
   // ---- Search ----
 
-  async function runSearch(text: string, mode: HistoryMode, keepOid: string | null) {
+  /** `kept` is the selection when the caller read `keepOid`. */
+  async function runSearch(text: string, mode: HistoryMode, keepOid: string | null, kept: Selection | null) {
     const view = state.view;
     if (view === null) return;
     const before = searchSeq;
@@ -502,7 +511,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       // Contract Δ3: a finished search loaded the view to its end. The next row read gives the row count.
       set({ search: { ...search, state: "finished", matches: result.matches, shallow: result.shallow }, complete: true, version: state.version + 1 });
       pump();
-      await keepSelection(keepOid ?? (state.selection?.index !== null ? (state.selection?.id ?? null) : null));
+      await keepSelection(keepOid ?? (state.selection?.index !== null ? (state.selection?.id ?? null) : null), kept);
       return;
     }
     if (response.state === "canceled") return endSearch({ ...search, state: "stopped" });
@@ -527,22 +536,23 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (found?.target === "found" && state.selection?.id === selection.id) select(selection.id, found.rows[0]!.index, "full");
   }
 
-  /** Spec FR-042: keep the selected commit. In filter mode, a commit that does not match moves to the next match, else to the last match. */
-  async function keepSelection(oid: string | null) {
+  /** Spec FR-042: keep the selected commit. In filter mode, a commit that does not match moves to the next match, else to the last match. A select() after the caller read `kept` wins. */
+  async function keepSelection(oid: string | null, kept: Selection | null) {
     if (oid === null || state.search === null) return;
     if (state.search.mode === "highlight") {
       const found = await readAt({ oid }, "full", "none");
-      if (found?.target === "found") select(oid, found.rows[0]!.index, "full");
+      if (found?.target === "found" && state.selection === kept) select(oid, found.rows[0]!.index, "full");
       return;
     }
     const match = await readAt({ oid }, "filter", "none");
+    if (state.selection !== kept) return;
     if (match?.target === "found") return select(oid, match.rows[0]!.index, "filter");
     const full = await readAt({ oid }, "full", "none");
     const from = full?.target === "found" ? full.rows[0]!.index + 1 : 0;
     const next = await readAt({ match: "next", from }, "full", "none");
     const targetOid = next?.target === "found" ? next.rows[0]!.oid : null;
     const found = targetOid === null ? await readAt({ end: true }, "filter", "none") : await readAt({ oid: targetOid }, "filter", "none");
-    if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index, "filter");
+    if (found?.target === "found" && state.selection === kept) select(found.rows[0]!.oid, found.rows[0]!.index, "filter");
   }
 
   /** Spec FR-029: only Enter starts a search. The renderer runs the `filter-text.ts` checks first. */
@@ -557,7 +567,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     if (state.view === null || state.stale !== null) return;
     const oid = state.selection !== null && state.selection.index !== null ? state.selection.id : null;
-    await runSearch(checked.text, mode, oid);
+    await runSearch(checked.text, mode, oid, state.selection);
   }
 
   /** Spec FR-030: the running search stops, and no count shows as final. */
@@ -583,7 +593,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const oid = state.selection !== null && state.selection.index !== null ? state.selection.id : null;
     set({ search: { ...search, mode }, matchEnd: null, version: state.version + 1 });
     pump();
-    if (search.state === "finished") await keepSelection(oid);
+    if (search.state === "finished") await keepSelection(oid, state.selection);
   }
 
   /** Spec FR-037, FR-038: Next match and Previous match. A target that is not loaded waits for the search with progress and Cancel. */
@@ -826,8 +836,8 @@ const failureOf = (response: BridgeResponse): Failure => {
   return { code: response.state === "succeeded" ? null : (response.code ?? response.state), ...(response.code === "OBJECT_MISSING" && typeof remedy?.text === "string" ? { remedy: { text: remedy.text } } : {}) };
 };
 
-/** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. */
-export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }) {
+/** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
+export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve()) {
   let state: InspectionState = { changes: null, file: null, blame: null };
   const listeners = new Set<() => void>();
   const set = (next: Partial<InspectionState>) => {
@@ -847,11 +857,17 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     if (!again && c !== null && c.viewId === viewId && c.oid === oid && c.parent === parent && c.state !== "failed") return;
     fileRead.drop();
     const key = { viewId, oid, parent };
-    set({ changes: { ...key, state: "loading" }, file: null });
+    const loading: ChangesRead = { ...key, state: "loading" };
+    set({ changes: loading, file: null });
     const send = () => changesRead.run((onProgress) => bridge.readCommitChanges(target(), key, onProgress));
     let response = await send();
     // Feature 001 contract §9 rule: REPOSITORY_CHANGED sends one new request with the current generation.
-    if (response?.code === "REPOSITORY_CHANGED") response = await send();
+    // A workspace read in flight can hold a newer generation, so the request waits for its reply. A newer read or `reset` during the wait wins.
+    if (response?.code === "REPOSITORY_CHANGED") {
+      await readsSettled();
+      if (state.changes !== loading) return;
+      response = await send();
+    }
     if (response === null) return;
     const result = response.result as CommitChanges | undefined;
     // Contract Δ3: a cut listing replies `limited` with `OUTPUT_LIMIT`, and its result holds the shown files.

@@ -150,6 +150,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   let observedHead: Head | null = null;
   let sessionBlocked = false;
   let pendingReads = 0;
+  // The waiters of `readsSettled`. `reset` drops them: a newer open or service session replaces their requests.
+  let settled: (() => void)[] = [];
   let userReads = 0;
   let fullDue = false;
   let paging: { snapshot: WorkspaceSnapshot; entries: ChangeEntry[] } | null = null;
@@ -222,6 +224,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       if (own && poll === own) poll = null;
       // Data-model "WSL start and poll transitions": a poll that the renderer canceled ends without a shown result.
       if (!(own?.cancel && response.state === "canceled")) onWorkspace(response, refresh, token, own !== null, seq);
+      // `onWorkspace` can start a follow-up read, and `readEnded` can start a poll. So the count is checked between them.
+      if (pendingReads === 0) for (const resolve of settled.splice(0)) resolve();
       if (own) armPoll();
       readEnded();
       onEnd?.();
@@ -447,6 +451,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     epoch++;
     repository = null;
     pendingReads = 0;
+    settled = [];
     userReads = 0;
     paging = null;
     shown = null;
@@ -467,6 +472,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     /** The repository and the newest generation of the open workspace (contract §2), or null. */
     target: () => (repository === null ? null : { repositoryId: repository.repositoryId, repositoryGeneration: generation }),
     track,
+    /** Resolves when no workspace read is in flight. Only a workspace read reply and `start` move the generation of `target`. */
+    readsSettled: (): Promise<void> => (pendingReads === 0 ? Promise.resolve() : new Promise((resolve) => void settled.push(resolve))),
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

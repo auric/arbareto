@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"history-revert-files\",\"plan\":{\"commit\":\"1111111111111111111111111111111111111111\",\"base\":\"2222222222222222222222222222222222222222\",\"parent\":null,\"outside\":false,\"count\":3,\"paths\":[\"c3JjL2YwLnR4dA==\",\"c3JjL2YxLnR4dA==\",\"c3JjL2YyLnR4dA==\"],\"added\":1,\"deleted\":0,\"renamed\":1,\"unchanged\":1},\"workbenchToken\":\"0f0f0f0f-0000-4000-8000-00000000000e\"}"
+}

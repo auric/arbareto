@@ -9,18 +9,61 @@ import { DELETE_CONFIRMATION_PATHS, type ChangeEntry } from "../contracts/envelo
 import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
 import { filterReason } from "../contracts/file-action";
 import { GITLINK } from "../contracts/git-mode";
-import { COMPARED_RAW_VERSION_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, FILE_FACT_COMPONENT_UNITS, FILE_FACT_ENTRIES, MULTI_FILE_ACTION_FILES, MULTI_FILE_ATTRIBUTE_BYTES, MULTI_FILE_PROOF_CONCURRENCY, MUTATION_RAW_INDEX_BYTES, REVERT_PROGRESS_EVENTS_PER_SECOND, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import {
+  COMPARED_RAW_VERSION_BYTES,
+  DIAGNOSTIC_RETAINED_BYTES_PER_STREAM,
+  FILE_FACT_COMPONENT_UNITS,
+  FILE_FACT_ENTRIES,
+  MULTI_FILE_ACTION_FILES,
+  MULTI_FILE_ATTRIBUTE_BYTES,
+  MULTI_FILE_PROOF_CONCURRENCY,
+  MUTATION_RAW_INDEX_BYTES,
+  REVERT_FILE_BYTES,
+  REVERT_PROGRESS_EVENTS_PER_SECOND,
+  TRUST_DIGEST_FILE_BYTES,
+} from "../contracts/limits";
 import { NATIVE } from "../contracts/native-path";
 import { compareKeys, treeKey } from "../contracts/tree-order";
-import { attributeArgs, blobArgs, blobHashProofArgs, cachedAttributeArgs, checkoutTempArgs, indexListArgs, indexPathArgs, lineEndingPathArgs, objectCheckArgs, OID_HEX, statusArgs } from "./commands";
+import {
+  attributeArgs,
+  blobArgs,
+  blobFilterProofArgs,
+  blobHashProofArgs,
+  cachedAttributeArgs,
+  cachedMergeAttributeArgs,
+  checkoutTempArgs,
+  indexListArgs,
+  indexPathArgs,
+  lineEndingPathArgs,
+  mergeAttributeArgs,
+  objectCheckArgs,
+  OID_HEX,
+  statusArgs,
+} from "./commands";
 import { parsePatch, type PatchHunk } from "./diff-parser";
 import { HUNK_REFUSAL_REASONS, hunkEligibility, IndexFormatError, rawIndexEntries, type RawIndexEntry } from "./eligibility";
-import { createCollector, isDeadlineStop, RunnerRefusal, settleSteps, sizeDeadlineMs, stepUnits, type FileFact, type TempRemoveReply, type WalkStop, type WorkingReplaceReply, type WorkingReplaceRequest } from "./git-runner";
+import {
+  createCollector,
+  isDeadlineStop,
+  RunnerRefusal,
+  settleSteps,
+  sizeDeadlineMs,
+  stepUnits,
+  unitBatches,
+  type DeleteEntryReply,
+  type FileDeleteExpected,
+  type FileDeleteReply,
+  type FileFact,
+  type TempRemoveReply,
+  type WalkStop,
+  type WorkingReplaceReply,
+  type WorkingReplaceRequest,
+} from "./git-runner";
 import { applyToContent } from "./hunk-candidate";
 import { canonicalIndex, hunkApprovals, indexOf, indexSession, isStop, lingeringText, missingObject, prepareHunk, PROFILE_TEXTS, publishIndex, settled, stepOf, type Ending, type Fact, type Failure, type PrepareOptions, type PublicationSession, type Refusal, type Stop } from "./hunk-publish";
 import { LOCKED_REMEDY } from "./index-lock";
 import { subHunk } from "./line-patch";
-import { firstOf, prepareFiles, type Admitted, type FileItem } from "./multi-publish";
+import { firstOf, prepareFiles, stepDeadline, type Admitted, type FileItem } from "./multi-publish";
 import { contextOf, latin1, readBounded, strictUtf8 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Workspace } from "./registration";
@@ -28,18 +71,21 @@ import { autocrlfOf, blobId, restoreEol, reverseLines } from "./revert-bytes";
 import type { LimitName } from "./snapshot";
 import { policyOf } from "./status";
 import { createStatusParser, statusCollector } from "./status-parser";
-import { parseAttributes, parseEolListing, SUPPORT_REASONS, type EolInfo, type SupportAttributes } from "./support";
+import { parseAttributes, parseEolListing, SUPPORT_ATTRIBUTES, SUPPORT_REASONS, type EolInfo, type SupportAttributes } from "./support";
 import type { TrustListing } from "./trust";
-import { registerWorkbenchAction, type Common, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
+import { HISTORY_MARKERS, registerWorkbenchAction, type Common, type HistoryAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 import { processEnd, wslIndexDigest } from "./wsl-files";
 
 type Action = "revert-lines" | "revert-files" | "revert-unstaged";
-type Entry = { mode: string; oid: string };
-type Working = Exclude<WorkingReplaceRequest["facts"], "absent">;
+export type Entry = { mode: string; oid: string };
+export type Working = Exclude<WorkingReplaceRequest["facts"], "absent">;
 type FileFactOf = Extract<FileFact, { kind: "file" }>;
+// Feature 012 data-model §4 `write`: the smudged merge result that the run sends as `bytes`, and a permanent delete with its review fact.
+type BytesWrite = { kind: "bytes"; oid: string; size: number; sha256: string };
+type DeleteWrite = { kind: "delete"; expected: FileDeleteExpected };
 
-// Data-model §3: one file of the plan.
-interface FilePlan {
+// Data-model §3: one file of the plan. Feature 012 data-model §4: one path of a listing file, with `entryId` = "<fileId>".
+export interface FilePlan {
   entryId: string;
   pathBytes: string;
   headEntry: Entry | "absent";
@@ -50,11 +96,15 @@ interface FilePlan {
   folders: string[];
   // The index entry that `checkout-index --temp` writes, and its blob size from `cat-file --batch-check`.
   source: (Entry & { size: number }) | null;
+  // Feature 012: a `bytes` or `delete` write, and never beside a `source`. Null: the `source` rule alone.
+  write: BytesWrite | DeleteWrite | null;
+  // Feature 012: the other path of a rename row. The status read of the index part keeps both paths in one process, so Git can pair a staged rename.
+  pair?: string;
 }
 
 // Data-model §2. `runWorkbench` compares the whole bound again (plan.md D2).
-interface RevertBound {
-  action: Action;
+export interface RevertBound {
+  action: Action | HistoryAction;
   snapshotId: string;
   policyFingerprint: string;
   indexLock: "absent";
@@ -64,14 +114,15 @@ interface RevertBound {
   attributes: { working: SupportAttributes; index: SupportAttributes }[];
   // `revert-lines` only (data-model §4). `bytes` holds the base64 new bytes that the run sends.
   line: { comparisonId: string; hunkId: string; lines: readonly number[] | null; eol: string; expectedBlobId: string; bytes: string; sha256: string } | null;
+  // Feature 012 data-model §2: the History facts beside the 008 fields. The run reads none of them.
+  history?: unknown;
 }
 
 type Snapshot = Extract<ReturnType<WorkbenchContext["reader"]["selection"]>, { ok: true }>["snapshot"];
 // A file of the review with its worktree-relative names. Null names: the path breaks the contract §6 component rule.
-type Candidate = { entry: ChangeEntry; path: Uint8Array; names: string[] | null };
-type FileReason = { pathBytes: string; reason: string };
+export type Candidate = { entry: ChangeEntry; path: Uint8Array; names: string[] | null };
+export type FileReason = { pathBytes: string; reason: string };
 
-const SLASH = 0x2f;
 // Contract Δ3 "Refusal value": the first 20 refused files in tree order. Data-model §9: a run result lists as many files.
 const REFUSED_FILES = DELETE_CONFIRMATION_PATHS;
 // Data-model §5: the first confirmation paths in tree order.
@@ -85,24 +136,25 @@ const READ_ONLY = 0x1;
 const ENCRYPTED = 0x4000;
 const KEPT_ATTRIBUTES = READ_ONLY | 0x2 | 0x4 | 0x20 | 0x80 | 0x2000 | ENCRYPTED;
 // Research.md R7: the six conversion values. `diff` changes no bytes.
-const CONVERSION: readonly (keyof SupportAttributes)[] = ["text", "eol", "crlf", "ident", "filter", "working-tree-encoding"];
-const SUPPORT: readonly string[] = SUPPORT_REASONS;
+export const CONVERSION: readonly (keyof SupportAttributes)[] = ["text", "eol", "crlf", "ident", "filter", "working-tree-encoding"];
+export const SUPPORT: readonly string[] = SUPPORT_REASONS;
 // git-cat-file(1) BATCH OUTPUT: `<oid> SP <type> SP <size> LF`. A 64-digit object ID, a type of at most 6 letters, and a 64-bit size give 93 bytes.
 const CHECK_LINE_BYTES = 93;
 // Plan.md D5a step 2: `.merge_file_XXXXXX` of `mkstemp` (Git `entry.c`). A record holds the name, TAB, the path, and NUL.
 const TEMP_NAME_UNITS = FILE_FACT_COMPONENT_UNITS;
-const STALE: Refused = { refused: "STALE_SELECTION" };
+export const STALE: Refused = { refused: "STALE_SELECTION" };
 const NUL = Uint8Array.of(0);
+const OID_LENGTH = { sha1: 40, sha256: 64 } as const;
 
-const unsupported = (reason: string): Refused => ({ refused: "UNSUPPORTED_COMPARISON", result: { reason } });
-const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-const bytesOf = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"));
-const b64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-const sameEntry = (a: Entry | "absent", b: Entry | "absent") => (a === "absent" || b === "absent" ? a === b : a.mode === b.mode && a.oid === b.oid);
-const byTree = <T extends { path: Uint8Array }>(items: T[]) => items.map((item) => ({ item, key: treeKey(item.path) })).sort((a, b) => compareKeys(a.key, b.key)).map(({ item }) => item);
+export const unsupported = (reason: string): Refused => ({ refused: "UNSUPPORTED_COMPARISON", result: { reason } });
+export const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+export const bytesOf = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"));
+export const b64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+export const sameEntry = (a: Entry | "absent", b: Entry | "absent") => (a === "absent" || b === "absent" ? a === b : a.mode === b.mode && a.oid === b.oid);
+export const byTree = <T extends { path: Uint8Array }>(items: T[]) => items.map((item) => ({ item, key: treeKey(item.path) })).sort((a, b) => compareKeys(a.key, b.key)).map(({ item }) => item);
 
 // The worktree-relative names of `path`, or null when one name breaks the contract §6 component rule that the shell `below` rule also applies.
-function namesOf(path: Uint8Array): string[] | null {
+export function namesOf(path: Uint8Array): string[] | null {
   let text: string;
   try {
     text = strictUtf8.decode(path);
@@ -113,14 +165,14 @@ function namesOf(path: Uint8Array): string[] | null {
   return names.every((name) => name.length > 0 && name.length <= FILE_FACT_COMPONENT_UNITS && name.isWellFormed() && NATIVE.isComponent(name)) ? names : null;
 }
 
-const nativePath = (w: Workspace, names: readonly string[]) => NATIVE.path.join(w.worktreeRoot, ...names);
+export const nativePath = (w: Workspace, names: readonly string[]) => NATIVE.path.join(w.worktreeRoot, ...names);
 
 // ---- Reads ----
 
 // Contract §6 "File facts" in frames of 64 entries. A `stream` digest has no bound, so each fact holds its digest.
 // Contract Δ11: `content` gives the bytes of one WSL file up to 1 MiB.
 // Contract Δ3 `runWorkbench`: at most `lanes` frames at once. Their replies can arrive in any order.
-async function factsOf(ctx: WorkbenchContext, files: { root: "worktreeRoot" | "gitDirectory"; path: string[] }[], options: { digest: boolean; detail?: boolean; stream?: boolean; content?: boolean }, lanes = 1): Promise<Fact<FileFact[]>> {
+export async function factsOf(ctx: WorkbenchContext, files: { root: "worktreeRoot" | "gitDirectory"; path: string[] }[], options: { digest: boolean; detail?: boolean; stream?: boolean; content?: boolean }, lanes = 1): Promise<Fact<FileFact[]>> {
   const replies: FileFact[][] = [];
   const stop = new AbortController();
   const signal = AbortSignal.any([ctx.signal, stop.signal]);
@@ -146,17 +198,10 @@ async function factsOf(ctx: WorkbenchContext, files: { root: "worktreeRoot" | "g
 }
 
 // Contract Δ3: the paths after `--` in batches within the command-line bound of contract §6.
-function pathBatches(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: (texts: string[]) => string[]): string[][] | null {
-  const batches: string[][] = [];
+export function pathBatches(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: (texts: string[]) => string[]): string[][] | null {
   const units = (texts: string[]) => stepUnits({ operationId: ctx.operationId, workspace: ctx.workspace, installation: ctx.installation }, "read", args(texts));
-  for (const path of paths) {
-    const text = strictUtf8.decode(path);
-    const last = batches.at(-1);
-    if (last !== undefined && units([...last, text]) <= WINDOWS_COMMAND_LINE_UNITS) last.push(text);
-    else if (units([text]) <= WINDOWS_COMMAND_LINE_UNITS) batches.push([text]);
-    else return null;
-  }
-  return batches;
+  const batches = unitBatches(paths.map((path) => [strictUtf8.decode(path)]), units);
+  return typeof batches === "number" ? null : batches;
 }
 
 // git-ls-files(1) `--stage -z`: `<mode> SP <object> SP <stage> TAB <file> NUL`. A literal pathspec also matches paths below a folder, so only exact paths count.
@@ -199,18 +244,18 @@ async function indexEntriesOf(ctx: WorkbenchContext, paths: readonly Uint8Array[
 }
 
 // `check-attr` of both directions for every path (research.md R7), with the bound of `applyFiles`.
-async function attributesOf(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: string[]): Promise<Fact<SupportAttributes[]>> {
+async function attributesOf<N extends string = keyof SupportAttributes>(ctx: WorkbenchContext, paths: readonly Uint8Array[], args: string[], names?: readonly N[]): Promise<Fact<Record<N, string>[]>> {
   const out = createCollector({ maxBytes: MULTI_FILE_ATTRIBUTE_BYTES });
   const step = await stepOf(ctx, args, out, Buffer.concat(paths.flatMap((p) => [p, NUL])));
   if (!("exit" in step)) return step;
   if (out.limited) return { code: "OUTPUT_LIMIT", reason: "MULTI_FILE_ATTRIBUTE_BYTES" };
-  const parsed = step.exit.exitCode === 0 ? parseAttributes(out.take(), paths) : null;
+  const parsed = step.exit.exitCode === 0 ? parseAttributes(out.take(), paths, names) : null;
   if (parsed === null) return { code: step.exit.exitCode === 0 ? "MALFORMED_GIT_OUTPUT" : "GIT_FAILED" };
   return { value: parsed };
 }
 
 // git-cat-file(1) `--batch-check`: one line per stdin object ID, in input order. `<oid> missing` names an absent object.
-async function blobSizes(ctx: WorkbenchContext, oids: readonly string[]): Promise<Fact<Map<string, number | "missing">>> {
+export async function blobSizes(ctx: WorkbenchContext, oids: readonly string[]): Promise<Fact<Map<string, number | "missing">>> {
   const unique = [...new Set(oids)];
   const sizes = new Map<string, number | "missing">();
   if (unique.length === 0) return { value: sizes };
@@ -244,7 +289,7 @@ async function rawDigest(ctx: WorkbenchContext): Promise<Fact<string | null>> {
 }
 
 // Plan.md D2 "Index lock": the fact of `index.lock` in the Git directory. A present lock refuses every revert with the 001 lock guidance.
-async function lockRefusal(ctx: WorkbenchContext): Promise<Refused | Failure | Stop | null> {
+export async function lockRefusal(ctx: WorkbenchContext): Promise<Refused | Failure | Stop | null> {
   const fact = await factsOf(ctx, [{ root: "gitDirectory", path: ["index.lock"] }], { digest: false });
   if (!("value" in fact)) return fact;
   const f = fact.value[0]!;
@@ -258,7 +303,7 @@ async function lockRefusal(ctx: WorkbenchContext): Promise<Refused | Failure | S
 // ---- Review ----
 
 // The 001 support reasons of a whole file from its status record (data-model §7). `sourceMode` is the mode that the write restores, or null without a write.
-function supportReason(c: Candidate, sourceMode: string | null): string | null {
+export function supportReason(c: Candidate, sourceMode: string | null): string | null {
   const e = c.entry;
   if (c.names === null) return "path";
   if (e.flags!.intentToAdd || e.flags!.assumeUnchanged || e.flags!.skipWorktree) return "index-flag";
@@ -274,7 +319,7 @@ function supportReason(c: Candidate, sourceMode: string | null): string | null {
 }
 
 // Plan.md D8, D9: the reasons of the target facts. A link at any component is no regular file. A folder gives the 001 support reason `type` (data-model §7).
-function factReason(fact: FileFact): string | null {
+export function factReason(fact: FileFact): string | null {
   if (fact.kind === "absent") return null;
   if (fact.kind === "directory") return "type";
   if (fact.kind !== "file") return fact.kind === "error" ? "unreadable" : "not-regular";
@@ -291,7 +336,7 @@ function factReason(fact: FileFact): string | null {
   return fact.xattr === true ? "xattr" : null;
 }
 
-const workingOf = (f: FileFactOf): Working | null => {
+export const workingOf = (f: FileFactOf): Working | null => {
   if (f.digest === undefined || f.links === undefined) return null;
   if (f.attributes !== undefined) return { size: f.size, sha256: f.digest, attributes: f.attributes, links: f.links, owner: f.owner!, group: f.group!, dacl: f.dacl!, creationTime: f.creationTime! };
   // Contract Δ6 (decision of 2026-10-31): the WSL `mode` is the full `st_mode`. The shell compares the full value and copies `mode & 07777`.
@@ -299,7 +344,54 @@ const workingOf = (f: FileFactOf): Working | null => {
   return null;
 };
 
+// Feature 012 data-model §4 `write: delete`: the review fact of a file for a permanent `fileDelete`. The digest binds a file up to 1 MiB only (005 contract Δ5).
+export const deleteFact = (f: FileFactOf): FileDeleteExpected => ({ kind: "file", size: f.size, lastWrite: f.lastWrite, ...(f.digest !== undefined && f.size <= TRUST_DIGEST_FILE_BYTES ? { digest: f.digest } : {}) });
+
 const entryAt = (e: ChangeEntry, at: 0 | 1): Entry | "absent" => (e.modes![at] === ABSENT_MODE ? "absent" : { mode: e.modes![at]!, oid: e.oids![at]! });
+
+export interface TargetFacts {
+  fact: FileFact;
+  // The facts of the parent folders of an absent target with a write, shallowest first. Empty for any other target.
+  parents: FileFact[];
+  working: SupportAttributes;
+  index: SupportAttributes;
+  // Feature 012 contract Δ3: the `merge` attribute of the working files and of the index, when the read asked for it.
+  merge?: { working: string; index: string };
+}
+
+const MERGE_ATTRIBUTES = [...SUPPORT_ATTRIBUTES, "merge"] as const;
+const supportOnly = ({ merge: _, ...rest }: Record<(typeof MERGE_ATTRIBUTES)[number], string>): SupportAttributes => rest;
+
+// Plan.md D8 and D9 reads of the targets: the file facts, the parent folders of each absent target that `write` names, and the attributes in both directions.
+// Each `names` must pass the contract §6 component rule (`namesOf`). Feature 012: `merge` adds the `merge` attribute to the same two reads.
+export async function targetFacts(ctx: WorkbenchContext, targets: readonly { path: Uint8Array; names: readonly string[]; write: boolean }[], merge = false): Promise<Fact<TargetFacts[]>> {
+  const paths = targets.map((t) => t.path);
+  const facts = await factsOf(ctx, targets.map((t) => ({ root: "worktreeRoot", path: [...t.names] })), { digest: true, detail: true, stream: true }, MULTI_FILE_PROOF_CONCURRENCY);
+  if (!("value" in facts)) return facts;
+  const absent = targets.map((t, i) => facts.value[i]!.kind === "absent" && t.write);
+  const prefixes = targets.flatMap((t, i) => (absent[i] ? t.names.slice(0, -1).map((_, depth) => t.names.slice(0, depth + 1)) : []));
+  const prefixFacts = prefixes.length === 0 ? { value: [] as FileFact[] } : await factsOf(ctx, prefixes.map((path) => ({ root: "worktreeRoot", path })), { digest: false });
+  if (!("value" in prefixFacts)) return prefixFacts;
+  const names = merge ? MERGE_ATTRIBUTES : SUPPORT_ATTRIBUTES;
+  const workingAttributes = paths.length === 0 ? { value: [] } : await attributesOf(ctx, paths, merge ? mergeAttributeArgs() : attributeArgs(), names);
+  if (!("value" in workingAttributes)) return workingAttributes;
+  const indexAttributes = paths.length === 0 ? { value: [] } : await attributesOf(ctx, paths, merge ? cachedMergeAttributeArgs() : cachedAttributeArgs(), names);
+  if (!("value" in indexAttributes)) return indexAttributes;
+  let prefixAt = 0;
+  return {
+    value: targets.map((t, i) => {
+      const work = workingAttributes.value[i]! as Record<(typeof MERGE_ATTRIBUTES)[number], string>;
+      const cached = indexAttributes.value[i]! as Record<(typeof MERGE_ATTRIBUTES)[number], string>;
+      return {
+        fact: facts.value[i]!,
+        parents: absent[i] ? prefixFacts.value.slice(prefixAt, (prefixAt += t.names.length - 1)) : [],
+        working: merge ? supportOnly(work) : work,
+        index: merge ? supportOnly(cached) : cached,
+        ...(merge ? { merge: { working: work.merge, index: cached.merge } } : {}),
+      };
+    }),
+  };
+}
 
 // Data-model §2 and §3, plan.md D5 and D6: the whole-file plans of `entries`, with the D2 refusal order per file.
 async function wholeFiles(ctx: WorkbenchContext, common: Common, entries: readonly ChangeEntry[], source: "index" | "head"): Promise<{ files: FilePlan[]; attributes: RevertBound["attributes"] } | Refused | Failure | Stop> {
@@ -309,24 +401,15 @@ async function wholeFiles(ctx: WorkbenchContext, common: Common, entries: readon
   const candidates = byTree(entries.map((entry) => ({ entry, path: bytesOf(entry.pathBytes), names: namesOf(bytesOf(entry.pathBytes)), src: entryAt(entry, source === "head" ? 0 : 1) })));
   const readable = candidates.filter((c) => c.names !== null);
   const paths = readable.map((c) => c.path);
-  const facts = await factsOf(ctx, readable.map((c) => ({ root: "worktreeRoot", path: c.names! })), { digest: true, detail: true, stream: true });
-  if (!("value" in facts)) return facts;
   // The parent folders of each absent target that gets a write, for `folders` and for a name in the way.
-  const absent = readable.map((c, i) => (facts.value[i]!.kind === "absent" && c.src !== "absent" ? c : null));
-  const prefixes = absent.flatMap((c) => (c === null ? [] : c.names!.slice(0, -1).map((_, depth) => c.names!.slice(0, depth + 1))));
-  const prefixFacts = prefixes.length === 0 ? { value: [] as FileFact[] } : await factsOf(ctx, prefixes.map((path) => ({ root: "worktreeRoot", path })), { digest: false });
-  if (!("value" in prefixFacts)) return prefixFacts;
-  const workingAttributes = paths.length === 0 ? { value: [] } : await attributesOf(ctx, paths, attributeArgs());
-  if (!("value" in workingAttributes)) return workingAttributes;
-  const indexAttributes = paths.length === 0 ? { value: [] } : await attributesOf(ctx, paths, cachedAttributeArgs());
-  if (!("value" in indexAttributes)) return indexAttributes;
+  const targets = await targetFacts(ctx, readable.map((c) => ({ path: c.path, names: c.names!, write: c.src !== "absent" })));
+  if (!("value" in targets)) return targets;
   const indexed = paths.length === 0 ? { value: new Map<string, Entry>() } : await indexEntriesOf(ctx, paths, true);
   if (!("value" in indexed)) return "code" in indexed && indexed.code === "WORKBENCH_UNAVAILABLE" ? unavailable("path") : indexed;
 
   const reasons: FileReason[] = [];
   const files: FilePlan[] = [];
   const attributes: RevertBound["attributes"] = [];
-  let prefixAt = 0;
   let readAt = 0;
   for (const c of candidates) {
     const e = c.entry;
@@ -338,11 +421,7 @@ async function wholeFiles(ctx: WorkbenchContext, common: Common, entries: readon
       reasons.push({ pathBytes: e.pathBytes, reason: support! });
       continue;
     }
-    const i = readAt++;
-    const fact = facts.value[i]!;
-    const parents = fact.kind === "absent" && src !== "absent" ? prefixFacts.value.slice(prefixAt, (prefixAt += c.names.length - 1)) : [];
-    const cached = indexAttributes.value[i]!;
-    const work = workingAttributes.value[i]!;
+    const { fact, parents, index: cached, working: work } = targets.value[readAt++]!;
     const filter = filterReason(work);
     // Contract Δ3: the fresh index entry of the path must equal the shown read, or the shown read is stale.
     // Status v2 gives an intent-to-add entry mode 000000, and `ls-files --stage` gives its entry. So a support reason refuses first.
@@ -377,6 +456,7 @@ async function wholeFiles(ctx: WorkbenchContext, common: Common, entries: readon
       working: bound,
       folders: missing < 0 ? [] : c.names.slice(missing, -1),
       source: src === "absent" ? null : { ...src, size: 0 },
+      write: null,
     });
     attributes.push({ working: work, index: cached });
   }
@@ -404,6 +484,7 @@ async function wholeFiles(ctx: WorkbenchContext, common: Common, entries: readon
 }
 
 type Payload = PayloadOf<Action>;
+type RunPayload = PayloadOf<Action | HistoryAction>;
 
 // Plan.md D2 and D7: only an index part writes the index, so `index-change-hook` and the WSL `shared-repository` apply only to it.
 export const revertEligibility = (raw: Parameters<typeof hunkEligibility>[0], format: Parameters<typeof hunkEligibility>[1], listing: Pick<TrustListing, "entries" | "hooks">, wsl: boolean, indexPart: boolean) =>
@@ -500,7 +581,7 @@ async function observeRevert(ctx: WorkbenchContext, p: Payload, common: Common):
 // ---- Revert lines (plan.md D3, data-model §4) ----
 
 // The 1-based ordinals of the `+` and `-` lines of a hunk body (004 data-model §6).
-const changeOrdinals = (h: PatchHunk) => latin1(h.bytes).split("\n").slice(1).flatMap((line, i) => (line[0] === "+" || line[0] === "-" ? [i + 1] : []));
+export const changeOrdinals = (h: PatchHunk) => latin1(h.bytes).split("\n").slice(1).flatMap((line, i) => (line[0] === "+" || line[0] === "-" ? [i + 1] : []));
 
 // git-ls-files(1) `--eol`: the `w/` and `attr/` values of the one index entry of `path`.
 async function eolOf(ctx: WorkbenchContext, path: Uint8Array): Promise<Fact<EolInfo>> {
@@ -522,7 +603,7 @@ async function indexBlob(ctx: WorkbenchContext, oid: string): Promise<Fact<Uint8
 }
 
 // Research.md R5 proof: the blob ID of Git's check-in form of `bytes` for `path`. Without `-w`, Git writes no object (probe G3).
-async function checkInId(ctx: WorkbenchContext, path: Uint8Array, bytes: Uint8Array): Promise<Fact<string>> {
+export async function checkInId(ctx: WorkbenchContext, path: Uint8Array, bytes: Uint8Array): Promise<Fact<string>> {
   const out = createCollector({ maxBytes: 128 });
   const step = await stepOf(ctx, blobHashProofArgs(strictUtf8.decode(path)), out, bytes);
   if (!("exit" in step)) return step;
@@ -664,7 +745,7 @@ async function lineReview(ctx: WorkbenchContext, p: PayloadOf<"revert-lines">, p
 
   // Hunk unstaging keeps the index mode, and `hash-object --no-filters` of the new content gives its blob ID (`hunk-candidate.ts` `prepareCandidate`).
   const newIndex = staged ? { mode: indexEntry.mode, oid: expectedBlobId } : "keep";
-  const file: FilePlan = { entryId: e.entryId, pathBytes: e.pathBytes, headEntry: entryAt(e, 0), indexEntry, newIndex, working, folders: [], source: null };
+  const file: FilePlan = { entryId: e.entryId, pathBytes: e.pathBytes, headEntry: entryAt(e, 0), indexEntry, newIndex, working, folders: [], source: null, write: null };
   const line = { comparisonId: c.comparisonId, hunkId: hunk.hunkId, lines: p.lines ?? null, eol: ending, expectedBlobId, bytes: b64(bytes), sha256: sha256(bytes) };
   return {
     bound: { action: "revert-lines", snapshotId: p.snapshotId, policyFingerprint, indexLock: "absent", index, files: [file], attributes: [{ working: work, index: cached }], line },
@@ -673,7 +754,7 @@ async function lineReview(ctx: WorkbenchContext, p: PayloadOf<"revert-lines">, p
 }
 
 // Contract Δ3 "Refusal value": the reasons of the payload and of the reads together, in tree order.
-function fileRefusal(own: FileReason[], read: { path: string; reason: string }[]): Refused {
+export function fileRefusal(own: FileReason[], read: { path: string; reason: string }[]): Refused {
   const all = byTree([...own.map((r) => ({ path: bytesOf(r.pathBytes), reason: r.reason })), ...read.map((r) => ({ path: bytesOf(r.path), reason: r.reason }))]);
   const first = all[0]!;
   return {
@@ -687,6 +768,25 @@ function fileRefusal(own: FileReason[], read: { path: string; reason: string }[]
 type Reply = WorkingReplaceReply | null;
 type Temp = { name: string; size: number; sha256: string };
 type FileOutcome = { entryId: string; outcome: "reverted" | "unstaged-only" | "not-changed" | "changed-outside" | "not-started"; code?: "stale" | "refused" | "error"; reason?: string };
+
+// Feature 012 data-model §9: the path outcomes of a file that did not revert, worst first.
+const WORST: readonly FileOutcome["outcome"][] = ["changed-outside", "not-changed", "unstaged-only", "not-started"];
+
+// Feature 012 data-model §9: one outcome per `entryId`, in the order of its first path. A file reverts only when each of its paths reverts.
+function foldFiles(paths: readonly FileOutcome[]): FileOutcome[] {
+  const byFile = new Map<string, FileOutcome[]>();
+  for (const o of paths) {
+    const group = byFile.get(o.entryId);
+    if (group === undefined) byFile.set(o.entryId, [o]);
+    else group.push(o);
+  }
+  // Spec FR-039 and data-model §9: among the worst paths, the path with a reply code names the file. Tree order breaks a remaining tie.
+  return [...byFile.values()].map((group) => {
+    if (group.every((o) => o.outcome === "reverted")) return group[0]!;
+    const worst = group.filter((o) => o.outcome === WORST.find((w) => group.some((x) => x.outcome === w)));
+    return worst.find((o) => o.code !== undefined) ?? worst[0]!;
+  });
+}
 
 // Plan.md D5a step 2: the complete records `<temp> TAB <path> NUL` whose name is one path component in the worktree root and whose path is a batch path.
 // `exact` is false for any other byte: a record outside that grammar, a path outside the batch, a path twice, or a record without its NUL.
@@ -737,10 +837,19 @@ function candidateRefusal(x: PublicationSession, path: Uint8Array, planned: Entr
   return own.length === 1 && own[0]!.stage === 0 && own[0]!.mode === planned.mode && own[0]!.oid === planned.oid ? null : { code: "STALE_SELECTION" };
 }
 
+const HISTORY: ReadonlySet<string> = new Set(Object.keys(HISTORY_MARKERS));
+
+// Plan.md D7: the new index entry of a file plan in the index part, or null for no item.
+// Feature 012 plan.md invariant 2: a History path with a write is an item also when its entry stays, so `sameEntries` reads its status under the lock.
+function partEntry(action: RevertBound["action"], f: FilePlan): Entry | "remove" | "absent" | null {
+  if (f.newIndex !== "keep") return f.newIndex;
+  return HISTORY.has(action) && (f.source !== null || f.write !== null) ? f.indexEntry : null;
+}
+
 // Plan.md D7: the `prepare` of the index part, and the path of its first file. Null: the retained comparison or its hunk is gone.
 // A staged `revert-lines` takes the Unstage lines `prepare` of the bound sub-hunk (plan.md D4).
 // `revert-files` takes the Unstage files `prepare`: one candidate for every file with an index change, and one publication for the set.
-function indexPartOf(ctx: WorkbenchContext, p: Payload, bound: RevertBound, s: Snapshot): { pathBytes: string; prepare(x: PublicationSession): Promise<Refusal | Stop | null> } | null {
+function indexPartOf(ctx: WorkbenchContext, p: RunPayload, bound: RevertBound, s: Snapshot): { pathBytes: string; prepare(x: PublicationSession): Promise<Refusal | Stop | null> } | null {
   const w = ctx.workspace;
   const line = bound.line;
   if (line !== null) {
@@ -755,13 +864,16 @@ function indexPartOf(ctx: WorkbenchContext, p: Payload, bound: RevertBound, s: S
   }
   const byId = new Map(s.entries.map((e) => [e.entryId, e]));
   const items = bound.files.flatMap((f, i): FileItem[] => {
-    if (f.newIndex === "keep") return [];
+    const entry = partEntry(bound.action, f);
+    if (entry === null) return [];
     const path = bytesOf(f.pathBytes);
-    // git-update-index(1) `--index-info`: mode 0 removes the entry. Only a staged new file gets `remove`, so it has an index entry.
-    const head = f.newIndex === "remove" ? { mode: 0, objectId: "0".repeat(f.indexEntry === "absent" ? 0 : f.indexEntry.oid.length) } : { mode: Number.parseInt(f.newIndex.mode, 8), objectId: f.newIndex.oid };
+    // git-update-index(1) `--index-info`: mode 0 removes the entry. Git `read-cache.c` `remove_file_from_index` also accepts an absent path.
+    const head = typeof entry === "string" ? { mode: 0, objectId: "0".repeat(OID_LENGTH[w.objectFormat]) } : { mode: Number.parseInt(entry.mode, 8), objectId: entry.oid };
     // `unstage` reads no working facts and no working file (multi-publish.ts `prepareFiles`).
     const facts = f.working === "absent" ? { type: "absent" as const } : { type: "file" as const, size: f.working.size, diskPath: path };
-    return [{ entry: byId.get(f.entryId)!, path, action: { direction: "unstage", changedPaths: [{ path, ...head }] }, facts, attributes: bound.attributes[i]!.working, working: null }];
+    // Feature 012: `entryId` names a listing file, not a snapshot entry. `unstage` reads only the `entryId` and the rename source of an item.
+    const item = HISTORY.has(bound.action) ? { entryId: f.entryId, category: "staged" as const, ...(f.pair === undefined ? {} : { sourcePathBytes: f.pair }) } : byId.get(f.entryId)!;
+    return [{ entry: item, path, action: { direction: "unstage", changedPaths: [{ path, ...head }] }, facts, attributes: bound.attributes[i]!.working, working: null }];
   });
   const admitted: Admitted = {
     approval: { binding: { head: s.head, index: s.indexFingerprint!, operationState: s.operationState, policyFingerprint: s.policyFingerprint!, entry: { pathBytes: "", category: "unstaged" } } },
@@ -769,11 +881,11 @@ function indexPartOf(ctx: WorkbenchContext, p: Payload, bound: RevertBound, s: S
     items,
     snapshot: s,
   };
-  return { pathBytes: items[0]!.entry.pathBytes, prepare: (x) => prepareFiles(SILENT, admitted, x, ctx.installation) };
+  return { pathBytes: bound.files.find((f) => partEntry(bound.action, f) !== null)!.pathBytes, prepare: (x) => prepareFiles(SILENT, admitted, x, ctx.installation) };
 }
 
 // Plan.md D7: the index part. `owned` is false when an owned lock or candidate stays, or when a WSL `remove` left its ownership unknown (contract §8).
-async function publishPart(r: WorkbenchRun, p: Payload, bound: RevertBound): Promise<{ ending: Ending; publishing: boolean; owned: boolean }> {
+async function publishPart(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Promise<{ ending: Ending; publishing: boolean; owned: boolean }> {
   const { ctx, q } = r;
   const w = ctx.workspace;
   const found = ctx.reader.selection(w.repositoryId, w.generation, bound.snapshotId);
@@ -806,13 +918,15 @@ async function publishPart(r: WorkbenchRun, p: Payload, bound: RevertBound): Pro
   return { ending, publishing: session.run.publishing, owned: !unknown && session.foreign.length === 0 };
 }
 
-async function runRevert(r: WorkbenchRun, p: Payload, bound: RevertBound): Promise<void> {
+async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Promise<void> {
   const { ctx, q } = r;
   const w = ctx.workspace;
   const plans = bound.files;
   const names = plans.map((f) => namesOf(bytesOf(f.pathBytes))!);
   const paths = plans.map((f) => bytesOf(f.pathBytes));
   const replies: Reply[] = plans.map(() => null);
+  const deleted: (DeleteEntryReply | null)[] = plans.map(() => null);
+  // The SHA-256 of the sent bytes, or "absent" for a sent delete.
   const newSha: (string | null)[] = plans.map(() => null);
   const created = new Set<string>();
   const ends: StepEnd[] = [];
@@ -828,14 +942,17 @@ async function runRevert(r: WorkbenchRun, p: Payload, bound: RevertBound): Promi
   const line = bound.line;
   // Plan.md D5a: the files with a source get a working write. A staged new file keeps its working file (spec FR-021).
   const writable = line === null ? plans.flatMap((f, i) => (f.source === null ? [] : [i])) : [0];
-  const count = writable.length;
+  // Feature 012 data-model §4: the `bytes` writes after the D5a loop, and the deletes last.
+  const byteWrites = line === null ? plans.flatMap((f, i) => (f.write?.kind === "bytes" ? [i] : [])) : [];
+  const deletes = line === null ? plans.flatMap((f, i) => (f.write?.kind === "delete" ? [i] : [])) : [];
+  const count = writable.length + byteWrites.length + deletes.length;
 
   // Plan.md D7 and D10: the index part runs first. A refusal before publication ends the run before any working write.
   let index: "none" | "published" | "refused" = "none";
   let refusal: Refusal | null = null;
   // Contract §9 "publish without a typed result", or an owned file that stays: the fresh read cannot decide the outcome.
   let indexUnknown = false;
-  if (plans.some((f) => f.newIndex !== "keep") && !ctx.signal.aborted) {
+  if (plans.some((f) => partEntry(bound.action, f) !== null) && !ctx.signal.aborted) {
     const part = await publishPart(r, p, bound);
     const ending = part.ending;
     if (part.publishing || !part.owned) indexUnknown = true;
@@ -896,8 +1013,12 @@ async function runRevert(r: WorkbenchRun, p: Payload, bound: RevertBound): Promi
     if (!("value" in digest)) return digest;
     return { value: { entries: batch.map((i) => entries.value.get(latin1(paths[i]!)) ?? ("absent" as const)), digest: digest.value } };
   };
+  // A stale batch ends the writes, so no later `bytes` write or delete starts. Feature 012: a delete that it blocked names `stale` too.
+  let staleStop = false;
   const stale = (batch: number[]) => {
     for (const i of batch) replies[i] = { result: "stale" };
+    stopped = true;
+    staleStop = true;
   };
   // Plan.md D8 and D9: one `fileReplace` `working` request of file `i`. "refused": the runner refused the frame. "lost": no shell reply came.
   const replace = async (i: number, request: WorkingReplaceRequest, sentSha256: string): Promise<WorkingReplaceReply | "refused" | "lost"> => {
@@ -941,7 +1062,7 @@ async function runRevert(r: WorkbenchRun, p: Payload, bound: RevertBound): Promi
     await replace(0, request, line.sha256);
   }
 
-  for (let start = 0; line === null && start < count && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+  for (let start = 0; line === null && start < writable.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
     const batch = writable.slice(start, start + FILE_FACT_ENTRIES);
     const first = await indexState(batch);
     if (!("value" in first)) {
@@ -1020,6 +1141,73 @@ async function runRevert(r: WorkbenchRun, p: Payload, bound: RevertBound): Promi
     await removeTemps(unused);
   }
 
+  // Feature 012 data-model §4 `write: bytes`: Git smudges the bound merge result again, and the shell gets the bytes only when they equal the bound size and SHA-256.
+  for (const i of byteWrites) {
+    if (failure !== null || stopped || ctx.signal.aborted) break;
+    const plan = plans[i]!;
+    const write = plan.write as BytesWrite;
+    const target = plan.working;
+    if (target === "absent") throw new Error("a bytes write needs a present target");
+    const out = createCollector({ maxBytes: REVERT_FILE_BYTES });
+    const step = await stepOf(ctx, blobFilterProofArgs(strictUtf8.decode(paths[i]!), write.oid, w.objectFormat), out);
+    if (!("exit" in step)) {
+      failure = isStop(step) ? (step.stop === "deadline" ? "DEADLINE" : null) : step.code;
+      stopped = true;
+      break;
+    }
+    // Contract §5: a reached bound stops the process, so its exit status proves nothing.
+    if (!out.limited && step.exit.exitCode !== 0) {
+      failure = "GIT_FAILED";
+      stopped = true;
+      break;
+    }
+    const smudged = out.limited ? null : out.take();
+    if (smudged === null || smudged.length !== write.size || sha256(smudged) !== write.sha256) {
+      stale([i]);
+      break;
+    }
+    const request: WorkingReplaceRequest = { operationId: ctx.operationId, repositoryId: w.repositoryId, target: "working", path: nativePath(w, names[i]!), expected: { size: target.size, sha256: target.sha256 }, facts: target, bytes: b64(smudged) };
+    await replace(i, request, write.sha256);
+  }
+
+  // Spec SC-008: a file whose other write did not land keeps its delete path, so one copy of the file stays. The fresh read then gives §9 `unstaged-only`.
+  const unwritten = new Set([...writable, ...byteWrites].filter((i) => replies[i]?.result !== "replaced").map((i) => plans[i]!.entryId));
+  const sends = deletes.filter((i) => !unwritten.has(plans[i]!.entryId));
+  // Feature 012 data-model §4 `write: delete`, after every write: permanent `fileDelete` requests of at most FILE_FACT_ENTRIES files, with the 005 deadline.
+  for (let start = 0; start < sends.length && failure === null && !stopped && !ctx.signal.aborted; start += FILE_FACT_ENTRIES) {
+    const batch = sends.slice(start, start + FILE_FACT_ENTRIES);
+    for (const i of batch) newSha[i] = "absent";
+    const timeout = AbortSignal.timeout(stepDeadline(batch.length));
+    let reply: FileDeleteReply | WalkStop;
+    try {
+      const entries = batch.map((i) => ({ path: nativePath(w, names[i]!), expected: (plans[i]!.write as DeleteWrite).expected }));
+      reply = await ctx.runner.fileDelete({ operationId: ctx.operationId, repositoryId: w.repositoryId, mode: "permanent", entries, folders: [] }, AbortSignal.any([ctx.signal, timeout]));
+    } catch (error) {
+      if (!(error instanceof RunnerRefusal)) throw error;
+      // A refused request deletes nothing.
+      for (const i of batch) newSha[i] = null;
+      failure = error.code;
+      break;
+    }
+    // Contract §6 "Walks": no shell reply within the wait after `cancel`, so the effect stays unknown.
+    if ("stop" in reply) {
+      lost = true;
+      stopped = true;
+      break;
+    }
+    if (!("entries" in reply)) {
+      // 005 contract Δ6: `interrupted` leaves an unknown WSL effect, so the reconcile waits for the process-end fact. `stopped` deleted nothing.
+      if (reply.result === "interrupted") ends.push({ exit: null, canceled: ctx.signal.aborted, refused: null, outputTail: "" });
+      else for (const i of batch) newSha[i] = null;
+      if (timeout.aborted && !ctx.signal.aborted) failure = "DEADLINE";
+      stopped = true;
+      break;
+    }
+    batch.forEach((i, k) => (deleted[i] = reply.entries[k]!));
+    done += batch.length;
+    report(done === count);
+  }
+
   if (sent >= 0) report(true);
   const settled_ = await r.reconcile(ends);
   // Plan.md D10 "unknown": a lost reply leaves the outcome unknown, and the recovery marker stays (001 FR-023).
@@ -1044,21 +1232,41 @@ async function runRevert(r: WorkbenchRun, p: Payload, bound: RevertBound): Promi
     const planned = plan.newIndex === "keep" ? plan.indexEntry : plan.newIndex === "remove" ? "absent" : plan.newIndex;
     const old = plan.working === "absent" ? "absent" : plan.working.sha256;
     // A file without a write keeps its working bytes (data-model §8 `keep`).
-    const intended = line === null && plan.source === null ? old : newSha[i];
+    const intended = line === null && plan.source === null && plan.write === null ? old : newSha[i];
+    const at = (outcome: FileOutcome["outcome"], extra: Partial<FileOutcome> = {}): FileOutcome => ({ entryId: plan.entryId, outcome, ...extra });
+    // Feature 012 data-model §9: a delete path reverts when its entry and its file are gone after the sent delete. The old entry and digest give `not-changed`.
+    if (plan.write?.kind === "delete") {
+      const gone = deleted[i]!;
+      const why: Partial<FileOutcome> =
+        gone?.result === "stale" || gone?.result === "absent" ? { code: "stale" } : gone?.result === "not-regular" ? { code: "refused", reason: "not-regular" } : gone?.result === "error" ? { code: "error", reason: gone.code } : {};
+      // Only a `deleted` reply proves that this run removed the file. Another reply means another program removed it.
+      if (index === "absent" && digest === "absent" && intended === "absent") return at(gone?.result === "deleted" ? "reverted" : "changed-outside");
+      // The published index part removed the entry, and a stop before the delete left the bound file: the run made this state itself.
+      // A delete that never went out names the stale write that stopped the run, else no code.
+      if (sameEntry(index, planned) && !sameEntry(planned, plan.indexEntry) && digest === old) return at("unstaged-only", gone === null ? (staleStop ? { code: "stale" } : {}) : why);
+      if (sameEntry(index, plan.indexEntry) && digest === old) return gone === null ? at("not-started") : at("not-changed", why);
+      return at("changed-outside");
+    }
     const reply = replies[i]!;
     // Data-model §8: the reply code of a write that left the old bytes. Spec FR-017 names it for an unstaged-only file too.
     const why: Partial<FileOutcome> =
       reply?.result === "stale" ? { code: "stale" } : reply?.result === "refused" ? { code: "refused", reason: reply.reason } : reply?.result === "error" ? { code: "error", reason: reply.code } : {};
-    const at = (outcome: FileOutcome["outcome"], extra: Partial<FileOutcome> = {}): FileOutcome => ({ entryId: plan.entryId, outcome, ...extra });
     if (sameEntry(index, planned) && intended !== null && digest === intended) return at("reverted");
     if (sameEntry(index, planned) && !sameEntry(planned, plan.indexEntry) && digest === old) return at("unstaged-only", why);
     if (sameEntry(index, plan.indexEntry) && digest === old) return reply === null ? at("not-started") : at("not-changed", why);
     return at("changed-outside");
   });
+  const files = foldFiles(outcomes);
   const counts = { reverted: 0, "unstaged-only": 0, "not-changed": 0, "changed-outside": 0, "not-started": 0 };
-  for (const o of outcomes) counts[o.outcome]++;
+  for (const o of files) counts[o.outcome]++;
+  // Feature 012 data-model §9: a History item names its listing file.
+  const item = (o: FileOutcome): FileOutcome | (Omit<FileOutcome, "entryId"> & { fileId: number }) => {
+    if (!HISTORY.has(bound.action)) return o;
+    const { entryId, ...rest } = o;
+    return { fileId: Number(entryId), ...rest };
+  };
   // Data-model §9: `plans` is in tree order, so `files` lists the first files that did not revert.
-  const value = { action: bound.action, counts, files: outcomes.filter((o) => o.outcome !== "reverted").slice(0, REFUSED_FILES), foldersCreated: [...created].map((path) => Buffer.from(path).toString("base64")), index };
+  const value = { action: bound.action, counts, files: files.filter((o) => o.outcome !== "reverted").slice(0, REFUSED_FILES).map(item), foldersCreated: [...created].map((path) => Buffer.from(path).toString("base64")), index };
   // Plan.md D10: created folders and a Git temporary file that can stay are effects too, so such a run never ends `succeeded` or `no-effects`.
   const effects = outcomes.filter((o) => o.outcome === "reverted" || o.outcome === "unstaged-only" || o.outcome === "changed-outside").length + created.size + (tempKept ? 1 : 0);
   if (tempKept) return r.finish({ type: "failed-with-effects" }, value);
@@ -1092,4 +1300,10 @@ for (const action of ["revert-lines", "revert-files", "revert-unstaged"] as cons
     observeBefore: false,
     run: runRevert,
   });
+}
+
+// Feature 012 plan.md D8 and D9: a History action runs the 008 run of its bound under the 008 marker of contract Δ2. Its module gives the review.
+// The result puts the earlier handler back.
+export function registerHistoryRun<A extends HistoryAction>(action: A, observe: (ctx: WorkbenchContext, p: PayloadOf<A>, common: Common) => Promise<Observation<RevertBound>>): () => void {
+  return registerWorkbenchAction<A, RevertBound>(action, { observe, started: () => HISTORY_MARKERS[action], observeBefore: false, run: runRevert });
 }

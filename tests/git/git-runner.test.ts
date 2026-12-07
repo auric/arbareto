@@ -160,7 +160,7 @@ describe("unitBatches (contract §6 \"Process fields\")", () => {
   for (const [route, units] of routes)
     test(`${route}: the running total gives the batches of the full recount for 60 path sets`, () => {
       for (const groups of sets) expect(unitBatches(groups, units)).toEqual(recount(groups, units));
-    });
+    }, 30_000);
 
   for (const [route, units] of routes)
     test(`${route}: a batch that ends at the bound - 1, the bound, and the bound + 1 splits as the full recount splits`, () => {

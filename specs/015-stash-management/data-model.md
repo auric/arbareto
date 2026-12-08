@@ -110,6 +110,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch, and Drop; U-7 option (a), 2026-12-04). |
 | | `stash-duplicate` | The OID shows more than once. |
 | | `local-changes` | Create branch with tracked changes (U-5, 2026-12-04). Apply and Pop do not use it (U-1, FR-036). |
+| | `staged-changes` | Apply and Pop with `restoreIndex` true: a staged change, an I tree other than the H tree, and an index tree other than the I tree (plan D6 step 8, FR-015, 2026-12-08). |
 | | `limit` | OID absent from an incomplete list (`complete` false, record 10,001 exists). Known limit: a copy of the same OID beyond the newest `REFLOG_SCAN_ENTRIES` entries is not detected (plan D6 step 1). A plan D6 step 3 listing (L1 to L5), the missing-object walk, the blob-check `cat-file` answers, or the step 5 `ls-files -v` read over its bound. |
 | | `path` | A parent-3 path that the channel cannot carry. |
 | | `invalid-name`, `reserved-name`, `name-exists` | Create branch name (004 rules). |

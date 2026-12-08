@@ -73,7 +73,8 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Δ9 Error codes (001 §9)
 
-- `WORKBENCH_UNAVAILABLE` reasons gain `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, and `local-changes`.
+- `WORKBENCH_UNAVAILABLE` reasons gain `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, `local-changes`, and `staged-changes`.
+- `staged-changes` refuses `stash-apply` and `stash-pop` with `restoreIndex` true when plan.md D6 step 8 holds (FR-015, user decision 2026-12-08). Git would reset the index and lose the staged state.
 - `STALE_REVIEW` reasons gain `stash-changed`.
 - `UNKNOWN_TARGET` reasons gain `missing-object` for a missing object of the entry (FR-032; O-10 option A, 2026-12-04). `absent` stays for an entry that left the list.
 - `not-stash-like` also refuses `stash-drop` (U-7 option (a), 2026-12-04). Git refuses `stash drop` for such an entry (R7).

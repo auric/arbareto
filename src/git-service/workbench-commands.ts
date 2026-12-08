@@ -384,6 +384,12 @@ export function stashIndexCommitArgs(index: string, objectFormat: ObjectFormat):
   return read("--no-replace-objects", "diff-tree", "--no-commit-id", "--diff-merges=first-parent", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(index, objectFormat));
 }
 
+// Feature 015 plan.md D6 step 8: the index tree against the tree of I. git-diff-index(1) `--quiet` exits 1 when they differ.
+// Git's write-tree skips intent-to-add entries, so `--ita-invisible-in-index` leaves them out. `none` keeps each gitlink difference.
+export function stashIndexTreeArgs(index: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "diff-index", "--cached", "--quiet", "--ita-invisible-in-index", "--ignore-submodules=none", oid(index, objectFormat), "--");
+}
+
 // Feature 015 plan.md D6 step 7: the status covers the untracked files that the apply restores.
 // `status.showStash` adds a `# stash <n>` header, and a concurrent push changes it (plan.md D2), so the read turns it off (gitcli(7) `--no-` form).
 export function stashApplyStatusArgs(): string[] {

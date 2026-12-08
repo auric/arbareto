@@ -214,6 +214,32 @@ describe("Ctrl+Enter on the confirm button (gap 7, plan.md M8)", () => {
   });
 });
 
+describe("Apply and Pop: the staged-changes refusal (T096, plan.md D6 step 8)", () => {
+  const REFUSED = "Git cannot restore the staged state of stash@{0} while other changes are staged. Nothing changed.";
+  const REMEDY = 'Commit or unstage your staged changes first. Or clear "Restore staged changes".';
+  const alert = () => document.querySelector('[role="alert"]');
+
+  test("the popover shows the refusal and the remedy and runs nothing; clearing Restore staged changes reviews again and lifts the refusal", async () => {
+    const a = actions();
+    await render(<a.Harness repositoryId="A" />);
+    for (const [item, label] of [["Apply", "Apply"], ["Pop", "Pop"]] as const) {
+      await select(a.state.api!, item);
+      const first = a.reviews.at(-1)!;
+      await answer(first, { requestId: "r", state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "staged-changes" } });
+      expect({ item, restoreIndex: first.payload.restoreIndex, alert: text(alert() ?? document.createElement("p")), remedy: text().includes(REMEDY) }).toEqual({ item, restoreIndex: true, alert: REFUSED, remedy: true });
+      // A refused review shows no confirm button.
+      expect({ item, confirm: buttonText(`${label} (`) }).toEqual({ item, confirm: [] });
+      await click(document.querySelector('input[type="checkbox"]')!);
+      const second = a.reviews.at(-1)!;
+      expect({ item, reviews: a.reviews.indexOf(second) - a.reviews.indexOf(first), restoreIndex: second.payload.restoreIndex, alert: alert(), remedy: text().includes(REMEDY) }).toEqual({ item, reviews: 1, restoreIndex: false, alert: null, remedy: false });
+      await answer(second, reviewed({ selector: "stash@{0}", message: "m", localChanges: true }));
+      expect({ item, alert: alert(), remedy: text().includes(REMEDY), enabled: buttonNamed(`${label} (`)?.hasAttribute("disabled") === false }).toEqual({ item, alert: null, remedy: false, enabled: true });
+      await click(buttonNamed("Cancel"));
+    }
+    expect(a.runs.length).toBe(0);
+  });
+});
+
 // ---- StashPanel ----
 
 function panel() {

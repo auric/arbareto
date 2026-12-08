@@ -3030,6 +3030,7 @@
             "not-stash-like",
             "stash-duplicate",
             "local-changes",
+            "staged-changes",
             "untracked-in-way",
             "not-empty",
             "file",

@@ -19,7 +19,7 @@ import { assumedOf, GITLINK, IN_THE_WAY_PATHS, pathFacts, rawRecords, sortFacts,
 import { changedRefs } from "./sync";
 import { observe, type Observed } from "./sync-integrate";
 import { gitPathFound, indexState, refKey } from "./sync-review";
-import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
+import { assumedArgs, changedPathsArgs, createSwitchArgs, resetCandidatesArgs, stashApplyOidArgs, stashApplyStatusArgs, stashCreateArgs, stashDropArgs, stashIndexArgs, stashIndexCommitArgs, stashIndexTreeArgs, stashListArgs, stashObjectsArgs, stashStatusArgs, stashTreesArgs, stashUntrackedArgs } from "./workbench-commands";
 import { parseStashList, statusCounts, statusRecords, type StashRecord, type StatusRecord } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type StepEnd, type WorkbenchContext, type WorkbenchRun } from "./workbench-review";
 
@@ -343,7 +343,8 @@ async function applyStatus(ctx: ObserveContext): Promise<Fact<{ digest: string; 
 }
 
 // Plan.md D6 step 3 (FR-032). `parts` holds W, H, I, and U when it exists. Research.md R3: the tree check misses a missing blob, so the object walk runs too.
-async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Promise<Fact<null> | Refused> {
+// The value is the tree object ID of each part.
+async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Promise<Fact<string[]> | Refused> {
   const of = ctx.workspace.objectFormat;
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const step = await stepOf(ctx, stashTreesArgs(), out, new TextEncoder().encode(parts.map((part) => `info ${part}^{tree}\0`).join("")));
@@ -351,11 +352,13 @@ async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Prom
   if (out.limited || step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
   const answers = latin1(out.take()).split("\0");
   if (answers.pop() !== "" || answers.length !== parts.length) return MALFORMED;
+  const trees: string[] = [];
   for (const [i, answer] of answers.entries()) {
     // git-cat-file(1): a name that does not resolve gives `<name> missing`.
     if (answer === `${parts[i]}^{tree} missing`) return MISSING;
     const m = /^([0-9a-f]+) tree (?:0|[1-9][0-9]*)$/.exec(answer);
     if (m === null || !isObjectId(m[1]!, of)) return MALFORMED;
+    trees.push(m[1]!);
   }
   const [w, h, ...rest] = parts as [string, string, ...string[]];
   const listed = createCollector({ maxBytes: STATUS_LISTING_BYTES, maxRecords: STATUS_LISTING_RECORDS, separator: 0x0a });
@@ -371,7 +374,7 @@ async function objectsCheck(ctx: ObserveContext, parts: readonly string[]): Prom
     if (!isObjectId(mark ? line.slice(1) : line, of)) return MALFORMED;
     missing ||= mark;
   }
-  return missing ? MISSING : { value: null };
+  return missing ? MISSING : { value: trees };
 }
 
 // One bounded `-z` listing. The record bound counts NUL-ended fields, so a `--raw` record counts twice. `records: false` keeps the byte bound only.
@@ -487,12 +490,25 @@ async function untrackedCheck(ctx: ObserveContext, l: Listings, create: boolean,
   return { refused: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: found.slice(0, IN_THE_WAY_PATHS).map((p) => known.value.texts.get(p)!), more: Math.max(0, found.length - IN_THE_WAY_PATHS) } };
 }
 
+// Plan.md D6 step 8 (FR-015; Git 2.56 `builtin/stash.c` `do_apply_stash`). `trees` holds the trees of W, H, and I.
+// If the I tree differs from the H tree and the index tree, `--index` resets the index to HEAD first.
+// The merge then refuses an index tree other than HEAD. Git does not restore the index.
+// A status record of kind `1` or `2` with `X` other than `.` is a staged change. Step 4 refuses unmerged entries first.
+async function stagedCheck(ctx: ObserveContext, records: readonly StatusRecord[], trees: readonly string[], i: string): Promise<Fact<null> | Refused> {
+  const staged = records.some((x) => (x.kind === "1" || x.kind === "2") && x.record[2] !== ".");
+  if (!staged || trees[1] === trees[2]) return { value: null };
+  const step = await stepOf(ctx, stashIndexTreeArgs(i, ctx.workspace.objectFormat), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
+  if (!("exit" in step)) return step;
+  // git-diff-index(1) `--quiet` implies `--exit-code`: 0 without a difference, 1 with one.
+  return step.exit.exitCode === 0 ? { value: null } : step.exit.exitCode === 1 ? unavailable("staged-changes") : { code: "GIT_FAILED" };
+}
+
 // Plan.md D6 and D7: `index` is true when the apply step passes `--index`. `base` is the commit or the empty tree that the Create branch checkout starts from; null for Apply and Pop.
 type ApplyStep = { index: boolean; base: string | null };
 
 const bytesOf = (x: Fact<Uint8Array> | Refused | null) => (x !== null && "value" in x ? x.value : null);
 
-// Plan.md D6 steps 1 to 5 and 7. Create branch takes the same reads (plan.md D7). `checkout` is the L4 argv, which Create branch also gives to `inTheWayCheck`.
+// Plan.md D6 steps 1 to 5, 7, and 8. Create branch takes steps 1 to 5 and 7 (plan.md D7). `checkout` is the L4 argv, which Create branch also gives to `inTheWayCheck`.
 async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): Promise<Fact<{ entry: StashRecord; digest: string; records: StatusRecord[]; checkout: string[] | null }> | Refused> {
   const list = await stashList(ctx);
   if (!("value" in list)) return list;
@@ -528,6 +544,11 @@ async function applyFacts(ctx: WorkbenchContext, oid: string, step: ApplyStep): 
   if (!("value" in status)) return status;
   const way = await untrackedCheck(ctx, l, create, new Set(status.value.records.map((x) => x.path)), new Set(flagged));
   if (!("value" in way)) return way;
+  // Create branch refuses each tracked record (D7). Its checkout leaves the index at H, so its apply never takes this path.
+  if (step.index && !create) {
+    const staged = await stagedCheck(ctx, status.value.records, objects.value, i);
+    if (!("value" in staged)) return staged;
+  }
   return { value: { entry: e, ...status.value, checkout } };
 }
 

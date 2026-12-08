@@ -20,6 +20,7 @@ useFixtureRoot();
 const TASK = "T041";
 const T083 = "T083";
 const T095 = "T095";
+const T096 = "T096";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
 const DIFFERING = { state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" };
@@ -915,4 +916,140 @@ describe("stash apply and pop fix pass (T083)", () => {
       },
     );
   }, TIMEOUT_MS);
+});
+
+// T096 fixture (local scratch index-loss.test.ts): I stages `a.txt`, and W changes `b.txt`. Then the local index state:
+// `MM` stages `b.txt` and changes it again; `M.` stages `t.txt`, which the entry does not touch; `none` keeps the index at HEAD.
+function stagedEntry(name: string, local: "MM" | "M." | "none"): { repo: string; w: string } {
+  const repo = base(name);
+  write(repo, "a.txt", "aI\n");
+  git(repo, ["add", "--", "a.txt"]);
+  write(repo, "b.txt", "bW\n");
+  git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+  const [w] = stashOids(repo) as [string];
+  if (local === "MM") {
+    write(repo, "b.txt", "bS\n");
+    git(repo, ["add", "--", "b.txt"]);
+    write(repo, "b.txt", "bW2\n");
+  }
+  if (local === "M.") {
+    write(repo, "t.txt", "tS\n");
+    git(repo, ["add", "--", "t.txt"]);
+  }
+  return { repo, w };
+}
+const stagedPaths = (repo: string) => gitText(repo, ["diff", "--cached", "--name-only", "-z"]).split("\0").slice(0, -1);
+const STAGED = unavailable("staged-changes");
+const KINDS = [["mm", "MM"], ["m", "M."]] as const;
+
+describe("stash apply and pop: staged changes with Restore staged changes (T096)", () => {
+  // Plan.md D15 control mutation 49 (remove the step 8 check) turns this case red.
+  caseTest(T096, "FR-015 and plan.md D6 step 8: with Restore staged changes, an MM file and an M. file that the entry does not touch refuse Apply and Pop with staged-changes; Git's own apply --index on a copy resets the index to HEAD and exits non-zero; no step starts and every byte stays", SHELL, async () => {
+    for (const [name, local] of KINDS) {
+      const { repo, w } = stagedEntry(`t096-refuse-${name}`, local);
+      const c = copy(repo);
+      oracleApply(c, w, true, NON_ZERO);
+      expect({ local, staged: stagedPaths(c) }).toEqual({ local, staged: [] });
+      await refuses(`t096-refuse-${name}`, repo, [APPLY(w), POP(w)], STAGED);
+      expect({ local, staged: stagedPaths(repo) }).toEqual({ local, staged: [local === "MM" ? "b.txt" : "t.txt"] });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(T096, "FR-015: without Restore staged changes, the MM fixture makes Git refuse with nothing changed and the M. fixture applies; Apply and Pop equal Git's own apply on a copy", SHELL, async () => {
+    for (const action of ["stash-apply", "stash-pop"] as const) {
+      const m = stagedEntry(`t096-plain-m-${action}`, "M.");
+      await appliesAsGit(`t096-plain-m-${action}`, m.repo, { action, stash: m.w, restoreIndex: false }, ["a.txt", "b.txt"]);
+      expect({ action, staged: stagedPaths(m.repo) }).toEqual({ action, staged: ["t.txt"] });
+      const { repo, w } = stagedEntry(`t096-plain-mm-${action}`, "MM");
+      const before = state(repo);
+      const c = copy(repo);
+      oracleApply(c, w, false, NON_ZERO);
+      expect(state(c)).toEqual(before);
+      await withService({ name: `t096-plain-mm-${action}` }, async (service) => {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, { action, stash: w, restoreIndex: false });
+        const from = service.runner.calls.length;
+        const response = await runApply(service, r, rv.workbenchToken);
+        expect({ action, ...outcome(response), result: response.result }).toEqual({
+          action,
+          ...GIT_FAILED,
+          result: { action, stash: { oid: w, state: "kept-failed-apply" }, changed: NONE, conflicted: NONE, retryWithoutIndex: false, ...(action === "stash-pop" ? { removed: [] } : {}), outputTail: expect.any(String) },
+        });
+        expect({ action, steps: steps(service, from) }).toEqual({ action, steps: [applyArgs(w, false)] });
+      });
+      expect({ action, state: state(repo) }).toEqual({ action, state: before });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest(T096, "FR-015 and plan.md D6 step 8: an entry whose I equals H, and an index whose tree equals I, apply with Restore staged changes as Git's own apply --index on a copy (exit 0); the staged files stay staged", SHELL, async () => {
+    for (const action of ["stash-apply", "stash-pop"] as const) {
+      // I equals H: the entry holds only a working change of `a.txt`.
+      const same = base(`t096-ib-${action}`);
+      write(same, "a.txt", "aW\n");
+      git(same, ["stash", "push", "--quiet", "-m", "entry"]);
+      const [w] = stashOids(same) as [string];
+      write(same, "b.txt", "bS\n");
+      git(same, ["add", "--", "b.txt"]);
+      write(same, "b.txt", "bW2\n");
+      write(same, "t.txt", "tS\n");
+      git(same, ["add", "--", "t.txt"]);
+      await appliesAsGit(`t096-ib-${action}`, same, { action, stash: w, restoreIndex: true }, ["a.txt"]);
+      expect({ action, staged: stagedPaths(same) }).toEqual({ action, staged: ["b.txt", "t.txt"] });
+      // The index tree equals the tree of I: `a.txt` is staged as in I and then changed again.
+      const equal = stagedEntry(`t096-it-${action}`, "none");
+      write(equal.repo, "a.txt", "aI\n");
+      git(equal.repo, ["add", "--", "a.txt"]);
+      write(equal.repo, "a.txt", "aW2\n");
+      await appliesAsGit(`t096-it-${action}`, equal.repo, { action, stash: equal.w, restoreIndex: true }, ["b.txt"]);
+      expect({ action, staged: stagedPaths(equal.repo) }).toEqual({ action, staged: ["a.txt"] });
+    }
+  }, TIMEOUT_MS);
+
+  // Git's write-tree skips an intent-to-add entry, and status shows it as `.A`. The step 8 read passes `--ita-invisible-in-index`; without it the second case refuses.
+  caseTest(T096, "FR-015 and plan.md D6 step 8: an intent-to-add entry alone applies as Git's own apply --index on a copy; with a staged file equal to I, the review passes and the run equals Git, which refuses with nothing changed and offers the retry", SHELL, async () => {
+    const alone = stagedEntry("t096-ita-alone", "none");
+    write(alone.repo, "n.txt", "n\n");
+    git(alone.repo, ["add", "-N", "--", "n.txt"]);
+    await appliesAsGit("t096-ita-alone", alone.repo, APPLY(alone.w), ["a.txt", "b.txt", "n.txt"]);
+    const { repo, w } = stagedEntry("t096-ita-equal", "none");
+    write(repo, "a.txt", "aI\n");
+    git(repo, ["add", "--", "a.txt"]);
+    write(repo, "n.txt", "n\n");
+    git(repo, ["add", "-N", "--", "n.txt"]);
+    const before = state(repo);
+    const c = copy(repo);
+    oracleApply(c, w, true, NON_ZERO);
+    expect(state(c)).toEqual(before);
+    await withService({ name: "t096-ita-equal" }, async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, APPLY(w));
+      const from = service.runner.calls.length;
+      const response = await runApply(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({
+        ...GIT_FAILED,
+        result: { action: "stash-apply", stash: { oid: w, state: "kept-failed-apply" }, changed: NONE, conflicted: NONE, retryWithoutIndex: true, outputTail: expect.any(String) },
+      });
+      expect(steps(service, from)).toEqual([applyArgs(w, true)]);
+    });
+    expect(state(repo)).toEqual(before);
+  }, TIMEOUT_MS);
+
+  // The status digest of the bound also changes, so this case stays green under control mutation 49. The fresh review shows the step 8 refusal.
+  caseTest(T096, "FR-015 and plan.md D2: a file staged after a review with a clean index stops the run with STALE_REVIEW stash-changed; no step starts, every byte stays, and a fresh review refuses with staged-changes", SHELL, () =>
+    withService({ name: "t096-run" }, async (service) => {
+      const { repo, w } = stagedEntry("t096-run", "none");
+      const r = await approved(service, repo);
+      const tokens = [] as [string, string][];
+      for (const payload of [APPLY(w), POP(w)]) tokens.push([payload.action, (await reviewed(service, r, payload)).workbenchToken]);
+      write(repo, "t.txt", "tS\n");
+      git(repo, ["add", "--", "t.txt"]);
+      const before = state(repo);
+      const from = service.runner.calls.length;
+      for (const [action, token] of tokens) expect({ action, ...refusal(await runApply(service, r, token)) }).toEqual({ action, state: "failed", code: "STALE_REVIEW", result: { action, reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      for (const payload of [APPLY(w), POP(w)]) expect({ payload, ...refusal(await review(service, r, payload)) }).toEqual({ payload, ...STAGED });
+      expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
 });

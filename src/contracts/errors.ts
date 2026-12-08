@@ -205,6 +205,7 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "not-stash-like",
   "stash-duplicate",
   "local-changes",
+  "staged-changes",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

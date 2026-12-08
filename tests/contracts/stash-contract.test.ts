@@ -333,10 +333,10 @@ describe("contract Δ3 review plans (data-model §6)", () => {
 
 describe("contract Δ9 reasons (data-model §7)", () => {
   const R = envelope.ReviewWorkbenchResult;
-  const NEW = ["nothing-to-stash", "nothing-staged", "not-stash-like", "stash-duplicate", "local-changes"];
+  const NEW = ["nothing-to-stash", "nothing-staged", "not-stash-like", "stash-duplicate", "local-changes", "staged-changes"];
   const REUSED = ["unborn", "message-size", "limit", "path", "unreadable", "invalid-name", "reserved-name", "name-exists"];
 
-  test("WORKBENCH_UNAVAILABLE_REASONS gains five reasons and keeps the reused ones", () => {
+  test("WORKBENCH_UNAVAILABLE_REASONS gains six reasons and keeps the reused ones", () => {
     expect(E.WORKBENCH_UNAVAILABLE_REASONS).toEqual(expect.arrayContaining([...NEW, ...REUSED]));
   });
 

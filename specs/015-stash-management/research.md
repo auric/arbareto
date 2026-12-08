@@ -96,7 +96,7 @@ Verified Windows (spec.md "Research inputs") and verified WSL (T020, 2026-12-04)
 - Nothing to stash exits 0 with no entry. An entry has 2 parents, or 3 with `--include-untracked`.
 - `apply` with an untracked file in the way fails after it applied the tracked changes, and keeps the untracked file.
 - A pop with conflicts exits 1 and keeps the entry.
-- A failed `apply --index` changes no file and no index byte.
+- A failed `apply --index` changes no file and no index byte. Exception (T096, verified on Windows with Git 2.56.0.windows.2 only): with other staged changes, Git can reset the index to HEAD and then fail. The staged state is lost (plan.md D6 step 8).
 - Push refuses unmerged entries and an unborn branch. `pop <oid>` and `drop <oid>` refuse and keep the entry.
 - `stash branch br <oid>` exits 0 and removes no entry.
 - `--staged --include-untracked` refuses. `--staged --keep-index` exits 0 with an entry. A failed `--staged` push can create an entry.

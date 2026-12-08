@@ -34,7 +34,7 @@ export type InTheWay = { paths: string[]; more: number };
 type Plan = { selector: string; message: string; localChanges: boolean; start: string | undefined };
 
 type Overlay =
-  | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; plan: Plan | null; refusal: string | null; inTheWay: InTheWay | null }
+  | { kind: "apply"; pop: boolean; entry: StashEntry; anchor: Element | null; restoreIndex: boolean; token: string | null; plan: Plan | null; refusal: string | null; staged: boolean; inTheWay: InTheWay | null }
   | { kind: "branch"; entry: StashEntry; anchor: Element | null; name: string; refusal: string | null; detail: boolean; inTheWay: InTheWay | null }
   | { kind: "drop"; entry: StashEntry; anchor: Element | null; token: string; plan: Plan };
 
@@ -185,17 +185,20 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     void reviewLatest({ action: pop ? "stash-pop" : "stash-apply", stash: entry.oid, restoreIndex }, (response) => {
       const reviewed = reviewedOf(response);
       const inTheWay = inTheWayOf(response);
+      const staged = response.code === "WORKBENCH_UNAVAILABLE" && isObject(response.result) && response.result.reason === "staged-changes";
+      // The popover title shows the list selector until a plan returns, so the refusal names the same selector.
+      const refusal = inTheWay !== null ? APPLY.inTheWaySummary : staged ? APPLY["staged-changes"](entry.selector) : refusalText(response);
       setOverlay((o) =>
         o?.kind === "apply" && o.entry.oid === entry.oid && o.restoreIndex === restoreIndex
           ? reviewed !== null
-            ? { ...o, token: reviewed.token, plan: reviewed.plan, refusal: null, inTheWay: null }
-            : { ...o, token: null, plan: null, refusal: inTheWay === null ? refusalText(response) : APPLY.inTheWaySummary, inTheWay }
+            ? { ...o, token: reviewed.token, plan: reviewed.plan, refusal: null, staged: false, inTheWay: null }
+            : { ...o, token: null, plan: null, refusal, staged, inTheWay }
           : o,
       );
     });
   }
   function startApply(entry: StashEntry, pop: boolean, anchor: Element | null, restoreIndex = true) {
-    show({ kind: "apply", pop, entry, anchor, restoreIndex, token: null, plan: null, refusal: null, inTheWay: null });
+    show({ kind: "apply", pop, entry, anchor, restoreIndex, token: null, plan: null, refusal: null, staged: false, inTheWay: null });
     reviewApply(entry, pop, restoreIndex);
   }
   function confirmApply(o: Extract<Overlay, { kind: "apply" }>) {
@@ -404,6 +407,7 @@ function ApplyPopover({ o, finalFocus, onChange, onConfirm, onCancel }: PopoverP
         {o.pop ? <p>{APPLY.popNote}</p> : null}
         {ready && o.plan?.localChanges === true ? <p>{APPLY.localChanges}</p> : null}
         {o.refusal === null ? null : <Refusal text={o.refusal} />}
+        {o.staged ? <p>{APPLY.stagedChangesRemedy}</p> : null}
         {o.inTheWay === null ? null : <PathList inTheWay={o.inTheWay} body={APPLY.inTheWayBody} remedy={APPLY.inTheWayRemedy} />}
       </ConfirmPopover>
     </div>

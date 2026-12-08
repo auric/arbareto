@@ -60,9 +60,10 @@ export function ConfirmPopover({ open, anchor, title, children, confirmLabel, ca
               {reason}
             </p>
             <div className="flex shrink-0 items-center justify-end gap-2">
-              <Button ref={cancel} variant="outline" onClick={onCancel}>
+              {/* Base UI 1.9 traps the focus of a modal popover only while the popup holds a `Popover.Close` part. */}
+              <PopoverPrimitive.Close ref={cancel} render={<Button variant="outline" />}>
                 {cancelLabel}
-              </Button>
+              </PopoverPrimitive.Close>
               {onConfirm === undefined ? null : (
                 <Button
                   className={danger ? "danger-button" : undefined}

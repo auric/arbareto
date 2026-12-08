@@ -75,6 +75,8 @@ const T = {
   inTheWaySummary: "Untracked files are in the way.",
   inTheWayBody: "The entry holds untracked files with these names, and these files exist:",
   inTheWayRemedy: "Move or delete these files, then try again.",
+  stagedChanges: (selector: string) => `Git cannot restore the staged state of ${selector} while other changes are staged. Nothing changed.`,
+  stagedChangesRemedy: 'Commit or unstage your staged changes first. Or clear "Restore staged changes".',
   branchTitle: (selector: string) => `Create branch from ${selector}`,
   nameExists: (name: string) => `The branch ${name} exists. Use another name.`,
   branchButton: "Create branch",
@@ -800,7 +802,7 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
   kase(
     "K6",
     reason,
-    "US3.1, US3.2, US3.4, FR-015: with an outside untracked c.txt and F5, Apply refuses with the path list and changes nothing; after its removal and F5, Pop with Ctrl+Enter equals git stash pop --index, and Apply equals git stash apply --index on a copy",
+    "US3.1, US3.2, US3.4, FR-015: with an outside untracked c.txt and F5, Apply refuses with the path list and changes nothing; after its removal and F5, Pop with Ctrl+Enter equals git stash pop --index; with the popped b.txt staged, Apply refuses with the staged-changes texts; after git reset of b.txt and F5, Apply equals git stash apply --index on a copy",
     async () => {
       const { repo, h } = base("k6");
       writeFiles(repo, { "a.txt": "a1\n" });
@@ -850,6 +852,28 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         expect(stateOf(repo)).toEqual(expected);
         await outcome(s, T.popped("stash@{0}", reply.result?.changed?.count ?? -1));
         await groupIs(s, stashRows(repo), "after Pop");
+        // T096, D6 step 8: the Pop restored the staged b.txt, so Apply with "Restore staged changes" refuses.
+        const popped = stateOf(repo);
+        await toStashes(s);
+        await press(s.c, "Home");
+        await selectRow(s, 0);
+        await until<boolean>(s.c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
+        await toItem(s, "stash@{0}", T.apply);
+        await press(s.c, "Enter");
+        await until<string | null>(s.c, "the Apply popover", popoverTitle, (v) => v === T.applyTitle("stash@{0}"), ACTION_WAIT_MS);
+        const stagedRefusal = await until<{ alert: string | null; texts: string[]; buttons: string[] } | null>(
+          s.c,
+          "the staged-changes refusal",
+          `(() => { const p = ${POPOVER}; if (!p) return null; return { alert: p.querySelector('[role=alert]')?.textContent ?? null, texts: [...p.querySelectorAll('p')].map((e) => e.textContent), buttons: [...p.querySelectorAll('button')].map((b) => b.textContent.trim()) }; })()`,
+          (v) => v?.alert === T.stagedChanges("stash@{0}"),
+          ACTION_WAIT_MS,
+        );
+        expect({ remedy: stagedRefusal!.texts.includes(T.stagedChangesRemedy), buttons: stagedRefusal!.buttons }).toEqual({ remedy: true, buttons: ["Cancel"] });
+        expect({ runs: sent(s.ipc, "run_workbench"), state: stateOf(repo) }).toEqual({ runs: 1, state: popped });
+        await escapeToList(s, "the staged-changes refusal");
+        // The oracle copy below starts from this reset state too.
+        gitText(repo, ["reset", "-q", "--", "b.txt"]);
+        await f5(s);
         // US3.1: Apply of e1 with local changes on other files (FR-036).
         await toStashes(s);
         await press(s.c, "Home");
@@ -973,6 +997,9 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         const record: Record<string, { composition: string[]; keydowns: { key: string | null; isComposing: boolean | null; role: string | null; activeRole: string | null }[] }> = {};
         for (const [key, mods, label, opens] of NON_EDITABLE_KEYS) {
           await until<boolean>(s.c, "the focus on the Stashes list", `document.activeElement === (${LISTBOX})`, (v) => v);
+          // The case proves no composition on a non-editable focus when the page holds no stale caret.
+          const selection = await s.c.evaluate<string>(`(() => { const g = getSelection(); const before = g.rangeCount + ":" + g.type; g.removeAllRanges(); return before + " -> " + g.rangeCount + ":" + g.type; })()`);
+          console.log(`OBSERVATION ${TASK}: ${label}: page selection ${selection}`);
           await imeEvents(s.c);
           await compose(s.c, "ｒ");
           await settle(s.c);

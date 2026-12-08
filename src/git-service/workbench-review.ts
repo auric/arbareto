@@ -309,7 +309,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     // Feature 015 plan.md D2: each stash bound holds its exact facts, and a concurrent stash push rewrites the index. So a stash run compares no generation.
     const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
-    if (!same) return REVERTS.has(action) ? factsChanged : { code: "STALE_REVIEW" };
+    // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 

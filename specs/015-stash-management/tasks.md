@@ -344,15 +344,15 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-011, FR-012 | T022, T051, T056 |
 | FR-013 | T007, T010, T040, T046, T082, T083, T084 |
 | FR-014 | T016, T041, T043, T048, T049, T083, T084 |
-| FR-015 to FR-019 | T041, T048, T051, T057, T083, T084, T095, T096 |
-| FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087, T091, T095 |
+| FR-015 to FR-019 | T041, T048, T051, T057, T083, T084, T095, T096, T098 |
+| FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087, T091, T095, T098 |
 | FR-023 to FR-025 | T017, T043, T049, T057, T083, T084 |
 | FR-026, FR-027 | T014, T035 to T038, T068, T077 |
 | FR-028, FR-030, FR-031 | T044, T050, T068, T091 |
 | FR-029 | T018, T045, T059 |
 | FR-032 | T009, T041, T048, T083, T084 |
 | FR-033 | T020, T068, T069 |
-| FR-034 | T006, T054, T097 |
+| FR-034 | T006, T054, T097, T098 |
 | FR-035 | T040, T041, T043 |
 | FR-036 | T041, T048, T096 |
 | FR-037 | T010, T040, T041, T043, T046, T048, T049, T082 |
@@ -410,3 +410,5 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 - [x] T097 [US3] Trap the focus in the shared confirm popover (004 plan.md D15: a modal dialog, Cancel focused first). Base UI 1.9 traps the focus of a modal popover only while the popup holds a `Popover.Close` part (`PopoverPopup.js` `modal !== false && hasClosePart`). In packaged case K10, the second Tab in the Apply popover left the popup, and Escape then did not close it. Render Cancel in `src/frontend/components/confirm-popover.tsx` as `Popover.Close`, and drop its own click handler, so `onCancel` runs once through `onOpenChange`. The fix also covers the 004 switch, remote switch, create, rename, and Settings discard popovers, the 010 Tag, Reset, and Pick popovers, and the 015 Apply, Pop, and Create branch popovers. Add DOM cases to `tests/contracts/workbench-views.test.tsx` and control mutation 50. Packaged K10 is the native proof. Traces: FR-034, SC-008.
   - Done (2026-12-08): Cancel is `Popover.Close` with `render={<Button variant="outline" />}` and no click handler, so Cancel, Escape, and an outside press each run `onCancel` once through `onOpenChange`. The `ref` keeps the first focus on Cancel. Callers checked: `BranchActions.tsx` (3), `CommitActions.tsx` (3), `SettingsView.tsx` (1), `StashActions.tsx` (2); each `onCancel` only closes its overlay. Two DOM cases in `tests/contracts/workbench-views.test.tsx`: the once-only case, and the trap case (the after guard moves the focus to Cancel, and the anchor is `aria-hidden`). Runs: 46 caller and stash contract files, 1579 pass, 0 fail; `stash-packaged.test.ts` without an app copy, 17 skip, 0 fail. Control mutation 50 turned the trap case red (2 pass, 1 fail). A second control kept the old click handler beside `Popover.Close` and turned the once-only case red. The restored file has the same SHA-256. The packaged K10 rerun is open.
+- [x] T098 [US3] Give `STALE_REVIEW` `stash-changed` when HEAD or the operation state of a stash action changed between review and run (user decision 2026-12-08, option A). Today `workbench-review.ts` `staleOf` gives `STALE_REVIEW` with no `result` for a HEAD change, and the user sees "<Action> did not complete: STALE_REVIEW". The approved text becomes "The repository or the stash list changed after the review. Nothing changed." Change `staleOf`, `src/frontend/stash/texts.ts`, plan.md D2 and "Texts", data-model.md, and contract Δ8. Add cases to `tests/git/stash-races.test.ts` and `tests/git/stash-apply.test.ts`, and control mutation 51. Traces: FR-015, FR-020, FR-034.
+  - Done (2026-12-08): `staleOf` gives `{action, reason: "stash-changed"}` for a stash action when HEAD or the operation state changed. A new operation marker already gave it, through the `OPERATION_IN_PROGRESS` refusal of the run re-check. Other actions keep their form. `texts.ts` holds the new text in the refusal map and in `OUTCOME.stale`; `stash-outcome.test.ts` asserts it twice. `stash-races.test.ts` and `stash-apply.test.ts` add 1 case each: review Drop or Apply, an outside `git commit --allow-empty`, then the run. The reply carries the reason, no step starts, and only the outside commit changed the repository. Control mutation 51 turned both cases red: the reply had no `result`, so it did not parse as `RunWorkbenchResult`. The restore matched the SHA-256 from before. Green: typecheck, `export:schemas --check`, the 4 stash git suites `stash-races`, `stash-apply`, `stash-refusals`, and `stash-drop` (72 pass), and the 5 stash contract suites with `workbench-contract` and `workbench-commands` (322 pass). 0 fail. Every ORIGIN line named this worktree. No packaged or perf test holds the old text.

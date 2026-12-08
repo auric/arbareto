@@ -71,7 +71,7 @@ describe("Stash (data-model §9 Push)", () => {
       "Git stopped after it stored stash@{0} (c41d7a2e9f03). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.",
     );
     expect(run("stash-push", "completed-with-effects", result(O), "COMPLETED_WITH_EFFECTS").outcome).toBe("The stash list changed during the stash, so Arbareto cannot tell which entry Git stored, if any. Check the Stashes list.");
-    expect(run("stash-push", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The stash list changed after the review. Nothing changed.");
+    expect(run("stash-push", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The repository or the stash list changed after the review. Nothing changed.");
     expect(run("stash-push", "canceled", {}, "CANCELED").outcome).toBeUndefined();
   });
 });
@@ -152,7 +152,7 @@ describe("Drop (data-model §9)", () => {
     expect([race.outcome, race.lines, race.commands]).toEqual(["The entry c41d7a2e9f03 stays in the list. Check the Stashes list.", [], []]);
   });
   test("a stale run gives the stale text", () => {
-    expect(run("stash-drop", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The stash list changed after the review. Nothing changed.");
+    expect(run("stash-drop", "failed", { reason: "stash-changed" }, "STALE_REVIEW").outcome).toBe("The repository or the stash list changed after the review. Nothing changed.");
   });
 });
 

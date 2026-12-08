@@ -61,6 +61,7 @@ The main session showed the T004 mockup (local scratch `stash-mockup`, `review.h
 ### Session 2026-12-08
 
 - Q: `apply --index` with other staged changes loses their staged state (Git 2.56 and 2.55). Does the review refuse it, and only on some Git versions? → Confirmed by the user on 2026-12-08: Refusal option (a), with no Git version gate. The refusal and remedy texts are approved word for word (FR-015, plan.md "Texts").
+- Q: A HEAD or operation-state change between review and run gives `STALE_REVIEW` with no reason for a stash action. Which reason and text apply? → Confirmed by the user on 2026-12-08: option A. The reason `stash-changed` also covers a HEAD change, an operation-state change, and every other refusal of the run re-check. The text is "The repository or the stash list changed after the review. Nothing changed." (data-model.md, contract Δ8, plan.md D2 and "Texts").
 
 ## User Scenarios & Testing *(mandatory)*
 

@@ -155,7 +155,7 @@ export const REFUSAL = {
   // N5: Create branch, UNTRACKED_IN_WAY of the checkout check.
   checkoutSummary: "Untracked files are in the way.",
   checkoutRemedy: "Move or delete these files, then try again.",
-  "stash-changed": "The stash list changed after the review. Nothing changed.",
+  "stash-changed": "The repository or the stash list changed after the review. Nothing changed.",
 };
 
 /** Outcomes (status bar). */
@@ -208,6 +208,6 @@ export const OUTCOME = {
   // D2: the lead before the lock lines of a killed drop step.
   lockLead: "Git stopped and left a lock file:",
   copyCommand: "Copy command",
-  stale: "The stash list changed after the review. Nothing changed.",
+  stale: "The repository or the stash list changed after the review. Nothing changed.",
   reconciling: "Checking the result…",
 };

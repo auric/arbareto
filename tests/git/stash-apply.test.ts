@@ -20,6 +20,7 @@ useFixtureRoot();
 const TASK = "T041";
 const T083 = "T083";
 const T095 = "T095";
+const T098 = "T098";
 const T096 = "T096";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
@@ -548,6 +549,26 @@ describe("stash apply and pop (T041)", () => {
       expect(refusal(await runApply(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-apply", reason: "stash-changed" } });
       expect(steps(service, from)).toEqual([]);
       expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 51 turns this case red.
+  caseTest(T098, "contract Δ8: an outside commit after the review changes HEAD, so the Apply run gives STALE_REVIEW stash-changed; no step starts and only the outside commit changed the repository", SHELL, () =>
+    withService({ name: "t098-apply" }, async (service) => {
+      const repo = stashed("t098-apply", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, APPLY(w));
+      const head = gitText(repo, ["rev-parse", "HEAD"]);
+      git(repo, ["commit", "-q", "--no-verify", "--allow-empty", "-m", "outside"]);
+      const before = state(repo);
+      expect(gitText(repo, ["rev-parse", "HEAD"])).not.toBe(head);
+      const from = service.runner.calls.length;
+      expect(refusal(await runApply(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-apply", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(state(repo)).toEqual(before);
+      expect(stashOids(repo)).toEqual([w]);
     }),
     TIMEOUT_MS,
   );

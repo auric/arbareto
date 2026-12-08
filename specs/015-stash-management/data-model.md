@@ -118,7 +118,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | `UNTRACKED_IN_WAY` | | Push in-the-way check (FR-013), with an untracked nested repository refused for every option (R4b); parent-3 restore check after the tracked step (FR-014, plan D6 step 5); Create branch checkout check. First 100 paths. |
 | `UNKNOWN_TARGET` | `absent` | Reviewed OID not in the list. |
 | | `missing-object` | Missing object, also a missing blob of parent 3, and a missing blob that the stash base reaches and Git reads (FR-032, R3, R18). New reason (O-10 option A, 2026-12-04). |
-| `STALE_REVIEW` | `stash-changed` | A bound fact changed between review and run. |
+| `STALE_REVIEW` | `stash-changed` | A bound fact, HEAD, or the operation state changed between review and run. |
 | `OPERATION_IN_PROGRESS` | | An operation marker exists (plan D2). |
 | `LOCKED` | | `refs/stash.lock` exists, at each stash review and run start (task T091). The result holds the `--git-path` path and the 001 lock remedy. A stale lock blocks every stash write of Git. |
 | `OUTPUT_LIMIT` | `STASH_LISTING_BYTES` | The list read or its result is above the bound (plan D3). The review or the run fails with no partial list (FR-040 known limit). It does not map to `WORKBENCH_UNAVAILABLE` `limit`. The review response carries no reason: `ReviewWorkbenchResult` has no form for a `limits.ts` name, as for `reviewSync` (001 contract §9 names the reason for a `limited` read and for a mutation only). |

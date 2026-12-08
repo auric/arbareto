@@ -69,6 +69,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Fresh reads decide each outcome. The exit code alone never decides.
 - Cancel never reports rollback. A Cancel between the Pop apply and its drop keeps the entry.
 - A Cancel in the run observation (004 Δ3 `runWorkbench` step 2) ends the run before any step, with no result (T044). A deadline or a failed read there gives the same form (code read). This is the current shared behavior of every workbench action (`sync.ts` `refuse`). The `Response` schema holds `result` as optional (`envelope.ts`). A `STALE_REVIEW` refusal there carries `{action, reason}`. Contract gap: 001 §2 says that a response contains "a typed result", but names no result for these refusals. No 004 or 010 test asserts a stop at the run observation.
+- A stash action whose HEAD or operation state changed after the review gives `STALE_REVIEW` with `{action, reason: "stash-changed"}`.
 - The renderer starts `readStashes` on open, after a `readRefs` result that holds `refs/stash` or follows a non-empty list, and after each stash outcome. A WSL poll result starts no `readRefs`, so a WSL list updates at the next focus return or Refresh.
 
 ## Δ9 Error codes (001 §9)

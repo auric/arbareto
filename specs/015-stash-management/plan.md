@@ -122,7 +122,7 @@ tests/              contracts/stash-*.test.ts(x), contracts/commit-changes-parts
 - An operation marker refuses with `OPERATION_IN_PROGRESS` (`workbench-review.ts:273`). `MERGE_HEAD` is one of the markers (`commands.ts:124`). No stash action joins `IN_PROGRESS_ALLOWED` (`:123`). Reason: push runs `reset --hard` (`builtin/stash.c:1748`). R5 (verified Windows and WSL): a push during a merge with resolved conflicts exits 0 and removes `MERGE_HEAD`, so Git ends the merge state. The refusal comes before any step.
 - Exit codes: the same `error:` failures exit 128 on Git 2.56.0.windows.2 and 1 on Git 2.55.0 (research "Exit codes differ"). No step outcome depends on the value of a non-zero exit. Exit 0 or non-zero, plus fresh reads, decide.
 - The token lasts 60 s (`APPROVAL_LIFETIME_MS`, `limits.ts:68`). The run observes again and compares the bound with `Bun.deepEquals` (`workbench-review.ts:291-294`). A refusal at the run becomes `STALE_REVIEW` (`:287-288`), except `CONFLICTED` and the trust codes.
-- `STALE_REASONS` (`workbench-review.ts:147`) maps the 5 actions to `stash-changed`.
+- `STALE_REASONS` (`workbench-review.ts:147`) maps the 5 actions to `stash-changed`. For a stash action, every other refusal of the run re-check, a HEAD change, and an operation-state change give `STALE_REVIEW` `stash-changed` (user decision 2026-12-08, option A). `TRUST_REQUIRED`, `TRUST_CHANGED`, `CONFLICTED`, and `LOCKED` pass through.
 - A position is never part of a bound. A run reads the list again right before a removal (D8). So a concurrent push does not stale the review (US3.5, US4.4).
 - Stash actions skip the generation check of the shared run frame (`workbench-review.ts` `staleOf`), because their bounds hold the exact facts. A concurrent push rewrites `.git/index`, and a later `readWorkspace` raises the generation (packaged run K5, task T095). That push does not stale the review. This is the one frame change. It changes 004 data-model §2 ("always") for the 5 stash actions only. Known limit: the porcelain v2 digest holds no working-file bytes. So a second edit of an already changed file does not stale a stash review. Git's own overwrite check still decides (D6 step 6).
 
@@ -412,6 +412,7 @@ Control mutations (each must turn its suite red; one per verification):
 48. Compare the generation again for the stash actions in `staleOf` (the T095 US4.4, US3.5, and control B cases; the reply has no `result`, as in packaged run K5).
 49. Remove the D6 step 8 check (the T096 `MM` and `M.` refusal cases and the fresh review of the T096 run-time case turn red). The run of that case stays `STALE_REVIEW`, because the step 7 digest also changes.
 50. Render the confirm-popover Cancel as a plain button again, with no `Popover.Close` part (the T097 focus-trap case turns red).
+51. Give `STALE_REVIEW` with no `result` again for a HEAD change of a stash action in `staleOf` (the T098 Drop and Apply cases turn red).
 
 Frontend DOM tests (`tests/contracts/stash-*.test.tsx`): group keys and roving focus, menu reasons, panel check-box rules, the default check box of the popover, alert dialog focus. Packaged (`tests/windows/stash-packaged.test.ts`): the same through CDP and UIA on the app copy, plus a contrast theme, both densities, and 150% and 225% text (SC-008). The editable-target IME evidence (task T063) is the packaged CDP record plus one control mutation that turns it red. Each control runs on its own mutated app copy with its own SHA-256 (main-session decision 2026-12-08). Perf (`tests/windows/stash-perf.test.ts`): B1 to B8. WSL (`tests/wsl/stash-wsl.test.ts`): the Git oracles of US1 to US5 in `Ubuntu-26.04`, and Cancel leaves no process (SC-010). The T091 cases cancel the last-entry drop while a `reference-transaction` hook sleeps. In `preparing`, the item is `ref-kept`. In `prepared`, the result also names the ref locks, and the next Stash review refuses `LOCKED`. The T092 case uses a hook that rejects the last-entry drop in `prepared`. The item is `ref-kept` with no command.
 
@@ -646,7 +647,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Drop remedy limit | `This works only until Git removes unreachable objects.` | board 13 |
 | Drop, Git removed another entry too, then the command | `Git removed another entry too: {short ID}. To store it again, run` | board 13 |
 | Copy button of a remedy command, accessible name | `Copy command` | board 13 |
-| Stale review (`STALE_REVIEW` `stash-changed`) | `The stash list changed after the review. Nothing changed.` | board 13 |
+| Stale review (`STALE_REVIEW` `stash-changed`) | `The repository or the stash list changed after the review. Nothing changed.` | board 13 |
 | Cancel, while the fresh reads run | `Checking the result…` | existing, `changes/revert-text.ts:26` |
 
 ### Trust dialog (native task dialog)

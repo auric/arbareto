@@ -175,6 +175,29 @@ describe("useStashActions (review findings 2 to 5 and 8)", () => {
     await act(async () => blocked.state.api!.drop(ENTRIES[0]!, anchor()));
     expect([running.state.notices.length, running.reviews.length, blocked.state.notices]).toEqual([0, 0, ["Blocked"]]);
   });
+
+  test("T093: Del and the Drop item show the busy state until the review returns (plan.md Budgets B1)", async () => {
+    let notice: unknown = null;
+    const a = actions({ onNotice: (node) => void (notice = node) });
+    await render(<a.Harness repositoryId="A" />);
+    const pending = "Arbareto reads the Git facts.";
+    await act(async () => a.state.api!.drop(ENTRIES[0]!, anchor()));
+    expect([notice, a.reviews.length, text().includes("Drop stash@{0}?")]).toEqual([pending, 1, false]);
+    await answer(a.reviews[0], reviewed({ selector: "stash@{0}", message: "m" }));
+    expect([notice, text().includes("Drop stash@{0}?")]).toEqual([null, true]);
+    await click(buttonNamed("Cancel"));
+    await select(a.state.api!, "Drop stash…");
+    expect([notice, a.reviews.length, text().includes("Drop stash@{0}?")]).toEqual([pending, 2, false]);
+    await answer(a.reviews[1], reviewed({ selector: "stash@{0}", message: "m" }));
+    expect([notice, text().includes("Drop stash@{0}?")]).toEqual([null, true]);
+    await click(buttonNamed("Cancel"));
+    // A superseded review leaves no busy notice.
+    await act(async () => a.state.api!.drop(ENTRIES[0]!, anchor()));
+    await select(a.state.api!, "Create branch from stash…");
+    expect(notice).toBe(pending);
+    await answer(a.reviews[2], reviewed({ selector: "stash@{0}", message: "m" }));
+    expect([notice, text().includes("Drop stash@{0}?")]).toEqual([null, false]);
+  });
 });
 
 describe("Ctrl+Enter on the confirm button (gap 7, plan.md M8)", () => {

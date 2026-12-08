@@ -606,6 +606,7 @@ Not listed: window chrome (Cancel, Close, Fetch, and the group names of other fe
 | Fact labels | `Entry`, `Message`, `ID` | board 19 |
 | Warning | `Arbareto cannot restore a dropped entry. Git can store it again by its commit ID, until Git removes unreachable objects.` | board 19 |
 | Buttons; Cancel has the first focus | `Cancel`, `Drop stash` | spec FR-021 |
+| Status bar notice from Del or the menu item until the review returns (B1, task T093) | `Arbareto reads the Git facts.` | existing, `integrate/texts.ts:17` |
 
 ### Outcomes (status bar)
 

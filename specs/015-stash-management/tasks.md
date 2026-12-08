@@ -323,6 +323,7 @@ description: "Task list for the Stash Management feature"
 - WP5: T039 and T076 → T040 to T045 in parallel → T047 → T048 → T049 → T083 → T084; T082 after T040; T046 after T082 and the merge of 004 T182; T050 last.
 - WP6 waits for T006 (done 2026-12-05) and WP5. T051, T052 → T053, T054 → T055, T056 → T085, T057 → T058 → T059. T086 after T050. T087 after T058, T059, and T086.
 - Phase 12: T088 after T056 and T087. T065 waits for T088, so the packaged runs test the changed Stash panel.
+- Phase 15: T093 after T057. T066 waits for T093, so the B1 run measures the Drop busy state.
 - WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8.
 - User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
@@ -334,7 +335,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 |---|---|
 | FR-001, FR-002 | T028, T032, T051, T055, T085, T087 |
 | FR-003 | T051, T056, T061, T085 |
-| FR-004, FR-006 | T051, T057, T061 |
+| FR-004, FR-006 | T051, T057, T061, T093 |
 | FR-005 | T051, T057 |
 | FR-007, FR-008 | T012, T013, T027, T028, T031, T032 |
 | FR-009, FR-010 | T029, T034, T052, T053, T058, T087 |
@@ -390,3 +391,8 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
   - Done (2026-12-08): the user approved D1 and D2 word for word on 2026-12-06. `src/frontend/stash/texts.ts` holds both. `outcome.ts` shows D1 for a `ref-kept` item with a null command. It shows D2 before the lock lines. A `ref-kept-listed` item keeps the coded line. The T091 code and the T091 WSL cases are done. The targeted WSL run of 2026-12-07 passed them (T092 Done note). The night-2 `bun run test:all` on a538e9c9 passed `tests/wsl/stash-wsl.test.ts` with 11 pass, 0 skip, and every stash git and contract file with 0 fail (T069 Done note).
 - [x] T092 Apply the data-model §8 `ref-kept` and `ref-kept-listed` rules after every drop step that leaves `refs/stash` at a removed commit ID, not only after a killed step. `git stash store <commit ID>` then writes no record. The fresh reads decide, never the exit code (spec.md:205). A `reference-transaction` hook that rejects the ref delete gives the empty-list case (`ref-kept`) with a non-zero exit. With exit 0, another writer and a duplicate entry give the listed case, because D8 step 1 binds a reviewed OID that the list holds once. The status bar keeps its coded line only for a reviewed `ref-kept-listed` entry. Tests first: `tests/git/stash-cancel.test.ts` (the rejecting hook), `tests/git/stash-races.test.ts` (Drop with step-1 lists R, W, W and W, X, R, W, Pop with R, W, W, each with a writer at the before-drop seam, and a plain drop), and `tests/contracts/stash-outcome.test.ts`. Then spec FR-022, data-model §8 and §9, plan.md D8 step 4 and "Texts" (task T091), `src/git-service/stash.ts` (`removal` takes `refs/stash` from the `observe` refs listing; no added read), and `src/frontend/stash/outcome.ts`. Depends on T091.
   - Done (2026-12-07): the hook case, the duplicate Drop cases, and the outcome case were red before the fix. Controls: the old `|| !cut` turned the hook case red; a `held` flag for any item turned the outcome case red. Each restore matched the SHA-256 from before. Green on the final bytes: typecheck, `export:schemas --check`, the 11 stash git suites (223 pass), and the 5 stash contract suites (137 pass). Every ORIGIN line named this worktree. WSL (2026-12-07, Ubuntu-26.04, Git 2.55.0): the T092 hook case of `tests/wsl/stash-wsl.test.ts` gave `ref-kept` with no command and passed with the 10 other cases; with no `refs/stash` read after an exited step, it failed, and the restore matched the SHA-256 from before.
+
+## Phase 15: Drop busy state
+
+- [x] T093 [US3] Del and the "Drop stash…" item show `INTEGRATE.pending` ("Arbareto reads the Git facts.") at once, until the drop review returns (plan.md "Budgets" B1). The dialog, a refusal, or a superseded review clears it. Change `startDrop` in `src/frontend/stash/StashActions.tsx`; the Del path of `src/frontend/app/Workbench.tsx` calls it. Add a DOM case to `tests/contracts/stash-actions.test.tsx` and a control.
+  - Done (2026-12-08): `startDrop` shows the pending text before the review and clears it when the dialog opens. A refusal replaces it. A superseded review clears it only when no newer Drop review runs; a repository change makes the old review clear nothing. `tests/contracts/stash-actions.test.tsx` adds 1 case: Del, the menu item, and a superseded review. Control: no pending line turned the case red; the restore matched the SHA-256 from before. Green: typecheck and the 4 stash contract suites (94 pass, 0 fail). Every ORIGIN line named this worktree.

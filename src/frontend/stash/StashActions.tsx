@@ -120,24 +120,28 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const seq = useRef(0);
   const busy = useRef(false);
+  const dropSeq = useRef(0);
   // True when the selected item opens an overlay that takes the focus. The menu then returns no focus to the list.
   const handoff = useRef(false);
   const [shownFor, setShownFor] = useState(repositoryId);
   if (shownFor !== repositoryId) {
     setShownFor(repositoryId);
     seq.current++;
+    dropSeq.current++;
     setMenu(null);
     setOverlay(null);
   }
   const entries = list !== null && "entries" in list ? list.entries : [];
 
   // Latest wins: a newer review, an opened or closed overlay, or another repository drops the pending response.
-  async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void) {
+  async function reviewLatest(payload: Payload, apply: (response: BridgeResponse) => void): Promise<boolean> {
     const t = target();
-    if (t === null) return;
+    if (t === null) return false;
     const mine = ++seq.current;
     const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, payload), WORKBENCH_TRUST[payload.action], askTrust);
-    if (mine === seq.current && target()?.repositoryId === t.repositoryId) apply(response);
+    const latest = mine === seq.current && target()?.repositoryId === t.repositoryId;
+    if (latest) apply(response);
+    return latest;
   }
   const show = (next: Overlay | null) => {
     seq.current++;
@@ -224,10 +228,16 @@ export function useStashActions({ bridge, target, repositoryId, list, blockedRea
     // Plan.md D15 running rule: the running reason shows only in the tooltip and the accessible description.
     if (blockedReason !== null) return blockedRunning ? undefined : onNotice(blockedReason);
     if (!stashLike(entry)) return onNotice(MENU.notStashLike);
+    // Plan.md "Budgets" B1: the busy state shows before the review returns. Only the newest Drop review clears it.
+    const mine = ++dropSeq.current;
+    onNotice(INTEGRATE.pending);
     void reviewLatest({ action: "stash-drop", stash: entry.oid }, (response) => {
       const reviewed = reviewedOf(response);
       if (reviewed === null) return onNotice(refusalText(response));
+      onNotice(null);
       show({ kind: "drop", entry, anchor, token: reviewed.token, plan: reviewed.plan });
+    }).then((applied) => {
+      if (!applied && mine === dropSeq.current) onNotice(null);
     });
   }
 

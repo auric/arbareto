@@ -115,7 +115,7 @@ tests/              contracts/stash-*.test.ts(x), contracts/commit-changes-parts
 - Reasons: `WORKBENCH_UNAVAILABLE_REASONS` (`errors.ts:138`) gains `nothing-to-stash`, `nothing-staged`, `not-stash-like`, `stash-duplicate`, and `local-changes`. It reuses `unborn`, `message-size`, `limit`, `path`, `unreadable`, `invalid-name`, `reserved-name`, and `name-exists`. `STALE_REVIEW_REASONS` (`errors.ts:214`) gains `stash-changed`. The `UNKNOWN_TARGET` reasons gain `missing-object` (O-10, user decision 2026-12-04). `STASH_KEPT_REASONS` (`errors.ts:205`) and `STASH_STATES` (`envelope.ts:2068`) give the entry state of Pop and Create branch. Apply keeps the entry by design, so it adds the state `kept`. The `UNKNOWN_TARGET` reason `absent` (`errors.ts:215`) exists.
 - Run results: Push {created: oid or null, workingUnchanged, remaining: {submodules}} (O-19); Apply {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex}, where `paths` holds the first 100 paths as display text (`IN_THE_WAY_PATHS`, `switch-check.ts:14`) (FR-018); Pop the Apply form plus `removed`; Drop {removed, reviewedRemoved}; Create branch {head, refs, stash: {oid, state}, changed, conflicted, removed} with the Apply forms. Each `removed` item is {oid, command} (data-model §8; O-15; tasks T075, T076). A remedy command uses `r.remedy` (`workbench-review.ts:302-306`; null for WSL, as today; O-17).
 
-### D2 Review and run frame (reused, no frame change)
+### D2 Review and run frame (reused, one stash rule)
 
 - `registerWorkbenchAction` (`workbench-review.ts:115`) with `precheck`, `observe`, `started`, and `run`, as `switch.ts:250-403` and `commit-actions.ts:65-120` do. The stash actions do not set the 012 option `observeBefore: false` (`workbench-review.ts:108`, used at `:377`), so each run observes again before its steps.
 - The class is `workbench` by default (`workbench-review.ts:142`), so every action needs the trust approval (FR-029, SC-007). No `CLASSLESS` change.
@@ -124,6 +124,7 @@ tests/              contracts/stash-*.test.ts(x), contracts/commit-changes-parts
 - The token lasts 60 s (`APPROVAL_LIFETIME_MS`, `limits.ts:68`). The run observes again and compares the bound with `Bun.deepEquals` (`workbench-review.ts:291-294`). A refusal at the run becomes `STALE_REVIEW` (`:287-288`), except `CONFLICTED` and the trust codes.
 - `STALE_REASONS` (`workbench-review.ts:147`) maps the 5 actions to `stash-changed`.
 - A position is never part of a bound. A run reads the list again right before a removal (D8). So a concurrent push does not stale the review (US3.5, US4.4).
+- Stash actions skip the generation check of the shared run frame (`workbench-review.ts` `staleOf`), because their bounds hold the exact facts. A concurrent push rewrites `.git/index`, and a later `readWorkspace` raises the generation (packaged run K5, task T095). That push does not stale the review. This is the one frame change. It changes 004 data-model §2 ("always") for the 5 stash actions only. Known limit: the porcelain v2 digest holds no working-file bytes. So a second edit of an already changed file does not stale a stash review. Git's own overwrite check still decides (D6 step 6).
 
 ### D3 Stash list read (FR-001, FR-002, FR-007, FR-008)
 
@@ -401,6 +402,9 @@ Control mutations (each must turn its suite red; one per verification):
 43. Read only the `h` tags for R (the R18 M2-i skip-worktree fixtures).
 44. Give the blob-check bound `OUTPUT_LIMIT` again (the T044 blob-check bound case).
 45. Put the record bound on the `ls-files -v` read (the T044 tag-read bound case).
+46. Key `readCommitChanges` by the operation name alone (the T094 three-part case; the working and staged reads end `canceled`, as in packaged run K3).
+47. Key `readCommitFile` by the operation name alone (the T094 three-part case; the file reads end `canceled`).
+48. Compare the generation again for the stash actions in `staleOf` (the T095 US4.4, US3.5, and control B cases; the reply has no `result`, as in packaged run K5).
 
 Frontend DOM tests (`tests/contracts/stash-*.test.tsx`): group keys and roving focus, menu reasons, panel check-box rules, the default check box of the popover, alert dialog focus. Packaged (`tests/windows/stash-packaged.test.ts`): the same through CDP and UIA on the app copy, plus a contrast theme, both densities, and 150% and 225% text (SC-008). The editable-target IME evidence (task T063) is the packaged CDP record plus one control mutation that turns it red. Each control runs on its own mutated app copy with its own SHA-256 (main-session decision 2026-12-08). Perf (`tests/windows/stash-perf.test.ts`): B1 to B8. WSL (`tests/wsl/stash-wsl.test.ts`): the Git oracles of US1 to US5 in `Ubuntu-26.04`, and Cancel leaves no process (SC-010). The T091 cases cancel the last-entry drop while a `reference-transaction` hook sleeps. In `preparing`, the item is `ref-kept`. In `prepared`, the result also names the ref locks, and the next Stash review refuses `LOCKED`. The T092 case uses a hook that rejects the last-entry drop in `prepared`. The item is `ref-kept` with no command.
 

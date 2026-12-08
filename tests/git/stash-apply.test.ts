@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { git, gitPathOf, gitText, withService } from "./hunk-harness";
+import { git, gitPathOf, gitText, readOk, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult } from "./service-harness";
 import { approved, blob, committed, copyOf, dropArgs, expectMissing, NON_ZERO, outcome, partialClones, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, storeEntry, SUCCEEDED, unavailable, WITH_EFFECTS } from "./stash-harness";
 
@@ -19,6 +19,7 @@ useFixtureRoot();
 
 const TASK = "T041";
 const T083 = "T083";
+const T095 = "T095";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
 const DIFFERING = { state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" };
@@ -504,6 +505,51 @@ describe("stash apply and pop (T041)", () => {
       expect((await reviewed(service, r, APPLY(f.w))).plan.localChanges).toBe(true);
     });
   }, TIMEOUT_MS);
+
+  // T095 (packaged K5): a `readWorkspace` after the review raises the generation. The run then compares only the stash bound (plan.md D2).
+  caseTest(T095, "US3.5 with a readWorkspace after the push: the generation rises, and Pop still applies the reviewed entry and drops it at the fresh %gD position, as Git's own steps on a copy", SHELL, () =>
+    withService({ name: "t095-pop" }, async (service) => {
+      const repo = stashed("t095-pop", ["reviewed"]);
+      const [target] = stashOids(repo) as [string];
+      git(repo, ["config", "status.showStash", "true"]);
+      const r = await approved(service, repo);
+      const g = (await readOk(service, r.repositoryId)).generation;
+      const rv = await reviewed(service, { ...r, generation: g }, POP(target));
+      const c = copy(repo);
+      const newer = push(c, "newer");
+      oracleApply(c, target, true);
+      git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{1}"]);
+      expect(push(repo, "newer")).toBe(newer);
+      expect((await readOk(service, r.repositoryId)).generation).toBeGreaterThan(g);
+      const from = service.runner.calls.length;
+      const response = await runApply(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({
+        ...SUCCEEDED,
+        result: { action: "stash-pop", stash: { oid: target, state: "dropped" }, changed: listed(["f.txt"]), conflicted: NONE, retryWithoutIndex: false, removed: [removedItem(r, target)] },
+      });
+      expect(steps(service, from)).toEqual([applyArgs(target, true), dropArgs(1)]);
+      expect(state(repo)).toEqual(state(c));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(T095, "control: a tracked edit and a readWorkspace after the review give STALE_REVIEW stash-changed from the status digest; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t095-edit" }, async (service) => {
+      const repo = stashed("t095-edit", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const g = (await readOk(service, r.repositoryId)).generation;
+      const rv = await reviewed(service, { ...r, generation: g }, APPLY(w));
+      write(repo, "f.txt", "local\n");
+      expect((await readOk(service, r.repositoryId)).generation).toBeGreaterThan(g);
+      const before = state(repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await runApply(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-apply", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
 
   // Plan.md D8 known limit: only a reviewed entry at position 1 or later gives the exact report, so the fixture puts it there.
   caseTest(TASK, "O-15, O-18 and plan.md D8: another entry stored at the before-drop seam makes the Pop drop remove the entry above the reviewed one; the run gives differing effects with kept-stash-changed, that exact OID and its git stash store remedy, as Git's own steps on a copy", SHELL, async () => {

@@ -923,7 +923,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   };
 
   // Feature 005 contract Δ3 `readCommitChanges`. The view, the row, and the parent index decide at acceptance, and no Git process starts.
-  // Contract §5 "Pending reads": a new read of the workspace cancels each unfinished one.
+  // Feature 015 contract Δ3: a new read of the same view cancels each unfinished one. The three stash parts read at once.
   const readCommitChanges: Handler<"readCommitChanges"> = (request) => {
     const workspace = workspaceOf(request.repositoryId);
     const installation = installationOf(workspace);
@@ -942,7 +942,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       (t) => commitChanges.readCommitChanges({ ...t, workspace, installation }, { viewId, oid, ...target }, parent),
       inspectionReread(workspace),
       { result: "failed", code: "GIT_FAILED" },
-      "readCommitChanges",
+      `readCommitChanges ${viewId}`,
     );
   };
 
@@ -959,7 +959,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       (t) => commitChanges.readCommitFile({ ...t, workspace, installation }, changesId, fileId),
       inspectionReread(workspace),
       { result: "failed", code: "GIT_FAILED" },
-      "readCommitFile",
+      `readCommitFile ${found.listing.viewId}`,
     );
   };
 

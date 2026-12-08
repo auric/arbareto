@@ -10,7 +10,7 @@ import { dirname } from "node:path";
 import { REFLOG_SCAN_ENTRIES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { git, gitPathOf, gitText, withService } from "./hunk-harness";
+import { git, gitPathOf, gitText, readOk, withService } from "./hunk-harness";
 import { caseTest, type Capability, type RegistrationResult, type ServiceResponse } from "./service-harness";
 import { approved, copyOf, dropArgs, outcome, refusal, removedItem, review, reviewed, run, push, stashed, stashOids, stateOf, steps, SUCCEEDED, WITH_EFFECTS } from "./stash-harness";
 
@@ -18,6 +18,7 @@ for (const module of ["stash", "workbench-review", "session"]) printOrigin(`../.
 useFixtureRoot();
 
 const TASK = "T042";
+const T095 = "T095";
 const SHELL: Capability[] = ["shell-double"];
 const TIMEOUT_MS = 300_000;
 const DROP = (stash: string) => ({ action: "stash-drop", stash });
@@ -123,6 +124,48 @@ describe("stash drop races (T042)", () => {
       expect(stateOf(repo)).toEqual(before);
       expect(stashOids(repo)).toEqual([older]);
       expect(refusal(await review(service, r, DROP(target)))).toEqual({ state: "failed", code: "UNKNOWN_TARGET", result: { reason: "absent" } });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // T095 (packaged K5): the outside push rewrites `.git/index`, so a `readWorkspace` raises the generation. The run then compares only the stash bound (plan.md D2).
+  caseTest(T095, "US4.4 with a readWorkspace after the push: the generation rises, and the drop still takes the fresh %gD position and removes only the reviewed entry, as Git's own steps on a copy", SHELL, () =>
+    withService({ name: "t095-pushed" }, async (service) => {
+      const repo = stashed("t095-pushed", ["reviewed"]);
+      const [target] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const g = (await readOk(service, r.repositoryId)).generation;
+      const rv = await reviewed(service, { ...r, generation: g }, DROP(target));
+      const c = copyOf(repo);
+      const newer = push(c, "newer");
+      git(c, ["stash", "drop", "--quiet", "refs/stash@{1}"]);
+      expect(push(repo, "newer")).toBe(newer);
+      expect((await readOk(service, r.repositoryId)).generation).toBeGreaterThan(g);
+      const from = service.runner.calls.length;
+      const response = await run(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-drop", removed: [removedItem(r, target)], reviewedRemoved: true } });
+      expect(steps(service, from)).toEqual([dropArgs(1)]);
+      expect(stateOf(repo)).toEqual(stateOf(c));
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(T095, "control: an outside push, then an outside drop of the reviewed entry, then a readWorkspace give STALE_REVIEW stash-changed; no step starts and the list stays", SHELL, () =>
+    withService({ name: "t095-dropped" }, async (service) => {
+      const repo = stashed("t095-dropped", ["reviewed"]);
+      const [target] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const g = (await readOk(service, r.repositoryId)).generation;
+      const rv = await reviewed(service, { ...r, generation: g }, DROP(target));
+      const newer = push(repo, "newer");
+      git(repo, ["stash", "drop", "--quiet", "refs/stash@{1}"]);
+      expect((await readOk(service, r.repositoryId)).generation).toBeGreaterThan(g);
+      const before = stateOf(repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await run(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-drop", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(stateOf(repo)).toEqual(before);
+      expect(stashOids(repo)).toEqual([newer]);
     }),
     TIMEOUT_MS,
   );

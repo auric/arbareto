@@ -32,6 +32,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - A stash view with an OID that is not in the last served list, or a wrong part, gives `UNKNOWN_TARGET`. An entry with fewer than 2 parents has no part. A `staged` OID under two different parent-1 commits gives `UNKNOWN_TARGET` (dm §3).
 - Only a succeeded `readStashes` replaces the last served list. A failed, limited, canceled, or deadline read keeps it (dm §4).
 - `readSubmoduleChange` and blame work through the returned `changesId` (blame: R14).
+- A pending read is replaced only by a newer read of the same view. The scheduler key of `readCommitChanges` and `readCommitFile` holds the `viewId`, so the three part reads of one entry run at once (task T094). 001 §5 "Pending reads" names no rule for these reads.
 
 ### `reviewWorkbench` (004 Δ3)
 
@@ -45,6 +46,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - Steps: plan D4 (push), D6 (apply, pop), D7 (create branch), D8 (removal). Git runs `-c submodule.recurse=false stash push`, `--no-replace-objects -c submodule.recurse=false stash apply`, `--no-replace-objects stash drop refs/stash@{n}`, and `checkout --no-recurse-submodules -b`. Arbareto never runs `stash pop` or `stash branch`. Apply and Pop also read `--no-replace-objects rev-list --objects --missing=print` before the step (FR-032, research R3).
 - The 004 `stashDropArgs` changes to `refs/stash@{n}` with `--no-replace-objects`. The 004 switch drop uses the same builder (004 Δ3 change).
 - The run start refuses `LOCKED` as the review does. `LOCKED` passes through the stale check, as `CONFLICTED` does.
+- A stash run compares no repository generation. This changes 004 dm §2 ("always") for the 5 stash actions only. HEAD, the operation markers, the trust state, and the dm §6 bound still decide (plan D2, task T095).
 - `locks` (task T091): after a killed drop step, the Drop, Pop, and Create branch results name each ref lock that exists (`refs/stash.lock`, `logs/refs/stash.lock`, `packed-refs.lock`), with the same `{path, remedy}` form (dm §8). A found lock gives failed-with-effects. The field is absent when no lock exists.
 - A `removed` item can carry `state` `ref-kept` or `ref-kept-listed` (dm §8). Its `command` is the two-step remedy or null.
 

@@ -11,7 +11,8 @@ import { STASH_LISTING_BYTES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitText, outcome, readOk, SUCCEEDED, subcommand, withService } from "./hunk-harness";
-import { caseTest, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { waitFor } from "./history-view-harness";
+import { caseTest, once, type Capability, type Service, type ServiceResponse } from "./service-harness";
 
 for (const module of ["stash", "session", "commit-changes", "blame"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -158,6 +159,64 @@ describe("the three views (plan.md D5, data-model §3)", () => {
       git(s.repo, ["stash", "drop", "-q"]);
       expect(await listStashes(service, o.repositoryId)).toEqual(o.views);
       expect(outcome(await readChanges(service, o, o.views.working, s.w))).toEqual(unknown);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+const isDiffTree = (call: { arguments: readonly string[] }) => call.arguments.includes("diff-tree");
+type Read = { operation: "readCommitChanges" | "readCommitFile"; payload: object };
+
+// The first `diff-tree` of the batch holds its stdout until every read of the batch is accepted. So the reads overlap.
+async function overlapped(service: Service, repositoryId: string, reads: readonly Read[]): Promise<ServiceResponse<Changes>[]> {
+  const env = await envelope(service, repositoryId);
+  const from = service.runner.calls.length;
+  const release = service.runner.pauseStdout(once(isDiffTree));
+  const sent: string[] = [];
+  try {
+    for (const read of reads) {
+      sent.push(service.send(read.operation, read.payload, env));
+      if (sent.length === 1) await waitFor("the held diff-tree", () => service.runner.calls.slice(from).some(isDiffTree));
+    }
+    for (const id of sent) await service.operationId(id);
+  } finally {
+    release();
+  }
+  return Promise.all(sent.map((id) => service.response<Changes>(id)));
+}
+
+describe("pending reads per view (T094, contract Δ3)", () => {
+  const T094 = "T094";
+  const CANCELED = { state: "canceled", code: "CANCELED" };
+
+  caseTest(T094, "the three part reads of one entry overlap and all succeed, and so do the three file reads of their listings", SHELL, () =>
+    withService({ name: "t094-parts" }, async (service) => {
+      const s = stashed("t094-parts");
+      const o = await opened(service, s.repo);
+      const parts = [
+        { viewId: o.views.working, oid: s.w, base: s.h, path: "f.txt" },
+        { viewId: o.views.staged, oid: s.i, base: s.h, path: "f.txt" },
+        { viewId: o.views.untracked, oid: s.u, base: emptyTree(s.repo), path: "u.txt" },
+      ];
+      const listings = await overlapped(service, o.repositoryId, parts.map((p) => ({ operation: "readCommitChanges", payload: { viewId: p.viewId, oid: p.oid, parent: 0 } })));
+      expect(listings.map(outcome)).toEqual([SUCCEEDED, SUCCEEDED, SUCCEEDED]);
+      expect(listings.map((r) => shape(r.result!))).toEqual(parts.map((p) => oracle(s.repo, p.base, p.oid)));
+      const files = parts.map((p, k) => ({ operation: "readCommitFile" as const, payload: { changesId: listings[k]!.result!.changesId, fileId: listings[k]!.result!.files.find((f) => f.pathBytes === b64(p.path))!.fileId } }));
+      expect((await overlapped(service, o.repositoryId, files)).map(outcome)).toEqual([SUCCEEDED, SUCCEEDED, SUCCEEDED]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(T094, "control: a newer read of the same view cancels the older one, for readCommitChanges and for readCommitFile", SHELL, () =>
+    withService({ name: "t094-same" }, async (service) => {
+      const s = stashed("t094-same");
+      const o = await opened(service, s.repo);
+      const read = { operation: "readCommitChanges" as const, payload: { viewId: o.views.working, oid: s.w, parent: 0 } };
+      const listings = await overlapped(service, o.repositoryId, [read, read]);
+      expect(listings.map(outcome)).toEqual([CANCELED, SUCCEEDED]);
+      const c = listings[1]!.result!;
+      const file = { operation: "readCommitFile" as const, payload: { changesId: c.changesId, fileId: c.files.find((f) => f.pathBytes === b64("f.txt"))!.fileId } };
+      expect((await overlapped(service, o.repositoryId, [file, file])).map(outcome)).toEqual([CANCELED, SUCCEEDED]);
     }),
     TIMEOUT_MS,
   );

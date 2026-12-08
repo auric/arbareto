@@ -11,7 +11,7 @@
 // Controls T063-a (`scopedAction` without its `isComposing` check) and T063-b (`ctrlEnter` without its `isComposing` check) turn K9a and K9b red. Each control runs on its own mutated app copy.
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fixtureDir, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
@@ -20,11 +20,12 @@ import { distroGitHost } from "../wsl/fixtures";
 import { missingCapability, uncPath, useWslFolder, wslHost, type WslHost } from "../wsl/wsl-host";
 import { connectPage, freePort, holdIpc, keyEvents, MOD, watchIpc, type Cdp, type IpcCall, type IpcLog, type IpcTiming, type KeyEvent } from "./cdp";
 import { decodePng, formatMeasurement, measure, THRESHOLD } from "./contrast";
-import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, readUninstallEntry, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type InstalledApp, type OwnedProcess } from "./installed-app";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, windowsTextSize, type OwnedProcess } from "./installed-app";
+import { appCopy } from "./stash-app";
 import { appendRecords, commit, copyRepo, entries, entryShape, gitText, initRepo, parseStashList, STASH_LIST, stashPush, stashRows, stateOf, writeFiles, type StashRow, type State } from "./stash-fixture";
 import { acceleratorKey, close, contrastThemeOn, ControlType, expand, find, findAll, findLiveRegions, foregroundSkip, hasKeyboardFocus, invoke, MAX_CALL_MS, MAX_WAIT_MS, readText, setValue, showContextMenu, waitFocus, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "./stash-fixture.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./contrast.ts", "./stash-app.ts", "./stash-fixture.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the app-folder binary and its SHA-256.
 for (const source of ["../../src/frontend/stash/StashesGroup.tsx", "../../src/frontend/stash/StashActions.tsx", "../../src/frontend/stash/StashPanel.tsx", "../../src/frontend/stash/StashDetails.tsx", "../../src/frontend/stash/texts.ts", "../../src/frontend/keyboard/shortcuts.ts"]) printOrigin(source, import.meta.dir);
 
@@ -1433,20 +1434,3 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
     caseTimeout(60),
   );
 });
-
-// Before any app start: the app is the copy in `ARBARETO_APP_DIR`, and it is not the installed app.
-function appCopy(app: InstalledApp): InstalledApp {
-  const fold = (path: string) => path.toLowerCase();
-  const expected = join(realpathSync.native(process.env.ARBARETO_APP_DIR!), "arbareto.exe");
-  if (fold(app.exe) !== fold(expected)) throw new Error(`the app is not the app-folder copy: ${app.exe}, expected ${expected}`);
-  const entry = readUninstallEntry();
-  if (entry === null) return app;
-  const { installLocation: location, mainBinaryName: name } = entry;
-  // The Tauri NSIS template writes `InstallLocation` as `"$INSTDIR"` (installed-app.ts `findInstalledApp`).
-  if (typeof location !== "string" || location.length < 3 || !location.startsWith('"') || !location.endsWith('"') || typeof name !== "string" || name === "") {
-    throw new Error(`the uninstall entry cannot be compared with the app copy: ${JSON.stringify(entry)}`);
-  }
-  const exe = join(location.slice(1, -1), name);
-  if (existsSync(exe) && fold(realpathSync.native(exe)) === fold(app.exe)) throw new Error(`the app copy is the installed app: ${app.exe}`);
-  return app;
-}

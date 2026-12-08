@@ -153,3 +153,105 @@ export function copyRepo(repo: string): string {
   gitText(copy, ["update-index", "-q", "--refresh"]);
   return copy;
 }
+
+// ---- Perf fixtures (`stash-perf.test.ts`, plan.md "Budgets") ----
+
+/** `count` bulk entries on H, oldest first. Parent 2 is an index commit on H, so each entry is stash-like (data-model §3). */
+export function bulkRepo(name: string, count: number): { repo: string; h: string } {
+  const repo = initRepo(name);
+  const h = commit(repo, { "a.txt": "a\n" }, "H");
+  const i = gitText(repo, ["commit-tree", "-p", h, "-m", "index on main", `${h}^{tree}`]).trim();
+  fillStash(repo, count, [h, i]);
+  return { repo, h };
+}
+
+/** B5: stash@{0} changes the 1,000 working files `paths`, and stash@{1} changes only the last one. Neither entry has a staged change. */
+export function wideRepo(name: string): { repo: string; h: string; paths: string[] } {
+  const repo = initRepo(name);
+  mkdirSync(join(repo, "w"));
+  const paths = Array.from({ length: 1_000 }, (_, k) => `w/f${String(k).padStart(4, "0")}.txt`);
+  const h = commit(repo, Object.fromEntries(paths.map((p) => [p, `${p}\n`])), "H");
+  writeFiles(repo, { [paths.at(-1)!]: "small\n" });
+  stashPush(repo, ["-m", "small"]);
+  writeFiles(repo, Object.fromEntries(paths.map((p) => [p, `${p} wide\n`])));
+  stashPush(repo, ["-m", "wide"]);
+  return { repo, h, paths };
+}
+
+/** A clean tree at H on main with W as the only entry. W changes `paths`, and the first `staged` of them are staged. */
+export type DatedEntry = { h: string; w: string; message: string; paths: string[] };
+export const PERF_MESSAGE = "On main: t064";
+
+/** B8: W is dated `at` (Unix seconds), so the walk shows it near the top. `ownedGit` fixes every other date. */
+export function datedEntry(repo: string, paths: string[], staged: number, at: number): DatedEntry {
+  gitText(repo, ["reset", "-q", "--hard"]);
+  gitText(repo, ["clean", "-q", "-f", "-d"]);
+  for (const p of paths) appendFileSync(underRoot(join(repo, p)), "// t064\n");
+  if (staged > 0) gitText(repo, ["add", "--", ...paths.slice(0, staged)]);
+  const date = `${at} +0000`;
+  gitText(repo, ["stash", "push", "-q", "-m", "t064"], { env: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+  const status = gitText(repo, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
+  if (status !== "") throw new Error(`the tree is not clean after the push: ${JSON.stringify(status.slice(0, 200))}`);
+  const rows = stashRows(repo);
+  if (rows.length !== 1 || rows[0]!.message !== PERF_MESSAGE) throw new Error(`the stash list is not one ${PERF_MESSAGE} entry: ${JSON.stringify(rows)}`);
+  return { h: gitText(repo, ["rev-parse", "--verify", "HEAD^{commit}"]).trim(), w: rows[0]!.oid, message: PERF_MESSAGE, paths };
+}
+
+/** One Git command in the repository. It returns stdout. A Windows repository and a distro repository give the same form. */
+export type GitRun = (args: string[], allowExit?: number[]) => string;
+export const windowsRun =
+  (repo: string): GitRun =>
+  (args, allowExit) =>
+    gitText(repo, args, { allowExit });
+
+export const PERF_BRANCH = "t064-branch";
+// The run state of each series: `entry` is a clean tree with W listed, `changes` holds the W changes with no entry, `none` is a clean tree with no entry.
+export type PerfState = "entry" | "changes" | "none";
+
+/** Restores `state` with Git's own commands after a run or a Cancel. */
+export function restorePerf(run: GitRun, e: DatedEntry, state: PerfState): void {
+  if (run(["symbolic-ref", "-q", "HEAD"], [0, 1]).trim() !== "refs/heads/main") {
+    run(["reset", "-q", "--hard"]);
+    run(["switch", "-q", "main"]);
+  }
+  run(["reset", "-q", "--hard", e.h]);
+  if (run(["rev-parse", "--verify", "-q", `refs/heads/${PERF_BRANCH}`], [0, 1]).trim() !== "") run(["branch", "-q", "-D", PERF_BRANCH]);
+  run(["stash", "clear"]);
+  if (state === "entry") run(["stash", "store", "-q", "-m", e.message, e.w]);
+  // From a clean tree at H, `apply --index` gives the index of W^2 and the working files of W.
+  if (state === "changes") run(["stash", "apply", "-q", "--index", e.w]);
+}
+
+/**
+ * B6 hooks: `post-index-change`, and the `committed` phase of `reference-transaction`. Each sleeps once for each armed marker, and it consumes the marker first.
+ * The hook text stays constant, because a change of a program file changes the trust facts (src/git-service/trust.ts "Program file facts").
+ * A Git tree that ends while either hook sleeps leaves no `index.lock` and no ref lock, and `restorePerf` then works (local scratch `t064-selfcheck`, Git 2.56.0.windows.2, 2026-12-08).
+ * MSYS `/proc/<pid>/winpid` gives the Windows PID of the sleep. The sleep is not a CIM descendant of `sh`, so a caller ends it by that PID.
+ */
+export function sleepHooks(repo: string) {
+  const dir = dirname(repo);
+  const file = (name: string) => join(dir, name);
+  const sh = (name: string) => `'${file(name).replaceAll("\\", "/")}'`;
+  const body = (gate: string, marker: string) =>
+    `#!/bin/sh\n${gate}mv -- ${sh(marker)} ${sh(`${marker}.taken`)} 2>/dev/null || exit 0\nsleep 600 &\ncat "/proc/$!/winpid" > ${sh("sleep.pid.tmp")} && mv -- ${sh("sleep.pid.tmp")} ${sh("sleep.pid")}\nwait\nexit 0\n`;
+  for (const [name, text] of [
+    ["post-index-change", body("", "arm-index")],
+    ["reference-transaction", body('[ "$1" = committed ] || exit 0\n', "arm-ref")],
+  ] as const) {
+    const hook = gitPath(repo, `hooks/${name}`);
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, text);
+  }
+  return {
+    arm(which: "index" | "ref"): void {
+      for (const name of ["sleep.pid", "arm-index.taken", "arm-ref.taken"]) rmSync(file(name), { force: true });
+      writeFileSync(file(`arm-${which}`), "");
+    },
+    // The Windows PID of the sleep, or null before the hook writes it.
+    pid: (): number | null => (existsSync(file("sleep.pid")) ? Number(readFileSync(file("sleep.pid"), "utf8").trim()) : null),
+    consumed: (which: "index" | "ref") => existsSync(file(`arm-${which}.taken`)) && !existsSync(file(`arm-${which}`)),
+    disarm(): void {
+      for (const name of ["arm-index", "arm-ref"]) rmSync(file(name), { force: true });
+    },
+  };
+}

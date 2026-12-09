@@ -438,6 +438,14 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
     await until<boolean>(c, "the open state", ready, (v) => v, ACTION_WAIT_MS);
     await until<boolean>(c, "a complete status read", SETTLED, (v) => v, ACTION_WAIT_MS);
+    // The constrained profile starts with the References section closed (001 plan "References sidebar").
+    if ((await c.evaluate<string | null>(`document.querySelector('[data-profile]')?.getAttribute('data-profile') ?? null`)) === "constrained") {
+      const toggle = `document.querySelector('button[aria-label="Show references"]')`;
+      await focusOn(c, toggle, "the Show references toggle");
+      await press(c, "Enter");
+      await until<string | null>(c, "the open References section", `(${toggle})?.getAttribute('aria-expanded') ?? null`, (v) => v === "true");
+      console.log(`OBSERVATION ${TASK}: ${label} constrained profile, References section opened`);
+    }
     // A focused window polls for outside changes (requests.ts). The cases assume no focus and send F5.
     console.log(`OBSERVATION ${TASK}: ${label} document.hasFocus() ${await c.evaluate<boolean>("document.hasFocus()")}`);
     return { app, c, ipc };

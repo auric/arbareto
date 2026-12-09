@@ -2,6 +2,36 @@
 
 Each section lists the changes that a user of Arbareto sees in that release.
 
+## [0.1.6]
+
+A preview release for Windows 11 x64.
+
+### Added
+
+- Stash your changes. The toolbar Stash button opens the Stash panel. Type an optional message, then select Stash. The options are "Include untracked files", "Keep staged changes", and "Stash staged changes only".
+- The References sidebar has a Stashes group. It lists the stash entries, newest first. The list updates after each stash change, also when another program makes the change.
+- A selected stash entry shows its Author, Date, and Parents, and three change lists: staged changes, working-file changes, and untracked files. Select a file to see its diff.
+- The menu of a stash entry has Apply, Pop, "Create branch from stash…", and Drop. Apply and Pop can also restore the staged changes. Drop asks for a confirmation first, and Del opens the same confirmation.
+- If another program removes a stash entry after the review, the action on that entry refuses and changes nothing.
+- When a Pop or a Create branch removes an entry but does not end as intended, or a Cancel stops a Drop, the outcome shows a command that stores the entry again.
+- Stash actions also work in WSL repositories.
+- In History, the file list of a commit has new actions. "Revert this commit's change…" (R) removes the change of the commit from the selected files. "Cherry-pick this commit's change…" (S) adds the change of the commit to the selected files.
+- "Reset file to the version before this commit…" (Shift+R) and "Reset file to the version in this commit…" (Shift+S) set the selected files to that version. The confirmation names each file whose local edits get lost.
+- In the History diff, R and S act in the same way on a selected hunk or on selected lines.
+- These History actions write the result to the index and to the working files. They also work in WSL repositories.
+
+### Changed
+
+- History no longer shows the index commit and the untracked-files commit of the newest stash entry as rows. The stash commit still shows, with its `stash` label.
+
+### Fixed
+
+- In History, a Refresh keeps a row that you select with the keyboard during the reload. Before, the Refresh selected the earlier commit again.
+- F5 in History during a running change check no longer shows "cannot open the history: REPOSITORY_CHANGED".
+- In a confirmation popover, such as Tag, Reset, Pick, or a branch switch, Tab keeps the focus inside the popover.
+- A branch switch with Stash or Discard, and Hard reset, no longer refuse a submodule folder at a path where the target commit records that submodule.
+- With `status.showStash` set, or when another program changes the stash list, a branch switch, Hard reset, and Remove worktree no longer refuse with a false "changed after the review".
+
 ## [0.1.5] - 2026-12-02
 
 A preview release for Windows 11 x64.

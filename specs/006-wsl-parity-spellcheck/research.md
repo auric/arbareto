@@ -929,3 +929,14 @@ Independent batch 3 review, reviewer agent, read-only. Verdict: passes after fix
 - `s5-spelling-packaged`: 6 pass, 0 fail. Both spelling steps logged `Edg/158.0.4370.33`. f016 logged `Edg/157.0.4341.60`.
 - SC-004 first open to English marks: median 193.2 ms in f017, 154.9 ms in f016. That case passed.
 - 001 research.md R10 "WebView2 158 input delay" holds the A/B runs. On 158, v0.1.4 and v0.1.5 were both slow. 001 T425 holds the follow-up.
+
+## Records pass (2026-12-04)
+
+- Source: local scratch `records-pass` (results, evidence, and one red and one green log per row).
+- Code: branch `v0.1.5-main` at `4442ace0`. `git diff --quiet 9470c575 4442ace0 -- src src-tauri tests scripts package.json bun.lock` exits 0, so the code equals the v0.1.5-rc2 gate code.
+- Method: one control mutation per row, a red run, a file restore checked by SHA-256, and a green run. Each `bun test <file>` ran from the checkout root. After each restore, `git status --porcelain` was empty.
+- Every `ORIGIN` line of every run named the checkout under test. No line named another location.
+- rc2 evidence: G6 `test:all` exit 0, 0 fail (007 research.md:1715-1718). G1 `cargo test --locked` gave 693 passed, 0 failed, 16 ignored (007 research.md:1705).
+- T065 (ticked): Control (the row names none): `src/frontend/settings/SpellingPage.tsx:155` import-mismatch `failed: false` became `failed: true`. Red: `spelling-page.test.tsx` gave 60 pass, 2 fail; the T065 case "a failed import of a Changed row keeps Changed and its actions and shows the import text" (:393) failed at :398, and the import-mismatch case at :388. Green: 62 pass, 0 fail. `ORIGIN`: 5 lines per run, all in the checkout under test. Tick rule: 001 tasks.md:36 asks for one control mutation. No control reddened the other T065 case, "a failed load of English keeps Bundled ..." (:262).
+- T067 (ticked): Control (the row names none): `src/frontend/settings/SpellingPage.tsx:484` `(loadFailed && service?.state === "ready"` became `(loadFailed`. Red: `spelling-page.test.tsx` gave 60 pass, 2 fail; the T067 cases at :230 and :240 failed at :237 and :246. Green: 62 pass, 0 fail. `ORIGIN`: 5 lines per run, all in the checkout under test. Tick rule: 001 tasks.md:36 asks for one control mutation. No control reddened the T067 chip preview case (:249).
+- The tick commit changes only `specs/`.

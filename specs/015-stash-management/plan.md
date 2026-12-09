@@ -370,7 +370,7 @@ Control mutations (each must turn its suite red; one per verification):
 6. Hide parent 2 without the reachability read (branch-at-I fixture).
 7. Filter hidden OIDs in the topology but not in search (search fixture).
 8. Decide "Nothing to stash" from exit 0 alone (fixtures: a gitlink change plus one tracked file change, and a failed `--staged` push). A gitlink-only tree refuses at the review (D4 step 4, O-20), so it never reaches the run.
-9. Let Enter activate "Drop stash" (packaged dialog test).
+9. Move the first focus of the Drop dialog to "Drop stash", so Enter right after open activates it (packaged K5 turns red at the first-focus check).
 10. Use the record ordinal as the position (R2 fixture with a missing W object; R2 found that the two differ).
 11. Remove `-c submodule.recurse=false` from the push step (`submodule.recurse=true` Keep staged changes fixture; R4c).
 12. Skip the replay of the held walk frames (T077, reads held until the walk exits).
@@ -413,6 +413,10 @@ Control mutations (each must turn its suite red; one per verification):
 49. Remove the D6 step 8 check (the T096 `MM` and `M.` refusal cases and the fresh review of the T096 run-time case turn red). The run of that case stays `STALE_REVIEW`, because the step 7 digest also changes.
 50. Render the confirm-popover Cancel as a plain button again, with no `Popover.Close` part (the T097 focus-trap case turns red).
 51. Give `STALE_REVIEW` with no `result` again for a HEAD change of a stash action in `staleOf` (the T098 Drop and Apply cases turn red).
+52. Make the focus target of the Stashes list editable (T062; packaged K8 turns red).
+53. Remove the `isComposing` guard in `scopedAction` (T063-a, `shortcuts.ts`; packaged K9a turns red).
+54. Remove `|| event.nativeEvent.isComposing` from `ctrlEnter` (T063-b, `StashActions.tsx`; packaged K9b turns red).
+55. Stop the focused-window poll (T067; packaged K15 turns red).
 
 Frontend DOM tests (`tests/contracts/stash-*.test.tsx`): group keys and roving focus, menu reasons, panel check-box rules, the default check box of the popover, alert dialog focus. Packaged (`tests/windows/stash-packaged.test.ts`): the same through CDP and UIA on the app copy, plus a contrast theme, both densities, and 150% and 225% text (SC-008). The editable-target IME evidence (task T063) is the packaged CDP record plus one control mutation that turns it red. Each control runs on its own mutated app copy with its own SHA-256 (main-session decision 2026-12-08). Perf (`tests/windows/stash-perf.test.ts`): B1 to B8. WSL (`tests/wsl/stash-wsl.test.ts`): the Git oracles of US1 to US5 in `Ubuntu-26.04`, and Cancel leaves no process (SC-010). The T091 cases cancel the last-entry drop while a `reference-transaction` hook sleeps. In `preparing`, the item is `ref-kept`. In `prepared`, the result also names the ref locks, and the next Stash review refuses `LOCKED`. The T092 case uses a hook that rejects the last-entry drop in `prepared`. The item is `ref-kept` with no command.
 

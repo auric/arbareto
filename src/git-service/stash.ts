@@ -10,7 +10,7 @@ import { EMPTY_TREE, isObjectId, type ObjectFormat } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { sharedListing, type HistoryReaderOptions } from "./history";
-import { failureOf, isStop, lingeringText, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { failureOf, isStop, lingeringText, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
@@ -57,7 +57,7 @@ async function refLocks(q: ObserveContext, ends: readonly StepEnd[]): Promise<Fa
   return { value: found.flatMap((f) => ("value" in f && f.value !== null ? [{ path: f.value, remedy: { text: LOCKED_REMEDY } }] : [])) };
 }
 
-// Plan.md D3 steps 1 and 2 run in parallel. An absent `refs/stash` gives the empty list, whatever the exit code and output of the log read.
+// Plan.md D3 steps 1 and 2 run in parallel. An absent `refs/stash` gives the empty list for each exit code of the log read. A stop of either step ends the read.
 export async function stashList(ctx: ObserveContext): Promise<Fact<List>> {
   const out = createCollector({ maxBytes: STASH_LISTING_BYTES });
   const [exists, step] = await Promise.all([refExists(ctx, STASH), stepOf(ctx, stashListArgs(), out)]);
@@ -90,8 +90,7 @@ export function createStashes({ listingTuple }: Pick<HistoryReaderOptions, "list
     // Contract Δ2: `readStashes` takes the `reads` trust gate before the first list process. Only a succeeded read replaces the served list (data-model §4).
     // Contract Δ7: the listing is the 001 §7 "Shared listing" of the request generation, else an own listing.
     async readStashes(ctx: ObserveContext & { generation: number }): Promise<Fact<List & { views: StashViews }>> {
-      const listed = await settled(ctx.signal, sharedListing({ trust: ctx.trust, listingTuple }, ctx));
-      if (!("ok" in listed)) return listed;
+      const listed = await sharedListing({ trust: ctx.trust, listingTuple }, ctx);
       if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : failureOf(listed.code);
       const gate = ctx.trust.gate(ctx.workspace, listed.listing, ctx.installation, "reads");
       if (gate !== null) return { code: gate };

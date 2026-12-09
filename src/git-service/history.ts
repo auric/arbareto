@@ -243,7 +243,7 @@ export async function captureHead(runner: GitRunner, t: ProcessTarget): Promise<
 }
 
 // Contract §7 "Shared listing": the listing of a `readWorkspace` of the request generation, after the tuple recheck. Otherwise an own listing.
-// `openHistory` and `readRefs` use it.
+// The readers that the 001 §7 contract and its deltas name use it.
 export async function sharedListing(
   { trust, listingTuple }: Pick<HistoryReaderOptions, "trust" | "listingTuple">,
   t: Pick<ReadHistoryTarget, "operationId" | "signal" | "workspace" | "generation">,

@@ -407,6 +407,28 @@ describe("shared trust listing (T100, contract Δ7)", () => {
     }),
     TIMEOUT_MS,
   );
+
+  // Contract Δ2: the `reads` gate decides on the shared listing before the first list process. A revoke keeps the slot and the generation.
+  caseTest("T100", "after revokeTrust, readStashes on the shared listing of its generation gives TRUST_REQUIRED and starts no listing, show-ref, or log -g process", SHELL, () =>
+    withService({ name: "t100-gate" }, async (service) => {
+      const { repo } = stashed("gate");
+      git(repo, ["config", "filter.t100.clean", "t100-never-runs"]);
+      const { repositoryId } = await service.register(repo);
+      await service.readTrust(repositoryId);
+      const approved = await service.approveTrust(repositoryId);
+      expect(approved.state).toBe("succeeded");
+      // The first read after registration records no listing (001 contract §7 "Shared listing").
+      await readOk(service, repositoryId);
+      const generation = (await readOk(service, repositoryId)).generation;
+      expect((await service.revokeTrust(repositoryId, approved.result!.trustId)).state).toBe("succeeded");
+      const from = service.runner.calls.length;
+      const response = await service.request("readStashes", {}, { repositoryId, repositoryGeneration: generation });
+      const calls = service.runner.calls.slice(from);
+      const count = (match: (args: readonly string[]) => boolean) => calls.filter((c) => match(c.arguments)).length;
+      expect({ ...outcome(response), listing: count(isListing), checks: count(isStashCheck), logs: count(isReflogRead) }).toEqual({ state: "failed", code: "TRUST_REQUIRED", listing: 0, checks: 0, logs: 0 });
+    }),
+    TIMEOUT_MS,
+  );
 });
 
 // Plan.md D3 byte bound and data-model §2: either bound refuses the whole list.

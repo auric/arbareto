@@ -276,7 +276,7 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R12 Freshness
 
-- Status: Open. It needs the running app copy (task T067).
+- Status: Done on Windows (2026-12-09, task T067). Packaged K15 passed on the app copy, and control mutation 55 turned it red. The WSL update at focus return stays unverified, because an agent session never owns the foreground. See the T067 notes in tasks.md.
 - Probe: with the app open on a Windows repository with 3 entries, run `git stash drop stash@{1}` outside the app. Record the hint, the full read, `readRefs`, and `readStashes` events. In WSL, confirm that the list updates only at the next focus return or Refresh.
 - Decides: plan D3 freshness facts.
 

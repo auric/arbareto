@@ -3,7 +3,7 @@
 
 // Feature 015 T064 and the research.md R15 case of T060: the stash budgets B1 to B8 and SC-009e (plan.md "Budgets") in the packaged app-folder copy (`ARBARETO_APP_DIR`). `Local: Windows`, `Local: package`.
 // The cases drive the page through the WebView2 CDP endpoint and UI Automation patterns. They send no OS input, never move the pointer, and never take the foreground.
-// Page timing: from the `timeStamp` of the input event to the first animation frame whose page holds the result (as 011 T020). B7 starts at the page time of the last `read_stashes` send before that frame. B8 runs from the `open_history` send to the `arbareto:history-painted` mark.
+// Page timing: from the `timeStamp` of the input event to the first animation frame whose page holds the result (as 011 T020). B7 starts at the page time of the last `read_refs` reply before the send of the painted `read_stashes` (stash-perf-start.ts). B8 runs from the `open_history` send to the `arbareto:history-painted` mark.
 // Each series starts a new app session. Its first sample is the cold run, the second sample is the warm-up run, and the next RUNS samples count. B8 takes one A session and one B session for its cold pair.
 // The cold budget is 2 times the warm budget (B2: 2 times the p95 budget). The warm-up run counts for the every-run bound, never for the median.
 // Input latency (Event Timing), renderer long tasks, CPU seconds of the owned Job, and process-tree private bytes are records without a budget (constitution VII).
@@ -28,10 +28,11 @@ import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timin
 import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, powershellJson, PROBE_TIMEOUT_MS, processRecords, readAppFolder, SETTLED, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
 import { buildPerfRepo, PERF_M } from "./perf-fixtures";
 import { appCopy } from "./stash-app";
+import { b7Start, type IpcRecord } from "./stash-perf-start";
 import { bulkRepo, copyRepo, datedEntry, gitText, parseStashList, PERF_BRANCH, restorePerf, sleepHooks, STASH_LIST, stashRows, stateOf, underRoot, wideRepo, windowsRun, type DatedEntry, type GitRun, type PerfState, type StashRow } from "./stash-fixture";
 import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, showContextMenu, UiaError, type Element } from "./uia";
 
-for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./event-timing.ts", "./perf-fixtures.ts", "./stash-app.ts", "./stash-fixture.ts", "../git/history-fixtures.ts", "../git/win32.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts"]) printOrigin(helper, import.meta.dir);
+for (const helper of ["./cdp.ts", "./uia.ts", "./installed-app.ts", "./event-timing.ts", "./perf-fixtures.ts", "./stash-app.ts", "./stash-fixture.ts", "../git/history-fixtures.ts", "../git/win32.ts", "../wsl/wsl-host.ts", "../wsl/fixtures.ts", "./stash-perf-start.ts"]) printOrigin(helper, import.meta.dir);
 // The package under test holds these sources. The `ORIGIN` line of `findInstalledApp` names the app-folder binary and its SHA-256.
 for (const source of ["../../src/frontend/stash/StashesGroup.tsx", "../../src/frontend/stash/StashActions.tsx", "../../src/frontend/stash/StashPanel.tsx", "../../src/frontend/stash/StashDetails.tsx", "../../src/frontend/stash/texts.ts", "../../src/frontend/state/requests.ts", "../../src/frontend/app/Workbench.tsx"]) printOrigin(source, import.meta.dir);
 
@@ -340,7 +341,6 @@ const clearFilter = (c: Cdp) => c.evaluate(`(() => { const f = ${FILTER_FIELD}; 
 
 // ---- Records: one line for each run and one record line for each series ----
 
-type IpcRecord = [command: string, sent: number, reply: number | null];
 type Step = { start: number; done: number[]; long: number[]; inputs: (number | null)[]; probes: (number | null)[]; ipc: IpcRecord[]; cpu: number; bytes: number };
 type Sample = { ms: number; cpu: number; bytes: number; long: number[]; inputs: (number | null)[] };
 // `runs[0]` is the warm-up run.
@@ -593,7 +593,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     await c.send("Runtime.addBinding", { name: DONE_BINDING });
     expect(await c.evaluate<boolean>(PAGE)).toBe(true);
     await uia(app.pid, "Use this Git", undefined, invoke);
-    const before = app.accounting();
+    const before: Mark = { job: app.accounting(), at: performance.now(), page: null };
     if (o.paint !== undefined) await c.evaluate(`window.__t064.arm([() => (${parses(o.paint)})], ${OPEN_WAIT_MS}, null, false)`);
     await uia(app.pid, OPEN_FOLDER, undefined, invoke);
     await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, folder));
@@ -611,7 +611,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
     await until<boolean>(c, "the open state", parses(ready), (v) => v, OPEN_WAIT_MS);
     await until<boolean>(c, "a complete status read", SETTLED, (v) => v, OPEN_WAIT_MS);
-    // A focused window polls for outside changes (requests.ts). The cases assume no focus and send F5.
+    // A focused window polls for outside changes (requests.ts), so a poll chain can run beside F5. The agent session cannot set the focus; this line records it.
     console.log(`OBSERVATION ${TASK}: ${label} document.hasFocus() ${await c.evaluate<boolean>("document.hasFocus()")}`);
     const s: Session = { app, c, ipc, opened: null };
     if (o.paint !== undefined) {
@@ -639,21 +639,21 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       await Bun.sleep(IDLE_POLL_MS);
     }
   }
-  // T064: each `read_refs` and `read_stashes` call since the page time `since`: page send and reply times and the time between them.
+  // T064: each IPC call since the page time `since`: page send and reply times and the time between them.
+  const calls = (ipc: IpcRecord[]) => ipc.map(([command, sent, reply]) => `${command} sent ${r1(sent)} end ${reply === null ? "open" : `${r1(reply)} (${r1(reply - sent)} ms)`}`).join("; ") || "none";
   async function reads(s: Session, since: number): Promise<string> {
-    const calls = await s.c.evaluate<IpcRecord[]>(`window.__t064Ipc.filter((e) => e[1] >= ${since} && (e[0] === 'read_refs' || e[0] === 'read_stashes'))`);
-    return calls.map(([command, sent, reply]) => `${command} at ${r1(sent)} for ${reply === null ? "open" : `${r1(reply - sent)} ms`}`).join("; ") || "none";
+    return calls(await s.c.evaluate<IpcRecord[]>(`window.__t064Ipc.filter((e) => e[1] >= ${since})`));
   }
 
   // Arms the page, runs `act`, and waits for the end of the page step. `probe` sends the SC-009e inputs once the page moved the focus to the History filter.
-  async function timed(s: Session, name: string, checks: string[], act: () => Promise<unknown>, o: { kind?: "keydown" | "contextmenu"; probe?: boolean; limit?: number } = {}): Promise<Step> {
+  async function timed(s: Session, name: string, checks: string[], act: () => Promise<unknown>, o: { kind?: "keydown" | "contextmenu"; probe?: boolean; limit?: number; from?: Mark } = {}): Promise<Step> {
     const c = s.c;
     const limit = o.limit ?? STEP_LIMIT_MS;
     console.log(`STEP ${TASK} ${name} ${new Date().toISOString()}`);
     checks.forEach(parses);
     let done = false;
     const off = c.on("Runtime.bindingCalled", (p) => void (p.name === DONE_BINDING && (done = true)));
-    const before = s.app.accounting();
+    const before = o.from ?? { job: s.app.accounting(), at: performance.now(), page: null };
     try {
       await c.evaluate(`window.__t064.arm([${checks.map((check) => `() => (${check})`).join(", ")}], ${limit}, ${js(o.kind ?? "keydown")}, ${o.probe === true})`);
       await act();
@@ -675,18 +675,25 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     }
     return collect(s, name, before);
   }
-  async function collect(s: Session, name: string, before: JobAccounting): Promise<Step> {
+  // The start of the CPU window and of the IPC window. `page` null takes the page time of the arm.
+  type Mark = { job: JobAccounting; at: number; page: number | null };
+  async function collect(s: Session, name: string, before: Mark): Promise<Step> {
     const after = s.app.accounting();
+    const wall = performance.now() - before.at;
     type Timed = { ok: boolean; why: string | null; armed: number; start: number | null; done: (number | null)[] };
     const r = await s.c.evaluate<Timed | null>("window.__t064.value");
     if (r === null || !r.ok || r.start === null || r.done.some((t) => t === null)) throw new Error(`${name}: the timed step is not valid: ${js(r)} ${js(await s.c.evaluate<unknown>(FACTS))}`);
     const done = r.done as number[];
     const last = Math.max(...done);
+    const since = before.page ?? r.armed;
     const page = await s.c.evaluate<{ long: number[]; ipc: IpcRecord[]; probe: number[] }>(
-      `({ long: window.__t064Long.filter(([t, d]) => t < ${last} && t + d > ${r.start}).map(([, d]) => d), ipc: window.__t064Ipc.filter((e) => e[1] >= ${r.armed} && e[1] <= ${last}), probe: window.__t064Probe })`,
+      `({ long: window.__t064Long.filter(([t, d]) => t < ${last} && t + d > ${r.start}).map(([, d]) => d), ipc: window.__t064Ipc.filter((e) => e[1] >= ${since} && e[1] <= ${last}), probe: window.__t064Probe })`,
     );
     const keys = page.probe.length + (await s.c.evaluate<number>("window.__t064Keys.length")) === 0 ? { keys: [], durations: [] } : await keyDurations(s.c, "__t064");
     const probes = new Set(page.probe);
+    // Records only (constitution VII): the IPC calls of the CPU window, from `since` to now.
+    const w = await s.c.evaluate<{ ipc: IpcRecord[]; focus: boolean }>(`({ ipc: window.__t064Ipc.filter((e) => e[1] >= ${since}), focus: document.hasFocus() })`);
+    console.log(`CPU ${TASK} ${name}: window ${r1(wall)} ms, CPU ${cpuSeconds(before.job, after).toFixed(3)} s, job processes +${after.processes - before.job.processes}, document.hasFocus() ${w.focus}; IPC ${calls(w.ipc)}`);
     return {
       start: r.start,
       done,
@@ -694,7 +701,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       inputs: keys.durations,
       probes: keys.keys.flatMap((k, i) => (probes.has(k) ? [keys.durations[i]!] : [])),
       ipc: page.ipc,
-      cpu: cpuSeconds(before, after),
+      cpu: cpuSeconds(before.job, after),
       bytes: privateBytes(s.app.pid),
     };
   }
@@ -925,22 +932,29 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
   // ---- P2 B7, and the R15 case of T060 ----
 
   // Run -1 is the cold run. Even steps drop stash@{0} outside the app; odd steps store it again. Each step ends with F5.
-  // B7 starts at the page time of the last `read_stashes` send before the frame that shows the new group (requests.ts `onRefs`, `requestStashes`).
+  // B7 starts at the last `read_refs` reply before the send of the painted `read_stashes`, from the F5 chain or the focused-window poll chain (stash-perf-start.ts).
+  // The step window runs from a mark before the outside Git command to the paint. The CPU window and the process count start at the same mark.
   async function groupSeries(s: Session, git: GitRun, name: string, recs: Map<string, Rec>): Promise<void> {
     const listed = () => parseStashList(git(STASH_LIST));
     let top = listed()[0]!;
     for (let run = -1; run <= RUNS; run++) {
       const drop = (run + 1) % 2 === 0;
+      const from: Mark = { page: await s.c.evaluate<number>("performance.now()"), job: s.app.accounting(), at: performance.now() };
       if (drop) {
         top = listed()[0]!;
         git(["stash", "drop", "-q"]);
       } else git(["stash", "store", "-q", "-m", top.message, top.oid]);
       const rows = listed();
       await until<boolean>(s.c, "no open layer before F5", nothingOpen, (v) => v);
-      const step = await timed(s, `${name} ${drop ? "drop" : "store"} ${tagOf(run)}`, [groupShows(rows)], () => press(s.c, "F5"));
-      const last = step.ipc.filter(([command, t]) => command === "read_stashes" && t <= step.done[0]!).at(-1);
-      if (last === undefined || last[1] < step.start) throw new Error(`${name}: no read_stashes send between F5 and the group update: ${js(step.ipc)}`);
-      add(recs, name, run, sampleOf(step, step.done[0]! - last[1]));
+      const step = await timed(s, `${name} ${drop ? "drop" : "store"} ${tagOf(run)}`, [groupShows(rows)], () => press(s.c, "F5"), { from });
+      let b7: ReturnType<typeof b7Start>;
+      try {
+        b7 = b7Start(step.ipc, step.done[0]!);
+      } catch (error) {
+        throw new Error(`${name} ${tagOf(run)}: ${(error as Error).message}`);
+      }
+      console.log(`START ${TASK} ${name} ${tagOf(run)}: read_refs sent ${r1(b7.refs[1])} end ${r1(b7.start)}; painted read_stashes sent ${r1(b7.stashes[1])} end ${r1(b7.stashes[2]!)}; mark ${r1(from.page!)}; F5 ${r1(step.start)}; paint ${r1(step.done[0]!)}`);
+      add(recs, name, run, sampleOf(step, step.done[0]! - b7.start));
       await idle(s);
       console.log(`READS ${TASK}: ${name} ${tagOf(run)}: ${await reads(s, step.start)}`);
     }
@@ -949,7 +963,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
   kase(
     "P2",
     reason,
-    `B7: on ${BULK} entries, an outside git stash drop or store and F5 update the Stashes group within a median of ${B7_MEDIAN_MS} ms and ${B7_MAX_MS} ms in each run from the last read_stashes send; the cold run at most ${COLD_FACTOR * B7_MEDIAN_MS} ms`,
+    `B7: on ${BULK} entries, an outside git stash drop or store and F5 update the Stashes group within a median of ${B7_MEDIAN_MS} ms and ${B7_MAX_MS} ms in each run from the read_refs reply before the painted read_stashes send; the cold run at most ${COLD_FACTOR * B7_MEDIAN_MS} ms`,
     async () => {
       const { repo } = bulkRepo("p2", BULK);
       const s = await session("p2", repo, `${HISTORY_PAINTED} && ${groupShows(stashRows(repo))}`);

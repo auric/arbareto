@@ -457,6 +457,8 @@ Packaged Windows build, warm, agreed hardware. The warm-up run counts for the ev
 | B7 | `readRefs` result to the updated Stashes group | 200 entries, 10 + 1 | median at most 150 ms, every run at most 300 ms; 10,000 entries recorded (R15) |
 | B8 | Added History open time with a stash present (D9 reads) | M and H200K, 10 + 1, stash 1 day old | median at most +40 ms on M, every run at most +100 ms; H200K recorded |
 
+B7 starts at the `readRefs` result before the send of the painted `readStashes`, from F5 or the focused-window poll.
+
 B8 came from an estimate (two sequential Git spawns on Windows), not from a measurement. The user fixed it before T066 measures it on the packaged app. R8 timed Git from Git Bash only (research R8); those numbers did not set B8. A B8 miss goes to the user as a product trade-off. B8 measures each sample as a pair of runs (main-session decision 2026-12-08). Run A comes after an outside drop. Run B comes after an outside store. The added time is B minus A. The every-run bound applies to the largest pair. The cold run is one A session and one B session. The other values copy SC-009a to SC-009d, 012 B1, and 012 B6. B4 adds Create branch to SC-009c; the user accepted that too.
 
 SC-009e stays as stated: typing in the history filter during each B4 run keeps the 001 SC-005 targets, with at least 20 inputs per run.

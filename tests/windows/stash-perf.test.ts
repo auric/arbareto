@@ -233,7 +233,7 @@ const FACTS = `(() => {
 // A check that holds at `arm`, an event before `arm`, or a check before the event gives `ok: false`. The end calls the CDP binding DONE_BINDING.
 // `changed` holds each `role=status` cell of the status region that changed after `arm`.
 // With `probe`, the first `run_workbench` send after `arm` moves the focus to the History filter in a later task, and a focus loss of the filter puts it back, until the end.
-// The fetch patch records each IPC call as [command, send time, reply time]. Tauri 2.12.5 `scripts/ipc-protocol.js` sends each call as a POST through the global `fetch` (history-revert-perf.test.ts T075).
+// The fetch patch records each IPC call as [command, send time, reply time]. A `read_stashes` reply adds its entry OIDs, or 'none' for a reply that requests.ts `isStashList` rejects, and the parse time. Tauri 2.12.5 `scripts/ipc-protocol.js` sends each call as a POST through the global `fetch` (history-revert-perf.test.ts T075).
 const DONE_BINDING = "__t064Done";
 const PAGE = `(() => {
   if (window.__t064 !== undefined) return true;
@@ -252,7 +252,19 @@ const PAGE = `(() => {
     if (init?.method === 'POST' && url.startsWith(${js(`${IPC_ORIGIN}/`)})) {
       const e = [decodeURIComponent(new URL(url).pathname.slice(1)), sent, null];
       window.__t064Ipc.push(e);
-      p.then(() => { e[2] = performance.now(); }, () => {});
+      p.then((r) => {
+        e[2] = performance.now();
+        if (e[0] !== 'read_stashes') return;
+        e.push(null, null);
+        r.clone().text().then((t) => {
+          const t0 = performance.now();
+          let b = null;
+          try { b = JSON.parse(t); } catch {}
+          const x = b?.result;
+          e[3] = b?.state === 'succeeded' && x !== null && typeof x === 'object' && Array.isArray(x.entries) && typeof x.complete === 'boolean' && x.views !== null && typeof x.views === 'object' ? x.entries.map((y) => y.oid) : 'none';
+          e[4] = performance.now() - t0;
+        }, () => {});
+      }, () => {});
       if (e[0] === 'run_workbench') window.__t064.probeStart();
     }
     return p;
@@ -640,7 +652,10 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     }
   }
   // T064: each IPC call since the page time `since`: page send and reply times and the time between them.
-  const calls = (ipc: IpcRecord[]) => ipc.map(([command, sent, reply]) => `${command} sent ${r1(sent)} end ${reply === null ? "open" : `${r1(reply)} (${r1(reply - sent)} ms)`}`).join("; ") || "none";
+  const calls = (ipc: IpcRecord[]) =>
+    ipc
+      .map(([command, sent, reply, oids, parse]) => `${command} sent ${r1(sent)} end ${reply === null ? "open" : `${r1(reply)} (${r1(reply - sent)} ms)`}${oids === undefined ? "" : `, list ${oids === null ? "unparsed" : oids === "none" ? "none" : oids.length}, parse ${parse == null ? "none" : `${parse.toFixed(2)} ms`}`}`)
+      .join("; ") || "none";
   async function reads(s: Session, since: number): Promise<string> {
     return calls(await s.c.evaluate<IpcRecord[]>(`window.__t064Ipc.filter((e) => e[1] >= ${since})`));
   }
@@ -949,11 +964,11 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       const step = await timed(s, `${name} ${drop ? "drop" : "store"} ${tagOf(run)}`, [groupShows(rows)], () => press(s.c, "F5"), { from });
       let b7: ReturnType<typeof b7Start>;
       try {
-        b7 = b7Start(step.ipc, step.done[0]!);
+        b7 = b7Start(step.ipc, step.done[0]!, rows.map((row) => row.oid));
       } catch (error) {
         throw new Error(`${name} ${tagOf(run)}: ${(error as Error).message}`);
       }
-      console.log(`START ${TASK} ${name} ${tagOf(run)}: read_refs sent ${r1(b7.refs[1])} end ${r1(b7.start)}; painted read_stashes sent ${r1(b7.stashes[1])} end ${r1(b7.stashes[2]!)}; mark ${r1(from.page!)}; F5 ${r1(step.start)}; paint ${r1(step.done[0]!)}`);
+      console.log(`START ${TASK} ${name} ${tagOf(run)}: read_refs sent ${r1(b7.refs[1])} end ${r1(b7.start)}; painted read_stashes sent ${r1(b7.stashes[1])} end ${r1(b7.stashes[2]!)} parse ${b7.stashes[4]?.toFixed(2)} ms; mark ${r1(from.page!)}; F5 ${r1(step.start)}; paint ${r1(step.done[0]!)}`);
       add(recs, name, run, sampleOf(step, step.done[0]! - b7.start));
       await idle(s);
       console.log(`READS ${TASK}: ${name} ${tagOf(run)}: ${await reads(s, step.start)}`);

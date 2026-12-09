@@ -63,6 +63,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - `TRUST_ACTIONS` gains `stash`. `WORKBENCH_TRUST` maps the 5 stash actions to it. The trust dialog states one sentence for it (plan "Texts", trust dialog).
 - Hooks that can run: `reference-transaction`, `post-index-change`, and `post-checkout` (R16). They run only after approval. A drop that leaves entries runs no hook (R16).
+- 001 §7 "Shared listing" extends its list of readers. Besides `readHistory`, `readRefs`, and the 004 Δ7 readers, `readStashes` may reuse the shared listing by the same rules. It takes the listing of a `readWorkspace` of the request generation, after the tuple recheck before and after. Otherwise it runs its own listing. The tuple recheck starts no Git process. The `reads` gate still decides before the first list process (Δ2).
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 

@@ -337,6 +337,7 @@ description: "Task list for the Stash Management feature"
 - WP6 waits for T006 (done 2026-12-05) and WP5. T051, T052 → T053, T054 → T055, T056 → T085, T057 → T058 → T059. T086 after T050. T087 after T058, T059, and T086.
 - Phase 12: T088 after T056 and T087. T065 waits for T088, so the packaged runs test the changed Stash panel.
 - Phase 15: T093 after T057. T066 waits for T093, so the B1 run measures the Drop busy state.
+- Phase 17: T099 → T100. Both change `stash.ts` and `tests/git/stash-list.test.ts`. The B7 run of T066 waits for both.
 - WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8.
 - User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
@@ -346,7 +347,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 | Requirement | Tasks |
 |---|---|
-| FR-001, FR-002 | T028, T032, T051, T055, T085, T087, T099 |
+| FR-001, FR-002 | T028, T032, T051, T055, T085, T087, T099, T100 |
 | FR-003 | T051, T056, T061, T085 |
 | FR-004, FR-006 | T051, T057, T061, T093 |
 | FR-005 | T051, T057 |
@@ -427,3 +428,4 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 ## Phase 17: B7 stash read cost
 
 - [ ] T099 [US2] Start the two plan.md D3 reads of `stashList` together in `src/git-service/stash.ts` (plan.md "Budgets" B7). One packaged sample gave a B7 median of 194 ms. Its `read_stashes` round trip took 174 ms, in 3 serial process stages (local scratch f015-b7). Exit codes alone decide: show-ref exit 2 gives the empty list and discards the log read; exit 0 with log exit 0 parses; exit 0 with another log exit keeps the second check. A deadline of either step wins over the Job close of the other. Add failing cases to `tests/git/stash-list.test.ts` first: the log request exists at the show-ref exit; show-ref exit 2 discards a log read with one entry; a failed log read of an absent ref decides nothing; a log deadline gives `DEADLINE`. Then the fix, then control mutation 56. Then plan.md D3 and contract Δ3. Traces: FR-001, FR-002, B7.
+- [ ] T100 [US2] Let `readStashes` in `src/git-service/stash.ts` reuse the shared trust listing by the `readRefs` rules (001 contract §7 "Shared listing"; plan.md "Budgets" B7). Today it always runs its own listing, a serial stage of 2 Git processes before the list reads. The `reads` gate still decides before the first list process (contract Δ2). Pass the request generation and `listingTuple` in `src/git-service/session.ts`. Add a failing case to `tests/git/stash-list.test.ts` first: no listing process after a `readWorkspace` of the same generation; an own listing after a configuration edit, and after a listing of an older generation. Then the fix, then control mutation 57. Then contract Δ7 and plan.md "Constitution Check" V. Traces: FR-001, FR-002, B7.

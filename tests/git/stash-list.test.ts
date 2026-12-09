@@ -10,12 +10,13 @@ import { dirname, join } from "node:path";
 import { ReadStashesResult } from "../../src/contracts/envelope";
 import { REFLOG_SCAN_ENTRIES, STASH_LISTING_BYTES, UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION } from "../../src/contracts/limits";
 import { isIdentifier } from "../../src/contracts/operations";
+import { configListArgs, hooksPathArgs } from "../../src/git-service/commands";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitPathOf, gitText, outcome, readOk, SUCCEEDED, subcommand, withService } from "./hunk-harness";
 import { caseTest, siblingDeadline, type Capability, type Service, type ServiceResponse } from "./service-harness";
 
-for (const module of ["stash", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
+for (const module of ["stash", "session", "history", "trust"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T028";
@@ -365,6 +366,44 @@ describe("parallel ref check and log read (T099, plan.md D3)", () => {
         .filter((c) => isReflogRead(c.arguments) || isStashCheck(c.arguments))
         .map(({ exit }) => exit?.deadline ?? (exit?.exitCode === null ? "closed" : String(exit?.exitCode)));
       expect({ exits: exits.toSorted(), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], state: "failed", code: "DEADLINE" });
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// T100, contract Δ7 and 001 contract §7 "Shared listing": `readStashes` reuses the listing of a `readWorkspace` of its generation after the tuple recheck.
+describe("shared trust listing (T100, contract Δ7)", () => {
+  // The two Git processes of one own trust listing (001 contract §7 "Hook registrations").
+  const isListing = (args: readonly string[]) => [configListArgs(), hooksPathArgs()].some((l) => l.length === args.length && l.every((a, i) => a === args[i]));
+
+  caseTest("T100", "readStashes reuses the listing of a readWorkspace of its generation and runs only the two list reads; a configuration edit after that read, or a listing of an older generation, makes it list itself", SHELL, () =>
+    withService({ name: "t100-shared" }, async (service) => {
+      const { repo } = stashed("shared");
+      const { repositoryId } = await service.register(repo);
+      // The first read after registration records no listing (001 contract §7 "Shared listing").
+      await readOk(service, repositoryId);
+      const read = async (repositoryGeneration: number) => {
+        const from = service.runner.calls.length;
+        const facts = service.runner.fileFactCalls.length;
+        const list = listed(await service.request<StashList>("readStashes", {}, { repositoryId, repositoryGeneration }));
+        expect(rowsOf(list.entries)).toEqual(oracleRows(repo));
+        const calls = service.runner.calls.slice(from);
+        return { listing: calls.filter((c) => isListing(c.arguments)).length, processes: calls.length, fileFacts: service.runner.fileFactCalls.length - facts };
+      };
+      const shared = await read((await readOk(service, repositoryId)).generation);
+      const before = (await readOk(service, repositoryId)).generation;
+      git(repo, ["config", "t100.note", "edited"]);
+      const edited = await read(before);
+      const owner = (await readOk(service, repositoryId)).generation;
+      writeFileSync(join(repo, "f.txt"), "3\n");
+      // This listing belongs to the request generation. The working change gives the result a newer one.
+      const later = await service.readWorkspace(repositoryId, { refresh: false, check: "full" }, owner);
+      expect(outcome(later)).toEqual(SUCCEEDED);
+      expect(later.result!.generation).toBeGreaterThan(owner);
+      const older = await read(later.result!.generation);
+      console.log(`OBSERVATION T100: readStashes fileFacts requests shared=${shared.fileFacts} edited=${edited.fileFacts} older=${older.fileFacts}`);
+      const counts = (r: { listing: number; processes: number }) => ({ listing: r.listing, processes: r.processes });
+      expect({ shared: counts(shared), edited: counts(edited), older: counts(older) }).toEqual({ shared: { listing: 0, processes: 2 }, edited: { listing: 2, processes: 4 }, older: { listing: 2, processes: 4 } });
     }),
     TIMEOUT_MS,
   );

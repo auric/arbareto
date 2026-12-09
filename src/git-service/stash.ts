@@ -9,7 +9,8 @@ import { nameRefusal, newName, refExists } from "./branch-ops";
 import { EMPTY_TREE, isObjectId, type ObjectFormat } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { isStop, lingeringText, observePolicy, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { sharedListing, type HistoryReaderOptions } from "./history";
+import { failureOf, isStop, lingeringText, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { LOCKED_REMEDY } from "./index-lock";
 import { encodedBytes, latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
@@ -77,7 +78,7 @@ export async function stashList(ctx: ObserveContext): Promise<Fact<List>> {
 // The commit of each part (data-model §3). Only an entry with 2 or more parents has parts.
 const PARTS = { working: (e: StashRecord) => e.oid, staged: (e: StashRecord) => e.parents[1], untracked: (e: StashRecord) => e.parents[2] } as const;
 
-export function createStashes() {
+export function createStashes({ listingTuple }: Pick<HistoryReaderOptions, "listingTuple">) {
   const served = new Map<string, StashRecord[]>();
   const views = new Map<string, StashViews>();
   const viewsOf = (repositoryId: string): StashViews => {
@@ -86,11 +87,14 @@ export function createStashes() {
     return v;
   };
   return {
-    // Contract Δ2: `readStashes` takes the `reads` trust gate before the first Git process. Only a succeeded read replaces the served list (data-model §4).
-    async readStashes(ctx: ObserveContext): Promise<Fact<List & { views: StashViews }>> {
-      const policy = await observePolicy(ctx, null);
-      if (!("listing" in policy)) return policy;
-      if (policy.gate !== null) return { code: policy.gate };
+    // Contract Δ2: `readStashes` takes the `reads` trust gate before the first list process. Only a succeeded read replaces the served list (data-model §4).
+    // Contract Δ7: the listing is the 001 §7 "Shared listing" of the request generation, else an own listing.
+    async readStashes(ctx: ObserveContext & { generation: number }): Promise<Fact<List & { views: StashViews }>> {
+      const listed = await settled(ctx.signal, sharedListing({ trust: ctx.trust, listingTuple }, ctx));
+      if (!("ok" in listed)) return listed;
+      if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : failureOf(listed.code);
+      const gate = ctx.trust.gate(ctx.workspace, listed.listing, ctx.installation, "reads");
+      if (gate !== null) return { code: gate };
       const list = await stashList(ctx);
       if (!("value" in list)) return list;
       if (list.value.entries.some((e) => e.parents.length > HISTORY_PARENTS_PER_COMMIT)) return { code: "OUTPUT_LIMIT", reason: "HISTORY_PARENTS_PER_COMMIT" };

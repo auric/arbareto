@@ -249,7 +249,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const syncReviews = createSyncReviewer({ runner, trust, reader, approvals, listingTuple: reader.listingTuple });
   const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond });
   // Feature 015 plan.md D5: the served stash lists and the three stash view IDs of each workspace.
-  const stashes = createStashes();
+  const stashes = createStashes({ listingTuple: reader.listingTuple });
   // Feature 015 plan.md O-7: a 012 History action refuses a stash listing with UNKNOWN_TARGET.
   const historyListings = {
     ...commitChanges,
@@ -654,7 +654,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     scheduleRead(
       request,
-      async (t) => factResult(await stashes.readStashes({ runner, trust, reader, ...t, workspace, installation }), (v) => v),
+      async (t) => factResult(await stashes.readStashes({ runner, trust, reader, ...t, workspace, installation, generation: request.repositoryGeneration }), (v) => v),
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
       "readStashes",

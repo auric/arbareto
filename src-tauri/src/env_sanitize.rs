@@ -3,7 +3,7 @@
 
 use std::ffi::{OsStr, OsString};
 
-/// Bun 1.4.4 reads each name at startup or at exit. Research R7 lists each read site.
+/// Bun 1.4.5 reads each name at startup or at exit. Research R7 lists each read site.
 const STARTUP_CONTROLS: [&str; 33] = [
     "BUN_BE_BUN",
     "BUN_OPTIONS",
@@ -43,7 +43,7 @@ const STARTUP_CONTROLS: [&str; 33] = [
 /// Each name after `BUN_JSC_` sets one JSC option.
 const STARTUP_CONTROL_PREFIX: &str = "BUN_JSC_";
 
-/// Removes each runtime-control variable that the pinned Bun 1.4.4 reads at startup or at exit (contract §7). Names match without case.
+/// Removes each runtime-control variable that the pinned Bun 1.4.5 reads at startup or at exit (contract §7). Names match without case.
 pub fn sanitize(environment: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
     environment
         .into_iter()
@@ -56,7 +56,7 @@ pub fn sanitize(environment: Vec<(OsString, OsString)>) -> Vec<(OsString, OsStri
         .collect()
 }
 
-/// Matches an ASCII name without ASCII letter case. Bun 1.4.4 uses this rule on Windows (research R7).
+/// Matches an ASCII name without ASCII letter case. Bun 1.4.5 uses this rule on Windows (research R7).
 pub(crate) fn name_is(name: &OsStr, ascii: &str) -> bool {
     name.len() == ascii.len() && name_starts_with(name, ascii)
 }
@@ -74,7 +74,7 @@ pub(crate) fn name_starts_with(name: &OsStr, ascii: &str) -> bool {
 mod tests {
     use super::*;
 
-    // Bun 38afee6c84fcf48c0edb2466aa4b27d287a59c30 reads these names in a compiled executable on Windows. It reads `BUN_BYTECODE_DIGEST_OUT` at exit and the others before the entry module.
+    // Bun a7733435cf40429e3b35c36072769df2052b80f1 reads these names in a compiled executable on Windows. It reads `BUN_BYTECODE_DIGEST_OUT` at exit and the others before the entry module.
     const STARTUP_CONTROLS: [&str; 41] = [
         "BUN_BE_BUN",
         "BUN_OPTIONS",

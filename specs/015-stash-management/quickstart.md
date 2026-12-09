@@ -4,7 +4,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 
 ## Prerequisites
 
-- Windows 11 x64, Git for Windows 2.56.0.windows.2 or Git 2.55.0 or later, Bun 1.4.4.
+- Windows 11 x64, Git for Windows 2.56.0.windows.2 or Git 2.55.0 or later, Bun 1.4.5.
 - For WSL checks: `Ubuntu-26.04` with Git 2.55. WSL tests run alone on the host.
 - For packaged checks: a built app folder copy, not the installed package. The installed package stays untouched.
 - App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder.

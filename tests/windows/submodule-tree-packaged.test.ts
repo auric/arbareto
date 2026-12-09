@@ -147,7 +147,7 @@ const rowAt = (path: string) => `${ITEMS}.find((e) => e.dataset.path === ${js(pa
 const nameMatches = (name: string | undefined, parts: string[]) => name !== undefined && (name === parts.join(", ") || name.startsWith(`${parts.join(", ")}, `));
 
 describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and branch marks", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {

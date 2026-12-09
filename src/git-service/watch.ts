@@ -110,7 +110,7 @@ function watchDirectory(directory: string, changed: (name: unknown) => void, los
     armed.on("error", lose);
     armed.on("change", (_event, name) => {
       if (stopped) return;
-      // Bun 1.4.4 gives a null name for lost events (an overflow). On Linux, an event about the recursive root itself gives an undefined name, and no error follows. After a removal, that watch stays silent. A directory created again at the path can keep the same dev and ino. T088 decision E8.
+      // Bun 1.4.5 gives a null name for lost events (an overflow). On Linux, an event about the recursive root itself gives an undefined name, and no error follows. After a removal, that watch stays silent. A directory created again at the path can keep the same dev and ino. T088 decision E8.
       if (name == null) {
         watcher?.close();
         watcher = undefined;

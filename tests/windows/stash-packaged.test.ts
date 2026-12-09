@@ -362,7 +362,7 @@ function threeParts(repo: string, count: number): string[] {
 }
 
 describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actions", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {

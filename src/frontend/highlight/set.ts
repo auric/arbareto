@@ -63,7 +63,7 @@ export const THEMES: Record<string, { colorScheme: "light" | "dark"; load: Loade
 /** The Pierre `theme` option: the application light and dark themes. */
 export const DIFF_THEME = { light: "github-light", dark: "github-dark" } as const;
 
-// research.md R10: the grammar and theme content of Shiki 4.5.0 equals these upstream releases. notices.ts reads their vendored licence texts.
-export const SHIKI_VERSION = "4.5.0";
+// research.md R10: the grammar and theme content of Shiki 4.5.0 equals these upstream releases. Shiki 4.6.1 ships the same `@shikijs/langs` and `@shikijs/themes` dist files. notices.ts reads their vendored licence texts.
+export const SHIKI_VERSION = "4.6.1";
 export const TM_GRAMMARS_VERSION = "1.32.22";
 export const TM_THEMES_VERSION = "1.12.12";

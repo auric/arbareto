@@ -378,7 +378,7 @@ async function inputs(c: Cdp, label: string): Promise<Inputs> {
 }
 
 describe.skipIf(process.platform !== "win32")("T020 packaged remote branch delete budgets", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {

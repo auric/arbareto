@@ -278,7 +278,7 @@ const installed = p.installed;
 const reason = p.reason;
 
 describe.skipIf(process.platform !== "win32")("T041 packaged spell check", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const sessions = new Set<Session>();
   afterAll(() => {
     for (const s of sessions) {

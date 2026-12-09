@@ -103,7 +103,7 @@ gh attestation verify <file> -R auric/arbareto --signer-workflow auric/arbareto/
 
 ## Build from source
 
-Install Bun 1.4.4, the Rust toolchain with the MSVC build tools, and the Tauri CLI (`cargo tauri`). Then use the commands in [Development](#development).
+Install Bun 1.4.5, the Rust toolchain with the MSVC build tools, and the Tauri CLI (`cargo tauri`). Then use the commands in [Development](#development).
 
 ## Architecture
 

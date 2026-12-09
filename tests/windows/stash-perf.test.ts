@@ -513,7 +513,7 @@ for (const check of [PAGE, FACTS, nothingOpen, FOCUSED_ITEM, statusTexts, NOTICE
 for (const a of ACTS) for (const check of [a.busy, a.reviewed, a.ready, a.confirm, a.outcome(SAMPLE_ENTRY)]) parses(check);
 
 describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {

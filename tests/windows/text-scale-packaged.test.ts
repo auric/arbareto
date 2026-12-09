@@ -74,7 +74,7 @@ describe.skipIf(process.platform !== "win32")("T422 packaged text scale", () => 
       if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
     }
   };
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   afterAll(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
   useFixtureRoot();
 

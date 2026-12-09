@@ -22,7 +22,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 ### `readStashes` (new)
 
 - Request: the snapshot target of the workspace; empty payload.
-- Steps: `show-ref --exists refs/stash`. Absent: empty list, complete. Present: `--no-replace-objects log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --`.
+- Steps: `show-ref --exists refs/stash` and `--no-replace-objects log -g -z --no-show-signature --format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae -n 10001 refs/stash --` start together. Absent (exit 2): empty list, complete; the log read decides nothing. Present (exit 0): the log read gives the list.
 - Result: dm §2. Errors: `MALFORMED_GIT_OUTPUT` (dm §1 validation), `GIT_FAILED` when the log read fails and `refs/stash` still exists. An entry with more than 64 parents gives `OUTPUT_LIMIT` reason `HISTORY_PARENTS_PER_COMMIT`, as the 002 history read does (dm §1, §2; known limit). A Git output or an encoded result above `STASH_LISTING_BYTES` gives `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` (dm §2; known limit). Diagnostic output above its bound gives reason `UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION`.
 - A newer `readStashes` supersedes an older pending one (001 §5 "Pending reads").
 

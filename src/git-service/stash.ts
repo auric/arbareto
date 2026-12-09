@@ -56,14 +56,13 @@ async function refLocks(q: ObserveContext, ends: readonly StepEnd[]): Promise<Fa
   return { value: found.flatMap((f) => ("value" in f && f.value !== null ? [{ path: f.value, remedy: { text: LOCKED_REMEDY } }] : [])) };
 }
 
-// Plan.md D3 steps 1 and 2. A failed log read with an absent `refs/stash` gives the empty list.
+// Plan.md D3 steps 1 and 2 run in parallel. An absent `refs/stash` gives the empty list, whatever the exit code and output of the log read.
 export async function stashList(ctx: ObserveContext): Promise<Fact<List>> {
-  const exists = await refExists(ctx, STASH);
-  if (!("value" in exists)) return exists;
-  if (!exists.value) return EMPTY;
   const out = createCollector({ maxBytes: STASH_LISTING_BYTES });
-  const step = await stepOf(ctx, stashListArgs(), out);
-  if (!("exit" in step)) return step;
+  const [exists, step] = await Promise.all([refExists(ctx, STASH), stepOf(ctx, stashListArgs(), out)]);
+  // 001 contract §5 "Deadline outcomes": a step at its deadline closes the Job of the other step.
+  if (!("value" in exists) || !("exit" in step)) return firstEnd(["value" in exists ? null : exists, "exit" in step ? null : step], isDeadlineStop)!;
+  if (!exists.value) return EMPTY;
   // Contract §5: a reached bound stops the process, so its exit status proves nothing.
   if (out.limited) return { code: "OUTPUT_LIMIT", reason: "STASH_LISTING_BYTES" };
   if (step.exit.exitCode !== 0) {

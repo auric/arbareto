@@ -13,7 +13,7 @@ import { isIdentifier } from "../../src/contracts/operations";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitPathOf, gitText, outcome, readOk, SUCCEEDED, subcommand, withService } from "./hunk-harness";
-import { caseTest, type Capability, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, siblingDeadline, type Capability, type Service, type ServiceResponse } from "./service-harness";
 
 for (const module of ["stash", "session"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 useFixtureRoot();
@@ -118,13 +118,14 @@ function listed(response: ServiceResponse<StashList>): StashList {
   return response.result!;
 }
 const isReflogRead = (args: readonly string[]) => subcommand(args) === "log" && args.includes("-g");
+const isStashCheck = (args: readonly string[]) => subcommand(args) === "show-ref" && args.includes("refs/stash");
 function limited(response: ServiceResponse<StashList>, reason: string): void {
   expect({ ...outcome(response), result: response.result as unknown }).toEqual({ state: "failed", code: "OUTPUT_LIMIT", result: { reason } });
   expect(ReadStashesResult.safeParse(response.result).success).toBe(true);
 }
 
 describe("readStashes equals git stash list (SC-005, plan.md D3)", () => {
-  caseTest(TASK, "an absent refs/stash gives an empty complete list with three view IDs and runs no reflog read", SHELL, () =>
+  caseTest(TASK, "an absent refs/stash gives an empty complete list with three view IDs; the failed reflog read beside the ref check decides nothing (T099)", SHELL, () =>
     withService({ name: "t028-absent" }, async (service) => {
       const { repo } = stashed("absent");
       git(repo, ["stash", "drop", "-q"]);
@@ -134,7 +135,8 @@ describe("readStashes equals git stash list (SC-005, plan.md D3)", () => {
       expect({ entries: list.entries, complete: list.complete }).toEqual({ entries: [], complete: true });
       const views = [list.views.working, list.views.staged, list.views.untracked];
       expect({ ids: views.every(isIdentifier), distinct: new Set(views).size }).toEqual({ ids: true, distinct: 3 });
-      expect(service.runner.calls.slice(from).filter((c) => isReflogRead(c.arguments))).toEqual([]);
+      const calls = service.runner.calls.slice(from);
+      expect({ checks: calls.filter((c) => isStashCheck(c.arguments)).map((c) => c.exit?.exitCode), failedLogs: calls.filter((c) => isReflogRead(c.arguments)).map((c) => c.exit?.exitCode !== 0) }).toEqual({ checks: [2], failedLogs: [true] });
     }),
     TIMEOUT_MS,
   );
@@ -299,7 +301,6 @@ describe("failed and malformed log reads (plan.md D3)", () => {
       const { repositoryId } = await service.register(repo);
       const target = { repositoryId, repositoryGeneration: (await readOk(service, repositoryId)).generation };
       let checks = 0;
-      const isStashCheck = (args: readonly string[]) => subcommand(args) === "show-ref" && args.includes("refs/stash");
       service.runner.inject.exit = (c) => (isReflogRead(c.arguments) ? 1 : isStashCheck(c.arguments) && ++checks === 2 ? 2 : undefined);
       const list = listed(await service.request<StashList>("readStashes", {}, target));
       service.runner.inject.exit = undefined;
@@ -308,6 +309,62 @@ describe("failed and malformed log reads (plan.md D3)", () => {
       const malformed = await service.request("readStashes", {}, target);
       service.runner.inject.stdout = undefined;
       expect(outcome(malformed)).toEqual({ state: "failed", code: "MALFORMED_GIT_OUTPUT" });
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// T099, plan.md D3: the ref check and the log read start together. An absent ref discards the log read, whatever its exit code.
+describe("parallel ref check and log read (T099, plan.md D3)", () => {
+  const target = async (service: Service, repo: string) => {
+    const { repositoryId } = await service.register(repo);
+    return { repositoryId, repositoryGeneration: (await readOk(service, repositoryId)).generation };
+  };
+
+  caseTest("T099", "the log -g request exists at the exit of show-ref --exists refs/stash, and the list equals git stash list", SHELL, () =>
+    withService({ name: "t099-parallel" }, async (service) => {
+      const { repo } = stashed("parallel");
+      const envelope = await target(service, repo);
+      const from = service.runner.calls.length;
+      // This exit barrier holds no call. At each ref check exit, it records the count of log -g requests.
+      const atExit: number[] = [];
+      const release = service.runner.holdExit((call) => {
+        if (isStashCheck(call.arguments)) atExit.push(service.runner.calls.slice(from).filter((c) => isReflogRead(c.arguments)).length);
+        return false;
+      });
+      const list = listed(await service.request<StashList>("readStashes", {}, envelope).finally(release));
+      expect({ atExit, rows: rowsOf(list.entries) }).toEqual({ atExit: [1], rows: oracleRows(repo) });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T099", "show-ref --exists refs/stash exit 2 gives the empty complete list and discards a log -g read that exits 0 with one entry", SHELL, () =>
+    withService({ name: "t099-discard" }, async (service) => {
+      const { repo } = stashed("discard");
+      const envelope = await target(service, repo);
+      const from = service.runner.calls.length;
+      service.runner.inject.exit = (c) => (isStashCheck(c.arguments) ? 2 : undefined);
+      const response = await service.request<StashList>("readStashes", {}, envelope).finally(() => void (service.runner.inject.exit = undefined));
+      const list = listed(response);
+      const logs = service.runner.calls.slice(from).filter((c) => isReflogRead(c.arguments));
+      expect({ entries: list.entries, complete: list.complete, logs: logs.map((c) => c.exit?.exitCode), oracle: oracleRows(repo).length }).toEqual({ entries: [], complete: true, logs: [0], oracle: 1 });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // 001 contract §5 "Deadline outcomes": the log read at its deadline closes the operation Job, so the ref check ends with exit code null and no deadline.
+  caseTest("T099", "readStashes gives DEADLINE when log -g expires and the Job close ends show-ref --exists refs/stash", SHELL, () =>
+    withService({ name: "t099-deadline" }, async (service) => {
+      const { repo } = stashed("deadline");
+      const envelope = await target(service, repo);
+      const from = service.runner.calls.length;
+      const release = siblingDeadline(service, (c) => isReflogRead(c.arguments), (c) => isStashCheck(c.arguments));
+      const response = await service.request("readStashes", {}, envelope).finally(release);
+      const exits = service.runner.calls
+        .slice(from)
+        .filter((c) => isReflogRead(c.arguments) || isStashCheck(c.arguments))
+        .map(({ exit }) => exit?.deadline ?? (exit?.exitCode === null ? "closed" : String(exit?.exitCode)));
+      expect({ exits: exits.toSorted(), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], state: "failed", code: "DEADLINE" });
     }),
     TIMEOUT_MS,
   );

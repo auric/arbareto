@@ -1402,9 +1402,12 @@ describe.skipIf(process.platform !== "win32")("T061 to T063 packaged stash actio
         console.log(`OBSERVATION T067: Windows document.hasFocus() ${focus}`);
         if (!focus) await f5(s);
         await groupIs(s, stashRows(repo), "after the outside drop");
+        // A `readStashes` sent before the drop can already show the new list. Wait for one sent after it.
+        for (const deadline = performance.now() + ACTION_WAIT_MS; !readOrder(s, from).some((r) => r.command === "read_stashes" && r.endMs !== null) && performance.now() < deadline; ) await Bun.sleep(50);
         const order = readOrder(s, from);
         console.log(`OBSERVATION T067: Windows reads after the outside drop (ms from the first call): ${js(order)}`);
         expect(order.some((r) => r.command === "read_stashes" && r.endMs !== null)).toBe(true);
+        await groupIs(s, stashRows(repo), "after a read sent after the outside drop");
       } finally {
         await end(s);
       }

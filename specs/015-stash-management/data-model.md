@@ -29,7 +29,7 @@ Parent bound (known limit, main-session decision 2026-12-04): the contract caps 
 | `complete` | boolean | False when record 10,001 exists. |
 | `views` | {working, staged, untracked} | Three UUIDs per workspace registration. They name the stash listings of `readCommitChanges` (§4). |
 
-An absent `refs/stash` gives `{entries: [], complete: true}`. The ref check and the reflog read start together, and the service discards the exit code and the output of the reflog read.
+An absent `refs/stash` gives `{entries: [], complete: true}`. The ref check and the reflog read start together. The service discards only the exit code and the output of the reflog read. A Cancel, a deadline, a runner refusal, or the diagnostic bound of either read still ends the read.
 
 Byte bound (known limit, main-session decision 2026-12-05): the `log -g` output and the encoded result each hold at most `STASH_LISTING_BYTES` (8 MiB, `HISTORY_PAGE_BYTES`). Above either bound, the read refuses with `OUTPUT_LIMIT` reason `STASH_LISTING_BYTES` and gives no list. Git bounds no `%gs`, `%an`, or `%ae`. `complete` stays a fact of the entry count only. The Stashes group then shows no list (plan D3).
 

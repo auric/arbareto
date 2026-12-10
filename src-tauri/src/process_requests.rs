@@ -22,6 +22,7 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_IO_DEVICE, ERROR_SHARING_VIOLATION, HANDLE,
     WAIT_OBJECT_0, WIN32_ERROR,
 };
+use windows::Win32::Storage::FileSystem::ReadFile;
 use windows::Win32::System::IO::CancelSynchronousIo;
 use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::{
@@ -86,7 +87,7 @@ const CANDIDATE_PREFIX: &str = "arbareto-candidate-";
 const INACTIVE_OPERATIONS: usize = 256;
 /// The wait for a process handle after the shell closes its Job.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
-// ponytail: a silent child costs one pipe peek per stream every 10 ms. Blocking reads with CancelSynchronousIo remove it if T167 measures the wakeups.
+/// The retry period of `CancelSynchronousIo`. A cancel before the thread enters its I/O is lost.
 const POLL: Duration = Duration::from_millis(10);
 
 const INVALID: Code = Code::InvalidRequest;
@@ -511,6 +512,11 @@ struct Drain {
     budget: [Option<u64>; 2],
     /// The stream forwarded its budget or reached end-of-file.
     done: [bool; 2],
+    /// The reader released the lock for `wait_for_data`. It does no other I/O until it takes the lock again.
+    /// A pipe peek waits while a read of that pipe is pending, so only the reader peeks a waiting stream.
+    waiting: [bool; 2],
+    /// The process handle signaled. A stream without a budget then takes the bytes of its next peek.
+    exited: bool,
     /// A WSL run read its first stdout byte, and that byte was the start byte.
     first: Option<bool>,
 }
@@ -3245,12 +3251,12 @@ impl ProcessRequests {
                         wsl,
                         clone,
                     });
-                    for stream in 0..2 {
+                    let readers = [0, 1].map(|stream| {
                         let (me, run) = (Arc::clone(&me), Arc::clone(&run));
-                        std::thread::spawn(move || me.read_stream(&run, stream));
-                    }
+                        std::thread::spawn(move || me.read_stream(&run, stream))
+                    });
                     let wait = (limits.wait, limits.expiry);
-                    std::thread::spawn(move || me.watch(&run, (process, pid), wait));
+                    std::thread::spawn(move || me.watch(&run, (process, pid), wait, readers));
                     None
                 })
             },
@@ -5012,6 +5018,7 @@ impl ProcessRequests {
     }
 
     /// Reads one pipe. Every read runs under the drain lock, so the completion signal sees an exact pipe count.
+    /// An empty pipe blocks the reader in `wait_for_data` outside the lock.
     fn read_stream(&self, run: &Run, stream: usize) {
         #[cfg(test)]
         lock(&self.readers).push((run.call_id.clone(), stream, std::thread::current().id()));
@@ -5021,17 +5028,20 @@ impl ProcessRequests {
         let mut queued = 0;
         let mut drain = lock(&run.state);
         while let Some(available) = peek(pipe) {
+            if drain.exited && drain.budget[stream].is_none() {
+                drain.budget[stream] = Some(available as u64);
+            }
             let limit = match drain.budget[stream] {
                 Some(0) => break,
                 Some(budget) => budget.min(CHUNK_BYTES as u64) as usize,
                 None => CHUNK_BYTES,
             };
             if available == 0 {
-                drain = run
-                    .changed
-                    .wait_timeout(drain, POLL)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .0;
+                drain.waiting[stream] = true;
+                drop(drain);
+                wait_for_data(pipe);
+                drain = lock(&run.state);
+                drain.waiting[stream] = false;
                 continue;
             }
             // The pipe holds `available` bytes, so this read does not block.
@@ -5101,11 +5111,13 @@ impl ProcessRequests {
 
     /// Ends the run at its process handle signal, never at pipe end-of-file (contract §6 "Completion signal").
     /// `limit` is the deadline, or the ceiling of a `network` request. `reason` names it in the exit reply.
+    /// `readers` are the `read_stream` threads of stdout and stderr.
     fn watch(
         &self,
         run: &Run,
         (process, pid): (Arc<Owned>, u32),
         (limit, reason): (Duration, ExitDeadline),
+        readers: [JoinHandle<()>; 2],
     ) {
         let mut expired = None;
         if !wait(process.0, limit) {
@@ -5127,16 +5139,26 @@ impl ProcessRequests {
         drop(process);
 
         let mut drain = lock(&run.state);
+        drain.exited = true;
         for stream in 0..2 {
-            if !drain.done[stream] {
+            if !drain.done[stream] && !drain.waiting[stream] {
                 drain.budget[stream] = Some(peek(&run.pipes[stream]).unwrap_or(0) as u64);
             }
         }
-        run.changed.notify_all();
         while !drain.done.iter().all(|&done| done) {
+            let mut period = Duration::from_secs(1);
+            for (stream, reader) in readers.iter().enumerate() {
+                if drain.waiting[stream] {
+                    // A descendant can hold the empty pipe open, so only the cancel ends that wait.
+                    // SAFETY: `reader` keeps the thread handle open. A thread outside I/O gives `ERROR_NOT_FOUND`.
+                    let _ = unsafe { CancelSynchronousIo(HANDLE(reader.as_raw_handle())) };
+                    // A cancel before the reader enters `ReadFile` is lost, so it repeats.
+                    period = POLL;
+                }
+            }
             drain = run
                 .changed
-                .wait_timeout(drain, Duration::from_secs(1))
+                .wait_timeout(drain, period)
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .0;
         }
@@ -5237,6 +5259,21 @@ fn peek(pipe: &File) -> Option<usize> {
     }
     .ok()?;
     Some(available as usize)
+}
+
+/// Blocks until the pipe holds a byte or reaches end-of-file, or until `CancelSynchronousIo` ends the read.
+/// A zero-byte `ReadFile` on a synchronous pipe takes no byte (libuv `uv_pipe_zero_readfile_thread_proc`).
+fn wait_for_data(pipe: &File) {
+    let (mut byte, mut read) = ([0u8; 1], 0u32);
+    // SAFETY: `pipe` keeps the handle open. The buffer is empty, and `read` is a live local.
+    let _ = unsafe {
+        ReadFile(
+            HANDLE(pipe.as_raw_handle()),
+            Some(&mut byte[..0]),
+            Some(&raw mut read),
+            None,
+        )
+    };
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -5921,6 +5958,7 @@ pub(crate) mod tests {
     use super::*;
 
     use std::io::{Read, Write};
+    use std::os::windows::io::FromRawHandle;
     use std::path::Path;
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -5934,6 +5972,7 @@ pub(crate) mod tests {
     };
     use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
     use windows::Win32::System::Ioctl::FSCTL_REQUEST_BATCH_OPLOCK;
+    use windows::Win32::System::Pipes::CreatePipe;
     use windows::Win32::System::Threading::CreateEventW;
 
     use crate::bootstrap::tests::Hold;
@@ -7830,6 +7869,138 @@ pub(crate) mod tests {
                 .ends_with(&vec![b'o'; 4_194_304]),
             "every byte arrives after the queue drains"
         );
+    }
+
+    /// Each round: the test signals, the child writes one byte to its empty stderr pipe, and the frame reaches the sink.
+    /// A reader that polls the pipe adds its poll period to each round.
+    #[test]
+    fn a_byte_on_an_empty_pipe_reaches_the_reply_sink_without_a_poll_wait() {
+        const ROUNDS: u8 = 20;
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let name = format!("Local\\arbareto-ticks-{}", uuid());
+        let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        let event = Owned(
+            unsafe { CreateEventW(None, false, false, windows::core::PCWSTR(wide.as_ptr())) }
+                .expect("event"),
+        );
+        let call = harness.run(&uuid(), &workspace, &["ticks", &ROUNDS.to_string(), &name]);
+        harness.output_line(&call, "stdout", "PID");
+        let mut rounds = Vec::new();
+        for tick in 0..ROUNDS {
+            let signaled = Instant::now();
+            unsafe { SetEvent(event.0) }.expect("SetEvent");
+            let (arrived, _) = harness
+                .wait_reply(WAIT, |v| {
+                    v["callId"] == call
+                        && v["type"] == "output"
+                        && v["stream"] == "stderr"
+                        && v["data"].as_str().map(decode) == Some(vec![b'A' + tick])
+                })
+                .expect("the byte of the round");
+            rounds.push(arrived - signaled);
+        }
+        assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
+        rounds.sort();
+        // The child spins 1 ms before each write. A 10 ms poll makes each round at least 9 ms.
+        assert!(
+            rounds[rounds.len() / 2] < Duration::from_millis(5),
+            "round times: {rounds:?}"
+        );
+    }
+
+    /// Contract §6 "Completion signal": a descendant that holds an empty pipe never delays the exit reply.
+    #[test]
+    fn a_silent_grandchild_that_holds_both_pipes_never_delays_the_exit_reply() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let result = harness.fixture.path("late-writer.txt");
+        let exit_file = harness.fixture.path("exit.txt");
+        let operation = uuid();
+        let mode = [
+            "pipe-holder",
+            "60000",
+            "0",
+            result.to_str().expect("path"),
+            exit_file.to_str().expect("path"),
+        ];
+        let call = harness.run(&operation, &workspace, &mode);
+        let grandchild = Proc::open(
+            harness
+                .output_line(&call, "stdout", "GRANDCHILD")
+                .parse()
+                .expect("pid"),
+        );
+        let exit = harness
+            .exit(&call, WAIT)
+            .expect("an exit reply while the grandchild holds the pipes")
+            .1;
+        assert_eq!(exit["exitCode"], 0);
+        assert_eq!(exit["activeDescendants"], 1);
+        assert!(
+            !grandchild.exits_within(Duration::ZERO),
+            "the grandchild still holds the pipes"
+        );
+        harness.send(json!({ "type": "closeJob", "operationId": operation }));
+        assert!(harness.settled(), "both readers end at the Job close");
+    }
+
+    /// A pipe pair from `CreatePipe`, as `spawn` creates the output pipes.
+    fn pipe_pair() -> (File, File) {
+        let (mut read, mut write) = (HANDLE::default(), HANDLE::default());
+        unsafe { CreatePipe(&mut read, &mut write, None, 0) }.expect("CreatePipe");
+        unsafe {
+            (
+                File::from_raw_handle(read.0),
+                File::from_raw_handle(write.0),
+            )
+        }
+    }
+
+    #[test]
+    fn a_zero_byte_read_waits_for_a_byte_takes_no_byte_and_ends_at_end_of_file() {
+        let (read, mut write) = pipe_pair();
+        let (sender, woke) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            for _ in 0..2 {
+                wait_for_data(&read);
+                let available = peek(&read);
+                if available == Some(1) {
+                    let _ = (&read).read(&mut [0u8; 1]);
+                }
+                let _ = sender.send(available);
+            }
+        });
+        assert!(
+            woke.recv_timeout(Duration::from_millis(200)).is_err(),
+            "an empty pipe blocks the read"
+        );
+        write.write_all(b"x").expect("write");
+        assert_eq!(
+            woke.recv_timeout(WAIT),
+            Ok(Some(1)),
+            "the byte ends the read and stays in the pipe"
+        );
+        drop(write);
+        assert_eq!(
+            woke.recv_timeout(WAIT),
+            Ok(None),
+            "end-of-file ends the read"
+        );
+        waiter.join().expect("waiter");
+    }
+
+    #[test]
+    fn cancel_synchronous_io_ends_a_zero_byte_read_on_an_open_empty_pipe() {
+        let (read, write) = pipe_pair();
+        let waiter = std::thread::spawn(move || wait_for_data(&read));
+        assert!(
+            !eventually(Duration::from_millis(200), || waiter.is_finished()),
+            "the read waits while the write end stays open"
+        );
+        cancel_io(&waiter);
+        assert!(waiter.is_finished(), "the cancel ended the read");
+        drop(write);
     }
 
     #[test]

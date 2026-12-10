@@ -220,7 +220,7 @@ function purge(recycled: string): { inBin: boolean; partner: boolean } {
 }
 
 describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file actions", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   afterAll(() => {

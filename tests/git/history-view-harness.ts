@@ -86,6 +86,22 @@ export function oracle(repo: string, starts: readonly string[] = startPoints(git
     });
 }
 
+// Feature 015 FR-026: parents 2 and 3 of the newest stash commit W that no other start reaches. The other starts are every ref of
+// `refs/heads`, `refs/remotes`, and `refs/tags` that peels to a commit, HEAD, parent 1 of W, and the other candidate parent. Plain `rev-list` only.
+export function hiddenStashParents(repo: string): string[] {
+  const w = gitText(repo, ["for-each-ref", "--format=%(objectname)", "refs/stash"]).trim();
+  if (w === "") return [];
+  const parents = gitText(repo, ["rev-list", "--parents", "-n", "1", w]).trim().split(" ").slice(1);
+  const names = gitText(repo, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"]).split("\n").filter((l) => l !== "");
+  const peeled = gitText(repo, ["cat-file", "--batch-check=%(objectname) %(objecttype)"], { input: Buffer.from(names.map((n) => `${n}^{}\n`).join("")) })
+    .split("\n")
+    .filter((l) => l.endsWith(" commit"))
+    .map((l) => l.split(" ")[0]!);
+  const others = [...peeled, gitText(repo, ["rev-parse", "HEAD"]).trim(), ...parents.slice(0, 1)];
+  const candidates = parents.slice(1, 3);
+  return candidates.filter((c) => !gitText(repo, ["rev-list", ...others, ...candidates.filter((x) => x !== c), "--"]).split("\n").includes(c));
+}
+
 // The T009 fold: `layoutStep` over every row from the empty state.
 export function fold(rows: readonly OracleRow[], shallow: ReadonlySet<string> = new Set()): Cell[] {
   let state = EMPTY_STATE;

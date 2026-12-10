@@ -26,6 +26,7 @@ function bridgeDouble() {
     readEntries: (target: Record<string, unknown>, payload: Record<string, unknown>) => record("readEntries", target, payload),
     readComparison: (target: Record<string, unknown>, payload: Record<string, unknown>) => record("readComparison", target, payload),
     readRefs: (target: Record<string, unknown>) => record("readRefs", target),
+    readStashes: (target: Record<string, unknown>) => record("readStashes", target),
     cancel: (payload: Record<string, unknown>) => record("cancel", {}, payload),
   };
   // The history view participant. Its `openHistory` request goes through `track`, as the workbench sends it (feature 002 contract Δ3).

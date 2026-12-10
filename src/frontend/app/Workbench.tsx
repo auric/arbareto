@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { GitCommitIcon, RefreshIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, GitCommitIcon, RefreshIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Component, createContext, lazy, memo, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from "react";
 import type { ChangeEntry, Comparison as ComparisonResult, Environment, RecoveryStatement, RegistrationResult, RevertFilesPlan, WorkspaceSnapshot } from "../../contracts/envelope";
@@ -107,6 +107,11 @@ import { BranchButton } from "../branches/BranchButton";
 import { useWorktreeActions } from "../worktrees/WorktreeActions";
 import { WorktreeButton } from "../worktrees/WorktreeButton";
 import { WorktreesGroup } from "../worktrees/WorktreesGroup";
+import { StashDetails } from "../stash/StashDetails";
+import { rowOf, StashesGroup, type StashList, type StashViews } from "../stash/StashesGroup";
+import { StashPanel } from "../stash/StashPanel";
+import { selectorOf, useStashActions } from "../stash/StashActions";
+import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
 import { useCommitActions } from "../history/CommitActions";
@@ -228,6 +233,8 @@ export type WorkbenchPaneProps = {
   filesFilterRef?: RefObject<HTMLInputElement | null>;
   /** Docks the panel of a history row. It starts no Git read. */
   onSelectRow(id: string): void;
+  /** Feature 015 FR-009: each history row activation, also of the selected row. */
+  onActivateRow?(): void;
   /** Absent in a mount without staging controls. */
   staging?: Staging;
   /** Feature 003 FR-019: the count label of each local branch by name. */
@@ -781,7 +788,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
 }
 
 /** The feature 002 history list with the Working directory and Index rows (plan.md D6). */
-export function HistoryViewMount({ state, history, density, profile, textScale, onSelectRow, filterRef, tracking, branches, commitMenu, submodules }: WorkbenchPaneProps) {
+export function HistoryViewMount({ state, history, density, profile, textScale, onSelectRow, onActivateRow, filterRef, tracking, branches, commitMenu, submodules }: WorkbenchPaneProps) {
   // Plan D19 "Rows": the Working directory count adds the rows with only local edits.
   const complete = state.workspace?.completeness.state === "complete" ? state.entries : null;
   const work = workOf(submodules?.work ?? null);
@@ -802,6 +809,7 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
       profile={profile}
       textScale={textScale}
       onSelect={onSelectRow}
+      onActivate={onActivateRow}
       onScope={onScope}
       filterRef={filterRef}
       tracking={tracking}
@@ -895,7 +903,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (response.state === "canceled" && response.operationId !== undefined && response.operationId === canceledStart.current) setNotice(WSL_START_CANCELED_TEXT);
     return response;
   };
-  const [{ requests, historyView, store, inspection, ignore }] = useState(() => {
+  const [{ requests, historyView, store, inspection, stashInspections, ignore }] = useState(() => {
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -905,6 +913,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         restoreWorkspace: () => bridge.restoreWorkspace(onStart).then(endStart),
         readEntries: (target, payload) => bridge.readEntries(target, payload),
         readRefs: (target) => bridge.readRefs(target),
+        readStashes: (target) => bridge.readStashes(target),
         readComparison: (target, payload) => bridge.readComparison(target, payload),
         cancel: (payload) => bridge.cancel(payload),
         // Contract §3: only a `refresh: true` read carries `recovery`.
@@ -937,16 +946,20 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       refreshHistory: () => void view!.refresh(),
     });
     // Feature 005 plan.md D15 "State": the commit changes, the selected file, the parent index, and the blame.
-    const inspection = createInspection(
-      {
-        readCommitChanges: (target, payload, onProgress) => bridge.readCommitChanges(target, payload, onProgress),
-        readCommitFile: (target, payload, onProgress) => bridge.readCommitFile(target, payload, onProgress),
-        readBlame: (target, payload, onProgress) => bridge.readBlame(target, payload, onProgress),
-        cancel: (payload) => bridge.cancel(payload),
-      },
-      () => requests.target()!,
-      requests.readsSettled,
-    );
+    const newInspection = () =>
+      createInspection(
+        {
+          readCommitChanges: (target, payload, onProgress) => bridge.readCommitChanges(target, payload, onProgress),
+          readCommitFile: (target, payload, onProgress) => bridge.readCommitFile(target, payload, onProgress),
+          readBlame: (target, payload, onProgress) => bridge.readBlame(target, payload, onProgress),
+          cancel: (payload) => bridge.cancel(payload),
+        },
+        () => requests.target()!,
+        requests.readsSettled,
+      );
+    const inspection = newInspection();
+    // Feature 015 data-model §10: one inspection per stash view.
+    const stashInspections = { working: newInspection(), staged: newInspection(), untracked: newInspection() };
     // Feature 005 plan.md D15 "State": the ignore editor of the Commit view.
     const ignore = createIgnoreEditor({
       bridge: {
@@ -961,7 +974,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       onOperation: (op) => reportOperation.current(op),
       ended: (response) => store.ended("runWorkbench", response),
     });
-    return { requests, historyView: view, store, inspection, ignore };
+    return { requests, historyView: view, store, inspection, stashInspections, ignore };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -1087,8 +1100,24 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [integrate, setIntegrate] = useState<{ key: string; request: IntegrateRequest; opener: Element | null } | null>(null);
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
+    setStash(null);
     setIntegrate({ key: viewKey, request, opener });
   };
+  // Feature 015 plan.md D10 and M4: the Stash panel of one worktree. `opened` remounts the panel, so each open starts cleared (FR-011).
+  const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
+  const openStash = (opener: Element | null) => {
+    worktrees.closeAdd();
+    setIntegrate(null);
+    store.setView(viewKey, "history");
+    setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
+  };
+  // Feature 015 plan.md D3, D5, decisions gap 6: the last list stays after a failed read. A failure shows only while no list has loaded.
+  const stashFailure = state.stashes === null ? state.stashesFailure : null;
+  const stashList = useMemo<StashList | null>(() => state.stashes ?? (stashFailure === null ? null : { failure: stashFailure }), [state.stashes, stashFailure]);
+  const stashViews: StashViews | null = state.stashes?.views ?? null;
+  // Feature 015 FR-009 and U-2: the selected stash entry docks its details until a History row activation or another repository.
+  // An OID can show more than once (data-model §2), so the selection keeps the OID and the position, as the Stashes group does.
+  const [stashShown, setStashShown] = useState<{ repository: RequestState["repository"]; oid: string; position: number } | null>(null);
   const openSettings = () => {
     setMainPanel(null);
     store.setView(viewKey, "settings");
@@ -1209,7 +1238,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   if (row.repository !== state.repository) setRow({ repository: state.repository, id: null, epoch: row.epoch });
   const panel = panelOf(kept);
   // A row selection docks its panel at once (plan.md "Change the docked panel"). The history list reports each new selection once.
-  const onSelectRow = useLatest((id: string) => setRow((r) => (r.repository === state.repository && r.id === id ? r : { repository: state.repository, id, epoch: r.epoch + 1 })));
+  const onSelectRow = useLatest((id: string) => {
+    setStashShown(null);
+    setRow((r) => (r.repository === state.repository && r.id === id ? r : { repository: state.repository, id, epoch: r.epoch + 1 }));
+  });
+  const onActivateRow = useLatest(() => setStashShown(null));
+  // An entry that left the current list shows no details.
+  const stashEntry = stashShown !== null && stashShown.repository === state.repository && state.stashes !== null ? (state.stashes.entries[rowOf(state.stashes.entries, stashShown)] ?? null) : null;
   // A Refresh also lists the submodule rows again after its read (spec FR-077).
   const refresh = useLatest(() => {
     submoduleUpdate.refreshed();
@@ -1223,7 +1258,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
 
   const statusStop = operation !== null || starting !== null;
   // Plan.md D15 F6 order: each view has its own order.
-  const sectionPanel: Panel | null = view === "commit" ? "commit" : view === "settings" ? "settings" : panel;
+  // Feature 015 plan.md D5: the stash details dock in place of the panel of the History row, so they take the details order.
+  const sectionPanel: Panel | null = view === "commit" ? "commit" : view === "settings" ? "settings" : stashEntry !== null ? "details" : panel;
   const live = useRef({ requests, menuOpen, modalOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view });
   live.current = { requests, menuOpen, modalOpen, switcherOpen, repository: state.repository, panel: sectionPanel, statusStop, starting: starting !== null, view };
 
@@ -1286,6 +1322,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     // A service session also passes here: `requests.serviceSession` clears the repository first (requests.ts `serviceSession`).
     setDeclined(null);
     inspection.reset();
+    for (const stashInspection of Object.values(stashInspections)) stashInspection.reset();
     ignore.reset();
   }, [repositoryId]);
   useEffect(() => {
@@ -1849,6 +1886,19 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onShowBranchHistory: () => void historyView.setScope("current"),
     sync,
   });
+  // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
+  const stashActions = useStashActions({
+    bridge,
+    askTrust,
+    target: requests.target,
+    repositoryId,
+    list: stashList,
+    blockedReason: mutationReason,
+    blockedRunning: quietMutation,
+    onOperation: setOperation,
+    onNotice: setNotice,
+    workbench: store,
+  });
   // Feature 010 plan.md D1 and D13: the History commit menu. It blocks with the reason of the 004 actions.
   const commitMenu = useCommitActions({
     bridge,
@@ -1862,6 +1912,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onNotice: setNotice,
     workbench: store,
     branches,
+    stashGroup: stashActions.historyGroup,
   });
   // Feature 004 WP21 (spec FR-049 to FR-057): the worktree button, the sidebar Worktrees group, and the Add worktree panel.
   const worktrees = useWorktreeActions({
@@ -1881,6 +1932,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onOpen: (worktree) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path: worktree }).then(openedWorktree))),
     onDock: () => {
       setIntegrate(null);
+      setStash(null);
       store.setView(viewKey, "history");
     },
   });
@@ -1958,6 +2010,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     historyListMin: history.listMin,
     selected: kept,
     onSelectRow,
+    onActivateRow,
     staging,
     history: historyView,
     filterRef,
@@ -2114,12 +2167,31 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   };
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
-  const docked = integrateDocked || worktrees.addPanel !== null;
+  const stashDocked = stash !== null && stash.key === viewKey;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null;
   const dockedMax = 0.6 * workArea;
+  const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   const dock = (
     <DockRegion
       panel={
-        !integrateDocked ? worktrees.addPanel : (
+        stashDocked && !integrateDocked ? (
+          <StashPanel
+            key={stash.opened}
+            createdSelector={(oid) => requests.stashesAfter().then((list) => (list === null ? null : selectorOf(list.entries, oid)))}
+            onOutcome={(requestId, outcome) => setOperation((op) => (op?.requestId === requestId ? { ...op, outcome } : op))}
+            askTrust={askTrust}
+            bridge={bridge}
+            target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
+            blockedReason={mutationReason}
+            operationRunning={running}
+            onOperation={setOperation}
+            onEnded={(response) => store.ended("runWorkbench", response)}
+            opener={stash.opener}
+            onClose={() => setStash(null)}
+          />
+        ) : !integrateDocked ? (
+          worktrees.addPanel
+        ) : (
           <IntegratePanel
             askTrust={askTrust}
             request={integrate.request}
@@ -2137,7 +2209,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       }
     >
       {inCommitView ? null : pushPanel}
-      {inCommitView || panel !== "commit" || pushPanel !== null || blameOpen ? null : <WorkingSummary working={working} staged={staged} conflicted={conflictCount} onOpen={openCommitView} onResolve={resolveConflicts} />}
+      {inCommitView || panel !== "commit" || pushPanel !== null || blameOpen || stashDetailsShown ? null : <WorkingSummary working={working} staged={staged} conflicted={conflictCount} onOpen={openCommitView} onResolve={resolveConflicts} />}
       {/* Feature 005 plan.md D15 "Blame view": the dock shows the commit details of the selected blame line. */}
       {blameOpen ? (
         lineOid === null || pushPanel !== null ? null : (
@@ -2145,6 +2217,25 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             <ViewCommitDetails view={historyView} oid={lineOid} />
           </div>
         )
+      ) : stashDetailsShown && stashEntry !== null && stashViews !== null ? (
+        <StashDetails
+          key={`${stashShown?.position}:${stashEntry.oid}`}
+          entry={stashEntry}
+          views={stashViews}
+          inspections={stashInspections}
+          profile={profile}
+          panes={historyPanes}
+          onPanes={(next) => setHistoryPanes((p) => ({ ...p, ...next }))}
+          onTrust={() => approveTrust("read")}
+          onCommit={(oid) => {
+            setStashShown(null);
+            void historyView.selectOid(oid);
+          }}
+          onBlame={(request) => {
+            blameReturn.current = null;
+            inspection.openBlame(request);
+          }}
+        />
       ) : panel === "details" && kept !== null && pushPanel === null ? (
         <div ref={commitDetailsBox} data-section="commitDetails" tabIndex={-1} className="h-full min-h-0">
           <ViewCommitDetails
@@ -2177,7 +2268,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           />
         </div>
       ) : null}
-      {panel === null && pushPanel === null && !blameOpen ? <p className="p-2 text-muted-text">{DOCK_HINT}</p> : null}
+      {panel === null && pushPanel === null && !blameOpen && !stashDetailsShown ? <p className="p-2 text-muted-text">{DOCK_HINT}</p> : null}
     </DockRegion>
   );
 
@@ -2209,8 +2300,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // 012 T090: the list then shrinks toward one row while the Dock is below `changesDockMin`. CSS `min-height` wins over `max-height`.
   // 001 plan.md "Constrained sizes" (012 T089): with the Commit tab, the Dock keeps its content height until the list reaches that minimum.
   // 012 T092: the blame view shows the details of the selected blame line in the Dock, so the T089 rule applies there too.
-  const detailsInDock = constrained && !docked && pushPanel === null && (blameOpen ? lineOid !== null : panel === "details" && kept !== null);
-  const changesOpen = detailsInDock && !blameOpen && detailsTab === "changes";
+  const detailsInDock = constrained && !docked && pushPanel === null && (blameOpen ? lineOid !== null : stashDetailsShown || (panel === "details" && kept !== null));
+  // Feature 015: the stash details hold lists and a diff, so they take the height of an open Changes tab.
+  const changesOpen = detailsInDock && !blameOpen && (stashDetailsShown || detailsTab === "changes");
   const listFloor = m.paneHeading + history.listMin;
   const refsSidebar = (
     <SidebarAfter
@@ -2219,6 +2311,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           <>
             <WorktreesGroup actions={worktrees} rowHeight={m.row} />
             {constrained ? submodulesGroup : null}
+            <StashesGroup list={stashList} rowHeight={m.row} onSelect={(entry) => setStashShown({ repository: state.repository, oid: entry.oid, position: entry.position })} onMenu={stashActions.openMenu} onDrop={(entry) => stashActions.drop(entry, null)} />
           </>
         )
       }
@@ -2490,6 +2583,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           </div>
           <span className="flex items-center gap-1" style={{ order: 7, minHeight: "var(--h-header)" }}>
             <IconButton icon={RefreshIcon} label="Refresh" keys={{ aria: "F5", text: "F5" }} disabled={!state.repository} onClick={refresh} />
+            {/* Feature 015 plan.md D10 and M2: the Stash button sits between Refresh and Commit. */}
+            <IconButton icon={Archive02Icon} label={STASH_BUTTON} disabled={!state.repository} onClick={(event) => openStash(event.currentTarget)} />
             {/* Feature 004 plan.md D15 top bar: the Commit icon opens the Commit view and focuses Working changes. */}
             <IconButton
               icon={GitCommitIcon}
@@ -2664,6 +2759,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         ) : null}
         {branches.overlays}
         {commitMenu.overlays}
+        {stashActions.overlays}
         {worktrees.overlays}
         {ignoreState.discard === null ? null : <DiscardConfirm file={ignoreState.discard.file} onKeep={ignore.keepEditing} onDiscard={ignore.discard} />}
         {keepPool ? (

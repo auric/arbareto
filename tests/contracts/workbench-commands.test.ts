@@ -31,6 +31,8 @@ const READS: [string, string[], string[]][] = [
   ["stash value", wb.stashValueArgs(), [...R, "rev-parse", "--verify", "-q", "refs/stash"]],
   ["stash reflog of the S checks and the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
   ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
+  // Feature 015 T083 (research.md R18 G3 and M1): the stash blob check and the Create branch checkout listing read the objects without replace refs.
+  ["stash changed paths without replace refs", wb.changedPathsArgs(A, B, "sha1", true), [...R, "--no-replace-objects", "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
   ["discard index stages", wb.stagesArgs(["a.txt", "dir/new.txt"]), [...R, "ls-files", "-z", "--stage", "--", "a.txt", "dir/new.txt"]],
   ["track name exists", commands.headRefExistsArgs("refs/heads/topic"), [...R, "show-ref", "--exists", "refs/heads/topic"]],
   ["branch name check", wb.branchNameCheckArgs("topic"), [...R, "check-ref-format", "--branch", "topic"]],
@@ -72,8 +74,10 @@ const STEPS: [string, string[], string[]][] = [
   ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", A, "--"]],
   ["stash push", wb.stashPushArgs("topic"), [L, "stash", "push", "--quiet", "-m", "Arbareto: switch to topic"]],
   ["stash apply", wb.stashApplyArgs(S, "sha256"), [L, "stash", "apply", "--index", S]],
-  ["stash drop", wb.stashDropArgs(2), [L, "stash", "drop", "--quiet", "stash@{2}"]],
+  ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
   ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
+  // Feature 015 T083 (research.md R18 G3): Create branch from stash checks out the raw tree of H.
+  ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
   ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", A]],
   ["rename", wb.renameArgs("old/name", "new/name"), [L, "branch", "-m", "--end-of-options", "old/name", "new/name"]],
   ["rename from @ (F29)", wb.renameArgs("@", "from-at"), [L, "branch", "-m", "--end-of-options", "@", "from-at"]],
@@ -126,7 +130,7 @@ describe("workbench argv vectors", () => {
 
   test("every checkout step has --no-recurse-submodules", () => {
     const checkouts = STEPS.filter(([, args]) => args.includes("checkout"));
-    expect(checkouts.length).toBe(6);
+    expect(checkouts.length).toBe(7);
     for (const [, args] of checkouts) expect(args).toContain("--no-recurse-submodules");
   });
 

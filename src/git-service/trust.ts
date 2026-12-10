@@ -1598,7 +1598,7 @@ export interface ListingSlot {
   generation(): number | null;
 }
 
-// Only `openHistory` and `readRefs` reuse a listing, and only the listing of a `readWorkspace` of its generation (research R5 "T281 record").
+// Only the readers that the 001 §7 contract and its deltas name reuse a listing, and only the listing of a `readWorkspace` of its generation (research R5 "T281 record").
 export function createSharedListings() {
   const slots = new Map<string, ListingSlot>();
   return {

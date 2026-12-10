@@ -173,6 +173,8 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     openLicenceLink: (payload: Payload<"openLicenceLink">, onProgress?: OnProgress) => call("openLicenceLink", {}, payload, onProgress),
     // Feature 007 contracts/release.md §5.
     openReleaseLink: (payload: Payload<"openReleaseLink">, onProgress?: OnProgress) => call("openReleaseLink", {}, payload, onProgress),
+    // Feature 015 contract Δ1.
+    readStashes: <T extends Target<"readStashes">>(target: Exact<"readStashes", T>, onProgress?: OnProgress) => call("readStashes", target, {}, onProgress),
   };
 }
 

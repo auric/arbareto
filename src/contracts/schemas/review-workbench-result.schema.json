@@ -2732,6 +2732,215 @@
           ],
           "additionalProperties": false,
           "title": "HistoryCherryPickLinesReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "stash-push"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "submodules": {
+                  "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "submodules",
+                "ignoredReplaced"
+              ],
+              "additionalProperties": false,
+              "title": "StashPushPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "StashPushReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "stash-apply"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "selector": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string"
+                },
+                "localChanges": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "selector",
+                "message",
+                "localChanges"
+              ],
+              "additionalProperties": false,
+              "title": "StashApplyPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "StashApplyReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "stash-pop"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "selector": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string"
+                },
+                "localChanges": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "selector",
+                "message",
+                "localChanges"
+              ],
+              "additionalProperties": false,
+              "title": "StashApplyPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "StashPopReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "stash-drop"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "selector": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selector",
+                "message"
+              ],
+              "additionalProperties": false,
+              "title": "StashDropPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "StashDropReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "stash-branch"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "selector": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "selector",
+                "message",
+                "start"
+              ],
+              "additionalProperties": false,
+              "title": "StashBranchPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "StashBranchReviewed"
         }
       ]
     },
@@ -2816,6 +3025,12 @@
             "not-merge",
             "shallow",
             "merge-renormalize",
+            "nothing-to-stash",
+            "nothing-staged",
+            "not-stash-like",
+            "stash-duplicate",
+            "local-changes",
+            "staged-changes",
             "untracked-in-way",
             "not-empty",
             "file",
@@ -2823,6 +3038,9 @@
             "files-changed",
             "ignore-changed",
             "revert-changed",
+            "stash-changed",
+            "absent",
+            "missing-object",
             "binary",
             "encoding",
             "size",
@@ -3262,6 +3480,25 @@
               ],
               "additionalProperties": false,
               "title": "WorktreeRemovePlan"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "submodules": {
+                  "type": "boolean"
+                },
+                "ignoredReplaced": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "submodules",
+                "ignoredReplaced"
+              ],
+              "additionalProperties": false,
+              "title": "StashPushPlan"
             }
           ]
         },

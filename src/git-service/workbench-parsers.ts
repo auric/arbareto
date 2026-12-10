@@ -5,12 +5,14 @@
 
 import { isUtf8 } from "node:buffer";
 import type { ConfigScope } from "../contracts/envelope";
+import { REFLOG_SCAN_ENTRIES } from "../contracts/limits";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { latin1 } from "./read-steps";
 import { parseMaybeBool, urlHelper, type ConfigEntry } from "./trust";
 
 // Byte strings: `latin1` maps each byte to one code unit, so equal strings mean equal bytes.
-const decoded = (raw: string): { text: string; exact: boolean } => {
+type Decoded = { text: string; exact: boolean };
+const decoded = (raw: string): Decoded => {
   const bytes = Buffer.from(raw, "latin1");
   return { text: bytes.toString("utf8"), exact: isUtf8(bytes) };
 };
@@ -160,6 +162,53 @@ export function oidList(stdout: Uint8Array, objectFormat: ObjectFormat): string[
   return oids !== null && oids.every((oid) => isObjectId(oid, objectFormat)) ? oids : null;
 }
 
+// ---- Stash list (`stashListArgs`, feature 015 plan.md D3, data-model §1 and §2) ----
+
+export interface StashRecord {
+  oid: string;
+  position: number;
+  selector: string;
+  message: string;
+  invalidUtf8: boolean;
+  time: number;
+  parents: string[];
+  author: { name: string; email: string };
+}
+
+const STASH_POSITION = /^refs\/stash@\{(0|[1-9][0-9]*)\}$/;
+const DECIMAL = /^(0|[1-9][0-9]*)$/;
+
+// Eight fields per record, each ended by NUL. The read asks for REFLOG_SCAN_ENTRIES + 1 records, so more records break the grammar.
+// Research.md R2: `log -g` skips unreadable records, so only `%gD` gives the position that `stash drop` counts.
+export function parseStashList(stdout: Uint8Array, objectFormat: ObjectFormat): { entries: StashRecord[]; complete: boolean } | null {
+  const raw = latin1(stdout);
+  if (raw === "") return { entries: [], complete: true };
+  if (!raw.endsWith("\0")) return null;
+  const fields = raw.slice(0, -1).split("\0");
+  if (fields.length % 8 !== 0 || fields.length / 8 > REFLOG_SCAN_ENTRIES + 1) return null;
+  const entries: StashRecord[] = [];
+  for (let at = 0; at < fields.length; at += 8) {
+    const [oid, gD, gd, gs, ct, parents, an, ae] = fields.slice(at, at + 8) as [string, string, string, string, string, string, string, string];
+    const position = Number(STASH_POSITION.exec(gD)?.[1]);
+    const time = DECIMAL.test(ct) ? Number(ct) : NaN;
+    const parentList = parents === "" ? [] : parents.split(" ");
+    if (!isObjectId(oid, objectFormat) || !Number.isSafeInteger(position) || !Number.isSafeInteger(time) || gd === "" || !parentList.every((p) => isObjectId(p, objectFormat))) return null;
+    const [selector, message, name, email] = [gd, gs, an, ae].map(decoded) as [Decoded, Decoded, Decoded, Decoded];
+    entries.push({
+      oid,
+      position,
+      selector: selector.text,
+      message: message.text,
+      invalidUtf8: ![selector, message, name, email].every((d) => d.exact),
+      time,
+      parents: parentList,
+      author: { name: name.text, email: email.text },
+    });
+  }
+  const complete = entries.length <= REFLOG_SCAN_ENTRIES;
+  return { entries: complete ? entries : entries.slice(0, REFLOG_SCAN_ENTRIES), complete };
+}
+
 // ---- Rebase walk (`rebaseWalkArgs`, plan.md D6) ----
 
 export interface WalkCommit {
@@ -187,7 +236,7 @@ export function parseRebaseWalk(stdout: Uint8Array, objectFormat: ObjectFormat):
 
 // ---- Tracked status (`trackedStatusArgs` and `rebaseStatusArgs`, plan.md D3 and D6) ----
 
-const statusRecord = (kind: string, modes: number, oids: number, score: string, hex: number) => new RegExp(`^${kind} \\S\\S \\S{4}( [0-7]{6}){${modes}}( [0-9a-f]{${hex}}){${oids}}${score} [^]+$`);
+const statusRecord = (kind: string, modes: number, oids: number, score: string, hex: number) => new RegExp(`^${kind} \\S\\S \\S{4}(?: [0-7]{6}){${modes}}(?: [0-9a-f]{${hex}}){${oids}}${score} ([^]+)$`);
 const STATUS_RECORDS = new Map(
   (["sha1", "sha256"] as const).map((format) => {
     const hex = format === "sha1" ? 40 : 64;
@@ -197,30 +246,64 @@ const STATUS_RECORDS = new Map(
 
 // git-status(1) "Porcelain Format Version 2" with `-z`. A `2` record has one more NUL field, the original path.
 // Header lines start with `# ` and come before the entries. Parsers ignore headers they do not know, such as `# stash <n>` of `status.showStash`.
-// `untrackedRecords`: the read lists untracked files, so `? <path>` records count in `untracked`. Otherwise such a record breaks the grammar.
-function statusCounts(stdout: Uint8Array, objectFormat: ObjectFormat, untrackedRecords: boolean): { records: number; unmerged: number; untracked: number } | null {
+// `untrackedRecords`: the read lists untracked files, so `? <path>` records are valid. Otherwise such a record breaks the grammar.
+export interface StatusRecord {
+  kind: "1" | "2" | "u" | "?";
+  // Byte strings. The `record` of a `2` record holds NUL and the original path after the record.
+  path: string;
+  record: string;
+}
+
+export function statusRecords(stdout: Uint8Array, objectFormat: ObjectFormat, untrackedRecords: boolean): StatusRecord[] | null {
   const raw = latin1(stdout);
-  if (raw === "") return { records: 0, unmerged: 0, untracked: 0 };
+  if (raw === "") return [];
   if (!raw.endsWith("\0")) return null;
-  const { ordinary, renamed, unmerged: conflict } = STATUS_RECORDS.get(objectFormat)!;
+  const { ordinary, renamed, unmerged } = STATUS_RECORDS.get(objectFormat)!;
   const fields = raw.slice(0, -1).split("\0");
-  let records = 0;
-  let unmerged = 0;
-  let untracked = 0;
+  const records: StatusRecord[] = [];
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i]!;
-    if (/^# [^ ]/.test(field) && records === 0 && untracked === 0) continue;
+    if (/^# [^ ]/.test(field) && records.length === 0) continue;
     if (untrackedRecords && /^\? [^]+$/.test(field)) {
-      untracked++;
+      records.push({ kind: "?", path: field.slice(2), record: field });
       continue;
     }
-    if (renamed.test(field)) {
-      if (++i >= fields.length) return null;
-    } else if (conflict.test(field)) unmerged++;
-    else if (!ordinary.test(field)) return null;
-    records++;
+    const match = renamed.exec(field) ?? unmerged.exec(field) ?? ordinary.exec(field);
+    if (match === null) return null;
+    const kind = field[0] as "1" | "2" | "u";
+    if (kind === "2" && ++i >= fields.length) return null;
+    records.push({ kind, path: match[1]!, record: kind === "2" ? `${field}\0${fields[i]}` : field });
   }
-  return { records, unmerged, untracked };
+  return records;
+}
+
+const gitlinkOrAbsent = (mode: string) => mode === "000000" || mode === "160000";
+
+// Plan.md D4 steps 2 and 4. git-status(1): a `1` or `2` record holds `XY <sub> <mH> <mI> <mW>`. The `<sub>` letter does not decide.
+// `outOfScope`: `builtin/stash.c` `check_changes` skips the record (research.md R4e). `submodules`: out of scope with `<mW>` 160000.
+// `staged`: `X` other than `.`, a staged gitlink included, because `stash_staged` does not skip it.
+export function statusCounts(stdout: Uint8Array, objectFormat: ObjectFormat, untrackedRecords: boolean): { records: number; unmerged: number; untracked: number; outOfScope: number; submodules: number; staged: number } | null {
+  const list = statusRecords(stdout, objectFormat, untrackedRecords);
+  if (list === null) return null;
+  const counts = { records: 0, unmerged: 0, untracked: 0, outOfScope: 0, submodules: 0, staged: 0 };
+  for (const { kind, record } of list) {
+    if (kind === "?") {
+      counts.untracked++;
+      continue;
+    }
+    counts.records++;
+    if (record[2] !== ".") counts.staged++;
+    if (kind === "u") {
+      counts.unmerged++;
+      continue;
+    }
+    const [, xy, , mH, mI, mW] = record.split(" ", 6) as [string, string, string, string, string, string];
+    if ((xy[0] === "." || (gitlinkOrAbsent(mH) && gitlinkOrAbsent(mI))) && (xy[1] === "." || mI === "160000")) {
+      counts.outOfScope++;
+      if (mW === "160000") counts.submodules++;
+    }
+  }
+  return counts;
 }
 
 // Without untracked entries (plan.md D3 and D6).

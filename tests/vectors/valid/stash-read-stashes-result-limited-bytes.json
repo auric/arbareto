@@ -1,0 +1,5 @@
+{
+  "schema": "read-stashes-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"STASH_LISTING_BYTES\"}"
+}

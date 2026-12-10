@@ -10,7 +10,7 @@ import { tagNameRefusal } from "../../contracts/tag-name";
 import { useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText } from "../branches/texts";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
 import { ConfirmPopover } from "../components/confirm-popover";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { TEXTS } from "../integrate/texts";
@@ -57,6 +57,8 @@ export type CommitActionsOptions = {
   workbench: Pick<Workbench, "ended">;
   /** The 004 actions that the menu reuses (plan D2). */
   branches: { checkout(oid: string, anchor: Element | null): void; create(start: string | null, anchor: Element | null, commit: boolean): void };
+  /** Feature 015 plan.md D10 and M3: the stash group of the row, or null. `done` closes the menu; `starts` hands the focus to the overlay. */
+  stashGroup?(oid: string, anchor: Element, done: (starts: boolean) => void): ActionGroup | null;
   askTrust?: AskTrust;
 };
 
@@ -67,7 +69,7 @@ const invalid = { requestId: "", state: "rejected", code: "INVALID_REQUEST" } as
 const BLANK = /^[ \t\n\r]*$/;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, askTrust }: CommitActionsOptions) {
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, askTrust }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; merge: boolean; pointerX: number | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
@@ -135,7 +137,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     };
   }
 
-  function groups(m: NonNullable<typeof menu>, copy: (text: string) => void): ActionItem[][] {
+  function groups(m: NonNullable<typeof menu>, copy: (text: string) => void): ActionGroup[] {
     const r = reasons(m.oid);
     const item = (label: string, icon: IconSvgElement, reason: string | null, start: () => void, keys?: ActionItem["keys"]): ActionItem => ({
       label,
@@ -149,6 +151,10 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         if (reason === null) start();
       },
     });
+    const stash = stashGroup?.(m.oid, m.anchor, (starts) => {
+      handoff.current = starts;
+      setMenu(null);
+    });
     return [
       [
         item(ITEM_CHECKOUT, GitCommitIcon, r.checkout, () => branches.checkout(m.oid, m.anchor)),
@@ -158,6 +164,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
       [item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
       [{ label: ITEM_COPY, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(m.oid)) }],
+      // Mockup board 09: the stash group follows the 010 items.
+      ...(stash === null || stash === undefined ? [] : [stash]),
     ];
   }
 
@@ -268,7 +276,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
 
   const overlays = (
     <>
-      {menu === null ? null : <CommitMenu label={MENU_NAME(menu.oid)} groups={(copy) => groups(menu, copy)} anchor={menu.anchor} pointerX={menu.pointerX} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />}
+      {menu === null ? null : <RowMenu label={MENU_NAME(menu.oid)} side="bottom" groups={(copy) => groups(menu, copy)} anchor={menu.anchor} pointerX={menu.pointerX} byKey={menu.byKey} handoff={handoff} onClose={() => setMenu(null)} />}
       {overlay?.kind === "tag" ? <TagPopover o={overlay} field={field} fieldRef={fieldRef} finalFocus={focusList(overlay.anchor)} onChange={setOverlay} onConfirm={() => confirmTag(overlay)} onCancel={close} /> : null}
       {overlay?.kind === "reset" ? (
         <ResetPopover
@@ -339,16 +347,16 @@ function pickRefusal(response: BridgeResponse, pick: boolean, branch: string): s
   return refusalText(response, branch);
 }
 
-/** The menu reads the copy helper inside the `CopyFailed` provider of the window. */
-function CommitMenu({ label, groups, anchor, pointerX, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionItem[][]; anchor: Element; pointerX: number | null; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
+/** The row menu of a list (History, Stashes group). The menu reads the copy helper inside the `CopyFailed` provider of the window. */
+export function RowMenu({ label, groups, anchor, pointerX = null, side, byKey, handoff, onClose }: { label: string; groups(copy: (text: string) => void): ActionGroup[]; anchor: Element; pointerX?: number | null; side?: "bottom"; byKey: boolean; handoff: RefObject<boolean>; onClose(): void }) {
   const copy = useCopy();
   // Mockup default 2: a right-click anchors the menu below the row at the pointer x. A key anchors it below the row start.
   const at = useMemo(() => (pointerX === null ? anchor : { contextElement: anchor, getBoundingClientRect: () => { const row = anchor.getBoundingClientRect(); return new DOMRect(pointerX, row.top, 0, row.height); } }), [anchor, pointerX]);
   // Mockup default 3: a menu with an unavailable item has width 320, so each reason wraps below its label.
   const items = groups(copy);
-  const reasoned = items.some((group) => group.some((item) => item.reason != null));
+  const reasoned = items.some((group) => ("items" in group ? group.items : group).some((item) => item.reason != null));
   // The option is no focus target under aria-activedescendant, so the focus goes back to its list.
-  return <ActionMenu label={label} groups={items} open anchor={at} side="bottom" width={reasoned ? 320 : undefined} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor.closest<HTMLElement>('[role="listbox"]') ?? true))} onOpenChange={(next) => void (next || onClose())} />;
+  return <ActionMenu label={label} groups={items} open anchor={at} side={side} width={reasoned ? 320 : undefined} byKey={byKey} finalFocus={() => (handoff.current ? false : (anchor.closest<HTMLElement>('[role="listbox"]') ?? true))} onOpenChange={(next) => void (next || onClose())} />;
 }
 
 type PopoverParts = { field: RefObject<HTMLElement | null>; fieldRef(element: HTMLElement | null): void; finalFocus(): HTMLElement | boolean; onCancel(): void; onConfirm(): void };

@@ -17,7 +17,11 @@ import { hasPromisor, OBJECT_MISSING_REMEDY } from "./status";
 import type { Trust, TrustListing } from "./trust";
 
 export type InspectionOutcome = { result: "succeeded" | "limited" | "failed"; code?: ErrorCode; value?: unknown } | { result: "canceled" } | { result: "deadline" };
-export type InspectionTarget = { operationId: string; signal: AbortSignal; workspace: Workspace; installation: ReadInstallation };
+// `noReplace`: feature 015 plan.md D3. A stash listing reads the real objects, as `stash apply` does.
+export type InspectionTarget = { operationId: string; signal: AbortSignal; workspace: Workspace; installation: ReadInstallation; noReplace?: boolean };
+
+// The runner takes `--no-lazy-fetch` as the first argument.
+export const argsOf = (t: InspectionTarget, args: string[]): string[] => (t.noReplace === true ? [args[0]!, "--no-replace-objects", ...args.slice(1)] : args);
 
 export type FileKind = "file" | "link" | "submodule";
 type RawStatus = "A" | "D" | "M" | "R" | "T";
@@ -322,6 +326,7 @@ export interface Listing {
   offsets: Uint32Array;
   // Feature 012 contract Δ3, Δ5, and Δ8: the patch section of the last `readCommitFile` of the listing, by its `fileId`. Null: that read sent no patch.
   shown: Map<number, Shown>;
+  noReplace: boolean;
 }
 
 export interface Shown {
@@ -336,6 +341,7 @@ export interface CommitTarget {
   parents: readonly string[];
   // The view shallow set holds the commit.
   shallow: boolean;
+  noReplace?: boolean;
 }
 
 export interface CommitChangesOptions {
@@ -355,7 +361,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
   };
 
   async function step(t: InspectionTarget, args: string[], out: Collector, input?: Uint8Array): Promise<GitExit> {
-    const s = await runRead(runner, t, args, out, input);
+    const s = await runRead(runner, t, argsOf(t, args), out, input);
     if (t.signal.aborted) throw new Stop({ result: "canceled" });
     if ("refused" in s) throw fail(s.refused);
     if (s.exit.deadline !== undefined) throw new Stop({ result: "deadline" });
@@ -393,9 +399,11 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
 
   async function readCommitChanges(t: InspectionTarget, target: CommitTarget, parent: number): Promise<InspectionOutcome> {
     const w = t.workspace;
+    const noReplace = target.noReplace === true;
+    if (noReplace) t = { ...t, noReplace };
     drop(target.viewId);
     try {
-      const listing: Omit<Listing, "base" | "raw" | "offsets"> = { changesId: crypto.randomUUID(), repositoryId: w.repositoryId, viewId: target.viewId, oid: target.oid, parent, parents: target.parents.length, objectFormat: w.objectFormat, shown: new Map() };
+      const listing: Omit<Listing, "base" | "raw" | "offsets"> = { changesId: crypto.randomUUID(), repositoryId: w.repositoryId, viewId: target.viewId, oid: target.oid, parent, parents: target.parents.length, objectFormat: w.objectFormat, shown: new Map(), noReplace };
       const parents = [...target.parents];
       const value = (base: object, files: unknown[], completeness: object) => ({ changesId: listing.changesId, viewId: target.viewId, oid: target.oid, parents, base, files, completeness });
       // Plan.md D3 step 3: a root that the view shallow set holds runs no command.
@@ -500,6 +508,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     const found = entryOf(changesId, fileId);
     if ("refused" in found) return { result: "failed", code: found.refused };
     const { listing, entry } = found;
+    if (listing.noReplace) t = { ...t, noReplace: true };
     const facts = factsOf(entry);
     // Feature 012 contract Δ3 and Δ5: each read gives a new `patchId` and drops every retained patch of the listing first. A read without a result value leaves none.
     listing.shown.clear();

@@ -53,6 +53,8 @@ export type WorkbenchContext = PublishContext & {
   comparisons: Pick<ComparisonReader, "get">;
   commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
+  // Feature 015 plan.md D8: the in-process observer right before a stash removal step. Production passes none.
+  stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
 };
 
 // Contract Δ3 "Every review reads": the HEAD capture, the operation markers, and the trust listing.
@@ -144,7 +146,14 @@ const classOf = (action: string): "workbench" | "mergetool" | null => (CLASSLESS
 const REPOSITORY_GATE = { trustGate: "repository" } as const;
 // Feature 005 contract Δ9 `STALE_REVIEW` reasons of each action.
 // Feature 008 contract Δ9: `revert-changed`.
-const STALE_REASONS: Readonly<Record<string, string>> = { delete: "files-changed", "ignore-save": "ignore-changed", ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])) };
+// Feature 015 contract Δ9 and plan.md D2: `stash-changed`.
+const STASH_ACTIONS: readonly WorkbenchAction[] = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"];
+const STALE_REASONS: Readonly<Record<string, string>> = {
+  delete: "files-changed",
+  "ignore-save": "ignore-changed",
+  ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])),
+  ...Object.fromEntries(STASH_ACTIONS.map((a) => [a, "stash-changed"])),
+};
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
 // It also keeps the run result in RunWorkbenchResult, which has no form for a review refusal value.
@@ -228,12 +237,20 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
   now?: () => number;
   // Test seam only. Production never sets it.
   revertCheckpoint?: WorkbenchContext["revertCheckpoint"];
+  // Test seam only. Production never sets it.
+  stashCheckpoint?: WorkbenchContext["stashCheckpoint"];
 }
 
 export function createWorkbench(o: WorkbenchOptions) {
   const { registry } = o;
   const now = o.now ?? (() => performance.now());
-  const sources = { reader: o.reader, comparisons: o.comparisons, commits: o.commits, ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }) };
+  const sources = {
+    reader: o.reader,
+    comparisons: o.comparisons,
+    commits: o.commits,
+    ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }),
+    ...(o.stashCheckpoint === undefined ? {} : { stashCheckpoint: o.stashCheckpoint }),
+  };
   const tokens = new Map<string, Issued>();
 
   // Contract §9 acceptance order: a consumed token answers the repeat before any other check. So does a token in use by another run.
@@ -283,14 +300,17 @@ export function createWorkbench(o: WorkbenchOptions) {
     const factsChanged = Object.hasOwn(STALE_REASONS, action) ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } } : { code: "STALE_REVIEW" as const };
     if ("refused" in again) {
       if (again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED") return { code: again.refused, result: again.result };
-      if (again.refused === "CONFLICTED") return { code: "CONFLICTED", result: again.result };
+      // Feature 015 contract Δ3: a stash lock at the run start gives LOCKED, as the review does.
+      if (again.refused === "CONFLICTED" || again.refused === "LOCKED") return { code: again.refused, result: again.result };
       if (Object.hasOwn(FACT_REFUSALS, action)) return FACT_REFUSALS[action]!.includes(again.refused) ? factsChanged : { code: again.refused, ...(again.result === undefined ? {} : { result: again.result }) };
       return factsChanged;
     }
     if ((e.trust.required || required(action, again.common.listing)) && again.common.listing.fingerprint !== e.trust.fingerprint) return { code: "TRUST_CHANGED", result: REPOSITORY_GATE };
-    const same = generation === e.generation && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
+    // Feature 015 plan.md D2: each stash bound holds its exact facts, and a concurrent stash push rewrites the index. So a stash run compares no generation.
+    const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
-    if (!same) return REVERTS.has(action) ? factsChanged : { code: "STALE_REVIEW" };
+    // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 

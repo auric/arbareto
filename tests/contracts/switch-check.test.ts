@@ -269,6 +269,11 @@ describe("assume-unchanged entries", () => {
     expect(assumedOf(raw(utf8("h ä b.txt\0")))).toEqual([utf8("ä b.txt")]);
   });
 
+  // Feature 015 research.md R18 M2-i: the stash parent-3 check also takes the skip-worktree entries (`S`, `s`).
+  test("marks hsmS give each lowercase entry and each S entry", () => {
+    expect(assumedOf(raw("H a.txt\0h p.txt\0S s.txt\0s both.txt\0M u.txt\0m v.txt\0"), "hsmS")).toEqual(["p.txt", "s.txt", "both.txt", "v.txt"]);
+  });
+
   test("another tag, a missing space or path, or a missing NUL is malformed", () => {
     for (const out of ["R a\0", "C a\0", "K a\0", "? a\0", "! a\0", "U a\0", "Ha\0", "h \0", "h\0", "h a", "hh a\0"]) expect({ out, r: assumedOf(raw(out)) }).toEqual({ out, r: "malformed" });
   });

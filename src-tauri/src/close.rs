@@ -129,6 +129,12 @@ pub enum Mutation {
     RevertCommit,
     // Feature 011 contract Δ6.
     DeleteRemoteBranch,
+    // Feature 015 contract Δ1.
+    StashPush,
+    StashApply,
+    StashPop,
+    StashDrop,
+    StashBranch,
 }
 
 impl Mutation {
@@ -189,6 +195,11 @@ impl Mutation {
                 A::CreateTag => Mutation::CreateTag,
                 A::CherryPick => Mutation::CherryPick,
                 A::RevertCommit => Mutation::RevertCommit,
+                A::StashPush => Mutation::StashPush,
+                A::StashApply => Mutation::StashApply,
+                A::StashPop => Mutation::StashPop,
+                A::StashDrop => Mutation::StashDrop,
+                A::StashBranch => Mutation::StashBranch,
                 _ => return None,
             },
             _ => return None,
@@ -234,7 +245,12 @@ impl Mutation {
             | M::Reset
             | M::CreateTag
             | M::CherryPick
-            | M::RevertCommit => StartedKind::Workbench,
+            | M::RevertCommit
+            | M::StashPush
+            | M::StashApply
+            | M::StashPop
+            | M::StashDrop
+            | M::StashBranch => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -284,6 +300,11 @@ impl Mutation {
             Mutation::CherryPick => "Cherry-pick",
             Mutation::RevertCommit => "Revert commit",
             Mutation::DeleteRemoteBranch => "Delete remote branch",
+            Mutation::StashPush => "Stash changes",
+            Mutation::StashApply => "Apply stash",
+            Mutation::StashPop => "Pop stash",
+            Mutation::StashDrop => "Drop stash",
+            Mutation::StashBranch => "Create branch from stash",
         }
     }
 }
@@ -691,6 +712,12 @@ mod tests {
             (A::CreateTag, "Create tag"),
             (A::CherryPick, "Cherry-pick"),
             (A::RevertCommit, "Revert commit"),
+            // Feature 015 contract Δ1 and plan.md D13.
+            (A::StashPush, "Stash changes"),
+            (A::StashApply, "Apply stash"),
+            (A::StashPop, "Pop stash"),
+            (A::StashDrop, "Drop stash"),
+            (A::StashBranch, "Create branch from stash"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

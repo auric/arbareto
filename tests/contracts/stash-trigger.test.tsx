@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 015 T059: the `readStashes` trigger (plan.md D3), the list after a failed read (decisions gap 6), the push selector (plan.md D4, D11), and plan.md O-5.
+
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import type { WorkspaceSnapshot } from "../../src/contracts/envelope";
+import type { BridgeResponse } from "../../src/frontend/bridge";
+import { createRequests } from "../../src/frontend/state/requests";
+import { registerDom } from "../dom";
+import { printOrigin } from "../origin";
+import { fixtureId } from "./bridge-contract";
+import { TOKEN } from "./commit-menu-fake";
+import { statusBar } from "./commit-fake";
+import { stubLayout } from "./history-fake";
+import { answer, button, click, createWorld, mountWorkbench, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
+
+printOrigin("../../src/frontend/state/requests.ts", import.meta.dir);
+printOrigin("../../src/frontend/stash/StashPanel.tsx", import.meta.dir);
+printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+registerDom();
+const workbench = await import("../../src/frontend/app/Workbench");
+
+let restoreLayout: () => void = () => {};
+beforeAll(() => void (restoreLayout = stubLayout(800)));
+afterAll(() => restoreLayout());
+afterEach(async () => {
+  await unmountAll();
+});
+
+const REPOSITORY = crypto.randomUUID();
+const VIEWS = { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) };
+const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
+const W1 = "f0f0f0f0f0f0".padEnd(40, "8");
+const NEW = "c41d7a2e9f03".padEnd(40, "4");
+const PARENT = "a".repeat(40);
+const author = { name: "A", email: "a@example.invalid" };
+const entry = (oid: string, position: number) => ({ oid, position, selector: `stash@{${position}}`, message: `Entry ${position}`, invalidUtf8: false, time: 1_700_000_000, parents: [PARENT, PARENT], author });
+const list = (...oids: string[]) => ({ entries: oids.map((oid, i) => entry(oid, i)), complete: true, views: VIEWS });
+const reply = (state: string, result: unknown, code?: string) => ({ requestId: "r", state, ...(code === undefined ? {} : { code }), result }) as BridgeResponse;
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+// ---- The request store alone ----
+
+type Call = { operation: string; resolve(response: BridgeResponse): void };
+function store() {
+  const calls: Call[] = [];
+  const record = (operation: string) => new Promise<BridgeResponse>((resolve) => calls.push({ operation, resolve }));
+  const requests = createRequests({
+    bridge: {
+      restoreWorkspace: () => record("restoreWorkspace"),
+      readWorkspace: () => record("readWorkspace"),
+      readEntries: () => record("readEntries"),
+      readRefs: () => record("readRefs"),
+      readStashes: () => record("readStashes"),
+      readComparison: () => record("readComparison"),
+      cancel: () => record("cancel"),
+    },
+    clock: { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {} },
+    focus: { hasFocus: () => false, subscribe: () => () => {} },
+  });
+  const of = (operation: string) => calls.filter((c) => c.operation === operation);
+  async function resolve(call: Call | undefined, response: BridgeResponse) {
+    if (call === undefined) throw new Error("no call");
+    call.resolve(response);
+    await flush();
+  }
+  requests.open({ repositoryId: REPOSITORY, generation: 1, worktreeKey: "e".repeat(64) });
+  return { requests, of, resolve };
+}
+const snapshot = { generation: 1, snapshotId: crypto.randomUUID(), readKind: "full", head: { state: "branch", target: "refs/heads/main", oid: PARENT }, location: { kind: "native" }, recoveryState: "ready", cursor: null, entries: [] } as unknown as WorkspaceSnapshot;
+const refs = (stash: boolean) => ({
+  generation: 1,
+  refs: stash ? [{ kind: "stash", name: "stash", invalidUtf8: false, objectId: W0, objectType: "commit", peeledId: null, peeledType: null, symref: null, upstream: null, upstreamPresent: false, commitId: W0 }] : [],
+  refsDigest: "d".repeat(64),
+  current: null,
+  completeness: { state: "complete" },
+});
+/** Opens, answers the open `readStashes` with `open`, and answers the first full read. Returns the `readRefs` call. */
+async function opened(open: BridgeResponse) {
+  const s = store();
+  expect(s.of("readStashes")).toHaveLength(1);
+  await s.resolve(s.of("readStashes")[0], open);
+  await s.resolve(s.of("readWorkspace")[0], reply("succeeded", snapshot));
+  expect(s.of("readRefs")).toHaveLength(1);
+  return s;
+}
+
+describe("readStashes trigger (plan.md D3)", () => {
+  test("a repository open starts readStashes", () => {
+    const s = store();
+    expect(s.of("readStashes")).toHaveLength(1);
+  });
+
+  test("a readRefs result with refs/stash starts readStashes", async () => {
+    const s = await opened(reply("succeeded", list()));
+    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
+    expect(s.of("readStashes")).toHaveLength(2);
+  });
+
+  test("a readRefs result without refs/stash after a non-empty list starts readStashes; after an empty list it starts none", async () => {
+    const full = await opened(reply("succeeded", list(W0)));
+    await full.resolve(full.of("readRefs")[0], reply("succeeded", refs(false)));
+    expect(full.of("readStashes")).toHaveLength(2);
+    const empty = await opened(reply("succeeded", list()));
+    await empty.resolve(empty.of("readRefs")[0], reply("succeeded", refs(false)));
+    expect(empty.of("readStashes")).toHaveLength(1);
+  });
+
+  test("a readRefs result without refs/stash starts readStashes while no list has loaded; after the empty list it starts none", async () => {
+    const s = await opened(reply("failed", undefined, "TRUST_REQUIRED"));
+    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(false)));
+    expect(s.of("readStashes")).toHaveLength(2);
+    await s.resolve(s.of("readStashes")[1], reply("succeeded", list()));
+    expect(s.requests.state().stashes?.entries).toEqual([]);
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(false)));
+    expect(s.of("readStashes")).toHaveLength(2);
+  });
+
+  test("a newer read supersedes an older one: the older response shows nothing, also when it ends last", async () => {
+    const s = await opened(reply("succeeded", list(W0)));
+    s.requests.refresh();
+    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
+    expect(s.of("readStashes")).toHaveLength(3);
+    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(W1)));
+    await s.resolve(s.of("readStashes")[1], reply("succeeded", list(NEW)));
+    expect(s.requests.state().stashes?.entries.map((e) => e.oid)).toEqual([W1]);
+  });
+});
+
+describe("a failed readStashes (decisions gap 6)", () => {
+  test("a failed, limited, or canceled read keeps the last list", async () => {
+    const s = await opened(reply("succeeded", list(W0)));
+    const shown = s.requests.state().stashes;
+    for (const [k, response] of [reply("failed", undefined, "GIT_FAILED"), reply("limited", { reason: "STASH_LISTING_BYTES" }, "OUTPUT_LIMIT"), reply("canceled", undefined)].entries()) {
+      await s.resolve(s.of("readRefs")[k], reply("succeeded", refs(true)));
+      await s.resolve(s.of("readStashes").at(-1), response);
+      expect(s.requests.state().stashes).toBe(shown);
+      s.requests.refresh();
+      await s.resolve(s.of("readWorkspace").at(-1), reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    }
+  });
+
+  test("without a list, the failure holds the OUTPUT_LIMIT reason or the code; a canceled read sets none, and a later list clears it", async () => {
+    const limited = await opened(reply("limited", { reason: "STASH_LISTING_BYTES" }, "OUTPUT_LIMIT"));
+    expect([limited.requests.state().stashes, limited.requests.state().stashesFailure]).toEqual([null, "STASH_LISTING_BYTES"]);
+    await limited.resolve(limited.of("readRefs")[0], reply("succeeded", refs(true)));
+    await limited.resolve(limited.of("readStashes")[1], reply("succeeded", list(W0)));
+    expect(limited.requests.state().stashesFailure).toBeNull();
+    const failed = await opened(reply("failed", undefined, "GIT_FAILED"));
+    expect(failed.requests.state().stashesFailure).toBe("GIT_FAILED");
+    const canceled = await opened(reply("canceled", undefined));
+    expect(canceled.requests.state().stashesFailure).toBeNull();
+  });
+});
+
+describe("stashesAfter (plan.md D4)", () => {
+  test("a read sent before the call does not decide; the next read after it gives its list, and a failed read gives null", async () => {
+    const s = store();
+    const late = s.requests.stashesAfter();
+    let first: unknown = "pending";
+    void late.then((value) => void (first = value));
+    await s.resolve(s.of("readStashes")[0], reply("succeeded", list(W0)));
+    expect(first).toBe("pending");
+    await s.resolve(s.of("readWorkspace")[0], reply("succeeded", snapshot));
+    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
+    await s.resolve(s.of("readStashes")[1], reply("succeeded", list(NEW, W0)));
+    expect(((await late) as { entries: { oid: string }[] }).entries.map((e) => e.oid)).toEqual([NEW, W0]);
+    const failed = s.requests.stashesAfter();
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
+    await s.resolve(s.of("readStashes")[2], reply("failed", undefined, "GIT_FAILED"));
+    expect(await failed).toBeNull();
+  });
+
+  test("another repository open resolves a waiter with null", async () => {
+    const s = store();
+    const waiting = s.requests.stashesAfter();
+    s.requests.open({ repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) });
+    expect(await waiting).toBeNull();
+  });
+});
+
+describe("service restart (contract §8 \"Service restart\"; plan.md D3)", () => {
+  test("a restart clears the list, so a refused open read of another worktree reads again after readRefs", async () => {
+    const s = await opened(reply("succeeded", list()));
+    s.requests.serviceSession();
+    expect(s.requests.state().stashes).toBeNull();
+    await s.resolve(s.of("restoreWorkspace")[0], reply("succeeded", { repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) }));
+    expect(s.of("readStashes")).toHaveLength(2);
+    await s.resolve(s.of("readStashes")[1], reply("failed", undefined, "TRUST_REQUIRED"));
+    await s.resolve(s.of("readWorkspace").at(-1), reply("succeeded", snapshot));
+    await s.resolve(s.of("readRefs").at(-1), reply("succeeded", refs(false)));
+    expect(s.of("readStashes")).toHaveLength(3);
+  });
+});
+
+// ---- The Workbench (plan.md D4, D11, O-5) ----
+
+const STASHED = `Stashed as stash@{0} (${NEW.slice(0, 12)}).`;
+const COMPLETED = "Stash changes completed";
+
+/** Mounts with the stash list `oids`, opens the Stash panel, and runs Stash. The run stays pending. */
+async function pushed(world: World, shown: { oids: string[] }) {
+  world.answers.readStashes = () => succeeded(list(...shown.oids));
+  const double = await mountWorkbench(workbench, world);
+  await click(button("Stash changes"));
+  const review = (action = "stash-push") => succeeded({ action, plan: { submodules: false, ignoredReplaced: 0 }, workbenchToken: TOKEN });
+  await answer(double.pending("reviewWorkbench"), review());
+  await click(button("Stash (Ctrl+Enter)"));
+  await answer(double.pending("reviewWorkbench"), review());
+  if (double.pending("runWorkbench") === undefined) throw new Error("no runWorkbench call");
+  return double;
+}
+const runResult = () => succeeded({ action: "stash-push", created: NEW, workingUnchanged: true, remaining: { submodules: 0 } });
+
+describe("Stash outcome selector (plan.md D4, D11; review MED 3)", () => {
+  test("after the run, the first readStashes result that lists the new entry names it in the status line", async () => {
+    const world = createWorld();
+    const shown = { oids: [W0] };
+    const double = await pushed(world, shown);
+    const reads = double.count("readStashes");
+    shown.oids = [NEW, W0];
+    await answer(double.pending("runWorkbench"), runResult());
+    await settle();
+    expect(double.count("readStashes")).toBeGreaterThan(reads);
+    expect(statusBar()).toContain(STASHED);
+  });
+
+  test("a failed readStashes after the run keeps the completed line", async () => {
+    const world = createWorld();
+    const double = await pushed(world, { oids: [W0] });
+    world.answers.readStashes = () => ({ requestId: "r", operationId: fixtureId(0x15fe), state: "failed", code: "GIT_FAILED" });
+    await answer(double.pending("runWorkbench"), runResult());
+    await settle();
+    expect(statusBar()).toContain(COMPLETED);
+    expect(statusBar()).not.toContain("Stashed as");
+  });
+
+  test("a readStashes result without the new entry keeps the completed line", async () => {
+    const world = createWorld();
+    const double = await pushed(world, { oids: [W0] });
+    await answer(double.pending("runWorkbench"), runResult());
+    await settle();
+    expect(statusBar()).toContain(COMPLETED);
+    expect(statusBar()).not.toContain("Stashed as");
+  });
+});
+
+describe("an open read refused before the trust approval (plan.md D3)", () => {
+  test("a readRefs result without refs/stash reads again, and the group shows the empty text", async () => {
+    const world = createWorld();
+    let sent = 0;
+    world.answers.readStashes = () => (++sent === 1 ? { requestId: "r", operationId: fixtureId(0x15fd), state: "failed", code: "TRUST_REQUIRED" } : succeeded(list()));
+    const double = await mountWorkbench(workbench, world);
+    await settle();
+    // The constrained profile shows the references only after this toggle (pattern `stash-ui.test.tsx`).
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
+    expect(double.count("readRefs")).toBeGreaterThan(0);
+    expect(double.count("readStashes")).toBeGreaterThan(1);
+    expect(text()).toContain("No stash entries");
+  });
+});
+
+describe("plan.md O-5", () => {
+  test("after an in-app stash outcome, History opens again and shows no References changed notice", async () => {
+    const world = createWorld();
+    const shown = { oids: [W0] };
+    const double = await pushed(world, shown);
+    const opens = double.count("openHistory");
+    // The push moves refs/stash, so the refs digest changes.
+    world.refsDigest = "e".repeat(64);
+    shown.oids = [NEW, W0];
+    await answer(double.pending("runWorkbench"), runResult());
+    await settle();
+    expect(double.count("openHistory")).toBe(opens + 1);
+    expect(double.count("readRefs")).toBeGreaterThan(1);
+    expect(text()).not.toContain("References changed.");
+  });
+});

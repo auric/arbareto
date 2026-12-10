@@ -74,6 +74,12 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "history-cherry-pick-files": null,
   "history-reset-to-commit-files": null,
   "history-cherry-pick-lines": null,
+  // Feature 015 contract Δ7.
+  "stash-push": "stash",
+  "stash-apply": "stash",
+  "stash-pop": "stash",
+  "stash-drop": "stash",
+  "stash-branch": "stash",
 };
 
 /**

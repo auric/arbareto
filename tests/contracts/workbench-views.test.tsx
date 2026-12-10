@@ -592,6 +592,37 @@ describe("confirm popover (plan.md D15)", () => {
     await press(document.activeElement!, "Escape");
     expect(log).toEqual(["confirm", "cancel"]);
   });
+
+  test("Cancel, Escape, and an outside press each call onCancel exactly once", async () => {
+    for (const close of ["click", "escape", "outside"] as const) {
+      const log: string[] = [];
+      await render(<Confirm log={log} />);
+      const dialog = document.querySelector('[role="dialog"]')!;
+      if (close === "click") await click(button("Cancel", dialog));
+      else if (close === "escape") await press(document.activeElement!, "Escape");
+      else {
+        await act(async () => {
+          for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) document.body.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
+        });
+        await settle();
+      }
+      expect([close, log]).toEqual([close, ["cancel"]]);
+      for (const unmount of roots.splice(0)) await unmount();
+    }
+  });
+
+  test("the focus stays inside: the guard after the last button moves the focus to Cancel, and the page outside is hidden", async () => {
+    await render(<Confirm log={[]} />);
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    // Base UI 1.9 FloatingFocusManager: only in the modal mode does the guard after the popup move the focus to the first tabbable element.
+    const after = dialog.nextElementSibling as HTMLElement;
+    expect(after.hasAttribute("data-base-ui-focus-guard")).toBe(true);
+    await act(async () => button("Switch", dialog).focus());
+    await act(async () => after.focus());
+    await settle();
+    expect(document.activeElement).toBe(button("Cancel", dialog));
+    expect(button("feature/login").closest('[aria-hidden="true"]')).not.toBeNull();
+  });
 });
 
 describe("docked panel (plan.md D15)", () => {

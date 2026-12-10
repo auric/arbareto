@@ -423,7 +423,11 @@ pub fn progress(value: &Value) -> bool {
                 | P::CherryPick
                 | P::RevertCommit
                 // Feature 011 contract Δ2.
-                | P::SyncDeleteLocal,
+                | P::SyncDeleteLocal
+                // Feature 015 contract Δ2.
+                | P::StashPush
+                | P::StashApply
+                | P::StashDrop,
             ) => Some(&[]),
             _ => None,
         };
@@ -1440,7 +1444,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 46] = [
+    const NOT_READ: [&str; 47] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1491,6 +1495,8 @@ mod tests {
         "open-licence-link-result",
         // Feature 007 contracts/release.md §5. The shell writes the `openReleaseLink` result and never reads it.
         "open-release-link-result",
+        // Feature 015 contract Δ1.
+        "read-stashes-result",
     ];
 
     /// The result of the shell code path for one vector. `None`: the shell reads no value of that schema.
@@ -1663,9 +1669,10 @@ mod tests {
         // Feature 010 T003 adds 5 `mutation-request` and 8 `progress` vectors (contract Δ10).
         // Feature 005 T115 adds the 2 `run` vectors of the `script` value `submoduleWork` (contract Δ10).
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
+        // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
         assert_eq!(
             checked,
-            if cfg!(windows) { 286 } else { 281 },
+            if cfg!(windows) { 289 } else { 284 },
             "shell-read vectors"
         );
     }
@@ -2318,6 +2325,10 @@ mod tests {
             "revert-commit",
             // Feature 011 contract Δ2.
             "sync-delete-local",
+            // Feature 015 contract Δ2.
+            "stash-push",
+            "stash-apply",
+            "stash-drop",
         ];
         for phase in bare {
             assert!(progress(&event(phase, json!({}))), "{phase}");
@@ -2373,6 +2384,12 @@ mod tests {
             "create-tag",
             "cherry-pick",
             "revert-commit",
+            // Feature 015 contract Δ1.
+            "stash-push",
+            "stash-apply",
+            "stash-pop",
+            "stash-drop",
+            "stash-branch",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

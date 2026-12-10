@@ -275,7 +275,7 @@ async function runReply(ipc: IpcLog, n: number): Promise<RunReply> {
 const outcomes = (reply: RunReply) => (reply.result?.files ?? []).map((f) => ({ outcome: f.outcome, code: f.code, reason: f.reason }));
 
 describe.skipIf(process.platform !== "win32")("T045 packaged History revert", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   const stopOwned = async () => {

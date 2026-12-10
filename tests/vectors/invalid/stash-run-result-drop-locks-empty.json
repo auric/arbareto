@@ -1,0 +1,8 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"stash-drop\",\"removed\":[],\"reviewedRemoved\":false,\"locks\":[]}",
+  "repair": {
+    "locks": null
+  }
+}

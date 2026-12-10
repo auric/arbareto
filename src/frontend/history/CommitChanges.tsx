@@ -194,8 +194,11 @@ export type HistoryPanes = { width: number; layout: "tree" | "flat" };
 // Plan.md D15 "History view": the Changed files region is 288 px wide.
 export const HISTORY_PANES: HistoryPanes = { width: 288, layout: "tree" };
 
-/** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert }: CommitChangesProps) {
+/** Feature 015 plan.md D5: the view ID source of the parts. History passes its view, and a stash part passes a constant. */
+export type ViewSource = Pick<HistoryView, "subscribe" | "readView">;
+
+/** Feature 015 plan.md D5: the listing read and the 012 confirm slot that the list part and the diff part share. One instance serves one listing. */
+export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: string, submodules?: SubmoduleReader) {
   const readView = () => view.readView(oid, false);
   const viewId = useSyncExternalStore(view.subscribe, readView, readView);
   const state = useSyncExternalStore(inspection.subscribe, inspection.getState, inspection.getState);
@@ -208,29 +211,89 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
   const read = state.changes !== null && state.changes.viewId === viewId && state.changes.oid === oid && state.changes.parent === index ? state.changes : null;
   const result = read?.state === "loaded" ? read.result : null;
   const sorted = useMemo(() => (result === null ? [] : treeOrder(result.files)), [result]);
-  const { width, layout } = panes;
-  const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
-  const [collapsed, setCollapsed] = useState<{ id: string | null; keys: ReadonlySet<string> }>({ id: null, keys: new Set() });
-  const [query, setQuery] = useState("");
-  const keys = collapsed.id === result?.changesId ? collapsed.keys : EMPTY;
-  const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
-  const rows = useMemo(() => commitRows(sorted, layout, keys, keep), [sorted, layout, keys, query]);
   const file = state.file !== null && result !== null && state.file.changesId === result.changesId ? state.file : null;
-  // Data-model §10: the marks belong to one listing. A new listing clears them.
-  const [marked, setMarked] = useState<Marks | null>(null);
-  const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
-  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; byKey: boolean } | null>(null);
+  // The single 012 confirm slot and review lock of the listing: a file action and a line action never run at once.
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   if (confirm !== null && confirm.changesId !== result?.changesId) setConfirm(null);
   const reviewing = useRef(false);
   const listRef = useRef<HTMLElement>(null);
-  const copy = useCopy();
   const listing = useMemo<Listing>(() => listingOf(sorted), [sorted]);
+  // The list state lives here, so it survives a profile change that remounts the parts.
+  const [collapsed, setCollapsed] = useState<{ id: string | null; keys: ReadonlySet<string> }>({ id: null, keys: new Set() });
+  const [query, setQuery] = useState("");
+  // Data-model §10: the marks belong to one listing. A new listing clears them.
+  const [marked, setMarked] = useState<Marks | null>(null);
+  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement; byKey: boolean } | null>(null);
 
   // Spec FR-007: the first file in tree order shows its diff.
   useEffect(() => {
     if (result !== null && file === null) void inspection.selectFile(sorted[0]?.fileId ?? null);
   }, [result]);
+
+  const selected = file === null ? null : (sorted.find((e) => e.fileId === file.fileId) ?? null);
+  // Contract Δ3 `readSubmoduleChange`: `record` is the `fileId` of the retained listing of this view, commit, and parent.
+  const source = selected?.kind === "submodule" && result !== null ? { kind: "commit" as const, viewId: result.viewId, oid: result.oid, parent: index, record: selected.fileId } : null;
+  const change = useSubmoduleChange(submodules, source, null);
+  return { inspection, read, result, sorted, file, selected, listing, index, setParent: (i: number) => setParent({ oid, index: i }), retry: () => setAttempt((n) => n + 1), confirm, setConfirm, reviewing, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu, change, submodules };
+}
+export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
+
+/** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert }: CommitChangesProps) {
+  const model = useCommitChanges(inspection, view, oid, submodules);
+  const { confirm, setConfirm, listRef } = model;
+  async function runConfirm(chosen: Confirm) {
+    setConfirm(null);
+    const response = await revert?.run(chosen.action, chosen.token, chosen.label, chosen.outcome);
+    // Spec FR-042 and plan D10: History keeps the commit, the listing, the marks, and the diff. A success clears the line selection.
+    if (response?.state === "succeeded") chosen.done?.();
+  }
+  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} />;
+  const diff = <ChangesDiff model={model} onBlame={onBlame} revert={revert} />;
+  // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
+  const treeStop = () => {
+    const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
+    return tree?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? tree ?? listRef.current;
+  };
+  const overlays = confirm === null ? null : <HistoryConfirm texts={confirm.texts} finalFocus={() => (confirm.anchor.isConnected ? confirm.anchor : treeStop())} onCancel={() => setConfirm(null)} onConfirm={() => void runConfirm(confirm)} />;
+  if (profile === "constrained")
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {list}
+        {diff}
+        {overlays}
+      </div>
+    );
+  return (
+    <>
+      {list}
+      <Splitter label="Resize changed files" orientation="vertical" value={panes.width} min={FILE_LANE.min} max={FILE_LANE.max} onChange={(next) => onPanes({ width: next })} />
+      {diff}
+      {overlays}
+    </>
+  );
+}
+
+export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrust" | "filterRef" | "panes" | "onPanes" | "revert"> & {
+  model: CommitChangesModel;
+  /** Feature 015 board 03: a stash part heading, then the count as a muted number. Without it, the heading is "Changed files (n)". */
+  heading?: string;
+  /** Feature 015 board 03: false hides the Filter files field and the layout buttons. */
+  controls?: boolean;
+  /** False keeps the list out of the F6 order. The stash details make only the active list an F6 stop. */
+  section?: boolean;
+};
+
+/** Feature 015 plan.md D5: the Changed files section with its 012 marks and row menu. Without `revert`, the list has no marks and no row menu. */
+export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, onPanes, revert, heading: part, controls = true, section = true }: ChangedFilesListProps) {
+  const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
+  const { width, layout } = panes;
+  const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
+  const keys = collapsed.id === result?.changesId ? collapsed.keys : EMPTY;
+  const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
+  const rows = useMemo(() => commitRows(sorted, layout, keys, keep), [sorted, layout, keys, query]);
+  const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
+  const copy = useCopy();
 
   const toggle = (key: string, open?: boolean) =>
     setCollapsed(({ id, keys: current }) => {
@@ -249,13 +312,10 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
   };
 
   const parents = result?.parents ?? [];
-  const heading = result?.base.kind === "shallow" ? "Changed files" : `Changed files${result === null ? "" : ` (${count.format(result.files.length)})`}`;
+  const total = result === null || result.base.kind === "shallow" ? null : count.format(result.files.length);
+  const heading = part ?? (total === null ? "Changed files" : `Changed files (${total})`);
   const headingId = useId();
   const noMatch = query !== "" && sorted.length > 0 && rows.length === 0;
-  const selected = file === null ? null : (sorted.find((e) => e.fileId === file.fileId) ?? null);
-  // Contract Δ3 `readSubmoduleChange`: `record` is the `fileId` of the retained listing of this view, commit, and parent.
-  const source = selected?.kind === "submodule" && result !== null ? { kind: "commit" as const, viewId: result.viewId, oid: result.oid, parent: index, record: selected.fileId } : null;
-  const change = useSubmoduleChange(submodules, source, null);
 
   // Spec FR-022a: the marks apply only when the target row is one of 2 or more marked rows. The set keeps the tree order.
   const targetSet = (entry: Entry): Entry[] => (marks !== null && marks.ids.size > 1 && marks.ids.has(entry.fileId) ? sorted.filter((e) => marks.ids.has(e.fileId)) : [entry]);
@@ -297,31 +357,6 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     };
     setConfirm({ action, texts: filesConfirm(action, plan, display), token: review.token, label, anchor, changesId, outcome: (response) => historyFilesOutcome(action, response, plan.commit, fileIds, listing) });
   }
-  async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
-    if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
-    const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));
-    const changesId = result.changesId;
-    const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: file.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
-    reviewing.current = true;
-    let review: Awaited<ReturnType<HistoryRevert["review"]>>;
-    try {
-      review = await revert.review(payload, label, 1, (response) => historyRefusal(action, response, listing, selected));
-    } finally {
-      reviewing.current = false;
-    }
-    if (review === null) return;
-    const plan = review.plan as LinesPlan;
-    setConfirm({ action, texts: linesConfirm(action, plan), token: review.token, label, anchor: request.opener, changesId, outcome: (response) => {
-      const text = historyLinesOutcome(action, response, plan);
-      return text === undefined ? undefined : { text, lines: [] };
-    }, done: request.clear });
-  }
-  async function runConfirm(chosen: Confirm) {
-    setConfirm(null);
-    const response = await revert?.run(chosen.action, chosen.token, chosen.label, chosen.outcome);
-    // Spec FR-042 and plan D10: History keeps the commit, the listing, the marks, and the diff. A success clears the line selection.
-    if (response?.state === "succeeded") chosen.done?.();
-  }
   function menuGroups(row: ChangeRow, anchor: HTMLElement): ActionGroup[] {
     const set = row.kind === "file" ? targetSet(row.entry) : [];
     // Spec FR-022a: one path per row of the target set in tree order, the new path of a rename; a folder row copies its own path.
@@ -349,81 +384,119 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
           onMenu: (row, anchor, byKey) => setMenu({ key: row.key, anchor, byKey }),
         };
 
-  const list = (
-    <section
-      ref={listRef}
-      aria-labelledby={headingId}
-      data-slot="changed-files"
-      data-section="changedFiles"
-      tabIndex={-1}
-      className={`flex min-h-0 flex-col ${profile === "constrained" ? "max-h-[50%] shrink-0 border-b border-divider" : "shrink-0"}`}
-      style={profile === "constrained" ? undefined : { width }}
-    >
-      <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
-        <h3 id={headingId} className="min-w-0 flex-1 truncate font-semibold">
-          {heading}
-        </h3>
-        <IconButton icon={ListTreeIcon} label="Tree layout" aria-pressed={layout === "tree"} onClick={() => setLayout("tree")} />
-        <IconButton icon={ListIcon} label="Flat layout" aria-pressed={layout === "flat"} onClick={() => setLayout("flat")} />
-      </div>
-      {parents.length >= 2 ? (
-        // Spec FR-008: each parent in Git order, from the history read. Parent 1 starts selected.
-        <div role="radiogroup" aria-label="Compare with" className="flex shrink-0 flex-wrap items-center gap-x-3 border-b border-divider" style={{ padding: "6px 8px" }}>
-          <span aria-hidden="true" className="text-muted-text">
-            Compare with
-          </span>
-          {parents.map((p, i) => (
-            <label key={p} className="flex items-center gap-1" style={{ minHeight: 24 }}>
-              <input type="radio" name={`${headingId}-parent`} checked={i === index} onChange={() => setParent({ oid, index: i })} />
-              <span>
-                Parent {i + 1} <span className="font-mono">{shortId(p)}</span>
-              </span>
-            </label>
-          ))}
+  return (
+    <>
+      <section
+        ref={listRef}
+        aria-labelledby={headingId}
+        data-slot="changed-files"
+        data-section={section ? "changedFiles" : undefined}
+        tabIndex={-1}
+        className={`flex min-h-0 flex-col ${profile === "constrained" ? "max-h-[50%] shrink-0 border-b border-divider" : "shrink-0"}`}
+        style={profile === "constrained" ? undefined : { width }}
+      >
+        <div className="flex shrink-0 items-center gap-1 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
+          <h3 id={headingId} className="min-w-0 flex-1 truncate font-semibold">
+            {heading}
+            {part === undefined || total === null ? null : <span className="num font-normal text-muted-text"> {total}</span>}
+          </h3>
+          {controls ? (
+            <>
+              <IconButton icon={ListTreeIcon} label="Tree layout" aria-pressed={layout === "tree"} onClick={() => setLayout("tree")} />
+              <IconButton icon={ListIcon} label="Flat layout" aria-pressed={layout === "flat"} onClick={() => setLayout("flat")} />
+            </>
+          ) : null}
         </div>
-      ) : null}
-      <div className="relative flex shrink-0 items-center p-2">
-        <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-4 size-(--icon-size) text-muted-text" />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <input
-                ref={filterRef}
-                type="text"
-                aria-label={FILTER_FILES}
-                aria-keyshortcuts="Control+F"
-                placeholder={FILTER_FILES}
-                spellCheck={false}
-                autoComplete="off"
-                className="h-(--h-button) w-full rounded-sm border border-control-border bg-surface pr-2 pl-8"
-                value={query}
-                onChange={(event) => onQuery(event.target.value)}
+        {parents.length >= 2 ? (
+          // Spec FR-008: each parent in Git order, from the history read. Parent 1 starts selected.
+          <div role="radiogroup" aria-label="Compare with" className="flex shrink-0 flex-wrap items-center gap-x-3 border-b border-divider" style={{ padding: "6px 8px" }}>
+            <span aria-hidden="true" className="text-muted-text">
+              Compare with
+            </span>
+            {parents.map((p, i) => (
+              <label key={p} className="flex items-center gap-1" style={{ minHeight: 24 }}>
+                <input type="radio" name={`${headingId}-parent`} checked={i === index} onChange={() => model.setParent(i)} />
+                <span>
+                  Parent {i + 1} <span className="font-mono">{shortId(p)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        ) : null}
+        {controls ? (
+          <div className="relative flex shrink-0 items-center p-2">
+            <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-4 size-(--icon-size) text-muted-text" />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <input
+                    ref={filterRef}
+                    type="text"
+                    aria-label={FILTER_FILES}
+                    aria-keyshortcuts="Control+F"
+                    placeholder={FILTER_FILES}
+                    spellCheck={false}
+                    autoComplete="off"
+                    className="h-(--h-button) w-full rounded-sm border border-control-border bg-surface pr-2 pl-8"
+                    value={query}
+                    onChange={(event) => onQuery(event.target.value)}
+                  />
+                }
               />
-            }
+              <TooltipContent>{`${FILTER_FILES} (Ctrl+F)`}</TooltipContent>
+            </Tooltip>
+          </div>
+        ) : null}
+        <p role="status" className="shrink-0 px-2 text-muted-text">
+          {noMatch ? NO_FILE_MATCH : null}
+        </p>
+        <ListNotes read={read} result={result} root={part === undefined} onTrust={async () => (await onTrust()) && model.retry()} />
+        {result === null || result.files.length === 0 ? null : (
+          <FileTree
+            label={heading}
+            rows={rows}
+            selectedId={file?.fileId ?? null}
+            onSelect={(entry) => {
+              setMarked(null);
+              void inspection.selectFile(entry.fileId);
+            }}
+            onToggle={toggle}
+            actions={treeActions}
           />
-          <TooltipContent>{`${FILTER_FILES} (Ctrl+F)`}</TooltipContent>
-        </Tooltip>
-      </div>
-      <p role="status" className="shrink-0 px-2 text-muted-text">
-        {noMatch ? NO_FILE_MATCH : null}
-      </p>
-      <ListNotes read={read} result={result} onTrust={async () => (await onTrust()) && setAttempt((n) => n + 1)} />
-      {result === null || result.files.length === 0 ? null : (
-        <FileTree
-          label={heading}
-          rows={rows}
-          selectedId={file?.fileId ?? null}
-          onSelect={(entry) => {
-            setMarked(null);
-            void inspection.selectFile(entry.fileId);
-          }}
-          onToggle={toggle}
-          actions={treeActions}
-        />
+        )}
+      </section>
+      {menu === null || menuRow === null ? null : (
+        <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => menu.anchor} width={ROW_MENU_WIDTH} />
       )}
-    </section>
+    </>
   );
-  const diff = (
+}
+
+export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert"> & { model: CommitChangesModel };
+
+/** Feature 015 plan.md D5: the diff region of the selected file. Without `revert`, the diff has no hunk action and no line selection. */
+export function ChangesDiff({ model, onBlame, revert }: ChangesDiffProps) {
+  const { result, file, selected, listing, reviewing, setConfirm, change, submodules } = model;
+  async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
+    if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
+    const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));
+    const changesId = result.changesId;
+    const payload: HistoryReviewPayload = { action, changesId, fileId: selected.fileId, patchId: file.result.patchId, hunk: request.hunk, ...(request.lines === null ? {} : { lines: request.lines }) };
+    reviewing.current = true;
+    let review: Awaited<ReturnType<HistoryRevert["review"]>>;
+    try {
+      review = await revert.review(payload, label, 1, (response) => historyRefusal(action, response, listing, selected));
+    } finally {
+      reviewing.current = false;
+    }
+    if (review === null) return;
+    const plan = review.plan as LinesPlan;
+    setConfirm({ action, texts: linesConfirm(action, plan), token: review.token, label, anchor: request.opener, changesId, outcome: (response) => {
+      const text = historyLinesOutcome(action, response, plan);
+      return text === undefined ? undefined : { text, lines: [] };
+    }, done: request.clear });
+  }
+  return (
     <CommitDiff
       entry={selected}
       file={file}
@@ -437,35 +510,6 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
         onBlame({ source: { changesId: result.changesId, fileId: selected.fileId }, path: textOf(selected.pathBytes), oid: at });
       }}
     />
-  );
-  // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
-  const treeStop = () => {
-    const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
-    return tree?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? tree ?? listRef.current;
-  };
-  const overlays = (
-    <>
-      {menu === null || menuRow === null ? null : (
-        <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => menu.anchor} width={ROW_MENU_WIDTH} />
-      )}
-      {confirm === null ? null : <HistoryConfirm texts={confirm.texts} finalFocus={() => (confirm.anchor.isConnected ? confirm.anchor : treeStop())} onCancel={() => setConfirm(null)} onConfirm={() => void runConfirm(confirm)} />}
-    </>
-  );
-  if (profile === "constrained")
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {list}
-        {diff}
-        {overlays}
-      </div>
-    );
-  return (
-    <>
-      {list}
-      <Splitter label="Resize changed files" orientation="vertical" value={width} min={FILE_LANE.min} max={FILE_LANE.max} onChange={(next) => onPanes({ width: next })} />
-      {diff}
-      {overlays}
-    </>
   );
 }
 const EMPTY: ReadonlySet<string> = new Set();
@@ -505,7 +549,7 @@ function Note({ warning = false, children }: { warning?: boolean; children: Reac
 }
 
 /** Plan.md D3 texts above the tree: loading, failure, trust, root, shallow, limit, and the empty list. */
-function ListNotes({ read, result, onTrust }: { read: ReturnType<Inspection["getState"]>["changes"]; result: Changes | null; onTrust(): void }) {
+function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspection["getState"]>["changes"]; result: Changes | null; root: boolean; onTrust(): void }) {
   if (read === null || read.state === "loading") return <p className="shrink-0 px-2 text-muted-text">{READING_FILES}</p>;
   if (read.state === "failed") {
     if (read.trust)
@@ -523,7 +567,8 @@ function ListNotes({ read, result, onTrust }: { read: ReturnType<Inspection["get
   if (r.base.kind === "shallow") return <Note warning>{SHALLOW_TEXT}</Note>;
   return (
     <>
-      {r.base.kind === "empty-tree" ? <Note>{ROOT_TEXT}</Note> : null}
+      {/* Feature 015 plan.md D5: the stash untracked part compares parent 3 with the empty tree, and parent 3 is no root commit. */}
+      {r.base.kind === "empty-tree" && root ? <Note>{ROOT_TEXT}</Note> : null}
       {r.completeness.state === "limited" ? <Note warning>{limitText(r.completeness.shown)}</Note> : null}
       {r.files.length === 0 ? <p className="shrink-0 px-2 text-muted-text">{emptyText(r.base.kind === "parent" ? r.base.index : null)}</p> : null}
     </>

@@ -165,6 +165,7 @@ pub fn run() {
             ipc::set_spelling,
             ipc::open_licence_link,
             ipc::open_release_link,
+            ipc::read_stashes,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

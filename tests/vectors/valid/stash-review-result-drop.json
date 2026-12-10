@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"stash-drop\",\"plan\":{\"selector\":\"stash@{0}\",\"message\":\"On main: keep\"},\"workbenchToken\":\"0f0f0f0f-0000-4000-8000-000000000034\"}"
+}

@@ -76,7 +76,8 @@
         "removeDictionary",
         "setSpelling",
         "openLicenceLink",
-        "openReleaseLink"
+        "openReleaseLink",
+        "readStashes"
       ]
     },
     "state": {
@@ -142,7 +143,10 @@
         "revert-commit",
         "sync-cherry-pick",
         "sync-revert",
-        "sync-delete-local"
+        "sync-delete-local",
+        "stash-push",
+        "stash-apply",
+        "stash-drop"
       ]
     },
     "code": {

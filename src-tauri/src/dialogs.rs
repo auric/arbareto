@@ -456,6 +456,9 @@ fn action_sentence(action: &str) -> Option<&'static str> {
         "tag" => "Git runs them when you create a tag.",
         "cherry-pick" => "Git runs them when you cherry-pick a commit.",
         "revert" => "Git runs them when you revert a commit.",
+        "stash" => {
+            "Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash."
+        }
         _ => return None,
     })
 }
@@ -1706,6 +1709,11 @@ pub(crate) mod tests {
                 "Git runs them when you cherry-pick a commit.",
             ),
             ("revert", "Git runs them when you revert a commit."),
+            // Feature 015 contract Δ7 and plan.md D13.
+            (
+                "stash",
+                "Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.",
+            ),
         ] {
             let confirmation = trust_confirmation(&trust_request("C:\\repo", action, no_details()));
             assert!(

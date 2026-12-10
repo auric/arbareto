@@ -104,7 +104,7 @@ if ($null -eq $k) { 'null' } else { ConvertTo-Json -InputObject $k.GetValue('Boo
 
 // ---- Owned apps ----
 
-// Bun 1.4.4 runs `afterAll` hooks in declaration order. Call this before `useFixtureRoot`, so the apps end before the fixture root removal.
+// Bun 1.4.5 runs `afterAll` hooks in declaration order. Call this before `useFixtureRoot`, so the apps end before the fixture root removal.
 export function useOwnedApps(): { owned: Set<OwnedProcess>; sockets: Set<Cdp> } {
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();

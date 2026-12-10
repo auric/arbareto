@@ -105,8 +105,9 @@ export interface WorkbenchHandler<A extends WorkbenchAction, B> {
   observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>>;
   // Contract Δ6: the `action` of the `started` frame.
   started(payload: PayloadOf<A>): NonNullable<MutationStarted["action"]>;
-  // Feature 005 plan.md D2: false for an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
-  // Its run reads no `before`.
+  // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
+  // Feature 005 plan.md D2: an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
+  // Feature 015 plan.md D2: `stash-push` and `stash-drop`, because their outcomes compare only fresh reads with the bound.
   observeBefore?: false;
   run(r: WorkbenchRun, payload: PayloadOf<A>, bound: B): Promise<void>;
 }

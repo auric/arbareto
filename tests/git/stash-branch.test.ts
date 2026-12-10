@@ -698,3 +698,47 @@ describe("create branch from stash fix pass (T083)", () => {
     );
   }, TIMEOUT_MS);
 });
+
+// ---- T103: the plan.md D6 and D7 read waves keep the refusal order ----
+
+describe("create branch read waves (T103)", () => {
+  // `refExists` argv of the plan.md D3 step 1 ref check.
+  const isStashCheck = (c: { arguments: readonly string[] }) => c.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+
+  caseTest("T103", "plan.md D7: name-exists plus exit 128 of show-ref --exists refs/stash gives name-exists; the ref check was requested; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-name" }, async (service) => {
+      const repo = stashed("t103-name", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      git(repo, ["branch", "taken"]);
+      const before = full(repo);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      service.runner.inject.exit = (c) => (isStashCheck(c) ? 128 : undefined);
+      const response = await review(service, r, BRANCH(w, "taken")).finally(() => void (service.runner.inject.exit = undefined));
+      expect(refusal(response)).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name-exists", ref: "refs/heads/taken" } });
+      expect({ checks: service.runner.calls.slice(from).filter(isStashCheck).map((c) => c.exit?.exitCode), steps: steps(service, from) }).toEqual({ checks: [128], steps: [] });
+      expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T103", "plan.md D7 and FR-025: a tracked edit gives local-changes and runs the L4 listing once, because the checkout in-the-way check does not start; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-local" }, async (service) => {
+      const repo = base("t103-local");
+      write(repo, "t.txt", "t stash\n");
+      git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+      const [w] = stashOids(repo) as [string];
+      const h = head(repo);
+      write(repo, "t.txt", "t local\n");
+      const before = full(repo);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await review(service, r, BRANCH(w)))).toEqual(unavailable("local-changes"));
+      // HEAD is H, so L4 is `diff-tree H H`.
+      const l4 = service.runner.calls.slice(from).filter((c) => c.arguments.includes("diff-tree") && c.arguments.at(-2) === h && c.arguments.at(-1) === h);
+      expect({ l4: l4.length, steps: steps(service, from) }).toEqual({ l4: 1, steps: [] });
+      expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});

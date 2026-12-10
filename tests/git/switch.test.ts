@@ -645,6 +645,44 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
   expect(stateOf(f).head).toBe(TARGET);
 }, TIMEOUT_MS);
 
+// 015 T105: `stashOf` starts the `refs/stash` value read and the reflog read together (015 plan.md D4).
+const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("log\0-g\0-z\0--no-show-signature\0--format=%H\0refs/stash\0--");
+const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+
+caseTest("T105", "015 plan.md D4: the log -g -z --format=%H refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+  const f = build("switch-dirty");
+  await withSync("t105-parallel", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const atExit: boolean[] = [];
+    // This exit barrier holds no call. It records at the first ref check exit after the push step.
+    const release = service.runner.holdExit((call) => {
+      const own = service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId);
+      const push = own.findIndex((c) => isStep(c, "stash", "push"));
+      if (isStashCheck(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
+      return false;
+    });
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+    expect({ ...outcome(response), state: response.result!.stash?.state, atExit }).toEqual({ ...SUCCEEDED, state: "dropped", atExit: [true] });
+  });
+}, TIMEOUT_MS);
+
+// 015 plan.md D15 control mutation 63 (check the reflog before "value equals P") turns this case red.
+caseTest("T105", "015 plan.md D4: with no refs/stash before and after the push, a reflog read that exits 128 decides nothing; the switch runs as Keep changes and creates no stash", SHELL, async () => {
+  const f = build("switch-clean");
+  await withSync("t105-no-ref", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    service.runner.inject.exit = (c) => (isReflogRead(c) ? 128 : undefined);
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(() => void (service.runner.inject.exit = undefined));
+    expect({ ...outcome(response), stash: response.result!.stash, steps: subcommands(service, from), reflog: service.runner.calls.slice(from).filter(isReflogRead).map((c) => c.exit?.exitCode) }).toEqual({ ...SUCCEEDED, stash: null, steps: ["stash push", "checkout"], reflog: [128] });
+  });
+  expect(git(f, ["stash", "list", "--format=%H"])).toBe("");
+  expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
 caseTest(TASK, "plan.md D3 stash protocol: another stash after the push stops the switch before the checkout, and the result names refs/stash", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t021-stash-changed", async (service) => {

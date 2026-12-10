@@ -426,16 +426,16 @@ describe("the plan.md D6 read wave (T044, WP5 gap 2)", () => {
   );
 
   // 001 contract §5 "Deadline outcomes": the deadline closes the Job of the other reads, so DEADLINE decides, also over a read that comes first in the wave.
-  caseTest(TASK, "001 contract §5: the step 7 status read of the wave at its deadline, with the L1 listing ended by the Job close, gives DEADLINE at the review; no step starts", SHELL, () =>
+  // T103: the status read and the `log -g` read start together in wave A (plan.md D6).
+  caseTest(TASK, "001 contract §5: the step 7 status read of wave A at its deadline, with the log -g read ended by the Job close, gives DEADLINE at the review; no step starts", SHELL, () =>
     withService({ name: "t044-wave-deadline" }, async (service) => {
-      const { repo, w, h } = withEntry("t044-wave-deadline");
+      const { repo, w } = withEntry("t044-wave-deadline");
       const before = stateOf(repo);
       const r = await approved(service, repo);
-      const isL1 = (c: Call) => has(c, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", h, w);
       const from = service.runner.calls.length;
-      const release = siblingDeadline(service, isApplyStatus, isL1);
+      const release = siblingDeadline(service, isApplyStatus, isReflogRead);
       const response = await review(service, r, APPLY(w)).finally(release);
-      const exits = service.runner.calls.slice(from).filter((c) => isApplyStatus(c) || isL1(c)).map(({ exit }) => exit?.deadline ?? (exit?.exitCode === null ? "closed" : String(exit?.exitCode)));
+      const exits = service.runner.calls.slice(from).filter((c) => isApplyStatus(c) || isReflogRead(c)).map(({ exit }) => exit?.deadline ?? (exit?.exitCode === null ? "closed" : String(exit?.exitCode)));
       console.log(`OBSERVATION T044: wave exits=${exits.join(",")} state=${response.state} code=${response.code}`);
       expect({ exits: exits.toSorted(), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], state: "failed", code: "DEADLINE" });
       expect(steps(service, from)).toEqual([]);

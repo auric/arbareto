@@ -8,7 +8,7 @@ import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_COMMIT_OBJECT_BYTES, REFL
 import { nameRefusal, newName, refExists } from "./branch-ops";
 import { batchCommandArgs, isObjectId, isOneLevelRefName, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
+import { isStop, stepOf, type Fact, type ObserveContext } from "./hunk-publish";
 import { latin1 } from "./read-steps";
 import { heldElsewhere, readWorktrees, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
@@ -16,7 +16,7 @@ import { stashList } from "./stash";
 import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nestedVerdict, pathFacts, sortFacts, untrackedOf } from "./switch-check";
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
-import { indexState, readOut, refKey } from "./sync-review";
+import { indexState, readOut, readWave, refKey } from "./sync-review";
 import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
 import { oidList, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
@@ -91,12 +91,14 @@ async function firstParent(ctx: ObserveContext, commit: string): Promise<Fact<st
 }
 
 // Plan.md D3 stash protocol after an exit 0 push. Null: nothing was stashed. `changed`: any other observation, so the switch stops before the checkout.
+// Feature 015 plan.md D4: the reflog result decides only after the value checks. A deadline decides first.
 export async function stashOf(ctx: ObserveContext, before: string | null, head: string): Promise<Fact<string | null | "changed">> {
-  const now = await stashValue(ctx);
+  const reads = await readWave([stashValue(ctx), stashEntries(ctx)]);
+  if (isStop(reads)) return reads;
+  const [now, entries] = reads;
   if (!("value" in now)) return now;
   if (now.value === before) return { value: null };
   if (now.value === null) return { value: "changed" };
-  const entries = await stashEntries(ctx);
   if (!("value" in entries)) return entries;
   const [first, second] = entries.value.oids;
   if (first !== now.value || (before === null ? entries.value.oids.length !== 1 || !entries.value.complete : second !== before)) return { value: "changed" };

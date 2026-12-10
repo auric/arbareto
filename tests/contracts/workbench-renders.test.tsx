@@ -8,8 +8,8 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { entry, item, openCommitView, pressKey, statusBar } from "./commit-fake";
-import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, settle, succeeded, unmountAll } from "./sync-fake";
+import { oid, stubLayout } from "./history-fake";
+import { answer, button, click, createWorld, history, mountWorkbench, settle, succeeded, unmountAll } from "./sync-fake";
 
 // tasks.md T091 (feature 005). Spec SC-009: an operation-state change renders only the parts that read it.
 // The References sidebar and the History list stay mounted while the Commit view shows, and a Delete run must not render them.
@@ -69,4 +69,26 @@ test("a Delete start and its progress render neither the References sidebar nor 
   await settle();
   expect(statusBar()).toContain("Deleting files (1 of 1)…");
   expect(renders).toEqual(before);
+});
+
+// tasks.md T184 (feature 004). The Workbench reads five values of the History store. A row page that changes none of them must not render it.
+test("a History row page arrival does not render the Workbench", async () => {
+  let workbenchRenders = 0;
+  function CountedHistoryView(props: Parameters<typeof workbench.HistoryViewMount>[0]) {
+    workbenchRenders++;
+    return workbench.HistoryViewMount(props);
+  }
+  const world = createWorld({ oids: Array.from({ length: 600 }, (_, i) => oid(i + 1)) });
+  const double = await mountWorkbench(workbench, world, CountedHistoryView);
+  expect(document.body.textContent).toContain("Commit 0");
+  world.answers.readHistoryRows = undefined;
+  const list = document.querySelector<HTMLElement>("[data-history-list]")!;
+  await act(async () => list.scrollTo({ top: 1e9 }));
+  await settle();
+  const call = double.pending("readHistoryRows")!;
+  expect((call.args[1] as { at: { row: number } }).at.row).toBeGreaterThan(0);
+  const before = workbenchRenders;
+  await answer(call, history(world, "readHistoryRows", call.args));
+  expect(document.body.textContent).toContain("Commit 599");
+  expect(workbenchRenders).toBe(before);
 });

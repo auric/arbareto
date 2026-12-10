@@ -998,7 +998,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     await readEnvironment();
   }
   const state = useSyncExternalStore(requests.subscribe, requests.state, requests.state);
-  const historyState = useSyncExternalStore(historyView.subscribe, historyView.getState, historyView.getState);
+  // Each History row page makes a new state object. Only these values render the Workbench.
+  const historySelected = useSyncExternalStore(historyView.subscribe, () => historyView.getState().selection !== null, () => historyView.getState().selection !== null);
+  const openedSeq = useSyncExternalStore(historyView.subscribe, () => historyView.getState().openedSeq, () => historyView.getState().openedSeq);
+  const historyOpened = useSyncExternalStore(historyView.subscribe, () => historyView.getState().view, () => historyView.getState().view);
+  const historyScope = useSyncExternalStore(historyView.subscribe, () => historyView.getState().scope, () => historyView.getState().scope);
+  const historyWindowReady = useSyncExternalStore(historyView.subscribe, historyView.windowReady, historyView.windowReady);
   const blameOpen = useSyncExternalStore(inspection.subscribe, () => inspection.getState().blame !== null, () => inspection.getState().blame !== null);
   const historyPatchShown = () => {
     const file = inspection.getState().file;
@@ -1232,7 +1237,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [approvalEnds]);
 
   // An empty repository after Refresh selects no commit, so the dock shows its hint.
-  const kept = row.repository === state.repository && historyState.selection !== null ? row.id : null;
+  const kept = row.repository === state.repository && historySelected ? row.id : null;
   // The row epoch whose details read returned. The Details-ready mark waits for it.
   const [detailsRead, setDetailsRead] = useState(-1);
   if (row.repository !== state.repository) setRow({ repository: state.repository, id: null, epoch: row.epoch });
@@ -1426,7 +1431,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const marked = useRef({ history: 0, commit: -1, details: -1, refs: null as object | null });
   const readReady = completeRead(state.workspace) && !state.refreshing;
   // plan.md D7: the History-ready frame shows the visible rows with their text and cells.
-  const historyReady = historyView.windowReady() && readReady;
+  const historyReady = historyWindowReady && readReady;
   const detailsShown = panel === "details" && kept !== null && detailsRead === row.epoch;
   const marks: [boolean, () => boolean, () => void, string][] = [
     [historyReady, () => marked.current.history !== state.historyEpoch, () => void (marked.current.history = state.historyEpoch), "arbareto:history-painted"],
@@ -1785,8 +1790,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const submodules = workspace?.submoduleNotice.count ?? 0;
   // Feature 002 contract Δ8: a newer `readRefs.refsDigest` or `readWorkspace.head` than the view.
   // A read sent before the view opened can be older than the view, so it never shows the notice.
-  const openedSeq = historyState.openedSeq;
-  const refsNotice = refsChanged(historyState.view, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);
+  const refsNotice = refsChanged(historyOpened, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);
   const connectShown = connect !== null && connect.repositoryId === state.repository?.repositoryId;
   const recoveryShown = recovery !== null && recovery.repositoryId === state.repository?.repositoryId && hasRecoveryRow(recovery.statement);
   // plan.md "Overflow": the band reserves at most two rows and scrolls inside them. The conflict row replaces the blocking row.
@@ -2547,7 +2551,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                   {/* Feature 002 plan.md D6 "Branch scope": the approved mockup canvas puts it after Density. */}
                   <MenubarCheckboxItem
                     aria-keyshortcuts="Control+Shift+B"
-                    checked={historyState.scope === "current"}
+                    checked={historyScope === "current"}
                     disabled={state.repository === null}
                     onCheckedChange={(checked) => void historyView.setScope(checked ? "current" : "all")}
                   >

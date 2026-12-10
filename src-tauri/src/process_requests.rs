@@ -1136,7 +1136,7 @@ impl ProcessRequests {
                         Some(key) => {
                             let base = &me.config.base_environment;
                             match putty::start_pageant(&plink, &key, base, putty::PAGEANT_READY) {
-                                Ok(()) => reply::pageant(&call, PageantResultResult::Ready),
+                                Ok(_) => reply::pageant(&call, PageantResultResult::Ready),
                                 Err(failed) => reply::pageant_failed(&call, &failed),
                             }
                         }
@@ -12456,7 +12456,10 @@ pub(crate) mod tests {
             .wait_reply(Duration::from_secs(40), |v| v["callId"] == call.as_str())
             .expect("reply")
             .1;
-        assert_eq!(reply["reason"], "exit", "{reply}");
+        assert_eq!(
+            reply,
+            json!({ "type": "pageant", "callId": call, "result": "failed", "reason": "key-unreadable", "program": "pageant", "path": harness.fixture.path("missing.ppk") })
+        );
     }
 
     #[test]

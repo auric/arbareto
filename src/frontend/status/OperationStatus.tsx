@@ -9,6 +9,7 @@ import type { WorkspaceSnapshot } from "../../contracts/envelope";
 import type { SubmoduleRowResult } from "../../contracts/submodules";
 import { WarningIcon } from "../app/NoticeBand";
 import { CopyButton } from "../app/RepositoryStates";
+import { puttyKeyText } from "../settings/ConnectTerminal";
 import { TextTooltip } from "../components/text-tooltip";
 import { folderName } from "../app/RepositorySwitcher";
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
@@ -434,6 +435,8 @@ export const MODE_REQUIRED_TEXT = "Pull fetched. Choose Rebase or Merge for this
 
 /** Feature 003: the outcome lines that differ from the 001 texts. */
 function syncOutcome(name: string, response: BridgeResponse, outcome: Outcome, head: Head | null, names: SyncNames | undefined): Line | null {
+  const key = puttyKeyText(response);
+  if (key !== null) return { lead: key.lead, code: key.path, tail: key.tail };
   if (names !== undefined) return deleteOutcome(name, response, outcome, names);
   // Data-model §8: `mode-required` is a `succeeded` pull that integrated nothing.
   if (response.state === "succeeded" && outcome.integration === "mode-required") return { lead: MODE_REQUIRED_TEXT, tail: "" };

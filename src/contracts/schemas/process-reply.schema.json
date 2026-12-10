@@ -1565,7 +1565,10 @@
                 "unreadable",
                 "version",
                 "exit",
-                "not-ready"
+                "not-ready",
+                "key-unreadable",
+                "key-format",
+                "key-not-loaded"
               ]
             },
             "program": {
@@ -1646,7 +1649,10 @@
                 "unreadable",
                 "version",
                 "exit",
-                "not-ready"
+                "not-ready",
+                "key-unreadable",
+                "key-format",
+                "key-not-loaded"
               ]
             },
             "program": {

@@ -120,7 +120,7 @@ Line numbers in Git source are not recorded here. P0.2 records the Git version o
 
 ## R8 PuTTY
 
-- **Decision**: `GIT_SSH_COMMAND='<plink>' -batch` and `GIT_SSH_VARIANT=plink`, only in the child environment. `pageant --encrypted <key>` before the run. `git ls-remote` through plink without `-batch` in a visible console for Connect in a terminal.
+- **Decision**: `GIT_SSH_COMMAND='<plink>' -batch` and `GIT_SSH_VARIANT=plink`, only in the child environment. `pageant [--encrypted] <key>` before the run (contract Δ6 `pageant`). `git ls-remote` through plink without `-batch` in a visible console for Connect in a terminal.
 - **Rationale**:
   - `-batch` makes plink abandon a connection with an unknown host key instead of prompting. **documented** (PuTTY manual §7.2.3.1)
   - The PuTTY manual §7.4 shows `GIT_SSH_COMMAND="C:\Program Files\PuTTY\plink.exe" -batch` for batch use. **documented**
@@ -128,7 +128,10 @@ Line numbers in Git source are not recorded here. P0.2 records the Git version o
   - `GIT_SSH_COMMAND` runs through the shell. It overrides `GIT_SSH` and `core.sshCommand`. `GIT_SSH_VARIANT` overrides the variant guess. **documented** (connect.c)
   - "If Pageant is already running, this syntax loads keys into the existing Pageant." **documented** (PuTTY manual §9.3.1)
   - `--encrypted` adds a key without decryption. Pageant prompts at first use. **documented** (PuTTY manual §9.5; PuTTY 0.75 and later, **unverified**)
-  - `WaitForInputIdle` returns when a GUI process waits for input with no input pending. **documented** (Win32). Pageant is idle after its start. **unverified** (P0.3)
+  - A second start exits with status 0 only when the agent already holds the key in the requested form. A cleartext key that the agent holds, added again with `--encrypted`, gives "key already present". **documented** (PuTTY 0.85 pageant.c `pageant_add_keyfile` and the `EXT_ADD_PPK` handler)
+  - Each key load failure opens a modal message box, and Pageant keeps running. `WaitForInputIdle` returns 0 while the box waits. A second instance exits with status 0 after the box closes, because `win_add_keyfile` returns no result. So neither an exit status nor input idle shows that Pageant holds the key. **documented** (PuTTY 0.85 windows/pageant.c)
+  - The agent identity list shows it. Pageant serves `SSH2_AGENTC_REQUEST_IDENTITIES` on `\\.\pipe\pageant.<user>.<hash>` (windows/utils/agent_named_pipe_name.c, cryptoapi.c `capi_obfuscate_string`). `list_keys` lists each key, also one held only in encrypted form. A new agent adds its command-line keys before its main loop serves the pipe, so an error box stops the answer. **documented** (PuTTY 0.85 pageant.c, windows/pageant.c)
+  - The shell reads the PPK outer layer first: `Encryption: none` gives no `--encrypted`, `aes256-cbc` gives `--encrypted`. An unreadable file or another form gives a typed refusal before the start. **documented** (PuTTY doc/pubkeyfmt.but "Outer layer"; sshpubk.c `ppk_load_s`)
   - Git and plink give no machine-readable SSH failure reason. **documented** (gap; spec Assumptions)
 - **Alternatives considered**:
   - `GIT_SSH` without arguments: it cannot pass `-batch`. Rejected.
@@ -210,11 +213,11 @@ These stay **unverified** until the named step runs:
 - `%(upstream)` with an unconfigured remote: P0.2 j.
 - `pull.ff=only` precedence as an experiment, `rebase --fork-point` equality, the matrix against Git's pull: P0.2 e.
 - `rebase --skip` leaves the index and working files equal to HEAD of the next step: P0.2 l.
-- Pageant `--encrypted` with an unreadable key file exits non-zero: P0.3.
+- Pageant with an unreadable key file: closed. Pageant shows a message box and gives no exit status (R8). The shell refuses the key before the start (contract Δ6 `pageant`).
 - `GIT_EDITOR=:` and the commit cleanup: P0.2 f.
 - `submodule.recurse` and merge or rebase: P0.2 h.
 - `update-index --index-info` with mode `mW` equals `git add` on each unmerged kind: P0.2 i2.
-- Pageant `--encrypted` and `WaitForInputIdle`: P0.3.
+- Pageant and `WaitForInputIdle`: closed. P0.3 in Windows Sandbox (build 26100, PuTTY 0.85, 2026-12-10): a first start reaches input idle and keeps running, and a second start exits 0. Idle does not show that Pageant holds the key, so the shell reads the agent identity list (R8).
 - `ssh2` under Bun: P0.3 (O-5).
 - WSL activity on a real fetch: P11.
 - SC-003 time for 200 branches: P12.

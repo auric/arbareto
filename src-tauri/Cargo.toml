@@ -36,6 +36,8 @@ features = [
   "UI_ViewManagement",
   "Win32_Foundation",
   "Win32_Security",
+  # Feature 003 contract Δ6 `pageant`: the user name of the PuTTY agent pipe name.
+  "Win32_Security_Authentication_Identity",
   # Feature 008 contract Δ6 `fileFacts` `detail`: the SDDL texts of the owner, group, and DACL.
   "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
@@ -49,6 +51,7 @@ features = [
   "Win32_System_SystemInformation",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
   "Win32_UI_Controls",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",

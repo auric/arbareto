@@ -324,7 +324,7 @@ impl Ipc {
         let without_id = |code: &str| {
             Submitted::Answer(json!({ "requestId": null, "state": "rejected", "code": code }))
         };
-        // Pinned Tauri parses a JSON body before command code runs (tauri-2.12.1 ipc/protocol.rs:520-530).
+        // Pinned Tauri parses a JSON body before command code runs (tauri-2.13.0 ipc/protocol.rs:520-530).
         // The postMessage fallback sends a `Uint8Array` as a JSON number array (protocol.rs:294).
         let InvokeBody::Raw(bytes) = body else {
             return without_id(INVALID);

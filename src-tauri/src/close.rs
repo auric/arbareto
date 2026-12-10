@@ -132,6 +132,12 @@ pub enum Mutation {
     StopTracking,
     // Feature 011 contract Δ6.
     DeleteRemoteBranch,
+    // Feature 015 contract Δ1.
+    StashPush,
+    StashApply,
+    StashPop,
+    StashDrop,
+    StashBranch,
 }
 
 impl Mutation {
@@ -194,6 +200,11 @@ impl Mutation {
                 A::RevertCommit => Mutation::RevertCommit,
                 A::RenameFile => Mutation::RenameFile,
                 A::StopTracking => Mutation::StopTracking,
+                A::StashPush => Mutation::StashPush,
+                A::StashApply => Mutation::StashApply,
+                A::StashPop => Mutation::StashPop,
+                A::StashDrop => Mutation::StashDrop,
+                A::StashBranch => Mutation::StashBranch,
                 _ => return None,
             },
             _ => return None,
@@ -241,7 +252,12 @@ impl Mutation {
             | M::CherryPick
             | M::RevertCommit
             | M::RenameFile
-            | M::StopTracking => StartedKind::Workbench,
+            | M::StopTracking
+            | M::StashPush
+            | M::StashApply
+            | M::StashPop
+            | M::StashDrop
+            | M::StashBranch => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -293,6 +309,11 @@ impl Mutation {
             Mutation::RenameFile => "Rename file",
             Mutation::StopTracking => "Stop tracking",
             Mutation::DeleteRemoteBranch => "Delete remote branch",
+            Mutation::StashPush => "Stash changes",
+            Mutation::StashApply => "Apply stash",
+            Mutation::StashPop => "Pop stash",
+            Mutation::StashDrop => "Drop stash",
+            Mutation::StashBranch => "Create branch from stash",
         }
     }
 }
@@ -861,6 +882,12 @@ mod tests {
             // Feature 013 contract Δ2.
             (A::RenameFile, "Rename file"),
             (A::StopTracking, "Stop tracking"),
+            // Feature 015 contract Δ1 and plan.md D13.
+            (A::StashPush, "Stash changes"),
+            (A::StashApply, "Apply stash"),
+            (A::StashPop, "Pop stash"),
+            (A::StashDrop, "Drop stash"),
+            (A::StashBranch, "Create branch from stash"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

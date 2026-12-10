@@ -79,6 +79,7 @@ const COMMANDS: &[&str] = &[
     "open_difftool",
     "open_file",
     "save_files",
+    "read_stashes",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

@@ -272,6 +272,8 @@ export type HistoryListProps = {
   dateFormat?: Intl.DateTimeFormat;
   /** Docks the panel of the selected row. It never checks out and never moves a reference. */
   onSelect(id: string): void;
+  /** Feature 015 FR-009: each row activation by click or key, also of the selected row. */
+  onActivate?(): void;
   /** The chip removal selects all branches (spec FR-049). */
   onScope(scope: Scope): void;
   filterRef?: Ref<HTMLInputElement>;
@@ -289,7 +291,7 @@ export type HistoryListProps = {
 };
 
 /** The feature 002 history list: a fixed-height window over the service view (plan.md D6). One listbox, one Tab stop, focus on the list. */
-export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null }: HistoryListProps) {
+export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null }: HistoryListProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const ids = { heading: useId(), count: useId(), notes: useId(), list: useId() };
   const list = useRef<HTMLDivElement>(null);
@@ -409,6 +411,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       const row = view.row(to - SPECIAL_ROWS);
       if (row !== undefined) view.select(row.oid, row.index, undefined, false);
     }
+    onActivate?.();
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -449,7 +452,10 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       Home: () => go(0),
       PageDown: () => go(active + page),
       PageUp: () => go(active - page),
-      End: () => void view.end(),
+      End: () => {
+        void view.end();
+        onActivate?.();
+      },
       Enter: () => go(active),
     };
     const move = moves[event.key];

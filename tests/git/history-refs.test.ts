@@ -8,7 +8,7 @@ import { describe, expect } from "bun:test";
 import { printOrigin } from "../origin";
 import { FIXTURE_ROOT, useFixtureRoot } from "./fixture-root";
 import { buildSmallFixtures, repositoryDigest, startPoints, type SmallFixture, type SmallName } from "./history-fixtures";
-import { allRows, commitGraphFiles, git, gitPath, gitText, load, opened, openView, oracle, rows as readRows, type ViewRow } from "./history-view-harness";
+import { allRows, commitGraphFiles, git, gitPath, gitText, hiddenStashParents, load, opened, openView, oracle, rows as readRows, type ViewRow } from "./history-view-harness";
 import { caseTest, openService, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
@@ -75,7 +75,9 @@ describe("SC-015: the all-branches view (contract Δ3 capture)", () => {
           const fixture = small(`t023-${name}`, name);
           const before = repositoryDigest(fixture.repo);
           const { rows } = await viewOf(service, fixture);
-          expect(rows.map((r) => ({ oid: r.oid, parents: r.parents }))).toEqual(oracle(fixture.repo, startPoints(gitPath(), FIXTURE_ROOT, fixture.repo)));
+          // Feature 015 FR-026: the hidden parents of the newest stash commit show no row. Its W row keeps the real parents.
+          const hidden = hiddenStashParents(fixture.repo);
+          expect(rows.map((r) => ({ oid: r.oid, parents: r.parents }))).toEqual(oracle(fixture.repo, startPoints(gitPath(), FIXTURE_ROOT, fixture.repo)).filter((r) => !hidden.includes(r.oid)));
           expect(labelsOf(rows).sort()).toEqual(expectedLabels(fixture.repo).sort());
           expect(rows.filter((r) => r.checkout).map((r) => r.oid)).toEqual([fixture.expect.headOid!]);
           expect(repositoryDigest(fixture.repo)).toBe(before);

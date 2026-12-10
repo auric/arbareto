@@ -21,7 +21,7 @@ const OUTPUT = join(ROOT, "src", "contracts", "dictionaries.json");
 const GATE = join(ROOT, "scripts", "dictionary-gate.json");
 const ENGLISH = join(ROOT, "node_modules", "dictionary-en");
 
-// Reviewed names for the IDs that `Intl.DisplayNames("en", {type: "language"})` returns unchanged in Bun 1.4.4.
+// Reviewed names for the IDs that `Intl.DisplayNames("en", {type: "language"})` returns unchanged in Bun 1.4.5.
 // `hyw`: the ISO 639-3 reference name.
 const NAME_OVERRIDES: Record<string, string> = { hyw: "Western Armenian" };
 

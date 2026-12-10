@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import type { ChangeEntry, ReadEntriesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
+// Type-only imports keep zod out of the renderer bundle.
+import type { z } from "zod";
+import type { ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { isObject } from "../lib/utils";
 import { nextRequestSeq, sameHead } from "./history-view";
@@ -20,6 +22,7 @@ export type RequestBridge = {
   readWorkspace(target: { repositoryId: string }, payload: { refresh: boolean; check: Check }, onProgress?: OnProgress): Promise<BridgeResponse>;
   readEntries(target: Target, payload: { snapshotId: string; cursor: string }): Promise<BridgeResponse>;
   readRefs(target: Target): Promise<BridgeResponse>;
+  readStashes(target: Target): Promise<BridgeResponse>;
   readComparison(target: Target & { selectionId: string }, payload: { snapshotId: string; entryId: string }): Promise<BridgeResponse>;
   cancel(payload: { operationId: string }): Promise<BridgeResponse>;
 };
@@ -37,6 +40,9 @@ export type HistoryParticipant = { open(): unknown; refresh(): unknown; openedSe
 type ComparisonHunk = { hunkId: string; digest: string };
 type ComparisonFields = { comparisonId: string; snapshotId: string; hunks: readonly ComparisonHunk[] };
 
+/** Feature 015 data-model §2: a `readStashes` list. */
+export type StashListResult = Extract<z.infer<typeof ReadStashesResult>, { entries: unknown }>;
+
 export type Selection = { entryId: string; category: ChangeEntry["category"]; pathBytes: string };
 export type ShownComparison = BridgeResponse & { entryId: string };
 export type Capability = { comparisonId: string; snapshotId: string; repositoryGeneration: number };
@@ -51,6 +57,10 @@ export type RequestState = {
   refs: RefsResult | null;
   /** The newest `readRefs` refusal. A later list clears it. */
   refsFailure: BridgeResponse | null;
+  /** Feature 015 plan.md D3: the newest succeeded `readStashes` list of the repository. A failed, limited, or canceled read keeps it. */
+  stashes: StashListResult | null;
+  /** The code of the newest failed `readStashes`, or the `OUTPUT_LIMIT` reason. A later list clears it. */
+  stashesFailure: string | null;
   selection: Selection | null;
   comparison: ShownComparison | null;
   selectedHunk: string | null;
@@ -85,6 +95,8 @@ const INITIAL: RequestState = {
   readFailure: null,
   refs: null,
   refsFailure: null,
+  stashes: null,
+  stashesFailure: null,
   selection: null,
   comparison: null,
   selectedHunk: null,
@@ -102,6 +114,8 @@ const INITIAL: RequestState = {
 const isSnapshot = (value: unknown): value is WorkspaceSnapshot => isObject(value) && typeof value.snapshotId === "string";
 // Contract §3: a `RefList` has `refs`, and a `RefsRefusal` has none.
 const isRefList = (value: unknown): value is RefsResult => isObject(value) && Array.isArray(value.refs);
+// Feature 015 data-model §2: a `StashList` has `entries`, and a `StashListLimited` has none.
+const isStashList = (value: unknown): value is StashListResult => isObject(value) && Array.isArray(value.entries) && typeof value.complete === "boolean" && isObject(value.views);
 const isEntriesPage = (value: unknown): value is ReadEntriesResult => isObject(value) && Array.isArray(value.entries);
 export const isRegistration = (value: unknown): value is Registration => isObject(value) && typeof value.repositoryId === "string" && typeof value.generation === "number";
 const comparisonFields = (value: unknown): ComparisonFields | null =>
@@ -164,6 +178,10 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   let reconciling: object | null = null;
   let historyInFlight = 0;
   let latestRefs: object | null = null;
+  let latestStashes: object | null = null;
+  // The count of sent `readStashes` requests, and the waiters of `stashesAfter`. `reset` resolves the waiters with null.
+  let stashesSent = 0;
+  let stashWaiters: { after: number; resolve(list: StashListResult | null): void }[] = [];
   let comparisonsInFlight = 0;
   // Contract §11 "Change polling": the WSL poll timer, a poll that fell due during another read, and the running poll.
   let pollTimer: unknown = null;
@@ -412,6 +430,36 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       return;
     }
     set({ refs: list, refsSeq: seq, refsFailure: null });
+    // Feature 015 plan.md D3: only the exact ref `refs/stash` gives the kind `stash`. A drop of the last entry removes it, so a non-empty list also reads again.
+    // A refused open read (TRUST_REQUIRED) loads no list, so the read repeats until one list loads.
+    if (state.stashes === null || state.stashes.entries.length > 0 || list.refs.some((ref) => ref.kind === "stash")) requestStashes();
+  }
+
+  // Feature 015 contract Δ3 and Δ8 `readStashes`. It takes no workspace read slot of this store, so the poll rules do not count it.
+  function requestStashes() {
+    if (!repository) return;
+    const e = epoch;
+    const token = {};
+    latestStashes = token;
+    const sent = ++stashesSent;
+    void bridge.readStashes({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
+      // Contract §5 "Pending reads": a newer `readStashes` supersedes this one.
+      if (e !== epoch || latestStashes !== token) return;
+      onStashes(response, sent);
+    });
+  }
+
+  function onStashes(response: BridgeResponse, sent: number) {
+    const result = response.result;
+    const list = response.state === "succeeded" && isStashList(result) ? result : null;
+    const due = stashWaiters.filter((w) => w.after < sent);
+    stashWaiters = stashWaiters.filter((w) => w.after >= sent);
+    for (const waiter of due) waiter.resolve(list);
+    if (list !== null) return void set({ stashes: list, stashesFailure: null });
+    // Decisions gap 6: a canceled read shows nothing, and every other failure keeps the last list.
+    if (response.state === "canceled") return;
+    const reason = response.code === "OUTPUT_LIMIT" && isObject(result) && typeof result.reason === "string" ? result.reason : null;
+    set({ stashesFailure: reason ?? response.code ?? response.state });
   }
 
   // The Windows interval poll. A WSL workspace polls through `armPoll` instead (contract §11 "Change polling").
@@ -444,6 +492,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     observedHead = null;
     watch();
     readWorkspace(false, "full");
+    requestStashes();
     if (openView) history?.open();
   }
 
@@ -457,6 +506,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     shown = null;
     reconciling = null;
     latestRefs = null;
+    latestStashes = null;
+    for (const waiter of stashWaiters.splice(0)) waiter.resolve(null);
     historyInFlight = 0;
     comparisonsInFlight = 0;
     if (pollTimer !== null) clock.clearTimeout(pollTimer);
@@ -542,6 +593,14 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       });
     },
 
+    /**
+     * Feature 015 plan.md D4: the list of the first `readStashes` sent after this call that is not superseded, or null when that read fails or another repository opens.
+     * Call it before the reads of a run outcome start.
+     */
+    stashesAfter(): Promise<StashListResult | null> {
+      return new Promise((resolve) => void stashWaiters.push({ after: stashesSent, resolve }));
+    },
+
     /** The read after a trust approval is a full read (contract §3). */
     trustApproved(): Promise<void> {
       return new Promise((resolve) => void readWorkspace(false, "full", false, resolve));
@@ -553,7 +612,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       reset();
       sessionBlocked = true;
       const e = epoch;
-      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false });
+      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false, stashes: null, stashesFailure: null });
       void bridge.restoreWorkspace().then((response) => {
         if (e !== epoch) return;
         if (response.state !== "succeeded" || !isRegistration(response.result)) return update({ readFailure: response });

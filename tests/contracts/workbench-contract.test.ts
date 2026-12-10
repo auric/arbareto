@@ -50,7 +50,7 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 
 const NEW_RENDERER = ["readBranches", "readWorktrees", "readGitSettings", "reviewWorkbench", "runWorkbench", "applyFiles", "openWorktree", "revealPath"];
 const NEW_SHELL = ["setSwitchChoice", "chooseWorktreeFolder"];
-// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking.
+// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking. Feature 015 T022 adds the stash actions.
 const WORKBENCH_ACTIONS = [
   "switch",
   "create-branch",
@@ -81,6 +81,11 @@ const WORKBENCH_ACTIONS = [
   "history-cherry-pick-lines",
   "rename-file",
   "stop-tracking",
+  "stash-push",
+  "stash-apply",
+  "stash-pop",
+  "stash-drop",
+  "stash-branch",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -113,6 +118,12 @@ const STARTED_ACTIONS = [
   // Feature 013 contract Δ2.
   "rename-file",
   "stop-tracking",
+  // Feature 015 contract Δ1.
+  "stash-push",
+  "stash-apply",
+  "stash-pop",
+  "stash-drop",
+  "stash-branch",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -271,6 +282,13 @@ describe("contract Δ9 codes", () => {
       "target-exists",
       "case-only",
       "staged",
+      // Feature 015 contract Δ9.
+      "nothing-to-stash",
+      "nothing-staged",
+      "not-stash-like",
+      "stash-duplicate",
+      "local-changes",
+      "staged-changes",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -418,6 +436,12 @@ describe("contract Δ3 payloads", () => {
     // Feature 013 contract Δ3.
     { action: "rename-file", snapshotId: id(), changesId: id(), fileId: 2, to: b64("docs/b.txt") },
     { action: "stop-tracking", snapshotId: id(), changesId: id(), fileId: 2 },
+    // Feature 015 contract Δ3.
+    { action: "stash-push", message: null, includeUntracked: true, keepIndex: false, staged: false },
+    { action: "stash-apply", stash: OID, restoreIndex: true },
+    { action: "stash-pop", stash: OID, restoreIndex: false },
+    { action: "stash-drop", stash: OID },
+    { action: "stash-branch", stash: OID, name: "topic" },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },
@@ -791,8 +815,8 @@ describe("contract Δ6 private requests", () => {
 
     test("the frame names the folders, the Git, the action, and the details", () => {
       expect(confirm(v2)).toBe(true);
-      // Feature 010 contract Δ6 adds reset, tag, cherry-pick, and revert. Feature 013 contract Δ2 adds difftool, revision, and open.
-      const actions = ["commit", "read", "fetch", "pull", "push", "switch", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "submodules", "repository", "reset", "tag", "cherry-pick", "revert", "difftool", "revision", "open"];
+      // Feature 010 contract Δ6 adds reset, tag, cherry-pick, and revert. Feature 013 contract Δ2 adds difftool, revision, and open. Feature 015 contract Δ7 adds stash.
+      const actions = ["commit", "read", "fetch", "pull", "push", "switch", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "submodules", "repository", "reset", "tag", "cherry-pick", "revert", "difftool", "revision", "open", "stash"];
       expect<string[]>([...(P.TRUST_ACTIONS ?? [])]).toEqual(actions);
       for (const action of actions) expect(confirm({ ...v2, action })).toBe(true);
       expect(confirm({ ...v2, action: "clone" })).toBe(false);

@@ -226,7 +226,7 @@ type RunReply = { state: string; code?: string; result?: { counts?: Record<strin
 describe.skipIf(process.platform !== "win32")("T046 packaged History revert budgets", () => {
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
-  // Tasks.md T079: a case that fails before `end()` must not leave its app for the next case. Bun 1.4.4 runs `afterAll` hooks in declaration order, so this one comes before the fixture root removal.
+  // Tasks.md T079: a case that fails before `end()` must not leave its app for the next case. Bun 1.4.5 runs `afterAll` hooks in declaration order, so this one comes before the fixture root removal.
   const stopOwned = async () => {
     for (const c of sockets) c.close();
     sockets.clear();

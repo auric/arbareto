@@ -306,7 +306,7 @@ function icacls(path: string, args: string[]): void {
 }
 
 describe.skipIf(process.platform !== "win32")("T047 packaged revert", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root and the WSL folder removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root and the WSL folder removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   // Each case ends its own app, also after a failure, so the next start finds no other instance.

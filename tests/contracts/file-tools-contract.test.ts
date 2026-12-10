@@ -257,7 +257,8 @@ describe("contract Δ7 errors (data-model §8)", () => {
 
   test("no new error code, and UNKNOWN_TARGET holds absent and path", () => {
     expect(errors.ERROR_CODES).not.toContain("FILE_TOOL_UNAVAILABLE" as errors.ErrorCode);
-    expect([...(E.UNKNOWN_TARGET_REASONS ?? [])]).toEqual(["absent", "path"]);
+    // Feature 015 contract Δ9 adds `missing-object`.
+    expect([...(E.UNKNOWN_TARGET_REASONS ?? [])]).toEqual(["absent", "path", "missing-object"]);
   });
 });
 

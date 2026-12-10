@@ -77,6 +77,12 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   // Feature 013 contract Δ2.
   "rename-file": null,
   "stop-tracking": null,
+  // Feature 015 contract Δ7.
+  "stash-push": "stash",
+  "stash-apply": "stash",
+  "stash-pop": "stash",
+  "stash-drop": "stash",
+  "stash-branch": "stash",
 };
 
 /**

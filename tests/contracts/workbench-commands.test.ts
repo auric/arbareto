@@ -23,14 +23,16 @@ const READS: [string, string[], string[]][] = [
   ["readBranches for-each-ref", wb.branchListArgs(), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(HEAD)%00%(symref)%00%(objecttype)%00%(*objectname)%00%(*objecttype)", "refs/heads", "refs/remotes"]],
   ["readWorktrees", wb.worktreeListArgs(), [...R, "worktree", "list", "--porcelain", "-z"]],
   ["readGitSettings", commands.configListArgs(), [...R, "config", "list", "--show-scope", "--show-origin", "-z"]],
-  ["switch tracked status", wb.trackedStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty"]],
+  ["switch tracked status", wb.trackedStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash"]],
   ["rebase tracked status", wb.rebaseStatusArgs(), [...R, "status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=all"]],
   ["switch target commit", wb.refPeelArgs("refs/remotes/one/topic"), [...R, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)", "refs/remotes/one/topic"]],
   ["switch unreachable detached commit", wb.containsArgs(A, "sha1"), [...R, "for-each-ref", `--contains=${A}`, "--count=1", "--format=%(refname)"]],
   ["stash exists", commands.headRefExistsArgs("refs/stash"), [...R, "show-ref", "--exists", "refs/stash"]],
   ["stash value", wb.stashValueArgs(), [...R, "rev-parse", "--verify", "-q", "refs/stash"]],
   ["stash reflog of the S checks and the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
-  ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--name-status", A, B]],
+  ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
+  // Feature 015 T083 (research.md R18 G3 and M1): the stash blob check and the Create branch checkout listing read the objects without replace refs.
+  ["stash changed paths without replace refs", wb.changedPathsArgs(A, B, "sha1", true), [...R, "--no-replace-objects", "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
   ["discard index stages", wb.stagesArgs(["a.txt", "dir/new.txt"]), [...R, "ls-files", "-z", "--stage", "--", "a.txt", "dir/new.txt"]],
   ["track name exists", commands.headRefExistsArgs("refs/heads/topic"), [...R, "show-ref", "--exists", "refs/heads/topic"]],
   ["branch name check", wb.branchNameCheckArgs("topic"), [...R, "check-ref-format", "--branch", "topic"]],
@@ -51,7 +53,7 @@ const READS: [string, string[], string[]][] = [
   ["readGitSettings global file entries", wb.configFileArgs("global"), [...R, "config", "list", "--global", "--no-includes", "--show-scope", "--show-origin", "-z"]],
   ["choose-side and mergetool stages", wb.stagesArgs(["uu.txt"]), [...R, "ls-files", "-z", "--stage", "--", "uu.txt"]],
   ["ignore exclude path", wb.excludePathArgs(), [...R, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"]],
-  ["worktree-remove status", wb.worktreeStatusArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty"]],
+  ["worktree-remove status", wb.worktreeStatusArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-show-stash"]],
   ["worktree-remove trust listing of that worktree (plan.md O-20)", wb.worktreeConfigListArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "config", "list", "--show-scope", "--show-origin", "-z"]],
   ["worktree-remove hooks folder of that worktree", wb.worktreeHooksPathArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "rev-parse", "--git-path", "hooks"]],
   ["worktree-remove index of that worktree", wb.worktreeIndexArgs("D:\\src\\wt"), [...R, "-C", "D:\\src\\wt", "ls-files", "-z", "--stage"]],
@@ -72,8 +74,10 @@ const STEPS: [string, string[], string[]][] = [
   ["switch detach", wb.detachArgs(A, "sha1"), [L, "checkout", "--no-recurse-submodules", "--detach", A, "--"]],
   ["stash push", wb.stashPushArgs("topic"), [L, "stash", "push", "--quiet", "-m", "Arbareto: switch to topic"]],
   ["stash apply", wb.stashApplyArgs(S, "sha256"), [L, "stash", "apply", "--index", S]],
-  ["stash drop", wb.stashDropArgs(2), [L, "stash", "drop", "--quiet", "stash@{2}"]],
+  ["stash drop", wb.stashDropArgs(2), [L, "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]],
   ["create and switch", wb.createSwitchArgs("fresh", A, "sha1"), [L, "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
+  // Feature 015 T083 (research.md R18 G3): Create branch from stash checks out the raw tree of H.
+  ["create and switch without replace refs", wb.createSwitchArgs("fresh", A, "sha1", true), [L, "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", "fresh", A, "--"]],
   ["create", wb.createArgs("fresh", A, "sha1"), [L, "branch", "--end-of-options", "fresh", A]],
   ["rename", wb.renameArgs("old/name", "new/name"), [L, "branch", "-m", "--end-of-options", "old/name", "new/name"]],
   ["rename from @ (F29)", wb.renameArgs("@", "from-at"), [L, "branch", "-m", "--end-of-options", "@", "from-at"]],
@@ -126,7 +130,7 @@ describe("workbench argv vectors", () => {
 
   test("every checkout step has --no-recurse-submodules", () => {
     const checkouts = STEPS.filter(([, args]) => args.includes("checkout"));
-    expect(checkouts.length).toBe(6);
+    expect(checkouts.length).toBe(7);
     for (const [, args] of checkouts) expect(args).toContain("--no-recurse-submodules");
   });
 
@@ -281,7 +285,7 @@ describe("refused inputs", () => {
 describe("commit menu argv (feature 010 plan.md D3 to D6)", () => {
   const throws = (f: () => unknown) => expect(f).toThrow(TypeError);
   const COMMIT_READS: [string, string[], string[]][] = [
-    ["reset Hard in-the-way candidates (P15, P17)", wb.resetCandidatesArgs(A, "sha1"), [...R, "diff-index", "-R", "-z", "--no-renames", "--name-status", A, "--"]],
+    ["reset Hard in-the-way candidates (P15, P17)", wb.resetCandidatesArgs(A, "sha1"), [...R, "diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, "--"]],
     ["in-the-way assume-unchanged entries (P19)", wb.assumedArgs(), [...R, "ls-files", "-z", "-v"]],
     ["reset commits that leave", wb.rewrittenCountArgs(A, "sha1"), [...R, "rev-list", "--count", `${A}..HEAD`]],
     ["reset commits that arrive", wb.gainCountArgs(A, "sha1"), [...R, "rev-list", "--count", `HEAD..${A}`]],

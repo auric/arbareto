@@ -39,8 +39,8 @@ describe("release pins", () => {
   });
 
   test("the Bun Windows archive hash is the published SHA-256", () => {
-    expect(PINS.bunWindowsZipSha256).toBe("cd2c0fccc78f3ede1f50ca827a15f063eda13d4d150a3d0674f4f6e323d864a5");
-    expect(BUN_WINDOWS_ZIP_URL).toBe("https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-windows-x64.zip");
+    expect(PINS.bunWindowsZipSha256).toBe("815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30");
+    expect(BUN_WINDOWS_ZIP_URL).toBe("https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip");
   });
 
   test("the Tauri CLI Windows archive URL names the pinned release tag", () => {

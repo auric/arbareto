@@ -230,3 +230,6 @@ export const DIFFTOOL_TAIL_LINES = 20;
 export const DIFFTOOL_TAIL_BYTES = 4 * KIB;
 // The `to` bytes of `rename-file`.
 export const RENAME_PATH_BYTES = 4096;
+// Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
+// The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
+export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;

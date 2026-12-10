@@ -209,8 +209,8 @@ async function runStep(runner: GitRunner, t: ProcessTarget, args: string[], stdo
 export const small = () => createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
 
 // One read-policy Git step. A refusal, an abort, a deadline, a diagnostic limit, or a Job close gives its `Stop`.
-export async function readStep(runner: GitRunner, t: ProcessTarget, args: string[], stdout: Bytes): Promise<GitExit | Stop> {
-  const step = await runStep(runner, t, args, stdout);
+export async function readStep(runner: GitRunner, t: ProcessTarget, args: string[], stdout: Bytes, input?: Uint8Array): Promise<GitExit | Stop> {
+  const step = await runStep(runner, t, args, stdout, input);
   return stepStop(t.signal, [step]) ?? (step as Ran).exit;
 }
 
@@ -243,7 +243,7 @@ export async function captureHead(runner: GitRunner, t: ProcessTarget): Promise<
 }
 
 // Contract §7 "Shared listing": the listing of a `readWorkspace` of the request generation, after the tuple recheck. Otherwise an own listing.
-// `openHistory` and `readRefs` use it.
+// The readers that the 001 §7 contract and its deltas name use it.
 export async function sharedListing(
   { trust, listingTuple }: Pick<HistoryReaderOptions, "trust" | "listingTuple">,
   t: Pick<ReadHistoryTarget, "operationId" | "signal" | "workspace" | "generation">,

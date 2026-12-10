@@ -55,7 +55,8 @@
             "revert",
             "difftool",
             "revision",
-            "open"
+            "open",
+            "stash"
           ]
         },
         "details": {

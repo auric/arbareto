@@ -229,6 +229,13 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "merge-renormalize",
   // Feature 013 contract Δ7.
   ...FILE_TOOL_REASONS,
+  // Feature 015 contract Δ9.
+  "nothing-to-stash",
+  "nothing-staged",
+  "not-stash-like",
+  "stash-duplicate",
+  "local-changes",
+  "staged-changes",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -240,10 +247,11 @@ export const BLAME_UNAVAILABLE_REASONS = ["no-history", "binary", "submodule", "
 export type BlameUnavailableReason = (typeof BLAME_UNAVAILABLE_REASONS)[number];
 export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-initialized", "path"] as const;
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
-// Feature 008 contract Δ9 adds `revert-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed"] as const;
+// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed"] as const;
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
-export const UNKNOWN_TARGET_REASONS = ["absent", "path"] as const;
+// Feature 015 contract Δ9 adds `missing-object`.
+export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;
 
 // Feature 006 contract Δ9: the reasons of `DICTIONARY_UNAVAILABLE`.
 export const DICTIONARY_UNAVAILABLE_REASONS = [

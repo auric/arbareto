@@ -172,6 +172,7 @@ pub fn run() {
             ipc::open_difftool,
             ipc::open_file,
             ipc::save_files,
+            ipc::read_stashes,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

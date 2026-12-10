@@ -934,3 +934,17 @@ Build: full run f014 on code `2d109fff`, as above. Every step exited 0. Every `O
   - The file gave 12 pass, 1 skip (T060 N2), 0 fail. The log has no per-case pass line, so the pass follows from 0 fail.
   - `git diff --quiet 9470c575 706ffa09 -- src src-tauri tests scripts package.json bun.lock` exits 0, so the test source read at `706ffa09` is the gate code.
 - T134 and T135 (ticked, 2026-12-02). The tick commit changes only `specs/`.
+
+## Records pass (2026-12-04)
+
+- Source: local scratch `records-pass` (results, evidence, and one red and one green log per row).
+- Code: branch `v0.1.5-main` at `4442ace0`. `git diff --quiet 9470c575 4442ace0 -- src src-tauri tests scripts package.json bun.lock` exits 0, so the code equals the v0.1.5-rc2 gate code.
+- Method: one control mutation per row, a red run, a file restore checked by SHA-256, and a green run. Each `bun test <file>` ran from the checkout root. After each restore, `git status --porcelain` was empty.
+- Every `ORIGIN` line of every run named the checkout under test. No line named another location.
+- rc2 evidence: G6 `test:all` exit 0, 0 fail (007 research.md:1715-1718). G1 `cargo test --locked` gave 693 passed, 0 failed, 16 ignored (007 research.md:1705).
+- T066 (ticked): Control: `src-tauri/src/service.rs:782` without the `| "openSubmodule"` line of `registered_root`. Command: `cargo test --locked open_submodule_binds_a_discovery_context_for_the_joined_path_and_forwards_the_ids_and_path` in `src-tauri`. Red: 0 passed, 1 failed, exit 101; panic at `src\service.rs:2738` `assertion failed: registered_root("openSubmodule", ...)`. Green: 1 passed, 0 failed. Cargo prints no `ORIGIN` lines. The working directory was `src-tauri` of the checkout under test, and the panic path names its `service.rs`. rc2 G1 `cargo test --locked` gave 693 passed, 0 failed, 16 ignored (007 research.md:1705).
+- T122 (ticked): Control: `tests/git/history-diff-fixtures.ts:277` `cached()` without `&& statusDigest(git, root, repo) === manifest.status`. Red: `tests/git/history-diff-cache.test.ts` gave 0 pass, 1 fail, at :36 (`existsSync(marker)` expected false). The test uses its own fixture root, not the perf cache. Green: 1 pass, 0 fail. `ORIGIN`: 2 lines per run, all in the checkout under test.
+- Not run: T047 and T058. The T027 chain blocks them (T027 needs T012 and T014). They stay open.
+- Not run: T113. Its control needs a private copy of the perf fixture cache without refs. No test seam takes another root for `commit-changes.test.ts`. The control needs new test code or a change to the perf cache. T113 stays open.
+- T013 and T015 stay open. They wait for the T027 chain (local scratch audit `stale-ticks.md`).
+- The tick commit changes only `specs/`.

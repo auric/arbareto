@@ -74,6 +74,7 @@
     "allow-open-difftool",
     "allow-open-file",
     "allow-save-files",
+    "allow-read-stashes",
     "core:event:allow-listen"
   ]
 }

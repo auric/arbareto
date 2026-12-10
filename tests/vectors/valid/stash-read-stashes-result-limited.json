@@ -1,0 +1,5 @@
+{
+  "schema": "read-stashes-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"HISTORY_PARENTS_PER_COMMIT\"}"
+}

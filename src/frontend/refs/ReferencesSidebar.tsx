@@ -23,7 +23,7 @@ import { scopedAction, type ScopedAction } from "../keyboard/shortcuts";
 // Feature 002 spec FR-049 and FR-055, plan.md D6 "References sidebar" and "Branch scope".
 
 type Kind = RefEntry["kind"];
-// Contract Δ3: the sidebar does not show the stash. Feature 005 T080: the row icon of each kind (Main and BranchCard boards; the History list tag icon).
+// Contract Δ3: the references groups do not show the stash. The feature 015 Stashes group (`stash/StashesGroup.tsx`) lists the stash entries in the `after` slot. Feature 005 T080: the row icon of each kind (Main and BranchCard boards; the History list tag icon).
 const GROUPS: { kind: Exclude<Kind, "stash">; label: string; empty: string; noun: string; icon: IconSvgElement }[] = [
   { kind: "branch", label: "Branches", empty: "No branches", noun: "local branch", icon: GitBranchIcon },
   { kind: "remote", label: "Remotes", empty: "No remote-tracking branches", noun: "remote-tracking branch", icon: GitBranchIcon },

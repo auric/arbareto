@@ -79,7 +79,8 @@
         "openReleaseLink",
         "openDifftool",
         "openFile",
-        "saveFiles"
+        "saveFiles",
+        "readStashes"
       ]
     },
     "state": {
@@ -146,7 +147,10 @@
         "sync-cherry-pick",
         "sync-revert",
         "sync-delete-local",
-        "difftool"
+        "difftool",
+        "stash-push",
+        "stash-apply",
+        "stash-drop"
       ]
     },
     "code": {

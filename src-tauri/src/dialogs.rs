@@ -486,6 +486,9 @@ fn action_sentence(action: &str) -> Option<&'static str> {
         "difftool" => "Git runs them when you open a diff tool.",
         "revision" => "Git runs them when it writes a file version.",
         "open" => "Arbareto opens files of this repository with their Windows programs.",
+        "stash" => {
+            "Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash."
+        }
         _ => return None,
     })
 }
@@ -1803,6 +1806,11 @@ pub(crate) mod tests {
             (
                 "open",
                 "Arbareto opens files of this repository with their Windows programs.",
+            ),
+            // Feature 015 contract Δ7 and plan.md D13.
+            (
+                "stash",
+                "Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash.",
             ),
         ] {
             let confirmation = trust_confirmation(&trust_request("C:\\repo", action, no_details()));

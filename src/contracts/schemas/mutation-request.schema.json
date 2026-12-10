@@ -80,7 +80,12 @@
             "cherry-pick",
             "revert-commit",
             "rename-file",
-            "stop-tracking"
+            "stop-tracking",
+            "stash-push",
+            "stash-apply",
+            "stash-pop",
+            "stash-drop",
+            "stash-branch"
           ]
         },
         "worktreeRoot": {

@@ -120,8 +120,8 @@ describe("release workflow", () => {
 
   test("the build job timeout covers the 120-minute build and the timeout-minutes of each SignPath step", () => {
     const signpath = steps("build").filter((s) => s.uses?.toLowerCase().startsWith("signpath/"));
-    expect(signpath.map((s) => s["timeout-minutes"])).toEqual([65, 65]);
-    expect(jobs.build?.["timeout-minutes"]).toBe(120 + 65 + 65);
+    expect(signpath.map((s) => s["timeout-minutes"])).toEqual([95, 95]);
+    expect(jobs.build?.["timeout-minutes"]).toBe(120 + 95 + 95);
   });
 
   test("the build job calls check.ts before and after the build, both package scripts, notices-text.ts, hunspell-source.ts, and sums.ts write", () => {

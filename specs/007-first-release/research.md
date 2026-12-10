@@ -304,9 +304,11 @@ Each commit ID comes from the release tag of the action repository: `git ls-remo
 | `actions/upload-artifact` | `v7.0.2` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | 2026-10-07 |
 | `actions/download-artifact` | `v8.0.2` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | 2026-10-07 |
 | `actions/attest` | `v4.2.2` | `1e69f48acb82d1966a394da916b4c1698aa569d6` | 2026-08-04 |
-| `signpath/github-action-submit-signing-request` | `v3.0` | `f6d04783b4569d051e0c80105fe66e82819d0092` | 2026-09-10 |
+| `signpath/github-action-submit-signing-request` | `v3.2` | `a2c5b60d9c75f073142b653c354b632eedce097b` | 2026-11-20 |
 
-- `signpath/github-action-submit-signing-request` has GitHub releases only for `v1` and `v2`. The tag `v3.0` has no release entry. Its `action.yml` has the same inputs as `v2.3` and a new default `connector-url`.
+- `signpath/github-action-submit-signing-request` has GitHub releases only for `v1` and `v2`. The tags `v3.0` and `v3.2` have no release entry. The `v3.0` `action.yml` has the same inputs as `v2.3` and a new default `connector-url`.
+- 2026-12-10: the pin moved from `v3.0` (`f6d04783`, 2026-09-10) to `v3.2`. `v3.2` was 20 days old then. Its `action.yml` inputs are the same as in `v3.0`, including `skip-decompress`, and the output `signpath-api-url` is removed. In `index.js`, the longest delay between two status checks drops from 1,200 s to 60 s.
+- `v3.2` timeouts (`index.js` at the pin) do not share one budget. Each service call gets its own `service-unavailable-timeout-in-seconds` (600 s) for all its retries. The wait loop compares `wait-for-completion-timeout-in-seconds` only after a status check. One more delay (60 s) and one more status call (600 s) can then follow. The download gives 300 s to the response and 300 s again to the body. The worst case for one step is 600 + 3,600 + 60 + 600 + 600 = 5,460 s (91 minutes). Each SignPath step gets 95 minutes. The 4 extra minutes cover the action start and the stage 1 unzip, which have no bound.
 
 ### T010 and T017 verification run (2026-10-27, reference host, build commit f87219d1)
 

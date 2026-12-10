@@ -852,11 +852,15 @@ impl ProcessRequests {
         self.state().confirmed.remove(git_id)
     }
 
-    /// Handles one `process` frame body. It never waits on a child pipe.
+    #[cfg(test)]
     pub fn handle(&self, body: &str) {
-        let Some(frame) = decode_strict(body) else {
-            return;
-        };
+        if let Some(frame) = decode_strict(body) {
+            self.handle_frame(&frame);
+        }
+    }
+
+    /// Handles the strict decode of one `process` frame body. It never waits on a child pipe.
+    pub fn handle_frame(&self, frame: &Value) {
         let Some(request) = frame.get("process").filter(|request| request.is_object()) else {
             return;
         };

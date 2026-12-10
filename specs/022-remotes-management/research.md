@@ -1,0 +1,76 @@
+# Research: Remotes Management
+
+**Feature**: `specs/022-remotes-management` | **Date**: 2026-12-10
+
+Each entry gives the decision, the authoritative Git signal, and the rejected alternatives. Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch. The WSL task (tasks.md T031) repeats them on Ubuntu-26.04 with Git 2.55.
+
+## Gap check against specs 001 to 015
+
+| Gap from the Git Extensions scan | Result | Evidence |
+|---|---|---|
+| Remotes add, rename, remove, URL, push URL | Real gap | 003 spec "Scope Boundaries" excludes remote management. No FR in 004, 010, 011, or 015 adds it. |
+| Default push remote (`remote.pushDefault`) | Real gap | 004 FR-060 lists `push.default`, not `remote.pushDefault`. |
+| Prune remote-tracking branches as an explicit action | Real gap | 003 FR-011 follows `fetch.prune` only. 004 FR-060 offers the `fetch.prune` key only. |
+| Per-remote PuTTY key file | False gap, dropped | 003 FR-035 stores one key file for each repository and remote. `src/contracts/envelope.ts` holds `remoteKeyFiles` with `worktreeKey` and `remote`. `src/frontend/settings/SettingsDialog.tsx` `KeyFileSettings` shows it. Only the Rename and Remove follow-up is new (spec FR-024). |
+| URL credential redaction | Exists, reused | `redactUrlUserInfo` in `src/contracts/submodules.ts`. 003 FR-006 and the clone path use it. |
+| Remote helper classification | Exists, reused | `urlHelper` in `src/git-service/trust.ts` (003 plan D11). |
+
+## R1. Read the remotes
+
+- **Decision**: One `git config list --show-scope --show-origin -z` read (the existing `commands.ts` read). One `git remote` read for the remote names that Git knows, including legacy ones. One `git for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/remotes/` read for counts and snapshot tokens.
+- **Signal**: `-z` entries "scope NUL origin NUL key LF value NUL" (builtin/config.c, parser in `trust.ts`). The key splits at the first and last dot (git-config "Syntax"), so a remote name can hold dots. `git remote` prints one name per line. A valid remote name is a valid reference component (remote.c `valid_remote_name`), and `check_refname_format` refuses control characters, so a name holds no line feed.
+- **Legacy remotes**: A name from `git remote` without any `remote.<name>.*` entry comes from `.git/remotes` or `.git/branches` (remote.c `read_remotes_file`, `read_branches_file`). It is read-only (`legacy-remote`).
+- **Tracking references of a remote**: A reference belongs to a remote when it matches the destination side of one of its fetch refspecs (refspec.c `match_name_with_pattern`, one `*` per side). builtin/remote.c `rm` uses the same match and keeps a reference that another remote also tracks. Probe on Git 2.56: with remotes `a` and `a/b`, `git remote remove a` kept `refs/remotes/a/b/*`. So the count, the token, and the Remove confirmation use this match. A name prefix such as `refs/remotes/<name>/` is wrong when one remote name is `a` and another is `a/b`.
+- **Rejected**: `git remote -v` and `git remote get-url --all`. Both print plain lines, and a configuration value can hold a line feed. `get-url` also applies `insteadOf`, which the page does not compute.
+
+## R2. Change commands and exit codes
+
+| Action | Command | Exit codes (Git documentation) |
+|---|---|---|
+| Add | `git remote add -- <name> <url>` | git-remote(1) "EXIT STATUS": 0 success, 2 no such remote, 3 remote exists, other non-zero any other error. Probe: duplicate name 3; invalid name 128. |
+| Change URL | `git remote set-url -- <name> <url>` | Same. Probe: missing remote 2; several URLs 128 ("could not set"). So spec FR-010 maps 128 to `git-failed`, and the list refuses several URLs before the start (`multiple-values`). |
+| Set push URL | `git remote set-url --push -- <name> <url>` | Same. Writes `remote.<name>.pushurl`. |
+| Clear push URL | `git config unset --local --all -- remote.<name>.pushurl` | git-config(1) "EXIT STATUS": 5 when the key does not exist. Probe: 5. |
+| Rename | `git remote rename -- <old> <new>` | git-remote(1): 2, 3. |
+| Remove | `git remote remove -- <name>` | git-remote(1): 2. |
+| Default push remote | `git config set --local -- remote.pushDefault <name>`, `git config unset --local -- remote.pushDefault` | git-config(1). Same form as `workbench-commands.ts` lines 474 and 478. |
+| Name check | `git check-ref-format refs/remotes/<name>/test` | git-check-ref-format(1): non-zero when the name is not acceptable. remote.c `valid_remote_name` builds the same string. Probe: `bad..name` exit 1. |
+
+- `--` before the name: Probe `git remote add -- -dash u` exit 0. A name can start with a dash.
+- **Overlapping names**: Probe on Git 2.56: `git remote add a/b` with an existing `a` exits 128 with "remote name 'a/b' is a subset of existing remote 'a'". `git remote add x` with an existing `x/y` exits 128 ("superset"). `git remote rename x/y a/c` with an existing `a` exits 0. Exit 128 is not specific, so the service checks the name relation itself before Add and Rename (`remote-name-overlap`). T008 cites the Git source of the Add check, and T031 checks Git 2.55. An older Git or a manual edit can still leave overlapping remotes, so the tracking match of R1 stays.
+- **Contract gap**: Every other non-zero exit has only human text. Spec FR-010 gives `git-failed`, the bounded redacted output, and a re-read.
+- **Rejected**: `git remote set-url --delete`. It takes a regular expression, and a URL is not a pattern.
+
+## R3. Rename and Remove side effects
+
+- **Refspec rule**: builtin/remote.c `mv` rewrites a `remote.<old>.fetch` value only when it holds `:refs/remotes/<old>/`. For any other value, Git prints "Not updating non-default fetch refspec" and exits 0. Probe confirmed both. Git gives no machine-readable signal for the skipped value, so spec FR-014 refuses before the start (`custom-fetch-refspec`). This is a contract gap.
+- **Default push remote**: Probe: `git remote rename` changed `remote.pushDefault` in the repository configuration. `git remote remove` removed it there. A value in the global configuration stayed, and Git printed only a warning. So the review reads the scopes itself (spec FR-016).
+- **Upstream settings**: Git rewrites `branch.<b>.remote` on Rename and removes `branch.<b>.remote` and `branch.<b>.merge` on Remove (git-remote(1) "rename", "remove"). The confirmation lists those branches from the configuration read.
+- **References**: Rename moves `refs/remotes/<old>/*` and their reflogs. Remove deletes them and their reflogs. No object ID lease exists for these commands. So the snapshot token (spec FR-009) checks the state immediately before the start. A change between that check and Git's own lock stays possible. The application cannot serialize external Git processes (constitution III).
+
+## R4. Prune preview and apply
+
+- **Decision**: Check with `git fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <name>`. Take each line with the flag `-` as "flag SP old-oid SP new-oid SP ref". Apply with `git update-ref --stdin -z`: for each candidate `option no-deref`, then `delete <ref> NUL <old-oid> NUL`.
+- **Signal**: git-fetch(1) "OUTPUT": `--porcelain` prints one line per reference in a fixed form, and the flag `-` marks a pruned reference. Probe on Git 2.56: with `--dry-run`, the line `- <old> 0000… refs/remotes/o2/b2` printed, and no reference changed. git-update-ref(1): "If all <ref>s can be locked with matching <old-oid>s simultaneously, all modifications are performed. Otherwise, no modifications are performed." So a moved candidate deletes nothing.
+- **Tags**: `--no-prune-tags` is the negation of the `--prune-tags` option (parse-options boolean). It overrides `fetch.pruneTags`.
+- **Namespace guard**: A fetch refspec can write outside `refs/remotes/`, for example a mirror refspec `+refs/*:refs/*`. Its prune can delete local branches. gitglossary(7) defines `refs/remotes/` as the remote-tracking namespace. So any candidate outside it refuses the whole action (`prune-outside-remote-tracking`).
+- **Rejected**: `git remote prune --dry-run`. It prints " * [would prune] o2/b2", translated human text. `git remote prune` without a preview deletes what it finds, so the confirmed list and the deleted set can differ. A plain `git fetch --prune` also updates other references, which the user did not confirm.
+- **Hooks**: `update-ref` runs the `reference-transaction` hook. 003 FR-009 and the 004 trust rules already cover that hook.
+- **Bound**: 5,000 candidates (plan.md D6). Above it, refuse with `prune-too-many` and offer `git remote prune <name>` as a copyable command.
+
+## R5. Credentials in URLs
+
+- **Display**: `redactUrlUserInfo` replaces the whole user information of each `scheme://` authority with `<redacted>`. The scp-like form `user@host:path` has no password field, so it shows unchanged.
+- **Input rule**: RFC 3986 section 3.2.1 defines the user information as the text before the last `@` of the authority, and a `:` in it separates a password. Spec FR-011 refuses such a URL. RFC 3986 section 3.2.1 also deprecates "user:password" in a URI.
+- **Service boundary**: The renderer gets only redacted URLs and a `hasUserInfo` flag. The snapshot token replaces raw values in requests. Every recorded command line passes through the same redaction (001 FR-019, and the 018 command log when it lands).
+
+## R6. Trust
+
+- `git remote add`, `set-url`, `rename`, `remove`, and `git config set` start no hook, no filter, and no transport (builtin/remote.c, builtin/config.c). So these changes need no trust prompt under 004 FR-069.
+- A URL that selects a remote helper becomes a repository program for later network actions (003 FR-009, `selectsHelper`). The approval holds no program digest (004 FR-071). So in a trusted repository a new helper URL runs at the next fetch without a prompt. The review names the program before the change, and the user typed the URL. This is a default for the user (plan.md D4).
+- The Prune check is a fetch. It asks for trust under 004 FR-069 like 003 Fetch. The apply step runs the `reference-transaction` hook and follows the same rule.
+
+## R7. PuTTY key file entries
+
+- The 003 setting stores entries as `{ worktreeKey, remote, path }`. A remote is shared by all worktrees of a repository, but the key is per worktree. Rename moves, and Remove deletes, the entries of every worktree that `git worktree list --porcelain -z` lists for this repository, keyed by the same `worktreeKey` function that 003 uses (`registration.ts`, from the OS file identity of the worktree root). A listed worktree whose folder is missing has no identity, so its entries stay. Entries of unknown worktrees stay.
+- Git Extensions also writes `remote.<name>.puttykeyfile`. `git remote rename` moves the whole section, so that value follows the remote. 003 O-8 treats it as a proposal only.

@@ -1,0 +1,166 @@
+# Implementation Plan: Remotes Management
+
+**Branch**: `022-remotes-management` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/022-remotes-management/spec.md`
+
+## Summary
+
+Add a Remotes page to the 004 Settings view and remote row actions to the References sidebar. The service lists remotes from one `-z` configuration read, changes them through `git remote` and `git config` with documented exit codes, and prunes one remote through a porcelain dry-run fetch and an atomic `update-ref` transaction. URLs leave the service only in redacted form. research.md gives each Git signal and contract gap.
+
+## Technical Context
+
+**Language/Version**: TypeScript (Bun, version as `package.json` pins), Rust for the Tauri 2 shell (no change expected).
+
+**Primary Dependencies**: Existing only. React, shadcn 4.21.0 components, Base UI, zod contracts. No new dependency.
+
+**Storage**: Git configuration of the repository. The 003 app settings file for `remoteKeyFiles` (no shape change).
+
+**Testing**: `bun test` groups through `tests/groups.json`; `tests/git` real-repository tests with owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`; `tests/windows` packaged UIA and CDP runs; `tests/wsl` on Ubuntu-26.04.
+
+**Target Platform**: Windows 10 and 11 first (packaged). WSL repositories through the distro's Git. macOS and Linux later.
+
+**Project Type**: Desktop app (Tauri shell, Bun Git service, React frontend).
+
+**Performance Goals**: spec SC-008.
+
+**Constraints**: No heuristics. No raw URL outside the service. No network for Add and Change URL.
+
+**Scale/Scope**: Bound 256 remotes (`MAX_REMOTES`), 5,000 prune candidates (`PRUNE_CANDIDATES`).
+
+## Constitution Check
+
+| Principle | Status | Evidence |
+|---|---|---|
+| I. Preserve User Data | Pass | Remove and Prune confirm their scope (FR-015, FR-020). Prune binds to old object IDs (FR-021). Re-read after every outcome (FR-010). No claim of rollback (FR-017). Configuration changes only on a named user selection (spec "Changes to earlier feature requirements"). |
+| II. TypeScript/Bun | Pass | Service and frontend only. No shell change. |
+| III. Validated Boundaries | Pass | Typed operations (contracts Δ3). Argument arrays with `--`. Snapshot token stale check (FR-009). Bounds D6. |
+| IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
+| V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check (R6). Names and URLs render as plain text. |
+| VI. Platform Evidence | Pass | Packaged tasks T025 to T030. WSL tasks T031, T032. |
+| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). |
+| VIII. Locked Dependencies | Pass | No dependency change. |
+| IX. One Process | Pass | Spec Kit artifacts only. |
+
+Post-design re-check: no violation. Complexity Tracking stays empty.
+
+## Decisions
+
+- **D1 Read model**: One `config list -z` read plus `git remote` plus one `for-each-ref`. Reuse the `trust.ts` entry parser and the `commands.ts` read. No `git remote -v` (research.md R1).
+- **D2 Placement**: Settings view page "Remotes" below the repository Git settings pages. Actions apply at once; they are not pending Settings changes. The sidebar opens the same page. Mockup board decides the final layout (T002).
+- **D3 Stale check**: The snapshot token of data-model §3. The service compares it immediately before each command. Prune uses the stronger `update-ref` lease.
+- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again.
+- **D5 Credentials**: Refuse passwords in URLs (spec FR-011). Product question Q1.
+- **D6 Bounds**: `MAX_REMOTES` 256, `PRUNE_CANDIDATES` 5,000, URL 8,192 bytes, output per 001 bounds. New constants in `src/contracts/limits.ts`.
+- **D7 Prune**: Porcelain dry run, then one `update-ref --stdin -z` transaction (research.md R4). `--no-prune-tags`. Refuse outside `refs/remotes/`.
+- **D8 Key files**: Move or delete entries after a confirmed Git success (research.md R7).
+- **D9 Earlier specs**: 003 and 004 texts change only in the doc pass T040.
+
+## Product questions for the user
+
+- **Q1**: Refuse a password in a URL (default), or store it as Git does? Recommended: refuse. Git itself warns about it (`transfer.credentialsInUrl`).
+- **Q2**: A new remote helper URL in a trusted repository runs at the next fetch without a new trust prompt (004 FR-071). Keep that (default), or ask again? Recommended: keep; the review names the program.
+- **Q3**: Placement as a Settings page (default) or a separate docked panel? Recommended: Settings page; the mockup review decides.
+
+## Visible texts (ASD-STE100)
+
+Page and list:
+
+- Page title: "Remotes"
+- Empty: "This repository has no remotes. Select Add remote to add one."
+- No repository: "Open a repository to manage its remotes."
+- Row labels: "Fetch:", "Push:", "Push: same as fetch", "Default push remote", "Default push remote (global)", "<n> remote-tracking branches", "Key file:", "No key file"
+- Helper: "Git runs the program git-remote-<helper> for this remote."
+- Rewrite note: "<n> URL rewrite rules exist. Git can use another URL than the URL shown."
+- Read-only reasons: "Defined in the global Git configuration. Arbareto changes only this repository's configuration." (and "system", "worktree", "an included file"), "Defined in a legacy remotes file. Change it in a terminal.", "This key has several values. Change it in a terminal."
+- Over bound: "This repository has <n> remotes. Arbareto shows and changes up to 256."
+
+Actions and forms:
+
+- Buttons: "Add remote", "Change URL…", "Set push URL…", "Clear push URL", "Rename…", "Remove…", "Prune…", "Use as default push remote", "Stop using as default push remote", "Manage remotes…"
+- Add form: "Name", "URL", "Add", "Cancel". Note: "Arbareto does not fetch the new remote. Select Fetch to get its branches."
+- URL with sign-in data: "The stored URL holds sign-in data. Arbareto does not show it. Enter the full new URL."
+- Refusals: "A remote with this name exists.", "This name overlaps the remote <name>. Git cannot keep their remote-tracking branches apart.", "Git does not accept this name for a remote.", "Enter a URL.", "Remove the password from the URL. Arbareto does not store passwords in Git configuration.", "The remote changed outside Arbareto. Review the new values.", "This remote no longer exists.", "Rename is not available. The remote has fetch settings that Git does not rename. Use the command in a terminal.", "Wait for the merge, rebase, cherry-pick, or revert to end."
+- Failure: "Git could not change the remote. Git output:" followed by the bounded redacted output.
+
+Remove confirmation (modal, Cancel first focus):
+
+- Title: "Remove remote <name>?"
+- Body: "Git deletes the remote and its <n> remote-tracking branches with their reflogs.", "These branches lose their upstream: <list>.", "This remote is the default push remote. Git removes that setting.", global note "The global Git configuration still names this remote as the default push remote. Arbareto does not change it."
+- Buttons: "Cancel", "Remove remote"
+
+Rename form: "New name", "Rename", "Cancel". Note: "Git renames the remote-tracking branches and the upstream of local branches."
+
+Prune:
+
+- Step: "Checking <remote>…" with "Cancel"
+- Empty: "No remote-tracking branches to prune for <remote>."
+- Confirmation title: "Prune <n> remote-tracking branches of <remote>?"
+- Body: "The branches no longer exist on the remote. Git deletes these remote-tracking branches and their reflogs:" then the list.
+- Buttons: "Cancel", "Prune branches"
+- Done: "Pruned <n> remote-tracking branches of <remote>."
+- Stale: "The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again."
+- Outside namespace: "Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal."
+- Too many: "More than 5,000 branches to prune. Use the command in a terminal."
+
+## UI states
+
+- Page: loading (no rows, "Reading remotes…"), ready, empty, over bound, read error (bounded output and Retry), busy (actions unavailable with the busy reason; list stays).
+- Row: editable, read-only with reason, current form open (one inline form per page), action running (spinner and accessible "Changing <name>…"), refused (inline reason under the row).
+- Prune: checking, empty, confirmation, applying, done, stale, refused, failed, cancelled.
+- Remove: confirmation, running, done (row goes, status bar text "Removed remote <name>."), refused, failed.
+
+## Mockup needed
+
+One batched board set for the user review (T002):
+
+- **Remotes-List**: Settings page with three remotes (one redacted, one helper, one global read-only), default push mark, key file column.
+- **Remotes-Forms**: Add, Change URL with sign-in data note, Rename inline forms, with refusal texts.
+- **Remotes-Remove**: Remove confirmation with branch list and pushDefault notes.
+- **Remotes-Prune**: checking, confirmation list, stale result.
+- **Remotes-Sidebar**: References sidebar group and row context menus.
+
+## Work packages
+
+- **WP1** Mockup (T001, T002). Agent: frontend-implementer for the static HTML, user review.
+- **WP2** Contracts and limits (T003 to T006). Agent: implementer.
+- **WP3** Service list and changes (T007 to T014). Agent: implementer.
+- **WP4** Service prune (T015 to T018). Agent: implementer-xhigh (atomic ref transaction and network path).
+- **WP5** Frontend page, forms, confirmations, sidebar (T019 to T024). Agent: frontend-implementer.
+- **WP6** Packaged Windows qualification and budgets (T025 to T030). Agent: scout for runs.
+- **WP7** WSL (T031, T032).
+- **WP8** Review and doc pass (T033 to T041).
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/022-remotes-management/
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/operations.md
+├── checklists/requirements.md
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+src/contracts/          envelope.ts (operations), limits.ts (D6), errors.ts (codes)
+src/git-service/        remotes.ts (new: list, change), remotes-prune.ts (new), remotes-commands.ts (new: argument arrays)
+src/frontend/settings/  RemotesPage.tsx (new), SettingsView.tsx (page entry)
+src/frontend/refs/      ReferencesSidebar.tsx (menus)
+tests/contracts/        remotes-contract.test.ts
+tests/git/              remotes.test.ts, remotes-prune.test.ts
+tests/windows/          remotes-packaged.test.ts, remotes-perf.test.ts
+tests/wsl/              remotes-wsl.test.ts
+```
+
+**Structure Decision**: Keep the existing service, contracts, and frontend split. New service files sit beside `remote-delete.ts` and `sync-commands.ts`, and reuse `trust.ts` parsing, `redactUrlUserInfo`, and the 003 network runner.
+
+## Complexity Tracking
+
+None.

@@ -23,9 +23,9 @@ env:
   BUN_ZIP_URL: "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64.zip"
   BUN_ZIP_SHA256: "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
   RUST_VERSION: "1.99.0"
-  TAURI_CLI_VERSION: "2.12.0"
-  TAURI_CLI_ZIP_URL: "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.12.0/cargo-tauri-x86_64-pc-windows-msvc.zip"
-  TAURI_CLI_ZIP_SHA256: "78785c9b574bbe4bbfe6cc3008422df068a0f661931a9fa9d13d08407604b6a9"
+  TAURI_CLI_VERSION: "2.13.0"
+  TAURI_CLI_ZIP_URL: "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0/cargo-tauri-x86_64-pc-windows-msvc.zip"
+  TAURI_CLI_ZIP_SHA256: "bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154"
 
 defaults:
   run:
@@ -124,7 +124,7 @@ jobs:
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: ${{ runner.temp }}/signed-executables
 
-      # The NSIS bundler reads the sidecar from its externalBin source path (tauri-bundler 2.10.0 nsis/mod.rs:864-866).
+      # The NSIS bundler reads the sidecar from its externalBin source path (tauri-bundler 2.11.0 nsis/mod.rs:970-972).
       - name: Use the signed executables
         if: vars.ARBARETO_SIGNING == 'signpath'
         run: |
@@ -167,7 +167,7 @@ jobs:
           cargo --version
           cargo tauri --version
           bun --version
-          & "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe" /VERSION
+          & "$env:LOCALAPPDATA\tauri\NSIS-3.13\makensis.exe" /VERSION
           ''
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -property installationPath

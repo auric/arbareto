@@ -44,7 +44,7 @@ describe("release pins", () => {
   });
 
   test("the Tauri CLI Windows archive URL names the pinned release tag", () => {
-    expect(TAURI_CLI_WINDOWS_ZIP_URL).toBe("https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.12.0/cargo-tauri-x86_64-pc-windows-msvc.zip");
+    expect(TAURI_CLI_WINDOWS_ZIP_URL).toBe("https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.0/cargo-tauri-x86_64-pc-windows-msvc.zip");
   });
 
   test("the release workflow names the pinned runner, Bun archive, hash, Rust, Tauri CLI, and Tauri CLI archive and hash", async () => {
@@ -94,7 +94,7 @@ describe("preview package", () => {
 
   test("the preview overlay sets only the preview installer hook, and that hook defines no NSIS_HOOK_POSTINSTALL", async () => {
     expect(await Bun.file(join(ROOT, OVERLAY)).json()).toEqual({ bundle: { windows: { nsis: { installerHooks: "./installer-hooks.preview.nsh" } } } });
-    // tauri-bundler 2.10.0 installer.nsi:702 writes DisplayName ${PRODUCTNAME}; only this macro replaces it (research R7 T003).
+    // tauri-bundler 2.11.0 installer.nsi:463 writes DisplayName ${PRODUCTNAME}; only this macro replaces it (research R7 T003).
     expect(await Bun.file(join(ROOT, "src-tauri", "installer-hooks.preview.nsh")).text()).not.toContain("NSIS_HOOK_POSTINSTALL");
   });
 
@@ -102,8 +102,8 @@ describe("preview package", () => {
     const scripts = ((await Bun.file(join(ROOT, "package.json")).json()) as { scripts: Record<string, string> }).scripts;
     const prints = scripts.package!.slice(scripts.package!.indexOf(" && ") + 4);
     expect(prints.startsWith("rustc --version")).toBe(true);
-    // tauri-cli 2.12.0 build.rs:132 skips the bundler for --no-bundle. Only the bundler gets makensis.exe (tauri-bundler 2.10.0 nsis/mod.rs:80-96).
-    const NSIS_PRINT = ` && "$LOCALAPPDATA/tauri/NSIS/makensis.exe" -VERSION`;
+    // tauri-cli 2.13.0 build.rs:132 skips the bundler for --no-bundle. Only the bundler gets makensis.exe (tauri-bundler 2.11.0 nsis/mod.rs:165-171).
+    const NSIS_PRINT = ` && "$LOCALAPPDATA/tauri/NSIS-3.13/makensis.exe" -VERSION`;
     expect(prints.endsWith(NSIS_PRINT)).toBe(true);
     expect(scripts["package:preview:exes"]).toBe(`ARBARETO_RELEASE_CHANNEL=preview cargo tauri build --no-bundle --target ${TARGET} --config ${OVERLAY} -- --locked && ${prints.slice(0, -NSIS_PRINT.length)}`);
     expect(scripts["package:preview:bundle"]).toBe(`ARBARETO_RELEASE_CHANNEL=preview cargo tauri bundle --bundles nsis --no-binary-patching --target ${TARGET} --config ${OVERLAY} && ${prints}`);
@@ -129,7 +129,7 @@ describe("preview package", () => {
 
   test("tauri.conf.json sets the publisher and copyright of the service file properties", async () => {
     const bundle = ((await Bun.file(join(ROOT, "src-tauri", "tauri.conf.json")).json()) as { bundle: Record<string, unknown> }).bundle;
-    // tauri-build 2.7.4 lib.rs:837 and tauri-bundler 2.10.0 nsis/mod.rs:268 use the second identifier segment when publisher is absent.
+    // tauri-build 2.7.4 lib.rs:837 and tauri-bundler 2.11.0 nsis/mod.rs:332-334 use the second identifier segment when publisher is absent.
     expect({ publisher: bundle.publisher, copyright: bundle.copyright }).toEqual({ publisher: "Ihor Lifanov", copyright: "Copyright (c) 2026 Ihor Lifanov" });
   });
 

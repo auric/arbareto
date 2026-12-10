@@ -170,8 +170,8 @@ describe("stashesAfter (plan.md D4)", () => {
     await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
     await s.resolve(s.of("readStashes")[1], reply("succeeded", list(NEW, W0)));
     expect(((await late) as { entries: { oid: string }[] }).entries.map((e) => e.oid)).toEqual([NEW, W0]);
-    const failed = s.requests.stashesAfter();
     s.requests.refresh();
+    const failed = s.requests.stashesAfter();
     await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
     await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
     await s.resolve(s.of("readStashes")[2], reply("failed", undefined, "GIT_FAILED"));
@@ -183,6 +183,65 @@ describe("stashesAfter (plan.md D4)", () => {
     const waiting = s.requests.stashesAfter();
     s.requests.open({ repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) });
     expect(await waiting).toBeNull();
+  });
+});
+
+describe("the early readStashes after a push (plan.md D3, D4; T106)", () => {
+  /** Opens and answers the open reads, so no workspace read is pending. */
+  async function idle() {
+    const s = await opened(reply("succeeded", list(W0)));
+    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
+    await s.resolve(s.of("readStashes")[1], reply("succeeded", list(W0)));
+    return s;
+  }
+  const oids = (value: unknown) => (value as { entries: { oid: string }[] }).entries.map((e) => e.oid);
+
+  test("without a pending workspace read, the call sends readStashes at once, and its list decides", async () => {
+    const s = await idle();
+    const waiting = s.requests.stashesAfter();
+    expect(s.of("readStashes")).toHaveLength(3);
+    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(NEW, W0)));
+    expect(oids(await waiting)).toEqual([NEW, W0]);
+    expect(s.requests.state().stashes?.entries.map((e) => e.oid)).toEqual([NEW, W0]);
+  });
+
+  test("with a pending workspace read, the call sends no readStashes", async () => {
+    const s = await idle();
+    s.requests.refresh();
+    const waiting = s.requests.stashesAfter();
+    expect(s.of("readStashes")).toHaveLength(2);
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
+    expect(s.of("readStashes")).toHaveLength(3);
+    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(NEW, W0)));
+    expect(oids(await waiting)).toEqual([NEW, W0]);
+  });
+
+  test("a failed early read resolves no waiter; the next read decides", async () => {
+    const s = await idle();
+    const waiting = s.requests.stashesAfter();
+    let value: unknown = "pending";
+    void waiting.then((v) => void (value = v));
+    await s.resolve(s.of("readStashes")[2], reply("failed", undefined, "REPOSITORY_CHANGED"));
+    expect(value).toBe("pending");
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
+    await s.resolve(s.of("readStashes")[3], reply("succeeded", list(NEW, W0)));
+    expect(oids(await waiting)).toEqual([NEW, W0]);
+  });
+
+  test("a newer read supersedes the early read: the newer reply decides, also when the early reply ends last", async () => {
+    const s = await idle();
+    const waiting = s.requests.stashesAfter();
+    s.requests.refresh();
+    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
+    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
+    expect(s.of("readStashes")).toHaveLength(4);
+    await s.resolve(s.of("readStashes")[3], reply("succeeded", list(NEW, W0)));
+    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(W1)));
+    expect(oids(await waiting)).toEqual([NEW, W0]);
+    expect(s.requests.state().stashes?.entries.map((e) => e.oid)).toEqual([NEW, W0]);
   });
 });
 

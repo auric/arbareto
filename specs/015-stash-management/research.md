@@ -296,8 +296,13 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R15 Group render
 
-- Status: Open. It needs the app copy (task T060).
+- Status: Measured on app copy m4 (2026-12-10, task T060). The decision on virtualization is open with the user.
 - Probe: 200 and 10,000 entries in plain rows. Record paint time and input stall.
+- Build: app copy m4 (SHA-256 prefix dba26905), built from 8e717f35 with Bun 1.4.5. Windows 11 Pro x64, packaged, `tests/windows/stash-perf.test.ts` case R15. Logs in local scratch.
+- Open paint of 200 rows: 260.5 ms, long tasks [76] ms, `read_stashes` 183 ms.
+- Open paint of 10,000 rows: 1914 ms, long tasks [1376, 1163] ms, `read_stashes` 520.6 ms.
+- B7-style updates at 10,000 entries (record only): median 2837 ms, max 3507 ms, cold 2404.7 ms, input latency p95 776 ms, long tasks max 1283 ms. This run misses the B7 values. B7 on 200 entries passed (median 122.9 ms in P2, 124.9 ms in the full run).
+- WSL open of 200 entries in `Ubuntu-26.04`: the two open `read_stashes` reads took 877.6 ms and 1395.1 ms.
 - Decides: virtualization (plan D10) against B7.
 
 ### R16 Hooks

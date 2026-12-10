@@ -31,6 +31,8 @@ mod lifecycle;
 #[cfg(windows)]
 mod links;
 #[cfg(windows)]
+mod open_file;
+#[cfg(windows)]
 mod platform;
 #[cfg(windows)]
 mod process_requests;
@@ -42,6 +44,8 @@ mod putty;
 mod release_link;
 #[cfg(windows)]
 mod reveal;
+#[cfg(windows)]
+mod save_as;
 #[cfg(windows)]
 mod schema;
 #[cfg(windows)]
@@ -167,6 +171,10 @@ pub fn run() {
             ipc::set_spelling,
             ipc::open_licence_link,
             ipc::open_release_link,
+            ipc::open_difftool,
+            ipc::open_file,
+            ipc::save_files,
+            ipc::read_stashes,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {
@@ -274,6 +282,11 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
     // Feature 005 plan.md D7: the Recycle Bin operation parents its warning dialog to the main window.
     if let (Some(service), Ok(hwnd)) = (&service, window.hwnd()) {
         service.bind_owner_window(hwnd.0 as isize);
+        // Feature 013 plan.md D5: `shellOpen` opens with the main window as the owner.
+        let owner = hwnd.0 as isize;
+        service.bind_shell_launch(Box::new(move |path: &Path, verb| {
+            open_file::launch(&open_file::Shell, owner, path, verb)
+        }));
     }
     let shown = window.clone();
     let handle = app.handle().clone();

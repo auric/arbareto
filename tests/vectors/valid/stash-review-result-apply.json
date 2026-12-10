@@ -1,0 +1,5 @@
+{
+  "schema": "review-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"stash-apply\",\"plan\":{\"selector\":\"stash@{0}\",\"message\":\"WIP on main: 1234567 Fix parser\",\"localChanges\":true},\"workbenchToken\":\"0f0f0f0f-0000-4000-8000-000000000032\"}"
+}

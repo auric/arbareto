@@ -14,7 +14,7 @@ import { localNameOf } from "../../src/git-service/workbench-parsers";
 import { printOrigin } from "../origin";
 import type { RecordedCall } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
-import { sha256, workingFileDigests } from "./git-oracle";
+import { dstMode, sha256, workingFileDigests } from "./git-oracle";
 import { caseTest, siblingDeadline, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { gitExe, native, TIMEOUT_MS, until, withSync } from "./sync-harness";
 import { buildWorkbench, hookEvents, logHooks, repoOf, wb, type WbFixture, type WbFixtureName } from "./workbench-fixtures";
@@ -95,8 +95,10 @@ async function run(service: Service, r: RegistrationResult, payload: object): Pr
 const switchTo = (choice: string, target: object = { ref: TARGET }) => ({ action: "switch", target, choice });
 // The step arguments of the `integrate` policy (plan.md D2), in call order.
 const steps = (service: Service, from = 0) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").map((c) => [...c.arguments]);
-const subcommands = (service: Service, from = 0) => steps(service, from).map((a) => a.slice(1, a[1] === "stash" ? 3 : 2).join(" "));
-const isStep = (call: { arguments: readonly string[] }, ...words: string[]) => words.every((w, i) => call.arguments[i + 1] === w);
+// The step words after the global options. Feature 015 plan.md D3: the drop step has `--no-replace-objects`.
+const commandOf = (a: readonly string[]) => a.slice(a[1] === "--no-replace-objects" ? 2 : 1);
+const subcommands = (service: Service, from = 0) => steps(service, from).map((a) => commandOf(a).slice(0, commandOf(a)[0] === "stash" ? 2 : 1).join(" "));
+const isStep = (call: { arguments: readonly string[] }, ...words: string[]) => words.every((w, i) => commandOf(call.arguments)[i] === w);
 
 caseTest(TASK, "FR-009, FR-010, and SC-001: a clean review has no default choice and gives a token that runWorkbench uses at once; the result equals Git's own checkout on a copy", SHELL, async () => {
   const f = build("switch-clean");
@@ -176,7 +178,7 @@ caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and rea
       expect(response.result!.stash?.state ?? null).toBe(choice === "keep" ? null : "dropped");
       // FR-012: the reapply names S by its object ID, and the drop removes the entry at its reflog position.
       if (choice === "stash") expect(steps(service, from)[2]).toEqual(["--no-lazy-fetch", "stash", "apply", "--index", stashed!]);
-      if (choice !== "keep") expect(steps(service, from).at(-1)).toEqual(["--no-lazy-fetch", "stash", "drop", "--quiet", "stash@{0}"]);
+      if (choice !== "keep") expect(steps(service, from).at(-1)).toEqual(["--no-lazy-fetch", "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
     });
     for (const args of oracle[choice]!) {
       git(o, args);
@@ -411,6 +413,90 @@ caseTest(TASK, "FR-011 and SC-002: Stash and Discard with an assume-unchanged en
   }
 }, TIMEOUT_MS);
 
+// A nested repository at `mod` with the commits s1, s2, and s3 of `s.txt`. `main` records s1 and the target records s3 as the gitlink `mod`. The checkout stays at commit `at`.
+function gitlink(f: WbFixture, at: number): string[] {
+  const r = repoOf(f);
+  wb(r, ["init", "-q", "--", "mod"]);
+  const n = repoOf(f, join(f.repo, "mod"));
+  const s = ["1", "2", "3"].map((v) => {
+    put(f, "mod/s.txt", `${v}\n`);
+    wb(n, ["add", "--", "s.txt"]);
+    wb(n, ["commit", "-q", "-m", `s${v}`]);
+    return oid(f, "HEAD", n.dir);
+  });
+  const env = { GIT_INDEX_FILE: join(f.root, "gitlink-index") };
+  for (const [ref, commit] of [["refs/heads/main", s[0]!], [TARGET, s[2]!]] as const) {
+    wb(r, ["read-tree", ref], { env });
+    wb(r, ["update-index", "--add", "--cacheinfo", `160000,${commit},mod`], { env });
+    const tree = wb(r, ["write-tree"], { env }).stdout.toString("utf8").trim();
+    wb(r, ["update-ref", ref, wb(r, ["commit-tree", "-p", ref, "-m", "gitlink", tree]).stdout.toString("utf8").trim()]);
+  }
+  wb(r, ["reset", "-q", "--no-recurse-submodules", "--hard"]);
+  wb(n, ["checkout", "-q", "--detach", s[at]!]);
+  return s;
+}
+
+// Git's entry.c `checkout_entry_ca` keeps a folder at a path where the target records a gitlink. The probes P9b and P9c of 004 T182 ran Git's own commands.
+caseTest("T182", "FR-011: Stash and Discard with a changed gitlink (P9b) or with a target that records another gitlink (P9c) review without UNTRACKED_IN_WAY and equal Git's own commands on a copy; the submodule checkout stays", SHELL, async () => {
+  const oracle: Record<string, string[][]> = {
+    stash: [["stash", "push", "--quiet", "-m", MESSAGE], ["checkout", "-q", "--no-guess", "--no-recurse-submodules", "target", "--"], ["stash", "apply", "--index"], ["stash", "drop", "--quiet"]],
+    discard: [["stash", "push", "--quiet", "-m", MESSAGE], ["checkout", "-q", "--no-guess", "--no-recurse-submodules", "target", "--"], ["stash", "drop", "--quiet"]],
+  };
+  // The nested repository keeps its own `.git` files, which hold stat data. The state leaves them out and names the nested HEAD.
+  const outside = (f: WbFixture) => {
+    const s = stateOf(f);
+    return { ...s, files: Object.fromEntries(Object.entries(s.files).filter(([path]) => !path.startsWith("mod/.git/"))), mod: oid(f, "HEAD", join(f.repo, "mod")) };
+  };
+  for (const [probe, at] of [["P9b", 1], ["P9c", 0]] as const) {
+    for (const choice of ["stash", "discard"]) {
+      const f = build("switch-clean");
+      const o = build("switch-clean");
+      const s = gitlink(f, at);
+      gitlink(o, at);
+      for (const x of [f, o]) put(x, "b.txt", "b changed\n");
+      // Precondition: the candidate listings name `mod` as a gitlink of the target. P9b also changes the checkout.
+      const modes = [["diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "target"], ["diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "--"]].map((args) => dstMode(git(f, args), "mod"));
+      expect({ probe, modes }).toEqual({ probe, modes: ["160000", probe === "P9b" ? "160000" : null] });
+      await withSync(`t182-${probe}-${choice}`, async (service) => {
+        const r = await open(service, f.repo);
+        const response = await review(service, r, switchTo(choice));
+        expect({ probe, choice, ...outcome(response), result: response.state === "succeeded" ? "result" : response.result }).toEqual({ probe, choice, ...SUCCEEDED, result: "result" });
+        const ran = await service.response<SwitchResult>(sendRun(service, r, (response.result as Reviewed).workbenchToken));
+        expect({ probe, choice, ...outcome(ran), head: ran.result?.head, stash: ran.result?.stash?.state }).toEqual({ probe, choice, ...SUCCEEDED, head: { state: "branch", target: TARGET, oid: oid(f, TARGET) }, stash: "dropped" });
+      });
+      for (const args of oracle[choice]!) git(o, args);
+      expect({ probe, choice, state: outside(f) }).toEqual({ probe, choice, state: outside(o) });
+      expect({ probe, choice, mod: outside(f).mod, s: readFileSync(join(f.repo, "mod", "s.txt"), "utf8") }).toEqual({ probe, choice, mod: s[at], s: `${at + 1}\n` });
+    }
+  }
+}, TIMEOUT_MS);
+
+// Git's own `stash push` replaces an untracked file at a removed gitlink path by an empty folder. Without `--ignore-submodules`, `ignore = all` in `.gitmodules` drops both records (diff.c `is_submodule_ignored`).
+caseTest("T182", "FR-011: Stash and Discard with ignore = all in .gitmodules, the gitlink mod removed from the index, and an untracked file mod refuse with UNTRACKED_IN_WAY; every byte stays", SHELL, async () => {
+  for (const choice of ["stash", "discard"]) {
+    const f = build("switch-clean");
+    gitlink(f, 0);
+    put(f, ".gitmodules", '[submodule "mod"]\n\tpath = mod\n\turl = ./mod\n\tignore = all\n');
+    git(f, ["add", "--", ".gitmodules"]);
+    git(f, ["commit", "-q", "-m", "gitmodules"]);
+    git(f, ["rm", "-q", "--cached", "--", "mod"]);
+    rmSync(join(f.repo, "mod"), { recursive: true, force: true });
+    put(f, "mod", "untracked\n");
+    put(f, "b.txt", "b changed\n");
+    // Precondition: the product argv of both candidate listings name `mod`.
+    const listings = [["diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "target"], ["diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", "HEAD", "--"]].map((args) => git(f, args).split("\0").includes("mod"));
+    expect({ choice, listings }).toEqual({ choice, listings: [true, true] });
+    const before = stateOf(f);
+    await withSync(`t182-ignore-all-${choice}`, async (service) => {
+      const r = await open(service, f.repo);
+      const from = service.runner.calls.length;
+      expect({ choice, ...refusalOf(await review(service, r, switchTo(choice))) }).toEqual({ choice, state: "failed", code: "UNTRACKED_IN_WAY", result: { reason: "untracked-in-way", paths: ["mod"], more: 0 } });
+      expect({ choice, steps: steps(service, from) }).toEqual({ choice, steps: [] });
+    });
+    expect({ choice, state: stateOf(f) }).toEqual({ choice, state: before });
+  }
+}, TIMEOUT_MS);
+
 // 010 research.md R2 P18: the listing runs for each ignored folder in the way, to find a nested repository.
 caseTest(TASK, "FR-011: Discard with an ignored folder in the way reviews as replaceable after one ls-files --others --ignored read; an output above STATUS_LISTING_BYTES refuses with OUTPUT_LIMIT", SHELL, async () => {
   const f = build("switch-clean");
@@ -608,7 +694,7 @@ caseTest(TASK, "plan.md D3 drop step: with two earlier stashes and a stash pushe
     expect(outcome(response)).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" });
     stash = response.result!.stash!.oid!;
     expect(response.result!.stash).toEqual({ oid: stash, state: "dropped" });
-    expect(steps(service).filter((a) => a[1] === "stash").slice(1)).toEqual([["--no-lazy-fetch", "stash", "apply", "--index", stash], ["--no-lazy-fetch", "stash", "drop", "--quiet", "stash@{1}"]]);
+    expect(steps(service).filter((a) => commandOf(a)[0] === "stash").slice(1)).toEqual([["--no-lazy-fetch", "stash", "apply", "--index", stash], ["--no-lazy-fetch", "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{1}"]]);
   });
   expect(git(f, ["stash", "list", "--format=%H"]).trim().split("\n")).toEqual([external, ...early]);
   git(o, ["stash", "push", "--quiet", "-m", MESSAGE]);
@@ -619,6 +705,32 @@ caseTest(TASK, "plan.md D3 drop step: with two earlier stashes and a stash pushe
   git(o, ["stash", "apply", "--index", stash]);
   git(o, ["stash", "drop", "--quiet", "stash@{1}"]);
   expect(stateOf(f)).toEqual(stateOf(o));
+}, TIMEOUT_MS);
+
+caseTest("T033", "015 research.md R2: with a skipped reflog record above S, the drop takes the position from %gD and removes exactly the entry S", SHELL, async () => {
+  const f = build("switch-dirty");
+  const external: string[] = [];
+  await withSync("t033-skipped-record", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const release = service.runner.holdStart((call) => isStep(call, "stash", "apply"));
+    const requestId = sendRun(service, r, rv.workbenchToken);
+    await until(() => service.runner.calls.some((c) => isStep(c, "stash", "apply")), "held stash apply");
+    for (const n of [1, 2]) {
+      put(f, "a.txt", `external ${n}\n`);
+      git(f, ["stash", "push", "--quiet", "-m", `external ${n}`, "--", "a.txt"]);
+      external.push(oid(f, "refs/stash"));
+    }
+    // Research.md R2 case 1: without its W object, `log -g` skips the record of external 1.
+    rmSync(git(f, ["rev-parse", "--path-format=absolute", "--git-path", `objects/${external[0]!.slice(0, 2)}/${external[0]!.slice(2)}`]).trim());
+    release();
+    const response = await service.response<SwitchResult>(requestId);
+    expect(outcome(response)).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" });
+    const stash = response.result!.stash!.oid!;
+    expect(response.result!.stash).toEqual({ oid: stash, state: "dropped" });
+    expect(steps(service).filter((a) => commandOf(a)[0] === "stash").slice(1)).toEqual([["--no-lazy-fetch", "stash", "apply", "--index", stash], ["--no-lazy-fetch", "--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{2}"]]);
+  });
+  expect(git(f, ["log", "-g", "-z", "--format=%H%x00%gD", "refs/stash", "--"])).toBe(`${external[1]}\0refs/stash@{0}\0`);
 }, TIMEOUT_MS);
 
 caseTest(TASK, "FR-013 and research.md R21 F8: a remote branch with one, zero, and two mapping refspecs; zero refuses with no-tracking-refspec, and the other new branches and their branch.<name> keys equal Git's own checkout --track on a copy", SHELL, async () => {
@@ -818,6 +930,34 @@ caseTest(TASK, "git-status(1): with status.showStash=true the `# stash` header i
     expect(rv.plan.trackedChanges).toBe(0);
     expect(outcome(await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
   });
+  git(o, ["checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]);
+  expect(stateOf(f)).toEqual(stateOf(o));
+}, TIMEOUT_MS);
+
+// T183: a drop of stash@{1} keeps `refs/stash`, so only the `# stash <n>` header of the status read changes.
+caseTest("T183", "git-status(1) and gitcli(7): with status.showStash=true, a drop of stash@{1} by another writer between the review and the run gives no STALE_REVIEW, and the run equals Git's own checkout", SHELL, async () => {
+  const f = build("switch-clean");
+  const o = build("switch-clean");
+  for (const x of [f, o]) {
+    git(x, ["config", "status.showStash", "true"]);
+    for (const n of [1, 2]) {
+      put(x, "b.txt", `b stashed ${n}\n`);
+      git(x, ["stash", "push", "-q"]);
+    }
+  }
+  const status = (...args: string[]) => git(f, ["status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", ...args]);
+  expect([status(), status("--no-show-stash")]).toEqual(["# stash 2\0", ""]);
+  await withSync("t183-drop-stash", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("keep"));
+    const top = oid(f, "refs/stash");
+    git(f, ["stash", "drop", "-q", "stash@{1}"]);
+    expect([oid(f, "refs/stash"), status(), status("--no-show-stash")]).toEqual([top, "# stash 1\0", ""]);
+    const from = service.runner.calls.length;
+    expect(outcome(await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+    expect(steps(service, from)).toEqual([["--no-lazy-fetch", "checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]]);
+  });
+  git(o, ["stash", "drop", "-q", "stash@{1}"]);
   git(o, ["checkout", "--no-guess", "--no-recurse-submodules", "target", "--"]);
   expect(stateOf(f)).toEqual(stateOf(o));
 }, TIMEOUT_MS);

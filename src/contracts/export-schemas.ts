@@ -49,6 +49,7 @@ import {
   ReadEntriesResult,
   ReadHistoryRowsResult,
   ReadRefsResult,
+  ReadStashesResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -63,6 +64,9 @@ import {
   ReviewWorkbenchResult,
   RevealPathResult,
   RevokeTrustResult,
+  OpenDifftoolResult,
+  OpenFileResult,
+  SaveFilesResult,
   RunWorkbenchResult,
   SearchHistoryResult,
   ServiceEnvelope,
@@ -123,6 +127,12 @@ export const EXPORTED = {
   "read-submodule-change-result": ReadSubmoduleChangeResult,
   "read-submodule-work-result": ReadSubmoduleWorkResult,
   "reveal-path-result": RevealPathResult,
+  // Feature 013 contract Δ7.
+  "open-difftool-result": OpenDifftoolResult,
+  "open-file-result": OpenFileResult,
+  "save-files-result": SaveFilesResult,
+  // Feature 015 contract Δ3 and Δ10.
+  "read-stashes-result": ReadStashesResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

@@ -20,6 +20,11 @@ import {
   TrustCall,
   WslDistrosCall,
   WslProbeCall,
+  type SaveCloseReply as SaveCloseReplySchema,
+  type SaveOpenReply as SaveOpenReplySchema,
+  type SaveWriteReply as SaveWriteReplySchema,
+  type ShellOpenReply as ShellOpenReplySchema,
+  type FileMoveReply as FileMoveReplySchema,
   type FILE_FACT_ERRORS,
   type REPLACE_ERRORS,
   type REPLACE_REFUSALS,
@@ -204,6 +209,19 @@ const SIZE_RULE_MS = 1000;
 export const sizeDeadlineMs = (bytes: number): number => GIT_PROCESS_DEADLINE_MS + Math.ceil(bytes / SIZE_RULE_BYTES) * SIZE_RULE_MS;
 export type ShadowRequest = FrameOf<"shadow">;
 export type ShadowReply = { shadowId: string } | { result: "error"; code: FileFactError };
+// Feature 013 contract Δ4: the `shellOpen` and Save as frames without `type` and `callId`, and their replies without them.
+type ReplyOf<S extends z.ZodType> = DistributiveOmit<z.infer<S>, "type" | "callId">;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+export type ShellOpenRequest = FrameOf<"shellOpen">;
+export type ShellOpenResult = ReplyOf<typeof ShellOpenReplySchema>;
+export type SaveOpenRequest = FrameOf<"saveOpen">;
+export type SaveOpenResult = ReplyOf<typeof SaveOpenReplySchema>;
+export type SaveWriteRequest = FrameOf<"saveWrite">;
+export type SaveWriteResult = ReplyOf<typeof SaveWriteReplySchema>;
+export type SaveCloseRequest = FrameOf<"saveClose">;
+export type SaveCloseResult = ReplyOf<typeof SaveCloseReplySchema>;
+export type FileMoveRequest = FrameOf<"fileMove">;
+export type FileMoveResult = ReplyOf<typeof FileMoveReplySchema>;
 // 001 contract §6 "Index publication" (T424). Only `published` renamed the lock over the index.
 export type IndexPublishRequest = FrameOf<"indexPublish">;
 export type IndexPublishReply = { result: "published" | "notOwned" } | { result: "error"; code: ReplaceError };
@@ -214,7 +232,7 @@ export type FileFactsRequest = Omit<Extract<z.infer<typeof ProcessRequest>, { ty
 export type IndexedFileFactsRequest = FileFactsRequest & { index: { sharedIndex?: string } };
 export type { WslFileResult, WslFilesCall, WslIndexResult };
 
-// Contract §6 "Walks": an `identity` or `fileFacts` call without its value.
+// Contract §6 "Walks": an `identity`, `fileFacts`, or `saveOpen` call without its value.
 // `deadline`: the walk passed its §5 deadline. `canceled`: the signal aborted the call, and the service sent `cancel`.
 export type WalkStop = { stop: "canceled" | "deadline" };
 // Contract §6 "Walks" (T314): a `lingeringCount`, `register`, `resolveGit`, `started`, `revoke`, or `indexPublish` call past its deadline.
@@ -292,6 +310,16 @@ export interface TerminalRequest {
 export type TerminalReply = { result: "started" } | PuttyFailed;
 
 // Feature 003 contract Δ6: the private requests of `sync`, `clone`, and `connectInTerminal`. Only a Windows service sends `pageant` and `terminal`.
+// Feature 013 contract Δ4. Each request gets at most one reply. A `saveOpen` that a `cancel` or a `closeJob` stops gets no reply (T093, proposed). Save as ends by `saveClose`.
+// T093: an abort of `signal` sends `cancel` for `saveOpen`, which stops the layout walk with no reply (contract §6 "Walks").
+export interface FileToolsRunner {
+  shellOpen(request: ShellOpenRequest): Promise<ShellOpenResult>;
+  saveOpen(request: SaveOpenRequest, signal: AbortSignal): Promise<SaveOpenResult | WalkStop>;
+  saveWrite(request: SaveWriteRequest): Promise<SaveWriteResult>;
+  saveClose(request: SaveCloseRequest): Promise<SaveCloseResult>;
+  fileMove(request: FileMoveRequest): Promise<FileMoveResult>;
+}
+
 export interface SyncRunner {
   pageant(request: PageantRequest): Promise<PageantReply>;
   // Only the reply to the `worktreeAdd` form carries `path`.
@@ -416,7 +444,7 @@ export function workScriptUnits(ctx: { operationId: string; workspace: Pick<Work
 const CONTEXT_POLICIES: Record<ProcessContext["contextKind"], readonly EnvironmentPolicy[]> = {
   gitProbe: ["probe"],
   repositoryDiscovery: ["probe"],
-  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool"],
+  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"],
   clone: ["remote"],
   globalConfig: ["read", "integrate"],
   worktreeAdd: ["integrate"],
@@ -500,11 +528,12 @@ export function checkCall(call: GitCall): void {
   if (kind === "ignorePreview" && !shadowArrayFits(args, true) && !shadowArrayFits(args, false)) refuse("ignorePreview");
   if (kind === "registeredOperation" && call.script === undefined && runsBoundCommand(args)) refuse("bound command");
   if (input !== undefined && (!(input instanceof Uint8Array) || input.length > STREAMED_PROCESS_INPUT_BYTES)) refuse("input");
-  // Feature 004 contract Δ6: the shell gives a `mergetool` child a closed stdin pipe.
-  if (policy === "mergetool" && input !== undefined) refuse("input");
+  // Feature 004 contract Δ6 and feature 013 plan.md D3: the shell gives a `mergetool` or `difftool` child a closed stdin pipe.
+  const tool = policy === "mergetool" || policy === "difftool";
+  if (tool && input !== undefined) refuse("input");
   if (transaction !== undefined && !(policy === "mutation" && fits(Transaction, transaction))) refuse("transaction");
   // Contract §6 "Channel frames" `limits`. The WSL distro start cap waits for §11.
-  const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : policy === "mergetool" ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
+  const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : tool ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
   if (!fits(limits, call.limits)) refuse("limits");
   // Feature 008 contract Δ3: only the `checkout-index --temp` array of a registered operation takes the size-rule deadline above the cap.
   const deadline = (call.limits as { deadlineMs?: number }).deadlineMs;
@@ -574,6 +603,7 @@ const MODE_KINDS: Record<WslFilesCall["mode"], readonly string[]> = {
   candidate: ["candidate", "absent", "bound", "error"],
   publish: ["published", "mismatch", "notOwned", "error"],
   remove: ["removed", "notOwned", "error"],
+  tool: ["toolFile", "error"],
 };
 
 // The rules between a request and its results that the reply schema cannot state.
@@ -585,7 +615,7 @@ export function wslResultsFit(request: WslFilesCall, results: readonly WslFileRe
     const components = entries[i]?.path.length ?? 0;
     if (result.kind === "error") return result.component <= components;
     if (result.kind === "link") return result.component >= 1 && result.component <= components && (result.targetBytes !== undefined) === (result.component === components);
-    if (result.kind === "file") return result.bound === undefined ? request.mode === "digest" : result.bound === request.bound;
+    if (result.kind === "file") return result.bound === undefined ? request.mode === "digest" : "bound" in request && result.bound === request.bound;
     if (result.kind === "index") return indexFits(result, request.mode === "indexDigest" ? request.sharedIndex : undefined);
     return true;
   });
@@ -632,7 +662,10 @@ export function checkTrust(request: TrustRequest): void {
 }
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
-export function checkSyncRequest(type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish", request: object): void {
+export function checkSyncRequest(
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove",
+  request: object,
+): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);
   if (!valid || !fits(ProcessRequest, { type, callId: crypto.randomUUID(), ...request })) refuse(type);
 }
@@ -689,11 +722,13 @@ export function createCollector(options: { maxBytes: number; maxRecords?: number
 export function createDiagnosticCounter() {
   const totals = new Map<string, number>();
   type Counted = Pick<GitCall, "operationId" | "environmentPolicy" | "stderr">;
+  // Feature 013 contract Δ4 "Byte caps": a `difftool` child drains into its bounded tail and never counts, so output volume never stops a user's tool.
   const reached = (call: Counted) =>
-    (NETWORK_POLICIES.has(call.environmentPolicy) ? call.stderr.bytes : (totals.get(call.operationId) ?? 0)) >= UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION;
+    call.environmentPolicy !== "difftool" && (NETWORK_POLICIES.has(call.environmentPolicy) ? call.stderr.bytes : (totals.get(call.operationId) ?? 0)) >= UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION;
   return {
     // Counts one forwarded stderr chunk after the collector took it. Returns true when the service must send `cancel`.
     add(call: Counted, bytes: number): boolean {
+      if (call.environmentPolicy === "difftool") return false;
       if (!NETWORK_POLICIES.has(call.environmentPolicy)) totals.set(call.operationId, (totals.get(call.operationId) ?? 0) + bytes);
       return reached(call);
     },

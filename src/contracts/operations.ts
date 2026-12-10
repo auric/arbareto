@@ -80,9 +80,15 @@ export const OPERATION_NAMES = [
   "openLicenceLink",
   // Feature 007 contracts/release.md §5.
   "openReleaseLink",
+  // Feature 013 contract Δ1.
+  "openDifftool",
+  "openFile",
+  "saveFiles",
   // Feature 014 contract Δ1.
   "readTree",
   "readTreeFile",
+  // Feature 015 contract Δ1.
+  "readStashes",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -214,6 +220,12 @@ export const PHASES = [
   "sync-revert",
   // Feature 011 contract Δ2: the local writes of the combined remote branch delete.
   "sync-delete-local",
+  // Feature 013 contract Δ2: `open` counts the running `git difftool` children.
+  "difftool",
+  // Feature 015 contract Δ2. Create branch uses `branch`, and Pop runs `stash-apply` then `stash-drop`.
+  "stash-push",
+  "stash-apply",
+  "stash-drop",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -223,7 +235,7 @@ const SYNC_COUNTERS = ["percent", "remoteIndex", "remoteCount"];
 const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(["sync-fetch", "sync-merge", "sync-rebase", "sync-push", "sync-continue", "clone", "pageant", "sync-cherry-pick", "sync-revert"].map((phase) => [phase, SYNC_COUNTERS])),
   ...Object.fromEntries(
-    ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "ignore-save", "preview", "revert-index", "reset", "tag", "cherry-pick", "revert-commit", "sync-delete-local"].map((phase) => [phase, []]),
+    ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "ignore-save", "preview", "revert-index", "reset", "tag", "cherry-pick", "revert-commit", "sync-delete-local", "stash-push", "stash-apply", "stash-drop"].map((phase) => [phase, []]),
   ),
   config: ["keyIndex", "keyCount"],
   "stage-files": ["fileIndex", "fileCount"],
@@ -232,6 +244,7 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   "delete-files": ["fileIndex", "fileCount"],
   dictionary: ["received", "total"],
   "revert-files": ["fileIndex", "fileCount"],
+  difftool: ["open"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.
@@ -271,5 +284,5 @@ export const ProgressEvent = ProgressFields.extend({ distro: DistroName.optional
 export type ProgressEvent = z.infer<typeof ProgressEvent>;
 
 // Contract §9 "Commit failure output": an output tail stays within 16 KiB and 100 lines.
-const tailLines = (tail: string) => (tail === "" ? 0 : tail.split("\n").length - (tail.endsWith("\n") ? 1 : 0));
+export const tailLines = (tail: string) => (tail === "" ? 0 : tail.split("\n").length - (tail.endsWith("\n") ? 1 : 0));
 export const OutputTail = Text.refine((tail) => new TextEncoder().encode(tail).length <= COMMIT_OUTPUT_TAIL_BYTES && tailLines(tail) <= COMMIT_OUTPUT_TAIL_LINES);

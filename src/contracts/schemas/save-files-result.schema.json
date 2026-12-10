@@ -1,0 +1,120 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "saved": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "saved"
+      ],
+      "additionalProperties": false,
+      "title": "FilesSaved"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "additionalProperties": false,
+      "title": "SaveCanceled"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "in-repository",
+            "unreadable",
+            "name",
+            "deleted",
+            "submodule",
+            "link",
+            "path"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "SaveFilesRefused"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "exists"
+          ]
+        },
+        "paths": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "format": "base64",
+            "contentEncoding": "base64",
+            "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+          }
+        },
+        "more": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "reason",
+        "paths",
+        "more"
+      ],
+      "additionalProperties": false,
+      "title": "SaveFilesExist"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "enum": [
+            "access-denied",
+            "sharing-violation",
+            "io-error",
+            "other-error",
+            "disk-full",
+            "read-only-volume"
+          ]
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "error",
+        "removed"
+      ],
+      "additionalProperties": false,
+      "title": "SaveFilesError"
+    }
+  ],
+  "title": "SaveFilesResult"
+}

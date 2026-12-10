@@ -19,6 +19,7 @@ import {
   REGISTER_VERSION_BYTES,
   REGISTERED_DEADLINE_CAP_MS,
   REVERT_FILE_BYTES,
+  SAVE_FILES_PER_ACTION,
   STALL_NOTICE_MS,
   STREAMED_PROCESS_INPUT_BYTES,
   SUBMODULE_REVIEW_SUBMODULES,
@@ -247,7 +248,8 @@ export const decodedBytes = (data: string) => Math.floor((data.length * 3) / 4) 
 const InlineInput = Base64.refine((data) => decodedBytes(data) >= 1 && decodedBytes(data) <= INLINE_PROCESS_INPUT_BYTES);
 
 // Feature 003 contract Δ6 and Δ7: `remote` and `integrate` take the network limits. Feature 004 contract Δ7: `mergetool` takes the ceiling limits.
-const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool"] as const;
+// Feature 013 contract Δ2 and Δ6: `difftool`.
+const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"] as const;
 // The `id` gives the shell one generated `EnvironmentPolicy` type for the three `run` context kinds.
 export const EnvironmentPolicy = z.enum(ENVIRONMENT_POLICIES).meta({ id: "EnvironmentPolicy" });
 
@@ -267,7 +269,8 @@ const run = {
 const identity = { type: z.literal("identity"), ...call, operationId: Identifier, paths: z.array(ChannelPath).min(1).max(IDENTITY_PATHS) };
 
 // Contract §6 "File facts": one root and its name components. No entry holds an absolute path.
-const Component = z
+// Feature 013 data-model §6: the Save as layout check uses this schema too.
+export const Component = z
   .string()
   .min(1)
   .max(FILE_FACT_COMPONENT_UNITS)
@@ -414,6 +417,12 @@ export const WslFilesGroup = z
       })
       .refine((r) => (r.token !== undefined && r.candidate === undefined && r.expected === undefined) || (r.lock === undefined && r.token === undefined && r.candidate !== undefined && r.expected !== undefined))
       .meta({ title: "WslFilesRemove" }),
+    // Feature 013 plan.md D2 and D13: `test -f "$(git --exec-path)/mergetools/<name>"` in the distro. The mode reads no file bytes.
+    // `name` is one Linux name: no `/`, no NUL, and not `.` or `..`.
+    z
+      .strictObject({ ...wslFiles, mode: z.literal("tool"), name: z.string().min(1).max(255) })
+      .refine((r) => typeof r.name === "string" && !/[/\0]/.test(r.name) && r.name !== "." && r.name !== "..")
+      .meta({ title: "WslFilesTool" }),
   ])
   .meta({ title: "WslFilesGroup" });
 type WslFilesFrame = z.infer<typeof WslFilesGroup>;
@@ -554,6 +563,40 @@ export const ProcessRequest = z.xor([
   // The shell takes the Git path from `gitInstallationId` and the worktree root from `repositoryId`. A clone target has no repository.
   named("Terminal", z.strictObject({ type: z.literal("terminal"), ...call, operationId: Identifier, gitInstallationId: Identifier, repositoryId: Identifier.optional(), target: Text.min(1) })),
   named("Reveal", z.strictObject({ type: z.literal("reveal"), ...call, operationId: Identifier, repositoryId: Identifier, path: ChannelPath })),
+  // Feature 013 contract Δ4. Without `repositoryId`, the root is the revisions folder of this session.
+  named("ShellOpen", z.strictObject({ type: z.literal("shellOpen"), ...call, operationId: Identifier, repositoryId: Identifier.optional(), path: ChannelPath, verb: z.enum(["open", "openWith", "edit"]) })),
+  // Feature 013 contract Δ4: only under a `started` `rename-file` marker. The shell never replaces a target.
+  // A WSL repository sends the WSL identity and the bound size of the source (plan.md D13).
+  named(
+    "FileMove",
+    z
+      .strictObject({ type: z.literal("fileMove"), ...call, operationId: Identifier, repositoryId: Identifier, from: ChannelPath, to: ChannelPath, identity: PhysicalIdentity, size: Count.optional() })
+      .refine((r) => typeof r.identity !== "object" || r.identity === null || ("distroGuid" in r.identity) === (r.size !== undefined)),
+  ),
+  // Feature 013 contract Δ4 Save as frames. `target` for one file, or `folder` with 2 to SAVE_FILES_PER_ACTION items below it.
+  named(
+    "SaveOpen",
+    z
+      .strictObject({
+        type: z.literal("saveOpen"),
+        ...call,
+        operationId: Identifier,
+        repositoryId: Identifier,
+        repository: z.strictObject({ worktreeRoot: ChannelPath, gitDirectory: ChannelPath, commonDirectory: ChannelPath }).meta({ title: "SaveRepositoryPaths" }),
+        target: ChannelPath.optional(),
+        folder: ChannelPath.optional(),
+        items: z.array(z.array(Component).min(1)).min(2).max(SAVE_FILES_PER_ACTION).optional(),
+      })
+      .refine((r) => (r.target === undefined) === (r.folder !== undefined) && (r.folder !== undefined) === (r.items !== undefined)),
+  ),
+  // The shell, not the schema, bounds `data`: above INLINE_PROCESS_INPUT_BYTES it replies `refused` with `limit` (contract Δ4).
+  named(
+    "SaveWrite",
+    z
+      .strictObject({ type: z.literal("saveWrite"), ...call, operationId: Identifier, item: z.int().min(0).max(SAVE_FILES_PER_ACTION - 1), data: Base64, end: z.boolean() })
+      .refine((r) => r.end === true || (typeof r.data === "string" && r.data.length > 0)),
+  ),
+  named("SaveClose", z.strictObject({ type: z.literal("saveClose"), ...call, operationId: Identifier, end: z.enum(["done", "cancel"]) })),
   // Feature 005 contract Δ6. The shell checks each path against the worktree root with `file_facts::below`.
   named(
     "FileDelete",
@@ -762,6 +805,8 @@ export const WslFileResult = z.union([
   z.strictObject({ kind: z.literal("mismatch") }).meta({ title: "WslFileMismatch" }),
   z.strictObject({ kind: z.literal("notOwned") }).meta({ title: "WslFileNotOwned" }),
   z.strictObject({ kind: z.literal("removed") }).meta({ title: "WslFileRemoved" }),
+  // Mode `tool`: `test -f` of the tool file.
+  z.strictObject({ kind: z.literal("toolFile"), regular: z.boolean() }).meta({ title: "WslFileToolFile" }),
 ]);
 export type WslFileResult = z.infer<typeof WslFileResult>;
 export const WslFilesReply = z.union([
@@ -850,6 +895,40 @@ export const ShadowReply = z.union([
   z.strictObject({ type: z.literal("shadow"), ...call, shadowId: Identifier }).meta({ title: "ShadowCreated" }),
   z.strictObject({ type: z.literal("shadow"), ...call, result: z.literal("error"), code: z.enum(FILE_FACT_ERRORS) }).meta({ title: "ShadowError" }),
 ]);
+// ---- Feature 013 contract Δ4 replies ----
+
+// An HRESULT as an unsigned 32-bit value. `fileMove` sends `HRESULT_FROM_WIN32` of its Win32 code.
+const Hresult = z.int().min(0).max(0xffff_ffff);
+export const ShellOpenReply = z.union([
+  z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.enum(["opened", "canceled", "absent"]) }).meta({ title: "ShellOpenResult" }),
+  z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.literal("refused"), reason: z.enum(["link", "folder", "dangerous", "no-edit-verb", "path"]) }).meta({ title: "ShellOpenRefused" }),
+  z.strictObject({ type: z.literal("shellOpen"), ...call, result: z.literal("failed"), hresult: Hresult }).meta({ title: "ShellOpenFailed" }),
+]);
+export const FileMoveReply = z.union([
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.enum(["moved"]) }).meta({ title: "FileMoveResult" }),
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("refused"), reason: z.enum(["target-exists", "identity", "case-only"]) }).meta({ title: "FileMoveRefused" }),
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("failed"), hresult: Hresult }).meta({ title: "FileMoveFailed" }),
+  // WSL move script (plan.md D13): `both-names` after a good `ln` and a failed `rm`; `error` with nothing moved.
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("both-names") }).meta({ title: "FileMoveBothNames" }),
+  z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("error"), code: z.enum(WSL_FILE_ERRORS) }).meta({ title: "FileMoveError" }),
+]);
+// Feature 005 contract Δ5 "Delete confirmation paths": 20 paths, plus a count. It is no output bound, so `limits.ts` does not list it.
+// Feature 008 data-model §9 and contract Δ3 "Refusal value" use the same count. The revert service cuts its file lists to it. 013 `exists` uses it too.
+export const DELETE_CONFIRMATION_PATHS = 20;
+const ExistingTargets = { paths: z.array(z.base64().min(1)).min(1).max(DELETE_CONFIRMATION_PATHS), more: Count };
+export const SaveOpenReply = z.union([
+  z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.enum(["ready"]) }).meta({ title: "SaveOpenReady" }),
+  z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.literal("refused"), reason: z.enum(["in-repository", "unreadable", "name"]) }).meta({ title: "SaveOpenRefused" }),
+  z.strictObject({ type: z.literal("saveOpen"), ...call, result: z.literal("refused"), reason: z.enum(["exists"]), ...ExistingTargets }).meta({ title: "SaveOpenExists" }),
+]);
+export const SaveWriteReply = z.union([
+  z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.enum(["written"]) }).meta({ title: "SaveWritten" }),
+  // Contract Δ4 (proposed, T089): `in-repository` and `unreadable` come from the plan.md D7 check of a folder that the write opens.
+  z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.literal("refused"), reason: z.enum(["limit", "in-repository", "unreadable"]) }).meta({ title: "SaveWriteRefused" }),
+  z.strictObject({ type: z.literal("saveWrite"), ...call, result: z.literal("error"), code: z.enum(REPLACE_ERRORS) }).meta({ title: "SaveWriteError" }),
+]);
+export const SaveCloseReply = z.strictObject({ type: z.literal("saveClose"), ...call, result: z.enum(["saved", "removed"]), count: Count }).meta({ title: "SaveCloseReply" });
+
 // 001 contract §6 "Index publication": only `published` renamed the lock over the index.
 export const IndexPublishReply = z.union([
   z.strictObject({ type: z.literal("indexPublish"), ...call, result: z.enum(["published", "notOwned"]) }).meta({ title: "IndexPublishResult" }),
@@ -883,6 +962,12 @@ export const ProcessReply = z.xor([
   TempRemoveReply.meta({ title: "TempRemoveGroup" }),
   // 001 contract §6 "Index publication" (T424).
   IndexPublishReply.meta({ title: "IndexPublishGroup" }),
+  // Feature 013 contract Δ4.
+  ShellOpenReply.meta({ title: "ShellOpenGroup" }),
+  FileMoveReply.meta({ title: "FileMoveGroup" }),
+  SaveOpenReply.meta({ title: "SaveOpenGroup" }),
+  SaveWriteReply.meta({ title: "SaveWriteGroup" }),
+  SaveCloseReply,
 ]);
 
 // ---- `mutation` frames (contract §6 "Recovery markers") ----
@@ -923,6 +1008,15 @@ export const WORKBENCH_ACTIONS = [
   "history-cherry-pick-files",
   "history-reset-to-commit-files",
   "history-cherry-pick-lines",
+  // Feature 013 contract Δ1.
+  "rename-file",
+  "stop-tracking",
+  // Feature 015 contract Δ1.
+  "stash-push",
+  "stash-apply",
+  "stash-pop",
+  "stash-drop",
+  "stash-branch",
 ] as const;
 // Feature 004 contract Δ6: the action of a `started` frame of kind `workbench`. The close prompt names the side and the ignore target, so the action holds them.
 export const WORKBENCH_STARTED_ACTIONS = [
@@ -952,6 +1046,15 @@ export const WORKBENCH_STARTED_ACTIONS = [
   "create-tag",
   "cherry-pick",
   "revert-commit",
+  // Feature 013 contract Δ2: new markers, no 008 marker reuse.
+  "rename-file",
+  "stop-tracking",
+  // Feature 015 contract Δ1.
+  "stash-push",
+  "stash-apply",
+  "stash-pop",
+  "stash-drop",
+  "stash-branch",
 ] as const;
 
 const startedFields = {
@@ -997,8 +1100,8 @@ export const MutationReply = z.xor([StartedReply.meta({ title: "StartedGroup" })
 // ---- `trust` frames (contract §7 "Trust approval store", feature 004 contract Δ6) ----
 
 // Contract Δ6: the action that the dialog names. `repository` names no Git action: the status bar chip sends it (plan D12).
-// Feature 010 contract Δ6 adds `reset`, `tag`, `cherry-pick`, and `revert`.
-export const TRUST_ACTIONS = ["commit", "read", "fetch", "pull", "push", "switch", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "submodules", "repository", "reset", "tag", "cherry-pick", "revert"] as const;
+// Feature 010 contract Δ6 adds `reset`, `tag`, `cherry-pick`, and `revert`. Feature 013 contract Δ2 adds `difftool`, `revision`, and `open`. Feature 015 contract Δ7 adds `stash`.
+export const TRUST_ACTIONS = ["commit", "read", "fetch", "pull", "push", "switch", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "submodules", "repository", "reset", "tag", "cherry-pick", "revert", "difftool", "revision", "open", "stash"] as const;
 export type TrustAction = (typeof TRUST_ACTIONS)[number];
 // Contract Δ5 "Trust dialog names per kind". It is no output bound, so `limits.ts` does not list it.
 export const TRUST_DIALOG_NAMES = 20;

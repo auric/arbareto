@@ -73,6 +73,17 @@ export function wslIdentityPath(distro: string, linuxPath: string): string | nul
   return identityOf(distro, parts);
 }
 
+// Feature 013 plan.md D10: the inverse of `wslIdentityPath`. Null: the text is no well-formed UTF-16, or `wslIdentityPath` gives no such form.
+export function linuxPathOf(identityPath: string): string | null {
+  if (!identityPath.isWellFormed()) return null;
+  const parts = identityPath.split("\\");
+  if (parts.length < 4 || parts[0] !== "" || parts[1] !== "" || parts[2] !== "wsl.localhost" || parts[3] === "") return null;
+  // A Git-resolved Linux path holds no `.` or `..` segment.
+  if (parts.slice(4).some((part) => part === "." || part === "..")) return null;
+  const linux = `/${parts.slice(4).join("/")}`;
+  return wslIdentityPath(parts[3]!, linux) === identityPath ? linux : null;
+}
+
 // Contract §11 "Process launch": `<n>` counts the processes of the operation.
 export function wslUnitName(operationId: string, n: number): string {
   return `arbareto-${operationId}-${n}.scope`;

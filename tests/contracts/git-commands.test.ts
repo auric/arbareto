@@ -127,6 +127,11 @@ describe("read builders (contract §7)", () => {
     expect(statusArgs()).toContain("--ignore-submodules=dirty");
   });
 
+  // Feature 013 T085: `--find-renames` wins over `--no-renames` (Git v2.55.0 builtin/commit.c `cmd_status`), so the array holds only `--no-renames`.
+  test("statusNoRenamesArgs is statusArgs with --no-renames in place of --find-renames", () => {
+    expect(commands.statusNoRenamesArgs()).toEqual([...R, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"]);
+  });
+
   test("indexListArgs is exact, and indexFlagArgs reads the whole index without -- or a path", () => {
     expect(indexListArgs()).toEqual([...R, "ls-files", "-z", "--stage"]);
     const flags = indexFlagArgs();

@@ -78,7 +78,14 @@
             "reset",
             "create-tag",
             "cherry-pick",
-            "revert-commit"
+            "revert-commit",
+            "rename-file",
+            "stop-tracking",
+            "stash-push",
+            "stash-apply",
+            "stash-pop",
+            "stash-drop",
+            "stash-branch"
           ]
         },
         "worktreeRoot": {

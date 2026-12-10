@@ -219,6 +219,17 @@ export const DICTIONARY_LANGUAGE_MEMORY_BYTES = 256 * MIB;
 export const REVERT_FILE_BYTES = 2 * COMPARED_RAW_VERSION_BYTES + CANONICAL_DIFF_LINES;
 export const REVERT_PROGRESS_EVENTS_PER_SECOND = 4;
 
+// Feature 013 contract Δ5 "Finite bounds".
+export const DIFFTOOL_FILES_PER_ACTION = 10;
+// One revision copy, and one file of a Save as action.
+export const REVISION_FILE_BYTES = 512 * MIB;
+export const SAVE_FILES_PER_ACTION = 1000;
+export const SAVE_TOTAL_BYTES = 2048 * MIB;
+// The `GIT_FAILED` stderr tail of `openDifftool`.
+export const DIFFTOOL_TAIL_LINES = 20;
+export const DIFFTOOL_TAIL_BYTES = 4 * KIB;
+// The `to` bytes of `rename-file`.
+export const RENAME_PATH_BYTES = 4096;
 // Feature 014 contract Δ5 "Finite bounds". The 001 to 012 bounds above stay in force.
 // Paths of one `searchHistory` path filter, and their UTF-8 bytes together. Plan.md D2: the total keeps the argv below WINDOWS_COMMAND_LINE_UNITS.
 export const HISTORY_FILTER_PATHS = 32;
@@ -229,3 +240,6 @@ export const REPO_PATH_BYTES = 4 * KIB;
 export const FILE_TREE_RETAINED_RECORDS = 100_000;
 // Data-model §5: the `/`-separated components of a `readTree` `reveal`.
 export const FILE_TREE_REVEAL_DEPTH = 64;
+// Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
+// The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
+export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;

@@ -135,6 +135,34 @@ export const REVERT_FILE_REASONS = [
   "merge-attribute",
 ] as const;
 
+// Feature 013 contract Δ7 and data-model §8: the new names. The 013 refusals also use `unreadable`, `shallow`, `submodule`, `untracked`, `conflicted`, `path`, and `unborn`.
+export const FILE_TOOL_REASONS = [
+  "no-difftool",
+  "difftool-name",
+  "unknown-difftool",
+  "no-difference",
+  "added",
+  "deleted",
+  "link",
+  "type-changed",
+  "dangerous",
+  "no-edit-verb",
+  "absent",
+  "folder",
+  "name",
+  "exists",
+  "in-repository",
+  "index-flag",
+  "same-path",
+  "target-name",
+  "target-tracked",
+  "target-folder",
+  "target-exists",
+  "case-only",
+  "staged",
+] as const;
+export type FileToolReason = (typeof FILE_TOOL_REASONS)[number];
+
 // Feature 004 contract Δ9: the reasons of the new codes.
 export const WORKBENCH_UNAVAILABLE_REASONS = [
   "detached",
@@ -200,6 +228,15 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   // Feature 012 contract Δ9. The file reasons come through REVERT_FILE_REASONS.
   "shallow",
   "merge-renormalize",
+  // Feature 013 contract Δ7.
+  ...FILE_TOOL_REASONS,
+  // Feature 015 contract Δ9.
+  "nothing-to-stash",
+  "nothing-staged",
+  "not-stash-like",
+  "stash-duplicate",
+  "local-changes",
+  "staged-changes",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -211,9 +248,11 @@ export const BLAME_UNAVAILABLE_REASONS = ["no-history", "binary", "submodule", "
 export type BlameUnavailableReason = (typeof BLAME_UNAVAILABLE_REASONS)[number];
 export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-initialized", "path"] as const;
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
-// Feature 008 contract Δ9 adds `revert-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed"] as const;
-export const UNKNOWN_TARGET_REASONS = ["absent"] as const;
+// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed"] as const;
+// Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
+// Feature 015 contract Δ9 adds `missing-object`.
+export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;
 
 // Feature 014 contract Δ9: the new `OUTPUT_LIMIT` reasons, each the export name of its `limits.ts` bound, and the `readTreeFile` reasons.
 export const FILE_TREE_OUTPUT_LIMIT_REASONS = ["FILE_TREE_RETAINED_RECORDS", "FILE_TREE_REVEAL_DEPTH"] as const;

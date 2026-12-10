@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "exits": {
+          "minItems": 1,
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        }
+      },
+      "required": [
+        "exits"
+      ],
+      "additionalProperties": false,
+      "title": "DifftoolEnded"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "no-difftool",
+            "difftool-name",
+            "unknown-difftool",
+            "unreadable",
+            "no-difference",
+            "shallow",
+            "added",
+            "deleted",
+            "submodule",
+            "link",
+            "type-changed",
+            "untracked",
+            "conflicted",
+            "path",
+            "limit"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "DifftoolRefused"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "outputTail"
+      ],
+      "additionalProperties": false,
+      "title": "DifftoolFailed"
+    }
+  ],
+  "title": "OpenDifftoolResult"
+}

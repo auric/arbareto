@@ -23,6 +23,9 @@ export function isObjectId(value: string, objectFormat: ObjectFormat): boolean {
   return pattern !== undefined && pattern.test(value);
 }
 
+// The empty tree of each object format (Git hash.c `empty_tree_oid`). Git knows it without an object file.
+export const EMPTY_TREE: Readonly<Record<ObjectFormat, string>> = { sha1: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321" };
+
 // Research R2 and the T280 record in research R5: the 28 known hook events of githooks(5), in hook-list.h order. The probes and `trust.ts` share this list.
 export const HOOK_EVENTS: readonly string[] = Object.freeze([
   "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit",
@@ -75,6 +78,11 @@ export function configGlobalPathArgs(): string[] {
 // Research R2 "Machine-readable reads". `--ignore-submodules=dirty` starts no status child in a submodule (research R5).
 export function statusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--find-renames", "--ignore-submodules=dirty");
+}
+
+// Feature 013 plan.md D8: `statusArgs` without rename detection. Git v2.55.0 `cmd_status` (builtin/commit.c): `--find-renames` wins over `--no-renames`.
+export function statusNoRenamesArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty");
 }
 
 // Contract §8 "Watcher hints": git-check-ignore(1) reads the paths on stdin and loads the index. It refuses `--literal-pathspecs` with exit 128
@@ -284,8 +292,8 @@ export function commitNumstatArgs(base: string, oid: string, objectFormat: Objec
 }
 
 // Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, the object ID, and the size (git-ls-tree(1) `--long`).
-export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, path: string): string[] {
-  return read("ls-tree", "-z", "-l", "--full-tree", treeItem(oid, objectFormat), "--", pathItem(path));
+export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, ...paths: string[]): string[] {
+  return read("ls-tree", "-z", "-l", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
 // Step 2: the binary fact (spec FR-061). `git diff` of two trees loads no index (builtin/diff.c `builtin_diff_tree`).
@@ -458,6 +466,18 @@ export function updateIndexInfoArgs(): string[] {
 // Contract §4 "Blob proof". Proof A writes the staged blob in working-tree form. Proof B reads the working-file stream on stdin. Without `-w`, Git writes no object.
 export function blobFilterProofArgs(path: string, oid: string, objectFormat: ObjectFormat): string[] {
   return read("cat-file", "--filters", `--path=${pathItem(path)}`, treeItem(oid, objectFormat));
+}
+
+// Feature 013 plan.md D3 table: one `git difftool` call per file. `--tool` and `--no-prompt` keep Git from choosing a tool or asking.
+// `revs` holds the base and the commit, or one of them. `cached` compares HEAD with the index. Only the unstaged Commit-view row takes neither, and no `-M`.
+export function difftoolArgs(tool: string, side: { revs: readonly string[] } | { cached: true } | null, paths: readonly string[]): string[] {
+  const form = side === null ? [] : "cached" in side ? ["--cached", "-M", "-l1000"] : ["-M", "-l1000", ...side.revs];
+  return read("difftool", `--tool=${tool}`, "--no-prompt", ...form, "--", ...pathItems(paths));
+}
+
+// Feature 013 plan.md D3 and git-diff(1) `--quiet`: exit 0 when the sides are equal, 1 when they differ.
+export function diffQuietArgs(rev: string, paths: readonly string[]): string[] {
+  return read("diff", "--quiet", "--no-ext-diff", "--no-textconv", "-M", "-l1000", rev, "--", ...pathItems(paths));
 }
 
 export function blobHashProofArgs(path: string): string[] {

@@ -76,8 +76,15 @@ export function worktreeListArgs(): string[] {
 }
 
 // Plan.md D3: tracked changes only, so untracked files cost no listing.
+// The digest binds the bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`.
 export function trackedStatusArgs(): string[] {
-  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty");
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=no", "--ignore-submodules=dirty", "--no-show-stash");
+}
+
+// Feature 015 plan.md D4 step 2: the untracked files only with Include untracked files.
+// `status.showStash` adds a `# stash <n>` header, which the push changes, so the read turns it off (gitcli(7) `--no-` form).
+export function stashStatusArgs(untracked: boolean): string[] {
+  return read("status", "--porcelain=v2", "-z", `--untracked-files=${untracked ? "normal" : "no"}`, "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md D6: builtin/rebase.c calls `require_clean_work_tree` with `ignore_submodules` 1, so a submodule change does not stop a rebase.
@@ -86,8 +93,9 @@ export function rebaseStatusArgs(): string[] {
 }
 
 // Contract Δ3 `worktree-remove`: the status of that worktree.
+// The digest binds the bytes. `--no-show-stash` (git-status(1), gitcli(7)) removes the `# stash <n>` line of `status.showStash`.
 export function worktreeStatusArgs(path: string): string[] {
-  return read("-C", item(path), "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty");
+  return read("-C", item(path), "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-show-stash");
 }
 
 // Plan.md O-20: the 001 trust listing commands, run in another worktree with `-C`.
@@ -123,13 +131,25 @@ export function stashValueArgs(): string[] {
   return read("rev-parse", "--verify", "-q", "refs/stash");
 }
 
-// Plan.md D3 stash protocol and the drop step. `log.showSignature` would run the signing program (git-config(1)).
+// Plan.md D3 stash protocol. `log.showSignature` would run the signing program (git-config(1)).
 export function stashReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--");
 }
 
-export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-tree", "-r", "-z", "--no-renames", "--name-status", oid(head, objectFormat), oid(target, objectFormat));
+// Feature 015 plan.md D3 and the 004 switch drop step: research.md R8 shows that a replace ref on W changes `%P`.
+export function stashListArgs(): string[] {
+  return read("--no-replace-objects", "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae", "-n", String(REFLOG_SCAN_ENTRIES + 1), "refs/stash", "--");
+}
+
+// Feature 015 plan.md D9 step 2: stdin holds `W^k`, then `^<start>` for each other start, one per line. A `W^k` that does not resolve gives no output.
+export function onlyReachedArgs(): string[] {
+  return read("rev-list", "--ignore-missing", "--topo-order", "-n", "1", "--stdin");
+}
+
+// Feature 004 research.md R4: `--ignore-submodules=dirty` sets `override_submodule_config` (diff.c), so `submodule.<name>.ignore = all` drops no gitlink record.
+// Feature 015 research.md R18 G3 and M1: `noReplace` lists the trees that the stash steps read, which pass `--no-replace-objects`.
+export function changedPathsArgs(head: string, target: string, objectFormat: ObjectFormat, noReplace = false): string[] {
+  return read(...(noReplace ? ["--no-replace-objects"] : []), "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(head, objectFormat), oid(target, objectFormat));
 }
 
 // The caller splits long lists under the contract §6 command-line limit.
@@ -236,8 +256,9 @@ export function upstreamOfArgs(headRef: string): string[] {
 // Plan.md D4 read 7 and research.md R2 P15: the listing also names a path that `git rm --cached` removed. `diff-tree HEAD <target>` misses it.
 // Research.md R2 P17: without `--cached`, git-diff-index(1) compares the tree with the working files. `reset --hard` rewrites such a file also where the index equals the tree.
 // Feature 004 plan.md D3: `stash push` rolls the working files back to HEAD (git-stash(1)), so the switch passes HEAD.
+// Feature 004 research.md R4: `--ignore-submodules=dirty` keeps each gitlink record that a `submodule.<name>.ignore` value drops.
 export function resetCandidatesArgs(target: string, objectFormat: ObjectFormat): string[] {
-  return read("diff-index", "-R", "-z", "--no-renames", "--name-status", oid(target, objectFormat), "--");
+  return read("diff-index", "-R", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(target, objectFormat), "--");
 }
 
 // Research.md R2 P19: `-v` gives a lowercase tag to an entry with the assume-unchanged bit (git-ls-files(1), git-update-index(1)).
@@ -302,13 +323,82 @@ export function stashApplyArgs(stash: string, objectFormat: ObjectFormat): strin
   return [L, "stash", "apply", "--index", oid(stash, objectFormat)];
 }
 
+// Feature 015 plan.md D3: a branch or a tag named `stash` makes `stash@{n}` ambiguous, and Git then drops nothing (research.md R6).
+// Research.md R8b: under a replace ref on W, `stash drop` exits 128.
 export function stashDropArgs(position: number): string[] {
   if (!Number.isSafeInteger(position) || position < 0) throw new TypeError("stash position refused");
-  return [L, "stash", "drop", "--quiet", `stash@{${position}}`];
+  return [L, "--no-replace-objects", "stash", "drop", "--quiet", `refs/stash@{${position}}`];
 }
 
-export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {
-  return [L, "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
+export interface StashCreateOptions {
+  message: string | null;
+  includeUntracked: boolean;
+  keepIndex: boolean;
+  staged: boolean;
+}
+
+// Feature 015 plan.md D4 and D11. Research.md R9: the message is one argv item, so a leading `-` stays message text. R17: no pathspec.
+export function stashCreateArgs(options: StashCreateOptions): string[] {
+  const { message, includeUntracked, keepIndex, staged } = options;
+  return [
+    L,
+    "-c",
+    "submodule.recurse=false",
+    "stash",
+    "push",
+    "--quiet",
+    ...(includeUntracked ? ["--include-untracked"] : []),
+    keepIndex ? "--keep-index" : "--no-keep-index",
+    ...(staged ? ["--staged"] : []),
+    ...(message === null ? [] : [`--message=${text(message)}`]),
+  ];
+}
+
+// Feature 015 plan.md D6 and D11. `--quiet` skips the `git status` child of `stash apply`.
+export function stashApplyOidArgs(stash: string, objectFormat: ObjectFormat, index: boolean): string[] {
+  return [L, "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", ...(index ? ["--index"] : []), oid(stash, objectFormat)];
+}
+
+// Feature 015 plan.md D6 step 3: stdin holds `info <oid>^{tree}` commands, or `info <oid>` commands for the blob check. git-cat-file(1) `-Z`: NUL frames input and output.
+export function stashTreesArgs(): string[] {
+  return read("--no-replace-objects", "cat-file", "--batch-command", "-Z");
+}
+
+// Feature 015 plan.md D6 step 3 and research.md R3: git-rev-list(1) `--missing=print` prints `?<oid>` for a missing object. `--no-object-names` leaves out the path texts.
+export function stashObjectsArgs(parts: readonly string[], base: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "rev-list", "--objects", "--no-object-names", "--missing=print", ...parts.map((part) => oid(part, objectFormat)), "--not", oid(base, objectFormat));
+}
+
+// Feature 015 plan.md D6 steps 3 and 5: the records of the untracked part U, with the object ID of each blob.
+export function stashUntrackedArgs(untracked: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "ls-tree", "-r", "-z", "--full-tree", oid(untracked, objectFormat));
+}
+
+// Feature 015 plan.md D6 step 3 listing L2: the index against the stash base H.
+export function stashIndexArgs(base: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "diff-index", "--cached", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(base, objectFormat), "--");
+}
+
+// Feature 015 plan.md D6 step 3 listing L3: the first-parent diff of the index commit I, which is Git's `W^2^..W^2` patch (research.md R18 M1-d2).
+export function stashIndexCommitArgs(index: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "diff-tree", "--no-commit-id", "--diff-merges=first-parent", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", oid(index, objectFormat));
+}
+
+// Feature 015 plan.md D6 step 8: the index tree against the tree of I. git-diff-index(1) `--quiet` exits 1 when they differ.
+// Git's write-tree skips intent-to-add entries, so `--ita-invisible-in-index` leaves them out. `none` keeps each gitlink difference.
+export function stashIndexTreeArgs(index: string, objectFormat: ObjectFormat): string[] {
+  return read("--no-replace-objects", "diff-index", "--cached", "--quiet", "--ita-invisible-in-index", "--ignore-submodules=none", oid(index, objectFormat), "--");
+}
+
+// Feature 015 plan.md D6 step 7: the status covers the untracked files that the apply restores.
+// `status.showStash` adds a `# stash <n>` header, and a concurrent push changes it (plan.md D2), so the read turns it off (gitcli(7) `--no-` form).
+export function stashApplyStatusArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all", "--ignore-submodules=dirty");
+}
+
+// Feature 015 research.md R18 G3: `noReplace` checks out the tree that `stash apply --no-replace-objects` reads.
+export function createSwitchArgs(name: string, start: string, objectFormat: ObjectFormat, noReplace = false): string[] {
+  return [L, ...(noReplace ? ["--no-replace-objects"] : []), "checkout", "--no-recurse-submodules", "-b", named(name), oid(start, objectFormat), "--"];
 }
 
 export function createArgs(name: string, start: string, objectFormat: ObjectFormat): string[] {

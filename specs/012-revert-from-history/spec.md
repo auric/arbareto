@@ -288,7 +288,7 @@ A developer selects files in the commit's file list and presses Shift+S, or sele
 - The file has the `ident` attribute or a line-ending conversion. The result bytes equal Git's own revert on a clean copy. A file with the `ident` attribute and unstaged changes refuses action 1 with the 008 `ident` reason (FR-014).
 - The file has a `merge` attribute, or the configuration sets `merge.renormalize` to true. Actions 1 and 3, and hunks and lines in both directions, refuse (FR-050, FR-051, FR-060). The `merge` attribute refuses only when a real merge is needed (FR-050). Actions 2 and 4 stay available.
 - The file has a filter driver, Git LFS, or other attribute values in the working files than in the index. Every action refuses with the 008 reasons `filter`, `LFS`, or `attributes`.
-- The path has the skip-worktree or assume-unchanged flag. Every action refuses with the 001 `index-flag` reason.
+- The path has the skip-worktree or assume-unchanged flag. Every action refuses with the 001 `index-flag` reason. An intent-to-add entry also refuses `index-flag` (001 contract §3, 013 T097).
 - The current index entry or working file at the path is a link, a junction, a folder, or a submodule. Every action refuses with the 008 reason.
 - The commit changes only the mode, or changes the type. Every action refuses with the 001 `mode` or `type` reason.
 - A file is above the 001 comparison bounds. Actions 1 and 3, and hunks and lines in both directions, refuse with the size reason. Actions 2 and 4 stay available (FR-060).

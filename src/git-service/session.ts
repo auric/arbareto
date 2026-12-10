@@ -11,7 +11,7 @@ import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
 import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
-import { RunnerRefusal, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
+import { RunnerRefusal, type FileToolsRunner, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
 import { createApprovals } from "./approvals";
 import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
@@ -26,6 +26,7 @@ import { createCommitReviewer } from "./commit-review";
 import { createComparisonReader, rawRecord } from "./comparison";
 import { getEnvironment } from "./environment";
 import { createExclusion } from "./exclusion";
+import { createFileTools, listingParts, type FileToolsOptions } from "./file-tools";
 import { createFilePublisher, fileApproval } from "./file-publish";
 import { createMultiPublisher } from "./multi-publish";
 import { failure, probeGit, revalidateSavedGit, type GitProbeResult } from "./git-installation";
@@ -39,6 +40,7 @@ import { createRefsReader, type RefsOutcome } from "./refs";
 import { createRecovery } from "./recovery";
 import { createRegistrations, dismissMarker, dismissWslMarker, type DismissalOutcome, type RegistrationOutcome, type Workspace } from "./registration";
 import type { ReadInstallation } from "./snapshot";
+import { createStashes } from "./stash";
 import { createSubmoduleReviewer } from "./submodule-review";
 import { createSubmoduleUpdater, type SubmoduleUpdaterOptions } from "./submodule-update";
 import { createWorkspaceReader, type ReadOutcome, type WorkspaceReaderOptions } from "./status";
@@ -57,6 +59,7 @@ import { createSubmoduleReads, sideId, workPlan, workspaceIds } from "./submodul
 import "./file-delete";
 import "./revert";
 import "./history-revert";
+import "./file-move";
 import "./switch";
 import "./branch-ops";
 import "./merge-rebase";
@@ -76,7 +79,7 @@ type Handler<K extends ServiceOperation> = (request: Extract<ServiceRequest, { o
 
 export interface SessionOptions {
   writer: FrameWriter;
-  runner: GitRunner & WslRunner & SyncRunner & { receive(frame: Frame): boolean };
+  runner: GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean };
   // Called after a failed handshake reply, and when a deferred workspace release throws. The service then exits.
   fail(): void;
   // Contract §5 "Other Git process deadline" bounds the startup revalidation. Tests set a shorter value.
@@ -103,6 +106,8 @@ export interface SessionOptions {
   submoduleWorkPerTarget?: true;
   // Test seam only. Production never sets it. Feature 008 plan.md D13: the service awaits it before each working-file write of a revert run.
   revertCheckpoint?: WorkbenchOptions["revertCheckpoint"];
+  // Test seam only. Production never sets it. Feature 015 plan.md D8: the service awaits it right before each stash removal step.
+  stashCheckpoint?: WorkbenchOptions["stashCheckpoint"];
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`. Tests set a lower value.
   historyViewCommits?: number;
   // Feature 002 contract Δ3 "Matching probe": the probe commits that each run must list. Only tests set other sets.
@@ -115,6 +120,10 @@ export interface SessionOptions {
   fetch?: DictionaryFetch;
   // Test seam only. The timer of the dictionary deadlines.
   dictionaryTimer?: DictionaryTimer;
+  // Feature 013 plan.md D6: `<launch directory>/revisions`. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
+  revisionsFolder?: string;
+  // Test seam only. Production uses REVISION_FILE_BYTES and SAVE_TOTAL_BYTES.
+  fileToolLimits?: FileToolsOptions["limits"];
 }
 
 // The outcome forms of the reads that `read-scheduler.ts` runs. `cause` goes only into the session log entry (contract §8).
@@ -126,7 +135,8 @@ type ReadResult =
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Feature 004 contract Δ3 `revealPath`: the native path of entry path bytes below the worktree root. A WSL root is its UNC form. Null: the bytes are no valid UTF-8.
-function revealTarget(w: Workspace, bytes: Uint8Array): string | null {
+// Feature 013 contract Δ7: a component that fails the route check of `listingParts` gives the UNKNOWN_TARGET value `path`. Reveal has no WORKBENCH_UNAVAILABLE result.
+function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path" } | null {
   let text: string;
   try {
     text = strictUtf8.decode(bytes);
@@ -134,10 +144,11 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | null {
     return null;
   }
   // git-status(1): a folder record ends with `/`.
-  return NATIVE.path.join(w.worktreeRoot, ...(text.endsWith("/") ? text.slice(0, -1) : text).split("/"));
+  const checked = listingParts(w, text.endsWith("/") ? text.slice(0, -1) : text);
+  return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -252,9 +263,21 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const updater = createSubmoduleUpdater({ runner, trust, reader, reviews: submoduleReviews, approvals, registry, exclusion, respond, ...(submoduleCheckpoint === undefined ? {} : { submoduleCheckpoint }), ...(updateLanes === undefined ? {} : { updateLanes }) });
   const syncReviews = createSyncReviewer({ runner, trust, reader, approvals, listingTuple: reader.listingTuple });
   const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond });
-  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: commitChanges, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }) });
+  // Feature 015 plan.md D5: the served stash lists and the three stash view IDs of each workspace.
+  const stashes = createStashes({ listingTuple: reader.listingTuple });
+  // Feature 015 plan.md O-7: a 012 History action refuses a stash listing with UNKNOWN_TARGET.
+  const historyListings = {
+    ...commitChanges,
+    listing: (changesId: string) => {
+      const listing = commitChanges.listing(changesId);
+      return listing === undefined || stashes.isView(listing.viewId) ? undefined : listing;
+    },
+  };
+  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: historyListings, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }), ...(stashCheckpoint === undefined ? {} : { stashCheckpoint }) });
   // Feature 005 data-model §7: one preview base per workspace and target, dropped at the workspace release.
   const previews = createIgnorePreview({ runner, trust });
+  // Feature 013 contract Δ2: `openDifftool`, `openFile`, and `saveFiles` take no read slot and no workbench lock.
+  const fileTools = createFileTools({ runner, trust, reader, commits: commitChanges, registry, sessionId: () => sessionId, ...(revisionsFolder === undefined ? {} : { revisionsFolder }), ...(fileToolLimits === undefined ? {} : { limits: fileToolLimits }) });
   const submoduleReads = createSubmoduleReads({ runner, trust, environment, readDeadlineMs: readDeadlineMs ?? READ_DEADLINE_MS, ...(submoduleWorkPerTarget === undefined ? {} : { wslPerTarget: submoduleWorkPerTarget }) });
   const recovery = createRecovery({ runner, registry, trust, reader, publications: publisher.retained, commits: committer.retained, updates: updater.retained });
   // Plan.md "Freshness and reconciliation": the worktree, the worktree administration directory, and the common directory.
@@ -284,6 +307,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       approvals.release(workspace.repositoryId);
       workbench.release(workspace.repositoryId);
       previews.release(workspace.repositoryId);
+      stashes.release(workspace.repositoryId);
       for (const owners of [committer.owners, syncs.owners, updater.owners, publisher.owners]) for (const [operationId, id] of owners) if (id === workspace.repositoryId) owners.delete(operationId);
       trust.release(workspace, replaced);
       recovery.release(workspace);
@@ -480,6 +504,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "reviewWorkbench"
         | "readBranches"
         | "readWorktrees"
+        | "readStashes"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -638,6 +663,24 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     );
   };
 
+  // Feature 015 contract Δ3 `readStashes`: one read slot, and the generation decides at acceptance as for `readRefs`. A newer read cancels a pending one.
+  const readStashes: Handler<"readStashes"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readStashes", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    scheduleRead(
+      request,
+      async (t) => factResult(await stashes.readStashes({ runner, trust, reader, ...t, workspace, installation, generation: request.repositoryGeneration }), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+      "readStashes",
+    );
+  };
+
   // Feature 004 contract Δ3 `readGitSettings`. The listing runs no program, so the 001 read gate does not apply. With `repositoryId`, it takes one read slot.
   // Without it, the listing runs in the `globalConfig` context of the selected Git (contract Δ6), and no workspace holds a read slot.
   const readGitSettings: Handler<"readGitSettings"> = (request) => {
@@ -693,12 +736,21 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
 
   // Feature 004 contract Δ3 `revealPath`: the entry of the current read, then the private `reveal` request. It takes no read slot and starts no Git process.
   // `repositoryId` sits in the payload. An unknown repository or entry, and path bytes that are no valid UTF-8, give UNKNOWN_TARGET before any request.
+  // Feature 013 plan.md D10: or a file of a retained History listing, which the service resolves through `commitChanges.entry`.
   const revealPath: Handler<"revealPath"> = (request) => {
-    const { repositoryId, entryId, folder } = request.payload;
+    const { repositoryId, folder } = request.payload;
     if (!registrations.has(repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
     const workspace = workspaceOf(repositoryId);
-    const entry = reader.currentEntry(repositoryId, entryId);
-    let bytes = entry === null ? null : Buffer.from(entry.pathBytes, "base64");
+    const source = "source" in request.payload ? request.payload.source : null;
+    let bytes: Buffer | null;
+    if (source !== null) {
+      const found = commitChanges.entry(source.changesId, source.fileId);
+      if ("refused" in found || found.listing.repositoryId !== repositoryId) return reject(request.requestId, "refused" in found ? found.refused : "UNKNOWN_TARGET");
+      bytes = Buffer.from(found.entry.path);
+    } else {
+      const entry = "entryId" in request.payload ? reader.currentEntry(repositoryId, request.payload.entryId) : null;
+      bytes = entry === null ? null : Buffer.from(entry.pathBytes, "base64");
+    }
     // Feature 005 contract Δ3 `revealPath`: `folder` is a proper prefix of the entry path that a `/` follows.
     if (bytes !== null && folder !== undefined) {
       const prefix = Buffer.from(folder, "base64");
@@ -708,16 +760,35 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     const { operationId, signal } = registry.start("revealPath", request.requestId);
     const path = bytes === null ? null : revealTarget(workspace, bytes);
     if (path === null) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
+    if (typeof path !== "string") return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" }, path);
     registry.apply(operationId, { type: "valid-read" });
     const finish = (code: ErrorCode | null, result?: unknown) => {
       if (registry.get(operationId)?.state === "cancel-requested") return registry.apply(operationId, { type: "processes-stopped" });
       registry.apply(operationId, code === null ? { type: "read-complete", result: "succeeded" } : { type: "read-complete", result: "failed", code }, result);
     };
-    runner.reveal({ operationId, repositoryId, path }, signal).then(
-      // Contract Δ3: the reply `absent` gives UNKNOWN_TARGET with reason `absent`.
-      (reply) => (reply === "absent" ? finish("UNKNOWN_TARGET", { reason: "absent" }) : finish(reply === "shown" ? null : reply.stop === "deadline" ? "DEADLINE" : "CANCELED")),
-      (error: unknown) => finish(error instanceof RunnerRefusal ? error.code : "GIT_FAILED"),
-    );
+    // Feature 013 plan.md D10: the History source retries once with the parent folder. A top-level path has no parent below the worktree root.
+    const slash = source === null || bytes === null ? -1 : bytes.lastIndexOf(0x2f);
+    const above = slash < 0 ? null : revealTarget(workspace, bytes!.subarray(0, slash));
+    const parent = typeof above === "string" ? above : null;
+    const ask = (at: string, retry: string | null): void =>
+      void runner.reveal({ operationId, repositoryId, path: at }, signal).then(
+        (reply) => {
+          // Contract Δ3: the reply `absent` gives UNKNOWN_TARGET with reason `absent`.
+          if (reply === "absent") return retry === null ? void finish("UNKNOWN_TARGET", { reason: "absent" }) : ask(retry, null);
+          finish(reply === "shown" ? null : reply.stop === "deadline" ? "DEADLINE" : "CANCELED");
+        },
+        (error: unknown) => void finish(error instanceof RunnerRefusal ? error.code : "GIT_FAILED"),
+      );
+    ask(path, parent);
+  };
+
+  // Feature 013 contract Δ1: an unknown repository gives UNKNOWN_TARGET before any operation, as `revealPath` does.
+  const fileTool = (request: { requestId: string; payload: { repositoryId: string } }, run: (w: Workspace, installation: ReadInstallation) => void) => {
+    if (!registrations.has(request.payload.repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
+    const workspace = workspaceOf(request.payload.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    run(workspace, installation);
   };
 
   // Feature 003 contract Δ3 `reviewSync`: one read slot.
@@ -900,7 +971,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   };
 
   // Feature 005 contract Δ3 `readCommitChanges`. The view, the row, and the parent index decide at acceptance, and no Git process starts.
-  // Contract §5 "Pending reads": a new read of the workspace cancels each unfinished one.
+  // Feature 015 contract Δ3: a new read of the same view cancels each unfinished one. The three stash parts read at once.
   const readCommitChanges: Handler<"readCommitChanges"> = (request) => {
     const workspace = workspaceOf(request.repositoryId);
     const installation = installationOf(workspace);
@@ -910,7 +981,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
     }
     const { viewId, oid, parent } = request.payload;
-    const target = views.commitTarget(request.repositoryId, viewId, oid);
+    const target = views.commitTarget(request.repositoryId, viewId, oid) ?? stashes.commitTarget(request.repositoryId, viewId, oid);
     if (target === null) return reject(request.requestId, "UNKNOWN_TARGET");
     // Contract Δ3: a row without parents takes only parent 0.
     if (parent >= Math.max(1, target.parents.length)) return reject(request.requestId, "INVALID_REQUEST");
@@ -919,7 +990,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       (t) => commitChanges.readCommitChanges({ ...t, workspace, installation }, { viewId, oid, ...target }, parent),
       inspectionReread(workspace),
       { result: "failed", code: "GIT_FAILED" },
-      "readCommitChanges",
+      `readCommitChanges ${viewId}`,
     );
   };
 
@@ -936,7 +1007,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       (t) => commitChanges.readCommitFile({ ...t, workspace, installation }, changesId, fileId),
       inspectionReread(workspace),
       { result: "failed", code: "GIT_FAILED" },
-      "readCommitFile",
+      `readCommitFile ${found.listing.viewId}`,
     );
   };
 
@@ -953,7 +1024,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const found = commitChanges.entry(source.changesId, source.fileId);
       if ("refused" in found || found.listing.repositoryId !== request.repositoryId) return reject(request.requestId, "refused" in found ? found.refused : "UNKNOWN_TARGET");
       // Plan.md D12 "Sources": a deleted row blames its path at the chosen parent.
-      const target = { commit: found.entry.status === "D" ? found.listing.base! : found.listing.oid, path: found.entry.path };
+      const target = { commit: found.entry.status === "D" ? found.listing.base! : found.listing.oid, path: found.entry.path, noReplace: found.listing.noReplace };
       run = (t) => blames.readBlame({ ...t, workspace, installation }, target, options, progress(t.operationId));
     } else if ("snapshotId" in source) {
       const found = reader.entry(request.repositoryId, request.repositoryGeneration, source.snapshotId, source.entryId);
@@ -1285,8 +1356,15 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     downloadDictionary: dictionaries?.downloadDictionary,
     importDictionary: dictionaries?.importDictionary,
     removeDictionary: dictionaries?.removeDictionary,
+    // Feature 013 contract Δ1. `repositoryId` sits in the payload.
+    openDifftool: (request) => fileTool(request, (w, installation) => fileTools.openDifftool(request, w, installation)),
+    openFile: (request) => fileTool(request, (w, installation) => fileTools.openFile(request, w, installation)),
+    saveFiles: (request) => fileTool(request, (w, installation) => fileTools.saveFiles(request, w, installation)),
+    // Feature 014 contract Δ1.
     readTree,
     readTreeFile,
+    // Feature 015 contract Δ1.
+    readStashes,
   };
 
   function receiveHandshake(frame: Fields) {

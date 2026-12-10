@@ -19,6 +19,7 @@ import {
   ReadCommitFileResult,
   ReadDictionaryResult,
   ReadGitSettingsResult,
+  ReadStashesResult,
   ReadWorktreesResult,
   RemoveDictionaryResult,
   ReviewCommitResult,
@@ -368,6 +369,8 @@ export interface ServiceSeams {
   submoduleWorkPerTarget?: true;
   // The in-process checkpoint observer of `src/git-service/revert.ts` (feature 008 plan.md D13). The service awaits it before each working-file write.
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
+  // The in-process checkpoint observer of `src/git-service/stash.ts` (feature 015 plan.md D8). The service awaits it right before each stash removal step.
+  stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`, lowered for a test (T022).
   historyViewCommits?: number;
   // The expected matches of each matching probe run, changed for a probe mismatch (T033).
@@ -380,6 +383,10 @@ export interface ServiceSeams {
   fetch?: SessionOptions["fetch"];
   // The fake clock of the dictionary deadlines.
   dictionaryTimer?: SessionOptions["dictionaryTimer"];
+  // Feature 013 plan.md D6: the owned revisions folder. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
+  revisionsFolder?: string;
+  // Feature 013: lower bounds for a test (REVISION_FILE_BYTES, SAVE_TOTAL_BYTES).
+  fileToolLimits?: SessionOptions["fileToolLimits"];
 }
 
 // Contract §12 "Update protocol" step 5 and "Trust": `folder-check` comes before the folder check of a `reuse` row, `clone-check` before the clone check of a row,
@@ -588,6 +595,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   downloadDictionary: DictionaryRunResult,
   importDictionary: DictionaryRunResult,
   removeDictionary: RemoveDictionaryResult,
+  // Feature 015 contract Δ3 (T028).
+  readStashes: ReadStashesResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {
@@ -690,12 +699,15 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.updateLanes === undefined ? {} : { updateLanes: options.updateLanes }),
     ...(options.submoduleWorkPerTarget === undefined ? {} : { submoduleWorkPerTarget: options.submoduleWorkPerTarget }),
     ...(options.revertCheckpoint === undefined ? {} : { revertCheckpoint: options.revertCheckpoint }),
+    ...(options.stashCheckpoint === undefined ? {} : { stashCheckpoint: options.stashCheckpoint }),
     ...(options.historyViewCommits === undefined ? {} : { historyViewCommits: options.historyViewCommits }),
     ...(options.historyProbeRuns === undefined ? {} : { historyProbeRuns: options.historyProbeRuns }),
     ...(options.dictionaryFolder === undefined ? {} : { dictionaryFolder: options.dictionaryFolder }),
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.dictionaryTimer === undefined ? {} : { dictionaryTimer: options.dictionaryTimer }),
+    ...(options.revisionsFolder === undefined ? {} : { revisionsFolder: options.revisionsFolder }),
+    ...(options.fileToolLimits === undefined ? {} : { fileToolLimits: options.fileToolLimits }),
   };
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,
@@ -810,7 +822,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
     async dispose() {
       closed = true;
       notify();
-      // Bun 1.4.4 on Windows: a watcher of a removed directory repeats events until it closes.
+      // Bun 1.4.5 on Windows: a watcher of a removed directory repeats events until it closes.
       session.close();
       await runner.dispose();
       if (frameError !== null) throw frameError;

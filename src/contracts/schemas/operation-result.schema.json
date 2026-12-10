@@ -77,8 +77,12 @@
         "setSpelling",
         "openLicenceLink",
         "openReleaseLink",
+        "openDifftool",
+        "openFile",
+        "saveFiles",
         "readTree",
-        "readTreeFile"
+        "readTreeFile",
+        "readStashes"
       ]
     },
     "state": {
@@ -144,7 +148,11 @@
         "revert-commit",
         "sync-cherry-pick",
         "sync-revert",
-        "sync-delete-local"
+        "sync-delete-local",
+        "difftool",
+        "stash-push",
+        "stash-apply",
+        "stash-drop"
       ]
     },
     "code": {

@@ -23,7 +23,7 @@ import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { BlameStream, countLines, type ParsedBlame } from "./blame-parser";
 import { blameArgs, blameNumstatArgs, blameTreeArgs, blobArgs, blobDiffArgs, blobSizeArgs, ignoreRevsArgs, isObjectId, type BlameFlags, type ObjectFormat } from "./commands";
-import { b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
+import { argsOf, b64, both, CLOSED, emptyTreeOf, fail, Stop, type InspectionOutcome, type InspectionTarget } from "./commit-changes";
 import type { TreeKind } from "./commit-tree";
 import { parseNumstat } from "./diff-parser";
 import { createTailCollector } from "./discovery";
@@ -42,6 +42,8 @@ export type BlameReason = BlameUnavailableReason;
 export interface BlameTarget {
   commit: string;
   path: Uint8Array;
+  // Feature 015 plan.md D3: a stash listing source.
+  noReplace?: boolean;
 }
 
 // Feature 014 data-model §7: the kind and the blob OID of a retained tree entry.
@@ -93,7 +95,7 @@ export function treeHeader(header: string, objectFormat: ObjectFormat, long: boo
 }
 
 // Plan.md D12 step 1: one `--long` record of `path`.
-function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string; size: number | null } | "none" | null {
+export function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string; size: number | null } | "none" | null {
   if (out.length === 0) return "none";
   const tab = out.indexOf(0x09);
   if (tab < 0 || out[out.length - 1] !== NUL || out.indexOf(NUL) !== out.length - 1) return null;
@@ -156,6 +158,23 @@ export async function blobContent(
   return lines > BLAME_FILE_LINES ? "lines" : { bytes, lines };
 }
 
+// The `-z -l` records of a multi-path `ls-tree`, by the latin1 key of each path. Null: a record that `treeRecord` refuses.
+export function treeRecords(out: Uint8Array, objectFormat: ObjectFormat): Map<string, "blob" | "tree" | "commit"> | null {
+  const found = new Map<string, "blob" | "tree" | "commit">();
+  for (let at = 0; at < out.length; ) {
+    const end = out.indexOf(NUL, at);
+    const record = out.subarray(at, end + 1);
+    const tab = record.indexOf(0x09);
+    if (end < 0 || tab < 0) return null;
+    const path = record.subarray(tab + 1, -1);
+    const parsed = treeRecord(record, path, objectFormat);
+    if (parsed === null || parsed === "none") return null;
+    found.set(latin1(path), parsed.type);
+    at = end + 1;
+  }
+  return found;
+}
+
 export interface BlameReaderOptions {
   runner: GitRunner;
   trust: Trust;
@@ -172,7 +191,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
       exit = await runner.run({
         operationId: t.operationId,
         context: contextOf(t.workspace),
-        arguments: args,
+        arguments: argsOf(t, args),
         ...(o.input === undefined ? {} : { input: o.input }),
         environmentPolicy: "read",
         limits: { deadlineMs: o.deadlineMs ?? GIT_PROCESS_DEADLINE_MS },
@@ -270,6 +289,7 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
 
   // Plan.md D12 steps 1 to 6 for one target. `progress` sends the phase `blame` (contract Δ2).
   async function blame(t: InspectionTarget, target: BlameTarget & { entry?: TreeBlob }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<{ value: Record<string, unknown>; record: Retained }> {
+    if (target.noReplace === true) t = { ...t, noReplace: true };
     const w = t.workspace;
     const fmt = w.objectFormat;
     // Feature 014 data-model §7: a tree entry replaces step 1. The retained record gives the kind and the blob OID.
@@ -340,7 +360,8 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     const parsed = stream.finish(lines);
     if (parsed === null) throw fail("MALFORMED_GIT_OUTPUT");
     // Contract Δ3: a `{blameId}` source of this result runs step 1 again, so the kept target holds no tree entry.
-    const record: Retained = { blameId: crypto.randomUUID(), repositoryId: w.repositoryId, target: { commit: target.commit, path: target.path }, lines, parsed };
+    // Feature 015 plan.md D3: `rerun` and `before` take `noReplace` from the kept target.
+    const record: Retained = { blameId: crypto.randomUUID(), repositoryId: w.repositoryId, target: { commit: target.commit, path: target.path, noReplace: target.noReplace }, lines, parsed };
     const value: Record<string, unknown> = {
       blameId: record.blameId,
       commit: target.commit,
@@ -390,25 +411,26 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     },
 
     // Contract Δ3 `{blameId, line}` acceptance: the group of `line` in the retained result. No Git process runs.
-    before(repositoryId: string, blameId: string, line: number): { origin: ParsedBlame["origins"][number]; orig: number } | { refused: "UNKNOWN_TARGET" | "INVALID_REQUEST" } | { reason: "no-previous" } {
+    before(repositoryId: string, blameId: string, line: number): { origin: ParsedBlame["origins"][number]; orig: number; noReplace: boolean } | { refused: "UNKNOWN_TARGET" | "INVALID_REQUEST" } | { reason: "no-previous" } {
       const r = retained.get(repositoryId);
       if (r === undefined || r.blameId !== blameId) return { refused: "UNKNOWN_TARGET" };
       if (line > r.lines) return { refused: "INVALID_REQUEST" };
       const g = r.parsed.groups.find((x) => x.finalStart <= line && line < x.finalStart + x.count)!;
       const origin = r.parsed.origins[g.origin]!;
       if (origin.previous === null) return { reason: "no-previous" };
-      return { origin, orig: g.origStart + (line - g.finalStart) };
+      return { origin, orig: g.origStart + (line - g.finalStart), noReplace: r.target.noReplace === true };
     },
 
     // Contract Δ3: steps 1 to 6 for (P, Q) first, so the refusals of the previous version come first. Then the zero-context hunks
     // between the previous version and the version of the line's commit give the mapped line (data-model §11).
-    async readBefore(t: InspectionTarget, from: { origin: ParsedBlame["origins"][number]; orig: number }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<InspectionOutcome> {
+    async readBefore(t: InspectionTarget, from: { origin: ParsedBlame["origins"][number]; orig: number; noReplace?: boolean }, options: BlameOptions, progress: (counters: Record<string, number>) => void): Promise<InspectionOutcome> {
+      if (from.noReplace === true) t = { ...t, noReplace: true };
       try {
         const previous = from.origin.previous!;
         const fmt = t.workspace.objectFormat;
         // Contract Δ3 "Path names": both paths come from Git's blame output, so both take the rule before any Git process.
         const [oldPath, newPath] = [textOf(t.workspace, previous.path), textOf(t.workspace, from.origin.filename)];
-        const done = await blame(t, { commit: previous.oid, path: previous.path }, options, progress);
+        const done = await blame(t, { commit: previous.oid, path: previous.path, noReplace: from.noReplace }, options, progress);
         const [oldBlob, newBlob] = await both(blobOf(t, previous.oid, oldPath, previous.path), blobOf(t, from.origin.oid, newPath, from.origin.filename));
         // Git named both versions in its blame output, so each must be a blob.
         if (typeof oldBlob !== "object" || typeof newBlob !== "object") throw fail("MALFORMED_GIT_OUTPUT");

@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"stash-apply\",\"stash\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"kept\"},\"changed\":{\"count\":2,\"paths\":[\"src/a.ts\",\"src/b.ts\"]},\"conflicted\":{\"count\":0,\"paths\":[]},\"retryWithoutIndex\":false}"
+}

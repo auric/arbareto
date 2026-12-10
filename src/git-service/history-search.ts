@@ -129,6 +129,9 @@ export class SearchMerge {
   add(oid: string, served: number): void {
     if (this.broken || this.malformed) return;
     const id = this.topology.intern(oid);
+    // Feature 015 plan.md D9 step 7: a hidden stash parent never becomes a row.
+    // It takes no flag in the feature 014 unordered mode either, because the end check needs a row for each flag.
+    if (this.topology.isHidden(id)) return;
     if (this.unordered) {
       this.flags = grow(this.flags, id + 1);
       if (this.flags[id] === 1) return void (this.malformed = true);

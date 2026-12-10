@@ -1,0 +1,5 @@
+{
+  "schema": "read-stashes-result",
+  "expected": "valid",
+  "text": "{\"reason\":\"UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION\"}"
+}

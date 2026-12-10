@@ -85,7 +85,8 @@ const unavailable = (reason: keyof typeof TEXT & ("wsl-missing" | "distro-missin
 
 // ---- The probe output (src/contracts/wsl-process.json `probe`) ----
 
-const PROBED = ["git", "systemd-run", "systemctl", "setsid", "stat", "env", "perl", "sha256sum"] as const;
+// Feature 013 contract Δ6: `realpath` is pinned but not required, so no check below reads it.
+const PROBED = ["git", "systemd-run", "systemctl", "setsid", "stat", "env", "perl", "sha256sum", "realpath"] as const;
 type Probed = (typeof PROBED)[number];
 const FACTS = ["pathenv", "osid", "version", "gitfs", "gitfile", "scope", "selfs", "selino", "selstat", "noexpand", "verbatim"] as const;
 type Fact = (typeof FACTS)[number];

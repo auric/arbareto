@@ -1,0 +1,5 @@
+{
+  "schema": "save-files-result",
+  "expected": "valid",
+  "text": "{\"removed\":3}"
+}

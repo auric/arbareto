@@ -48,6 +48,14 @@ import {
   type IndexedFileFactsRequest,
   type IndexPublishReply,
   type IndexPublishRequest,
+  type FileToolsRunner,
+  type FileMoveRequest,
+  type FileMoveResult,
+  type SaveCloseRequest,
+  type SaveOpenRequest,
+  type SaveWriteRequest,
+  type ShellOpenRequest,
+  type ShellOpenResult,
   isChannelPath,
   RunnerRefusal,
   stopsAtBound,
@@ -106,7 +114,7 @@ type ReplaceSeam = "stop" | "crash" | "keep-source" | undefined;
 
 // The host module of the double. The generic harness loads it only through this path (tests/git/portable-imports.test.ts).
 export const HOST_SCRIPT = join(import.meta.dir, process.platform === "win32" ? "win32.ts" : "linux.ts");
-const { closePipe, createInboundPipe, ownTree, peekPipe, processCreationTime, publishIndexLock, readFileFacts, readIdentity, readPipe, terminateRecorded } = require(HOST_SCRIPT) as typeof import("./win32");
+const { closePipe, createInboundPipe, moveFile, ownTree, peekPipe, processCreationTime, publishIndexLock, readFileFacts, readIdentity, readPipe, terminateRecorded } = require(HOST_SCRIPT) as typeof import("./win32");
 
 printOrigin("../../src/contracts/git-environment.json", import.meta.dir);
 printOrigin("../../src/contracts/wsl-process.json", import.meta.dir);
@@ -154,7 +162,7 @@ const SCRIPT_MODES = { matchingProbe: "search", submoduleWork: "read" } as const
 const WSL_START_CAP_MS = 60_000;
 const WSL_PREFIX = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\/]+)(?:[\\/](.*))?$/i;
 
-export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool";
+export type WslMode = "probe" | "read" | "mutation" | "network" | "search" | "remote" | "integrate" | "mergetool" | "difftool";
 
 // The approved Linux Git of one distro (data-model §1). The shell takes it from its own parse of the probe output.
 export interface WslInstallation {
@@ -217,7 +225,8 @@ export function gitForm(path: string, wsl: Pick<WslInstallation, "distro"> | und
 
 // Mirrors `RETAINED_BYTES` of `src-tauri/src/wsl.rs`: the shell parses at most 64 KiB of probe output.
 const WSL_PROBE_RETAINED_BYTES = 64 * 1024;
-const WSL_PROBED = ["git", "systemd-run", "systemctl", "setsid", "stat", "env", "perl", "sha256sum"];
+// Feature 013 contract Δ6: `realpath` is pinned but not required. Only the shell Save as check reads it.
+const WSL_PROBED = ["git", "systemd-run", "systemctl", "setsid", "stat", "env", "perl", "sha256sum", "realpath"];
 const WSL_PROBE_FACTS = ["pathenv", "osid", "version", "gitfs", "gitfile", "scope", "selfs", "selino", "selstat", "noexpand", "verbatim"];
 const WSL_FLOOR = [2n, 55n, 0n];
 // Contract §11 "Process launch": the wrapper writes this byte to stdout inside a started scope, before the program starts.
@@ -305,6 +314,17 @@ function wslWorkingReply(out: WslOut, folders: readonly string[]): WorkingReplac
   if (kind === "refused" && rest.length === 2 && WORKING_REFUSALS.includes(rest[0]!)) return { result: "refused", reason: rest[0] as Extract<WorkingReplaceReply, { result: "refused" }>["reason"], ...created };
   if (kind === "error" && rest.length === 2 && WSL_FACT_ERRORS.includes(rest[0]!)) return { result: "error", code: rest[0] as FileFactError, ...created };
   return interrupted;
+}
+
+// Mirrors `src-tauri/src/wsl.rs` `MOVE_OUTPUT_BYTES`, `move_reply`, and `schema.rs` `file_move_wsl` (feature 013 plan.md D13).
+// Another form leaves the outcome unknown, so the shell gives the walk deadline frame: a `RunnerRefusal` with UNKNOWN_TARGET.
+const WSL_MOVE_OUTPUT_BYTES = 64;
+function wslMoveReply(out: WslOut): FileMoveResult {
+  const t = wslRecords(out, WSL_MOVE_OUTPUT_BYTES);
+  if (t?.length === 1 && (t[0] === "moved" || t[0] === "both-names")) return { result: t[0] };
+  if (t?.length === 2 && t[0] === "refused" && (t[1] === "target-exists" || t[1] === "identity")) return { result: "refused", reason: t[1] };
+  if (t?.length === 2 && t[0] === "error" && WSL_FACT_ERRORS.includes(t[1]!)) return { result: "error", code: t[1] as "access-denied" | "io-error" | "other-error" };
+  throw new RunnerRefusal("UNKNOWN_TARGET", "fileMove outcome");
 }
 
 // Mirrors `src-tauri/src/wsl.rs` `DESTINATION_OUTPUT_BYTES` and `destination_reply`: one record of a kind, or `error 0 <code>`.
@@ -731,6 +751,13 @@ export function createBunRunner(options: BunRunnerOptions) {
     cancelWaitMs: null as number | null,
     // Feature 008 T075: a failure NTSTATUS in place of the on-disk name query of each Windows `fileFacts` request with `detail`.
     exactNameStatus: null as number | null,
+    // Feature 013 contract Δ4: the `shellOpen` reply. The double opens nothing. Undefined gives `opened`.
+    shellOpen: null as ((request: ShellOpenRequest) => ShellOpenResult | undefined | Promise<ShellOpenResult | undefined>) | null,
+    // Feature 013 contract Δ4: the reply to a Save as frame. The double writes nothing. Undefined gives `ready`, `written`,
+    // and for `saveClose` either `saved` with the count of ended items or `removed` with 0.
+    save: null as ((frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>) => unknown | Promise<unknown>) | null,
+    // Feature 013 contract Δ4: a synthetic `fileMove` reply in place of the rename, after the request checks. Undefined renames.
+    fileMove: null as ((request: FileMoveRequest) => FileMoveResult | undefined) | null,
   };
   // Each WSL identity reply with its UNC path, in order.
   const wslIdentityLog: { path: string; reply: WslIdentityReply }[] = [];
@@ -874,9 +901,11 @@ export function createBunRunner(options: BunRunnerOptions) {
   type FileFactOf = Extract<FileFact, { kind: "file" }>;
   const REVERT_ACTIONS: readonly string[] = ["revert-lines", "revert-files", "revert-unstaged"];
   const revertMarked = (operationId: string) => [...markers.values()].some((m) => m.operationId === operationId && m.kind === "workbench" && REVERT_ACTIONS.includes(m.action ?? ""));
-  // 001 contract §6 "Index publication": a `started` marker of an action that publishes the index.
+  // 001 contract §6 "Index publication": a `started` marker of an action that publishes the index. Feature 013 contract Δ2 adds `rename-file` and `stop-tracking`.
   const INDEX_KINDS: readonly string[] = ["applyHunk", "applyFile", "applyFiles"];
-  const indexMarked = (operationId: string) => revertMarked(operationId) || [...markers.values()].some((m) => m.operationId === operationId && INDEX_KINDS.includes(m.kind));
+  const workbenchMarked = (operationId: string, actions: readonly string[]) => [...markers.values()].some((m) => m.operationId === operationId && m.kind === "workbench" && actions.includes(m.action ?? ""));
+  const indexMarked = (operationId: string) =>
+    revertMarked(operationId) || workbenchMarked(operationId, ["rename-file", "stop-tracking"]) || [...markers.values()].some((m) => m.operationId === operationId && INDEX_KINDS.includes(m.kind));
   // Each answered `indexPublish` request with its reply, in order. They stay out of `frames`, as the identity requests do.
   const indexPublishes: { request: IndexPublishRequest; reply: IndexPublishReply | WalkDeadline }[] = [];
   // Research.md R8: the write keeps hidden, system, and not-content-indexed. Archive and normal are no compared fact. Read-only and encrypted refuse by their own reason.
@@ -1386,7 +1415,7 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Mirrors `src-tauri/src/wsl.rs:1805` `files_perl`: the `wslFiles` text in `mode` through the wrapper in mode `probe`, the three Linux roots,
   // the Git and `sha256sum` programs, and NUL-ended tokens on stdin. A request checks the command line (process_requests.rs:1407); an internal run does not.
-  function wslFilesCommand(inst: WslInstallation, operationId: string, mode: "delete" | "replace" | "scratch" | "destination" | "tempRemove", roots: readonly string[], tokens: readonly string[], request = true): { args: string[]; input: Uint8Array } {
+  function wslFilesCommand(inst: WslInstallation, operationId: string, mode: "delete" | "replace" | "scratch" | "destination" | "tempRemove" | "move", roots: readonly string[], tokens: readonly string[], request = true): { args: string[]; input: Uint8Array } {
     const args = wslWrapped(inst, operationId, "probe", "", WSL_PERL, ["-e", WSL_FILES_TEXT, "--", mode, ...roots, inst.git, inject.wslSha256sum ?? inst.sha256sum]);
     if (request && commandLineUnits(WSL_EXE, args) > WINDOWS_COMMAND_LINE_UNITS) throw new RunnerRefusal("INVALID_REQUEST", "command line");
     return { args, input: Buffer.from(tokens.map((token) => `${token}\0`).join("")) };
@@ -1899,7 +1928,16 @@ export function createBunRunner(options: BunRunnerOptions) {
     return anchor ? { ...exit, activeDescendants: (await anchor.ask())?.[0] ?? null } : exit;
   }
 
-  const runner: GitRunner & SyncRunner = {
+  // Feature 013: the ended items of each Save as action.
+  const saves = new Map<string, number>();
+  const saveReply = async <T>(frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>, fallback: () => T): Promise<T> => {
+    frames.push(structuredClone(frame));
+    if (inactive.has(String(frame.operationId))) throw unknownTarget();
+    const injected = await inject.save?.(frame);
+    return injected === undefined ? fallback() : (injected as T);
+  };
+
+  const runner: GitRunner & SyncRunner & FileToolsRunner = {
     async run(call: GitCall): Promise<GitExit> {
       const context: Record<string, unknown> = typeof call.context === "object" && call.context !== null ? call.context : {};
       const recorded: RecordedCall = {
@@ -2404,6 +2442,79 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (client === "git") throw new RunnerRefusal("INVALID_REQUEST", "terminal needs plink");
       if (!statSync(client.plink, { throwIfNoEntry: false })?.isFile()) return { result: "failed", reason: "missing", program: "plink", path: client.plink };
       return { result: "started" };
+    },
+
+    // Feature 013 contract Δ4 `shellOpen`, after the request checks. The double opens and starts nothing.
+    async shellOpen(request) {
+      checkSyncRequest("shellOpen", request);
+      frames.push({ type: "shellOpen", ...request });
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      return (await inject.shellOpen?.(request)) ?? { result: "opened" };
+    },
+
+    // Feature 013 contract Δ4 `fileMove`, under a `started` `rename-file` marker, with both paths below the worktree root.
+    // A Windows Git outside WSL renames on the host. A WSL Git runs the `wslFiles` mode `move` (plan.md D13), as `process_requests.rs` `file_move` does.
+    async fileMove(request) {
+      checkSyncRequest("fileMove", request);
+      frames.push({ type: "fileMove", ...structuredClone(request) });
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      if (!workbenchMarked(request.operationId, ["rename-file"])) throw new RunnerRefusal("INVALID_REQUEST", "fileMove action");
+      const repository = repositories.get(request.repositoryId);
+      if (repository === undefined) throw unknownTarget();
+      const wsl = wslGits.get(repository.gitInstallationId);
+      if (wsl === undefined && (process.platform !== "win32" || ROOT_ORDER.some((name) => wslParts(repository[name]) !== null))) {
+        throw new RunnerRefusal("INVALID_REQUEST", "fileMove outside a Windows repository");
+      }
+      const [from, to] = [request.from, request.to].map((path) => {
+        const names = below(repository.worktreeRoot, path) ?? invalidRequest("fileMove path");
+        if (insideGit(repository, names)) throw new RunnerRefusal("INVALID_REQUEST", "fileMove Git directory");
+        return names;
+      });
+      if (wsl === undefined) {
+        if (!("fileId" in request.identity) || request.size !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "fileMove identity");
+        return inject.fileMove?.(request) ?? moveFile(request.from, request.to, request.identity);
+      }
+      if (!("inode" in request.identity) || request.identity.distroGuid !== wsl.guid || request.size === undefined) throw new RunnerRefusal("INVALID_REQUEST", "fileMove identity");
+      const injected = inject.fileMove?.(request);
+      if (injected !== undefined) return injected;
+      const { gitInstallationId: _git, ...roots } = repository;
+      const linux = linuxRoots(wsl, roots) ?? invalidRequest("WSL roots");
+      const tokens = [request.identity.inode, String(request.size), String(from!.length), ...from!, String(to!.length), ...to!];
+      const command = wslFilesCommand(wsl, request.operationId, "move", linux, tokens);
+      return wslMoveReply(await wslRun(request.operationId, command, null, walkBoundMs()));
+    },
+
+    // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.
+    // `native-runner.ts` `ask`: an abort resolves the stop at once, and an aborted signal sends nothing.
+    async saveOpen(request: SaveOpenRequest, signal: AbortSignal) {
+      checkSyncRequest("saveOpen", request);
+      if (signal.aborted) return { stop: "canceled" as const };
+      saves.set(request.operationId, 0);
+      let abort = () => {};
+      const stopped = new Promise<WalkStop>((resolve) => {
+        abort = () => resolve({ stop: "canceled" });
+        signal.addEventListener("abort", abort, { once: true });
+      });
+      try {
+        return await Promise.race([saveReply({ type: "saveOpen", ...request }, () => ({ result: "ready" as const })), stopped]);
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
+    },
+
+    async saveWrite(request: SaveWriteRequest) {
+      checkSyncRequest("saveWrite", request);
+      return saveReply({ type: "saveWrite", ...request }, () => {
+        if (request.end) saves.set(request.operationId, (saves.get(request.operationId) ?? 0) + 1);
+        return { result: "written" as const };
+      });
+    },
+
+    async saveClose(request: SaveCloseRequest) {
+      checkSyncRequest("saveClose", request);
+      const count = saves.get(request.operationId) ?? 0;
+      saves.delete(request.operationId);
+      return saveReply({ type: "saveClose", ...request }, () => (request.end === "done" ? { result: "saved" as const, count } : { result: "removed" as const, count: 0 }));
     },
 
     async trust(request) {

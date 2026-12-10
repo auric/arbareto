@@ -138,6 +138,12 @@ impl Service {
             Arc::clone(&jobs),
             replies,
         );
+        // Feature 013 contract Δ4: the shell-start cleanup of ended sessions. A new thread owns no session mutex,
+        // and a large removal stays off the cold-start path. A later session of this shell holds its own mutex.
+        {
+            let requests = Arc::clone(&requests);
+            let _ = std::thread::Builder::new().spawn(move || requests.remove_ended_revisions());
+        }
         let service = Arc::new(Service {
             app: app.clone(),
             ipc: Arc::new(Ipc::new(forward)),
@@ -292,6 +298,7 @@ impl Service {
             // An exit after the reply already ran its cleanup, so this session never runs.
             if self.exits.load(Ordering::SeqCst) == exits {
                 *connected = true;
+                self.requests.set_session(&session_id);
                 self.ipc.set_session(Some(session_id));
                 return Ok(());
             }
@@ -605,6 +612,11 @@ impl Service {
     /// Feature 005 plan.md D7: binds the main window handle for the Recycle Bin `SetOwnerWindow`.
     pub fn bind_owner_window(&self, hwnd: isize) {
         self.requests.set_owner_window(Box::new(move || Some(hwnd)));
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: registers the Windows launch after the walk.
+    pub fn bind_shell_launch(&self, launch: crate::process_requests::ShellLaunch) {
+        self.requests.set_shell_launch(launch);
     }
 }
 
@@ -1045,6 +1057,25 @@ fn prepare(
             };
             return Ok(Some(Prepared {
                 payload: json!({ "language": language, "folder": folder }),
+                path: None,
+            }));
+        }
+        // Feature 013 contract Δ3 `saveFiles`: the shell shows its dialog. The renderer sends no path.
+        // The service gets `target` for one file or `folder` for several files.
+        "saveFiles" => {
+            let files = payload["fileIds"].as_array().ok_or(INVALID)?.len();
+            // Main-session decision of 2026-11-29 (plan.md D7): a `defaultName` outside the component rule presets nothing.
+            let name = payload["defaultName"]
+                .as_str()
+                .filter(|name| crate::file_facts::is_component(name))
+                .unwrap_or("");
+            let Some(path) = dialogs::choose_save_target(native, files, name)? else {
+                return Ok(None);
+            };
+            let mut forwarded = json!({ "repositoryId": payload["repositoryId"], "changesId": payload["changesId"], "fileIds": payload["fileIds"] });
+            forwarded[if files == 1 { "target" } else { "folder" }] = json!(path);
+            return Ok(Some(Prepared {
+                payload: forwarded,
                 path: None,
             }));
         }
@@ -2970,6 +3001,94 @@ mod tests {
             json!({ "enabled": true, "languages": [] }),
             "a refusal writes nothing"
         );
+    }
+
+    /// Feature 013 contract Δ3 `saveFiles`: the shell adds `target` from the Save dialog for one file, or `folder` from
+    /// the folder dialog for several files. Cancel cancels, and a dialog failure gets `PICKER_FAILED`.
+    #[test]
+    fn save_files_forwards_the_target_or_the_folder_of_its_own_dialog() {
+        let shell = Shell::new();
+        let out = shell.folder("out");
+        let target = out.join("a.txt");
+        let payload = |count: usize| {
+            let ids: Vec<String> = (0..count).map(|index| format!("f{index}")).collect();
+            json!({ "repositoryId": "0f0f0f0f-0000-4000-8000-000000000001", "changesId": "0f0f0f0f-0000-4000-8000-000000000002", "fileIds": ids })
+        };
+        let one = Fake {
+            save: Some(target.clone()),
+            ..Fake::default()
+        };
+        let mut forwarded = payload(1);
+        forwarded["target"] = json!(target);
+        assert_eq!(
+            shell.prepare(&one, "saveFiles", payload(1)),
+            Ok(Some(Prepared {
+                payload: forwarded,
+                path: None,
+            }))
+        );
+        assert_eq!(one.calls(), ["pick_save_file"]);
+        let several = Fake {
+            folder: Some(out.clone()),
+            ..Fake::default()
+        };
+        let mut forwarded = payload(2);
+        forwarded["folder"] = json!(out);
+        assert_eq!(
+            shell.prepare(&several, "saveFiles", payload(2)),
+            Ok(Some(Prepared {
+                payload: forwarded,
+                path: None,
+            }))
+        );
+        assert_eq!(several.calls(), ["pick_titled_folder"]);
+        assert_eq!(
+            shell.prepare(&Fake::default(), "saveFiles", payload(1)),
+            Ok(None),
+            "Cancel"
+        );
+        let failed = Fake {
+            pick_failure: Some(dialogs::PICKER_FAILED),
+            ..Fake::default()
+        };
+        assert_eq!(
+            shell.prepare(&failed, "saveFiles", payload(2)),
+            Err(Ended::Rejected("PICKER_FAILED"))
+        );
+    }
+
+    /// Main-session decision of 2026-11-29 (plan.md D7): `defaultName` presets the Save dialog only when it passes the
+    /// component rule. The dialog result is the target, and the service never gets the name.
+    #[test]
+    fn save_files_presets_a_valid_default_name_and_ignores_an_invalid_one() {
+        let shell = Shell::new();
+        let target = shell.folder("out").join("chosen.txt");
+        let long = "x".repeat(256);
+        for (name, preset) in [
+            ("notes.txt", "notes.txt"),
+            ("a:b.txt", ""),
+            (r"sub\a.txt", ""),
+            ("sub/a.txt", ""),
+            ("CON", ""),
+            ("trail.", ""),
+            (long.as_str(), ""),
+        ] {
+            let native = Fake {
+                save: Some(target.clone()),
+                ..Fake::default()
+            };
+            let payload = json!({ "repositoryId": "0f0f0f0f-0000-4000-8000-000000000001", "changesId": "0f0f0f0f-0000-4000-8000-000000000002", "fileIds": ["f0"], "defaultName": name });
+            let forwarded = json!({ "repositoryId": "0f0f0f0f-0000-4000-8000-000000000001", "changesId": "0f0f0f0f-0000-4000-8000-000000000002", "fileIds": ["f0"], "target": target });
+            assert_eq!(
+                shell.prepare(&native, "saveFiles", payload),
+                Ok(Some(Prepared {
+                    payload: forwarded,
+                    path: None,
+                })),
+                "{name}"
+            );
+            assert_eq!(*native.names.borrow(), [preset], "{name}");
+        }
     }
 
     /// Feature 006 contract Δ3 `importDictionary`: the shell checks the ID against the embedded catalog before the picker.

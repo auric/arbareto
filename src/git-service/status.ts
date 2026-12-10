@@ -220,8 +220,10 @@ export function parseIndexListing(bytes: Uint8Array, objectFormat: Workspace["ob
   return entries;
 }
 
-// Research R2 "T081 record": porcelain v2 shows an intent-to-add entry as the ordinary record `.A` with `mH` and `mI` `000000`.
-const intentToAdd = (r: StatusRecord) => r.kind === "ordinary" && r.xy === ".A" && r.modes[0] === "000000" && r.modes[1] === "000000";
+// Valid only for a path that `ls-files` lists at stage 0. Git v2.55.0 `wt-status.c` :647 and :677 set `ita_invisible_in_index`.
+// X `D`: `do_oneway_diff` (diff-lib.c :453-459) hides only an intent-to-add index entry. Y `A`: `run_diff_files` (diff-lib.c :263-268) adds only an intent-to-add entry.
+// Not flagged: `.D` without the path in HEAD (013 T095), and the worktree rename `.R`, which keeps its 001 add remedy (013 research R8).
+export const intentToAddRecord = (r: StatusRecord) => (r.kind === "ordinary" || r.kind === "rename") && (r.xy[0] === "D" || r.xy[1] === "A");
 
 // Sends one identity request (contract §6 "Process fields") and returns its replies in path order, or the walk stop.
 export type IdentityRequest = (paths: string[]) => Promise<unknown[] | WalkStop>;
@@ -876,7 +878,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       }
     }
 
-    const ita = new Set(parsed.records.filter(intentToAdd).map((r) => latin1(r.path.bytes)));
+    const ita = new Set(parsed.records.filter(intentToAddRecord).map((r) => latin1(r.path.bytes)));
     const indexEntries: IndexEntry[] = listedEntries.map((e) => ({ ...e, intentToAdd: e.stage === 0 && ita.has(latin1(e.path)) }));
     let fingerprintLimit: LimitName | null = null;
     let fingerprint = null;

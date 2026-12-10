@@ -10,7 +10,7 @@ Arbareto is a desktop Git client inspired by Git Extensions. It covers the full 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/history-dark.png">
-  <img src="docs/assets/screenshots/history-light.png" alt="Arbareto Git GUI history view: the commit graph with branch lanes, branch and tag labels, the references sidebar with branches, remotes, tags, and worktrees, and the details of the selected commit">
+  <img src="docs/assets/screenshots/history-light.png" alt="Arbareto Git GUI history view: the commit graph with branch lanes, branch and tag labels, the references sidebar with branches, remotes, tags, worktrees, and submodules in a folder tree, and the selected commit with its details, changed files, and diff">
 </picture>
 
 <img src="docs/assets/screenshots/changes-light.png" alt="Arbareto Git client commit view: changed files in a folder tree, a diff with Stage hunk buttons, the staged files, and the commit message box with a 72-column guide, Amend last commit, and Commit and push">
@@ -22,7 +22,7 @@ Arbareto is a desktop Git client inspired by Git Extensions. It covers the full 
 - Windows 11 x64 is the first platform that the project qualifies.
 - Linux comes next. macOS comes later, because no Mac test hardware is available yet.
 - WSL repositories work from the Windows app.
-- The current installer release is [Arbareto Preview v0.1.5](https://github.com/auric/arbareto/releases/tag/v0.1.5). A preview is not a qualified release. See [Download](#download).
+- The current installer release is [Arbareto Preview v0.1.6](https://github.com/auric/arbareto/releases/tag/v0.1.6). A preview is not a qualified release. See [Download](#download).
 
 ## Features
 
@@ -42,6 +42,8 @@ These features work on the `main` branch today.
 - Branches: switch, create, rename, delete, merge, and rebase. A merge or a rebase with conflicts lists the conflicted files first and offers Resolve conflicts. Resolve a conflicted file, or open it in your merge tool.
 - Delete a remote branch from its menu, after a confirmation. The local branch Delete dialog can also delete its remote branch. Git refuses the delete when the remote branch changed since the last fetch.
 - A commit menu in History: check out a commit, create a branch or a tag, and copy the commit ID. Reset the current branch to a commit: Soft, Mixed, or Hard. Hard asks for a confirmation first. Cherry-pick a commit or revert it. Abort or continue a stopped cherry-pick or revert.
+- File actions in History: "Revert this commit's change…" and "Cherry-pick this commit's change…" act on the selected files, a hunk, or selected lines. "Reset file to the version before this commit…" and "Reset file to the version in this commit…" set the selected files to that version. The confirmation names each file whose local edits get lost.
+- Stash: stash the current changes, with or without untracked files, or only the staged changes. The Stashes group lists the entries and shows the changes of each entry. Apply, pop, or drop an entry, or create a branch from it. Drop asks for a confirmation first.
 - A sidebar with branches, remote-tracking branches, tags, worktrees, and submodules. Add and remove worktrees. Update submodules.
 - Submodules show as a folder tree. Each checked-out submodule shows its branch, or "no branch" for a detached HEAD. A branch with an upstream shows its ahead and behind counts. Update submodules works with up to 1,024 submodules. Open a submodule as a repository, and go back to its parent. A changed submodule shows its new and removed commits in the preview, and its local edits in the Commit view.
 - Git settings by scope: system, global, and local.
@@ -58,7 +60,7 @@ These features work on the `main` branch today.
 
 ## Download
 
-The installer is on the [Arbareto Preview v0.1.5](https://github.com/auric/arbareto/releases/tag/v0.1.5) release page. All releases are on the [Releases](https://github.com/auric/arbareto/releases) page. The installer installs Arbareto for the current user and needs no administrator rights. Prerequisites (details in [Requirements](#requirements)):
+The installer is on the [Arbareto Preview v0.1.6](https://github.com/auric/arbareto/releases/tag/v0.1.6) release page. All releases are on the [Releases](https://github.com/auric/arbareto/releases) page. The installer installs Arbareto for the current user and needs no administrator rights. Prerequisites (details in [Requirements](#requirements)):
 
 - Windows 11 x64. Windows 10 x64 runs, but Arbareto shows it as an unqualified platform.
 - Git for Windows `2.55.0.windows.3` or later.
@@ -91,6 +93,7 @@ gh attestation verify <file> -R auric/arbareto --signer-workflow auric/arbareto/
 ## Known issues
 
 - With WebView2 Runtime version 158, the first inputs after some large actions can respond late. The packaged tests saw 104 to 304 ms on version 158, against 24 to 80 ms on version 157.0.4341.60. The target is 100 ms. Arbareto 0.1.4 shows the same delay. A start without test automation is not measured.
+- In a very large repository, some stash actions are slower than their targets. The packaged tests used a repository with 10,000 files and 100 changed files. Stash, Apply, and Pop took 330 to 440 ms to show their review. The target is 300 ms. Stash took about 2.7 s and Create branch about 2.3 s to finish. The target is 1.5 s. A later release addresses this.
 
 ## Requirements
 
@@ -102,7 +105,7 @@ gh attestation verify <file> -R auric/arbareto --signer-workflow auric/arbareto/
 
 ## Build from source
 
-Install Bun 1.4.4, the Rust toolchain with the MSVC build tools, and the Tauri CLI (`cargo tauri`). Then use the commands in [Development](#development).
+Install Bun 1.4.5, the Rust toolchain with the MSVC build tools, and the Tauri CLI (`cargo tauri`). Then use the commands in [Development](#development).
 
 ## Architecture
 

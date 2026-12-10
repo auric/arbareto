@@ -443,6 +443,36 @@ caseTest(TASK, "FR-055: a clean worktree gets no --force, a changed status befor
   });
 }, TIMEOUT_MS);
 
+caseTest("T183", "git-status(1) and gitcli(7): with status.showStash=true, a stash push in the main worktree between the review and the run gives no STALE_REVIEW, and the remove equals Git's own worktree remove on a copy", SHELL, async () => {
+  const f = build();
+  const o = build();
+  const spaces = recordPath(f, "wt with spaces");
+  const dir = folder(f, "wt with spaces");
+  const stash = (x: WbFixture, n: number) => {
+    put(x.repo, "w.txt", `w stashed ${n}\n`);
+    git(x, ["stash", "push", "-q"]);
+  };
+  for (const x of [f, o]) {
+    git(x, ["config", "status.showStash", "true"]);
+    stash(x, 1);
+    stash(x, 2);
+  }
+  const status = (...args: string[]) => git(f, ["-C", dir, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=dirty", ...args]);
+  expect([status(), status("--no-show-stash")]).toEqual(["# stash 2\0", ""]);
+  await withSync("t183-remove-show-stash", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, removePayload(spaces, false, false));
+    stash(f, 3);
+    expect([status(), status("--no-show-stash")]).toEqual(["# stash 3\0", ""]);
+    const from = service.runner.calls.length;
+    expect(outcome(await service.response<WorktreeRun>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+    expect(steps(service, from)).toEqual([[L, "worktree", "remove", "--", spaces]]);
+  });
+  stash(o, 3);
+  git(o, ["worktree", "remove", "--", recordPath(o, "wt with spaces")]);
+  expect(stateOf(f)).toEqual(stateOf(o));
+}, TIMEOUT_MS);
+
 caseTest(TASK, "FR-056, FR-018, and SC-008: Also delete the branch runs the D4 delete after a fresh list confirms the removal, states the commits only the branch holds, and equals Git's own remove and branch -D", SHELL, async () => {
   for (const variant of ["merged", "unmerged"] as const) {
     const f = build();

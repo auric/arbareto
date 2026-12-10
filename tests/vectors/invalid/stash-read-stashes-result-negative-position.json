@@ -1,0 +1,8 @@
+{
+  "schema": "read-stashes-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"entries\":[{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"position\":-1,\"selector\":\"stash@{0}\",\"message\":\"WIP on main: 1234567 Fix parser\",\"invalidUtf8\":false,\"time\":1764806400,\"parents\":[\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"dddddddddddddddddddddddddddddddddddddddd\",\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"],\"author\":{\"name\":\"A U Thor\",\"email\":\"author@example.test\"}}],\"complete\":true,\"views\":{\"working\":\"0f0f0f0f-0000-4000-8000-000000000021\",\"staged\":\"0f0f0f0f-0000-4000-8000-000000000022\",\"untracked\":\"0f0f0f0f-0000-4000-8000-000000000023\"}}",
+  "repair": {
+    "entries.0.position": 0
+  }
+}

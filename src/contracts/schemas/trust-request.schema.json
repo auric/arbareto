@@ -52,7 +52,11 @@
             "reset",
             "tag",
             "cherry-pick",
-            "revert"
+            "revert",
+            "difftool",
+            "revision",
+            "open",
+            "stash"
           ]
         },
         "details": {

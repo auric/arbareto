@@ -202,7 +202,7 @@ async function uiaFocusOnCancel(processId: number, what: string, other: string):
 }
 
 describe.skipIf(process.platform !== "win32")("T017 packaged commit menu", () => {
-  // Bun 1.4.4 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
+  // Bun 1.4.5 runs `afterAll` hooks in declaration order. This hook must come before the fixture root removal.
   const owned = new Set<OwnedProcess>();
   const sockets = new Set<Cdp>();
   // Each case ends its own app, also after a failure, so the next start finds no other instance.

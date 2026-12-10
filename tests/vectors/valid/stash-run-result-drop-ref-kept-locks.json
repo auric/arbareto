@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"stash-drop\",\"removed\":[{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"command\":\"& 'git' --no-lazy-fetch -C '//host/repo' update-ref -d refs/stash 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; & 'git' --no-lazy-fetch -C '//host/repo' stash store -m 'On main: entry' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\",\"state\":\"ref-kept\"}],\"reviewedRemoved\":true,\"locks\":[{\"path\":\"//host/repo/.git/refs/stash.lock\",\"remedy\":{\"text\":\"Another Git process or a crash left this lock. Remove it only after all Git tools stop, including other Arbareto windows.\"}}],\"outputTail\":\"\"}"
+}

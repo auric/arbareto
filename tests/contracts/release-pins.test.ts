@@ -60,6 +60,12 @@ describe("release pins", () => {
       TAURI_CLI_ZIP_SHA256: PINS.tauriCliWindowsZipSha256,
     });
   });
+
+  // `gh api repos/signpath/github-action-submit-signing-request/git/ref/tags/v3.2` gives this commit.
+  test("both SignPath steps pin signpath/github-action-submit-signing-request v3.2 by commit", async () => {
+    const uses = [...(await Bun.file(WORKFLOW).text()).matchAll(/^\s*uses: (signpath\/\S+)/gim)].map((m) => m[1]);
+    expect(uses).toEqual(Array(2).fill("signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b"));
+  });
 });
 
 // FR-005: the preview has no updater.

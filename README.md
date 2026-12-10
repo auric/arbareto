@@ -90,6 +90,10 @@ To check that the release workflow of this repository built the file, use the Gi
 gh attestation verify <file> -R auric/arbareto --signer-workflow auric/arbareto/.github/workflows/release.yml
 ```
 
+## Code signing policy
+
+Arbareto has applied for free code signing by [SignPath Foundation](https://signpath.org). Releases are unsigned until SignPath Foundation approves the project. Until then, [Download](#download) describes the Windows SmartScreen warning for an unsigned installer. Check each download with `SHA256SUMS.txt` and the GitHub build attestation, as [Download](#download) describes.
+
 ## Known issues
 
 - With WebView2 Runtime version 158, the first inputs after some large actions can respond late. The packaged tests saw 104 to 304 ms on version 158, against 24 to 80 ms on version 157.0.4341.60. The target is 100 ms. Arbareto 0.1.4 shows the same delay. A start without test automation is not measured.

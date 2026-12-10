@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: boards 10 to 15 on the 012 mockup canvas, published 2026-11-25. The user has not approved them yet (task T003 stays open). Every text of D12 and the keys of D11 wait for the user's mockup review, except the texts that the user decided on 2026-11-25 (spec Clarifications).
+**Mockup**: boards 10 to 15 on the 012 mockup canvas (canvas version 1796930702-de73). The user approved the mockup on 2026-12-10 (task T003, spec Clarifications). The D11 menus and keys and each D12 text that a board draws are final. D12 marks each drawn text with its board. The other D12 texts stay plan proposals ("Open items").
 
 ## Summary
 
@@ -178,7 +178,7 @@ Trust class `difftool` (a new `ProgramKey` flag, `trust.ts:346-358`) covers:
 
 Trust class `revision` covers `filter.<x>.smudge` and `filter.<x>.process` only, for "Open this version" and Save as.
 
-Trust action `open` (spec FR-059, user answer of 2026-11-25) covers Open working file, Open working file with…, Edit working file (main-session decision M6), Open this version, and Open this version with… in the History file list, and Edit file, Open file, and Open file with… on Commit-view rows (`{entryId}` source). It depends on no configuration key. It follows the trust v2 state through the existing `gate` (`trust.ts:1758-1770`): a stored or a session approval acts without a prompt; the states `untrusted` and `changed` ask before the service sends `shellOpen` (`TRUST_REQUIRED`, `TRUST_CHANGED`); a listing with `inputLimited` never passes and refuses with the existing trust text, and nothing starts. The `dangerous` check of D5 still runs. Dialog line: "Arbareto opens files of this repository with their Windows programs." (pending the user's review). For a version item, the service asks `revision` and `open` in one prompt when both apply.
+Trust action `open` (spec FR-059, user answer of 2026-11-25) covers Open working file, Open working file with…, Edit working file (main-session decision M6), Open this version, and Open this version with… in the History file list, and Edit file, Open file, and Open file with… on Commit-view rows (`{entryId}` source). It depends on no configuration key. It follows the trust v2 state through the existing `gate` (`trust.ts:1758-1770`): a stored or a session approval acts without a prompt; the states `untrusted` and `changed` ask before the service sends `shellOpen` (`TRUST_REQUIRED`, `TRUST_CHANGED`); a listing with `inputLimited` never passes and refuses with the existing trust text, and nothing starts. The `dangerous` check of D5 still runs. Dialog line: "Arbareto opens files of this repository with their Windows programs." (approved with board 14 on 2026-12-10). For a version item, the service asks `revision` and `open` in one prompt when both apply.
 
 Also: extend `valueShown` (`trust.ts:283-297`); add `TrustAction` `difftool`, `revision`, and `open`, and `approvalRequired.difftool`/`revision`/`open`. Dialog text: "Git runs them when you open a diff tool." for `difftool`, and "Git runs them when it writes a file version." for `revision`. Approval is repository-wide in trust v2 (`trust.ts:1759-1769`; 004 plan.md:318-319), so no policy-version bump is needed.
 
@@ -229,7 +229,7 @@ Contract:
   - Known limit (spec FR-032): Save as does not detect an unrelated repository inside the chosen folder, such as a sibling `x.git`. Git exits 128 for "not a git repository" and for "dubious ownership" (Git v2.55.0 `setup.c`, `usage.c`; research.md R8). Only the message text tells them apart, and that text is not a contract. The user accepted this limit on 2026-12-01.
   - A link or a junction is never refused as such. This replaces the earlier rule that refused a reparse point in the chain with `path`, and the earlier default "Save as may replace a working file" (note N-3).
   - One file: a new `Native::pick_save_file(name)`, an `IFileSaveDialog` with `FOS_OVERWRITEPROMPT|FOS_NOREADONLYRETURN|FOS_FORCEFILESYSTEM`, the name preset, and "All files".
-  - Name preset (main-session decision of 2026-11-29, for the user's T003 review): the renderer payload gains the optional `defaultName` (1 to 255 UTF-16 units). The shell uses it only as the default name of the Save dialog of one file. It ignores a name that fails the component rule (`file_facts::is_component`: one component, no separator, no reserved name, bounded length), and the dialog then presets nothing. The written name is always the dialog result, and every check of this section still applies. The forwarded request never carries `defaultName`. The renderer side is WP5b (T063).
+  - Name preset (main-session decision of 2026-11-29; the T003 boards do not draw it, so it stays a proposal): the renderer payload gains the optional `defaultName` (1 to 255 UTF-16 units). The shell uses it only as the default name of the Save dialog of one file. It ignores a name that fails the component rule (`file_facts::is_component`: one component, no separator, no reserved name, bounded length), and the dialog then presets nothing. The written name is always the dialog result, and every check of this section still applies. The forwarded request never carries `defaultName`. The renderer side is WP5b (T063).
   - Several files: the existing `pick_titled_folder`.
   - Cancel answers `canceled` and forwards nothing.
 - Who writes: the shell writes every saved file relative to the folder handle that it checked and kept open, with the relative `NtCreateFile` pattern (`file_facts::create_relative`, `file_facts.rs:788-811`, `OBJ_DONT_REPARSE`). The service only streams the bytes to the shell. T015 decided the frames (contract Δ4): `saveOpen`, `saveWrite` (at most 64 KiB per frame, acknowledged), and `saveClose`. The shell bounds each item by `REVISION_FILE_BYTES` and the action by `SAVE_TOTAL_BYTES`. On Cancel, the service sends `saveClose` with `cancel`.
@@ -262,7 +262,7 @@ Stated behaviour (main session, 2026-11-29, from the WP3 code):
 - A WSL route binds the WSL identity of the source (file-system ID and inode, from the identity probe) and its size. A source on another file system than the worktree root refuses `UNSUPPORTED_REPOSITORY`, because the move script links only within that file system (T072).
 - The intent-to-add flag comes from the index bytes on the native route. A WSL route reads no index bytes, so the porcelain v2 record decides there for a path that `ls-files` lists at stage 0: X `D`, or Y `A` (`wt-status.c` and `diff-lib.c` of Git v2.55.0, research R8, T072, T082). A `.D` record is intent-to-add only when the HEAD tree holds no file at the path, or HEAD is unborn (`ls-tree -z -l --full-tree <HEAD> -- <path>`, T095). The record comes from a fresh `status --porcelain=v2 -z --no-renames -- <path>` read (`statusNoRenamesArgs`). The snapshot read detects renames, and a rename pair puts the source mode in `mI` (`.R`, `DR`), so it can miss the flag (T085). `--find-renames` wins over `--no-renames` (Git v2.55.0 `cmd_status`), so the read carries only `--no-renames`.
 - A snapshot HEAD other than the HEAD of the review refuses `STALE_SELECTION` (D9 binds "equals HEAD" to the snapshot).
-- A source with hard links, or a source whose disk name differs in letter case, is not refused. An absent target below a parent folder whose disk name differs in letter case is not refused either (research R8, open item for T003).
+- A source with hard links, or a source whose disk name differs in letter case, is not refused. An absent target below a parent folder whose disk name differs in letter case is not refused either (research R8; open item, because the T003 boards do not draw it).
 - `rename-file` and `stop-tracking` take the 008 review refusals at the run (`FACT_REFUSALS`): a changed bound fact gives `STALE_REVIEW`, and `LOCKED` keeps its guidance.
 
 Staged and unstaged changes move with the file, and the dialog says so.
@@ -302,15 +302,17 @@ WSL (T072): the shell runs the `wslFiles` Perl mode `move` with the bound inode 
 
 History commit file list. Separators divide the groups.
 1. Open with difftool ▸ (a click on the item runs F3): "Parent → this commit" (F3; for a merge, "Parent <i> → this commit"), "Parent → working file" (Alt+F3), "This commit → working file" (Shift+Alt+F3). Then Edit working file (F4), Open working file (Shift+F4), Open working file with… (Ctrl+Shift+F4), Open this version (Ctrl+F3), Open this version with… (Ctrl+Shift+F3), and Save as… / Save <n> files… (Ctrl+S).
-2. Show in Explorer · Copy path(s) ▸ · Blame (B) · Find file… (Ctrl+F). Reserved for 014, not rendered: File history (H), Filter file in grid (F), Show in File tree (T).
+2. Show in Explorer · Copy path(s) ▸ · Blame (B) · Find file… (Ctrl+F). Reserved for 014, not rendered: Show in File tree (T), Filter file in grid (F), File history (H), in this order after Find file… (boards 10 and 12, approved 2026-12-10; 014 plan.md D9).
 3. Rename / move… (F2) · Stop tracking.
 4. Sort and group by ▸.
 5. The 012 destructive group, unchanged. The 012 "Copy path" group (after the 012 scope update) gives way to group 2.
 
-Commit view rows (`ChangesPane.tsx:545-604`): group 1 gains "Open with difftool" (F3), Edit file (F4), Open file (Shift+F4), and Open file with… (Ctrl+Shift+F4) (main-session decision M3). Rename, Stop tracking, and Copy path(s) are not added there.
+Commit view rows (`ChangesPane.tsx:545-604`): group 1 gains "Open with difftool" (F3), Edit file (F4), Open file (Shift+F4), and Open file with… (Ctrl+Shift+F4) (main-session decision M3). The four items close group 1, after Show in Explorer and before the 012 Revert file… item (board 11). Rename, Stop tracking, and Copy path(s) are not added there.
+
+Stash entry rows (spec FR-062, board 15 e): the row menu of a file of a stash entry part holds group 1 as for History rows (Open with difftool ▸ to Save as…), then Show in Explorer, then Rename / move… (F2) and Stop tracking. Rename / move… and Stop tracking are unavailable with the reason "Files of a stash entry are read-only." The board does not draw Copy path(s) ▸, Blame, Find file…, T, F, H, Sort and group by ▸, the Open with difftool variants, or the keys in a stash part ("Open items").
 
 Scopes:
-- `commitFileList` (created by 012 T037): F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, B. Reserved: H, F, T (014) and Ctrl+Shift+F (git-grep later).
+- `commitFileList` (created by 012 T037): F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, B. Reserved: T, F, H (014) and Ctrl+Shift+F (git-grep later).
 - `diff`: F3.
 - `changesList` and `stagedList`: F3, F4, Shift+F4, Ctrl+Shift+F4.
 
@@ -333,51 +335,55 @@ Conflicts:
 
 ### D12 Texts
 
-All texts are proposals, pending the user's mockup review (T003). The spec texts win where they exist.
+The user approved the boards on 2026-12-10 (T003). "(board <n>)" marks a text that a board draws; that text is final. An unmarked text is a plan proposal ("Open items"). The spec texts win where they exist.
 
-Menu items: as D11. "Save <n> files…" for several rows. "Parent <i> → this commit" for a merge commit.
+Menu items: as D11 (boards 10, 11, 12, 15). "Save <n> files…" for several rows. "Parent <i> → this commit" for a merge commit (board 10 note, board 9).
 
-Status: "<n> diff tools open" (one: "1 diff tool open") with the button "Close". At the 4-hour ceiling: "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost." Close prompt line: "<n> diff tools are open. Save your changes in them first." Close prompt buttons: "Close tools and exit" and "Stay open"; "Stay open" is the default (user answer of 2026-11-25, final). Close prompt line for one tool: "1 diff tool is open. Save your changes in it first." (proposed, T003 review; spec FR-019 has only the plural line, so the shell shows the plural line until the review).
+Status: "<n> diff tools open" (one: "1 diff tool open") with the button "Close" (board 13). At the 4-hour ceiling: "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost." (board 13). Close prompt line: "<n> diff tools are open. Save your changes in them first." Close prompt buttons: "Close tools and exit" and "Stay open"; "Stay open" is the default button (user answer of 2026-11-25; board 13). Close prompt line for one tool: "1 diff tool is open. Save your changes in it first." (proposal; no board draws it; spec FR-019 has only the plural line, so the shell shows the plural line).
 
-Save as folder dialog title (several files): "Choose the folder for the saved files" (proposed, T003 review).
+Save as folder dialog title (several files): "Choose the folder for the saved files" (board 14).
 
 Refusals:
-- `no-difftool`: "Set a diff tool in Settings."
+- `no-difftool`: "Set a diff tool in Settings." (board 13)
 - `difftool-name`: "The diff tool name <name> is not valid. Change it in Settings."
 - `unknown-difftool`: "Git does not know the diff tool <name>. Set its command in Settings."
 - `unreadable`: the 004 text for an unreadable configuration entry. `unreadable` for Save as: "Arbareto cannot check this folder. Pick another folder."
-- `no-difference`: "The versions are equal. Git opens no diff tool."
+- `no-difference`: "The versions are equal. Git opens no diff tool." (board 13)
 - Renderer message, not a reason (T015 dropped `difftool-limit`; contract Δ8): above `DIFFTOOL_FILES_PER_ACTION` selected files, the renderer sends nothing and shows "Arbareto opens at most 10 diff tools at a time. Select fewer files."
 - `shallow`: "This clone does not have the parent of this commit."
 - `added`: "This commit added the file. Its parent has no version."
 - `deleted`: "This commit deleted the file."
 - `submodule`, `link`, `type-changed`, `untracked`, `conflicted`: the 005 and 008 support texts.
-- `dangerous`, working file: "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." `dangerous`, version copy: "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
-- `no-edit-verb`: "Windows has no edit program for this file type. Use Open with…."
+- `dangerous`, working file: "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." (board 14). `dangerous`, version copy: "Windows marks this file type as unsafe to open. Use Save as… to get a copy."
+- `no-edit-verb`: "Windows has no edit program for this file type. Use Open with…." (board 14)
 - `absent`: "The working file does not exist." `folder`: "This is a folder." `path`: "Windows cannot open this path."
-- `path`, diff tool (non-UTF-8 path or Windows path name, spec FR-060): "This path name is not supported." (proposed, user review in T003).
-- `path`, Save as (Windows path name, spec FR-060): "This path name is not supported." (proposed, user review in T003).
+- `path`, diff tool (non-UTF-8 path or Windows path name, spec FR-060): "This path name is not supported." (proposal; boards 10 to 15 do not draw it; board 20 draws the same text for the 014 File tree).
+- `path`, Save as (Windows path name, spec FR-060): "This path name is not supported." (proposal, as the diff tool `path` text).
 - `link` (reply of `shellOpen`): "This is a symbolic link or a junction. Arbareto does not open it."
 - `name`: "Windows cannot use this file name."
-- `limit`: "This version is larger than 512 MiB." / "Arbareto saves at most 1,000 files and 2 GiB at a time."
-- `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.").
+- `limit`: "This version is larger than 512 MiB." / "Arbareto saves at most 1,000 files and 2 GiB at a time." (board 14)
+- `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.") (board 14). The status bar holds one line, so the text and the list show as an inline notice (board 14 d).
 - `in-repository`: "Save as does not write into this repository. Use Reset file to the version in this commit." (user answer of 2026-11-25; the label must match the 012 item).
-- `target-exists`: "<path> exists already." `target-tracked`: "Git tracks <path> already." `target-folder`: "A part of <path> is not a folder." `target-name`: "A part of <path> is not a valid file name." `case-only`: "Arbareto does not rename by letter case only." `same-path`: "The new path equals the old path."
+- `target-exists`: "<path> exists already." (board 15, inline check of the dialog). `target-tracked`: "Git tracks <path> already." `target-folder`: "A part of <path> is not a folder." `target-name`: "A part of <path> is not a valid file name." `case-only`: "Arbareto does not rename by letter case only." (board 15). `same-path`: "The new path equals the old path."
 - `identity` (reply of `fileMove`): "The file changed after the check."
 - `index-flag`: the 001 text. `staged`: "Unstage the file first."
-- Rename partial: "The index moved. The file did not move: <reason>."
-- Rename partial with a 001 code (proposed, T003 review; T088): the `<reason>` of spec FR-039 is "Arbareto got no move result (<code>)". The full text is "The index moved. The file did not move: Arbareto got no move result (<code>)."
-- WSL `both-names`: "The index moved. The file now has two names: <old> and <new>. Remove <old> yourself."
+- Stash entry (`UNKNOWN_TARGET` of `rename-file` and `stop-tracking` on a stash entry listing, spec FR-061, FR-062): the reason of the unavailable items is "Files of a stash entry are read-only." (board 15 e).
+- Rename partial: "The index moved. The file did not move: <reason>" (board 15 f). `<reason>` is one full sentence with its own period. It comes from the one field that `index-only` carries (contracts/operations.md, `rename-file` run results):
+  - `reason`: the text of that reason above. Example: "The index moved. The file did not move: src/main.ts exists already." (board 15 f).
+  - `code` (T088): "Arbareto got no move result (<code>)." Example: "The index moved. The file did not move: Arbareto got no move result (INVALID_REQUEST)." (board 15 f).
+  - `error` (WSL, T072): "WSL could not move the file (<error>)." `<error>` is `access-denied`, `io-error`, or `other-error`. Example: "The index moved. The file did not move: WSL could not move the file (access-denied)." (board 15 f).
+  - `hresult`: no board draws it; the text stays a proposal ("Open items").
+- WSL `both-names`: "The index moved. The file now has two names: <old> and <new>. Remove <old> yourself." (board 15 f)
 
 Results:
-- Rename: "Arbareto renamed <old> to <new>."
-- Stop tracking: "Git no longer tracks <path>. The file stays on disk. Commit to remove it from the repository."
+- Rename: "Arbareto renamed <old> to <new>." (board 15)
+- Stop tracking: "Git no longer tracks <path>. The file stays on disk. Commit to remove it from the repository." (board 15)
 - Save: "Arbareto saved <file>." / "Arbareto saved <n> files."
 - Git error: "Git stopped: <last lines of Git's error output>."
 
-Rename dialog: title "Rename / move", field "New path", line "Staged and unstaged changes move with the file.", buttons "Rename" and "Cancel".
+Rename dialog: title "Rename / move", field "New path", line "Staged and unstaged changes move with the file.", buttons "Rename" and "Cancel" (board 15).
 
-Trust dialog lines: "Git runs them when you open a diff tool." and "Git runs them when it writes a file version." For the trust action `open`: "Arbareto opens files of this repository with their Windows programs." (main-session decision M6, pending the user's review).
+Trust dialog lines: "Git runs them when you open a diff tool." (board 13) and "Git runs them when it writes a file version." For the trust action `open`: "Arbareto opens files of this repository with their Windows programs." (main-session decision M6; board 14).
 
 ### D13 WSL
 
@@ -490,11 +496,12 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 
 ## Open items and reviewer defaults
 
-- The keys and all texts wait for the user's mockup review (T003), except the user answers of 2026-11-25 (spec Clarifications).
-- Pending user decisions: the T003 boards and texts; the case-variant parent rename (D8); the `.git` and protectNTFS target result (M7, proposed); the U1 window check (T071, open until the packaged run); real keyboard input for the D11 keys (T068).
+- The user approved the T003 boards on 2026-12-10. The D11 keys and the D12 texts with a board mark are final.
+- The boards do not draw these items, so they stay proposals: the D12 texts without a board mark; the singular close prompt line; the `hresult` form of the rename partial `<reason>`; the 013 `path` texts (board 20 draws the same text for 014 only); the dark and forced-colors themes (the boards show the light theme only); in a stash entry part, Copy path(s) ▸, Blame, Find file…, T, F, H, Sort and group by ▸, the Open with difftool variants, and the keys (spec FR-062).
+- Pending user decisions: the case-variant parent rename (D8); the `.git` and protectNTFS target result (M7, proposed); the U1 window check (T071, open until the packaged run); real keyboard input for the D11 keys (T068).
 - Accepted by the user 2026-12-01 (research.md R8): the `saveWrite` refusals `in-repository` and `unreadable` (T089); the `saveOpen` cancel (T093); the 001 add remedy of the `.R` intent-to-add pair (T082); the P6 waiver (T009).
-- Edit on unsafe types stays allowed: P5 (T008) showed editors only (note N-2). The trust line of the action `open` waits for the user's review (spec M6).
-- The `in-repository` text names "Reset file to the version in this commit". The 012 scope update (merged at 3a82d7a4) names "Reset file to the version in this commit…". The T003 review confirms the final text.
+- Edit on unsafe types stays allowed: P5 (T008) showed editors only (note N-2). The user approved the trust line of the action `open` with board 14 on 2026-12-10 (spec M6).
+- The `in-repository` text names "Reset file to the version in this commit". The 012 scope update (merged at 3a82d7a4) names "Reset file to the version in this commit…". No board draws the `in-repository` text, so the label match stays open.
 - T015 decisions (2026-11-26, contract Δ2, Δ4, Δ5, Δ7): new `started` marker actions `rename-file` and `stop-tracking` with the `fileMove` gate (no 008 marker reuse); the refusal carrier `WORKBENCH_UNAVAILABLE` with `{reason}` per operation result schema; the Save as frames `saveOpen`, `saveWrite` (64 KiB, acknowledged), and `saveClose`, where the service ends the stream on Cancel; `unknown-difftool`, `same-path`, and `target-tracked` stay; `difftool-limit` is dropped. T044 and T048 cover only the index publication under the two new markers (`publishing`, `process_requests.rs`). The `close.rs` mapping of both markers landed in WP1. The pass-throughs of the three new operations moved into WP1 (tasks.md Phase 2).
 - Additions beyond the binding design (proposals; the reviewer confirms or drops each): the `openDifftool` Commit-view payload form; the `revision` trust dialog text; the contract Δ6 allowlist keys; the 4,096-byte bound of `to`; the `outputTail` bound (20 lines, 4 KiB); `tests/windows/file-tools-perf.test.ts`; and `src/frontend/history/file-tools-text.ts`.
 - OneDrive placeholder folders: when P11 (T079) shows that they stop the `shellOpen` walk, the open items refuse `path` for every file below them (spec FR-026). The user must then decide whether this rule stays. The placeholder mode of `arbareto.exe` can differ from the mode of the T079 test process, so the OneDrive case of the packaged run (T068, run in T075) confirms the walk result, and its result counts. Until both run, this item is open.

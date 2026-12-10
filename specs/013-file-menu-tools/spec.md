@@ -27,11 +27,19 @@ The user gave these answers on 2026-11-25. The quoted questions and answers are 
 - Q: "Open in a repository you have not trusted yet?" → A: "Ask trust once per repo". In an untrusted repository, the first Open, Open with…, Open this version, or Open this version with… (Edit added by M6) shows the existing "Do you trust this repository?" prompt. After the user trusts the repository, Open works directly and still refuses the types that Windows marks as unsafe. This is a new trust action `open`, which follows the existing trust design (FR-059).
 - Q: "Save as… to a target inside the repository?" → A: "Refuse inside the repository". Save as refuses a target inside the working folder (worktree root), the Git directory, or the common directory. Arbareto decides this from the normalized final path of an open handle to the chosen folder, which Windows gives for that handle (FR-032). A link or a junction is never refused as such. The new reason is `in-repository`. Its text points to "Reset file to the version in this commit". Arbareto always refuses a write into `.git` (FR-032, FR-033).
 - Q: "Close prompt labels with open diff tools?" → A: "Close tools and exit" / "Stay open". "Stay open" stays the default button (FR-019).
-- Mockup: the 013 boards 10 to 15 are published on the same canvas as 012. The user has not approved them yet, so tasks.md T003 stays open.
+- Mockup: the 013 boards 10 to 15 are published on the same canvas as 012. The user approved them on 2026-12-10 (Session 2026-12-10).
 
 ### Session 2026-11-26
 
 - The user fixed the budgets B1 to B8 of plan.md "Budgets" as proposed ("Approve all as proposed"; M8, SC-010, tasks.md T065).
+
+### Session 2026-12-10
+
+- The user reviewed the mockup canvas (canvas version 1796930702-de73, boards 10 to 20) and answered, verbatim: "mockup looks good to me". This approves the drawn boards (tasks.md T003).
+- Final by this approval: the menus and keys of boards 10 to 12 and 15 (plan.md D11); the reserved 014 slots of group 2 in the order Show in File tree (T), Filter file in grid (F), File history (H), after Find file…; the four Commit-view items at the end of group 1 (board 11); each plan.md D12 text that carries a board mark.
+- Texts that the boards marked "Proposed" are final now: the stash entry reason "Files of a stash entry are read-only." (FR-062), "The index moved. The file did not move: <path> exists already.", and "The index moved. The file did not move: WSL could not move the file (<error>)." (FR-039).
+- Also final: the trust line of the action `open` (M6, board 14), the folder dialog title "Choose the folder for the saved files" (board 14), and the `index-only` `code` text "Arbareto got no move result (<code>)." (board 15).
+- Still open, because no board draws them: the singular close prompt line, the D12 texts without a board mark, the case-variant parent rename, the dark and forced-colors themes, and the undrawn items of a stash entry row menu (plan.md "Open items").
 
 ### Main-session decisions of 2026-11-25
 
@@ -42,7 +50,7 @@ The main session made these decisions. They are not user answers. "Defaults chos
 - M3: The Commit view also gets Edit (F4), Open (Shift+F4) and Open with… (Ctrl+Shift+F4), besides F3 (FR-054).
 - M4: 013 has its own feature directory, `specs/013-file-menu-tools`. Its branch starts from the 012 branch. Its work that touches 012 files waits for the 012 work that it names (tasks.md).
 - M5: A menu mockup goes to the user for an OK before the frontend work (tasks.md T003).
-- M6: Edit (F4) is in the trust action `open` too, because the edit verb can start any program. The trust dialog text for `open` is "Arbareto opens files of this repository with their Windows programs." This text waits for the user's review (FR-059).
+- M6: Edit (F4) is in the trust action `open` too, because the edit verb can start any program. The trust dialog text for `open` is "Arbareto opens files of this repository with their Windows programs." Done: the user approved this text with mockup board 14 on 2026-12-10 (FR-059).
 - M7: A non-zero exit of `git update-index --index-info` in Rename or Stop tracking gives `GIT_FAILED` with the tail of Git's error output (FR-020). Nothing is published. Arbareto never classifies this exit as `path` (FR-038). Proposed (main session, 2026-11-29), awaiting the user: Git's index update ignores a `.git` target or a name that Git protects on NTFS and exits 0 (research R8). The 008 candidate compare then refuses the publication, so the result is `GIT_FAILED` with the cause `verification` and no output tail, and nothing is published. The tail comes only from a non-zero exit.
 - M8: The user fixes the budgets B1 to B8 of plan.md before work package WP1 starts (tasks.md T065). Done: the user approved B1 to B8 as proposed on 2026-11-26.
 
@@ -321,7 +329,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-036**: The dialog MUST have the field "New path", filled with the current path. Enter MUST run the rename, and Escape MUST cancel. The dialog MUST state that staged and unstaged changes move with the file. The checks in the dialog only help: the service decides.
 - **FR-037**: The rename MUST refuse when the path has no single tracked entry, when the entry is a symbolic link or a submodule, when the entry has an index flag, when unmerged entries or an unfinished operation exist (FR-048), or when the working file is absent or not a regular file.
 - **FR-038**: The rename MUST refuse a target that is not valid strict UTF-8, that equals the source (`same-path`), that Git tracks at the target or below it, that exists on disk, or whose parent chain holds anything but folders. A target with a component that fails the component rule MUST refuse with `target-name`. This rule also applies in WSL repositories, because Windows reaches their files through UNC paths. On Windows, a target that opens to the source file MUST refuse with `case-only`. When Git's index update exits with a code other than 0, the rename MUST give `GIT_FAILED` with the tail of Git's error output (FR-020). Proposed (main session, 2026-11-29), awaiting the user: for a `.git` component or a name that Git protects on NTFS, Git's index update ignores the path and exits 0 (research R8). The 008 candidate compare then refuses the publication, and the rename MUST give `GIT_FAILED` with the cause `verification` and no output tail. Nothing MUST be published, and Arbareto MUST NOT classify that exit.
-- **FR-039**: The rename MUST update the index first and move the working file second. The move MUST NOT replace an existing file. When the move fails after the index part, the result MUST state "The index moved. The file did not move: <reason>." A fresh read MUST decide the outcome.
+- **FR-039**: The rename MUST update the index first and move the working file second. The move MUST NOT replace an existing file. When the move fails after the index part, the result MUST state "The index moved. The file did not move: <reason>". `<reason>` MUST be one sentence with its own period, from the one field of the `index-only` result (plan.md D12). Examples: "The index moved. The file did not move: src/main.ts exists already." and "The index moved. The file did not move: WSL could not move the file (access-denied)." A fresh read MUST decide the outcome.
 - **FR-040**: The working file MUST keep its bytes. Git MUST NOT rewrite the working file.
 
 #### Stop tracking
@@ -371,6 +379,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 #### Stash entries
 
 - **FR-061**: The read-only tools MUST accept a file of a stash entry listing (feature 015) and read the blob of that stash entry. These tools are `openFile`, `openDifftool`, `saveFiles`, and `revealPath`. "Rename / move" (`rename-file`) and "Stop tracking" (`stop-tracking`) change the index or the working tree. They MUST refuse a stash entry listing with `UNKNOWN_TARGET` and change nothing (015 plan.md D5 and O-7).
+- **FR-062**: A file row of a stash entry part MUST open a row menu by FR-053 (mockup board 15 e). The menu MUST hold "Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Rename / move…", and "Stop tracking", in this order. "Rename / move…" and "Stop tracking" MUST be unavailable with the reason "Files of a stash entry are read-only." The menu MUST NOT show a 012 item (015 plan.md D5, O-7). The other items of FR-049 stay undecided for a stash part (plan.md "Open items").
 
 ### Key Entities *(include if feature involves data)*
 
@@ -425,7 +434,7 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - Added and deleted sides stay available for F3. The tool gets an empty side (FR-011).
 - One action opens at most 10 diff tools (FR-017, plan proposal).
 - The four open items refuse types that Windows marks as unsafe. Edit stays available for them (FR-024, FR-025).
-- Edit (F4) is in the trust action `open`, like the other open items. The trust dialog line "Arbareto opens files of this repository with their Windows programs." waits for the user's review (M6, FR-059).
+- Edit (F4) is in the trust action `open`, like the other open items. The user approved the trust dialog line "Arbareto opens files of this repository with their Windows programs." on 2026-12-10 (M6, FR-059).
 - The version items give their own `dangerous` text, which names Save as… (FR-024).
 - Edit refuses a type without an edit action and names Open with…. It does not fall back to Open (FR-025).
 - "Open this version" copies live in a private folder per session. The next start removes the folders of ended sessions. Arbareto removes nothing at exit (FR-029).

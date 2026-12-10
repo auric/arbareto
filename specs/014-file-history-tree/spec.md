@@ -21,7 +21,7 @@ The user asked, verbatim: "why you implemented only revert? we could implement t
 
 The main session reads "the main menu work" as feature 013.
 
-The main session made these decisions on 2026-11-25. They are not user answers. The user sees them in the mockup review (tasks.md T005).
+The main session made these decisions on 2026-11-25. They are not user answers. The user saw decisions 1 and 3 on the approved mockup boards 18 and 19 on 2026-12-10 (tasks.md T005, Session 2026-12-10).
 
 - Main-session decision 1 (differs from Git Extensions): A rename does not continue automatically. The changed-files region shows the rename and an "Add <old> to the filter" action. Git Extensions follows renames by default (unverified, research.md R5) (FR-010, FR-021).
 - Main-session decision 2 (default): The path filter uses Git's default history simplification only. No full-history option exists (FR-010).
@@ -30,6 +30,13 @@ The main session made these decisions on 2026-11-25. They are not user answers. 
 ### Session 2026-12-01
 
 - Q: Do H and F stay available for a valid UTF-8 path that Git for Windows reads as path syntax (the FR-005 default of 2026-11-29)? → A (user): the user accepted the default on 2026-12-01 (research.md R7). The service refusal is the answer on a Windows host without a WSL route (FR-005).
+
+### Session 2026-12-10
+
+- The user reviewed the mockup canvas (canvas version 1796930702-de73, boards 10 to 20) and answered, verbatim: "mockup looks good to me". This approves the drawn boards (tasks.md T005).
+- Final by this approval: the menu order Show in File tree (T), Filter file in grid (F), File history (H) after "Find file…" (FR-031; boards 10, 12, 16); the path chip and its tooltip (FR-008); the "Show all files" item in the View menu (FR-008); the searching state (FR-012); the no-match texts (FR-013); the rename notice (FR-021); the moved-selection notices (FR-018); the File tree tab, its entry kinds, and its content and limit states (FR-022 to FR-030); every plan.md D9 text that a board draws.
+- Main-session decisions 1 and 3 are drawn on boards 18 and 19, so the approval covers them. Main-session decision 2 is not drawn.
+- Still open, because no board draws them: "Filter <n> files in grid", the dark and forced-colors themes, and the defaults that no board draws (plan.md "Open items").
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -204,11 +211,11 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-006**: F MUST set the path filter to the paths of the marked rows, or of the focused row without marks. A renamed row MUST add its old path too. F MUST start the search at once, in filter mode. The focus MUST stay in the file list. The renderer MUST remove repeated paths before it sends them. F MUST be available only when the distinct paths number 1 to 32.
 - **FR-007**: A folder row MUST filter every path below the folder.
-- **FR-008**: An active path filter MUST show a chip beside the branch scope chip. One path MUST show "File: <path> ✕". Several paths MUST show "Files: <n> ✕", with a tooltip that lists the paths. The chip, a "Show all files" item, and Ctrl+Shift+H MUST clear the path filter.
+- **FR-008**: An active path filter MUST show a chip beside the branch scope chip. One path MUST show "File: <path> ✕". Several paths MUST show "Files: <n> ✕", with a tooltip that lists the paths. The chip, a "Show all files" item, and Ctrl+Shift+H MUST clear the path filter. The chip's clear button MUST have the tooltip "Show all files (Ctrl+Shift+H)". The "Show all files" item MUST sit in the View menu, below "Current branch only" (mockup board 16).
 - **FR-009**: The path filter and the message text MUST combine with AND in one search. Enter MUST run the search with the text and the paths. A clear of the text MUST leave a path-only search. A clear of the path filter MUST leave a text-only search, or the full history without text.
 - **FR-010**: The filtered commits MUST equal Git's default history simplification for the paths. This is the commit set of Git's path-limited log. No full-history option and no automatic rename following MUST exist.
 - **FR-011**: The graph MUST keep the real parents of every commit. The 002 reduced graph (FR-033, FR-034) MUST join each filtered commit to its nearest filtered ancestors on the full parent list.
-- **FR-012**: Until Git ends its walk, the view MUST show a searching state. It MUST NOT show the no-match text or a final count before that end. The matches MAY show only at the end.
+- **FR-012**: Until Git ends its walk, the view MUST show a searching state: "Searching the history of the selected files…" with a "Cancel" button. It MUST NOT show the no-match text or a final count before that end. During the walk, the list MUST hold only the Working directory and Index rows (mockup board 17). The matches MAY show only at the end.
 - **FR-013**: When no commit matches a path-only search, the view MUST state "No commit changes the selected files." With message text, it MUST state "No commit changes the selected files with a message that contains the text."
 - **FR-014**: Refresh and a branch scope switch MUST keep the path filter and run the search again. Highlight mode MUST work with a path filter. A path-only search MUST NOT need the 002 matching check (002 FR-025).
 - **FR-015**: Cancel, a new search, and the view close MUST stop a path search as 002 states. A path search MUST accept the matches in any order. A repeated match MUST fail the search with the malformed-output result and make the view stale. A match that the loaded history does not hold at the end, or more matches than the 002 view bound, MUST fail the search with the history-changed result and make the view stale.
@@ -236,7 +243,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 #### Menu items and keys
 
-- **FR-031**: The History file-list row menu MUST offer, in this order, "Show in File tree" (T), "Filter file in grid" (F), and "File history" (H). This is the Git Extensions order. It is a default, pending the user's review of the 014 mockup (tasks.md T005). With several marked rows, F MUST read "Filter <n> files in grid". The items MUST always sit in the slots that 013 reserves in its group 2. This feature builds on feature 013, so no layout without feature 013 exists.
+- **FR-031**: The History file-list row menu MUST offer, in this order, "Show in File tree" (T), "Filter file in grid" (F), and "File history" (H). This is the Git Extensions order. The user approved it with the mockup on 2026-12-10 (tasks.md T005). With several marked rows, F MUST read "Filter <n> files in grid". The items MUST always sit in the slots that 013 reserves in its group 2. This feature builds on feature 013, so no layout without feature 013 exists.
 - **FR-032**: H, F, and T MUST act only while the "Changed files" list has focus (004 FR-087). While the "File tree" tab shows, they MUST do nothing in the tree. They MUST NOT act during an IME composition or in an editable field. Ctrl+F in the File tree MUST keep the action that it has outside the file list. It MUST NOT open a tree find. Every item MUST follow 004 FR-085, and an unavailable item MUST state its reason.
 - **FR-033**: Ctrl+Shift+H MUST clear the path filter while the History view has focus, also in an editable field of the History view, as Ctrl+Shift+B does. Without a path filter, it MUST do nothing. In the message filter field, it MUST do nothing while an IME composition runs.
 - **FR-034**: The File tree content MUST be a selectable region by 004 FR-118.
@@ -279,8 +286,8 @@ This feature changes these texts for builds that include it. Each earlier line g
 - Git's default simplification can omit a commit that changes the file on a side branch. The notice of FR-018 explains this case. Git's own path-limited log behaves the same way.
 - The commit's file list already holds the rename records, so the rename notice needs no extra Git read.
 - The File tree content decodes text as the 005 blame view does.
-- The texts in this spec are proposals. The plan records them, and the mockup review fixes them (tasks.md T005).
-- The mockup comes first, through the arbareto-ux skill, on the same canvas as features 012 and 013.
+- The plan records the texts of this spec in D9. The user approved the drawn texts with the mockup on 2026-12-10 (tasks.md T005).
+- The mockup came first, through the arbareto-ux skill, on the same canvas as features 012 and 013.
 
 ## Defaults chosen (not yet seen by the user)
 
@@ -295,7 +302,7 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - Ctrl+Shift+H acts anywhere in the History view, also in the message filter field (FR-033).
 - The no-match texts and the moved-selection notice use the words of FR-013 and FR-018.
 - A path search shows its matches only when Git ends its walk (FR-012). The order of Git's output is not guaranteed in this mode, so no partial list shows.
-- The three items take the slots that 013 reserves in its group 2. The default order is Show in File tree (T), Filter file in grid (F), File history (H), as in Git Extensions. The 013 design lists them as H, F, T after "Find file…". The order is pending the user's review of the 014 mockup (FR-031).
+- The three items take the slots that 013 reserves in its group 2, after "Find file…". The order is Show in File tree (T), Filter file in grid (F), File history (H), as in Git Extensions. The user approved this order with the mockup on 2026-12-10 (FR-031). The 013 plan.md D11 records the same order.
 - H, F, and T act only in the "Changed files" list. In the File tree they do nothing. Ctrl+F in the File tree keeps its action from outside the file list and opens no tree find (FR-032).
 - A path below a filtered folder counts as in the filter, for the sticky file and the rename notice (FR-020, FR-021).
 - In the constrained window profile, the tab strip shows inside the "Changes" tab (FR-022).
@@ -308,6 +315,6 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - A file above 4 MiB or 100,000 lines shows no content. These are the 005 blame bounds (FR-026).
 - A tree bound breach shows no partial folder (FR-029).
 - A reveal path above 64 components shows the tree root and states the limit (Edge Cases; plan.md D9 "Reveal limit").
-- After a repository change, the tree of the selected commit loads again and reveals the current path. When the service no longer holds the loaded tree, the tree loads again, reveals the current path, and a notice states it (FR-030; plan.md D9 "Tree reloaded"). Feature 005 has no text for this case, so the text is a proposal.
+- After a repository change, the tree of the selected commit loads again and reveals the current path. When the service no longer holds the loaded tree, the tree loads again, reveals the current path, and a notice states it (FR-030; plan.md D9 "Tree reloaded"). Feature 005 has no text for this case. The user approved the text with mockup board 20 on 2026-12-10.
 - H, F, and T are not in the Commit view (Scope Boundaries).
 - The path filter ends with the view. It is not stored across sessions (Key Entities).

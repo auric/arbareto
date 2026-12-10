@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: pending (task T005). Every text of D9 and the defaults of spec.md wait for the user's mockup review.
+**Mockup**: boards 16 to 20 on the 012 mockup canvas (canvas version 1796930702-de73), with the 013 group 2 on boards 10 and 12. The user approved the mockup on 2026-12-10 (task T005, spec Clarifications). Every D9 text that a board draws is final. The spec defaults that a board draws are final; the others stay defaults ("Open items").
 
 ## Summary
 
@@ -211,27 +211,32 @@ Control mutations (one per verification run; each must turn its suite red):
 8. Not needed under constitution 4.1.0 VI. H, F, and T act only on a non-editable focus, so they need no IME guard and no control mutation. The T039 CDP record is their IME evidence (note N-3). T050 runs no mutation 8.
 9. Drop the `isComposing` guard of the Ctrl+Shift+H handler in the message filter field (`shortcuts.ts`, from T035). The mutation runs in a scratch copy of the source, never in a tracked file. The T053 CDP case must turn red in a packaged build of the mutated copy and stay green in a rebuild of the unmutated copy. Both builds print `ORIGIN` and the SHA-256 (T053).
 
-### D9 Texts (proposals, pending T005)
+### D9 Texts (approved by the user 2026-12-10, T005)
+
+The user approved boards 16 to 20 on 2026-12-10. Each row names its board. "Filter <n> files in grid" has no board; it stays a proposal.
 
 | Place | Text |
 |---|---|
-| Menu items | "Show in File tree" (T), "Filter file in grid" (F), "Filter <n> files in grid" (F), "File history" (H) |
-| Chip | "File: <path> ✕"; "Files: <n> ✕" with a tooltip that lists the paths |
-| Clear | "Show all files" (Ctrl+Shift+H) |
-| Searching state | "Searching the history of the selected files…" |
-| No match | "No commit changes the selected files."; with text: "No commit changes the selected files with a message that contains the text." |
-| Moved selection | "<short ID> is not in the simplified history of this file. Arbareto selected the next commit that changes it." ("these files" for several paths) |
-| Moved selection, to the last match | "<short ID> is not in the simplified history of this file. Arbareto selected the last commit that changes it." ("these files" for several paths) |
-| Rename notice | "Renamed from <old>" and the button "Add <old> to the filter" |
-| Limit | "A filter holds at most 32 paths." (32 distinct paths, old paths of renamed rows included) |
-| Tabs | "Changed files (<n>)", "File tree" |
-| T unavailable | "This file is not in this commit." |
-| Path missing | "<path> is not in this commit." |
-| Content | "Submodule at <short ID>"; "Binary file. Arbareto shows no content."; "This file is larger than 4 MiB. Arbareto shows no content."; "This file has more than 100,000 lines. Arbareto shows no content."; "This path name is not supported." (reason `path`: a path that is not valid UTF-8, or that the contract Δ3 "Path names" rule refuses; the WSL route checks only `repoPathRefusal`. The text matches the 005 hotfix.) |
-| Tree limit | "This folder is too large for Arbareto to show." (any folder bound: listing bytes, entries, retained records, or the 8 MiB result) |
-| Reveal limit | "<path> has more than 64 folder levels. Arbareto cannot reveal it." (reason `FILE_TREE_REVEAL_DEPTH`) |
-| Reveal stopped | "<path> is in a folder that is too large for Arbareto to show." (`revealed` state `limited`) |
-| Tree reloaded | "The tree of this commit is no longer loaded. Arbareto loaded it again." (`UNKNOWN_TARGET` inside the current tree; the reload reveals the current path; spec FR-030) |
+| Menu items | "Show in File tree" (T), "Filter file in grid" (F), "Filter <n> files in grid" (F), "File history" (H). Order T, F, H at the end of the 013 group 2, after "Find file…" (boards 10, 12, 16) |
+| Chip | "File: <path> ✕"; "Files: <n> ✕" with a tooltip that lists every path of the filter. The chip sits beside the branch scope chip. Its clear button has the tooltip "Show all files (Ctrl+Shift+H)" (boards 16, 17) |
+| Clear | "Show all files" (Ctrl+Shift+H), an item of the View menu below "Current branch only" (Ctrl+Shift+B) (board 16) |
+| Searching state | "Searching the history of the selected files…" with the button "Cancel". Until Git ends its walk, the bar shows no count and no no-match text, and the list holds only the Working directory and Index rows (board 17 a) |
+| Message text and paths | The 002 line for the message text stays: "Only commits whose message contains "<text>" show." No line names the paths; the chip tooltip lists them (board 17 b, e) |
+| No match | "No commit changes the selected files."; with text: "No commit changes the selected files with a message that contains the text." The bar shows "0 matches, search complete" (board 17 c, d) |
+| Moved selection | "<short ID> is not in the simplified history of this file. Arbareto selected the next commit that changes it." ("these files" for several paths) (board 18 b) |
+| Moved selection, to the last match | "<short ID> is not in the simplified history of this file. Arbareto selected the last commit that changes it." ("these files" for several paths; board 18 c draws "these files" with "changes it", word for word) |
+| Rename notice | "Renamed from <old>" and the button "Add <old> to the filter", above the file list. The file list keeps the sticky file selected (board 18 a) |
+| Limit | "A filter holds at most 32 paths." (32 distinct paths, old paths of renamed rows included) (board 18 note) |
+| Tabs | "Changed files (<n>)", "File tree" (boards 16, 18, 19) |
+| T unavailable | "This file is not in this commit." (board 20 l) |
+| Path missing | "<path> is not in this commit." (board 20 j) |
+| Entry kinds | A tree entry shows its kind after the name: "executable file", "link", "submodule" (boards 19, 20) |
+| Content | "Submodule at <short ID>"; "Binary file. Arbareto shows no content."; "This file is larger than 4 MiB. Arbareto shows no content."; "This file has more than 100,000 lines. Arbareto shows no content."; "This path name is not supported." (reason `path`: a path that is not valid UTF-8, or that the contract Δ3 "Path names" rule refuses; the WSL route checks only `repoPathRefusal`. The text matches the 005 hotfix.) A link shows its target as text (board 20 a to f) |
+| Blame from the tree | The 005 reasons: "This path is a submodule. Open the submodule to blame its files."; "Arbareto does not blame a binary file."; "Arbareto does not blame a file larger than 4 MiB."; "Arbareto does not blame a file with more than 100,000 lines." Reason `path`: "This path name is not supported." (board 20 b to f) |
+| Tree limit | "This folder is too large for Arbareto to show." (any folder bound: listing bytes, entries, retained records, or the 8 MiB result) (board 20 g) |
+| Reveal limit | "<path> has more than 64 folder levels. Arbareto cannot reveal it." (reason `FILE_TREE_REVEAL_DEPTH`; the full path shows) (board 20 i) |
+| Reveal stopped | "<path> is in a folder that is too large for Arbareto to show." (`revealed` state `limited`) (board 20 h) |
+| Tree reloaded | "The tree of this commit is no longer loaded. Arbareto loaded it again." (`UNKNOWN_TARGET` inside the current tree; the reload reveals the current path; spec FR-030) (board 20 k) |
 
 ### D10 Earlier spec lines and docs
 
@@ -278,7 +283,7 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 
 ## Open items and reviewer defaults
 
-- Every text of D9 and the spec defaults wait for the mockup review (T005).
+- The user approved the mockup on 2026-12-10 (T005). The boards do not draw these items, so they stay defaults or proposals: "Filter <n> files in grid"; the dark and forced-colors themes (the boards show the light theme only); main-session decision 2 (Git's default simplification only; spec Clarifications); the spec defaults that no board draws.
 - T011 observed the order break in default mode on both hosts on 2026-11-26 (research.md R7). The unordered merge stays, because Git documents no order for this mode.
 - The revision.c anchors are read at v2.52.0. T010 checks the behavior on the selected Git, not the line numbers.
 - 005 follow-up, not changed here: 005 `readBlame` step 1 runs `ls-tree -z -l` (`commands.ts:288`) and parses the size. In a blobless clone it can meet the `BAD` size of research R2 P4. `BlameTreeFile` does not run step 1: it reads the size through `cat-file --batch-check` (D5 "Blame"). The 005 sources keep the exposure. Task T048 records it as a feature 005 follow-up.

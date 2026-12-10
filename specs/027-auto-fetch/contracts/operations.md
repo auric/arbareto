@@ -1,0 +1,51 @@
+# Contract Deltas: Auto-fetch
+
+Deltas to the 001 and 003 contracts. Each new operation, event, field, and policy gets schema tests and golden vectors in Bun and Rust (001 §10).
+
+## Δ1 Renderer operations (service)
+
+- `setBackgroundTarget { repositoryId | null }`: names the active repository of the window. `null` ends the schedule entry. A `repositoryId` that is not registered gives `UNKNOWN_TARGET`.
+- Event `backgroundFetch`: the data-model §4 result. Sent for every outcome except `silent` and the pause reason `hidden`.
+
+## Δ2 Shell commands (renderer → shell)
+
+- `setBackgroundFetch { enabled, minutes, remotes }`: stores data-model §1. Out-of-range `minutes` gives `INVALID_REQUEST`. The shell forwards the stored values to the service.
+
+## Δ3 Private process requests
+
+- Service → shell `networkFacts {}` → data-model §5.
+- Shell → service `windowShown {}`: the window became visible and not minimized. The service runs a waiting entry (data-model §2).
+
+## Δ4 Background run and mutation exclusion (001 §6, 003 Δ3)
+
+- One run per selected remote: `reviewSync { action: "fetch", remote }`, then `sync { syncReviewToken, start: true, background: true }`. Each run has its own exclusion, its own recovery marker of kind `sync`, and the mutation name `BackgroundFetch` ("Background fetch"). The 003 `sync` protocol applies, except: no step 3 `pageant`, the policy `background`, the argv of Δ5, and no stall notice.
+- `src-tauri/src/close.rs` `Mutation::BackgroundFetch` does not join the close confirmation list. A close cancels it.
+- Yield event, order on the holder side: create the named event `Local\Arbareto.FetchYield.<suffix>` (suffix of the 001 mutex name), then take the mutex, then run. At the end: release the mutex, then close the event. When the mutex is not free, close the event and end with `silent`.
+- A user `started` frame that finds the mutex held: the shell opens the event. When it opens, the shell sets it and waits on the mutex for at most `BACKGROUND_YIELD_MS`. When it does not open, the shell replies `busy` as before. A timeout replies `busy` with reason `yield`.
+- The holder shell waits on its own event. A set event sends `yield` to the service, which cancels the run through the 001 cancel path.
+- In the same service, a user mutation that finds the slot held by a background run causes the same cancel without the event.
+
+## Δ5 Environment policy and argv (001 §7, 003 Δ7)
+
+- New policy `background`: the 003 `remote` policy plus `set { GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never" }`. It is the only policy that sets an authentication variable. The Rust test `no_policy_sets_or_removes_authentication_variables` excludes `background`, and a new test asserts its exact set.
+- argv: `[--no-lazy-fetch, -c, credential.interactive=never, fetch, --porcelain, --progress, --no-recurse-submodules, --no-auto-maintenance, --, <remote>]`. Vector test next to `sync-commands.ts`.
+
+## Δ6 WSL (001 §11, 003 Δ11)
+
+- New wrapper mode `background`: `export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never SSH_ASKPASS_REQUIRE=never`. This amends the 003 Δ11 note "no export beyond `GIT_TERMINAL_PROMPT=0`" for this mode only.
+
+## Δ7 Limits (001 §5)
+
+- `BACKGROUND_YIELD_MS` = 5,000.
+- `BACKGROUND_MINUTES_MIN` = 5, `BACKGROUND_MINUTES_MAX` = 1,440, `BACKGROUND_MINUTES_DEFAULT` = 15.
+
+## Δ8 Error codes
+
+- No new code. Skip and pause reasons are data-model §3 values, not error codes. The yield timeout gives the existing `BUSY` with the new reason `yield`.
+
+## Contract gaps
+
+- No documented non-interactive switch for credential helpers outside the research R3 list, for user SSH programs, for remote helpers, for `core.gitProxy`, or for Pageant. Each is a skip.
+- With Git's default `ssh`, an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation can still wait or open a window outside Git's control. No switch exists without a change of the user's SSH settings (research R5). Product question P8.
+- Repository programs that the trust approval covers (for example `core.fsmonitor` or a hook) can open a window. No switch exists (research R2).
+- No documented signal for the occlusion of a window. Occlusion does not pause.

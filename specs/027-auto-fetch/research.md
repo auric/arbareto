@@ -1,0 +1,93 @@
+# Research: Auto-fetch
+
+Each entry gives the decision, the authoritative source, and the probes that still must confirm it on the reference host. "documented" marks a fact from Git, OpenSSH, GCM, or Microsoft documentation. "source" marks a fact from upstream code. "probe" marks a fact that a task must observe. "gap" marks a case without an authoritative signal: the feature refuses or skips it.
+
+## R1 Starting point (018 research R9, 001, 003)
+
+- 003 FR-041 forbids a fetch on a timer, at open, at focus return, or in the background. The user decision of 2026-12-10 makes an opt-in exception. FR-001 amends FR-041.
+- 018 research R9 (branch `018-tools-integration`, commit f3163d0f) names three open parts: trust, sign-in windows, and serialization. 018 recommended the number 019 for this feature. The orchestrator gave it the number 027.
+- Every environment policy sets `GIT_TERMINAL_PROMPT=0` (`src-tauri/src/git_env.rs`, test `every_policy_sets_git_terminal_prompt_to_zero`). No policy sets or removes authentication variables (test `no_policy_sets_or_removes_authentication_variables`). The application has no askpass program of its own. It passes `GIT_ASKPASS`, `SSH_ASKPASS`, and `GCM_INTERACTIVE` from its own environment unchanged.
+- User Fetch is two calls (003 contract Δ3): `reviewSync` (one read slot: trust listing, HEAD capture, `remote`), then `sync` with the review token (mutation exclusion, recovery marker kind `sync`, re-read of the bound values, `pageant` under plink, then `fetch --porcelain --progress --no-recurse-submodules -- <remote>` with the `remote` policy).
+
+## R2 Trust
+
+- Decision: the background fetch runs the 003 `reviewSync` for action `fetch` and one remote. 003 contract Δ3 `reviewSync`: missing or changed trust refuses with `TRUST_REQUIRED` or `TRUST_CHANGED` before any token goes out. So a returned token means that no trust prompt is due. `TRUST_REQUIRED` and `TRUST_CHANGED` skip with reason `trust`. Every other code skips with reason `review`. In `sync` step 2, `TRUST_CHANGED` can still come from the re-read; the run then ends with that code and shows the `trust` line.
+- Deviation from the brief: the brief names a stored approval. The review also accepts a session approval that the user gave after a failed store. The background fetch follows the review, because the user gave that approval for this repository. Product question P9 in plan.md covers the scope.
+- Source: `src/git-service/trust.ts` keeps stored records and session approvals ("A session approval after a failed store. It takes precedence over a stored record."). `TRUST_ACTIONS` holds `fetch` (`src/contracts/channel.ts`). So the review already decides from the same approvals as a user Fetch. The background path adds no trust rule. It only never opens the prompt.
+- The review covers the 003 FR-009 programs: `core.fsmonitor`, the reference-transaction hook, `core.sshCommand`, `core.gitProxy`, `core.askPass`, `credential.helper`, `remote.<name>.uploadpack`, remote helpers, and `insteadOf` entries.
+- Gap: trust approval says that the user accepts these programs. It does not say that a program never opens a window. R3 to R5 cover the authentication programs. Other approved programs (for example a command-valued `core.fsmonitor` or a hook) can still open a window. No switch exists for them. The approval stays the user's decision, as for Fetch.
+
+## R3 Sign-in: Git's own prompt and credential helpers
+
+- `credential.interactive=never`: documented in Git `Documentation/config/credential.adoc` ("To avoid the possibility of user interactivity from Git, set `credential.interactive=false`. Some credential helpers respect this option as well."). Source: `credential.c` `credential_getpass` returns -1 when the value is false or equals `never`, before any askpass or terminal prompt. Git 2.47.0 release notes describe the change for background maintenance (topic `ds/background-maintenance-with-credential`). The project minimum Git 2.55.0 has it. The value covers only Git's own username and password prompt. It is not a switch for every helper.
+- Decision: pass it on the command line as `-c credential.interactive=never`. Git exports `-c` values to child processes in `GIT_CONFIG_PARAMETERS`, so a helper that reads Git configuration sees it. Probe P2 checks this for GCM.
+- `GCM_INTERACTIVE`: documented in GCM `docs/environment.md`. The values `never` and `false` mean "Never prompt – fail if interaction is required" in old and new GCM versions. GCM documents: "Environment variables take precedence over configuration options". Decision: set `GCM_INTERACTIVE=never`.
+- Helper allow list (FR-012): `manager` (Git Credential Manager in Git for Windows; honors `GCM_INTERACTIVE`), `store`, and `cache`. git-credential-store(1) and git-credential-cache(1) document helpers that only store and return credentials. `wincred` is left out, because Git documents no behavior for it. Probe P2 confirms that `manager` runs the GCM of the selected Git. Every other value, an absolute helper path, a value with arguments, and a shell snippet (`!...`) skip the repository.
+- Read rule: `git config list -z --show-scope --show-origin --includes` (one read), then take every key `credential.helper` and `credential.<url>.helper`. The rule does not apply Git's URL matching. It checks every value of every URL section. This is a superset of the helpers that Git can run, so it can skip more but never fewer remotes. An empty value (the list reset of gitcredentials(7)) is ignored.
+- Gap: a helper outside the list has no documented non-interactive switch. The repository is skipped with reason `helper`. Git Credential Manager under an absolute path (for example the WSL `/mnt/c/...` form) is outside the list. Product question P5 asks whether to accept it by its exact installed path.
+- Not used: an empty `GIT_ASKPASS`. `prompt.c` `git_prompt` skips every askpass program when `GIT_ASKPASS` is set and empty, but this is not documented. `credential.interactive=never` stops the same prompt before `git_prompt`, and it is documented.
+
+## R4 Remote URL classes
+
+- Source of the URL: `git ls-remote --get-url -- <remote>` ("Expand the URL of the given remote repository taking into account any `url.<base>.insteadOf` config setting", git-ls-remote(1)). One URL per remote, the first `remote.<name>.url`, as fetch uses.
+- Rules from Git `Documentation/urls.adoc`, `connect.c`, and `transport.c`. Not fetched for this research: probe P4 confirms every rule against Git's own trace before T027 uses it.
+  - `<transport>::<address>`: Git runs `git-remote-<transport>`. Class `helper`. Skip.
+  - `remote.<name>.vcs` set: Git runs `git-remote-<vcs>`. Class `helper`. Skip.
+  - `http://`, `https://`: class `http`. Credential helpers apply (R3).
+  - `ssh://`, `git+ssh://`, `ssh+git://`: class `ssh` (R5).
+  - `git://`: class `git`. Git runs `core.gitProxy` when set. Skip when set (FR-015).
+  - `file://`: class `local`.
+  - Any other `<scheme>://`: class `other`. Skip.
+  - No `://`: an scp-like `[user@]host:path` when a colon comes before the first slash, and the part before the colon is not one drive letter on Windows (`has_dos_drive_prefix`). Class `ssh`. Else class `local`.
+- Vectors: tasks T010 build one real remote per class and compare the class with a Git trace of the started transport (`GIT_TRACE=1`, `run_command` lines). The trace is the oracle in the test only. The product never reads a trace.
+
+## R5 SSH
+
+- 001 FR-051 forbids the application to set or override SSH settings. OpenSSH `BatchMode=yes` needs a command-line option, so the application would have to replace the user's SSH command. Decision: do not add `BatchMode`.
+- `SSH_ASKPASS_REQUIRE=never`: documented in ssh(1): "If this variable is set to `never` then ssh will never attempt to use one [an askpass program]." The OpenSSH 8.4 release notes add the variable. Decision: set it. Probe P3 records the OpenSSH version of Git for Windows.
+- Without a terminal and without askpass, OpenSSH cannot read a passphrase or a host-key answer. The service starts Git without a console (001 FR-051 already depends on this: "An SSH passphrase or unknown-host prompt that Git starts directly MUST fail"). Probe P3 confirms both prompts fail and open no window with the OpenSSH of Git for Windows 2.55 and later. The probe records `ssh -V`.
+- Default program only (FR-014): git(1) documents that `GIT_SSH` or `GIT_SSH_COMMAND` replaces `ssh`, and that `GIT_SSH_COMMAND` takes precedence over `GIT_SSH`. git-config(1) documents `core.sshCommand` in the same form. The rule needs no precedence: any of the three skips. A user program has no documented non-interactive switch. Gap: skip with reason `ssh-program`.
+- Gap with the default `ssh`: an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation runs outside Git. They can wait or open a window. No switch exists without a change of the user's SSH settings (001 FR-051). SC-002 leaves these cases out. Product question P8.
+- PuTTY (plink): 003 FR-033 sets `-batch`. PuTTY manual §7.2.3.1: "If you use the -batch option, Plink will never give an interactive prompt while establishing the connection." But the 003 `pageant` step starts Pageant. PuTTY manual §9.3.1: `--encrypted` defers the decryption of keys (§9.5). Not fetched: §9.5 states when Pageant then asks for the passphrase. Probe P8 confirms the window. No switch stops it. Decision: no `pageant` request in the background (FR-011), and skip SSH remotes under plink (reason `putty`). Product question P4.
+- WSL: the distro OpenSSH applies. PuTTY never applies (003 contract Δ11). The same default-program rule applies inside the distro.
+
+## R6 Serialization and yield
+
+- 001 FR-015 and 001 plan "Serialize application mutations by resolved common-directory identity. Reject overlapping submissions rather than queueing approvals that can become stale." A second mutation gets `BUSY` or `OPERATION_IN_PROGRESS`. Cross-instance exclusion is a `Local\` named mutex per common-directory identity that the shell takes at each `started` frame (001 contract §6).
+- Decision, same instance: a user mutation request that finds the slot held by a background fetch makes the service cancel it through the 001 cancel path (process tree end through the job object). The service waits at most `BACKGROUND_YIELD_MS` = 5,000 ms. Then the 003 Δ8 re-read runs, the marker resolves, and the user mutation enters the slot. The user mutation never sees `BUSY` from a yielded fetch.
+- Decision, other instance: the holder shell creates a named event `Local\Arbareto.FetchYield.<suffix>` with the suffix of the 001 mutex name before it takes the mutex. It releases the mutex before it closes the event (contracts/operations.md Δ4). A shell that finds the mutex held opens that event. When the event exists, it sets the event and waits on the mutex for at most 5,000 ms. When the event does not exist, a user mutation holds the mutex, and the 001 `BUSY` refusal applies unchanged. Windows facts: `CreateEventW`, `OpenEventW`, `SetEvent`, `WaitForSingleObject` (Microsoft Learn, synchapi.h). `WAIT_ABANDONED` counts as taken, as in `src-tauri/src/settings.rs`.
+- Race: the event exists for the whole time that the background run can hold the mutex. A user shell that finds the mutex held and no event knows that a user mutation holds it. A user shell that sets the event before the holder takes the mutex makes the holder cancel at once. A user shell that sets the event of an ended run waits on a free mutex and takes it.
+- Lock files: a process tree end can leave a Git `*.lock` file under the Git folder. The application never deletes it (constitution I). The next Git process reports it with its own exit code, and the 001 rules apply. Probe P5 measures how often a yield at a random time leaves a lock file. A result above 0 of 200 is recorded in this file and in plan.md "Product questions".
+- Stall notice: the 003 FR-003 15-second notice offers Cancel to the user. A background fetch has no user to see it, so the notice does not show (FR-016). The 5-minute and 4-hour ends stay.
+- Close: `src-tauri/src/close.rs` names each running mutation in the close confirmation. The background fetch has its own name and does not join the confirmation list (FR-020).
+
+## R7 Remote selection
+
+- Default remote: 003 research D3 `defaultRemote` follows Git `remote.c` `remotes_remote_for_branch`: `branch.<name>.remote`, else the only remote, else `origin`.
+- All remotes: 003 contract Δ3 `fetch-all` already fetches once per remote in `git remote` order, without the remotes whose last value of `skipFetchAll` and `skipDefaultUpdate`, taken over both names, is true (003 O-4). Source: `remote.c` sets `skip_default_update` from both keys. Decision: reuse that remote list. Each remote gets its own review and `sync` with action `fetch`, so a skip of one remote does not stop the others.
+
+## R8 Network cost and window state (Windows)
+
+- Microsoft Learn `Windows.Networking.Connectivity.NetworkCostType` and `ConnectionCost` (fetched): the base operating mode is `NetworkCostType == Unrestricted && !Roaming && !BackgroundDataUsageRestricted`. Else "enter conservative mode (... deferred background work)". `OverDataLimit`: pause. Not fetched: `NetworkInformation.GetInternetConnectionProfile()` returns null without an internet connection. Probe P7 confirms it.
+- Decision (FR-021): run only for Unrestricted with Roaming, OverDataLimit, and BackgroundDataUsageRestricted all false. Unknown cost type pauses with reason `cost-unknown`. Null profile pauses with reason `offline`. No guess from adapter names or speeds.
+- Dependency: the shell `windows` crate needs the `Networking_Connectivity` feature. No new crate is expected. Constitution VIII: record the feature change. T037 checks with `cargo check --locked` whether Cargo.lock changes, and commits the regenerated lock file if it does.
+- Window state: Tauri 2 `WebviewWindow::is_minimized` and `is_visible` (not checked against the Tauri source in this research; T037 confirms them, else it calls Win32 `IsIconic` and `IsWindowVisible`). The application has one window (`MAIN_WINDOW`, `src-tauri/src/lib.rs`). Decision: pause when minimized or not visible. Occlusion by another window does not pause, because no documented API gives it as a fact for a top-level window.
+- WSL: the host fact applies, because WSL 2 uses the host network.
+- Other platforms: no qualified fact. Gap: the setting is unavailable (FR-023).
+
+## R9 Timer location
+
+- WebView2 throttles timers of hidden pages. The schedule runs in the service (Bun), which has no such throttle. The shell sends window-state and cost facts on request. The renderer only names the active repository and shows the line.
+
+## Probes
+
+| ID | Question | Method | Pass |
+|---|---|---|---|
+| P1 | Does `-c credential.interactive=never` stop Git's own prompt with `GIT_ASKPASS` set? | Local HTTP server with Basic auth, test askpass that writes a marker file. | No marker, non-zero exit. |
+| P2 | Does GCM without a stored credential open a window with `GCM_INTERACTIVE=never`? | Packaged, real GCM, local HTTPS server. Window enumeration of the process tree. | Zero windows, non-zero exit. |
+| P3 | Do an unknown host key and a passphrase key fail without a window under `SSH_ASKPASS_REQUIRE=never`? | Local OpenSSH server in WSL or a test container on the host only, test askpass marker. | Zero windows, no marker, non-zero exit. |
+| P4 | Does the URL class match the transport that Git starts? | R4 vectors with `GIT_TRACE=1`. | Class equals the trace in every vector. |
+| P5 | How often does a yield leave a lock file? | 200 yields at random times against a slow local remote. | Recorded count. |
+| P6 | Does the cross-instance yield meet 5 s? | Two packaged app copies, one repository. | 20 of 20 within 5 s. |
+| P7 | Is the connection profile null without a connection? | Packaged, network adapter disabled on the reference host by the user. | `offline` reason. |
+| P8 | Does Pageant with `--encrypted` keys open a passphrase window on first use through plink? | Local SSH server, app-started Pageant. | Recorded; confirms the `putty` skip. |

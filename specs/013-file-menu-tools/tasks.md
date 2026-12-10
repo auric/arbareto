@@ -262,6 +262,10 @@ T065 (budgets) and T066 (probe P7) moved to Phase 1; their IDs stay.
 
 - [x] T098 MEDIUM, blocks nothing (analyze M1, contract drift): the `saveOpen` reply schema accepts only the replies that contract Δ4 lists. Drop `limit` from `SaveOpenRefused` and remove `SaveOpenError` in `src/contracts/channel.ts`. Run `bun run export:schemas`; `src-tauri/build.rs` makes the Rust types from the schema files at build time. Move the `saveOpen` `refused limit` injection of `tests/git/file-tools-save.test.ts` to a `saveWrite` reply, or drop it when a `saveWrite` case already covers it. Add invalid vectors for a `saveOpen` `limit` reply and a `saveOpen` `error` reply. Remove each service code arm that handled only these two `saveOpen` replies (`src/git-service/file-tools.ts`). The shell encoder (`src-tauri/src/schema.rs`) already sends only `ready`, `in-repository`, `unreadable`, `name`, and `exists`; it does not change. This supersedes the `saveOpen` `error` case of T022. Done 2026-12-01 (research.md R8 "T098: `saveOpen` replies as contract Δ4 lists them").
 
+### Follow-up (merge of 015 stash management, main-session decision of 2026-12-10)
+
+- [x] T099 [US1] [US4] [US5] Stash entry listings (spec FR-061, contract Δ7): the read-only tools accept a file of a stash entry listing; `rename-file` and `stop-tracking` refuse it with `UNKNOWN_TARGET` (015 plan.md D5 and O-7, `historyListings` in `src/git-service/session.ts`). Tests: `tests/git/file-tools-revision.test.ts` (`openFile` `revision` copy bytes equal `cat-file --filters` of the stash entry blob) and `tests/git/file-move.test.ts` (both reviews refuse, and the index and working bytes stay). Control: `commitChanges` in place of `historyListings` for the workbench turns the refusal case red. No behavior change. Done 2026-12-10: both cases green on the merged code (29 pass in the two files); control: the refusal case red (`succeeded`).
+
 ---
 
 ## Dependencies and parallel work

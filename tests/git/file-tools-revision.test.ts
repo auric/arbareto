@@ -11,7 +11,7 @@ import { OpenFileResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { g, injectFault, listingOf, outcome, TIMEOUT_MS, tools, trusted, viewOf, withTools, type Listed } from "./file-tools-harness";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { commit, init, text } from "./history-revert-harness";
+import { commit, init, readOk, text } from "./history-revert-harness";
 import { caseTest, type Capability, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/file-tools.ts", import.meta.dir);
@@ -74,6 +74,36 @@ describe("revision copies (plan.md D6, SC-006)", () => {
         expect(readFileSync(lastOpen(service)!.path, "utf8")).toContain("SMUDGE ME");
         // FR-004: the service log holds no file content.
         expect(JSON.stringify(service.log()).includes("SMUDGE ME")).toBe(false);
+      },
+      { revisionsFolder },
+    );
+  }, TIMEOUT_MS);
+
+  // T099 (spec FR-061): a read-only tool reads the blob of a stash entry listing.
+  caseTest("T099", "Open this version on a stash entry listing copies the stash entry blob, not the HEAD blob", SHELL, async () => {
+    const t = tools("stash");
+    const repo = init("f013-stash-copy");
+    commit(repo, { "f.txt": "base\n" }, "c1");
+    writeFileSync(join(repo, "f.txt"), "stashed\n");
+    g(repo, ["stash", "push", "-q", "-m", "entry"]);
+    const w = text(repo, ["rev-parse", "refs/stash"]).trim();
+    const stashBlob = text(repo, ["rev-parse", `${w}:f.txt`]).trim();
+    expect(stashBlob).not.toBe(text(repo, ["rev-parse", "HEAD:f.txt"]).trim());
+    const revisionsFolder = fixtureDir("f013-stash-copy-revisions");
+    await withTools(
+      "stash",
+      t,
+      async (service) => {
+        const v = await viewOf(service, repo);
+        await trusted(service, v.repositoryId, "open");
+        const target = { repositoryId: v.repositoryId, repositoryGeneration: (await readOk(service, v.repositoryId)).generation };
+        const listed = await service.request<{ views: { working: string } }>("readStashes", {}, target);
+        expect({ state: listed.state, code: listed.code }).toEqual({ state: "succeeded", code: undefined });
+        const stash = await service.request<Listed>("readCommitChanges", { viewId: listed.result!.views.working, oid: w, parent: 0 }, target);
+        expect({ state: stash.state, code: stash.code }).toEqual({ state: "succeeded", code: undefined });
+        expect(outcome(await openVersion(service, v.repositoryId, stash.result!, "f.txt"))).toEqual({ state: "succeeded", code: undefined, result: undefined });
+        const oracle = g(repo, ["cat-file", "--filters", "--path=f.txt", stashBlob]);
+        expect(Buffer.compare(readFileSync(lastOpen(service)!.path), oracle)).toBe(0);
       },
       { revisionsFolder },
     );

@@ -511,3 +511,36 @@ describe("crafted row names (T033, T034)", () => {
     TIMEOUT_MS,
   );
 });
+
+// Spec FR-061, 015 plan.md D5 and O-7: a stash entry listing is no target of a change to the index or the working tree.
+describe("stash entry listings (T099)", () => {
+  caseTest("T099", "rename-file and stop-tracking refuse a stash entry listing with UNKNOWN_TARGET, and nothing changes", SHELL, () =>
+    withService({ name: "t099-stash" }, async (service) => {
+      const { repo, c } = fixture("stash-listing");
+      writeFileSync(join(repo, "f.txt"), "stashed\n");
+      g(repo, ["stash", "push", "-q", "-m", "entry"]);
+      const w = text(repo, ["rev-parse", "refs/stash"]).trim();
+      const { v, l } = await listed(service, repo, c);
+      const read = await readOk(service, v.repositoryId);
+
+      // The same payloads on a History listing pass the review.
+      for (const payload of [rename("f.txt", "n.txt"), stopTracking("f.txt")]) expect(refusal(await review(service, v, payload(l), read))).toEqual({ state: "succeeded", code: undefined, result: expect.anything() });
+
+      const target = { repositoryId: v.repositoryId, repositoryGeneration: read.generation };
+      const listedStashes = await service.request<{ views: { working: string } }>("readStashes", {}, target);
+      expect({ state: listedStashes.state, code: listedStashes.code }).toEqual({ state: "succeeded", code: undefined });
+      const stash = await service.request<Listed>("readCommitChanges", { viewId: listedStashes.result!.views.working, oid: w, parent: 0 }, target);
+      expect({ state: stash.state, code: stash.code }).toEqual({ state: "succeeded", code: undefined });
+
+      const before = state(repo);
+      const results = {
+        rename: refusal(await review(service, v, rename("f.txt", "n.txt")(stash.result!), read)),
+        stop: refusal(await review(service, v, stopTracking("f.txt")(stash.result!), read)),
+      };
+      const refused = { state: "failed", code: "UNKNOWN_TARGET", result: undefined };
+      expect(results).toEqual({ rename: refused, stop: refused });
+      expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});

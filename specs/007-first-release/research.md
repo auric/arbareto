@@ -1995,3 +1995,45 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The About buttons open these URLs. See "v0.1.5 Sandbox runs (2026-12-02, reference host)".
 - The user approved the README "Known issues" text on 2026-12-02. README.md Status and Download now name v0.1.5. The "Known issues" section names the WebView2 158 input delay.
 - `OBSERVATION v0.1.5 release: v0.1.5 at 0b323c97 (tag object 8322f7ee), prerelease, immutable, not latest, four files; build 7 min 46 s, approval to published 36 s (deployment status queued 18:06:33Z); downloads equal API digests; sums verify exit 0, 3 OK lines; attestation exit 0 for each file with the release.yml signer, exit 1 for a changed byte and for another signer; notices file carries six attestations; GH_TOKEN only in "Publish the release"; both About URLs HTTP 200; upload refusal not run; README names v0.1.5 and the WebView2 158 known issue`
+
+### v0.1.6 release dry run (2026-12-10, GitHub, build commit 1380d747)
+
+- Logs in local scratch.
+- Run: https://github.com/auric/arbareto/actions/runs/48526219931. The run passed.
+- Job `build`: 10:33:27Z to 10:42:27Z, 9 min 0 s. `publish` was skipped.
+- Artifact files, SHA-256:
+  - `Arbareto_0.1.6_x64-setup.exe`: 44.2 MiB, `f090c02b975a84acc32ffefb5f64adf5e15c2722f411ef140a283958c156e7ae`.
+  - `arbareto-0.1.6-hunspell-source.tar.gz`: `0dfd6e682f3cbab87794404ac92d85a871bc50dfbe8b5625089d8041c7f69003`.
+  - `arbareto-0.1.6-third-party-notices.txt`: `6ece8f90da1f79c2e7db418645988bdcf164f2445cd6c8e672198aa1399563eb`.
+  - `SHA256SUMS.txt`: `765215fd938089c61a52c66f6e930ddb032ca77844777951bd30d4ab075a50d6`.
+- `sums.ts verify` passed.
+- The Hunspell source archive content equals its pinned commits.
+- Windows Sandbox clean install of the dry-run installer: 14 of 14 checks pass. About shows `0.1.6` and `1380d747`.
+- The installer hash in the Sandbox equals the host hash. The host ran WebView2 158.0.4370.61.
+- T039 (networked Sandbox, separate account) did not run.
+- After the dry run, the branch `release-dry-run` was deleted.
+- The full `test:all` run on the release tree was green. 015 T101 holds the record.
+- `OBSERVATION v0.1.6 dry run: run 48526219931 at 1380d747, success; build 9 min 0 s; publish skipped; four files; sums verify passed; archive content equals its pinned commits; Sandbox clean install 14 of 14, About 0.1.6 1380d747; T039 not run; release-dry-run deleted`
+
+### v0.1.6 release (2026-12-10, GitHub, tag commit 1380d747)
+
+- Logs in local scratch.
+- Before the tag push, `check.ts --mode release --tag v0.1.6 --signing off` exit 0 on 1380d747 with the local annotated tag.
+- The annotated tag `v0.1.6` (tag object 07cb6635) points to 1380d747153904a2bff7f4ded4e5d2fb937ed2d6. 1380d747 is the head of `origin/main`.
+- Run https://github.com/auric/arbareto/actions/runs/48528864230.
+- `build`: 10:48:38Z to 10:56:11Z, 7 min 33 s.
+- The user approved the `publish` job. `publish`: 10:56:50Z to 10:57:36Z.
+- Release "Arbareto Preview v0.1.6": published 2026-12-10T10:57:32Z, `isDraft` false, `isPrerelease` true.
+- `releases/latest` gives HTTP 404. So no release is latest.
+- The release body starts with the CHANGELOG `[0.1.6]` section.
+- Release files, size in bytes, and the installer SHA-256:
+  - `Arbareto_0.1.6_x64-setup.exe`: 46,337,110, `0c7aa648dd7e40d37f28c239db94275312d71b1e6c9c1e1ebab1cb19326371cd`.
+  - `arbareto-0.1.6-hunspell-source.tar.gz`: 2,211,107.
+  - `arbareto-0.1.6-third-party-notices.txt`: 650,677.
+  - `SHA256SUMS.txt`: 304.
+- `sha256sum -c SHA256SUMS.txt` gives OK for the three listed files. `sums.ts verify` exit 0.
+- `gh attestation verify` on the installer with `--signer-workflow auric/arbareto/.github/workflows/release.yml` exit 0. The signer is `release.yml@refs/tags/v0.1.6`.
+- The attestation subject lists all four files. Each SHA-256 equals the download.
+- The release installer hash differs from the dry-run hash. The two are separate builds.
+- README.md Status and Download now name v0.1.6.
+- `OBSERVATION v0.1.6 release: v0.1.6 at 1380d747 (tag object 07cb6635), prerelease, not latest, four files; build 7 min 33 s; publish approved by the user; sha256sum and sums verify OK; attestation exit 0 with the release.yml signer; README names v0.1.6`

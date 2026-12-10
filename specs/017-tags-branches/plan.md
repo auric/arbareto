@@ -1,0 +1,279 @@
+# Implementation Plan: Tags and Branch Commands
+
+**Branch**: `017-tags-branches` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/017-tags-branches/spec.md`, and the Git Extensions gap scan of 2026-12-10 (local scratch).
+
+**Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
+
+**Code base**: `014-file-history-tree` `c669d6df` (main v0.1.6 with 013, 014 in progress, and 015). Line references cite `c669d6df`.
+
+**Mockup**: not yet built. Boards B1 to B4 (D13) wait for the batched user review. Every UI task waits for that approval.
+
+## Summary
+
+The feature adds a tag menu with Delete tag, Push tag, Delete tag on remote, and Copy tag name. It adds "Set upstream…" and "Delete branches merged into <branch>…" to the branch menus. It adds multi-select to the History list, a cherry-pick of several commits, the `-x` option, and Skip, Abort, and Continue for a cherry-pick sequence. Merge options, annotated tags, and configuration-driven signing are already shipped (research R1).
+
+Four facts drive the design:
+- A tag has no remote-tracking ref. So the remote tag delete leases on the local tag object ID, and the review stays offline (research R3).
+- `--no-follow-tags` and an explicit refspec make a push send exactly one ref (research R3).
+- `builtin/revert.c` keeps the command-line order of several commits. One `-m` applies to all of them, so the feature refuses merge commits in a multi-commit pick (research R6).
+- Git documents that `cherry-pick --abort` returns to the pre-sequence state. So the sequence Abort can state its effect (research R7).
+
+## Technical Context
+
+**Language/Version**: TypeScript `7.0.2`, Bun `1.4.5` (exact), Rust/Cargo `1.99.0`, as on `c669d6df`.
+
+**Primary Dependencies**: No new package and no new crate. Icons come from the installed hugeicons set.
+
+**Storage**: None. Repository data changes only through Git commands.
+
+**Testing**: Bun tests in real disposable repositories with a local bare remote and Git oracles on a copy (`tests/git`). Contract tests and golden vectors (`tests/contracts`, `tests/vectors`). Packaged tests through UI Automation and CDP (`tests/windows`). WSL tests on `Ubuntu-26.04` with Git 2.55 (`tests/wsl`).
+
+**Target Platform**: Windows 11 x64 with WebView2 and Git for Windows 2.55 or later. WSL2 repositories run the distro's Git 2.55 or later.
+
+**Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
+
+**Performance Goals**: Spec SC-008a to SC-008f (D10). They are proposals until the user approves them (PQ-5).
+
+**Constraints**: Every argument array starts with `--no-lazy-fetch` (001 contract §7). Network steps run under policy `remote` with `PROCESS_LIMITS.network`, `GIT_TERMINAL_PROMPT=0`, and the 15 s stall notice (011). Every outcome comes from a porcelain flag, a documented exit code, or a fresh read (spec FR-070).
+
+**Scale/Scope**: Four workbench actions (`delete-tag`, `delete-merged-branches`, `set-upstream`, `unset-upstream`), two sync actions (`push-tag`, `delete-remote-tag`), one widened action (`cherry-pick`), one widened conflict action (Skip). Two new limits: `MERGED_BATCH_ROWS` 1,000 and `PICK_COMMITS` 100.
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+
+Checked against principles I to IX of `.specify/memory/constitution.md` version 4.1.0, footer "**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28".
+
+| Principle | How the design meets it | Status |
+|---|---|---|
+| I. Preserve user data | Tag delete and batch delete bind each object ID (D2, D5). The remote tag delete leases on the shown object ID (D4). Both delete confirmations are modal alerts with Cancel first. The upstream panel names the configuration keys before the write (D6). The sequence Abort states the HEAD move (D8). | Pass |
+| II. TypeScript/Bun | Reviews, runs, and outcome rules are TypeScript. Rust gains only close names and started actions (D9). | Pass |
+| III. Validated boundaries | Typed payloads with zod schemas and the ref-name rules before any Git process. Lists have bounds: `MERGED_BATCH_ROWS`, `PICK_COMMITS`, `SYNC_LEASE_COMMITS`. | Pass |
+| IV. Real Git verification | Every story test compares refs, remote refs, and configuration bytes with Git's own command on a copy (D11). | Pass |
+| V. Untrusted repositories | Hooks run only after approval of the `workbench` or `sync` class (D9). Remote reason text shows as plain text and never decides. | Pass |
+| VI. Platform evidence | Packaged tests for menus, dialogs, focus, multi-select keys, forced colors, text scale, and budgets. The multi-select keys act on a non-editable focus, so the IME record of VI applies (D11). WSL tests on `Ubuntu-26.04`. | Pass |
+| VII. Accessible and measured | Danger style for delete items. Budgets set before measurement (D10). Mockups first (D13). | Pass |
+| VIII. Locked dependencies | No new package and no new crate. | Pass |
+| IX. One planning process | All artifacts stay in `specs/017-tags-branches`. Earlier specs change only through dated notes in WP9 (D14). | Pass |
+
+No violation, so Complexity Tracking stays empty.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/017-tags-branches/
+├── spec.md
+├── plan.md                 # This file
+├── research.md             # Phase 0
+├── data-model.md           # Phase 1
+├── quickstart.md           # Phase 1
+├── contracts/
+│   └── operations.md       # Phase 1: deltas to the 001 to 015 contracts
+├── checklists/
+│   └── requirements.md
+└── tasks.md                # Phase 2
+```
+
+### Source Code (repository root)
+
+```text
+src/
+├── contracts/              # channel.ts (actions), envelope.ts (payloads, plans), errors.ts (reasons), limits.ts, schemas/
+├── git-service/            # workbench-commands.ts, sync-commands.ts, sync-parsers.ts, sync-review.ts, sync-integrate.ts,
+│                           # commit-actions.ts, branch-ops.ts, remote-delete.ts, ref-facts.ts
+│                           # new: tag-ops.ts (delete-tag), tag-sync.ts (push-tag, delete-remote-tag),
+│                           #      merged-branches.ts, upstream.ts
+└── frontend/               # refs/ReferencesSidebar.tsx, history/{HistoryList.tsx,CommitActions.tsx,commit-texts.ts},
+                            # branches/{BranchActions.tsx,texts.ts}, sync/, app/Workbench.tsx, keyboard/shortcuts.ts
+                            # new: tags/{TagMenu.tsx,TagDeleteConfirm.tsx,TagPushPopover.tsx,RemoteTagDeleteConfirm.tsx,texts.ts},
+                            #      branches/{MergedBranchesPanel.tsx,UpstreamPanel.tsx}
+src-tauri/src/              # close.rs (Mutation names), schema.rs (started actions, progress phases)
+tests/
+├── contracts/              # new: tags-contract.test.ts, merged-batch-contract.test.ts, upstream-contract.test.ts, pick-several-contract.test.ts
+├── git/                    # new: tag-delete.test.ts, tag-push.test.ts, remote-tag-delete.test.ts, merged-batch.test.ts,
+│                           #      upstream.test.ts, pick-several.test.ts, pick-sequence.test.ts
+├── vectors/                # new: valid/ and invalid/ payload vectors per action
+├── wsl/                    # new: tags-branches-wsl.test.ts
+└── windows/                # new: tags-branches-packaged.test.ts, tags-branches-perf.test.ts; changed: perf-fixtures.ts (fixture M-T)
+```
+
+**Structure Decision**: The three-part layout stays. Shared code holds no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
+
+## Design
+
+### Steps (riskiest proof first)
+
+1. Probes P1 to P6 of research as failing Git tests (WP1).
+2. Contracts, limits, reasons, vectors (WP2).
+3. Service: tag delete, tag push, remote tag delete (WP3). Batch delete and upstream (WP4). Several-commit pick and sequence (WP5).
+4. Mockup approval (WP0, gate). Then frontend (WP6).
+5. WSL (WP7), packaged and budgets (WP8), earlier-spec notes and docs (WP9).
+
+### D1 Entry points
+
+- Tag menu (spec FR-001): `ReferencesSidebar.tsx` tag rows and History tag labels. Right-click, Shift+F10, Menu key. Del on a focused tag row opens the delete confirmation. Items: G1, G2, G3, G4.
+- Local branch menu (004 FR-014): add G30 "Set upstream…" after "Rename…". Add G20 "Delete branches merged into <branch>…" after "Delete…".
+- Remote-tracking branch menu: add G20 after "Delete remote branch…".
+- Commit menu (010 FR-011): with two or more selected rows, show G40 and G41 only as available. Every other item shows the reason G42.
+
+### D2 Delete tag (`workbench` action `delete-tag`)
+
+- Payload `{ action: "delete-tag", ref: "refs/tags/<name>" }`. Precheck: `isRefName` and the `refs/tags/` prefix.
+- Reads (research R2): object ID, object type, peeled commit, only-here count (bounded by `SYNC_LEASE_COMMITS` for the subject list).
+- Step: `[L, "update-ref", "--no-deref", "-d", ref, oid]`.
+- Outcome: exit 0 and a fresh read without the ref gives confirmed, text G9. A non-zero exit with the ref unchanged gives `no-effects` with G10. Another fact set gives `failed-with-effects`.
+
+### D3 Push tag (`sync` action `push-tag`)
+
+- Payload `{ action: "push-tag", ref, remote }`. The renderer sends the user's remote choice. Preselection follows research R8.
+- Review: tag object ID and peeled commit (R2), the 011 remote facts (one push URL, not mirror, no helper). No network.
+- Step: research R3 push form. Policy `remote`.
+- Outcome by the porcelain flag of `refs/tags/<name>`: `*` gives G14. `=` gives G15. `!` gives G16 with the output tail. No line with exit not 0 gives `GIT_FAILED`. Cancel gives G17.
+
+### D4 Delete tag on remote (`sync` action `delete-remote-tag`)
+
+- Payload `{ action: "delete-remote-tag", ref, remote }`.
+- Review: as D3. The lease value is the local tag object ID.
+- Step: research R3 delete form.
+- Outcome: `-` gives G24. `!` runs the 011 FR-012 check (research R3): exit 2 gives G25. Another value gives G26. A check that cannot run gives G27. Cancel gives G17.
+
+### D5 Delete merged branches (`workbench` action `delete-merged-branches`)
+
+- Open payload `{ action: "delete-merged-branches", target }`. Run payload adds `branches: string[]` (the checked rows, at most `MERGED_BATCH_ROWS`).
+- Reads (research R5): target object ID, merged listing, worktrees, remote default refs.
+- Rows: `{ ref, oid, available, reason, checked, note }`. Default checked per spec FR-032.
+- Run: target check, then per branch the ancestry check and `deleteSteps`. Stop at the first non-zero exit or failed check.
+- Outcome: `{ deleted[], failed: { ref, reason } | null, untouched[] }`. Texts G34 to G36.
+- Cancel (spec FR-039): the run checks the cancel signal between branch steps. A fresh `for-each-ref refs/heads/` read builds the lists.
+
+### D6 Set and remove upstream (`workbench` actions `set-upstream`, `unset-upstream`)
+
+- Payloads `{ action: "set-upstream", branch, upstream }` and `{ action: "unset-upstream", branch }`.
+- Reads (research R4): `%(upstream)`, raw `branch.<name>.remote` and `branch.<name>.merge`, the remote-tracking list, and the 011 refspec mapping for the chosen ref.
+- Steps: research R4. No trust class (probe P2). If P2 fails, the class becomes `workbench`, and the plan changes before code.
+- Outcome: fresh `%(upstream)` read (research R4). Texts G52 to G54.
+- Panel: docked, as the 004 merge panel. Filter field first focus. List of remote-tracking branches with the current upstream marked. Buttons Set upstream and Remove upstream. A line names the keys (G51).
+
+### D7 Cherry-pick of several commits (widened `cherry-pick`)
+
+- Payload `{ action: "cherry-pick", commits: ObjectId[] (1..PICK_COMMITS), mainline: 1..64 | null, recordOrigin: boolean }`. The renderer sends commits oldest first. `mainline` is allowed only with one commit.
+- Review: 010 plan D5 reads for each commit, plus `merge-in-selection` (research R6). The bound plan holds the old HEAD.
+- Step: `[L, "cherry-pick", ...(recordOrigin ? ["-x"] : []), ...mainlineOf(mainline), ...commits]`.
+- Outcome: research R6. Texts G44 to G46.
+
+### D8 Sequence finish
+
+- `observeConflictAction` (`sync-review.ts`): with `cherry-picking` and the sequencer marker, accept Abort, Continue, and the new Skip. `reverting` with the marker keeps `sequence`.
+- `ConflictActions.tsx`: show Skip for a cherry-pick sequence. The Abort confirmation body uses G48.
+- Steps: `[L, "cherry-pick", "--skip"]`, `--abort`, `--continue`.
+
+### D9 Trust, shell, and network
+
+- Classes: `delete-tag` and `delete-merged-branches` use `workbench`. `push-tag` and `delete-remote-tag` use `sync`. Set and remove upstream ask for no trust (research R4, probe P2).
+- `TRUST_ACTIONS` gains `tag-delete`, `tag-push`, and `branch-delete-merged`. The Rust `action_sentence` gains the matching sentences of D12.
+- `close.rs` `Mutation` gains the six new action names. `schema.rs` gains the started actions and progress phases.
+- Network use: only the push step of D3 and D4 and the follow-up check of D4 (003 FR-041).
+
+### D10 Budgets (constitution VII)
+
+Proposed on 2026-12-10, before any measured run. Packaged build, warm, agreed hardware. The warm-up run counts for the every-run bound, never for the median.
+
+| ID | Measure | Fixture | Samples | Budget |
+|---|---|---|---|---|
+| SC-008a | Input to menu paint, tag and branch menus | M-T | 40 opens per run | p95 ≤ 100 ms, each ≤ 500 ms |
+| SC-008b | Item to confirmation with review | M-T | 10 warm + 1 warm-up per action | median ≤ 500 ms, each ≤ 1 s |
+| SC-008c | Local tag delete, confirm to outcome | M-T | 10 + 1 | median ≤ 500 ms |
+| SC-008d | Batch panel open, 1,000 branches; delete 100 branches | M-T | 10 + 1 | median ≤ 1 s; median ≤ 5 s |
+| SC-008e | Multi-select key to paint | 001 large fixture | 40 keys | p95 ≤ 100 ms |
+| SC-008f | Tag push and remote delete, local bare remote | M-T | 10 + 1 | median ≤ 1.5 s |
+
+Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annotated), and a local bare remote over a file path.
+
+### D11 Tests
+
+- Git tests compare with Git's own commands on a copy: refs, remote refs, configuration bytes, index, and working-file bytes.
+- Control mutations: each WP3 to WP5 test file gets one control mutation that turns it red (drop the lease, drop `--no-follow-tags`, drop the target check, swap the pick order, drop the stale read).
+- IME: Ctrl+click, Shift+click, and Shift+arrow act on the non-editable History list. The packaged test takes the CDP record of constitution VI.
+
+### D12 Texts
+
+All texts follow ASD-STE100. `<x>` is a value.
+
+| ID | Text |
+|---|---|
+| G1 | Push tag… |
+| G2 | Delete tag… |
+| G3 | Delete tag on remote… |
+| G4 | Copy tag name |
+| G5 | Delete tag <name>? |
+| G6 | The tag points to <oid>, commit <short> "<subject>". |
+| G7 | <n> commits are only in this tag. Git cannot find them after the delete. / No commit is lost. |
+| G8 | The tag message is lost. The remote keeps its copy of the tag. / The remote keeps its copy of the tag. |
+| G8a | Delete tag (danger button) |
+| G9 | Deleted tag <name>. |
+| G10 | The tag changed after the review. Git deleted nothing. |
+| G11 | Push tag <name> to |
+| G12 | Git pushes only this tag. Branches and other tags stay. |
+| G13 | Select a remote. |
+| G13a | Push (button) |
+| G14 | Pushed tag <name> to <remote>. |
+| G15 | <remote> already has this tag. |
+| G16 | <remote> refused the tag. Git output: |
+| G17 | Stopped. The remote can hold the change. Fetch to check. |
+| G21 | Delete tag <name> on <remote>? |
+| G22 | Git deletes the remote tag only when it points to <oid>. The local tag stays. |
+| G23 | Delete on remote (danger button) |
+| G24 | Deleted tag <name> on <remote>. |
+| G25 | <remote> has no tag <name>. |
+| G26 | The remote tag points to another object. Git deleted nothing. |
+| G27 | <remote> refused the delete. Git output: |
+| G20 | Delete branches merged into <branch>… |
+| G31 | Branches merged into <branch> |
+| G32 | Default branch of <remote>. Not checked. |
+| G33 | Delete <n> branches? |
+| G33a | Check at least one branch. |
+| G33b | No branch is merged into <branch>. |
+| G33c | More than 1,000 branches are merged. Delete some in Git first. |
+| G34 | Deleted <n> branches. |
+| G35 | Stopped at <branch>: <reason>. <m> branches stay. |
+| G36 | <branch> moved after the review. Git deleted nothing. |
+| G30 | Set upstream… |
+| G50 | Upstream of <branch> |
+| G51 | Git writes branch.<branch>.remote and branch.<branch>.merge. |
+| G51a | Set upstream (button) / Remove upstream (button) |
+| G52 | <branch> now tracks <upstream>. |
+| G53 | <branch> has no upstream now. |
+| G54 | The upstream changed after the review. Nothing changed. |
+| G55 | No remote-tracking branch. Fetch first. |
+| G40 | Cherry-pick <n> commits… |
+| G41 | Copy commit IDs |
+| G42 | Select one commit. |
+| G43 | Add a "cherry picked from" line |
+| G43a | Git applies the commits oldest first: <list>. |
+| G44 | Cherry-picked <n> commits. |
+| G45 | A merge commit cannot be in a selection of several commits. Cherry-pick it alone. |
+| G46 | <short> is already on this branch. |
+| G47 | Skip commit |
+| G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
+| G49 | More than 100 commits are selected. |
+
+### D13 Mockup boards (arbareto-ux skill §4, "mockup needed")
+
+Static HTML, marked sample data only. One batched user review. Each board shows the dark and light theme, compact density, and one forced-colors frame.
+
+- **B1 Tag menu and tag dialogs**: tag menu on a sidebar row and on a History label; Delete tag dialog for an annotated tag with lost commits, a lightweight tag, and a tag of a tree; Push tag popover with a preselected remote, with no preselection, refused, and already present; Delete tag on remote dialog and its three outcomes.
+- **B2 Upstream panel**: no upstream, an upstream set, a missing remote, the stale state, and an empty remote-tracking list.
+- **B3 Merged branches panel**: checked rows, a default-branch row unchecked with its note, a worktree row unavailable, no merged branch, the limit, the confirmation, and a partial outcome.
+- **B4 History multi-select and pick**: three selected rows with the focus row, the commit menu with G42 reasons, the pick popover with G43 and G43a, the merge refusal, and the sequence band with Skip and the Abort confirmation.
+
+### D14 Earlier spec lines (WP9)
+
+Dated notes "Note (2026-12-10, user decision)" or "(orchestrator default)" go into: 010 FR-034, FR-051, FR-052, FR-060 to FR-062, the 010 Scope Boundaries line, and 010 plan D5 and D6; 004 FR-014; 001 FR-057; 002 History list selection. README "Features" gains the user-visible items.
+
+## Complexity Tracking
+
+None.

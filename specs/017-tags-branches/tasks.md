@@ -1,0 +1,147 @@
+---
+
+description: "Task list for feature 017 tags and branch commands"
+---
+
+# Tasks: Tags and Branch Commands
+
+**Input**: Design documents from `specs/017-tags-branches/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/operations.md, quickstart.md
+
+**Tests**: Required. Constitution IV asks for real-repository tests of every risky Git operation. Each story writes its tests first and sees them fail. Each test file gets one control mutation that turns it red (plan D11).
+
+**Gates**: Every UI task waits for T002 (mockup approval). WSL runs and packaged runs run alone (no other full run at the same time).
+
+## Format: `[ID] [P?] [Story] Description`
+
+## Phase 1: Setup
+
+- [ ] T001 Build the static HTML mockup boards B1 to B4 of plan D13 with sample data marked as sample, in local scratch. Use the arbareto-ux skill and the plan D12 texts. Change no plan.md and no code.
+- [ ] T002 Gate: the user reviews boards B1 to B4 in one batch. Record the decisions in specs/017-tags-branches/research.md "Mockup review (T002)". Update plan.md D12 and D13 through /speckit-plan, then /speckit-tasks and /speckit-analyze for any change.
+
+## Phase 2: Foundational
+
+- [ ] T003 [P] Write failing Git probe tests P1 to P6 of research.md in tests/git/tags-branches-probes.test.ts. Use disposable repositories and a local bare remote. P2 sets every hook in `core.hooksPath` to write a marker file.
+- [ ] T004 If probe P2 shows a hook run, change plan.md D6 and D9 to trust class `workbench` before T030. Record the result in research.md R4.
+- [ ] T005 [P] Add `MERGED_BATCH_ROWS` = 1000 and `PICK_COMMITS` = 100 to src/contracts/limits.ts.
+- [ ] T006 [P] Add the reasons `merge-in-selection`, `tag-changed`, `remote-tag-differs`, `remote-tag-absent`, `no-remote-choice` to src/contracts/errors.ts.
+- [ ] T007 Add the payloads, plans, and results of contracts/operations.md Δ1 to Δ3 to src/contracts/envelope.ts, src/contracts/channel.ts, and src/contracts/schemas/. `mainline` non-null requires exactly one commit. `commits` holds 1 to 100 IDs without duplicates.
+- [ ] T008 [P] Add valid and invalid payload vectors for each new action in tests/vectors/valid/ and tests/vectors/invalid/, and contract tests in tests/contracts/tags-contract.test.ts.
+- [ ] T009 Add the six started actions and progress phases to src-tauri/src/schema.rs and the `Mutation` names to src-tauri/src/close.rs. Add the trust sentences of plan D9 to src-tauri/src/dialogs.rs `action_sentence`.
+- [ ] T010 Add the tag menu shell in src/frontend/tags/TagMenu.tsx with G1 to G4 and the Del key on a focused tag row in src/frontend/refs/ReferencesSidebar.tsx and on a History tag label. Depends on T002.
+
+**Checkpoint**: contracts compile, vectors pass, probes run.
+
+## Phase 3: User Story 1 - Delete a local tag (Priority: P1)
+
+**Goal**: delete one local tag bound to its object ID.
+
+**Independent Test**: each delete equals `update-ref -d refs/tags/<name> <oid>` on a copy. A moved tag stays.
+
+- [ ] T011 [P] [US1] Write failing tests in tests/git/tag-delete.test.ts: annotated, lightweight, tree tag, nested tag, tag that alone holds commits, moved tag (`tag-changed`), tag name equal to a branch name, `reference-transaction` hook only after `workbench` approval, a review older than 60 s refuses with the expiry (spec FR-071), a failed step shows at most 64 KiB of output tail (spec FR-073). Compare refs and configuration bytes with Git on a copy.
+- [ ] T012 [US1] Implement the `delete-tag` review and run of plan D2 in src/git-service/tag-ops.ts and the step in src/git-service/workbench-commands.ts.
+- [ ] T013 [US1] Control mutation: drop the object ID from the step. Confirm that T011 turns red. Restore.
+- [ ] T014 [US1] Implement src/frontend/tags/TagDeleteConfirm.tsx: modal alert, Cancel first focus, no default button, texts G5 to G10. Depends on T002, T010.
+- [ ] T015 [P] [US1] Add renderer tests in tests/contracts/tag-delete.test.tsx for focus order, texts, and the danger style.
+
+## Phase 4: User Story 2 - Push one tag (Priority: P1)
+
+**Goal**: push exactly one tag to a chosen remote.
+
+**Independent Test**: each push equals `push --porcelain --no-follow-tags <remote> refs/tags/<name>:refs/tags/<name>` on a copy. No other remote ref changes.
+
+- [ ] T016 [P] [US2] Write failing tests in tests/git/tag-push.test.ts: new tag (`*`), same tag (`=`), different remote tag (`!`), `push.followTags=true` with other annotated tags, `remote.<name>.push` set, two remotes with preselection (research R8), several push URLs, mirror, remote helper, pre-push hook only after `sync` approval, Cancel, push during a merge in progress allowed and during another running mutation refused (spec FR-017), a push URL with user and password never shows in a display, a diagnostic, a log, or a command line record (spec FR-076).
+- [ ] T017 [P] [US2] Write a failing test in tests/git/sync-push.test.ts: a branch push with `push.followTags=true` sends no tag (spec FR-016, SC-003).
+- [ ] T018 [US2] Implement the `push-tag` review and run of plan D3 in src/git-service/tag-sync.ts, `tagPushArgs` in src/git-service/sync-commands.ts, and the flag mapping in src/git-service/sync-parsers.ts. Reuse the remote facts of src/git-service/remote-delete.ts and src/git-service/ref-facts.ts.
+- [ ] T019 [US2] Control mutation: drop `--no-follow-tags` from `tagPushArgs`. Confirm that T016 turns red. Restore.
+- [ ] T020 [US2] Implement src/frontend/tags/TagPushPopover.tsx: anchored popover, remote choice, texts G11 to G17. Push stays unavailable with G13 until a remote is chosen. Depends on T002, T010.
+- [ ] T021 [P] [US2] Add renderer tests in tests/contracts/tag-push.test.tsx for preselection, focus, and outcome texts.
+
+## Phase 5: User Story 3 - Delete a tag on a remote (Priority: P2)
+
+**Goal**: delete a remote tag only when it equals the local tag.
+
+**Independent Test**: each delete equals `push --force-with-lease=refs/tags/<name>:<oid> <remote> :refs/tags/<name>` on a copy.
+
+- [ ] T022 [P] [US3] Write failing tests in tests/git/remote-tag-delete.test.ts: equal remote tag (`-`), moved remote tag (`remote-tag-differs`), absent remote tag (`remote-tag-absent`), fetch URL different from push URL (reason stays `rejected`), local refs unchanged, Cancel, credentials in the push URL never show (spec FR-076).
+- [ ] T023 [US3] Implement the `delete-remote-tag` review and run of plan D4 in src/git-service/tag-sync.ts and the lease step in src/git-service/sync-commands.ts. Reuse the 011 follow-up `ls-remote --exit-code` read.
+- [ ] T024 [US3] Control mutation: drop the lease from the step. Confirm that T022 turns red. Restore.
+- [ ] T025 [US3] Implement src/frontend/tags/RemoteTagDeleteConfirm.tsx: modal alert, Cancel first, remote choice, texts G21 to G27. Depends on T002, T010.
+
+## Phase 6: User Story 4 - Delete merged branches (Priority: P2)
+
+**Goal**: delete local branches that a target holds, in one confirmed batch.
+
+**Independent Test**: each run equals `update-ref -d` of each selected branch with its reviewed object ID on a copy.
+
+- [ ] T026 [P] [US4] Write failing tests in tests/git/merged-batch.test.ts: 100 branches with 60 merged, current branch and target not listed, worktree branch unavailable, default-branch row unchecked (`refs/remotes/origin/HEAD`), no `refs/remotes/origin/HEAD` gives no note, squash-merged branch not listed, target moved (`STALE_REVIEW`, nothing deleted), branch moved mid-run (stop, partial outcome), 1,001 merged branches (`limit`), `branch.<name>` sections removed only for deleted branches, Cancel after branch 3 of 10 (spec FR-039: fresh read gives 3 deleted and 7 untouched, no rollback claim).
+- [ ] T027 [US4] Implement plan D5 in src/git-service/merged-branches.ts. Reuse `deleteSteps`, `readWorktrees`, and `heldElsewhere` from src/git-service/branch-ops.ts.
+- [ ] T028 [US4] Control mutation: drop the target check before the first delete. Confirm that T026 turns red. Restore.
+- [ ] T029 [US4] Implement src/frontend/branches/MergedBranchesPanel.tsx and the G20 menu item in src/frontend/branches/BranchActions.tsx, with texts G31 to G36 and G33a to G33c. Depends on T002.
+
+## Phase 7: User Story 5 - Set or remove upstream (Priority: P2)
+
+**Goal**: set or remove `branch.<name>.remote` and `branch.<name>.merge` from a panel.
+
+**Independent Test**: configuration bytes equal Git's own `branch --set-upstream-to` or `--unset-upstream` on a copy.
+
+- [ ] T030 [P] [US5] Write failing tests in tests/git/upstream.test.ts: set, change, remove, remove keeps `pushRemote` and `rebase`, remote-tracking ref that no refspec maps (`no-remote-branch`), branch name that starts with `-`, upstream changed after review (`STALE_REVIEW`), missing remote shows "missing" and allows remove.
+- [ ] T031 [US5] Implement plan D6 in src/git-service/upstream.ts and the steps in src/git-service/workbench-commands.ts. Reuse the 011 refspec mapping in src/git-service/ref-facts.ts.
+- [ ] T032 [US5] Control mutation: skip the stale read before the step. Confirm that T030 turns red. Restore.
+- [ ] T033 [US5] Implement src/frontend/branches/UpstreamPanel.tsx and the G30 menu item in src/frontend/branches/BranchActions.tsx, with texts G50 to G55. Depends on T002.
+
+## Phase 8: User Story 6 - Cherry-pick several commits (Priority: P2)
+
+**Goal**: select several History commits and cherry-pick them oldest first, with optional `-x`. Finish a stopped sequence in the app.
+
+**Independent Test**: each result equals Git's own `cherry-pick [-x] <oldest> … <newest>` on a copy.
+
+- [ ] T034 [P] [US6] Write failing tests in tests/git/pick-several.test.ts: three clean commits, order from reverse row order, `-x` on one and on three commits, merge commit in a selection (`merge-in-selection`), commit already on branch (`already-on-branch` with its ID), 101 commits (`limit`), dirty tree, hooks only after `workbench` approval, Cancel during a ten-commit pick (fresh reads report the actual state, no rollback claim).
+- [ ] T035 [P] [US6] Write failing tests in tests/git/pick-sequence.test.ts: conflict on commit 2, then Skip; then Abort returns HEAD to the old value; then Continue after Mark resolved; revert sequence keeps `sequence`; `sequencer-active` without `CHERRY_PICK_HEAD` keeps `sequence`.
+- [ ] T036 [US6] Widen the `cherry-pick` review, steps, and outcome of plan D7 in src/git-service/commit-actions.ts and src/git-service/workbench-commands.ts.
+- [ ] T037 [US6] Widen `observeConflictAction` and the Skip step of plan D8 in src/git-service/sync-review.ts and src/git-service/sync-integrate.ts.
+- [ ] T038 [US6] Control mutations: send the commits newest first; allow Abort for a revert sequence. Confirm that T034 and T035 turn red. Restore.
+- [ ] T039 [US6] Implement History multi-select in src/frontend/history/HistoryList.tsx: Ctrl+click, Shift+click, Shift+Up, Shift+Down, Escape, `aria-multiselectable`, one Tab stop, details dock on the focus row (spec FR-050). Depends on T002.
+- [ ] T040 [US6] Implement G40 to G49 in src/frontend/history/CommitActions.tsx and src/frontend/history/commit-texts.ts: the multi-commit menu, the pick popover with G43 and G43a, and Copy commit IDs. Depends on T039.
+- [ ] T041 [US6] Show Skip and the G48 Abort body for a cherry-pick sequence in src/frontend/sync/ConflictActions.tsx. Depends on T002.
+- [ ] T042 [P] [US6] Add renderer tests in tests/contracts/history-multiselect.test.tsx: selection keys, reset rules, menu availability, pick order sent to the service.
+
+## Phase 9: User Story 7 - WSL parity (Priority: P3)
+
+**Goal**: same results through the distro's Git.
+
+**Independent Test**: each Git fixture of stories 1 to 6 gives the same result in `Ubuntu-26.04`.
+
+- [ ] T043 [US7] Write tests/wsl/tags-branches-wsl.test.ts on tests/wsl/workbench-wsl-harness.ts for every action of stories 1 to 6, including hooks in the distro. Run the file alone.
+
+## Phase 10: Polish and cross-cutting
+
+- [ ] T044 Add fixture M-T to tests/windows/perf-fixtures.ts (plan D10).
+- [ ] T045 Write tests/windows/tags-branches-packaged.test.ts: menus by right-click, Shift+F10, and Menu key; Del on a tag row; dialog focus; forced colors; both themes; both densities; 150% and 225% text; the CDP IME record for the multi-select keys (constitution VI). Set `ARBARETO_PROFILE_ROOT` to a scratch folder. Check that the dry-run ORIGIN names the `ARBARETO_APP_DIR` copy.
+- [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Record results in specs/017-tags-branches/research.md.
+- [ ] T047 Add the dated notes of plan D14 to specs/010-commit-menu/spec.md, specs/010-commit-menu/plan.md, specs/004-workbench-ux/spec.md, specs/001-desktop-qualification/spec.md, and specs/002-full-history/spec.md.
+- [ ] T048 Add the user-visible items to README.md "Features" and to the changelog of the next version.
+- [ ] T049 Run the README "Development" typecheck, schema check, and groups test. Record the results.
+- [ ] T050 Dispatch `reviewer` for the batch, with explicit safety scrutiny of the delete and push actions (constitution Delivery Gates).
+- [ ] T051 Run /speckit-converge.
+
+## Dependencies and order
+
+- T001 → T002 gates T010, T014, T020, T025, T029, T033, T039 to T041.
+- T003 to T009 block all story phases. T004 blocks T031.
+- US1 (T011 to T015) delivers the tag menu that US2 and US3 extend.
+- US2, US3 share src/git-service/tag-sync.ts: run them in order.
+- US4, US5, US6 are independent of each other and of US1 to US3 on the service side.
+- US7 and T044 to T046 follow every story.
+
+## Parallel examples
+
+- Foundational: T003, T005, T006, T008 together.
+- Tests first per story: T011, T016, T017, T022, T026, T030, T034, T035 together (different files).
+- Service per story: T027, T031, T036 in parallel worktrees after their tests.
+
+## Implementation strategy
+
+- MVP: Phase 2, US1, and US2 (tag delete and tag push). These close the release-tag gap.
+- Then US3 to US6 in any order. Then WSL, packaged checks, and budgets.

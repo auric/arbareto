@@ -1,0 +1,200 @@
+---
+
+description: "Task list for the Search in Files feature"
+---
+
+# Tasks: Search in Files
+
+**Input**: Design documents from `specs/026-search-in-files/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/operations.md, quickstart.md, and checklists/requirements.md.
+
+**Tests**: The spec (SC-001 to SC-009) and plan.md D9 require tests. A failing-test task comes before each implementation task, and the implementation task depends on it. Each probe comes before the tasks that depend on it. No test passes by default.
+
+**Organization**: The phases follow the work packages of plan.md "Phases": Phase 1 is WP0, and Phases 2 to 9 are WP1 to WP8. Story tasks carry `[USn]` labels.
+
+**Cross-feature dependencies**: WP4 needs the 013 group 2 layout of the History file-list row menu (013 WP5a) and the 014 "File tree" tab (014 WP5, WP6). WP5 needs the 005 blame view and the 014 reveal. WP6 needs the 012 app-folder override (`readAppFolder` in `tests/windows/installed-app.ts`). Each dependent task checks that its input exists in this branch first. When it is absent, the task stops and reports.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: The task touches different files from the other `[P]` tasks of its group and depends on no incomplete task of that group.
+- **[Story]**: The user story of spec.md (US1 to US5).
+- **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: Windows` needs the Windows reference host. `Local: package` needs a packaged build. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. Cloud sessions do not run these tasks. A skip never counts as a pass.
+- **Earlier specs**: T002 holds the only edits of `specs/002-full-history/` to `specs/014-file-history-tree/` and `docs/project-brief.md`.
+- **Portability**: Shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
+
+## Harness and tick rules
+
+- The 001 "Test harness rules" stay in force: `printOrigin`, one control mutation per verification, Git through `tests/git/git-binary.ts`, capability skips, `tests/groups.json`, `OBSERVATION` lines, owned fixture roots, and the source headers.
+- Every Git test uses an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`. No test touches a real repository, the user's configuration, or a real distro user's files.
+- Oracle (plan.md D9): Git's own `git grep -z -n --column -I` with the same scope, text, and options, run directly in the fixture. Tests compare path bytes, line, column, and line bytes.
+- A test that asserts a refusal asserts its code and reason, never a message text (spec SC-009).
+- `tests/groups.json` is shared. Only T030 edits it, and it is never `[P]`.
+- A probe task has no implementation. It prints `OBSERVATION <task ID>: <probe> <result>` with the Git, Windows, Bun, or distro version.
+- App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder. Packaged runs use an app-folder copy under `%LOCALAPPDATA%`. No task installs, replaces, or uninstalls the installed package. The dry-run `ORIGIN` must name the `ARBARETO_APP_DIR` copy, else the task stops.
+- Every process wait has a timeout. Leftover processes are ended by PID.
+- A task is ticked only after a green run that verifies it, with `ORIGIN` lines in the checkout under test.
+- Destructive-operation safeguards: 026 has no destructive operation (plan.md N-2). No confirmation task exists. The read safeguards are Cancel with no leftover process (T018), the late-response rule (T025), and the stale-line check (T021, T034).
+
+---
+
+## Phase 1: WP0 — plan documents, doc notes, mockup, and budgets
+
+**Agent**: orchestrator-dispatched implementer (T001 to T003); frontend-implementer with the `arbareto-ux` skill, no code (T004); the main session presents the budgets and the user fixes them (T005).
+
+- [x] T001 Write `specs/026-search-in-files/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, `checklists/requirements.md`, and this file. Depends on nothing. Done 2026-12-10, uncommitted in the working tree.
+- [ ] T002 After 014 task T004 lands (it appends "Ctrl+Shift+F stays reserved" to 013), append "Superseded in part by 026 (2026-12-10): …" at the end of each line of spec.md "Supersedes", after any other note: 002 Scope Boundaries (content filters) and FR-040; 004 FR-118; 005 FR-053, FR-054, and FR-056; 010 FR-011; 012 FR-022 and FR-045; 013 Scope Boundaries, FR-050, plan D11 `commitFileList` reserved keys, and tasks T050; 014 Scope Boundaries, FR-024, and FR-026; `docs/project-brief.md` "File archaeology" row. Find each line by its FR, section, or task ID first. Each cite is a rule line, never a heading. Depends on T001.
+- [ ] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
+- [ ] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
+- [ ] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005, and the approval with its date in research.md. Depends on T001. Blocks T006 and every measurement.
+
+---
+
+## Phase 2: WP1 — contracts, parser, probe, and argv
+
+**Agent**: implementer. Depends on T005.
+
+### Probes (write first)
+
+- [ ] T010 [P] Write `tests/git/file-search-facts.test.ts`: record each **experiment** fact of research.md R2 and R3 again as a test on the host Git: the `-z` record form, the `<oid>:` name prefix, CR kept, NUL after 8,000 bytes, binary text without `-I`, `color.grep=always`, `submodule.recurse=true` with `--untracked` (exit 128), `grep.patternType=perl` with `-F`, the `\E` defect (`a\Eb` missed, `a\E` false match), the `-F -i` folding cases, `-E` byte matching, `-P` matching, an invalid `-P` exit 128, the deleted-file silence, and the per-file output order with several threads. `Local: Windows`.
+- [ ] T011 [P] Probe: a blobless partial clone (`--filter=blob:none`) with `--no-lazy-fetch`: run a commit search over a missing blob. Print the exit code, the record count, and whether stderr is empty. Record the result in research.md R4 and close its **unverified** mark. `Local: Windows`.
+- [ ] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
+
+### Tests (write first)
+
+- [ ] T006 [P] Write failing tests in `tests/contracts/file-search.test.ts` for the `searchFiles` and `readWorkingFile` schemas of data-model §1, §3, and §6: the text bounds and refusal reasons (empty, 1,025 bytes, LF, CR, NUL, backslash-E in fixed mode, backslash-E allowed in regex mode), `includeUntracked` with a commit scope, the `probeOnly` form, and unknown fields.
+- [ ] T008 [P] Write failing parser vectors under `tests/vectors/` and `tests/git/grep-parser.test.ts` (plan.md D2): paths with `:`, LF, leading `-`, and spaces; CRLF; NUL inside a line; a 70,000-byte line cut at 1,024 with `shortened`; each field split across frames; a wrong `<oid>:` prefix, a zero line, a non-decimal column, and a stream that ends inside a record give `MALFORMED_GIT_OUTPUT`.
+- [ ] T012 [P] Write failing tests in `tests/git/grep-probe.test.ts`: the probe stream imports into an empty bare repository; each fixed case and the regex case gives its contract record; a doctored expected record turns the probe to `fail`; the probe folder is gone afterwards.
+- [ ] T015 [P] Write failing tests in `tests/git/grep-args.test.ts` for `grepArgs` (plan.md D1): the exact argv for each scope, mode, and option; `-e` before the text; the full OID; `LC_ALL=C.UTF-8`. Add the hostile configuration fixture of plan.md D9 item 3 and compare its results with a clean fixture. Add a `core.fsmonitor` canary, a `filter.<x>.clean` and `smudge` canary, and a `diff.<x>.textconv` canary for both scopes: no canary runs after the trust approval path refuses, and the textconv canary never runs (spec FR-006).
+
+### Implementation
+
+- [ ] T007 Add the schemas and error codes to `src/contracts/operations.ts` and `src/contracts/errors.ts`. Depends on T006.
+- [ ] T009 Implement `src/git-service/grep-parser.ts`. Depends on T008.
+- [ ] T013 Implement `src/contracts/grep-probe.ts` and the probe run in `src/git-service/file-search.ts`, on the `matching-probe.ts` pattern. Depends on T012, T010.
+- [ ] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
+
+---
+
+## Phase 3: WP2 — search service, bounds, Cancel, and trust
+
+**Agent**: implementer. Depends on T007, T009, T013, T016.
+
+### Tests (write first)
+
+- [ ] T017 [P] [US1] [US2] [US4] Write failing oracle tests in `tests/git/file-search.test.ts` (spec SC-001, SC-002), and build fixture T100K for plan.md B2 and B3: commit search; working tree with changed, staged, deleted, untracked, and ignored files, with and without `--untracked`; a submodule; special paths; binary files; CRLF; long lines; the case fixture; regex mode; no match.
+- [ ] T018 [P] Write failing tests in `tests/git/file-search-bounds.test.ts` (spec FR-014, FR-019, SC-004): 10,001 matches, 65 MiB of output, a result over 8 MiB with long paths, Cancel, and the deadline. Each checks the kept count, the reason, and no Git process 5 s later.
+- [ ] T019 [P] Write failing tests in `tests/git/file-search-outcome.test.ts` (spec FR-015, FR-016, research R4): each outcome row, stderr with exit 0 and 1, stderr above 4 KiB, an invalid regex with exit 128, the probe refusals, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, the working-tree search in an untrusted repository with `core.fsmonitor` set (refused before Git starts), and service logs that hold no search text, line text, or file content (spec FR-028).
+- [ ] T021 [P] [US3] Write failing tests in `tests/git/working-file.test.ts` (contract Δ2): `same`, `changed`, `beyond`, a shortened line, a link, a path through a linked folder or a junction, a missing file, a path outside the work tree, a file above 4 MiB, and above 100,000 lines.
+
+### Implementation
+
+- [ ] T020 Implement `searchFiles` in `src/git-service/file-search.ts` and register it in `src/git-service/operations.ts`. Depends on T017, T018, T019.
+- [ ] T022 Implement `readWorkingFile` in `src/git-service/working-file.ts`, with the WSL route of `wsl-files.ts`. Depends on T021.
+- [ ] T023 Control mutations (plan.md D9 item 8), one at a time, each with a red run and a restore: drop `-I`, drop `--no-color`, drop `--no-recurse-submodules`, split the name at `:`, remove the `\E` refusal, skip the trust gate, and skip the `changed` compare. Record each red test name in research.md. Depends on T020, T022.
+
+---
+
+## Phase 4: WP3 — Rust shell
+
+- [ ] T024 Add command wrappers for `searchFiles` and `readWorkingFile` in `src-tauri/src/` on the 014 `readTree` pattern, and regenerate the schema export. `Local: Rust`. Depends on T007.
+
+---
+
+## Phase 5: WP4 — search view and keys
+
+**Agent**: frontend-implementer with `arbareto-ux`, `vercel-react-best-practices`, and `web-design-guidelines`. Depends on T004, T024.
+
+### Tests (write first; do not edit `tests/groups.json` except in T030)
+
+- [ ] T025 [P] [US1] [US2] [US4] Write failing DOM tests in `tests/contracts/search-view.test.tsx`: each plan.md D8 state and D7 text; the options and the scope picker; the field refusals; the summary count is not final while running; the late response of an older search changes nothing; the results list is one Tab stop with roving focus; group expand and collapse; accessible names and tooltips.
+- [ ] T026 [P] [US1] Write failing tests in `tests/contracts/shortcuts-026.test.ts`: Ctrl+Shift+F opens the view on each non-editable History focus and does nothing in an editable field or during a composition; Enter in the field during a composition starts no search; Escape cancels a running search in the field and returns to History outside it; F3 and Shift+F3 move between match rows; B and D act only in the results list; "Find in files…" shows in the 013 group 2 slot and in the commit row menu.
+
+### Implementation
+
+- [ ] T027 Implement `src/frontend/state/file-search.ts`. Depends on T025.
+- [ ] T028 Implement `src/frontend/history/SearchView.tsx` and its place in `HistoryView.tsx`, as `BlameView` replaces the History list. Depends on T025, T027.
+- [ ] T029 Add Ctrl+Shift+F, B, D, and F3 in the results scope to `src/frontend/keyboard/shortcuts.ts`, and the menu items. Remove Ctrl+Shift+F from the 013 reserved keys. Depends on T026, T028.
+- [ ] T030 Add the 026 test files to `tests/groups.json`. Not `[P]`. Depends on T025, T026.
+
+---
+
+## Phase 6: WP5 — opening matches
+
+**Agent**: frontend-implementer. Depends on T029.
+
+- [ ] T031 [P] [US3] Write failing tests in `tests/contracts/search-targets.test.tsx` and `tests/git/search-targets.test.ts` (spec FR-020 to FR-025, SC-007): a commit match reveals the file in the File tree and marks the line; B opens blame at the line and Back returns with the match selected; D selects the changed file and scrolls to the hunk with the new-side line; D unavailable reasons; a working-tree match shows the "Working file" pane; the changed-line notice; Blame unavailable for the working tree; D opens the Commit view row; Copy path and Copy line; a non-UTF-8 path cannot open.
+- [ ] T032 Implement the commit targets (plan.md D5) in `SearchView.tsx`, `CommitChanges.tsx`, and `BlameView` (scroll to `line`). Depends on T031.
+- [ ] T033 Implement the working-tree targets (plan.md D5). Depends on T031, T022.
+- [ ] T034 Control mutation: compare the line bytes always as `same` in the renderer path, then restore. T031 must turn red. Depends on T032, T033.
+
+---
+
+## Phase 7: WP6 — packaged tests and budgets
+
+**Agent**: implementer writes; scout runs. `Local: Windows`, `Local: package`. Depends on T034 and the 012 app-folder override.
+
+- [ ] T035 [P] [US1] [US3] [US4] Write `tests/windows/file-search-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: Ctrl+Shift+F delivery to the page (`keydown`, `ctrlKey`, `shiftKey`, `repeat` false) on each focus scope of plan.md D7a; the IME record of constitution 4.1.0 VI for Ctrl+Shift+F on each D7a scope, and for B, D, F3, and Shift+F3 on the results list (`Input.imeSetComposition` starts no composition, keys arrive with `isComposing` false, the engine source cited); the menu items by right click, Shift+F10, and the Menu key; the search, Cancel, and targets on a fixture.
+- [ ] T036 [US1] Packaged IME evidence for Enter and Escape in the editable text field (constitution 4.1.0 VI, full rule): guard tests that Enter during a composition starts no search and Escape during a composition cancels nothing, a control mutation that removes each guard and turns its test red, and the CDP record. Depends on T035.
+- [ ] T037 Check the T035 record against constitution 4.1.0 VI. Record "OBSERVATION T037: IME record meets VI 4.1.0" in research.md R7, or name the missing part and stop. Depends on T035.
+- [ ] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
+- [ ] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
+
+---
+
+## Phase 8: WP7 — WSL
+
+**Agent**: implementer. `Local: WSL`, alone on the host. Depends on T020, T022, T014.
+
+- [ ] T040 [US5] Write `tests/wsl/file-search-wsl.test.ts` in `Ubuntu-26.04` (spec SC-008): the T017 and T021 fixtures with the oracle inside the distro, a path with LF and `:`, an executable file, and a link.
+
+---
+
+## Phase 9: WP8 — review, qualification runs, converge, and analyze
+
+- [ ] T041 Independent review: dispatch `reviewer` on the WP1 to WP7 diff. It runs `ponytail-review`, a manual correctness, security, and heuristics review, and `web-design-guidelines` for the UI diff. Explicit scrutiny: the argv against repository configuration, the record parser, the outcome table, the trust gate, and that no outcome rests on message text. Record the findings in research.md.
+- [ ] T042 Packaged run through the app-folder override: `bun run build:service`, `bun run package`, copy the app folder, set `ARBARETO_APP_DIR`, and run `bun run test:windows` for the T035 and T039 files and the 005, 013, and 014 packaged tests. Each run prints `ORIGIN` with the SHA-256. Depends on T041.
+- [ ] T043 WSL run: the T040 file and the 002, 005, and 014 WSL suites, alone on the host. Record the results in research.md. Depends on T041. Agent: scout.
+- [ ] T044 Run `/speckit-converge` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Depends on T042, T043.
+- [ ] T045 Run `/speckit-analyze` for 026 with the same variables. Fix every CRITICAL and HIGH finding. Depends on T044.
+
+---
+
+## Dependencies and parallel work
+
+- WP0 → WP1 → WP2 → WP3 → WP4 → WP5 → WP6 → WP8. WP7 runs after WP2 and before WP8.
+- T004 (mockup) gates every UI task (T025 to T034). T005 (budgets) gates WP1 and every measurement.
+- Inside each "Tests" group, `[P]` tasks run in parallel. Implementation tasks run one at a time.
+
+## Requirement coverage
+
+| Requirement | Tasks |
+|---|---|
+| FR-001, FR-002 | T026, T029, T035 |
+| FR-003 | T025, T028 |
+| FR-004 to FR-006 | T010, T015, T016, T017, T019, T023 |
+| FR-007 to FR-010 | T006, T010, T012, T013, T014, T017, T019 |
+| FR-011 | T025, T026, T036 |
+| FR-012, FR-013 | T008, T009, T017, T025 |
+| FR-014 | T018, T020 |
+| FR-015, FR-016 | T011, T019, T020 |
+| FR-017 to FR-019 | T018, T025, T026, T027 |
+| FR-020 to FR-025 | T021, T022, T031 to T034 |
+| FR-026 | T014, T022, T040, T043 |
+| FR-027 | T039 |
+| FR-028 | T019 (log check), T041 |
+| FR-029 | T025, T035 |
+| SC-001 | T017 |
+| SC-002 | T010, T014, T017 |
+| SC-003 | T006, T019 |
+| SC-004 | T018 |
+| SC-005 | T005, T038, T039 |
+| SC-006 | T025, T035 |
+| SC-007 | T031 |
+| SC-008 | T040, T043 |
+| SC-009 | T041 |
+
+## Implementation strategy
+
+- MVP: US1 (commit search) with the File tree target. Then US2, US3, US4, US5.
+- Each work package ends with its tests green and its control mutations red, then the next starts.

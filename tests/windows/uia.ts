@@ -150,6 +150,8 @@ const SLOT = {
   Toggle: 3,
   // IUIAutomationWindowPattern
   Close: 3,
+  SetWindowVisualState: 5,
+  get_CurrentWindowVisualState: 10,
   // IUIAutomationScrollPattern
   get_CurrentVerticalScrollPercent: 6,
   // IUIAutomationTextPattern
@@ -494,6 +496,19 @@ export function collapse(element: Element): void {
 
 export function closeWindow(element: Element): void {
   withPattern(element, UIA_WindowPatternId, IID_IUIAutomationWindowPattern, "Window", (self) => hr("Close", slotCall(self, SLOT.Close, [], [])));
+}
+
+// `UIAutomationCore.h` enum WindowVisualState.
+export const WindowVisualState = { Normal: 0, Maximized: 1, Minimized: 2 } as const;
+
+export function setWindowVisualState(element: Element, state: number): void {
+  withPattern(element, UIA_WindowPatternId, IID_IUIAutomationWindowPattern, "Window", (self) => hr("SetWindowVisualState", slotCall(self, SLOT.SetWindowVisualState, [i32], [state])));
+}
+
+export function windowVisualState(element: Element): number {
+  const value = new Int32Array(1);
+  withPattern(element, UIA_WindowPatternId, IID_IUIAutomationWindowPattern, "Window", (self) => hr("get_CurrentWindowVisualState", slotCall(self, SLOT.get_CurrentWindowVisualState, [P], [ptr(value)])));
+  return value[0]!;
 }
 
 export function focus(element: Element): void {

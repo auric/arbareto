@@ -303,8 +303,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   const uia = <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T) => use(find(pid, name, MAX_WAIT_MS, type), body);
 
   type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog };
-  // CDP `Network.enable` keeps response bodies in a bounded buffer. A 10,000-file reply outgrows the default (revert-perf.test.ts).
-  const NETWORK_BUFFERS = { maxTotalBufferSize: 512 * MIB, maxResourceBufferSize: 256 * MIB };
+  // CDP `Network.enable` keeps response bodies in a bounded buffer. A 10,000-file reply outgrows the default. The bounds are the 32/16 MiB of revert-perf.test.ts (008 T072).
+  const NETWORK_BUFFERS = { maxTotalBufferSize: 32 * MIB, maxResourceBufferSize: 16 * MIB };
   // WebView2 keeps one inspector entry per request until `Network.disable` (research.md R7 "T046 harness faults"). Call it only between cycles: the test reads no body of an earlier cycle.
   async function freshNetwork(s: Session): Promise<void> {
     await s.c.send("Network.disable");

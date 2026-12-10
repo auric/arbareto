@@ -10,7 +10,7 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
-import { A, B, C, TOKEN, keyMenu, menu, menuName, menuWorld, option, popover } from "./commit-menu-fake";
+import { A, B, C, TOKEN, keyMenu, menu, menuName, menuWorld, option, popover, rightClick } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, itemLabel, menuItem, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -18,6 +18,7 @@ printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/CommitChanges.tsx", import.meta.dir);
 printOrigin("../../src/frontend/stash/StashDetails.tsx", import.meta.dir);
+printOrigin("../../src/frontend/stash/StashesGroup.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
@@ -237,6 +238,100 @@ describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
     await press(stashList(), "Enter");
     expect(menu() === null).toBe(true);
     expect(sent(double, "reviewWorkbench").length).toBe(0);
+  });
+
+  // T108 (plan.md D10): the virtual list. The sizing pattern of `references-sidebar.test.tsx` "virtual tree": `stubLayout` sizes the `data-references-scroll` element.
+  describe("virtual list (T108)", () => {
+    // happy-dom has no layout, so its rects ignore the scroll position. A browser moves the list rect up by the scroll offset.
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    beforeAll(() => {
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        const scroll = this.getAttribute("role") === "listbox" ? this.closest<HTMLElement>("[data-references-scroll]") : null;
+        return scroll === null ? rect.call(this) : new DOMRect(0, -scroll.scrollTop, 0, 0);
+      };
+    });
+    afterAll(() => void (HTMLElement.prototype.getBoundingClientRect = rect));
+
+    const oidAt = (position: number) => position.toString(16).padStart(40, "c");
+    const many = (n: number) => Array.from({ length: n }, (_, position) => entry(oidAt(position), position, `Entry ${position}`, [A, I0]));
+    const selectorOf = (name: string | null) => (name ?? "").split(", ")[0]!;
+    const mounted = (selector: string) => rows().some((r) => selectorOf(r.getAttribute("aria-label")) === selector);
+    /** `aria-activedescendant` names a mounted `option` of the list. */
+    function activeOption(): string {
+      const id = stashList().getAttribute("aria-activedescendant") ?? "";
+      const element = document.getElementById(id);
+      if (element === null || element.getAttribute("role") !== "option" || !stashList().contains(element)) throw new Error(`aria-activedescendant "${id}" names no mounted option`);
+      return selectorOf(element.getAttribute("aria-label"));
+    }
+    const scroller = () => stashList().closest<HTMLElement>("[data-references-scroll]")!;
+
+    test("with 200 entries, every row renders (T108)", async () => {
+      await focusedList(stashWorld(many(200)));
+      expect(groupHeading().getAttribute("aria-label")).toBe("Stashes, 200");
+      expect(rows().length).toBe(200);
+      expect(activeOption()).toBe("stash@{0}");
+    });
+
+    test("with 201 entries, the list is virtual (T108)", async () => {
+      await focusedList(stashWorld(many(201)));
+      expect(rows().length < 201).toBe(true);
+      expect(activeOption()).toBe("stash@{0}");
+    });
+
+    test("with 10,000 entries, the DOM holds fewer rows than the list, and the roles and the Tab stop stay (T108)", async () => {
+      await focusedList(stashWorld(many(10_000)));
+      expect(groupHeading().getAttribute("aria-label")).toBe("Stashes, 10000");
+      const count = rows().length;
+      expect(count > 0 && count < 100).toBe(true);
+      expect(stashList().tabIndex).toBe(0);
+      expect(rows().every((r) => r.getAttribute("tabindex") !== "0")).toBe(true);
+      expect(activeOption()).toBe("stash@{0}");
+      expect(selectedRows().map(selectorOf)).toEqual(["stash@{0}"]);
+      expect(mounted("stash@{9999}")).toBe(false);
+    });
+
+    test("End and Home move the active row across unmounted rows, scroll it in, and keep it mounted (T108)", async () => {
+      await focusedList(stashWorld(many(10_000)));
+      await press(stashList(), "End");
+      expect(activeOption()).toBe("stash@{9999}");
+      expect([stashRow("stash@{9999}").getAttribute("aria-posinset"), stashRow("stash@{9999}").getAttribute("aria-setsize")]).toEqual(["10000", "10000"]);
+      // The window moved: the neighbor of the last row is mounted and the first row is not.
+      expect([mounted("stash@{9998}"), mounted("stash@{0}")]).toEqual([true, false]);
+      await press(stashList(), "ArrowUp");
+      expect(activeOption()).toBe("stash@{9998}");
+      await press(stashList(), "Home");
+      expect(activeOption()).toBe("stash@{0}");
+      expect([mounted("stash@{1}"), mounted("stash@{9998}")]).toEqual([true, false]);
+      await press(stashList(), "ArrowDown");
+      expect(activeOption()).toBe("stash@{1}");
+      expect(selectedRows().map(selectorOf)).toEqual(["stash@{1}"]);
+    });
+
+    test("the active row stays mounted when the list scrolls away from it (T108)", async () => {
+      await focusedList(stashWorld(many(10_000)));
+      await press(stashList(), "End");
+      expect(activeOption()).toBe("stash@{9999}");
+      await act(async () => scroller().scrollTo({ top: 0 }));
+      await settle();
+      expect(mounted("stash@{0}")).toBe(true);
+      expect(activeOption()).toBe("stash@{9999}");
+      expect(rows().length < 100).toBe(true);
+    });
+
+    test("the menu and Delete of a virtual row target its entry by OID (T108)", async () => {
+      const double = await focusedList(stashWorld(many(10_000)));
+      await press(stashList(), "End");
+      await press(stashList(), "ArrowUp");
+      await press(stashList(), "F10", { shiftKey: true });
+      expect(menuName()).toBe("stash@{9998}");
+      await press(document.activeElement!, "Escape");
+      await act(async () => stashList().focus());
+      await press(stashList(), "Delete");
+      expect(sent(double, "reviewWorkbench").filter((p) => p.action === "stash-drop")).toEqual([{ action: "stash-drop", stash: oidAt(9998) }]);
+      await rightClick(stashRow("stash@{9995}"));
+      expect(menuName()).toBe("stash@{9995}");
+      expect(activeOption()).toBe("stash@{9995}");
+    });
   });
 });
 

@@ -3,8 +3,9 @@
 
 import { Archive02Icon, ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 // Type-only imports keep zod out of the renderer bundle.
-import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { z } from "zod";
 import type { ReadStashesResult } from "../../contracts/envelope";
 import { relativeDate } from "../blame/blame-time";
@@ -15,7 +16,10 @@ import { LOCAL_DATE } from "../history/CommitDetails";
 import { GROUP } from "./texts";
 
 // Feature 015 spec FR-001, FR-002, FR-034, plan.md D10 "Stashes group", M5, M7, M9: the sidebar Stashes group.
-// shortcut: plain rows, at most REFLOG_SCAN_ENTRIES (10,000). Virtualize like `ReferencesSidebar.tsx` if R15 misses budget B7 (plan.md D10).
+// Plan.md D10 (T108): plain rows up to this count, as `ReferencesSidebar.tsx` does. TanStack Virtual takes larger lists.
+const VIRTUAL_MIN = 200;
+// The sidebar scroll element: the References scroller, or the constrained References section. Exactly one ancestor carries the mark.
+const SCROLL_MARK = "[data-references-scroll]";
 
 export type StashEntry = Extract<z.infer<typeof ReadStashesResult>, { entries: unknown }>["entries"][number];
 /** The last `readStashes` result that the group shows (data-model §10), or the code of a failed read (`OUTPUT_LIMIT` gives its reason). Task T059 fills it (plan.md D3). */
@@ -63,12 +67,58 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
   const at = indexOf(entries, active);
   const rowId = (index: number) => `${ids.row}-${index}`;
   const now = Date.now();
+  const listbox = useRef<HTMLDivElement>(null);
+  // The listbox offset inside the scroll element (TanStack Virtual `scrollMargin`).
+  const [margin, setMargin] = useState(0);
+  const virtual = expanded && entries.length > VIRTUAL_MIN;
+  const scrollElement = () => listbox.current?.closest<HTMLElement>(SCROLL_MARK) ?? null;
+
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    enabled: virtual,
+    getScrollElement: scrollElement,
+    scrollMargin: margin,
+    estimateSize: () => rowHeight,
+    getItemKey: (i) => entries[i]!.position,
+    overscan: 8,
+    // Without a measured scroll element the range is empty. One row height gives the active row a range on the first render.
+    initialRect: { width: 0, height: rowHeight },
+    // React 19 refuses a flushSync from a layout effect.
+    useFlushSync: false,
+    // `aria-activedescendant` must name a mounted option.
+    rangeExtractor: (range) => {
+      const shownRange = defaultRangeExtractor(range);
+      return shownRange.includes(at) ? shownRange : [...shownRange, at].sort((a, b) => a - b);
+    },
+  });
+
+  function measure() {
+    const element = scrollElement();
+    if (element === null || listbox.current === null) return;
+    setMargin(listbox.current.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop);
+  }
+  useLayoutEffect(() => {
+    if (virtual) measure();
+  });
+  // The groups above this list change height without a render of this group. Their resize moves the list inside the scroll element.
+  useLayoutEffect(() => {
+    const element = scrollElement();
+    if (!virtual || element === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    for (let node: Element | null = listbox.current; node !== null && node !== element; node = node.parentElement) for (let above = node.previousElementSibling; above !== null; above = above.previousElementSibling) observer.observe(above);
+    return () => observer.disconnect();
+  }, [virtual]);
 
   function select(index: number) {
     const entry = entries[index];
     if (entry === undefined) return;
     setActive({ oid: entry.oid, position: entry.position });
     onSelect?.(entry);
+  }
+  // A key move scrolls the target row in at once, as `ReferencesSidebar.tsx` does.
+  function selectByKey(index: number) {
+    select(index);
+    if (virtual) virtualizer.scrollToIndex(index);
   }
   function openMenu(index: number, byKey: boolean) {
     const anchor = document.getElementById(rowId(index));
@@ -86,10 +136,10 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
     if (event.shiftKey) return;
     // M5: Enter does nothing. The menu holds the actions.
     const moves: Record<string, () => void> = {
-      ArrowDown: () => select(Math.min(entries.length - 1, at + 1)),
-      ArrowUp: () => select(Math.max(0, at - 1)),
-      Home: () => select(0),
-      End: () => select(entries.length - 1),
+      ArrowDown: () => selectByKey(Math.min(entries.length - 1, at + 1)),
+      ArrowUp: () => selectByKey(Math.max(0, at - 1)),
+      Home: () => selectByKey(0),
+      End: () => selectByKey(entries.length - 1),
       Delete: () => onDrop?.(entries[at]!),
     };
     const move = moves[event.key];
@@ -97,6 +147,48 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
     event.preventDefault();
     move();
   }
+
+  const rowView = (index: number, place?: CSSProperties) => {
+    const entry = entries[index]!;
+    const date = absoluteDate(entry.time);
+    const name = GROUP.rowName(entry.selector, entry.message, entry.oid, date);
+    return (
+      // An OID can show more than once (data-model §2). The position is unique.
+      <Tooltip key={entry.position}>
+        <TooltipTrigger
+          id={rowId(index)}
+          render={
+            <div
+              role="option"
+              aria-selected={index === at}
+              aria-label={name}
+              // A virtual list mounts a window of its options, so each option states its place in the whole list.
+              aria-posinset={virtual ? index + 1 : undefined}
+              aria-setsize={virtual ? entries.length : undefined}
+              className={`list-row flex min-w-0 items-center gap-1 pr-2 pl-4 ${index === at ? "bg-hover-fill" : ""}`}
+              style={{ height: rowHeight, ...place }}
+              onClick={() => select(index)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                select(index);
+                openMenu(index, false);
+              }}
+            />
+          }
+        >
+          <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-muted-text" />
+          <span className="shrink-0 font-mono">{entry.selector}</span>
+          <span className="min-w-0 flex-1 truncate">{entry.message}</span>
+          <span className="shrink-0 text-muted-text">{relativeDate(entry.time, now)}</span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <span className="block">{entry.message}</span>
+          <span className="block font-mono">{entry.oid}</span>
+          <span className="block">{date}</span>
+        </TooltipContent>
+      </Tooltip>
+    );
+  };
 
   const count = list === null || !("entries" in list) ? null : list.entries.length;
   return (
@@ -126,44 +218,14 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
         <p className="px-2 text-muted-text">{GROUP.empty}</p>
       ) : (
         <>
-          <div role="listbox" aria-labelledby={ids.heading} tabIndex={0} aria-activedescendant={rowId(at)} className="flex flex-col" onKeyDown={onKeyDown}>
-            {entries.map((entry, index) => {
-              const date = absoluteDate(entry.time);
-              const name = GROUP.rowName(entry.selector, entry.message, entry.oid, date);
-              return (
-                // An OID can show more than once (data-model §2). The position is unique.
-                <Tooltip key={entry.position}>
-                  <TooltipTrigger
-                    id={rowId(index)}
-                    render={
-                      <div
-                        role="option"
-                        aria-selected={index === at}
-                        aria-label={name}
-                        className={`list-row flex min-w-0 items-center gap-1 pr-2 pl-4 ${index === at ? "bg-hover-fill" : ""}`}
-                        style={{ height: rowHeight }}
-                        onClick={() => select(index)}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          select(index);
-                          openMenu(index, false);
-                        }}
-                      />
-                    }
-                  >
-                    <HugeiconsIcon icon={Archive02Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 text-muted-text" />
-                    <span className="shrink-0 font-mono">{entry.selector}</span>
-                    <span className="min-w-0 flex-1 truncate">{entry.message}</span>
-                    <span className="shrink-0 text-muted-text">{relativeDate(entry.time, now)}</span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <span className="block">{entry.message}</span>
-                    <span className="block font-mono">{entry.oid}</span>
-                    <span className="block">{date}</span>
-                  </TooltipContent>
-                </Tooltip>
-              );
-            })}
+          <div ref={listbox} role="listbox" aria-labelledby={ids.heading} tabIndex={0} aria-activedescendant={rowId(at)} className="flex flex-col" onKeyDown={onKeyDown}>
+            {virtual ? (
+              <div role="presentation" className="relative" style={{ height: virtualizer.getTotalSize() }}>
+                {virtualizer.getVirtualItems().map((item) => rowView(item.index, { position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${item.start - margin}px)` }))}
+              </div>
+            ) : (
+              entries.map((_, index) => rowView(index))
+            )}
           </div>
           {list.complete ? null : <p className="px-2 text-muted-text">{GROUP.limit}</p>}
         </>

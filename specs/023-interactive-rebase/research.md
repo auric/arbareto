@@ -1,0 +1,166 @@
+# Research: Interactive Rebase
+
+**Feature**: `specs/023-interactive-rebase` | **Date**: 2026-12-10 | **Plan**: [plan.md](plan.md)
+
+## R0 Sources and fact marks
+
+- Git source and documentation at tag `v2.56.0` (`git ls-remote` of github.com/git/git, 2026-12-10). Files: `sequencer.c`, `sequencer.h`, `rebase-interactive.c`, `builtin/rebase.c`, `builtin/commit.c`, `editor.c`, `run-command.c`, `wt-status.c`, `compat/mingw.c`, `contrib/completion/git-prompt.sh`, `Documentation/git-rebase.adoc`, `git-var.adoc`, `git-status.adoc`, `git-merge-base.adoc`, `revisions.adoc`, `config/rebase.adoc`, `config/sequencer.adoc`. A local scratch copy holds them. Line numbers below are for `v2.56.0`.
+- Reference host: Git for Windows 2.56.0.windows.2. WSL: `Ubuntu-26.04` with Git 2.55 (the Git floor, `MINIMUM_GIT_VERSION`).
+- Marks: **documented** (Git manual page), **stable** (source fact that Git's own `wt-status.c` or the shipped `git-prompt.sh` also reads, so a change breaks Git's own output), **internal** (source fact with no second reader), **probe** (the P-number in R15 must confirm it before code depends on it).
+- Specs: 003 plan D7 and research R4, R18; 004 plan D6 and FR-024 to FR-028; 010 FR-010 to FR-015; 012.
+
+## R1 Rebase state facts: what the app reads
+
+Every row is a fact for the merge backend, which `--interactive` always uses. The path of each file comes from `rev-parse --path-format=absolute --git-path <name>`, never from a `.git` directory guess (constitution III).
+
+| Fact | Content | Mark | Writer and readers | Use in 023 |
+|---|---|---|---|---|
+| `rebase-merge/` exists | directory | stable | `builtin/rebase.c` `init_basic_state` (:271); `wt-status.c` `wt_status_check_rebase` (:1847); `git-prompt.sh` (:511) | 001 marker, state `rebasing` (existing) |
+| `rebase-merge/head-name` | `refs/heads/<name>` or `detached HEAD`, then LF | stable | `sequencer.c` `write_basic_state` (:3379); `wt-status.c` (:1870); `git-prompt.sh` (:512) | program check (D6), band text |
+| `rebase-merge/onto` | full object ID, LF | stable | `write_basic_state`; `wt-status.c` (:1871) | program check (D6) |
+| `rebase-merge/orig-head` | full object ID, LF | stable | `write_basic_state`; `wt-status.c` `split_commit_in_progress` (:1355) | program check (D6) |
+| `rebase-merge/interactive` | empty | stable | `init_basic_state`, for every merge-backend rebase (003 R18) | none: it decides nothing |
+| `rebase-merge/git-rebase-todo` | remaining todo lines | stable | `sequencer.c` `save_todo` (:3692); `wt-status.c` `show_rebase_information` (:1532) | 003 exec check and digest (existing); the file that the sequence editor gets |
+| `rebase-merge/git-rebase-todo.backup` | Git's generated todo, full IDs | internal | `rebase-interactive.c` `edit_todo_list` (:106) writes it before the sequence editor starts | Rebase merges mode only (D6) |
+| `rebase-merge/done` | processed lines; the last line is the current command | stable | `save_todo` appends before each command runs (comment at `sequencer.c:93`); `wt-status.c` (:1542) | message mode key (D6), Edit stop (D8) |
+| `rebase-merge/msgnum`, `rebase-merge/end` | decimal step and total | stable | `sequencer.c` (:5151, :3063); `git-prompt.sh` (:513-514) | "Step n of m" |
+| `rebase-merge/amend` | object ID of HEAD that waits for an amend | stable (`wt-status.c:1354` reads it) | `intend_to_amend` from `error_with_patch` (:3857) | Edit stop (D8) |
+| `REBASE_HEAD` | ref to the stopped commit | documented (gitrevisions(7): "the commit at which the operation is currently stopped, either because of conflicts or an `edit` command") | `make_patch` (:3796) via `write_rebase_head` (:1713) | stopped commit in the band; 003 Skip (existing) |
+| porcelain v2 `# branch.oid`, `# branch.head` | HEAD ID, `(detached)` during a rebase | documented (git-status(1)) | `git status --porcelain=v2` | HEAD (existing 001 read) |
+| porcelain v2 `u` records | unmerged entries | documented | same | Conflict stop (D8) |
+| porcelain v2 `1`/`2` records, column Y | unstaged change of a tracked path | documented | same, with `--untracked-files=no --ignore-submodules=all` | Continue pre-check (D9) |
+| `rebase-merge/arbareto-plan` | the plan ID, LF | contract (app-defined) | the rebase editor program (D6); Git removes it with the directory (R12) | own-rebase marker (D5) |
+
+Not used, so their format is no dependency: `stopped-sha`, `message`, `message-squash`, `message-fixup`, `current-fixups`, `author-script`, `patch`, `rewritten-list`, `rewritten-pending`, `update-refs`, `dropped`, `squash-onto`, `autostash`, and the option files.
+
+Every file read is bounded (`REBASE_STATE_FILE_BYTES`, plan.md "Budgets"). A missing, oversized, or unparsable file gives no fact. The rule then refuses or omits the text that needs it. It never guesses.
+
+## R2 The editor protocol
+
+- git-var(1) (**documented**): "`GIT_SEQUENCE_EDITOR`: Text editor used to edit the 'todo' file while running `git rebase -i`. Like `GIT_EDITOR`, the value is meant to be interpreted by the shell when it is used. The order of preference is `$GIT_SEQUENCE_EDITOR`, then `sequence.editor` configuration value, and then the value of `git var GIT_EDITOR`." `GIT_EDITOR` comes before `core.editor`, `VISUAL`, and `EDITOR`. So the two environment values replace the user's editors without a configuration change.
+- `editor.c` `git_sequence_editor` (:48) and `git_editor` (:27) implement that order. `launch_specified_editor` (:60) starts nothing for the value `:`. Otherwise it appends the real path of the file as the last argument (`strbuf_realpath`), sets `use_shell`, and waits. A non-zero exit gives "there was a problem with the editor" and an error return. **internal**
+- `run-command.c` `prepare_shell_cmd` (:288): a value with a shell character runs as `sh -c '<value> "$@"' '<value>' <path>`. **internal**. On Windows, `compat/mingw.c` (:1933) finds `sh` as Git for Windows does for hooks.
+- Decision: the program is shell-owned. The Tauri shell writes `editor.sh` from its embedded contract text before each run (plan.md D13). Both values are constant texts of the `rebase` environment policy: `sh "$ARBARETO_REBASE_PLAN/editor.sh" todo` and `sh "$ARBARETO_REBASE_PLAN/editor.sh" message`. Only `ARBARETO_REBASE_PLAN` changes per run, and the shell validates it (plan.md D13). No text from the user, the repository, or the configuration enters the value (spec FR-031).
+- Alternatives rejected: the Tauri executable in a helper mode (WSL Git cannot run it without WSL interop and a path translation); the compiled Bun service in a helper mode (Git starts the editor in the repository, and constitution V forbids a service launch there); `GIT_EDITOR=:` for reword (Git then keeps the old message).
+
+## R3 A failed sequence editor changes nothing
+
+- `rebase-interactive.c` `edit_todo_list` (:106) returns -2 when `launch_sequence_editor` fails. **internal**
+- `sequencer.c` `complete_action` (:6689): for -2 it runs `apply_autostash` and `sequencer_remove_state` and returns -1. `checkout_onto` runs only after a successful edit. So HEAD, the branch, the index, and the working files stay unchanged, and the `rebase-merge` directory goes. **internal**, **probe P2**
+- The pre-rebase hook ran before. That is Git's own order for every rebase (`builtin/rebase.c` `cmd_rebase`).
+- Decision: the program exits non-zero on every mismatch (D6). The service learns the reason from the program's `result` file and confirms "no change" with fresh reads of HEAD, the branch ref, and the markers.
+- Rejected: `rebase.missingCommitsCheck=error`. Its failure returns -4, and `complete_action` then runs `checkout_onto` and leaves a rebase in progress at the base (`complete_action`, -4 branch).
+
+## R4 Todo grammar and Git's own rewrite of the todo
+
+- Commands (`sequencer.c` `todo_command_info`, :1822): `pick` `p`, `revert`, `edit` `e`, `reword` `r`, `fixup` `f`, `squash` `s`, `exec` `x`, `break` `b`, `label` `l`, `reset` `t`, `merge` `m`, `update-ref` `u`, `noop`, `drop` `d`. `fixup` takes `-C` or `-c`. git-rebase(1) documents the same list. **documented**
+- `todo_list_parse_insn_buffer` (:2913) ends a line at LF and drops a final CR. A Squash or a Fixup before the first command that is not `noop`, `drop`, or a comment is an error: "cannot 'squash' without a previous commit" (`fixup_okay`, `is_noop` at :1859). That error makes `edit_todo_list` return -4 (R3). So the editor refuses it before Start (spec FR-015). **internal**, **probe P4**
+- `complete_action` writes the edited todo back with `todo_list_write_to_file(..., flags & ~TODO_LIST_SHORTEN_IDS)` (`todo_list_to_strbuf`, :6442). Each line gets the command name, or its one-letter form when `rebase.abbreviateCommands` is true (`TODO_LIST_ABBREVIATE_CMDS`, `builtin/rebase.c:352`, `sequencer.c:6464`), then ` -C` or ` -c` for a flagged fixup, the full object ID, and the rest of the line. So `done` lines of an app rebase have the form `<command or letter> [-C ]<full ID>`. The program and plan.md D8 accept both forms. **internal**, **probe P5** (run with `rebase.abbreviateCommands` true and false)
+- A todo line needs no subject. The app writes `<command> <full ID>` lines without a subject. **probe P4**
+
+## R5 The commit list equals Git's walk
+
+- `builtin/rebase.c` `get_revision_ranges` (:244) gives `<base>...<orig-head>`. `sequencer_make_script` (:6287) walks it with `right_only`, `cherry_mark`, `reverse`, `topo_order`, and `max_parents = 1` without `--rebase-merges`. It skips a PATCHSAME commit that is not empty. `keep_empty` is on (`builtin/rebase.c` :143), so a commit that starts empty stays as `pick <id> # <subject> # empty`. **internal**
+- The base is an ancestor of HEAD (`merge-base --is-ancestor`, R10). So the left side of `<base>...<orig-head>` is empty, and no commit is PATCHSAME. The commit set is `<base>..HEAD`.
+- Without merges in the range, that set is a chain, so its order is unique. The app reads it with `rev-list --reverse --topo-order <base>..<head>` and refuses a range with merges unless Rebase merges is selected (`rev-list --count --min-parents=2 <base>..<head>`).
+- The program checks `head-name`, `onto`, and `orig-head` (R1) against the bound values before it writes. Equal values give Git the same walk as the bound list. A concurrent HEAD change after the run's re-check therefore fails the editor (R3) and drops no commit. **probe P6** (race seam).
+- Rebase merges mode does not rebuild Git's labels. The program keeps Git's own lines from `git-rebase-todo.backup` and changes only the command word of a `pick` line whose full ID has an entry in the plan. The number of changed lines must equal the number of entries, or the program fails (D6). **probe P7**
+
+## R6 Autosquash order
+
+- git-rebase(1) `--autosquash` (**documented**): a title that starts with `squash! `, `fixup! `, or `amend! ` names a target "if it matches the title or the hash of that commit", else a commit whose title starts with the rest. The actions become `squash`, `fixup`, or `fixup -C`, right after the target. "Setting configuration variable `rebase.autoSquash` to true enables auto-squashing by default for interactive rebase."
+- Exact rule: `sequencer.c` `todo_list_rearrange_squash` (:6825). The port keeps every step:
+  - The title is the first paragraph of the message with line breaks joined by one space (`format_subject(&buf, subject, " ")`).
+  - Repeated prefixes are skipped (`skip_fixupish` loop, with white space).
+  - Match order: an exact earlier title (hash map of the titles of rows that are not themselves fixup-ish); else, when the rest has no space, the commit that Git resolves for that name (`lookup_commit_reference_by_name`) if it is a row; else the first earlier row whose title starts with the rest.
+  - `fixup!` gives Fixup, `amend!` gives "Fixup, use message", anything else gives Squash.
+  - Several fixups of one target keep their order after it (`next` and `tail` arrays).
+- Name resolution uses Git: `rev-parse --verify --quiet --end-of-options <rest>^{commit}`, one call per candidate without a title match. Exit 0 with one ID line gives the ID. git-rev-parse(1) documents a silent non-zero exit for an invalid name under `--verify --quiet`, so a non-zero exit with empty output means "no commit". A non-zero exit with output gives `GIT_FAILED`. The calls are bounded by the number of such rows.
+- Oracle: Git's own `git rebase -i --autosquash <base>` with a test sequence editor that copies the todo and exits 1. R3 shows that this exit changes nothing. **probe P8**
+- The message that an `amend!` row gives follows R7.
+
+## R7 Group messages and message cleanup
+
+- `update_squash_messages` (:2069) and `append_squash_message` (:2011) build the group message. The rule, for the text without comment lines: **internal**, **probe P11**
+  - Start with the head message (HEAD at the first fold).
+  - A Fixup adds nothing. Git adds its message as comment lines only.
+  - A Squash adds one blank line and its message.
+  - A "Fixup, use message" (`fixup -C`) before the first Squash of the group replaces all text before it (`update_squash_message_for_fixup`, :1953). After a Squash it adds like a Squash ("fixup -C after squash behaves like squash", :2037; `seen_squash`, :1925).
+  - An added message that starts with `amend!` loses its subject paragraph. An added message that starts with `squash!` or `fixup!` loses its subject paragraph when the row is a Squash or a Squash came before it (:2023-2026, `commit_subject_length`).
+- Editor call: at the final fold (`is_final_fixup`, :4697, skips Drop lines), Git opens the editor only when no `message-fixup` file exists, that is, when the group holds a Squash (`do_pick_commit`, :2436-2450). Then `git commit -e` runs with `-F` of the combined file. Without a Squash, Git commits the `message-fixup` text verbatim: the head message, or the last `fixup -C` message with the R7 subject rule. No editor runs.
+- `git commit -e` cleans the edited message with the `commit.cleanup` mode, `strip` by default, so comment lines go.
+- Reword: `do_pick_commit` amends the picked commit with `run_git_commit(NULL, ..., EDIT_MSG | VERIFY_MSG | AMEND_MSG | ALLOW_EMPTY)` (:2561). That runs `git commit --amend -e` with hooks. The child inherits the environment, so `GIT_EDITOR` reaches it. **internal**, **probe P5**
+- The editor prefill is a start text, not a decision. The app writes the text that the user accepted as the message file. Git's cleanup still runs, as with the user's own editor. The editor states this (plan.md "Texts").
+- A group head with Reword inside a group that has a Squash: Git opens the editor twice, first at the reword, then at the group end. The plan holds a message only for the group end. The first call keeps the message, and the group message replaces the result.
+
+## R8 Edit stop and Continue
+
+- `pick_one_commit` (:5041): an `edit` line that picks cleanly calls `error_with_patch(..., 0, to_amend=1)`. That writes `stopped-sha`, `REBASE_HEAD`, `patch`, and `amend`, and the command exits 0. So exit 0 does not mean "finished". **internal**, **probe P9**
+- A reword whose commit fails after a fast-forward also writes `amend` (`pick_one_commit`, "If we are rewording and have either fast-forwarded already"). So `amend` alone is no Edit fact. The last `done` command must also be `edit`.
+- `commit_staged_changes` (:5381): Continue first fails on an unstaged change (`has_unstaged_changes(r, 1)`, submodules ignored). With staged changes and HEAD equal to `amend`, it amends HEAD with `-F rebase-merge/message` and the editor. The message program keeps that message, because the last `done` command is `edit`. **internal**, **probe P9**
+- So at an Edit stop the user stages changes, and Continue amends them. Staging must be allowed there (spec FR-043). Commit and Amend stay unavailable: a new commit at the stop is a split, which is out of scope.
+
+## R9 Stop kinds and contract gaps
+
+The fact table of plan.md D8 decides the kind. Gaps where Git gives the fact only in message text:
+
+- **G1 Reason of a Stopped stop.** Examples: an untracked file in the way, a commit that became empty (`--empty=stop`), a commit hook or signing failure, a failed message editor. Git prints English text and keeps no state file that names the reason. Decision: the typed stop kind `stopped` (data-model §7), the bounded output tail of the app's step as plain text, and the 003 actions. No label comes from the text.
+- **G2 Why `git rebase -i` ended before it started.** Examples: the pre-rebase hook refused, the tree became dirty after the review. No state remains. Decision: the program `result` file proves a stale review (`STALE_REVIEW` `range-changed`). Otherwise the typed outcome `not-started` (data-model §8) with the output tail. Fresh reads give the branch tip.
+- **G3 Resolved conflict versus other stop.** After Mark resolved, no unmerged entry remains. No state file separates "conflict resolved" from G1. Decision: both show as Stopped with Continue as the main action. The kind label does not claim "resolved".
+- **G4 Exit status.** git-rebase(1) documents no exit status for `rebase`, `--continue`, `--skip`, or `--abort` (only "exit code 1" for a failed `--exec` command). An Edit stop exits 0 (R8). Decision: no outcome reads the exit code. Fresh reads decide (as 004 D6 and 003 D7 do).
+- **G5 Exec failure.** Out of scope. The app writes no `exec` line. A rebase with `exec` lines keeps the 003 refusal.
+- **G6 State file drift.** The stable and internal rows of R1 have no format promise. Tests pin them on Git 2.55 (WSL) and 2.56 (Windows). A content outside the form gives no fact, and the rule refuses (R1).
+
+## R10 Exit codes that decide
+
+- `merge-base --is-ancestor <a> <b>`: exit 0 if ancestor, 1 if not, other values are errors (git-merge-base(1)). **documented**
+- `rev-parse --verify --quiet`: exit non-zero without output for an invalid name (git-rev-parse(1)). **documented**
+- `show-ref --exists REBASE_HEAD`: exit 2 for a missing ref (git-show-ref(1)). **documented**, used by 003.
+- `rebase` and its actions: no documented status (G4).
+
+## R11 The shell that runs the program
+
+- Windows: Git for Windows runs the value with its own `sh` (R2). Hooks use the same `sh`, so the app adds no new requirement. The program uses only POSIX `sh` built-in commands (`read`, `printf`, `case`, `[`, redirections, `set`, `exit`), so it needs no coreutils. **probe P3**
+- WSL: the distro's Git runs it with `/bin/sh` (dash on Ubuntu). The same text runs there. **probe P3**
+- Line endings: the plan files use LF. `read -r` with `IFS=` keeps backslashes, leading and trailing white space, and a final CR. The editor refuses a message with a NUL character, because a shell variable cannot hold it (data-model §2). **probe P3**
+- The plan path reaches the program through the environment, inside double quotes, so a space or a quote in the path needs no escaping. Windows gives the path with forward slashes. **probe P3**
+
+## R12 Lifetime of the marker
+
+- `sequencer.c` `sequencer_remove_state` (:430) removes the whole state directory with `remove_dir_recursively` (:454). In `builtin/rebase.c`, `finish_rebase` (:558) does the same at the end and at `--abort` (`ACTION_ABORT`, :1399, calls `finish_rebase`), and `--quit` (`ACTION_QUIT`, :1426) calls `sequencer_remove_state` or `remove_dir_recursively`. **internal**
+- So a file that the program puts into `rebase-merge/` exists exactly as long as that rebase. A new rebase gets a new directory without it. Git reads no unknown file there. **probe P10**
+- Rejected identities: equal `orig-head` and `onto` (a new rebase from the same base looks the same); the directory file ID (inode numbers repeat on ext4).
+
+## R13 Options against configuration
+
+- The argv passes the explicit forms: `--no-autosquash` (the app writes the order itself), `--no-update-refs` (Clarification 2), `--rebase-merges` or `--no-rebase-merges` (git-rebase(1): "`--no-rebase-merges` can be used to countermand both the `rebase.rebaseMerges` config option and a previous `--rebase-merges`"), `--no-autostash`, and `--empty=stop` (the documented value that `-i` implies). **documented**
+- `rebase.missingCommitsCheck` has no effect, because every row has a line. `rebase.instructionFormat` changes only Git's own todo text, which the linear mode replaces. `rebase.abbreviateCommands` also changes the command words in `git-rebase-todo.backup` and `done`, so the program and plan.md D8 accept both forms (R4). `core.commentChar` changes only comment lines. `commit.cleanup`, `commit.gpgSign`, and hooks apply as in Git's own rebase.
+- The editor reads `rebase.autoSquash` (last value, `config --get --type=bool`) only for its first order (spec FR-018). An invalid value refuses the editor with `invalid-config`, as 004 D6 does for its keys.
+
+## R14 Git Extensions comparison (ideas only)
+
+- Git Extensions starts `git rebase -i` with its own program as the sequence editor and shows Git's todo text in an editor window. The user edits text. Arbareto instead writes a todo that the user built in a structured list, so no free text reaches Git. Git Extensions code, texts, and assets are not used (GPL).
+
+## R15 Probes to run before code (task T002)
+
+Each probe runs in a disposable repository with an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`, on Windows 2.56.0.windows.2 and WSL `Ubuntu-26.04` Git 2.55. Each records the Git version and the exact result.
+
+- **P1** `--empty=stop`, `--no-update-refs`, `--no-rebase-merges`, and `--no-autostash` parse on both versions.
+- **P2** A sequence editor that exits 3 leaves HEAD, the branch, the index, the working files, and the reflog of the branch unchanged, and removes `rebase-merge`.
+- **P3** The program text runs under Git for Windows `sh` and dash. A plan path with a space, a quote, and non-ASCII characters works. A message with CR, backslashes, leading spaces, and no final LF arrives byte-equal before cleanup.
+- **P4** Lines without subjects parse. A first Squash after only Drop lines gives -4 (rebase left in progress at the base), so the editor rule is needed.
+- **P5** `done` lines have the R4 form. The reword and the group-end editor calls see the last `done` command and ID of R7.
+- **P6** A HEAD change between the run's re-check and Git's start (test seam) makes the program fail, and nothing changes.
+- **P7** Rebase merges: the backup holds full IDs. Command word changes of a reword and a drop give the same result as Git's own edit of the same lines.
+- **P8** Autosquash oracle: the port equals Git's order and actions in at least 12 cases (title, prefix, hash, ref name, `:/` name, repeated `fixup! fixup!`, `amend!`, `squash!`, a missing target, two fixups of one target, a fixup of a fixup, a multi-line title).
+- **P9** Edit stop: exit 0, `amend` present, last `done` command `edit`. Continue with a staged change amends and keeps the message. Continue with an unstaged change fails and changes nothing.
+- **P10** The marker survives `--continue` and `--skip` and goes with `--abort`, `--quit`, and the end.
+- **P11** Group message oracle: for at least 8 groups (Squash only, Fixup then Squash, `fixup -C` before and after a Squash, `amend!`, `squash!`, and `fixup!` messages, a Drop inside the group), the R7 rule equals Git's editor file after `git stripspace --strip-comments`.
+
+## R16 Gap scan check (Git Extensions parity note of 2026-12-10)
+
+- "Interactive rebase UI (todo editor)": a real gap. 004 FR-025 shows Interactive as unavailable ("Not in this version"). No other spec adds it.
+- "Autosquash, non-interactive": a false gap. 004 FR-025 already offers Autosquash in the Rebase panel (plan D6). Dropped.
+- "Create fixup!/squash! commit": not in 023. It belongs to feature 020 (commit options).
+- "Continue/skip/abort": shipped by 003. 023 extends it only for its own rebases.
+- "Rebase onto (`--onto` range)": a real gap outside 023 scope (Scope Boundaries). No in-flight feature names it. Reported to the orchestrator.

@@ -1,0 +1,79 @@
+# Operation Contract Deltas: Interactive Rebase
+
+Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 003 deltas (`specs/003-remote-sync/contracts/`), the 004 deltas (`specs/004-workbench-ux/contracts/`), and the 006 WSL route. Field forms: data-model.md.
+
+## Δ1 Transport (001 §1)
+
+- The shell allow-list gains the read `readRebaseRange`. No other transport change.
+
+## Δ2 Envelope (001 §2)
+
+- `readRebaseRange` request {repositoryId, base: ObjectId}. Result: data-model §2, or a refusal (Δ9).
+- `reviewWorkbench` union gains `interactive-rebase` (data-model §3). `rows` holds at most `INTERACTIVE_REBASE_COMMITS` items. `messages[].text` is a `CommitMessage` without NUL.
+- `readWorkspace` result gains the optional `rebase` object (data-model §7).
+
+## Δ3 Public operations (001 §3)
+
+### `readRebaseRange`
+
+- Gate: `reads`. It runs no repository program. Steps: plan.md D2, in order. It holds no mutation lock.
+- The result carries `digest`. The review compares a fresh digest with the payload digest.
+
+### `reviewWorkbench` and `runWorkbench` (004 Δ3) — `interactive-rebase`
+
+- Trust class `workbench`. The review runs plan.md D4 "Observe" and returns the 004 review token and the summary counts.
+- The run observes again, writes the plan (plan.md D5), runs plan.md D7, and concludes with plan.md D8.
+- Phase `interactive-rebase` without counters. Started action `interactive-rebase` (shell close prompt).
+- Result: data-model §8, decided by the plan.md D8 Start table.
+
+### `reviewSync` and `sync` (003 Δ3) — `continue`, `skip`, `abort`
+
+- While rebasing, the review reads the own-rebase marker (plan.md D5). With an own plan, the bound gains `plan: <plan ID>`, and `sync` runs with the `rebase` policy and that plan. Without the plan: `continue` and `skip` refuse `rebase-plan-missing`.
+- `continue` refuses `unstaged-changes` during every rebase (plan.md D9).
+- `abort` is unchanged.
+
+### Staging operations (001 §3, 003 Δ4)
+
+- File, hunk, and line staging accept the state `rebasing` when the stop kind is `edit` (plan.md D10). The kind is part of their bound.
+
+## Δ5 Finite bounds (001 §5)
+
+- New: `INTERACTIVE_REBASE_COMMITS` = 1,000; `REBASE_RANGE_BYTES` = 4 MiB; `REBASE_PLAN_BYTES` = 8 MiB; `REBASE_STATE_LINE_BYTES` = 1 KiB.
+- Reused: `COMMIT_MESSAGE_BYTES` (each message), `SYNC_REBASE_TODO_BYTES` (`done`, `git-rebase-todo`, `git-rebase-todo.backup`), `DIAGNOSTIC_RETAINED_BYTES_PER_STREAM` (the output tail).
+
+## Δ6 Shell (001 §6)
+
+- `wslFiles` mode `rebasePlan` {distro, planId, files: {name, bytes}[]}: create `<plan root>/<planId>` with mode 0700. Write `editor.sh` from the shell's embedded contract text, then each request file, with mode 0600. Results: `written` or `error`. It refuses an existing folder, a request file named `editor.sh`, a name outside the data-model §4 list, a link in the path, and a total above `REBASE_PLAN_BYTES`.
+- `wslFiles` mode `rebasePlanRemove` {distro, planId}: remove that folder. Results: `removed`, `absent`, or `error`.
+- The plan root is `${XDG_STATE_HOME:-$HOME/.local/state}/arbareto/rebase-plans` as the distro user's shell resolves it.
+
+## Δ7 Startup, trust, and environment (001 §7)
+
+- Policy `rebase` in `src/contracts/git-environment.json`: the `integrate` remove list plus `GIT_SEQUENCE_EDITOR`; `set` = {`GIT_TERMINAL_PROMPT`: `0`, `GIT_EDITOR`: `sh "$ARBARETO_REBASE_PLAN/editor.sh" message`, `GIT_SEQUENCE_EDITOR`: `sh "$ARBARETO_REBASE_PLAN/editor.sh" todo`}; `planVariable` = `ARBARETO_REBASE_PLAN`.
+- A Git run request with policy `rebase` carries `planId`. The shell derives the plan folder, writes `editor.sh` from its embedded contract text, and sets `ARBARETO_REBASE_PLAN` (plan.md D13). A `planId` with another policy, or `rebase` without a `planId`, gives `INVALID_REQUEST`. Every other policy removes `ARBARETO_REBASE_PLAN`.
+- Trust sentence for `interactive-rebase`: plan.md D13.
+
+## Δ8 Freshness, cancellation, and outcome (001 §8)
+
+- No outcome reads the `rebase` exit code (research G4). Conclude reads: plan.md D8.
+- Cancel kills the tree, then the same conclude reads run. The result never states a rollback.
+
+## Δ9 Error codes (001 §9)
+
+- `WORKBENCH_UNAVAILABLE` reasons: data-model §6 (new: `at-head`, `not-ancestor`, `range-limit`, `rows-mismatch`, `fold-first`, `message-keys`, `message-empty`, `message-cut`, `merges-present`, `merges-rules`, `published-unconfirmed`, `nothing-to-change`).
+- `STALE_REVIEW_REASONS` gains `range-changed`.
+- `SYNC_UNAVAILABLE_REASONS` gains `rebase-plan-missing` and `unstaged-changes`.
+
+## Δ10 Required contract checks (001 §10)
+
+- Schema tests for every new field and reason. `bun run export:schemas --check`.
+- A contract test runs `editor.sh` under `sh` (Git for Windows) and `/bin/sh` (WSL) against each exit code of data-model §5.
+- `cargo test`: the `rebase` policy values, the plan path rule, the wrapper mode, and the `wslFiles` modes.
+
+## Δ11 WSL repositories (001 §11)
+
+- The wrapper gains mode `rebase` and argument `plan` (plan.md D11). The program and the plan live in the distro. The state file reads use the 003 path route.
+
+## Contract gaps
+
+- G1 to G6 of research.md R9. Each one refuses or omits text. None turns an unknown into a success.

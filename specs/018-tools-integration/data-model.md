@@ -1,0 +1,44 @@
+# Data Model: Tools and Integration
+
+## 1 Command record (service memory, FR-001 to FR-008)
+
+| Field | Type | Rule |
+|---|---|---|
+| `sequence` | integer | Starts at 1 per service session. Grows by 1 per record. Clear keeps the counter. |
+| `startedAt` | integer | Milliseconds since the Unix epoch, from the service clock at `begin`. |
+| `repository` | string | The worktree path that the user opened (registration display path). |
+| `wslDistro` | string or null | The distro of a WSL repository. |
+| `script` | `matchingProbe`, `submoduleWork`, or null | Set for a fixed WSL script call. |
+| `arguments` | string[] | Redacted, then cut to 1,024 characters each, at most 4,096 characters in total. |
+| `hiddenArguments` | integer | The count of arguments after the total cut. |
+| `hiddenCharacters` | integer[] | Per kept argument, the count of cut characters (0 when not cut). |
+| `policy` | environment policy name | From `GitCall.environmentPolicy`. |
+| `end` | `exited`, `canceled`, `deadline`, `stopped`, `jobClosed`, `notStarted`, or `running` | `running` until the exit reply. |
+| `exitCode` | integer or null | Null for `notStarted`, `running`, and a process without an exit code. |
+| `durationMs` | integer or null | Null while `running`. |
+
+Ring: 1,000 records. A new record above 1,000 drops the lowest sequence.
+
+## 2 Settings (shell settings file)
+
+| Entry | Type | Default |
+|---|---|---|
+| `terminal` | `windowsTerminal`, `pwsh`, `windowsPowerShell`, `gitBash` | `windowsTerminal` |
+| `fonts.uiSize` | null or integer 10..20 | null (density default) |
+| `fonts.codeSize` | null or integer 10..20 | null (density default) |
+| `fonts.codeFont` | null or string (FR-018 rules) | null (default list) |
+| `updateCheck` | boolean | false |
+
+A missing or invalid entry reads as its default (settings.rs rule, line 43).
+
+## 3 Pull request target (service result, FR-025 to FR-028)
+
+`{ url, remote, pushUrlCount }` or a refusal `{ code, remote?, host?, ref? }` with `code` in `DETACHED`, `NO_PUSH_TARGET`, `NOT_PUSHED`, `NOT_A_BRANCH`, `NO_REMOTE_HEAD`, `SAME_BRANCH`, `UNKNOWN_HOST`, `UNKNOWN_URL_FORM`.
+
+## 4 Update check result (shell memory, one per application start)
+
+`notChecked`, `skipped { reason: off | local }`, `upToDate`, `available { version }`, or `failed { code, status? }` with `code` in `NETWORK`, `TIMEOUT`, `REDIRECT`, `HTTP_STATUS`, `TOO_LARGE`, `BAD_RESPONSE`.
+
+## 5 Release list entry (parsed, FR-033)
+
+From each array element: `tag_name` string, `draft` boolean, `prerelease` boolean. Other fields are ignored. An element without these three typed fields is ignored. A response that is not a JSON array gives `BAD_RESPONSE`.

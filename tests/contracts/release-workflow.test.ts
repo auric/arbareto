@@ -5,6 +5,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { printOrigin } from "../origin";
+import { NSIS_VERSION } from "../../src/frontend/build/notices";
+
+printOrigin("../../src/frontend/build/notices.ts", import.meta.dir);
 
 // T024: every rule of contracts/release.md §1 on .github/workflows/release.yml. Before T025 the file is absent, so every case fails.
 // The workflow is a YAML file, not a module, so this file prints its path as the ORIGIN line.
@@ -180,15 +184,15 @@ describe("release workflow", () => {
     expect(allSteps.filter((s) => /cargo\s+install\s+tauri-cli/.test(s.run ?? ""))).toEqual([]);
   });
 
-  // bun-windows-x64.zip holds only bun.exe, so Install Bun gives no bunx (T029 dry run 1). tauri-cli 2.12.0 build.rs:132 and 203: build runs
-  // beforeBuildCommand, and only a build without --no-bundle runs the bundler. Only the bundler gets makensis.exe (tauri-bundler 2.10.0 nsis/mod.rs:80-96).
+  // bun-windows-x64.zip holds only bun.exe, so Install Bun gives no bunx (T029 dry run 1). tauri-cli 2.13.0 build.rs:132 and 203: build runs
+  // beforeBuildCommand, and only a build without --no-bundle runs the bundler. Only the bundler gets makensis.exe (tauri-bundler 2.11.0 nsis/mod.rs:165-171).
   test("every package script that a build step runs starts only a tool that an earlier step installs", async () => {
     const scripts = ((await Bun.file(PACKAGE).json()) as { scripts: Record<string, string> }).scripts;
     const hooks = ((await Bun.file(TAURI_CONF).json()) as { build?: { beforeBuildCommand?: string; beforeBundleCommand?: string } }).build ?? {};
     for (const overlay of ["tauri.preview.conf.json", "tauri.windows.conf.json"]) {
       expect(Object.hasOwn(await Bun.file(join(TAURI_CONF, "..", overlay)).json(), "build")).toBe(false);
     }
-    const NSIS = '"$LOCALAPPDATA/tauri/NSIS/makensis.exe"';
+    const NSIS = `"$LOCALAPPDATA/tauri/NSIS-${NSIS_VERSION}/makensis.exe"`;
     const build = steps("build");
     const bunAt = build.findIndex((s) => s.name === "Install Bun");
     const rustAt = build.findIndex((s) => s.name === "Install Rust and check the tools");
@@ -233,6 +237,12 @@ describe("release workflow", () => {
     expect(seen).toContain("build:frontend");
     expect(seen).toContain("package:preview:bundle");
     expect(bad).toEqual([]);
+  });
+
+  test("Record the build tools prints the makensis.exe version from the pinned NSIS folder", () => {
+    const record = steps("build").filter((s) => s.name === "Record the build tools");
+    expect(record.length).toBe(1);
+    expect((record[0]!.run ?? "").split("\n").map((line) => line.trim())).toContain(`& "$env:LOCALAPPDATA\\tauri\\NSIS-${NSIS_VERSION}\\makensis.exe" /VERSION`);
   });
 });
 

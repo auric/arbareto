@@ -2037,3 +2037,20 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The release installer hash differs from the dry-run hash. The two are separate builds.
 - README.md Status and Download now name v0.1.6.
 - `OBSERVATION v0.1.6 release: v0.1.6 at 1380d747 (tag object 07cb6635), prerelease, not latest, four files; build 7 min 33 s; publish approved by the user; sha256sum and sums verify OK; attestation exit 0 with the release.yml signer; README names v0.1.6`
+
+### Tauri 2.13 dependency review (2026-12-10, branch tauri-2.13)
+
+- Constitution VIII record. The branch starts after 00b8379f. Commits: 119fbd31 (crates and `@tauri-apps/api`), fd54546b (CLI, NSIS, licence), dfad15f5 (NSIS source guard).
+- Crates, from `src-tauri/Cargo.lock`: tauri 2.12.5 to 2.13.0, tauri-build 2.7.4 to 2.8.0, tauri-runtime 2.12.2 to 2.13.0, tauri-runtime-wry 2.12.3 to 2.13.0, tauri-utils 2.10.2 to 2.11.0, wry 0.57.1 to 0.58.2, tao 0.37.2 to 0.38.0. webview2-com stays 0.39.1.
+- npm: `@tauri-apps/api` 2.12.4 to 2.13.0.
+- Build tools: tauri-cli 2.12.0 to 2.13.0. It pins tauri-bundler `=2.11.0` (was 2.10.0). The bundler downloads NSIS 3.13 (was 3.11) into `%LOCALAPPDATA%\tauri\NSIS-3.13` (tauri-bundler 2.11.0 `nsis/mod.rs:144-149`).
+- Upstream changes reviewed, wry: the focus on window move and resize, and the drop targets released on `WM_DESTROY`.
+- Upstream changes reviewed, tao: the event loop changes, the IME changes, and the monitor choice for a logical window position.
+- Upstream changes reviewed, tauri: the asset MIME type comes from the file extension.
+- Upstream changes reviewed, bundler 2.11.0: the NSIS template is split into `installer.nsi` and `includes/` with `includes/pages/`. The uninstaller accepts `/DELETEAPPDATA` (`installer.nsi:543`). NSIS is 3.13.
+- tauri-cli 2.13.0 `bundle.rs:199-203`: `cargo tauri bundle` runs only `beforeBundleCommand`, not `beforeBuildCommand`. So `beforeBundleCommand` runs `src/frontend/build/nsis-guard.ts`. It refuses `NSIS_PATH` and a `makensis.exe` on PATH for a Windows target (tauri-bundler 2.11.0 `nsis/mod.rs:49-57`, `168-170`).
+- Verdict: the update needs only these source changes. They are the pins, the NSIS folder name, the NSIS licence, one IPC comment citation, and the NSIS guard. The contract tests, the typecheck, and `cargo test` cover the source tree. The changes above touch the window, input, drop, asset, and installer paths. So no release uses this update before T041 passes.
+- Packaged reruns that T041 requires, on an installed copy of this build: `stash-packaged`, `submodule-tree-packaged`, `submodule-update-packaged`, `native-facts`, every `*-perf` file, `revert-packaged`, `service-hardening`, `text-scale-packaged`, `inspection-packaged`, `history-revert-packaged`, `spelling-packaged`, `installed-app`, `keys-cdp`, and `cdp`.
+- Installer reruns that T041 requires: Sandbox T030 and T039 with the new installer: a clean install, an upgrade over the v0.1.6 release installer, and an uninstall.
+- Linux rerun that T041 requires, because wry 0.58 and tao 0.38 change Linux code: run README "Linux check (WSL)" in Ubuntu-26.04 and record the result.
+- Linux check, 2026-12-10: README "Linux check (WSL)" `cargo check --locked` in Ubuntu-26.04 exit 0, in 2 min 10 s. Source: a clone in the distro at dfad15f5 with the `beforeBundleCommand` key added to `tauri.conf.json`. Tools: rustc 1.99.0, cargo 1.99.0. The check built tao 0.38.0 and webkit2gtk 3.1.0.

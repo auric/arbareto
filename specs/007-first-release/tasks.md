@@ -218,6 +218,14 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 
 ---
 
+## Phase 10: Tauri 2.13 update
+
+**Agent**: scout for runs and records. This phase gates the first release with Tauri 2.13.
+
+- [ ] T041 Rerun the packaged checks after the Tauri 2.13 update (constitution VIII). `Local: package`. Build the installer with `bun run package:preview:exes` and `bun run package:preview:bundle`, and install it on an app copy. Run the `tests/windows` files of research.md R7 "Tauri 2.13 dependency review (2026-12-10, branch tauri-2.13)". Then run Sandbox T030 and T039 with this installer: a clean install, an upgrade over the v0.1.6 release installer, and an uninstall. Run README "Linux check (WSL)" in Ubuntu-26.04 and record the result. Pass condition: every file is green, each Sandbox step passes as T030 and T039, and the Linux check exits 0. Record the tool versions, the installer SHA-256, and each result in that research.md record. Spec: FR-011, FR-016, SC-001, SC-004. Depends on the Tauri 2.13 commits on the release branch.
+
+---
+
 ## Dependencies & Execution Order
 
 - Batch 0: T001 to T004 in parallel, then T005; T006 and T007 in parallel, then T008, T009, T010.
@@ -226,6 +234,7 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 - Batch 3: T029, T030, T032, and T033 in order. T031 runs any time after the public switch and before T032. T031 needs the user's public switch. T032 needs 005, 006, 008 (`008-discard-changes`), 010 (`010-commit-menu`), 011 (`011-remote-branch-delete`), and the 004 Submodules tree (004 User Story 12) on `main` and this feature merged. The `v0.1.0` tag waits for 008, 010, 011, and the 004 Submodules tree (user decisions 2026-10-27, 2026-11-04, 2026-11-06, 2026-11-03, and 2026-11-07).
 - Phase 8 after T032 and the SignPath approval.
 - Phase 9 after T033, with the v0.1.1 release. The `v0.1.1` tag waits for the T040 release dry run (plan.md "Steps (riskiest proof first)": P6 dry run before the P7 tag; quickstart.md Q5 before Q6).
+- Phase 10: T041 after the Tauri 2.13 commits and before the next release tag.
 
 ### Parallel examples
 
@@ -243,7 +252,7 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 | FR-005 | T006, T008 |
 | FR-006 | T031 |
 | FR-007 | T027 |
-| FR-010 to FR-016 | T006 to T009, T024 to T026, T029, T040 (FR-011) |
+| FR-010 to FR-016 | T006 to T009, T024 to T026, T029, T040 (FR-011), T041 (FR-011, FR-016) |
 | FR-017 to FR-019 | T024, T025, T032, T038 (FR-017, FR-019) |
 | FR-020 to FR-024 | T018 to T022, T024, T025, T032, T038 (FR-023, FR-024) |
 | FR-025 to FR-027 | T018, T022, T023 |
@@ -253,7 +262,7 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 | FR-033, FR-034 | T002, T003, T014, T017 |
 | FR-040 to FR-043 | T024, T025, T036, T037 |
 | FR-044 to FR-046 | T022, T034, T035 |
-| SC-001, SC-004 | T017, T030, T032, T039 (SC-001) |
+| SC-001, SC-004 | T017, T030, T032, T039 (SC-001), T041 |
 | SC-002, SC-003 | T018, T020, T032, T039 (SC-002) |
 | SC-005 | T007, T010, T017, T024, T033 (wrong version and dirty identity: local T007 and T026 Q3; outside `main`: GitHub T033; pin mismatch: static workflow check T024 and T040, no run) |
 | SC-006 | T029, T032 (times recorded), T040 |
@@ -273,4 +282,4 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 - Run `/speckit-analyze` after every edit of this file.
 - Run `/speckit-converge` at the end of each batch.
 - The orchestrator commits after each task or logical group.
-- The tauri-cli 2.12.4 and NSIS 3.13 update is not part of this feature (user, 2026-10-24). After it, `pins.ts`, `notices.ts`, the NSIS licence folder, and the Tauri CLI zip URL and SHA-256 (pins.ts, release.yml env) change together.
+- The tauri-cli 2.12.4 and NSIS 3.13 update was not part of the v0.1.0 scope (user, 2026-10-24). The Tauri 2.13 update (tauri-cli 2.13.0, NSIS 3.13) changed `pins.ts`, `notices.ts`, the NSIS licence folder, and the Tauri CLI zip URL and SHA-256 (pins.ts, release.yml env) together. T041 holds its packaged reruns.

@@ -66,7 +66,7 @@ export function parseTreeListing(raw: Uint8Array, objectFormat: ObjectFormat): T
     const end = raw.indexOf(NUL, at);
     const tab = raw.indexOf(TAB, at);
     if (tab < 0 || tab > end) return null;
-    const header = treeHeader(latin1(raw.subarray(at, tab)), objectFormat, false);
+    const header = treeHeader(latin1(raw.subarray(at, tab)), objectFormat);
     const name = raw.subarray(tab + 1, end);
     const kind = header === null ? undefined : KINDS[`${header.mode} ${header.type}`];
     if (kind === undefined || name.length === 0 || name.includes(SLASH)) return null;

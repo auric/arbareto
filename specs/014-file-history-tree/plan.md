@@ -281,7 +281,7 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 - Every text of D9 and the spec defaults wait for the mockup review (T005).
 - T011 observed the order break in default mode on both hosts on 2026-11-26 (research.md R7). The unordered merge stays, because Git documents no order for this mode.
 - The revision.c anchors are read at v2.52.0. T010 checks the behavior on the selected Git, not the line numbers.
-- 005 follow-up, not changed here: 005 `readBlame` step 1 runs `ls-tree -z -l` (`commands.ts:288`) and parses the size. In a blobless clone it can meet the `BAD` size of research R2 P4. `BlameTreeFile` does not run step 1: it reads the size through `cat-file --batch-check` (D5 "Blame"). The 005 sources keep the exposure. Task T048 records it as a feature 005 follow-up.
+- 005 follow-up, not changed here: 005 `readBlame` step 1 runs `ls-tree -z -l` (`commands.ts:288`) and parses the size. In a blobless clone it can meet the `BAD` size of research R2 P4. `BlameTreeFile` does not run step 1: it reads the size through `cat-file --batch-check` (D5 "Blame"). The 005 sources keep the exposure. Task T048 records it as a feature 005 follow-up. Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 - Skipped on purpose: automatic rename following, a full-history toggle, a tree filter, a tree row menu, the B key in the tree, opening the tree at the diff line, syntax highlighting, and git-grep.
 
 ## Phases

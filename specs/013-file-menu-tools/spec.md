@@ -368,6 +368,10 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-060**: On the native Windows route (a Windows host and no WSL route), a listing path that 005 contract Δ3 "Windows path names" refuses (`windowsPathspecRefusal`) MUST refuse with `path` before any Git process. This covers "Open with difftool" for History rows and Commit-view rows, old paths included, "Open this version", and each Save as item. "Open this version" checks `name` first (FR-028). Save as checks the layout names of FR-033 first. A WSL route keeps its own rules (FR-026).
 
+#### Stash entries
+
+- **FR-061**: The read-only tools MUST accept a file of a stash entry listing (feature 015) and read the blob of that stash entry. These tools are `openFile`, `openDifftool`, `saveFiles`, and `revealPath`. "Rename / move" (`rename-file`) and "Stop tracking" (`stop-tracking`) change the index or the working tree. They MUST refuse a stash entry listing with `UNKNOWN_TARGET` and change nothing (015 plan.md D5 and O-7).
+
 ### Key Entities *(include if feature involves data)*
 
 - **Diff tool request**: The listing, the selected rows, the variant, and the resolved tool name. It holds one Git process per file and ends when all of them end.

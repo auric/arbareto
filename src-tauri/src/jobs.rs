@@ -871,9 +871,8 @@ pub(crate) mod tests {
     };
     use windows::Win32::System::SystemServices::JOB_OBJECT_ASSIGN_PROCESS;
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetExitCodeProcess, OpenEventW, OpenProcess,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-        SYNCHRONIZATION_SYNCHRONIZE, TerminateProcess, WaitForSingleObject,
+        GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
     };
     use windows::core::{BOOL, w};
 
@@ -1456,31 +1455,6 @@ pub(crate) mod tests {
                         break;
                     }
                     unsafe { DispatchMessageW(&message) };
-                }
-            }
-            // ticks <count> <event name>: prints its PID line. Then, after each signal of the named event, it writes one byte to stderr: `A`, `B`, and on.
-            "ticks" => {
-                print_line(&format!("PID {pid}"));
-                let name: Vec<u16> = args[1].encode_utf16().chain(Some(0)).collect();
-                let event = unsafe {
-                    OpenEventW(
-                        SYNCHRONIZATION_SYNCHRONIZE,
-                        false,
-                        windows::core::PCWSTR(name.as_ptr()),
-                    )
-                }
-                .expect("OpenEventW");
-                let mut stderr = std::io::stderr();
-                for tick in 0..args[0].parse::<u8>().expect("count") {
-                    if !exits_within(event, WAIT) {
-                        break;
-                    }
-                    // A 1 ms spin, so the reader of the empty pipe waits before the write.
-                    let start = Instant::now();
-                    while start.elapsed() < Duration::from_millis(1) {
-                        std::hint::spin_loop();
-                    }
-                    stderr.write_all(&[b'A' + tick]).expect("stderr");
                 }
             }
             // slow-stdin <ms>: reads stdin only after the delay.

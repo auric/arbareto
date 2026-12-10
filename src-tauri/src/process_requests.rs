@@ -544,6 +544,9 @@ pub struct ProcessRequests {
     /// Test hook: the thread that reads each stream of each call.
     #[cfg(test)]
     readers: Mutex<Vec<(String, usize, std::thread::ThreadId)>>,
+    /// Test hook: one entry for each wait of a stream reader on its empty pipe.
+    #[cfg(test)]
+    empty_waits: Mutex<Vec<(String, usize)>>,
     /// The stop of each WSL identity probe outside a walk. A service exit sets it and makes a new one.
     session_stop: Mutex<Option<Arc<WalkStop>>>,
     /// Without it, a `register` with `confirm: true` gets `declined`.
@@ -589,6 +592,8 @@ impl ProcessRequests {
             unsent_walk_events: AtomicUsize::new(0),
             #[cfg(test)]
             readers: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            empty_waits: Mutex::new(Vec::new()),
             session_stop: Mutex::new(WalkStop::new().map(Arc::new)),
             git_confirmation: OnceLock::new(),
             startup_git: OnceLock::new(),
@@ -971,6 +976,15 @@ impl ProcessRequests {
             .iter()
             .find(|(call, s, _)| call == call_id && *s == stream)
             .map(|(_, _, thread)| *thread)
+    }
+
+    /// Test hook: the waits of the reader of `stream` of the call on its empty pipe.
+    #[cfg(test)]
+    pub fn empty_waits(&self, call_id: &str, stream: usize) -> usize {
+        lock(&self.empty_waits)
+            .iter()
+            .filter(|(call, s)| call == call_id && *s == stream)
+            .count()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -5037,6 +5051,8 @@ impl ProcessRequests {
                 None => CHUNK_BYTES,
             };
             if available == 0 {
+                #[cfg(test)]
+                lock(&self.empty_waits).push((run.call_id.clone(), stream));
                 drain.waiting[stream] = true;
                 drop(drain);
                 wait_for_data(pipe);
@@ -7871,41 +7887,24 @@ pub(crate) mod tests {
         );
     }
 
-    /// Each round: the test signals, the child writes one byte to its empty stderr pipe, and the frame reaches the sink.
-    /// A reader that polls the pipe adds its poll period to each round.
+    /// A silent stdout costs one wait in `wait_for_data`. A reader that polls the pipe waits once per poll period.
     #[test]
-    fn a_byte_on_an_empty_pipe_reaches_the_reply_sink_without_a_poll_wait() {
-        const ROUNDS: u8 = 20;
+    fn a_silent_pipe_costs_one_reader_wait_not_one_per_poll_period() {
         let harness = Harness::child();
         let workspace = harness.child_workspace("repo");
-        let name = format!("Local\\arbareto-ticks-{}", uuid());
-        let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
-        let event = Owned(
-            unsafe { CreateEventW(None, false, false, windows::core::PCWSTR(wide.as_ptr())) }
-                .expect("event"),
-        );
-        let call = harness.run(&uuid(), &workspace, &["ticks", &ROUNDS.to_string(), &name]);
+        let call = harness.run(&uuid(), &workspace, &["late", "500"]);
         harness.output_line(&call, "stdout", "PID");
-        let mut rounds = Vec::new();
-        for tick in 0..ROUNDS {
-            let signaled = Instant::now();
-            unsafe { SetEvent(event.0) }.expect("SetEvent");
-            let (arrived, _) = harness
-                .wait_reply(WAIT, |v| {
-                    v["callId"] == call
-                        && v["type"] == "output"
-                        && v["stream"] == "stderr"
-                        && v["data"].as_str().map(decode) == Some(vec![b'A' + tick])
-                })
-                .expect("the byte of the round");
-            rounds.push(arrived - signaled);
-        }
+        let before = harness.requests.empty_waits(&call, 0);
         assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
-        rounds.sort();
-        // The child spins 1 ms before each write. A 10 ms poll makes each round at least 9 ms.
         assert!(
-            rounds[rounds.len() / 2] < Duration::from_millis(5),
-            "round times: {rounds:?}"
+            String::from_utf8_lossy(&harness.output(&call, "stdout")).contains("LATE"),
+            "the line after the silence arrives"
+        );
+        let silent = harness.requests.empty_waits(&call, 0) - before;
+        // A 10 ms poll waits 30 to 50 times in 500 ms. Load only makes each poll wait longer.
+        assert!(
+            silent <= 3,
+            "{silent} empty-pipe waits in 500 ms of silence"
         );
     }
 

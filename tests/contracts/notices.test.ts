@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cargoShipped, cssPackages, inventory, licenseFileNames, makensisProblem, missingRuntimeFiles, needsCliPin, npmClosure, npmShipped, NSIS_VERSION, nsisShipped, PACKAGE_NOTES, TAURI_CLI_VERSION, tauriCliProblem, vendoredKey, type BunLock, type CargoMetadata } from "../../src/frontend/build/notices";
+import { cargoShipped, cssPackages, inventory, licenseFileNames, makensisProblem, missingRuntimeFiles, needsCliPin, npmClosure, npmShipped, NSIS_VERSION, nsisShipped, PACKAGE_NOTES, systemNsisProblem, TAURI_CLI_VERSION, tauriCliProblem, vendoredKey, type BunLock, type CargoMetadata } from "../../src/frontend/build/notices";
 import { TM_GRAMMARS_VERSION, TM_THEMES_VERSION } from "../../src/frontend/highlight/set";
 import { printOrigin } from "../origin";
 
@@ -199,6 +199,14 @@ describe("vendored licence texts (T338)", () => {
     test("a reused makensis that prints another version is a refusal", () => {
       expect(makensisProblem(`v${NSIS_VERSION}`)).toEqual([]);
       expect(makensisProblem("v3.11")).toHaveLength(1);
+    });
+
+    test("NSIS_PATH or a makensis.exe on PATH is a refusal, because the bundler uses it before the pinned NSIS", () => {
+      expect(systemNsisProblem(undefined, null)).toEqual([]);
+      expect(systemNsisProblem("", null)).toHaveLength(1);
+      expect(systemNsisProblem("nsis", null)).toHaveLength(1);
+      expect(systemNsisProblem(undefined, "makensis.exe")).toHaveLength(1);
+      expect(systemNsisProblem("nsis", "makensis.exe")).toHaveLength(2);
     });
   });
 });

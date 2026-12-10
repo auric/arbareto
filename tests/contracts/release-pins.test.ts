@@ -129,7 +129,7 @@ describe("preview package", () => {
 
   test("tauri.conf.json sets the publisher and copyright of the service file properties", async () => {
     const bundle = ((await Bun.file(join(ROOT, "src-tauri", "tauri.conf.json")).json()) as { bundle: Record<string, unknown> }).bundle;
-    // tauri-build 2.7.4 lib.rs:837 and tauri-bundler 2.11.0 nsis/mod.rs:332-334 use the second identifier segment when publisher is absent.
+    // tauri-build 2.8.0 lib.rs:850 and tauri-bundler 2.11.0 nsis/mod.rs:332-334 use the second identifier segment when publisher is absent.
     expect({ publisher: bundle.publisher, copyright: bundle.copyright }).toEqual({ publisher: "Ihor Lifanov", copyright: "Copyright (c) 2026 Ihor Lifanov" });
   });
 

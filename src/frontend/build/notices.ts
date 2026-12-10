@@ -252,6 +252,17 @@ export function makensisProblem(stdout: string): string[] {
 }
 
 /**
+ * Tauri bundler 2.11.0 nsis/mod.rs:49-57 and 168-170 use `NSIS_PATH` or a `makensis.exe` on PATH before the pinned NSIS.
+ * Each one is a problem, because the vendored licence covers only the pinned NSIS.
+ */
+export function systemNsisProblem(nsisPath: string | undefined, makensisOnPath: string | null): string[] {
+  return [
+    ...(nsisPath === undefined ? [] : [`NSIS_PATH is set to ${JSON.stringify(nsisPath)}. Remove it, so that the bundler uses NSIS ${NSIS_VERSION}.`]),
+    ...(makensisOnPath === null ? [] : [`${makensisOnPath} is on PATH. Remove it from PATH, so that the bundler uses NSIS ${NSIS_VERSION}.`]),
+  ];
+}
+
+/**
  * The NSIS entry from `third-party-licenses/tools/nsis@<NSIS_VERSION>`. `beforeBuildCommand` runs before the bundler downloads NSIS, so the build cannot read the bundler copy.
  * A bundler copy at `<localAppData>/tauri/NSIS-<NSIS_VERSION>/COPYING` that differs from the vendored text is a problem.
  * A `makensis.exe` in that folder that does not print `v<NSIS_VERSION>` is also a problem.
@@ -313,10 +324,11 @@ async function main(): Promise<number> {
     const files = await filesOf(await readLicenseFiles(c.dir, c.licenseFile), vendoredKey(vendoredKeys, "cargo", c.name, c.version));
     shipped.push({ name: c.name, version: c.version, license: c.license, files });
   }
-  // The NSIS bundle builds only for a Tauri Windows target, so only that build needs the CLI pin.
+  // The NSIS bundle builds only for a Tauri Windows target, so only that build needs the CLI pin and the NSIS source check.
   if (needsCliPin(process.env)) {
     const cli = Bun.spawnSync(["cargo", "tauri", "--version"], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "inherit", timeout: 120_000 });
     problems.push(...(cli.exitCode === 0 ? tauriCliProblem(cli.stdout.toString()) : [`cargo tauri --version exit code ${cli.exitCode}`]));
+    problems.push(...systemNsisProblem(process.env.NSIS_PATH, Bun.which("makensis.exe")));
   }
   const nsis = await nsisShipped(vendored, vendoredKeys, process.env.LOCALAPPDATA);
   shipped.push(nsis.shipped);

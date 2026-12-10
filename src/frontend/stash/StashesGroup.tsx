@@ -81,8 +81,6 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
     estimateSize: () => rowHeight,
     getItemKey: (i) => entries[i]!.position,
     overscan: 8,
-    // Without a measured scroll element the range is empty. One row height gives the active row a range on the first render.
-    initialRect: { width: 0, height: rowHeight },
     // React 19 refuses a flushSync from a layout effect.
     useFlushSync: false,
     // `aria-activedescendant` must name a mounted option.
@@ -95,19 +93,20 @@ export function StashesGroup({ list, rowHeight, onSelect, onMenu, onDrop }: Stas
   function measure() {
     const element = scrollElement();
     if (element === null || listbox.current === null) return;
-    setMargin(listbox.current.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop);
+    const next = listbox.current.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    if (next !== margin) setMargin(next);
   }
-  useLayoutEffect(() => {
-    if (virtual) measure();
-  });
   // The groups above this list change height without a render of this group. Their resize moves the list inside the scroll element.
+  // Those groups swap and mount their elements, so each render observes the current ones.
   useLayoutEffect(() => {
+    if (!virtual) return;
+    measure();
     const element = scrollElement();
-    if (!virtual || element === null || typeof ResizeObserver === "undefined") return;
+    if (element === null || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     for (let node: Element | null = listbox.current; node !== null && node !== element; node = node.parentElement) for (let above = node.previousElementSibling; above !== null; above = above.previousElementSibling) observer.observe(above);
     return () => observer.disconnect();
-  }, [virtual]);
+  });
 
   function select(index: number) {
     const entry = entries[index];

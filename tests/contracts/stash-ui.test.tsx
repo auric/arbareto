@@ -5,7 +5,7 @@
 // Spec FR-001 to FR-006, FR-009 to FR-012, FR-015, FR-021, FR-034. Plan.md D5, D10, M3, M5. Expected texts are plan.md "Texts", word for word.
 // The cases find controls by role and accessible name only, so they fix no component props of T055 to T058.
 
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -243,14 +243,59 @@ describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
   // T108 (plan.md D10): the virtual list. The sizing pattern of `references-sidebar.test.tsx` "virtual tree": `stubLayout` sizes the `data-references-scroll` element.
   describe("virtual list (T108)", () => {
     // happy-dom has no layout, so its rects ignore the scroll position. A browser moves the list rect up by the scroll offset.
+    // `offset` is the height of the content above the list inside the scroll element. The scroll range grows by it.
+    let offset = 0;
+    const OFFSET = 120;
     const rect = HTMLElement.prototype.getBoundingClientRect;
+    const proto = HTMLElement.prototype;
+    let saved: (readonly ["scrollHeight" | "scrollTop", PropertyDescriptor])[] = [];
+    const tops = new WeakMap<Element, number>();
+    // The `getBoundingClientRect` stub has no layout, so the observer stub gives the callbacks and their targets.
+    type Observed = { callback: ResizeObserverCallback; targets: Set<Element> };
+    const observers = new Set<Observed>();
+    class FakeResizeObserver {
+      readonly observed: Observed;
+      constructor(callback: ResizeObserverCallback) {
+        this.observed = { callback, targets: new Set() };
+        observers.add(this.observed);
+      }
+      observe(target: Element) {
+        this.observed.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.observed.targets.delete(target);
+      }
+      disconnect() {
+        observers.delete(this.observed);
+      }
+    }
+    let savedObserver: unknown;
     beforeAll(() => {
       HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
         const scroll = this.getAttribute("role") === "listbox" ? this.closest<HTMLElement>("[data-references-scroll]") : null;
-        return scroll === null ? rect.call(this) : new DOMRect(0, -scroll.scrollTop, 0, 0);
+        return scroll === null ? rect.call(this) : new DOMRect(0, offset - scroll.scrollTop, 0, 0);
       };
+      saved = (["scrollHeight", "scrollTop"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(proto, key)!] as const);
+      const baseHeight = saved[0]![1].get!;
+      Object.defineProperty(proto, "scrollHeight", { configurable: true, get: function (this: Element) { return baseHeight.call(this) + (this.hasAttribute("data-references-scroll") ? offset : 0); } });
+      Object.defineProperty(proto, "scrollTop", {
+        configurable: true,
+        get: function (this: Element) {
+          return tops.get(this) ?? 0;
+        },
+        set: function (this: Element, value: number) {
+          tops.set(this, Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)));
+        },
+      });
+      savedObserver = globalThis.ResizeObserver;
+      globalThis.ResizeObserver = FakeResizeObserver as never;
     });
-    afterAll(() => void (HTMLElement.prototype.getBoundingClientRect = rect));
+    beforeEach(() => void (offset = OFFSET));
+    afterAll(() => {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      for (const [key, descriptor] of saved) Object.defineProperty(proto, key, descriptor);
+      globalThis.ResizeObserver = savedObserver as never;
+    });
 
     const oidAt = (position: number) => position.toString(16).padStart(40, "c");
     const many = (n: number) => Array.from({ length: n }, (_, position) => entry(oidAt(position), position, `Entry ${position}`, [A, I0]));
@@ -297,6 +342,11 @@ describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
       expect([stashRow("stash@{9999}").getAttribute("aria-posinset"), stashRow("stash@{9999}").getAttribute("aria-setsize")]).toEqual(["10000", "10000"]);
       // The window moved: the neighbor of the last row is mounted and the first row is not.
       expect([mounted("stash@{9998}"), mounted("stash@{0}")]).toEqual([true, false]);
+      // The row sits below the content above the list, inside the visible window of the scroll element.
+      const height = parseFloat(stashRow("stash@{9999}").style.height);
+      expect(stashRow("stash@{9999}").style.transform).toBe(`translateY(${9999 * height}px)`);
+      const { scrollTop, clientHeight } = scroller();
+      expect([scrollTop <= offset + 9999 * height, offset + 10_000 * height <= scrollTop + clientHeight]).toEqual([true, true]);
       await press(stashList(), "ArrowUp");
       expect(activeOption()).toBe("stash@{9998}");
       await press(stashList(), "Home");
@@ -316,6 +366,31 @@ describe("Stashes group (spec FR-001, FR-002, FR-034; plan.md D10)", () => {
       expect(mounted("stash@{0}")).toBe(true);
       expect(activeOption()).toBe("stash@{9999}");
       expect(rows().length < 100).toBe(true);
+    });
+
+    test("an element above the list that mounts later and then changes height moves the window (T108)", async () => {
+      await focusedList(stashWorld(many(10_000)));
+      const height = parseFloat(rows()[0]!.style.height);
+      const late = document.createElement("div");
+      scroller().prepend(late);
+      try {
+        // A render of the group observes the elements above the list again.
+        await press(stashList(), "ArrowDown");
+        await act(async () => scroller().scrollTo({ top: offset + 5000 * height }));
+        await settle();
+        expect([mounted("stash@{5000}"), mounted("stash@{4900}")]).toEqual([true, false]);
+        const watching = [...observers].filter((o) => o.targets.has(late));
+        expect(watching.length).toBe(1);
+        offset += 100 * height;
+        await act(async () => {
+          for (const o of watching) o.callback([], {} as ResizeObserver);
+        });
+        await settle();
+        expect([mounted("stash@{4900}"), mounted("stash@{5000}")]).toEqual([true, false]);
+        expect(stashRow("stash@{4900}").style.transform).toBe(`translateY(${4900 * height}px)`);
+      } finally {
+        late.remove();
+      }
     });
 
     test("the menu and Delete of a virtual row target its entry by OID (T108)", async () => {

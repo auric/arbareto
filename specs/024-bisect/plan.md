@@ -1,0 +1,203 @@
+# Implementation Plan: Bisect
+
+**Branch**: `024-bisect` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/024-bisect/spec.md`
+
+## Summary
+
+Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks commits. A bisect bar above the History list shows the state, marks HEAD, and stops the bisect. Labels show the bisect refs, and a toggle filters History to the remaining range. Git gives the result only as text, so a fresh ref and range read decides it (research R3). The feature reuses the 004 review and run frame, the 002 page reader, and the 010 menu. It adds one read (`readBisect`), four workbench actions, one error code, and one History scope.
+
+## Technical Context
+
+**Language/Version**: TypeScript on Bun (pinned in `package.json`), Rust only for the existing Tauri shell. No Rust change.
+
+**Primary Dependencies**: existing only. React, shadcn 4.21.0 components, Base UI, zod contracts. No new dependency.
+
+**Storage**: none. Git refs and Git files are the only state.
+
+**Testing**: `bun test` groups of `tests/groups.json`: `tests/git` (real temporary repositories), `tests/contracts`, DOM tests, `tests/windows` (packaged, CDP and UIA), `tests/wsl` (`Ubuntu-26.04`, Git 2.55).
+
+**Target Platform**: Windows packaged build first. WSL repositories through the 006 routes. Shared code stays portable.
+
+**Project Type**: desktop app (Tauri 2 shell, React frontend, compiled Bun Git service).
+
+**Performance Goals**: spec SC-007: mark to updated bar median at most 1 s, `readBisect` median at most 150 ms, on fixture M of 010.
+
+**Constraints**: no heuristics, no Git message text, no exit code as an outcome (research R1). Bounded outputs through the 001 limits.
+
+**Scale/Scope**: up to `REF_LISTING_RECORDS` bisect refs. Range counts up to the full history.
+
+## Constitution Check
+
+| Principle | Status |
+|---|---|
+| I. Preserve User Data | Pass. Stop needs a modal confirmation with its effect. Marks refuse tracked changes. Fresh reads after each step and after Cancel. No rollback claim. |
+| II. TypeScript/Bun | Pass. Service and frontend only. |
+| III. Validated Operation Boundaries | Pass. Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. |
+| IV. Real Git State Verification | Pass. Tests in real temporary repositories compare refs, HEAD, index bytes, and working-file bytes with Git's own `git bisect` on a copy (D10). |
+| V. Untrusted Repositories | Pass. Every step that can check out needs the `workbench` trust approval. Reads run no repository program. |
+| VI. Platform Evidence | Pass. Packaged Windows tasks and WSL tasks (Phase 7, Phase 8). |
+| VII. Accessible and Measured Interface | Pass. Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
+| VIII. Locked Dependencies | Pass. No dependency change. |
+| IX. One Upstream Planning Process | Pass. Spec Kit artifacts only. |
+
+No-heuristics rule: research R1 to R6 name the source of each decision. Gaps G1 to G4 refuse or use a documented replacement.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/024-bisect/
+├── spec.md
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+├── contracts/operations.md
+├── checklists/requirements.md
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+src/contracts/        envelope.ts, errors.ts, operations.ts, schemas/ (regenerated)
+src/git-service/      commands.ts (marker paths, bisect argv), status.ts (bisect fact),
+                      bisect.ts (new: readBisect and the four actions), history-view.ts (scope, labels)
+src/frontend/history/ HistoryList.tsx (labels, scope), CommitActions.tsx (menu group),
+                      BisectBar.tsx (new), bisect-texts.ts (new)
+tests/git/            bisect-*.test.ts (new)
+tests/windows/        bisect-packaged.test.ts (new), bisect-perf.test.ts (new)
+tests/wsl/            bisect-wsl.test.ts (new)
+```
+
+**Structure Decision**: the existing three boundaries. One new service module and one new frontend component. No shell change.
+
+## Design
+
+### D1 Contracts
+
+contracts/operations.md Δ1 to Δ5. One schema regeneration.
+
+### D2 Bisect fact (spec FR-001)
+
+- `OPERATION_MARKERS` stays as is. A second list `BISECT_MARKERS` (`BISECT_START`, `BISECT_LOG`, `BISECT_NAMES`, `BISECT_TERMS`, `BISECT_FIRST_PARENT`, `BISECT_RESET_WHEN_FOUND`, `BISECT_ANCESTORS_OK`) joins the same `rev-parse --git-path` call. `stateOf` does not change.
+- The `BISECT_START` fact needs the file size, so the stat keeps `size`.
+
+### D3 `readBisect` (spec FR-020 to FR-026)
+
+- Steps of contract Δ2. Derived state of data-model §3. All reads run in the read slot with the read deadline.
+- The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome.
+- `BISECT_NAMES` bytes come from a bounded file read of at most 64 KiB. Only the exact single LF passes.
+
+### D4 Actions (spec FR-003 to FR-015, FR-030, FR-031)
+
+- `registerWorkbenchAction` for `bisect-start`, `bisect-mark`, `bisect-next`, `bisect-stop`, as `switch.ts` does. Class `workbench`.
+- Precheck: payload shape and full object IDs. Observe: HEAD, operation state, bisect fact, sorted bisect refs, tracked-change count, and the FR-013 mark checks.
+- `bisect-start` runs two steps. A Cancel or failure between them leaves a session with no mark. The fresh read shows `waiting-both`, and the bar offers Stop.
+- The run always ends with the workspace read and `readBisect`. The outcome text comes from the fresh state (D11 "Outcomes").
+
+### D5 History (spec FR-021, FR-022)
+
+- `history-view.ts`: the capture lists `refs/bisect/` with the other refs. Labels of the new kinds. They never enter `starts`.
+- Scope `bisect`: `starts = [bad]`, `excluded = good`. The page reader passes `^<oid>` lines. Probe T013 (research O-1) checks the 002 paging rule first.
+- The scope toggle lives in the bar, not in the View menu. Stop and every state other than `testing` and `only-skipped` set the scope back to the earlier scope.
+
+### D6 Bar states (spec FR-020)
+
+The bar is one row above the History list, under the History heading. It is a region named "Bisect". It never scrolls with the list.
+
+| State | Text | Controls |
+|---|---|---|
+| `waiting-good` | `WAIT_GOOD` | Stop |
+| `waiting-bad` | `WAIT_BAD` | Stop |
+| `waiting-both` | `WAIT_BOTH` | Stop |
+| `testing` | `TESTING`; with `mergeBase`: `MERGE_BASE` after it | Good, Bad, Skip, Check out next commit, Show bisect range only, Stop. With `headMarked`: `HEAD_MARKED`, and Good, Bad, and Skip are unavailable with `already-marked`. |
+| `result` | `RESULT` | Select commit, Stop |
+| `only-skipped` | `ONLY_SKIPPED` | Show bisect range only, Stop |
+| `unsupported` | `UNSUPPORTED` with the reason text | Stop |
+| `inconsistent` | `INCONSISTENT` | Stop |
+| `unknown` | `UNKNOWN` | Refresh, Stop |
+
+- Loading: the bar keeps its last text and shows a busy mark. A running mutation makes every control unavailable except the 001 Cancel in the status bar.
+- Mockup needed: board B1 (bar in each state, both themes, compact and comfortable), board B2 (commit menu with the Bisect group, both fact values), board B3 (start confirmation and Stop dialog), board B4 (History labels and the range filter).
+
+### D7 Commit menu (spec FR-010, FR-011, FR-013, FR-015)
+
+- New group before "Copy commit ID". Fact `none`: `ITEM_START_BAD`, `ITEM_START_GOOD`. Fact `active`: `ITEM_BAD`, `ITEM_GOOD`, `ITEM_SKIP`, `ITEM_STOP`. Fact `unknown`: `ITEM_STOP` only.
+- Availability reasons come from the last `readBisect` state and the review. The menu shows the reason as the item description, as 010 does.
+
+### D8 Dialogs
+
+- Start confirmation: a popover anchored to the menu row, as 010 Check out does. Cancel has the first focus.
+- Stop dialog: modal, because Stop removes Git state (constitution I). Radio group with the two choices, Cancel first focus, the action button "Stop bisect".
+
+### D9 Cancel and interruption (spec FR-007, US4)
+
+- Cancel during a mark: Git may have written the ref. The fresh read shows it. The outcome uses `OUTCOME_CANCELED`.
+- Checkout failure after the ref write: the state is `testing` with `headMarked`. The bar offers Check out next commit. It is available in the whole `testing` state, so a manual checkout outside the range cannot block the user.
+- External change during review: `STALE_REVIEW` `bisect-changed`.
+
+### D10 Tests and oracles
+
+- Fixtures: L64 (linear, 64 commits, first bad at commit 37), MG (merges on both sides of the first bad commit), M (010 perf fixture). Each owned, under the 001 fixture root rules.
+- Oracle: Git's own `git bisect` with the same marks on a copy. Compare `for-each-ref refs/bisect/`, HEAD, `ls-files -z --stage`, working-file SHA-256, and the bisect files' existence.
+- Control mutations: each verification gets one mutation that must turn it red (for example, result rule `rangeCount === 2`, or a dropped `dirty-tree` check).
+- No test asserts a Git message text (SC-006).
+
+### D11 Texts
+
+ASD-STE100. Mockup review can change them.
+
+- Menu: `ITEM_START_BAD` "Start bisect: mark as bad…", `ITEM_START_GOOD` "Start bisect: mark as good…", `ITEM_BAD` "Mark as bad", `ITEM_GOOD` "Mark as good", `ITEM_SKIP` "Skip this commit", `ITEM_STOP` "Stop bisect…".
+- Reasons: `bisect-active` "A bisect is already running.", `no-bisect` "No bisect is running.", `already-marked` "This commit already has a bisect mark.", `needs-both-marks` "Mark a good commit and a bad commit first.", `not-markable` "The bisect cannot take more marks. See the bisect bar.", `not-testing` "No commit is waiting for a test.", `unborn` "This branch has no commits.", `dirty-tree` (004 text).
+- Start confirmation: title "Start bisect?". Body "Git checks out commits to test. Your branches do not change. Use Stop bisect to return." Buttons "Start bisect", "Cancel".
+- Bar: `WAIT_GOOD` "Bisect: mark a good commit.", `WAIT_BAD` "Bisect: mark a bad commit.", `WAIT_BOTH` "Bisect: mark a bad commit and a good commit.", `TESTING` "Bisect: test the current commit <short ID>. <n> commits left." ("1 commit left"), `HEAD_MARKED` "Git did not check out the next commit.", `MERGE_BASE` "Git tests a merge base first: <short ID>.", `RESULT` "First bad commit: <short ID> <subject>", `ONLY_SKIPPED` "Bisect cannot find one commit. The first bad commit is one of <n> commits.", `UNSUPPORTED` "Continue this bisect in a terminal. Reason: <reason>.", `INCONSISTENT` "The bisect marks do not agree. A good commit can be newer than the bad commit. Stop the bisect.", `UNKNOWN` "Arbareto cannot read the bisect state."
+- Unsupported reasons: `too-many-marks` "it has too many good marks for Arbareto", `custom-terms` "it uses other terms than good and bad", `path-filter` "it uses a path filter", `first-parent` "it follows first parents only", `no-checkout` "it does not check out commits", `reset-when-found` "it stops by itself when it finds the commit".
+- Buttons: "Good", "Bad", "Skip", "Check out next commit", "Show bisect range only", "Select commit", "Refresh", "Stop bisect…". Tooltips: Good "Mark the current commit as good.", Bad "Mark the current commit as bad.", Skip "Skip the current commit. Git selects another commit."
+- Stop dialog: title "Stop bisect?". Body "Git removes the bisect marks and the bisect log." Choices "Return to the start" with "Git checks out the branch or commit where the bisect started.", and "Stay at the current commit". Buttons "Stop bisect", "Cancel".
+- Labels: "bad", "good", "skip". Accessible names "Bisect mark: bad", "Bisect mark: good", "Bisect mark: skipped".
+- Outcomes: `OUTCOME_MARKED` "Marked <short ID> as <mark>.", `OUTCOME_STARTED` "Bisect started.", `OUTCOME_STOPPED` "Bisect stopped.", `OUTCOME_FAILED` "Git stopped. See the output.", `OUTCOME_CANCELED` "Canceled. The marks and HEAD show the current state."
+- Announcements: the bar text of the new state, once per change.
+
+## Budgets
+
+- SC-007: mark to updated bar median at most 1 s; `readBisect` median at most 150 ms. Fixture M, packaged build, 10 warm runs and 1 warm-up run. A miss stays a failure.
+
+## User decisions (open)
+
+- U-1 to U-5: spec Clarifications Q1 to Q5, defaults chosen by the orchestrator, 2026-12-10, open for the user.
+- U-6: the mockup boards B1 to B4 need one batched user review. Task T005 gates all UI tasks.
+
+## Left out (smallest design)
+
+- No steps estimate ("roughly N steps"). Git prints it as text only.
+- No bisect log view, no replay, no skip of a range, no `bisect run`.
+- No View menu item for the range filter. The bar holds the toggle.
+- No support for terminal sessions of other shapes. Stop only.
+
+## Phases
+
+1. WP0: notes in earlier specs, mockup, user review (T001 to T005).
+2. WPR: probes (T010 to T013).
+3. WP1: contracts.
+4. WP2: bisect fact and `readBisect`.
+5. WP3: actions.
+6. WP4: History labels and scope.
+7. WP5: frontend.
+8. WP6: packaged tests.
+9. WP7: WSL.
+10. WP8: docs, analyze, converge.
+
+### Risks
+
+- R-1: the 002 paging rule may not accept excluded start points (research O-1). Fallback is a typed refusal, not a guess.
+- R-2: features 017, 019, and 023 also add commit menu items. The group order can conflict. The merge of the later feature resolves it.
+- R-4: `BISECT_ANCESTORS_OK` and the session-shape files are Git source facts (research G3, G4). A Git change can move them. Probes T010 and T011 run on each supported Git version.
+- R-3: Git 2.56 `branch -d` reports a branch that a bisect uses. The 004 and 011 delete flows decide by exit code and fresh reads, so no change is expected. T012 checks it.
+
+## Complexity Tracking
+
+None. No constitution violation.

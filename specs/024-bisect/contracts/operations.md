@@ -1,0 +1,50 @@
+# Contract changes: Bisect
+
+**Feature**: `specs/024-bisect` | **Date**: 2026-12-10
+
+These deltas extend the 001 contract, the 002 history contract, the 004 workbench contract (Δ3, Δ7, Δ9), and the 010 commit menu contract. Every Git process uses an argument array, the selected Git executable, `--no-optional-locks` for reads, bounded output, and Cancel.
+
+## Δ1 `readWorkspace`
+
+- The result adds `bisect: "none" | "active" | "unknown"` (data-model §1).
+- `markerPathArgs` adds `--git-path` for `BISECT_START`, `BISECT_LOG`, `BISECT_NAMES`, `BISECT_TERMS`, `BISECT_FIRST_PARENT`, `BISECT_RESET_WHEN_FOUND`, and `BISECT_ANCESTORS_OK`. Only the first two decide the fact. The others feed `readBisect`.
+- The bisect fact does not change `operationState`.
+
+## Δ2 `readBisect` (new read)
+
+- Request: `{ repositoryId, generation }`. Read slot of 001. Trust class: none, because no step runs a repository program.
+- Steps, in order. Each step stops the read with `unknown` on a failed or bounded exit.
+  0. The stat facts of Δ1 and a bounded read (64 KiB) of `BISECT_NAMES`. Only one LF byte passes (research R4).
+  1. `for-each-ref --format=%(refname)%00%(objectname) refs/bisect/`.
+  2. Only when `BISECT_TERMS` exists: `bisect terms --term-good`, then `bisect terms --term-bad`. Exact bytes `good` LF and `bad` LF. A missing file means the default terms (research R4).
+  3. `show-ref --exists BISECT_HEAD`. Exit 0 or 2 only.
+  4. With `bad` and at least one good: `rev-list --count --stdin` with `<bad>` and `^<good>` lines. Only when `BISECT_ANCESTORS_OK` is missing: `merge-base --all <bad> <good>...`. Above the command-line bound: `UNSUPPORTED_BISECT` `too-many-marks`.
+  5. Only when `rangeCount - 1` is at most the skip count: `rev-list --stdin` with the same input.
+- Result: the bisect state of data-model §2, or a refusal with `UNSUPPORTED_BISECT` and its reason.
+- The read never runs `git bisect visualize`, `git bisect log`, or `rev-list --bisect*`.
+
+## Δ3 Workbench actions
+
+| Action | Review checks (in order) | Run steps |
+|---|---|---|
+| `bisect-start` | fact `none` (else `bisect-active`), HEAD born (`unborn`), operation state normal, no unmerged entries, no tracked changes (`dirty-tree`), commit exists (`UNKNOWN_TARGET`) | `bisect start`; `bisect <mark> <commit>` |
+| `bisect-mark` | fact `active` (`no-bisect`), shape `plain`, state not `unknown`/`unsupported`/`inconsistent`/`result`/`only-skipped` (`not-markable`), commit without a mark (`already-marked`), skip only with both marks (`needs-both-marks`), operation state normal, no unmerged entries, no tracked changes | `bisect <mark> <commit>` |
+| `bisect-next` | state `testing` (`not-testing`), operation state normal, no unmerged entries, no tracked changes | `bisect next` |
+| `bisect-stop` | fact not `none` (`no-bisect`), operation state normal, no unmerged entries; without `stay`, no tracked changes | `bisect reset` or `bisect reset HEAD` |
+
+- Trust class `workbench` for all four (Δ7). No action joins `IN_PROGRESS_ALLOWED`.
+- The run observes the bound again. A difference gives `STALE_REVIEW` `bisect-changed`.
+- After the last step, the run reads the workspace and `readBisect` again. The outcome holds both reads. The exit codes only select whether the output tail shows (spec FR-002).
+- Cancel stops the step. The outcome reports the fresh reads and never a rollback.
+
+## Δ4 History (002)
+
+- The ref capture adds `refs/bisect/` of the current worktree. These refs give labels of kind `bisect-bad`, `bisect-good`, and `bisect-skip`. They are not start points of scope `all`.
+- `openHistory` scope adds `bisect`. The service takes `bad` and `good` from the capture, not from the request. A scope `bisect` without a plain session with both marks refuses with `UNSUPPORTED_BISECT` `range-unavailable`.
+
+## Δ5 Errors
+
+- Add `UNSUPPORTED_BISECT` to `repositoryState`.
+- Add `bisect-changed` to `STALE_REVIEW_REASONS`.
+- Add the review reasons of data-model §6.
+- Regenerate `src/contracts/schemas/*.schema.json` with the existing export script.

@@ -21,8 +21,8 @@ console.log(`ORIGIN ${PACKAGE}`);
 console.log(`ORIGIN ${TAURI_CONF}`);
 
 type Env = Record<string, unknown>;
-type Step = { name?: string; id?: string; uses?: string; run?: string; if?: string; env?: Env; with?: Record<string, unknown>; "continue-on-error"?: unknown };
-type Job = { "runs-on"?: unknown; env?: Env; needs?: unknown; if?: unknown; environment?: unknown; permissions?: unknown; "continue-on-error"?: unknown; steps?: Step[] };
+type Step = { name?: string; id?: string; uses?: string; run?: string; if?: string; env?: Env; with?: Record<string, unknown>; "continue-on-error"?: unknown; "timeout-minutes"?: unknown };
+type Job = { "runs-on"?: unknown; "timeout-minutes"?: unknown; env?: Env; needs?: unknown; if?: unknown; environment?: unknown; permissions?: unknown; "continue-on-error"?: unknown; steps?: Step[] };
 type Workflow = { on?: Record<string, unknown>; env?: Env; permissions?: unknown; jobs?: Record<string, Job> };
 
 const workflow = Bun.YAML.parse(await Bun.file(WORKFLOW).text()) as Workflow;
@@ -87,6 +87,41 @@ describe("release workflow", () => {
     const signpath = allSteps.filter((s) => s.uses?.toLowerCase().startsWith("signpath/"));
     expect(signpath.length).toBe(2);
     for (const step of signpath) expect(step.if).toBe("vars.ARBARETO_SIGNING == 'signpath'");
+  });
+
+  // signpath/github-action-submit-signing-request a2c5b60d action.yml: `skip-decompress` keeps the signed file as-is; it must be true when upload-artifact has `archive: false`.
+  test("each SignPath step sets skip-decompress true exactly when its upload step has archive: false", () => {
+    const build = steps("build");
+    const signpath = build.filter((s) => s.uses?.toLowerCase().startsWith("signpath/"));
+    expect(signpath.length).toBe(2);
+    for (const step of signpath) {
+      const id = /^\$\{\{ steps\.([\w-]+)\.outputs\.artifact-id \}\}$/.exec(String(step.with?.["github-artifact-id"]))?.[1];
+      const upload = build.find((s) => s.id === id);
+      expect(upload?.uses?.startsWith("actions/upload-artifact@")).toBe(true);
+      expect(step.with?.["skip-decompress"] === true).toBe(upload?.with?.archive === false);
+    }
+  });
+
+  test("each SignPath step names its artifact configuration variable and passes the version parameter", () => {
+    const build = steps("build");
+    const signpath = build.filter((s) => s.uses?.toLowerCase().startsWith("signpath/"));
+    expect(signpath.map((s) => s.with?.["artifact-configuration-slug"])).toEqual([
+      "${{ vars.SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES }}",
+      "${{ vars.SIGNPATH_ARTIFACT_CONFIG_INSTALLER }}",
+    ]);
+    for (const name of ["SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES", "SIGNPATH_ARTIFACT_CONFIG_INSTALLER"]) expect(jobs.build?.env?.[name]).toBe(`\${{ vars.${name} }}`);
+    for (const step of signpath) expect(step.with?.parameters).toBe('version: "${{ steps.version.outputs.version }}"\n');
+    const versionAt = build.findIndex((s) => s.id === "version");
+    expect(build[versionAt]?.if).toBe("vars.ARBARETO_SIGNING == 'signpath'");
+    expect(build[versionAt]?.run).toContain("package.json");
+    expect(versionAt).toBeGreaterThan(build.findIndex((s) => /bun scripts\/release\/check\.ts /.test(s.run ?? "")));
+    for (const step of signpath) expect(build.indexOf(step)).toBeGreaterThan(versionAt);
+  });
+
+  test("the build job timeout covers the 120-minute build and the timeout-minutes of each SignPath step", () => {
+    const signpath = steps("build").filter((s) => s.uses?.toLowerCase().startsWith("signpath/"));
+    expect(signpath.map((s) => s["timeout-minutes"])).toEqual([95, 95]);
+    expect(jobs.build?.["timeout-minutes"]).toBe(120 + 95 + 95);
   });
 
   test("the build job calls check.ts before and after the build, both package scripts, notices-text.ts, hunspell-source.ts, and sums.ts write", () => {

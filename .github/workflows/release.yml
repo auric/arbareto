@@ -34,7 +34,8 @@ defaults:
 jobs:
   build:
     runs-on: windows-2025
-    timeout-minutes: 120
+    # 120 minutes for the build, plus the 95-minute limit of each of the two SignPath steps.
+    timeout-minutes: 310
     permissions:
       contents: read
       actions: read
@@ -43,6 +44,8 @@ jobs:
       SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
       SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
       SIGNPATH_POLICY_SLUG: ${{ vars.SIGNPATH_POLICY_SLUG }}
+      SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES }}
+      SIGNPATH_ARTIFACT_CONFIG_INSTALLER: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_INSTALLER }}
       SIGNPATH_TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
       TARGET_DIR: src-tauri/target/x86_64-pc-windows-msvc/release
       SIDECAR: src-tauri/binaries/arbareto-git-x86_64-pc-windows-msvc.exe
@@ -95,6 +98,12 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      # check.ts makes this value equal to the Cargo.toml semver, so it is a valid JSON string without escapes.
+      - name: Read the version for signing
+        id: version
+        if: vars.ARBARETO_SIGNING == 'signpath'
+        run: Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$((Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version)"
+
       - name: Build the executables
         run: bun run package:preview:exes
 
@@ -112,13 +121,16 @@ jobs:
 
       - name: Sign the executables
         if: vars.ARBARETO_SIGNING == 'signpath'
-        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
-        timeout-minutes: 65
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        timeout-minutes: 95
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES }}
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
           github-artifact-id: ${{ steps.unsigned-executables.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
@@ -147,17 +159,21 @@ jobs:
 
       - name: Sign the installer
         if: vars.ARBARETO_SIGNING == 'signpath'
-        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
-        timeout-minutes: 65
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        timeout-minutes: 95
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_INSTALLER }}
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
           github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: ${{ runner.temp }}/signed-installer
+          skip-decompress: true
 
       - name: Record the build tools
         run: |

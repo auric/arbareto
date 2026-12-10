@@ -81,27 +81,22 @@ const textOf = (w: { wsl?: unknown }, bytes: Uint8Array): string => {
 };
 
 const SHORT_HEADER = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+)$/;
-const LONG_HEADER = /^([0-7]{6}) (blob|tree|commit) ([0-9a-f]+) ( *)(-|0|[1-9][0-9]*)$/;
 
-// git-ls-tree(1): the record header `<mode> SP <type> SP <oid>` before the TAB. `--long` adds `SP <size>`.
-// builtin/ls-tree.c prints the size with `%7s`, and `-` for a tree or a gitlink.
-export function treeHeader(header: string, objectFormat: ObjectFormat, long: boolean): { mode: string; type: "blob" | "tree" | "commit"; oid: string; size: number | null } | null {
-  const m = (long ? LONG_HEADER : SHORT_HEADER).exec(header);
+// git-ls-tree(1): the record header `<mode> SP <type> SP <oid>` before the TAB.
+export function treeHeader(header: string, objectFormat: ObjectFormat): { mode: string; type: "blob" | "tree" | "commit"; oid: string } | null {
+  const m = SHORT_HEADER.exec(header);
   if (m === null || !isObjectId(m[3]!, objectFormat)) return null;
-  const type = m[2] as "blob" | "tree" | "commit";
-  if (!long) return { mode: m[1]!, type, oid: m[3]!, size: null };
-  if (m[4]!.length !== Math.max(0, 7 - m[5]!.length) || (type === "blob") === (m[5] === "-")) return null;
-  return { mode: m[1]!, type, oid: m[3]!, size: m[5] === "-" ? null : Number(m[5]) };
+  return { mode: m[1]!, type: m[2] as "blob" | "tree" | "commit", oid: m[3]! };
 }
 
-// Plan.md D12 step 1: one `--long` record of `path`.
-export function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string; size: number | null } | "none" | null {
+// Plan.md D12 step 1: one record of `path`.
+export function treeRecord(out: Uint8Array, path: Uint8Array, objectFormat: ObjectFormat): { type: "blob" | "tree" | "commit"; oid: string } | "none" | null {
   if (out.length === 0) return "none";
   const tab = out.indexOf(0x09);
   if (tab < 0 || out[out.length - 1] !== NUL || out.indexOf(NUL) !== out.length - 1) return null;
-  const header = treeHeader(latin1(out.subarray(0, tab)), objectFormat, true);
+  const header = treeHeader(latin1(out.subarray(0, tab)), objectFormat);
   if (header === null || Buffer.compare(out.subarray(tab + 1, -1), path) !== 0) return null;
-  return { type: header.type, oid: header.oid, size: header.size };
+  return { type: header.type, oid: header.oid };
 }
 
 // Feature 014 contract Δ3 `readTreeFile` and `BlameTreeFile`: the size of one blob from `cat-file --batch-check`, or `missing`.
@@ -158,7 +153,7 @@ export async function blobContent(
   return lines > BLAME_FILE_LINES ? "lines" : { bytes, lines };
 }
 
-// The `-z -l` records of a multi-path `ls-tree`, by the latin1 key of each path. Null: a record that `treeRecord` refuses.
+// The `-z` records of a multi-path `ls-tree`, by the latin1 key of each path. Null: a record that `treeRecord` refuses.
 export function treeRecords(out: Uint8Array, objectFormat: ObjectFormat): Map<string, "blob" | "tree" | "commit"> | null {
   const found = new Map<string, "blob" | "tree" | "commit">();
   for (let at = 0; at < out.length; ) {
@@ -222,7 +217,9 @@ export function createBlameReader({ runner, trust }: BlameReaderOptions) {
     if (record === null) throw fail("MALFORMED_GIT_OUTPUT");
     if (record === "none") return "none";
     if (record.type !== "blob") return record.type;
-    return { oid: record.oid, size: record.size! };
+    const size = await blobSize((args, o, input) => step(t, args, o, { input }), record.oid, t.workspace.objectFormat);
+    if (size === "missing") return failed(t);
+    return { oid: record.oid, size };
   }
 
   // Plan.md D12 step 4: the configured values that Git reads, and the file check of each value below the worktree root (spec FR-060).

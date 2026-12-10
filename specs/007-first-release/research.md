@@ -2011,6 +2011,7 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Windows Sandbox clean install of the dry-run installer: 14 of 14 checks pass. About shows `0.1.6` and `1380d747`.
 - The installer hash in the Sandbox equals the host hash. The host ran WebView2 158.0.4370.61.
 - T039 (networked Sandbox, separate account) did not run.
+- T039 ran on the release installer instead; see "v0.1.6 Sandbox runs".
 - After the dry run, the branch `release-dry-run` was deleted.
 - The full `test:all` run on the release tree was green. 015 T101 holds the record.
 - `OBSERVATION v0.1.6 dry run: run 48526219931 at 1380d747, success; build 9 min 0 s; publish skipped; four files; sums verify passed; archive content equals its pinned commits; Sandbox clean install 14 of 14, About 0.1.6 1380d747; T039 not run; release-dry-run deleted`
@@ -2037,3 +2038,23 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - The release installer hash differs from the dry-run hash. The two are separate builds.
 - README.md Status and Download now name v0.1.6.
 - `OBSERVATION v0.1.6 release: v0.1.6 at 1380d747 (tag object 07cb6635), prerelease, not latest, four files; build 7 min 33 s; publish approved by the user; sha256sum and sums verify OK; attestation exit 0 with the release.yml signer; README names v0.1.6`
+
+### v0.1.6 Sandbox runs (2026-12-10, reference host)
+
+- Source: `drive.log` and `out` of `v016-sb2\t030` and `v016-sb2\t039`, in local scratch.
+- Each run compares the installer SHA-256 on the host with its source file. Each comparison is equal.
+- The host ran WebView2 158.0.4370.61. Each Sandbox run used the mapped runtime 158.0.4370.61.
+- T030 on the release installer (`0c7aa648…`): 14 of 14 checks pass, driver exit 0.
+  - Install `/S` exit 0, no `consent.exe`, no HKLM entry. HKCU: `DisplayVersion=0.1.6`, `Publisher=Ihor Lifanov`.
+  - About: `Build: 0.1.6 1380d747153904a2bff7f4ded4e5d2fb937ed2d6` and `Preview`. Uninstall exit 0, and the key, the folder, and the shortcut are absent.
+- T039 on the release installer (binding run), networking on: 34 of 34 checks pass, no failed check, driver exit 0.
+  - App and Edge owner `arbstd`. The HKCU version check passes.
+  - About holds `Corresponding Source: https://github.com/auric/arbareto at commit 1380d747153904a2bff7f4ded4e5d2fb937ed2d6`.
+  - About holds `Hunspell source (LGPL-2.1): https://github.com/auric/arbareto/releases (release 0.1.6)`.
+  - "Source at this commit": the URL equals `https://github.com/auric/arbareto/tree/1380d747153904a2bff7f4ded4e5d2fb937ed2d6`. HTTP 200.
+  - "Hunspell source": the URL equals `https://github.com/auric/arbareto/releases/download/v0.1.6/arbareto-0.1.6-hunspell-source.tar.gz`. HTTP 200.
+  - Control for each URL: a copy with a changed last character gives `mismatch`.
+  - Uninstall as `arbstd`: exit 0. The key, the folder, and the shortcut are absent.
+- T039 on the dry-run installer did not run. The release run is the binding run.
+- `OBSERVATION T030 v0.1.6: release installer 0c7aa648…, 14 of 14 checks; About Build: 0.1.6 1380d747, Preview; DisplayVersion 0.1.6; uninstall exit 0`
+- `OBSERVATION T039 v0.1.6: 0c7aa648dd7e40d37f28c239db94275312d71b1e6c9c1e1ebab1cb19326371cd; 34 of 34; app and Edge owner arbstd; About source and Hunspell lines equal; tag-source URL equal, HTTP 200; hunspell-source URL equal, HTTP 200; uninstall exit 0`

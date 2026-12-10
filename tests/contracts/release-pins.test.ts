@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { BUN_WINDOWS_ZIP_URL, PINS, TAURI_CLI_WINDOWS_ZIP_URL } from "../../scripts/release/pins";
-import { NSIS_VERSION, TAURI_CLI_VERSION } from "../../src/frontend/build/notices";
+import { NSIS_VERSION, systemNsisProblem, TAURI_CLI_VERSION } from "../../src/frontend/build/notices";
 
 // T006, T014, T024: every pin of scripts/release/pins.ts equals the value in each file that uses it (data-model §5, plan.md D2).
 // Before T008 the pins import fails, so every case fails. Before T025 the workflow cases fail on the missing file.
@@ -103,11 +103,24 @@ describe("preview package", () => {
     const prints = scripts.package!.slice(scripts.package!.indexOf(" && ") + 4);
     expect(prints.startsWith("rustc --version")).toBe(true);
     // tauri-cli 2.13.0 build.rs:132 skips the bundler for --no-bundle. Only the bundler gets makensis.exe (tauri-bundler 2.11.0 nsis/mod.rs:165-171).
-    const NSIS_PRINT = ` && "$LOCALAPPDATA/tauri/NSIS-3.13/makensis.exe" -VERSION`;
+    const NSIS_PRINT = ` && "$LOCALAPPDATA/tauri/NSIS-${NSIS_VERSION}/makensis.exe" -VERSION`;
     expect(prints.endsWith(NSIS_PRINT)).toBe(true);
     expect(scripts["package:preview:exes"]).toBe(`ARBARETO_RELEASE_CHANNEL=preview cargo tauri build --no-bundle --target ${TARGET} --config ${OVERLAY} -- --locked && ${prints.slice(0, -NSIS_PRINT.length)}`);
     expect(scripts["package:preview:bundle"]).toBe(`ARBARETO_RELEASE_CHANNEL=preview cargo tauri bundle --bundles nsis --no-binary-patching --target ${TARGET} --config ${OVERLAY} && ${prints}`);
   });
+
+  // tauri-cli 2.13.0 bundle.rs:199-203: `cargo tauri bundle` runs beforeBundleCommand, not beforeBuildCommand. The hook runs in the folder of package.json.
+  test("beforeBundleCommand runs the NSIS guard, and the guard refuses NSIS_PATH only for a Windows target", async () => {
+    const hook = ((await Bun.file(join(ROOT, "src-tauri", "tauri.conf.json")).json()) as { build?: { beforeBundleCommand?: string } }).build?.beforeBundleCommand;
+    expect(hook).toBe("bun src/frontend/build/nsis-guard.ts");
+    const guard = printOrigin("../../src/frontend/build/nsis-guard.ts", import.meta.dir);
+    const run = (platform: string) =>
+      Bun.spawnSync([process.execPath, guard], { cwd: ROOT, env: { ...process.env, NSIS_PATH: "nsis", TAURI_ENV_PLATFORM: platform }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+    const windows = run("windows");
+    expect(windows.exitCode).toBe(1);
+    expect(windows.stderr.toString()).toContain(`NOTICE_PROBLEM ${systemNsisProblem("nsis", null)[0]}`);
+    expect(run("linux").exitCode).toBe(0);
+  }, 120_000);
 
   test("build:service sets the Arbareto file properties, and its version equals the cargo metadata version", async () => {
     const proc = Bun.spawnSync(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked", "--offline", "--manifest-path", "src-tauri/Cargo.toml"], {

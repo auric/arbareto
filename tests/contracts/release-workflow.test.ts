@@ -5,6 +5,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { printOrigin } from "../origin";
+import { NSIS_VERSION } from "../../src/frontend/build/notices";
+
+printOrigin("../../src/frontend/build/notices.ts", import.meta.dir);
 
 // T024: every rule of contracts/release.md §1 on .github/workflows/release.yml. Before T025 the file is absent, so every case fails.
 // The workflow is a YAML file, not a module, so this file prints its path as the ORIGIN line.
@@ -188,7 +192,7 @@ describe("release workflow", () => {
     for (const overlay of ["tauri.preview.conf.json", "tauri.windows.conf.json"]) {
       expect(Object.hasOwn(await Bun.file(join(TAURI_CONF, "..", overlay)).json(), "build")).toBe(false);
     }
-    const NSIS = '"$LOCALAPPDATA/tauri/NSIS-3.13/makensis.exe"';
+    const NSIS = `"$LOCALAPPDATA/tauri/NSIS-${NSIS_VERSION}/makensis.exe"`;
     const build = steps("build");
     const bunAt = build.findIndex((s) => s.name === "Install Bun");
     const rustAt = build.findIndex((s) => s.name === "Install Rust and check the tools");
@@ -233,6 +237,12 @@ describe("release workflow", () => {
     expect(seen).toContain("build:frontend");
     expect(seen).toContain("package:preview:bundle");
     expect(bad).toEqual([]);
+  });
+
+  test("Record the build tools prints the makensis.exe version from the pinned NSIS folder", () => {
+    const record = steps("build").filter((s) => s.name === "Record the build tools");
+    expect(record.length).toBe(1);
+    expect((record[0]!.run ?? "").split("\n").map((line) => line.trim())).toContain(`& "$env:LOCALAPPDATA\\tauri\\NSIS-${NSIS_VERSION}\\makensis.exe" /VERSION`);
   });
 });
 

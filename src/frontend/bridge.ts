@@ -113,6 +113,11 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     applyFile: <T extends Target<"applyFile">>(target: Exact<"applyFile", T>, payload: Payload<"applyFile">, onProgress?: OnProgress) => call("applyFile", target, payload, onProgress),
     reviewCommit: <T extends Target<"reviewCommit">>(target: Exact<"reviewCommit", T>, payload: Payload<"reviewCommit">, onProgress?: OnProgress) => call("reviewCommit", target, payload, onProgress),
     commit: <T extends Target<"commit">>(target: Exact<"commit", T>, payload: Payload<"commit">, onProgress?: OnProgress) => call("commit", target, payload, onProgress),
+    // Feature 020 contract Δ4 to Δ6.
+    readCommitIdentity: <T extends Target<"readCommitIdentity">>(target: Exact<"readCommitIdentity", T>, onProgress?: OnProgress) => call("readCommitIdentity", target, {}, onProgress),
+    readEarlierMessages: <T extends Target<"readEarlierMessages">>(target: Exact<"readEarlierMessages", T>, onProgress?: OnProgress) => call("readEarlierMessages", target, {}, onProgress),
+    readCommitTemplate: <T extends Target<"readCommitTemplate">>(target: Exact<"readCommitTemplate", T>, payload: Payload<"readCommitTemplate">, onProgress?: OnProgress) =>
+      call("readCommitTemplate", target, payload, onProgress),
     reviewSubmodules: <T extends Target<"reviewSubmodules">>(target: Exact<"reviewSubmodules", T>, payload: Payload<"reviewSubmodules">, onProgress?: OnProgress) =>
       call("reviewSubmodules", target, payload, onProgress),
     updateSubmodules: <T extends Target<"updateSubmodules">>(target: Exact<"updateSubmodules", T>, payload: Payload<"updateSubmodules">, onProgress?: OnProgress) =>

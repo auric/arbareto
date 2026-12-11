@@ -16,6 +16,7 @@ import {
   TrustRequest,
   WslRequest,
 } from "./channel";
+import { ChangedResult } from "./commit-options";
 import {
   ApproveTrustResult,
   ChooseGitResult,
@@ -142,6 +143,8 @@ export const EXPORTED = {
   "read-earlier-messages-result": ReadEarlierMessagesResult,
   "read-commit-template-result": ReadCommitTemplateResult,
   "read-fixup-target-result": ReadFixupTargetResult,
+  // Feature 020 contract Δ3: one entry of `result.changed` of a `commit` response.
+  "commit-changed-result": ChangedResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

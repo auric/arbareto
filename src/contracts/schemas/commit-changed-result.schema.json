@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "SIGNOFF_MISSING"
+        },
+        "expected": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "expected"
+      ],
+      "additionalProperties": false,
+      "title": "SignoffMissing"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "AUTHOR_DIFFERS"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "actual": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "expected",
+        "actual"
+      ],
+      "additionalProperties": false,
+      "title": "AuthorDiffers"
+    }
+  ],
+  "title": "ChangedResult"
+}

@@ -5,7 +5,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { Fragment, useCallback, useEffect, useId, useRef, type ComponentProps, type ReactElement } from "react";
 import { isEditable } from "../keyboard/shortcuts";
 import { RunningTooltip } from "./running-tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 // Feature 004 plan.md D15 "Action menu", D16 danger rules, spec FR-014 and FR-085.
 
@@ -23,6 +23,8 @@ export type ActionItem = {
   danger?: boolean;
   /** A state line, such as "Finding suggestions…". A key menu never focuses it (006 plan.md D15 "Menu opening"). */
   placeholder?: boolean;
+  /** A check box item (`menuitemcheckbox`) shows this state. A select does not close the menu. */
+  checked?: boolean;
   onSelect(): void;
 };
 
@@ -59,7 +61,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
   const focusFirst = useCallback(
     (element: HTMLDivElement | null) => {
       popup.current = element;
-      if (byKey) element?.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder])')?.focus();
+      if (byKey) element?.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]), [role="menuitemcheckbox"]:not([data-placeholder])')?.focus();
     },
     [byKey],
   );
@@ -67,7 +69,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
   const list = groups.flatMap((group) => ("items" in group ? group.items : group).map((item) => item.label)).join("\n");
   useEffect(() => {
     const element = popup.current;
-    if (byKey && element !== null && document.activeElement === element) element.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]):not([aria-disabled="true"])')?.focus();
+    if (byKey && element !== null && document.activeElement === element) element.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]):not([aria-disabled="true"]), [role="menuitemcheckbox"]:not([data-placeholder]):not([aria-disabled="true"])')?.focus();
   }, [byKey, list]);
   const at = side ?? (anchor ? "inline-end" : "bottom");
   return (
@@ -108,16 +110,17 @@ function Item({ item, below }: { item: ActionItem; below: boolean }) {
       )}
     </>
   );
-  const element = (
-    <DropdownMenuItem
-      disabled={reason !== null}
-      aria-keyshortcuts={item.keys?.aria}
-      aria-describedby={reason === null ? undefined : reasonId}
-      data-danger={item.danger ? "true" : undefined}
-      data-placeholder={item.placeholder ? "" : undefined}
-      className={item.danger ? "danger-text" : undefined}
-      onClick={reason === null ? item.onSelect : undefined}
-    >
+  const shared = {
+    disabled: reason !== null,
+    "aria-keyshortcuts": item.keys?.aria,
+    "aria-describedby": reason === null ? undefined : reasonId,
+    "data-danger": item.danger ? "true" : undefined,
+    "data-placeholder": item.placeholder ? "" : undefined,
+    className: item.danger ? "danger-text" : undefined,
+    onClick: reason === null ? item.onSelect : undefined,
+  };
+  const content = (
+    <>
       <span data-slot="menu-icon" aria-hidden="true" className="flex size-4 shrink-0 items-center">
         {item.icon === undefined ? null : <HugeiconsIcon icon={item.icon} strokeWidth={2} className="size-4" />}
       </span>
@@ -133,8 +136,16 @@ function Item({ item, below }: { item: ActionItem; below: boolean }) {
           {item.keys.text}
         </DropdownMenuShortcut>
       )}
-    </DropdownMenuItem>
+    </>
   );
+  const element =
+    item.checked === undefined ? (
+      <DropdownMenuItem {...shared}>{content}</DropdownMenuItem>
+    ) : (
+      <DropdownMenuCheckboxItem {...shared} checked={item.checked}>
+        {content}
+      </DropdownMenuCheckboxItem>
+    );
   return <RunningTooltip reason={quiet ? reason : null}>{element}</RunningTooltip>;
 }
 

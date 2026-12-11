@@ -128,6 +128,9 @@ export type WorkbenchBridge = RequestBridge &
     Bridge,
     | "chooseRepository"
     | "readTrust"
+    | "readCommitIdentity"
+    | "readEarlierMessages"
+    | "readCommitTemplate"
     | "approveTrust"
     | "revokeTrust"
     | "getEnvironment"

@@ -9,7 +9,7 @@ import { open as fsOpen, type FileHandle } from "node:fs/promises";
 import type { ConfigScope } from "../contracts/operations";
 import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, EARLIER_MESSAGES_BYTES, EARLIER_MESSAGES_ENTRIES } from "../contracts/limits";
 import { NATIVE } from "../contracts/native-path";
-import { authorValue, type CommitOptions } from "../contracts/commit-options";
+import { authorValue, type ChangedResult, type CommitOptions } from "../contracts/commit-options";
 import { IDENTITY_KEYS } from "../contracts/envelope";
 import { commitIdentArgs, commitTemplateArgs, earlierMessagesArgs, isAncestorArgs, isObjectId } from "./commands";
 import { createCollector, type GitRunner } from "./git-runner";
@@ -276,8 +276,6 @@ export async function readFixupTarget(ctx: ObserveContext, oid: string): Promise
   const contained = await isAncestor(ctx, oid);
   return "value" in contained ? { value: { contained: contained.value } } : contained;
 }
-
-export type ChangedResult = { reason: "SIGNOFF_MISSING"; expected: string } | { reason: "AUTHOR_DIFFERS"; expected: string; actual: string };
 
 // Plan.md D4: one read of the new commit. Research.md R2: the output is `an NUL ae NUL cn NUL ce NUL` and the trailer values joined by NUL, then the LF of the format.
 // FR-006 compares each trailer with the committer that Git wrote. FR-010 compares the author bytes with the override.

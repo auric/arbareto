@@ -157,7 +157,7 @@ The bar is one row above the History list, under the History heading. It is a re
 ASD-STE100. Mockup review can change them.
 
 - Menu: `ITEM_START_BAD` "Start bisect: mark as bad…", `ITEM_START_GOOD` "Start bisect: mark as good…", `ITEM_BAD` "Mark as bad", `ITEM_GOOD` "Mark as good", `ITEM_SKIP` "Skip this commit", `ITEM_STOP` "Stop bisect…".
-- Reasons: `bisect-active` "A bisect is already running.", `no-bisect` "No bisect is running.", `already-marked` "This commit already has a bisect mark.", `needs-both-marks` "Mark a good commit and a bad commit first.", `not-markable` "The bisect cannot take more marks. See the bisect bar.", `not-testing` "No commit is waiting for a test.", `unborn` "This branch has no commits.", `dirty-tree` (004 text).
+- Reasons: `bisect-active` "A bisect is already running.", `no-bisect` "No bisect is running.", `already-marked` "This commit already has a bisect mark.", `needs-both-marks` "Mark a good commit and a bad commit first.", `not-markable` "The bisect cannot take more marks. See the bisect bar.", `not-testing` "No commit is waiting for a test.", `unborn` "This branch has no commits.", `dirty-tree` (004 text). Note (analyze 2026-12-11): no single 004 `dirty-tree` text exists, so `dirty-tree` is one of the six open texts in "Texts with no wording".
 - Start confirmation: title "Start bisect?". Body "Git checks out commits to test. Your branches do not change. Use Stop bisect to return." Buttons "Start bisect", "Cancel".
 - Bar: `WAIT_GOOD` "Bisect: mark a good commit.", `WAIT_BAD` "Bisect: mark a bad commit.", `WAIT_BOTH` "Bisect: mark a bad commit and a good commit.", `TESTING` "Bisect: test the current commit <short ID>. <n> commits left." ("1 commit left"), `HEAD_MARKED` "Git did not check out the next commit.", `MERGE_BASE` "Git tests a merge base first: <short ID>.", `RESULT` "First bad commit: <short ID> <subject>", `ONLY_SKIPPED` "Bisect cannot find one commit. The first bad commit is one of <n> commits.", `UNSUPPORTED` "Continue this bisect in a terminal. Reason: <reason>.", `INCONSISTENT` "The bisect marks do not agree. A good commit can be newer than the bad commit. Stop the bisect.", `UNKNOWN` "Arbareto cannot read the bisect state."
 - Unsupported reasons: `too-many-marks` "it has too many good marks for Arbareto", `custom-terms` "it uses other terms than good and bad", `path-filter` "it uses a path filter", `first-parent` "it follows first parents only", `no-checkout` "it does not check out commits", `reset-when-found` "it stops by itself when it finds the commit".
@@ -172,6 +172,7 @@ ASD-STE100. Mockup review can change them.
 ## Budgets
 
 - SC-007: mark to updated bar median at most 1 s; `readBisect` median at most 150 ms. Fixture M, packaged build, 10 warm runs and 1 warm-up run. A miss stays a failure. Approved by the user 2026-12-11.
+- Constitution VII record (analyze 2026-12-11): T071 also records, per run, CPU seconds, process-tree private bytes, the cold time of each SC-007 measure (first run after a new app start), and the input response while each run goes. These records have no budget, as in 010 D9. A budget for them needs a user decision.
 
 ## User decisions
 

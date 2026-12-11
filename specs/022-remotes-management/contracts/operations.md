@@ -25,6 +25,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - Payload: `{ repositoryId }`.
 - Git: `L config list --show-scope --show-origin -z`, `L remote`, `L for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/remotes/`. When a local entry exists, also `L config list --local --no-includes --show-scope --show-origin -z` (spec FR-004).
 - Result: `RemotesView` (data-model §2). Every URL is redacted. No raw configuration value leaves the service.
+- Note (main session, 2026-12-11): each row holds `tracking` (data-model §1). The renderer maps a remote-tracking ref to a remote only by `prefix`. It never splits a ref name at "/" (plan.md D11).
 
 ### `reviewWorkbench` and `runWorkbench` action `remote-change`
 
@@ -46,6 +47,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   - name check: `L check-ref-format refs/remotes/<name>/test`
 - Review result: the plan `RemoteChangePlan` (data-model §3).
 - Run result: `RemoteChangeRun { action, view: RemotesView, reason?: "remote-missing" | "remote-exists" | "stale-remote", outputTail? }`. `view` always comes from a fresh read (spec FR-010). A documented Git exit code gives `STALE_REVIEW` with its `reason`. A change after the review gives `STALE_REVIEW` with `stale-remote` and no view.
+- Note (main session, 2026-12-11): the run result also holds `keyFiles?: "save-failed" | ErrorCode` (spec FR-024). It is set only after a Rename or Remove with Git exit 0 and a re-read that shows the new state, when the key file entries stay. `save-failed`: the shell reply was `failed`. An error code: the worktree read or the `keyFiles` frame failed. The outcome is then `completed-with-effects`.
 
 ### `reviewSync` and `sync` action `prune-check`
 
@@ -68,3 +70,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 ## Δ5 Settings store (003 Δ settings)
 
 - No new field. Rename rewrites `remoteKeyFiles[].remote`. Remove deletes the entries. Both use the existing settings write path and its bound `KEY_FILE_ENTRIES`.
+- Note (main session, 2026-12-11): the service sends the private process frame `{ type: "keyFiles", callId, operationId, repositoryId, worktreeKeys, remote, to }` (research.md R7). `worktreeKeys` holds 1 to `WORKTREE_RECORDS` keys of 64 lowercase hex digits. `remote` is the old name. `to` is the new name for Rename, or null for Remove.
+- The shell accepts the frame only under a `started` `remote-change` marker, and only for a Windows Git with no WSL root. Else it replies `refused` with `INVALID_REQUEST`. An inactive operation or an unknown repository gives `UNKNOWN_TARGET`.
+- Rename sets `remote` to `to` in each entry of a listed key and `remote`. A moved entry replaces the entry of the same key and `to`, as `set_key_file` does. Remove deletes the entries of each listed key and `remote`. Entries of other keys stay.
+- Reply: `{ type: "keyFiles", callId, result: "saved", count }` after the settings file write, with `count` the number of moved or deleted entries. `{ type: "keyFiles", callId, result: "failed" }` when the write fails. The shell then keeps every entry.

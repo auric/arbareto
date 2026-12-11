@@ -248,6 +248,31 @@ export function trackingOf(s: RemotesState, name: string): TrackingRef[] {
   return s.refs.filter((r) => r.symref === "" && own.some((d) => matchesDestination(d, r.ref)) && !others.some((d) => matchesDestination(d, r.ref)));
 }
 
+export type TrackingMap = { prefix: string } | { refused: "custom-destination" | "shared-destination" };
+
+// Data-model §1 `tracking`: a ref under `prefix` is a tracking ref of this remote and of no other one, and the rest of its name is the branch name.
+// `custom-destination`: the fetch destinations are not exactly `refs/remotes/<name>/*`, the form that `git remote add` writes.
+// `shared-destination`: refspec.c `match_name_with_pattern` lets another remote's destination name a ref under the prefix (builtin/remote.c `rm`).
+export function trackingMapOf(s: RemotesState, name: string): TrackingMap {
+  const own = `refs/remotes/${name}/*`;
+  const fetches = entriesOf(s, name).filter((e) => variableOf(e) === "fetch");
+  const destinations = destinationsOf(s, name);
+  if (destinations.length === 0 || fetches.some((e) => e.value === null) || destinations.some((d) => d !== own)) return { refused: "custom-destination" };
+  const prefix = own.slice(0, -1);
+  const others = s.names.filter((n) => n !== name);
+  // A legacy remote has no configuration entries, so its destinations are unknown (data-model §2 `legacyNames`).
+  if (others.some((n) => entriesOf(s, n).length === 0)) return { refused: "shared-destination" };
+  const shared = others
+    .flatMap((n) => destinationsOf(s, n))
+    .some((d) => {
+      const star = d.indexOf("*");
+      if (star < 0) return localRef(d).startsWith(prefix);
+      const other = d.slice(0, star);
+      return other.startsWith(prefix) || prefix.startsWith(other);
+    });
+  return shared ? { refused: "shared-destination" } : { prefix };
+}
+
 function digest(parts: readonly (string | Uint8Array)[]): string {
   const hash = createHash("sha256");
   for (const part of parts) {
@@ -319,6 +344,7 @@ export function viewOf(s: RemotesState) {
       fetchUrls: urls(name, "url"),
       pushUrls: urls(name, "pushurl"),
       trackingCount: trackingOf(s, name).length,
+      tracking: trackingMapOf(s, name),
       pushDefault: all.filter((e) => e.value === name).map((e) => ({ scope: e.scope, effective: e === last })),
       editable: reason === null ? (true as const) : { reason },
       renameBlocked: renameBlocked(s, name) ? ("custom-fetch-refspec" as const) : null,

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 022 T007, T009, T010, T012: `listRemotes` and the `remote-change` workbench action through the in-process service (spec US1 to US4).
+// Feature 022 T007, T009, T010, T012, T024: `listRemotes` and the `remote-change` workbench action through the in-process service (spec US1 to US4).
 // Oracles: Git's own `git remote` and `git config` on a copy. The tests compare the configuration bytes and the `for-each-ref` output, and refusal codes only.
-// Control mutations: T007 removes the `redactUrlUserInfo` call of `shownUrl`; T009 adds `-f` to `remote add`; T010 skips the token compare; T012 drops the refspec check. Fix round 1: no trust class for Rename and Remove; the raw tail to `conclude`; the stall command with a user name; the `!changed` condition on exit codes; `inLocalFile` by scope alone; no pushurl count for Clear.
+// Control mutations: T007 removes the `redactUrlUserInfo` call of `shownUrl`; T009 adds `-f` to `remote add`; T010 skips the token compare; T012 drops the refspec check; T024 drops the other-remote check of `trackingMapOf`. Fix round 1: no trust class for Rename and Remove; the raw tail to `conclude`; the stall command with a user name; the `!changed` condition on exit codes; `inLocalFile` by scope alone; no pushurl count for Clear.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, rmSync } from "node:fs";
@@ -46,7 +46,7 @@ const head = (f: Fixture) => gitOut(f.h, f.repo, ["rev-parse", "HEAD"]).trim();
 const state = (f: Fixture) => ({ config: config(f), refs: refs(f) });
 
 type View = { rows: Row[]; overBound: { count: number } | null; rewriteRules: number; pushDefaultMultiple: string[]; legacyNames: string[] };
-type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean; helper: string | null; scope: string }[]; pushUrls: { text: string; scope: string }[]; trackingCount: number; pushDefault: { scope: string; effective: boolean }[]; editable: true | { reason: string }; renameBlocked: string | null; token: string };
+type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean; helper: string | null; scope: string }[]; pushUrls: { text: string; scope: string }[]; trackingCount: number; tracking: { prefix: string } | { refused: string }; pushDefault: { scope: string; effective: boolean }[]; editable: true | { reason: string }; renameBlocked: string | null; token: string };
 
 async function generation(service: Service, r: RegistrationResult): Promise<number> {
   return (await service.readWorkspace(r.repositoryId)).result!.generation;
@@ -152,6 +152,29 @@ describeGit("listRemotes (T007)", () => {
       expect([rowOf(v, "a").trackingCount, rowOf(v, "a/b").trackingCount, rowOf(v, "origin").trackingCount]).toEqual([1, 0, 1]);
       expect(rowOf(v, "origin").renameBlocked).toBeNull();
     }).finally(() => f.h.write(f.h.globalConfig, global));
+  }, TIMEOUT_MS);
+
+  caseTest("T024", "data-model §1 tracking: a prefix only for the `remote add` destination that no other remote can reach; `a` and `a/b` share, a custom refspec refuses", SHELL, async () => {
+    const f = fixture("t024-tracking");
+    for (const name of ["a", "origin", "c", "mirror", "solo"]) git(f, ["remote", "add", "--", name, `https://example.invalid/${name}.git`]);
+    git(f, ["config", "--add", "remote.a/b.url", "https://example.invalid/ab.git"]);
+    git(f, ["config", "--add", "remote.a/b.fetch", "+refs/heads/*:refs/remotes/a/b/*"]);
+    // `c` adds an exact destination below `origin`; `mirror` has a destination other than `refs/remotes/mirror/*`.
+    git(f, ["config", "--add", "remote.c.fetch", "refs/heads/main:refs/remotes/origin/pinned"]);
+    git(f, ["config", "--replace-all", "remote.mirror.fetch", "+refs/heads/*:refs/remotes/m/*"]);
+    await withSync("t024-tracking", async (service) => {
+      const r = await register(service, f.repo);
+      const v = await list(service, r);
+      const tracking = Object.fromEntries(v.rows.map((row) => [row.name, row.tracking]));
+      expect(tracking).toEqual({
+        a: { refused: "shared-destination" },
+        "a/b": { refused: "shared-destination" },
+        origin: { refused: "shared-destination" },
+        c: { refused: "custom-destination" },
+        mirror: { refused: "custom-destination" },
+        solo: { prefix: "refs/remotes/solo/" },
+      });
+    });
   }, TIMEOUT_MS);
 
   caseTest("T007", "spec FR-004: a remote in an included file is read-only, though `--show-scope` gives it the local scope", SHELL, async () => {

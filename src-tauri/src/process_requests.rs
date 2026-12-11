@@ -163,6 +163,11 @@ pub type WslHosts = Box<dyn Fn(&str) -> Box<dyn wsl::Host + Send> + Send + Sync>
 /// Reads the feature 003 shell settings (data-model §10). Without it, `sshClient` is `git`.
 pub type SyncSettingsRead = Box<dyn Fn() -> SyncSettings + Send + Sync>;
 
+/// Feature 022 contract Δ5 `keyFiles`: moves or deletes the key file entries and writes the settings file (`settings::save_key_files`).
+/// Arguments: the worktree keys, the old remote name, and the new name or none. `None`: the write failed.
+/// Without it, every `keyFiles` reply is `failed`.
+pub type KeyFilesWrite = Box<dyn Fn(&[&str], &str, Option<&str>) -> Option<usize> + Send + Sync>;
+
 /// Starts the connect terminal. Without it, the shell starts a new console. Tests inject it.
 pub type TerminalStart = Box<dyn Fn(&putty::Terminal) -> Result<(), SpawnError> + Send + Sync>;
 
@@ -550,6 +555,7 @@ pub struct ProcessRequests {
     wsl_store: OnceLock<WslStore>,
     wsl_hosts: OnceLock<WslHosts>,
     sync_settings: OnceLock<SyncSettingsRead>,
+    key_files_write: OnceLock<KeyFilesWrite>,
     /// The running mutations of the close prompt. A clone enters it from its first owned request (feature 003 plan.md D12).
     running: OnceLock<Arc<Running>>,
     terminal_start: OnceLock<TerminalStart>,
@@ -591,6 +597,7 @@ impl ProcessRequests {
             wsl_store: OnceLock::new(),
             wsl_hosts: OnceLock::new(),
             sync_settings: OnceLock::new(),
+            key_files_write: OnceLock::new(),
             running: OnceLock::new(),
             terminal_start: OnceLock::new(),
             reveal_show: OnceLock::new(),
@@ -664,6 +671,10 @@ impl ProcessRequests {
 
     pub fn set_sync_settings(&self, read: SyncSettingsRead) {
         let _ = self.sync_settings.set(read);
+    }
+
+    pub fn set_key_files_write(&self, write: KeyFilesWrite) {
+        let _ = self.key_files_write.set(write);
     }
 
     pub fn set_running(&self, running: Arc<Running>) {
@@ -1070,6 +1081,8 @@ impl ProcessRequests {
             // Feature 013 contract Δ4.
             Some("shellOpen") => self.shell_open(&typed(request).ok_or(INVALID)?, call()?),
             Some("fileMove") => self.file_move(&typed(request).ok_or(INVALID)?, call()?),
+            // Feature 022 contract Δ5.
+            Some("keyFiles") => self.key_files(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveOpen") => self.save_open(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveWrite") => self.save_write(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveClose") => self.save_close(&typed(request).ok_or(INVALID)?, call()?),
@@ -1677,6 +1690,59 @@ impl ProcessRequests {
             },
             || {},
         )
+    }
+
+    /// Feature 022 contract Δ5 `keyFiles`, under a `started` `remote-change` marker, for a Windows Git with no WSL root.
+    /// The settings write runs on its own thread, so no file system call runs on the frame reader.
+    fn key_files(&self, request: &frame::KeyFiles, call_id: &str) -> Result<(), Code> {
+        let operation_id = request.operation_id.as_str();
+        schema::key_files(request)?;
+        let keys: Vec<String> = request
+            .worktree_keys
+            .iter()
+            .map(|key| key.as_str().to_string())
+            .collect();
+        let (remote, to) = (
+            request.remote.as_str().to_string(),
+            request.to.as_ref().map(|to| to.as_str().to_string()),
+        );
+        let state = self.state();
+        check_active(&state, operation_id)?;
+        if !matches!(
+            state.started.get(operation_id),
+            Some(Mutation::ChangeRemote)
+        ) {
+            return Err(INVALID);
+        }
+        let repository = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let roots = [
+            &repository.worktree_root,
+            &repository.git_directory,
+            &repository.common_directory,
+        ];
+        match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. } if !roots.iter().any(|r| file_facts::is_wsl_path(r)) => {}
+            _ => return Err(INVALID),
+        }
+        drop(state);
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+            let saved = me
+                .key_files_write
+                .get()
+                .and_then(|write| write(&keys, &remote, to.as_deref()));
+            me.send(generation, reply::key_files(&call, saved));
+        });
+        Ok(())
     }
 
     /// Feature 013 contract Δ4 `saveOpen`: one Save as action per operation. A worker thread owns the kept folder handle
@@ -18108,6 +18174,273 @@ pub(crate) mod tests {
             count,
             "no process for a refused field"
         );
+    }
+
+    // ---- Feature 022 T013: `keyFiles` (contract Δ5, research.md R7) ----
+
+    /// The shell key file entries behind an injected writer. `fail` makes the write fail, and the entries then stay.
+    struct KeyFiles {
+        entries: Arc<Mutex<crate::settings::SyncSettings>>,
+        fail: Arc<AtomicBool>,
+        writes: Arc<AtomicUsize>,
+    }
+
+    fn key_files(harness: &Harness, entries: Vec<crate::settings::KeyFile>) -> KeyFiles {
+        let files = KeyFiles {
+            entries: Arc::new(Mutex::new(crate::settings::SyncSettings {
+                remote_key_files: entries,
+                ..crate::settings::SyncSettings::default()
+            })),
+            fail: Arc::new(AtomicBool::new(false)),
+            writes: Arc::new(AtomicUsize::new(0)),
+        };
+        let (entries, fail, writes) = (
+            Arc::clone(&files.entries),
+            Arc::clone(&files.fail),
+            Arc::clone(&files.writes),
+        );
+        harness
+            .requests
+            .set_key_files_write(Box::new(move |keys, remote, to| {
+                writes.fetch_add(1, Ordering::SeqCst);
+                let mut next = entries.lock().expect("entries").clone();
+                let count = crate::settings::move_key_files(&mut next, keys, remote, to);
+                if fail.load(Ordering::SeqCst) {
+                    return None;
+                }
+                *entries.lock().expect("entries") = next;
+                Some(count)
+            }));
+        files
+    }
+
+    fn key_entry(n: u8, remote: &str) -> crate::settings::KeyFile {
+        crate::settings::KeyFile {
+            worktree_key: format!("{n:064x}"),
+            remote: remote.to_string(),
+            path: PathBuf::from(format!(r"C:\keys\{n}-{remote}.ppk").replace('/', "-")),
+        }
+    }
+
+    fn key_files_body(
+        call: &str,
+        operation: &str,
+        repository: &str,
+        keys: &[u8],
+        remote: &str,
+        to: Option<&str>,
+    ) -> Value {
+        let keys: Vec<String> = keys.iter().map(|n| format!("{n:064x}")).collect();
+        json!({
+            "type": "keyFiles", "callId": call, "operationId": operation, "repositoryId": repository,
+            "worktreeKeys": keys, "remote": remote, "to": to,
+        })
+    }
+
+    /// Contract Δ5: under a `remote-change` marker, a rename moves the entries of the listed keys and replaces their `to` entries.
+    /// A remove deletes them. A failed write replies `failed` and keeps every entry.
+    #[test]
+    fn key_files_under_remote_change_move_or_delete_the_listed_entries_and_a_failed_write_keeps_them()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let files = key_files(
+            &harness,
+            vec![
+                key_entry(1, "a/b"),
+                key_entry(1, "a"),
+                key_entry(2, "a"),
+                key_entry(3, "a"),
+            ],
+        );
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::ChangeRemote, &workspace);
+        let send = |keys: &[u8], remote: &str, to: Option<&str>| {
+            let call = uuid();
+            harness.send(key_files_body(
+                &call,
+                &operation,
+                &workspace.repository,
+                keys,
+                remote,
+                to,
+            ));
+            (call.clone(), harness.reply(&call))
+        };
+        let entries = || {
+            files
+                .entries
+                .lock()
+                .expect("entries")
+                .remote_key_files
+                .clone()
+        };
+        let saved = |call: &str, count: u32| json!({ "type": "keyFiles", "callId": call, "result": "saved", "count": count });
+        files.fail.store(true, Ordering::SeqCst);
+        let (call, reply) = send(&[1, 2], "a", Some("a/b"));
+        assert_eq!(
+            reply,
+            json!({ "type": "keyFiles", "callId": call, "result": "failed" })
+        );
+        assert_eq!(
+            entries(),
+            [
+                key_entry(1, "a/b"),
+                key_entry(1, "a"),
+                key_entry(2, "a"),
+                key_entry(3, "a")
+            ],
+            "a failed write keeps every entry"
+        );
+        files.fail.store(false, Ordering::SeqCst);
+        let (call, reply) = send(&[1, 2], "a", Some("a/b"));
+        assert_eq!(reply, saved(&call, 2));
+        let moved = |n: u8| crate::settings::KeyFile {
+            remote: "a/b".to_string(),
+            ..key_entry(n, "a")
+        };
+        assert_eq!(entries(), [moved(1), moved(2), key_entry(3, "a")]);
+        let (call, reply) = send(&[1, 3, 4], "a/b", None);
+        assert_eq!(reply, saved(&call, 1), "only the listed key and remote");
+        assert_eq!(entries(), [moved(2), key_entry(3, "a")]);
+        let (call, reply) = send(&[4], "a", None);
+        assert_eq!(reply, saved(&call, 0));
+        assert_eq!(files.writes.load(Ordering::SeqCst), 4);
+    }
+
+    /// Contract Δ5: without the settings writer the shell writes nothing, so the reply is `failed`.
+    #[test]
+    fn key_files_without_a_settings_writer_reply_failed() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::ChangeRemote, &workspace);
+        let call = uuid();
+        harness.send(key_files_body(
+            &call,
+            &operation,
+            &workspace.repository,
+            &[1],
+            "a",
+            None,
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            json!({ "type": "keyFiles", "callId": call, "result": "failed" })
+        );
+    }
+
+    /// Contract Δ5: only a `remote-change` marker, a Windows Git, and no WSL root pass, and the field rules hold.
+    /// Each refusal writes nothing.
+    #[test]
+    fn key_files_refuse_another_marker_a_wsl_repository_an_inactive_operation_and_a_broken_field() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let files = key_files(&harness, vec![key_entry(1, "a")]);
+        let send =
+            |operation: &str, repository: &str, keys: &[u8], remote: &str, to: Option<&str>| {
+                let call = uuid();
+                harness.send(key_files_body(
+                    &call, operation, repository, keys, remote, to,
+                ));
+                (call.clone(), harness.reply(&call))
+            };
+        let repository = workspace.repository.as_str();
+        let (call, reply) = send(&uuid(), repository, &[1], "a", None);
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "no marker");
+        for mutation in [
+            Mutation::PruneBranches,
+            Mutation::RenameFile,
+            Mutation::Commit,
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let (call, reply) = send(&operation, repository, &[1], "a", None);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{mutation:?}");
+        }
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::ChangeRemote, &workspace);
+        let (call, reply) = send(&operation, &uuid(), &[1], "a", None);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unbound repository"
+        );
+        let wsl_root = r"\\wsl.localhost\Arbareto-No-Distro\home\u\repo";
+        let wsl_git = format!(r"{wsl_root}\.git");
+        let wsl_roots = register_roots(&harness, [wsl_root, &wsl_git, &wsl_git]);
+        let (call, reply) = send(&operation, &wsl_roots.repository, &[1], "a", None);
+        assert_eq!(
+            reply,
+            refused(&call, "INVALID_REQUEST"),
+            "a Windows Git with WSL roots"
+        );
+        for (keys, remote, to, case) in [
+            (&[][..], "a", None, "no key"),
+            (&[1][..], "", None, "an empty remote"),
+            (&[1][..], "a", Some(""), "an empty new name"),
+            (&[1][..], "a\0b", None, "a NUL in the remote"),
+            (&[1][..], "a", Some("b\0c"), "a NUL in the new name"),
+        ] {
+            let (call, reply) = send(&operation, repository, keys, remote, to);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{case}");
+        }
+        let call = uuid();
+        let mut body = key_files_body(&call, &operation, repository, &[1], "a", None);
+        body["worktreeKeys"] = json!(
+            (0..=schema::KEY_FILES_WORKTREES)
+                .map(|n| format!("{n:064x}"))
+                .collect::<Vec<_>>()
+        );
+        harness.send(body);
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "1,001 keys"
+        );
+        let inactive = uuid();
+        harness.started_as(&inactive, Mutation::ChangeRemote, &workspace);
+        harness.send(json!({ "type": "closeJob", "operationId": inactive }));
+        let (call, reply) = send(&inactive, repository, &[1], "a", None);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an inactive operation"
+        );
+        assert_eq!(files.writes.load(Ordering::SeqCst), 0, "no refusal writes");
+        assert_eq!(
+            files.entries.lock().expect("entries").remote_key_files,
+            [key_entry(1, "a")]
+        );
+    }
+
+    /// Contract Δ5: a WSL Git never has key file entries, so the shell refuses the frame.
+    #[test]
+    fn key_files_refuse_a_wsl_git() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let files = key_files(&wsl.harness, vec![key_entry(1, "a")]);
+        let operation = uuid();
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::ChangeRemote,
+            PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4242".to_string(),
+            }),
+        );
+        let call = uuid();
+        wsl.harness.send(key_files_body(
+            &call,
+            &operation,
+            &repository,
+            &[1],
+            "a",
+            None,
+        ));
+        assert_eq!(wsl.harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        assert_eq!(files.writes.load(Ordering::SeqCst), 0);
     }
 
     /// Feature 013 analyze M3: a WSL `shellOpen` walks through the distro as reveal does, and only a file reaches the

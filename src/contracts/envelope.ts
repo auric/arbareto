@@ -2256,6 +2256,11 @@ const RemoteRow = z
     fetchUrls: z.array(RemoteUrlEntry),
     pushUrls: z.array(RemoteUrlEntry),
     trackingCount: Count,
+    // Data-model §1 `tracking`: the renderer maps a remote-tracking ref to this row only when the full ref name starts with `prefix`.
+    tracking: z.union([
+      z.strictObject({ prefix: Text.min(1) }).meta({ title: "RemoteTrackingPrefix" }),
+      z.strictObject({ refused: z.enum(["custom-destination", "shared-destination"]) }).meta({ title: "RemoteTrackingRefused" }),
+    ]),
     pushDefault: z.array(z.strictObject({ scope: ConfigScope, effective: z.boolean() }).meta({ title: "RemotePushDefault" })),
     editable: z.union([z.literal(true), z.strictObject({ reason: z.enum(["remote-outside-repository-config", "legacy-remote"]) }).meta({ title: "RemoteReadOnly" })]),
     renameBlocked: z.literal("custom-fetch-refspec").nullable(),

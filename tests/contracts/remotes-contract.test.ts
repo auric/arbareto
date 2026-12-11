@@ -32,6 +32,7 @@ const row = (extra: Record<string, unknown> = {}) => ({
   fetchUrls: [{ text: "https://<redacted>@example.invalid/r.git", hasUserInfo: true, helper: null, scope: "local" }],
   pushUrls: [],
   trackingCount: 2,
+  tracking: { prefix: "refs/remotes/origin/" },
   pushDefault: [{ scope: "local", effective: true }],
   editable: true,
   renameBlocked: null,
@@ -124,6 +125,11 @@ describe("data-model §1 and §2 RemotesView: no raw URL field", () => {
   test("the read-only reasons are the two of spec FR-004", () => {
     for (const reason of ["remote-outside-repository-config", "legacy-remote"]) expect(ok(envelope.ListRemotesResult, view({ rows: [row({ editable: { reason } })] }))).toBe(true);
     expect(ok(envelope.ListRemotesResult, view({ rows: [row({ editable: { reason: "multi-value" } })] }))).toBe(false);
+  });
+
+  test("tracking holds one prefix or one of the two refusals, never both and never absent", () => {
+    for (const tracking of [{ prefix: "refs/remotes/a/b/" }, { refused: "custom-destination" }, { refused: "shared-destination" }]) expect({ tracking, ok: ok(envelope.ListRemotesResult, view({ rows: [row({ tracking })] })) }).toEqual({ tracking, ok: true });
+    for (const tracking of [undefined, null, { prefix: "" }, { refused: "custom-fetch-refspec" }, { prefix: "refs/remotes/a/", refused: "shared-destination" }, { destinations: ["refs/remotes/a/*"] }]) expect({ tracking, ok: ok(envelope.ListRemotesResult, view({ rows: [row({ tracking })] })) }).toEqual({ tracking, ok: false });
   });
 });
 

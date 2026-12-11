@@ -215,6 +215,15 @@ impl Service {
                 .map(|stores| lock(&stores.settings).sync.clone())
                 .unwrap_or_default()
         }));
+        let me = Arc::downgrade(&service);
+        service
+            .requests
+            .set_key_files_write(Box::new(move |keys, remote, to| {
+                let me = me.upgrade()?;
+                let stores = me.stores.get()?;
+                let mut saved = lock(&stores.settings);
+                settings::save_key_files(&stores.settings_path, &mut saved, keys, remote, to)
+            }));
         service.requests.set_running(Arc::clone(&service.running));
         let me = Arc::downgrade(&service);
         service.requests.set_startup_git(Box::new(move |git| {

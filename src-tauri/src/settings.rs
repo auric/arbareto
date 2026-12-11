@@ -396,6 +396,60 @@ pub fn set_key_file(sync: &mut SyncSettings, file: KeyFile) -> bool {
     true
 }
 
+/// Feature 022 contract Δ5 `keyFiles`: moves (`to` set) or deletes (`to` none) the entries of `remote` for each listed worktree key.
+/// A moved entry replaces the entry of its key and `to`, so the count never grows. Gives the number of moved or deleted entries.
+pub fn move_key_files(
+    sync: &mut SyncSettings,
+    worktree_keys: &[&str],
+    remote: &str,
+    to: Option<&str>,
+) -> usize {
+    let hit = |file: &KeyFile| {
+        file.remote == remote && worktree_keys.contains(&file.worktree_key.as_str())
+    };
+    let moved: Vec<String> = sync
+        .remote_key_files
+        .iter()
+        .filter(|file| hit(file))
+        .map(|file| file.worktree_key.clone())
+        .collect();
+    sync.remote_key_files.retain_mut(|file| {
+        if hit(file) {
+            let Some(to) = to else { return false };
+            file.remote = to.to_string();
+            return true;
+        }
+        !(to == Some(file.remote.as_str()) && moved.contains(&file.worktree_key))
+    });
+    moved.len()
+}
+
+/// Feature 022 contract Δ5 `keyFiles`: writes a changed copy first, so a failed write keeps every entry. `None`: the write failed.
+pub fn save_key_files(
+    path: &Path,
+    settings: &mut Settings,
+    worktree_keys: &[&str],
+    remote: &str,
+    to: Option<&str>,
+) -> Option<usize> {
+    save_key_files_with(path, settings, worktree_keys, remote, to, None)
+}
+
+fn save_key_files_with(
+    path: &Path,
+    settings: &mut Settings,
+    worktree_keys: &[&str],
+    remote: &str,
+    to: Option<&str>,
+    fault: Fault,
+) -> Option<usize> {
+    let mut next = settings.clone();
+    let count = move_key_files(&mut next.sync, worktree_keys, remote, to);
+    save_with(path, &next, fault).ok()?;
+    *settings = next;
+    Some(count)
+}
+
 /// The saved key file of a worktree key and a remote.
 pub fn key_file<'a>(sync: &'a SyncSettings, worktree_key: &str, remote: &str) -> Option<&'a Path> {
     sync.remote_key_files
@@ -2981,6 +3035,94 @@ mod tests {
         );
         assert_eq!(sync.remote_key_files.len(), KEY_FILE_ENTRIES);
         assert_eq!(key_file(&sync, &format!("{:064x}", 7), "upstream"), None);
+    }
+
+    fn key_entry(n: usize, remote: &str, name: &str) -> KeyFile {
+        KeyFile {
+            worktree_key: format!("{n:064x}"),
+            remote: remote.to_string(),
+            path: PathBuf::from(format!("C:\\keys\\{name}.ppk")),
+        }
+    }
+
+    /// Feature 022 contract Δ5: a rename moves the listed keys and replaces their `to` entries. Other keys and remotes stay.
+    #[test]
+    fn a_key_file_move_replaces_the_new_name_of_each_moved_key_and_a_remove_deletes_only_listed_keys()
+     {
+        let entries = vec![
+            key_entry(1, "a/b", "old-new"),
+            key_entry(1, "a", "one"),
+            key_entry(2, "a", "two"),
+            key_entry(2, "c", "c"),
+            key_entry(3, "a", "three"),
+            key_entry(3, "a/b", "kept"),
+        ];
+        let (one, two) = (format!("{:064x}", 1), format!("{:064x}", 2));
+        let mut sync = SyncSettings {
+            remote_key_files: entries.clone(),
+            ..SyncSettings::default()
+        };
+        assert_eq!(
+            move_key_files(&mut sync, &[&one, &two], "a", Some("a/b")),
+            2
+        );
+        assert_eq!(
+            sync.remote_key_files,
+            [
+                key_entry(1, "a/b", "one"),
+                key_entry(2, "a/b", "two"),
+                key_entry(2, "c", "c"),
+                key_entry(3, "a", "three"),
+                key_entry(3, "a/b", "kept"),
+            ]
+        );
+        let mut sync = SyncSettings {
+            remote_key_files: entries.clone(),
+            ..SyncSettings::default()
+        };
+        assert_eq!(move_key_files(&mut sync, &[&one, &two], "a", None), 2);
+        assert_eq!(
+            sync.remote_key_files,
+            [
+                key_entry(1, "a/b", "old-new"),
+                key_entry(2, "c", "c"),
+                key_entry(3, "a", "three"),
+                key_entry(3, "a/b", "kept"),
+            ]
+        );
+        assert_eq!(move_key_files(&mut sync, &[&one], "absent", Some("a")), 0);
+        assert_eq!(sync.remote_key_files.len(), 4, "no hit keeps every entry");
+    }
+
+    /// Feature 022 contract Δ5: a failed settings write keeps the entries in memory and on disk. A good write saves them.
+    #[test]
+    fn a_failed_key_file_write_keeps_every_entry_and_a_good_write_saves_the_move() {
+        let fixture = Fixture::new();
+        let path = fixture.path("settings.json");
+        let mut settings = Settings::default();
+        settings.sync.remote_key_files = vec![key_entry(1, "a", "one"), key_entry(1, "b", "b")];
+        save(&path, &settings).expect("save");
+        let (bytes, before) = (std::fs::read(&path).expect("read"), settings.clone());
+        let key = format!("{:064x}", 1);
+        for stage in [Stage::Write, Stage::Flush] {
+            let fault = Some((stage, ERROR_DISK_FULL));
+            assert_eq!(
+                save_key_files_with(&path, &mut settings, &[&key], "a", Some("b"), fault),
+                None,
+                "{stage:?}"
+            );
+            assert_eq!(settings, before, "{stage:?}");
+            assert_eq!(std::fs::read(&path).expect("read"), bytes, "{stage:?}");
+        }
+        assert_eq!(
+            save_key_files(&path, &mut settings, &[&key], "a", Some("b")),
+            Some(1)
+        );
+        assert_eq!(settings.sync.remote_key_files, [key_entry(1, "b", "one")]);
+        assert_eq!(
+            load(&path).sync.remote_key_files,
+            [key_entry(1, "b", "one")]
+        );
     }
 
     #[test]

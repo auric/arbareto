@@ -23,7 +23,7 @@ type Url = { text: string; hasUserInfo: boolean; helper: string | null; scope: s
 export const url = (text: string, fields: Partial<Url> = {}): Url => ({ text, hasUserInfo: false, helper: null, scope: "local", ...fields });
 let next = 1;
 export function remote(name: string, fields: Record<string, unknown> = {}) {
-  return { name, fetchUrls: [url(`https://git.example.invalid/${name}.git`)], pushUrls: [], trackingCount: 0, pushDefault: [], editable: true, renameBlocked: null, token: fingerprint(next++), ...fields };
+  return { name, fetchUrls: [url(`https://git.example.invalid/${name}.git`)], pushUrls: [], trackingCount: 0, tracking: { prefix: `refs/remotes/${name}/` }, pushDefault: [], editable: true, renameBlocked: null, token: fingerprint(next++), ...fields };
 }
 export type View = ReturnType<typeof ListRemotesResult.parse>;
 export function view(rows: unknown[], fields: Record<string, unknown> = {}): View {
@@ -32,9 +32,9 @@ export function view(rows: unknown[], fields: Record<string, unknown> = {}): Vie
 
 /** Plan.md mockup board Remotes-List: a redacted URL with the default push mark, a helper URL with a push URL, and a global read-only remote. */
 export const ORIGIN = remote("origin", { fetchUrls: [url("https://<redacted>@git.example.invalid/r.git", { hasUserInfo: true })], trackingCount: 14, pushDefault: [{ scope: "local", effective: true }] });
-export const MIRROR = remote("mirror", { fetchUrls: [url("", { helper: "sample" })], pushUrls: [url("ssh://git@mirror.example.invalid/r.git")], trackingCount: 3, renameBlocked: "custom-fetch-refspec" });
+export const MIRROR = remote("mirror", { fetchUrls: [url("", { helper: "sample" })], pushUrls: [url("ssh://git@mirror.example.invalid/r.git")], trackingCount: 3, tracking: { refused: "custom-destination" }, renameBlocked: "custom-fetch-refspec" });
 export const UPSTREAM = remote("upstream", { fetchUrls: [url("https://git.example.invalid/up.git", { scope: "global" })], trackingCount: 38, editable: { reason: "remote-outside-repository-config" } });
-export const LEGACY = remote("legacy", { trackingCount: 2, editable: { reason: "legacy-remote" } });
+export const LEGACY = remote("legacy", { trackingCount: 2, tracking: { refused: "custom-destination" }, editable: { reason: "legacy-remote" } });
 export const THREE = () => view([ORIGIN, MIRROR, UPSTREAM], { rewriteRules: 2 });
 
 export const reviewed = (plan: Record<string, unknown>) => succeeded({ action: "remote-change", plan, workbenchToken: fixtureId(0x77) });

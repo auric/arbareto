@@ -372,6 +372,23 @@ pub(crate) fn temp_remove(request: &process_request::TempRemove) -> Result<(), C
     Ok(())
 }
 
+/// `src/contracts/limits.ts` `WORKTREE_RECORDS`: the key bound of a `keyFiles` frame (feature 022 contract Δ5).
+pub(crate) const KEY_FILES_WORKTREES: usize = 1000;
+
+/// Feature 022 contract Δ5 `keyFiles`: typify drops the key bound. The settings load drops an entry with an empty remote or a NUL.
+pub(crate) fn key_files(request: &process_request::KeyFiles) -> Result<(), Code> {
+    let name = |text: &str| !text.is_empty() && !text.contains('\0');
+    let keys = request.worktree_keys.len();
+    if keys == 0
+        || keys > KEY_FILES_WORKTREES
+        || !name(&request.remote)
+        || request.to.as_ref().is_some_and(|to| !name(to))
+    {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 /// Contract Δ6 (batch 1 review): a Git temporary file is one name component, never `.git` in any ASCII case.
 fn temp_name(name: &str) -> bool {
     crate::file_facts::is_component(name) && !name.eq_ignore_ascii_case(".git")
@@ -1280,6 +1297,21 @@ pub mod reply {
         }))
     }
 
+    /// Feature 022 contract Δ5 `keyFiles`: `saved` with the number of moved or deleted entries, or `failed` (`None`).
+    pub fn key_files(call_id: &str, saved: Option<usize>) -> Value {
+        encode(p::ProcessReply::KeyFilesGroup(match saved {
+            Some(number) => p::KeyFilesGroup::Saved {
+                call_id: field(call_id),
+                count: count(number),
+                type_: "keyFiles".into(),
+            },
+            None => p::KeyFilesGroup::Failed {
+                call_id: field(call_id),
+                type_: "keyFiles".into(),
+            },
+        }))
+    }
+
     /// Feature 013 contract Δ4 "WSL move script": the reply of the `move` record. `None`: the process ended without a
     /// record, so the outcome is unknown. It gets the frame of the walk deadline, and a fresh read decides.
     pub fn file_move_wsl(call_id: &str, moved: Option<crate::wsl::Moved>) -> Value {
@@ -1757,6 +1789,10 @@ mod tests {
                         .and_then(|request| working_replace(&request))
                         .map_err(|code| text_of(&code))
                 }
+                Ok(value) if value["type"] == "keyFiles" => typed(&value)
+                    .ok_or(INVALID)
+                    .and_then(|request| key_files(&request))
+                    .map_err(|code| text_of(&code)),
                 Ok(value) if value["type"] == "tempRemove" => typed(&value)
                     .ok_or(INVALID)
                     .and_then(|request| temp_remove(&request))
@@ -1857,9 +1893,10 @@ mod tests {
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
         // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
+        // Feature 022 T013 adds 5 `keyFiles` request vectors (contract Δ5).
         assert_eq!(
             checked,
-            if cfg!(windows) { 293 } else { 288 },
+            if cfg!(windows) { 298 } else { 293 },
             "shell-read vectors"
         );
     }

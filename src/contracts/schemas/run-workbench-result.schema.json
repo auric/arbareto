@@ -2393,6 +2393,42 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "tracking": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "prefix": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          }
+                        },
+                        "required": [
+                          "prefix"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingPrefix"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "refused": {
+                            "type": "string",
+                            "enum": [
+                              "custom-destination",
+                              "shared-destination"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "refused"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingRefused"
+                      }
+                    ]
+                  },
                   "pushDefault": {
                     "type": "array",
                     "items": {
@@ -2468,6 +2504,7 @@
                   "fetchUrls",
                   "pushUrls",
                   "trackingCount",
+                  "tracking",
                   "pushDefault",
                   "editable",
                   "renameBlocked",
@@ -2751,6 +2788,42 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "tracking": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "prefix": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          }
+                        },
+                        "required": [
+                          "prefix"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingPrefix"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "refused": {
+                            "type": "string",
+                            "enum": [
+                              "custom-destination",
+                              "shared-destination"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "refused"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingRefused"
+                      }
+                    ]
+                  },
                   "pushDefault": {
                     "type": "array",
                     "items": {
@@ -2826,6 +2899,7 @@
                   "fetchUrls",
                   "pushUrls",
                   "trackingCount",
+                  "tracking",
                   "pushDefault",
                   "editable",
                   "renameBlocked",

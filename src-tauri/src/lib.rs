@@ -156,6 +156,8 @@ pub fn run() {
             ipc::read_commit_changes,
             ipc::read_commit_file,
             ipc::read_blame,
+            ipc::read_tree,
+            ipc::read_tree_file,
             ipc::read_ignore_file,
             ipc::preview_ignore,
             ipc::open_submodule,

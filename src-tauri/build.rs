@@ -63,6 +63,8 @@ const COMMANDS: &[&str] = &[
     "read_commit_changes",
     "read_commit_file",
     "read_blame",
+    "read_tree",
+    "read_tree_file",
     "read_ignore_file",
     "preview_ignore",
     "open_submodule",

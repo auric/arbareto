@@ -58,6 +58,8 @@
     "allow-read-commit-changes",
     "allow-read-commit-file",
     "allow-read-blame",
+    "allow-read-tree",
+    "allow-read-tree-file",
     "allow-read-ignore-file",
     "allow-preview-ignore",
     "allow-open-submodule",

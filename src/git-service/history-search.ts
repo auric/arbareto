@@ -77,6 +77,11 @@ export class SearchMerge {
   private ended = false;
   /** Contract Δ3: a break of the match order fails the search with HISTORY_CHANGED reason `order`. */
   broken = false;
+  /** Feature 014 data-model §2: a repeated OID in unordered mode. It fails the search with MALFORMED_GIT_OUTPUT. */
+  malformed = false;
+  // Feature 014 data-model §2 unordered mode: one flag per matched topology ID, and the flag count.
+  private flags = new Uint8Array(0);
+  private flagged = 0;
   private readonly reduced = new ReducedGraph();
   // The reduced edges of each match as a list: `first[q]` is the newest edge from match q, and `next[e]` is the edge before edge e. -1 ends a list.
   private first = new Int32Array(64).fill(-1);
@@ -89,6 +94,8 @@ export class SearchMerge {
     shallow: (oid: string) => boolean,
     // Contract Δ5 `HISTORY_VIEW_COMMITS`: each match is one row of the view.
     private readonly bound: number,
+    // Feature 014 contract Δ3: a search with paths takes the matches in any order. Git documents no order for a path-limited walk.
+    private readonly unordered = false,
   ) {
     this.layout = new HistoryLayout((q) => {
       const oid = topology.oid(this.matchRows[q]!);
@@ -98,7 +105,7 @@ export class SearchMerge {
 
   /** The matches that wait for their rows. */
   get waiting(): number {
-    return this.queue.length - this.head;
+    return this.unordered ? this.flagged - this.count : this.queue.length - this.head;
   }
 
   /** True when every match of the stream has its row. */
@@ -108,6 +115,7 @@ export class SearchMerge {
 
   /** The rows with a known match state (data-model §6). */
   get known(): number {
+    if (this.unordered) return this.ended ? this.served : 0;
     if (this.ended || this.waiting > 0) return this.served;
     return this.count === 0 ? 0 : this.matchRows[this.count - 1]! + 1;
   }
@@ -119,10 +127,19 @@ export class SearchMerge {
 
   /** One OID of the search stream. `served` is the row count that the view serves. */
   add(oid: string, served: number): void {
-    if (this.broken) return;
+    if (this.broken || this.malformed) return;
     const id = this.topology.intern(oid);
     // Feature 015 plan.md D9 step 7: a hidden stash parent never becomes a row.
+    // It takes no flag in the feature 014 unordered mode either, because the end check needs a row for each flag.
     if (this.topology.isHidden(id)) return;
+    if (this.unordered) {
+      this.flags = grow(this.flags, id + 1);
+      if (this.flags[id] === 1) return void (this.malformed = true);
+      if (this.flagged >= this.bound) return void (this.broken = true);
+      this.flags[id] = 1;
+      this.flagged++;
+      return;
+    }
     if (this.queued.has(id)) return void (this.broken = true);
     const row = this.topology.rowOfId(id);
     if (row >= 0 && row < served) {
@@ -137,7 +154,12 @@ export class SearchMerge {
   /** Merges the rows that the view serves, and steps the reduced graph over the rows with a known match state. */
   advance(served: number): void {
     this.served = served;
-    if (this.broken) return;
+    if (this.broken || this.malformed) return;
+    // Feature 014 data-model §2: in unordered mode no row is known before the stream ends. Then each served row takes its flag.
+    if (this.unordered) {
+      if (!this.ended) return;
+      for (; this.scanned < served; this.scanned++) if (this.flags[this.topology.idOf(this.scanned)] === 1) this.record(this.scanned);
+    }
     if (this.waiting === 0) this.scanned = served;
     for (; this.scanned < served; this.scanned++) {
       const id = this.topology.idOf(this.scanned);

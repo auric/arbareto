@@ -3,7 +3,6 @@
 
 import {
   ActivityReply,
-  Base64,
   ConfirmReply,
   ConfirmRunReply,
   DestinationFactsReply as DestinationFactsReplySchema,
@@ -103,9 +102,9 @@ const invalid = (detail: string): never => {
   throw new RunnerRefusal("INVALID_REQUEST", detail);
 };
 
-// A decoded chunk holds 1 to 65,536 bytes. `fromBase64` accepts missing padding and white space, so the schema pattern checks first.
+// A decoded chunk holds 1 to 65,536 bytes. `fromBase64` accepts missing padding and white space.
+// Only pass `data` that the `OutputReply` schema checked: its `Base64` pattern refuses both.
 function decodeChunk(data: string): Uint8Array | undefined {
-  if (!Base64.safeParse(data).success) return undefined;
   try {
     const bytes = Uint8Array.fromBase64(data);
     return bytes.length > 0 && bytes.length <= NATIVE_CHUNK_BYTES ? bytes : undefined;

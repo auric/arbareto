@@ -230,6 +230,16 @@ export const DIFFTOOL_TAIL_LINES = 20;
 export const DIFFTOOL_TAIL_BYTES = 4 * KIB;
 // The `to` bytes of `rename-file`.
 export const RENAME_PATH_BYTES = 4096;
+// Feature 014 contract Δ5 "Finite bounds". The 001 to 012 bounds above stay in force.
+// Paths of one `searchHistory` path filter, and their UTF-8 bytes together. Plan.md D2: the total keeps the argv below WINDOWS_COMMAND_LINE_UNITS.
+export const HISTORY_FILTER_PATHS = 32;
+export const HISTORY_FILTER_PATH_BYTES = 16 * KIB;
+// Data-model §1 and §5: the UTF-8 bytes of one `RepoPath`, a filter path or a `reveal`.
+export const REPO_PATH_BYTES = 4 * KIB;
+// Retained tree records of one view, the root entries included.
+export const FILE_TREE_RETAINED_RECORDS = 100_000;
+// Data-model §5: the `/`-separated components of a `readTree` `reveal`.
+export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;

@@ -195,7 +195,7 @@ describeGit("combined remote and local branch delete (011 T010)", () => {
       ["read 7", combined, last("for-each-ref", LOCAL, refs), is("worktree", "list")],
       ["deleteFacts", combined, is("reflog", "exists"), unmerged],
       ["read 10", remote, is("rev-list", "--max-count=100"), is("rev-list", "--count", "--exclude=origin/feature")],
-      // `cat-file` starts after the lease reads end. A target that starts in the same task as the unmerged count also gives that count the 1 ms deadline.
+      // `cat-file` starts after the lease reads end.
       ["deleteFacts and read 10", combined, is("cat-file", "--batch-command"), is("reflog", "exists")],
       ["004 delete-branch", "delete-branch", is("reflog", "exists"), unmerged],
     ];

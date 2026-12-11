@@ -28,7 +28,7 @@ const STOPPED = "Blame stopped before Git finished.";
 const IGNORED = "Ignored. Git skipped the commit of this line.";
 const UNBLAMABLE = "Unblamable. Git found no commit for this line after the skip.";
 const LEGEND = "The shade ranks the commits of this file by author date. Today's date has no effect.";
-const REFUSAL: Record<BlameUnavailableReason, (path?: string) => string> = {
+export const REFUSAL: Record<BlameUnavailableReason, (path?: string) => string> = {
   "no-history": () => "Git has no history for this file.",
   binary: () => "Arbareto does not blame a binary file.",
   submodule: () => "This path is a submodule. Open the submodule to blame its files.",

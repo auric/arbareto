@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { HISTORY_LOAD_MARGIN } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { allRows, fold, git, gitPath, gitText, hiddenStashParents, isLoad, isSearch, load, opened, oracle, rows as readRows, search, waitFor, type OracleRow, type ViewRow } from "./history-view-harness";
+import { allRows, fold, git, gitPath, gitText, hiddenStashParents, isLoad, isSearch, load, opened, oracle, rows as readRows, search, waitFor, type OracleRow, type Searched, type ViewRow } from "./history-view-harness";
 import { caseTest, openService, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
@@ -248,6 +248,25 @@ describe("search (plan.md D9 step 7)", () => {
         const view = await opened(service, repositoryId, generation);
         const done = await search(service, repositoryId, view.viewId, "index on");
         expect({ state: done.state, code: done.code, result: done.result }).toEqual({ state: "succeeded", code: undefined, result: { matches: 0, shallow: false } });
+      }),
+    TIMEOUT_MS,
+  );
+
+  // Feature 014 contract Δ3: the unordered mode needs a row for each flag, so a hidden parent takes no flag.
+  caseTest(
+    TASK,
+    "a feature 014 path search ends without order and matches no hidden commit",
+    SHELL,
+    () =>
+      withService("t036-path", async (service) => {
+        const s = await stashRepo("t036-path");
+        const walked = gitText(s.repo, ["rev-list", "--all", "--", "f.txt"]).split("\n").filter((l) => l !== "");
+        expect(walked).toContain(s.i);
+        const hidden = hiddenStashParents(s.repo);
+        const { repositoryId, generation } = await service.register(s.repo);
+        const view = await opened(service, repositoryId, generation);
+        const done = await service.request<Searched>("searchHistory", { viewId: view.viewId, paths: ["f.txt"] }, { repositoryId });
+        expect({ state: done.state, code: done.code, result: done.result }).toEqual({ state: "succeeded", code: undefined, result: { matches: walked.filter((oid) => !hidden.includes(oid)).length, shallow: false } });
       }),
     TIMEOUT_MS,
   );

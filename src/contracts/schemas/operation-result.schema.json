@@ -80,6 +80,8 @@
         "openDifftool",
         "openFile",
         "saveFiles",
+        "readTree",
+        "readTreeFile",
         "readStashes"
       ]
     },

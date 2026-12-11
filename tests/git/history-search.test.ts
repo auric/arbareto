@@ -7,7 +7,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { cpSync } from "node:fs";
 import { HISTORY_LOAD_MARGIN, HISTORY_PARENTS_PER_COMMIT } from "../../src/contracts/limits";
-import { EMPTY_STATE, layoutStep, type Cell } from "../../src/git-service/history-layout";
 import { SearchMerge } from "../../src/git-service/history-search";
 import { HistoryTopology } from "../../src/git-service/history-topology";
 import { printOrigin } from "../origin";
@@ -18,6 +17,7 @@ import {
   allFilterRows,
   commitGraphFiles,
   copyLarge,
+  filterOracle,
   filterRows,
   git,
   gitPath,
@@ -28,9 +28,13 @@ import {
   load,
   opened,
   oracle,
+  reducedFields,
+  rowReduced,
   rows,
   search,
   waitFor,
+  wrongCells,
+  wrongReduced,
   type OracleRow,
   type Searched,
   type ViewRow,
@@ -111,47 +115,6 @@ const wideRepo = () => importRepo("t064-wide/repo", [[1, false, []], ...branches
 // 2 * FAN is above HISTORY_PARENTS_PER_COMMIT, and each Git commit stays below it.
 const FAN = 40;
 const fanRepo = () => importRepo("t064-fan/repo", [[1, false, []], ...branches(2, 2 * FAN), [2 * FAN + 2, false, marks(2, FAN)], [2 * FAN + 3, false, marks(FAN + 2, FAN)], [2 * FAN + 4, true, [2 * FAN + 2, 2 * FAN + 3]]]);
-
-// The filter rows of SC-008 by brute force. A nearest matching ancestor has no other match on some parent path (FR-033).
-// The reduced parents of a match are its nearest matching ancestors in stream order. Each cell is the T009 fold over the matches.
-// A skip edge marks its node-to-bottom segment with `skip: true` (FR-034). A match with Git parents has no root mark.
-// `reduced` holds all reduced parents of each match (data-model §7).
-type Reduced = { oid: string; skip: boolean }[];
-function filterOracle(view: readonly OracleRow[], matches: ReadonlySet<string>, shallow: ReadonlySet<string>): { oids: string[]; cells: Cell[]; reduced: Reduced[] } {
-  const index = new Map(view.map((r, i) => [r.oid, i]));
-  const matchRows = view.flatMap((r, i) => (matches.has(r.oid) ? [i] : []));
-  let state = EMPTY_STATE;
-  const reduced: Reduced[] = [];
-  const cells = matchRows.map((m) => {
-    const parents = new Set(view[m]!.parents.map((p) => index.get(p)!));
-    const nearest = new Map<number, boolean>();
-    const seen = new Set<number>();
-    const queue = [...parents];
-    while (queue.length > 0) {
-      const x = queue.pop()!;
-      if (seen.has(x)) continue;
-      seen.add(x);
-      if (matches.has(view[x]!.oid)) nearest.set(x, parents.has(x));
-      else queue.push(...view[x]!.parents.map((p) => index.get(p)!));
-    }
-    const targets = [...nearest].sort((a, b) => a[0] - b[0]);
-    reduced.push(targets.map(([x, direct]) => ({ oid: view[x]!.oid, skip: !direct })));
-    const step = layoutStep(state, { oid: view[m]!.oid, parents: targets.map(([x]) => view[x]!.oid), shallow: shallow.has(view[m]!.oid) });
-    state = step.state;
-    let k = 0;
-    const segments = step.cell.segments.map((s) => (s.shape === "line" && s.from.at === "node" && !targets[k++]![1] ? { ...s, skip: true as const } : s));
-    return { ...step.cell, segments, marks: view[m]!.parents.length > 0 ? [] : step.cell.marks };
-  });
-  return { oids: matchRows.map((m) => view[m]!.oid), cells, reduced };
-}
-
-// The cells that differ from the oracle, by match index.
-const wrongCells = (got: readonly ViewRow[], cells: readonly Cell[]) => got.flatMap((r, q) => (Bun.deepEquals(r.cell, cells[q], true) ? [] : [q]));
-// Contract Δ3: the row fields of all reduced parents. The list stops at HISTORY_PARENTS_PER_COMMIT.
-const reducedFields = (all: Reduced | undefined) => (all === undefined ? undefined : { reducedParents: all.slice(0, HISTORY_PARENTS_PER_COMMIT), reducedParentCount: all.length, reducedSkips: all.some((p) => p.skip) });
-const rowReduced = (r: ViewRow) => (r.reducedParents === undefined && r.reducedParentCount === undefined && r.reducedSkips === undefined ? undefined : { reducedParents: r.reducedParents, reducedParentCount: r.reducedParentCount, reducedSkips: r.reducedSkips });
-// The reduced fields that differ from the oracle, by match index.
-const wrongReduced = (got: readonly ViewRow[], reduced: readonly Reduced[]) => got.flatMap((r, q) => (Bun.deepEquals(rowReduced(r), reducedFields(reduced[q]), true) ? [] : [q]));
 
 // Sends a search and returns its request ID and its `searchId`, the operation ID of the accepted event (contract Δ2).
 async function startSearch(service: Service, repositoryId: string, viewId: string, text: string): Promise<{ request: string; searchId: string }> {

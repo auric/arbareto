@@ -114,15 +114,15 @@ Text comes from the commit object by OID. Commit objects never change, so a rere
 | Field | Type | Rule |
 |---|---|---|
 | `searchId` | opaque §2 identifier | The `operationId` of its `searchHistory` request (001 §2 accepted event). One running search per view. Contract Δ3 lists when it ends. |
-| `text` | string | 1 to 1,024 UTF-8 bytes. Contract Δ3 lists the refusals. |
-| `matches` | rising row indices, plus a FIFO of OIDs whose rows are not known yet | Contract Δ3 "Merge into the view". |
+| `text` | string | 1 to 1,024 UTF-8 bytes. Contract Δ3 lists the refusals. Superseded in part by 014 (2026-11-25): `text` is optional when `paths` is present (014 data-model §2). |
+| `matches` | rising row indices, plus a FIFO of OIDs whose rows are not known yet | Contract Δ3 "Merge into the view". Superseded in part by 014 (2026-11-25): a search with paths keeps one flag per topology ID instead, in unordered mode (014 data-model §2). |
 | `count` | integer | Final only in the terminal response (spec FR-039). |
 | `state` | `running`, `finished`, `stopped`, `refused`, `failed` | See below. |
 
 **Known match state of row r**
 - When the search has ended, every streamed row is known.
 - When the FIFO is not empty, every streamed row is known.
-- Otherwise the rows up to and including the row of the last match are known.
+- Otherwise the rows up to and including the row of the last match are known. Superseded in part by 014 (2026-11-25): with paths, no row is known until the stream ends (014 data-model §2).
 
 **State transitions**
 

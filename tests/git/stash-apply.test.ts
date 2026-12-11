@@ -1074,3 +1074,99 @@ describe("stash apply and pop: staged changes with Restore staged changes (T096)
     TIMEOUT_MS,
   );
 });
+
+// ---- T103: the plan.md D6 read waves keep the refusal order ----
+
+type Call = { operationId: string; arguments: readonly string[] };
+const has = (c: { arguments: readonly string[] }, ...words: string[]) => c.arguments.join("\0").includes(words.join("\0"));
+// Plan.md D6 wave A: the step 1 list read, the step 4 index read (`indexStageArgs`), and the step 7 status read (`stashApplyStatusArgs`).
+const isListRead = (c: Call) => has(c, "log", "-g");
+const isIndexRead = (c: Call) => has(c, "ls-files", "--stage", "-z");
+const isApplyStatus = (c: Call) => has(c, "status", "--porcelain=v2", "-z", "--no-show-stash", "--untracked-files=all");
+// Plan.md D6 wave B: the step 3 tree read (`stashTreesArgs`), the walk, and the listings.
+const isTreeRead = (c: Call) => has(c, "cat-file", "--batch-command", "-Z");
+const isWalk = (c: Call) => has(c, "rev-list", "--objects", "--no-object-names", "--missing=print");
+const isListing = (c: Call) => has(c, "diff-tree") || has(c, "diff-index", "--cached") || has(c, "ls-tree") || has(c, "ls-files", "-z", "-v");
+const unmerge = (repo: string) => {
+  const blob = gitText(repo, ["rev-parse", "HEAD:f.txt"]).trim();
+  git(repo, ["update-index", "--index-info"], { input: Buffer.from(`0 ${"0".repeat(40)}\tf.txt\n100644 ${blob} 1\tf.txt\n100644 ${blob} 2\tf.txt\n100644 ${blob} 3\tf.txt\n`) });
+};
+
+// Calls `record` at the exit of each review call that `at` accepts. The exit barrier holds no call.
+function atExitOf(service: Parameters<typeof run>[0], at: (c: Call) => boolean, record: (requested: Call[]) => void): () => void {
+  const from = service.runner.calls.length;
+  return service.runner.holdExit((call) => {
+    if (at(call)) record(service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId));
+    return false;
+  });
+}
+
+describe("stash apply read waves (T103)", () => {
+  caseTest("T103", "plan.md D6 wave A: the step 7 status read and the step 4 index read exist at the exit of the log -g read; the plan equals today's plan", SHELL, () =>
+    withService({ name: "t103-wave-a" }, async (service) => {
+      const repo = stashed("t103-wave-a", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const atExit: { status: boolean; index: boolean }[] = [];
+      const release = atExitOf(service, isListRead, (requested) => atExit.push({ status: requested.some(isApplyStatus), index: requested.some(isIndexRead) }));
+      const rv = await reviewed(service, r, APPLY(w)).finally(release);
+      expect({ atExit, plan: rv.plan }).toEqual({ atExit: [{ status: true, index: true }], plan: { selector: "stash@{0}", message: "On main: entry", localChanges: false } });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T103", "plan.md D6 wave B: the walk and the L1 listing exist at the exit of the step 3 tree read; the plan equals today's plan", SHELL, () =>
+    withService({ name: "t103-wave-b" }, async (service) => {
+      const repo = stashed("t103-wave-b", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const h = gitText(repo, ["rev-parse", "HEAD"]).trim();
+      const r = await approved(service, repo);
+      const atExit: { walk: boolean; l1: boolean }[] = [];
+      let trees = 0;
+      // The first `cat-file` read of the review is the tree read. The blob check comes after the listings.
+      const release = atExitOf(service, (c) => isTreeRead(c) && ++trees === 1, (requested) => atExit.push({ walk: requested.some(isWalk), l1: requested.some((c) => has(c, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", h, w)) }));
+      const rv = await reviewed(service, r, APPLY(w)).finally(release);
+      expect({ atExit, plan: rv.plan }).toEqual({ atExit: [{ walk: true, l1: true }], plan: { selector: "stash@{0}", message: "On main: entry", localChanges: false } });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 60 (check step 4 before the step 3 object reads) turns this case red.
+  caseTest("T103", "plan.md D6 steps 3 and 4: a missing W tree plus an unmerged entry gives UNKNOWN_TARGET missing-object for Apply and Pop; the index read was requested; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-missing-conflicted" }, async (service) => {
+      const repo = stashed("t103-missing-conflicted", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const tree = gitText(repo, ["rev-parse", `${w}^{tree}`]).trim();
+      rmSync(gitPathOf(repo, `objects/${tree.slice(0, 2)}/${tree.slice(2)}`));
+      expectMissing(repo, tree);
+      unmerge(repo);
+      const before = state(repo);
+      const r = await approved(service, repo);
+      for (const payload of [APPLY(w), POP(w)]) {
+        const from = service.runner.calls.length;
+        expect({ action: payload.action, ...refusal(await review(service, r, payload)) }).toEqual({ action: payload.action, ...MISSING });
+        expect({ action: payload.action, index: service.runner.calls.slice(from).filter(isIndexRead).length, steps: steps(service, from) }).toEqual({ action: payload.action, index: 1, steps: [] });
+      }
+      expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T103", "plan.md D6 step 4: an unmerged entry starts no listing and gives CONFLICTED for Apply and Pop; the tree read and the walk run; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-conflicted" }, async (service) => {
+      const repo = stashed("t103-conflicted", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      unmerge(repo);
+      const before = state(repo);
+      const r = await approved(service, repo);
+      for (const payload of [APPLY(w), POP(w)]) {
+        const from = service.runner.calls.length;
+        expect({ action: payload.action, ...refusal(await review(service, r, payload)) }).toEqual({ action: payload.action, state: "failed", code: "CONFLICTED", result: { unmerged: 1 } });
+        const calls = service.runner.calls.slice(from);
+        expect({ action: payload.action, trees: calls.filter(isTreeRead).length, walk: calls.filter(isWalk).length, listings: calls.filter(isListing).length, steps: steps(service, from) }).toEqual({ action: payload.action, trees: 1, walk: 1, listings: 0, steps: [] });
+      }
+      expect(state(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});

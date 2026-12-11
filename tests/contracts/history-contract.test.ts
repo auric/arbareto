@@ -72,7 +72,8 @@ describe("contract Δ9 codes", () => {
 
   test("each new code has exactly its contract reasons", () => {
     expect([...errors.HISTORY_CHANGED_REASONS]).toEqual(["order", "topology"]);
-    expect([...errors.UNSUPPORTED_FILTER_TEXT_REASONS]).toEqual(["line-break", "nul", "quote-end", "length"]);
+    // Feature 014 contract Δ9 adds `path` and `path-repeat`.
+    expect([...errors.UNSUPPORTED_FILTER_TEXT_REASONS]).toEqual(["line-break", "nul", "quote-end", "length", "path", "path-repeat"]);
     expect([...errors.SEARCH_UNSUPPORTED_REASONS]).toEqual(["matching"]);
   });
 
@@ -258,6 +259,12 @@ describe("contract Δ7 and Δ11 process texts", () => {
   test("the search policy is the read policy plus LC_ALL=C.UTF-8", () => {
     const { read, search } = policyFile.policies as Record<string, { set: Record<string, string> }>;
     expect(search).toEqual({ ...read, set: { ...read.set, LC_ALL: "C.UTF-8" } });
+  });
+
+  // Feature 014 T012: the T011 facts show that an inherited GIT_ICASE_PATHSPECS or GIT_GLOB_PATHSPECS makes a `--literal-pathspecs` read exit 128 (research.md R7).
+  test("every policy removes the four GIT_*_PATHSPECS variables", () => {
+    const names = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_LITERAL_PATHSPECS"];
+    for (const [id, policy] of Object.entries(policyFile.policies as Record<string, { remove: string[] }>)) expect({ id, missing: names.filter((n) => !policy.remove.includes(n)) }).toEqual({ id, missing: [] });
   });
 
   test("a run frame takes the environment policy search", () => {

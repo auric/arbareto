@@ -229,43 +229,54 @@ export async function npmShipped(root: string, packages: NpmPackage[], vendoredK
   return { shipped, problems };
 }
 
-// Tauri bundler 2.10.0 nsis/mod.rs:38-41 pins nsis-3.11.zip. research.md R10 records the vendored COPYING.
-export const NSIS_VERSION = "3.11";
-// tauri-cli 2.12.0 Cargo.toml pins `tauri-bundler = "=2.10.0"`. Another CLI release can bring another NSIS.
-export const TAURI_CLI_VERSION = "tauri-cli 2.12.0\n";
+// Tauri bundler 2.11.0 nsis/mod.rs:143-151 pins nsis-3.13.zip. The vendored COPYING comes from that zip.
+export const NSIS_VERSION = "3.13";
+// The tauri-cli 2.13.0 workspace Cargo.toml pins `tauri-bundler = "=2.11.0"`. Another CLI release can bring another NSIS.
+export const TAURI_CLI_VERSION = "tauri-cli 2.13.0\n";
+// Tauri bundler 2.11.0 nsis/mod.rs:61 and 144: the NSIS toolset folder is `dirs::cache_dir()/tauri/NSIS-3.13`, which is %LOCALAPPDATA% on Windows.
+const NSIS_DIR = `tauri/NSIS-${NSIS_VERSION}`;
 
 /** A problem unless `cargo tauri --version` printed exactly `TAURI_CLI_VERSION`. */
 export function tauriCliProblem(stdout: string): string[] {
   return stdout === TAURI_CLI_VERSION ? [] : [`cargo tauri --version printed ${JSON.stringify(stdout)}, the NSIS ${NSIS_VERSION} pin needs ${JSON.stringify(TAURI_CLI_VERSION)}`];
 }
 
-/** True when the Tauri CLI runs this build for a Windows target. tauri-cli 2.12.0 sets `TAURI_ENV_PLATFORM` for `beforeBuildCommand`. */
+/** True when the Tauri CLI runs this build for a Windows target. tauri-cli 2.13.0 sets `TAURI_ENV_PLATFORM` for `beforeBuildCommand`. */
 export function needsCliPin(env: Record<string, string | undefined>): boolean {
   return env.TAURI_ENV_PLATFORM === "windows";
 }
 
 /** A problem unless `makensis.exe /VERSION` printed exactly `v<NSIS_VERSION>`. */
 export function makensisProblem(stdout: string): string[] {
-  return stdout === `v${NSIS_VERSION}` ? [] : [`NSIS ${NSIS_VERSION}: %LOCALAPPDATA%\\tauri\\NSIS\\makensis.exe /VERSION printed ${JSON.stringify(stdout)}`];
+  return stdout === `v${NSIS_VERSION}` ? [] : [`NSIS ${NSIS_VERSION}: %LOCALAPPDATA%\\tauri\\NSIS-${NSIS_VERSION}\\makensis.exe /VERSION printed ${JSON.stringify(stdout)}`];
+}
+
+/**
+ * Tauri bundler 2.11.0 nsis/mod.rs:49-57 and 168-170 use `NSIS_PATH` or a `makensis.exe` on PATH before the pinned NSIS.
+ * Each one is a problem, because the vendored licence covers only the pinned NSIS.
+ */
+export function systemNsisProblem(nsisPath: string | undefined, makensisOnPath: string | null): string[] {
+  return [
+    ...(nsisPath === undefined ? [] : [`NSIS_PATH is set to ${JSON.stringify(nsisPath)}. Remove it, so that the bundler uses NSIS ${NSIS_VERSION}.`]),
+    ...(makensisOnPath === null ? [] : [`${makensisOnPath} is on PATH. Remove it from PATH, so that the bundler uses NSIS ${NSIS_VERSION}.`]),
+  ];
 }
 
 /**
  * The NSIS entry from `third-party-licenses/tools/nsis@<NSIS_VERSION>`. `beforeBuildCommand` runs before the bundler downloads NSIS, so the build cannot read the bundler copy.
- * A bundler copy at `<localAppData>/tauri/NSIS/COPYING` that differs from the vendored text is a problem: a bundler upgrade brought another NSIS.
+ * A bundler copy at `<localAppData>/tauri/NSIS-<NSIS_VERSION>/COPYING` that differs from the vendored text is a problem.
  * A `makensis.exe` in that folder that does not print `v<NSIS_VERSION>` is also a problem.
  */
 export async function nsisShipped(vendored: string, keys: ReadonlySet<string>, localAppData: string | undefined): Promise<{ shipped: Shipped; problems: string[] }> {
   const key = vendoredKey(keys, "tools", "nsis", NSIS_VERSION);
   const files = key === undefined ? [] : await readLicenseFiles(`${vendored}/${key}`, null);
   const problems: string[] = [];
-  // Tauri bundler 2.10.0 nsis/mod.rs:81-86: the NSIS toolset folder is `dirs::cache_dir()/tauri/NSIS`, which is %LOCALAPPDATA% on Windows.
-  const bundlerCopy = localAppData === undefined ? undefined : Bun.file(`${localAppData}/tauri/NSIS/COPYING`);
+  const bundlerCopy = localAppData === undefined ? undefined : Bun.file(`${localAppData}/${NSIS_DIR}/COPYING`);
   const copying = files.find((f) => f.name === "COPYING")?.text;
   if (copying !== undefined && bundlerCopy !== undefined && (await bundlerCopy.exists()) && (await bundlerCopy.text()) !== copying) {
-    problems.push(`NSIS ${NSIS_VERSION}: %LOCALAPPDATA%\\tauri\\NSIS\\COPYING differs from third-party-licenses/tools/nsis@${NSIS_VERSION}/COPYING`);
+    problems.push(`NSIS ${NSIS_VERSION}: %LOCALAPPDATA%\\tauri\\NSIS-${NSIS_VERSION}\\COPYING differs from third-party-licenses/tools/nsis@${NSIS_VERSION}/COPYING`);
   }
-  // The bundler reuses an existing NSIS folder whatever its version.
-  const makensis = localAppData === undefined ? undefined : `${localAppData}/tauri/NSIS/makensis.exe`;
+  const makensis = localAppData === undefined ? undefined : `${localAppData}/${NSIS_DIR}/makensis.exe`;
   if (makensis !== undefined && (await Bun.file(makensis).exists())) {
     const version = Bun.spawnSync([makensis, "/VERSION"], { stdin: "ignore", stdout: "pipe", stderr: "inherit", timeout: 120_000 });
     problems.push(...(version.exitCode === 0 ? makensisProblem(version.stdout.toString()) : [`NSIS ${NSIS_VERSION}: makensis.exe /VERSION exit code ${version.exitCode}`]));
@@ -313,10 +324,11 @@ async function main(): Promise<number> {
     const files = await filesOf(await readLicenseFiles(c.dir, c.licenseFile), vendoredKey(vendoredKeys, "cargo", c.name, c.version));
     shipped.push({ name: c.name, version: c.version, license: c.license, files });
   }
-  // The NSIS bundle builds only for a Tauri Windows target, so only that build needs the CLI pin.
+  // The NSIS bundle builds only for a Tauri Windows target, so only that build needs the CLI pin and the NSIS source check.
   if (needsCliPin(process.env)) {
     const cli = Bun.spawnSync(["cargo", "tauri", "--version"], { cwd: root, stdin: "ignore", stdout: "pipe", stderr: "inherit", timeout: 120_000 });
     problems.push(...(cli.exitCode === 0 ? tauriCliProblem(cli.stdout.toString()) : [`cargo tauri --version exit code ${cli.exitCode}`]));
+    problems.push(...systemNsisProblem(process.env.NSIS_PATH, Bun.which("makensis.exe")));
   }
   const nsis = await nsisShipped(vendored, vendoredKeys, process.env.LOCALAPPDATA);
   shipped.push(nsis.shipped);

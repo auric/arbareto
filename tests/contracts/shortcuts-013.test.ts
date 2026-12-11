@@ -51,8 +51,8 @@ describe("plan D11 scoped keys", () => {
     for (const scope of ["commitFileList", "diff", "changesList", "stagedList"] as Scope[]) expect(scopedAction(key("F3", { shiftKey: true }), scope)).toBeNull();
   });
 
-  test("H, F, T, and Ctrl+Shift+F do nothing in the History file list (reserved for 014 and git-grep)", () => {
-    for (const event of [key("h"), key("f"), key("t"), key("f", { ctrlKey: true, shiftKey: true })]) expect(scopedAction(event, LIST)).toBeNull();
+  test("Ctrl+Shift+F does nothing in the History file list (reserved for git-grep)", () => {
+    expect(scopedAction(key("f", { ctrlKey: true, shiftKey: true }), LIST)).toBeNull();
   });
 
   test("the keys match the virtual key: a Cyrillic B with VK_B gives blame, and Ctrl+S with VK_S gives saveAs", () => {

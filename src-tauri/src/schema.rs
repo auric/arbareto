@@ -1621,7 +1621,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 50] = [
+    const NOT_READ: [&str; 52] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1676,6 +1676,9 @@ mod tests {
         "open-licence-link-result",
         // Feature 007 contracts/release.md §5. The shell writes the `openReleaseLink` result and never reads it.
         "open-release-link-result",
+        // Feature 014 contract Δ10.
+        "read-tree-result",
+        "read-tree-file-result",
         // Feature 015 contract Δ1.
         "read-stashes-result",
     ];

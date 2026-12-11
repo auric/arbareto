@@ -23,6 +23,7 @@ import {
   SYNC_OUTPUT_LIMIT_REASONS,
   SYNC_UNAVAILABLE_REASONS,
   TERMINAL_STATES,
+  TREE_FILE_REASONS,
   UNKNOWN_TARGET_REASONS,
   UNSUPPORTED_FILTER_TEXT_REASONS,
   UNTRACKED_IN_WAY_REASONS,
@@ -43,7 +44,10 @@ import {
   DICTIONARY_CHUNK_BYTES,
   DICTIONARY_LANGUAGE_BYTES,
   FILE_FACT_ENTRIES,
+  FILE_TREE_RETAINED_RECORDS,
+  FILE_TREE_REVEAL_DEPTH,
   GRAPH_LANES,
+  HISTORY_FILTER_PATHS,
   HISTORY_PAGE_BYTES,
   HISTORY_PARENTS_PER_COMMIT,
   HISTORY_ROWS_PER_REQUEST,
@@ -171,7 +175,15 @@ const ReadHistoryRows = op(
     .refine((p) => (p.mode !== "filter" || p.searchId !== undefined) && (p.text !== "details" || p.count === 1)),
 );
 // Contract Δ3: the service refuses a nonempty text with UNSUPPORTED_FILTER_TEXT, so the schema takes any nonempty string.
-const SearchHistory = op("searchHistory", repository, z.strictObject({ viewId: Identifier, text: z.string().min(1) }));
+// Feature 014 data-model §1: the schema checks only the path count and the item type. The service checks the RepoPath form, repeats, and bytes.
+export const RepoPath = z.string();
+const SearchHistory = op(
+  "searchHistory",
+  repository,
+  z
+    .strictObject({ viewId: Identifier, text: z.string().min(1).optional(), paths: z.array(RepoPath).min(1).max(HISTORY_FILTER_PATHS).optional() })
+    .refine((p) => p.text !== undefined || p.paths !== undefined),
+);
 const CloseHistory = op("closeHistory", repository, z.strictObject({ viewId: Identifier }));
 const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier }));
 const ReadTrust = op("readTrust", repository, empty());
@@ -482,11 +494,21 @@ const ChooseWorktreeFolder = op("chooseWorktreeFolder", {}, z.strictObject({ rep
 const changesFile = { changesId: Identifier, fileId: ListingFileId };
 const ReadCommitChanges = op("readCommitChanges", snapshot, z.strictObject({ viewId: Identifier, oid: ObjectId, parent: z.int().min(0).max(HISTORY_PARENTS_PER_COMMIT - 1) }));
 const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject(changesFile));
+// Feature 014 data-model §4.2: `record` is the index in the folder listing. Data-model §5: the service checks the reveal depth and gives OUTPUT_LIMIT.
+const treeEntry = { treeId: Identifier, folderId: Identifier, record: ListingFileId };
+const ReadTree = op(
+  "readTree",
+  snapshot,
+  z.union([z.strictObject({ viewId: Identifier, oid: ObjectId, reveal: RepoPath.optional() }).meta({ title: "ReadTreeCommit" }), z.strictObject(treeEntry).meta({ title: "ReadTreeFolder" })]),
+);
+const ReadTreeFile = op("readTreeFile", snapshot, z.strictObject(treeEntry));
 const BlameSource = z.union([
   z.strictObject(changesFile).meta({ title: "BlameCommitFile" }),
   z.strictObject({ snapshotId: Identifier, entryId: Identifier }).meta({ title: "BlameWorkingFile" }),
   z.strictObject({ blameId: Identifier, line: z.int().min(1).max(BLAME_FILE_LINES) }).meta({ title: "BlameBefore" }),
   z.strictObject({ blameId: Identifier }).meta({ title: "BlameRerun" }),
+  // Feature 014 data-model §7: an entry of a retained tree.
+  z.strictObject(treeEntry).meta({ title: "BlameTreeFile" }),
 ]);
 const BlameOptions = z.strictObject({ ignoreWhitespace: z.boolean(), detectMoves: z.boolean(), detectCopies: z.boolean(), ignoreList: z.boolean() }).meta({ title: "BlameOptions" });
 const ReadBlame = op("readBlame", snapshot, z.strictObject({ source: BlameSource, options: BlameOptions }));
@@ -654,6 +676,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   OpenDifftool,
   OpenFile,
   SaveFiles,
+  ReadTree,
+  ReadTreeFile,
   ReadStashes,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
@@ -753,6 +777,9 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   OpenDifftool,
   OpenFile,
   ForwardedSaveFiles,
+  // Feature 014 contract Δ1.
+  ReadTree,
+  ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
 ]);
@@ -2677,6 +2704,70 @@ const BlameRefused = z
   .meta({ title: "BlameRefused" });
 export const ReadBlameResult = z.union([Blame, BlameRefused]).meta({ title: "ReadBlameResult" });
 export type Blame = z.infer<typeof Blame>;
+
+// ---- Feature 014 results (contract Δ3, data-model §4 to §6) ----
+
+// Data-model §4.2: the entry has no size and no OID, because the listing runs without `-l` (research.md R2 P4).
+const TreeEntry = z.strictObject({ record: ListingFileId, kind: z.enum(["folder", "file", "executable", "link", "submodule"]), nameBytes: PathBytes }).meta({ title: "TreeEntry" });
+// Plan.md D5: the folder bounds in their check order. FILE_TREE_REVEAL_DEPTH refuses the request, so it is no folder reason.
+const FILE_TREE_FOLDER_BOUNDS = ["STATUS_LISTING_BYTES", "STATUS_LISTING_RECORDS", "FILE_TREE_RETAINED_RECORDS", "COMMIT_CHANGES_RESULT_BYTES"] as const;
+// Data-model §4.1: the 005 `ChangesLimited` form. A limited folder holds no entries.
+const TreeFolder = z
+  .strictObject({
+    folderId: Identifier,
+    pathBytes: z.base64(),
+    entries: z.array(TreeEntry).max(STATUS_LISTING_RECORDS),
+    completeness: z
+      .discriminatedUnion("state", [
+        z.strictObject({ state: z.literal("complete") }).meta({ title: "FolderComplete" }),
+        z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(FILE_TREE_FOLDER_BOUNDS), shown: Count }).meta({ title: "FolderLimited" }),
+      ])
+      .meta({ title: "FolderCompleteness" }),
+  })
+  .refine((f) => !Array.isArray(f.entries) || f.completeness?.state !== "limited" || (f.entries.length === 0 && f.completeness.shown === 0))
+  .meta({ title: "TreeFolder" });
+// Data-model §5: `absent` is the bare string. A result without a `reveal` request has no `revealed`.
+const Revealed = z
+  .union([
+    z.strictObject({ folderId: Identifier, record: ListingFileId }).meta({ title: "RevealedEntry" }),
+    z.literal("absent"),
+    z.strictObject({ state: z.literal("limited"), folderId: Identifier }).meta({ title: "RevealedLimited" }),
+  ])
+  .meta({ title: "Revealed" });
+export const FileTree = z
+  .strictObject({ treeId: Identifier, oid: ObjectId, folders: z.array(TreeFolder).min(1).max(FILE_TREE_REVEAL_DEPTH + 1), revealed: Revealed.optional() })
+  .refine((t) => {
+    if (!Array.isArray(t.folders)) return false;
+    if (t.folders.reduce((sum, f) => sum + (f?.entries?.length ?? 0), 0) > FILE_TREE_RETAINED_RECORDS) return false;
+    const r = t.revealed;
+    if (r === undefined || r === "absent") return true;
+    const target = t.folders.find((f) => f?.folderId === r.folderId);
+    if (target === undefined) return false;
+    return "state" in r ? target.completeness?.state === "limited" : target.entries.some((e) => e?.record === r.record);
+  })
+  .meta({ title: "FileTree" });
+// Contract Δ3 `readTree` errors: the OBJECT_MISSING remedy, or the reveal depth refusal.
+const FileTreeRefused = z.strictObject({ reason: z.literal("FILE_TREE_REVEAL_DEPTH") }).meta({ title: "FileTreeRefused" });
+export const ReadTreeResult = z.union([FileTree, InspectionObjectMissing, FileTreeRefused]).meta({ title: "ReadTreeResult" });
+export type FileTree = z.infer<typeof FileTree>;
+
+// Data-model §6: `content` holds the stored blob bytes. A reason replaces the content and the line count.
+export const TreeFile = z
+  .strictObject({
+    commit: ObjectId,
+    pathBytes: PathBytes,
+    kind: z.enum(["file", "executable", "link", "submodule"]),
+    content: z
+      .base64()
+      .refine((data) => decodedBytes(data) <= BLAME_FILE_BYTES)
+      .optional(),
+    lines: Count.max(BLAME_FILE_LINES).optional(),
+    reason: z.enum(TREE_FILE_REASONS).optional(),
+  })
+  .refine((f) => (f.content !== undefined) === (f.lines !== undefined) && (f.content !== undefined) !== (f.reason !== undefined) && (f.kind === "submodule") === (f.reason === "submodule"))
+  .meta({ title: "TreeFile" });
+export const ReadTreeFileResult = z.union([TreeFile, InspectionObjectMissing]).meta({ title: "ReadTreeFileResult" });
+export type TreeFile = z.infer<typeof TreeFile>;
 
 // Contract Δ3 `openSubmodule`: the 001 `chooseRepository` result, or the SUBMODULE_UNAVAILABLE reason.
 export const OpenSubmoduleResult = z

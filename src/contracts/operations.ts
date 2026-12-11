@@ -84,6 +84,9 @@ export const OPERATION_NAMES = [
   "openDifftool",
   "openFile",
   "saveFiles",
+  // Feature 014 contract Δ1.
+  "readTree",
+  "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
 ] as const;

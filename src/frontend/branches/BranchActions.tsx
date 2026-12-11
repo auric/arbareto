@@ -396,6 +396,9 @@ export function useBranchActions(options: BranchActionsOptions) {
       saveAs: null,
       renameFile: null,
       blame: null,
+      showInTree: null,
+      filterFiles: null,
+      fileHistory: null,
     };
   }
 

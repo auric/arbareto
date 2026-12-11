@@ -41,9 +41,9 @@ const event = (init: Init) => ({ shiftKey: false, ctrlKey: false, altKey: false,
 describe("plan.md D15 keyboard map", () => {
   test("the map holds the D15 keys and texts", () => {
     for (const [action, aria, text] of D15) expect(KEYS[action]).toEqual({ aria, text, scopes: D15.find((row) => row[0] === action)![3] });
-    // Features 005, 008, 012, and 013 add their own keys. tests/contracts/shortcuts-005.test.ts, shortcuts-008.test.ts, shortcuts-012.test.ts, and shortcuts-013.test.ts check them.
+    // Features 005, 008, 012, 013, and 014 add their own keys. tests/contracts/shortcuts-005.test.ts, shortcuts-008.test.ts, shortcuts-012.test.ts, shortcuts-013.test.ts, and shortcuts-014.test.ts check them.
     const FILE_TOOLS_013 = ["difftool", "difftoolParentWorking", "difftoolCommitWorking", "openVersion", "openVersionWith", "editFile", "openFile", "openFileWith", "saveAs", "renameFile", "blame"];
-    expect(Object.keys(KEYS).sort()).toEqual([...D15.map((row) => row[0]), "deleteFiles", "deletePermanently", "openSubmodule", "closeEditor", "revertLines", "revertFiles", "revertCommitChange", "resetToParent", "cherryPickChange", "resetToCommit", ...FILE_TOOLS_013].sort());
+    expect(Object.keys(KEYS).sort()).toEqual([...D15.map((row) => row[0]), "deleteFiles", "deletePermanently", "openSubmodule", "closeEditor", "revertLines", "revertFiles", "revertCommitChange", "resetToParent", "cherryPickChange", "resetToCommit", ...FILE_TOOLS_013, "showInTree", "filterFiles", "fileHistory"].sort());
   });
 
   test("each key acts only in its scope", () => {

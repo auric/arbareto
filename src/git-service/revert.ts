@@ -421,7 +421,7 @@ export async function withIntentToAdd(ctx: WorkbenchContext, entries: readonly C
   return { value: entries.map((e) => (open.has(e) && flagged.has(keyOf(e)) ? { ...e, flags: { ...e.flags!, intentToAdd: true } } : e)) };
 }
 
-// git-ls-tree(1) `-z -l` of `paths` in the tree of `oid`: the paths that hold a blob or a gitlink. A batch prints at most one record per path.
+// git-ls-tree(1) `-z` of `paths` in the tree of `oid`: the paths that hold a blob or a gitlink. A batch prints at most one record per path.
 async function headFiles(ctx: WorkbenchContext, oid: string, paths: readonly Uint8Array[]): Promise<Fact<Set<string>> | Refused> {
   const objectFormat = ctx.workspace.objectFormat;
   const args = (texts: string[]) => blameTreeArgs(oid, objectFormat, ...texts);

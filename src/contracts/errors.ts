@@ -62,7 +62,8 @@ export type WslUnavailableReason = (typeof WSL_UNAVAILABLE_REASONS)[number];
 // Feature 002 contract Δ9: the reasons of the new codes.
 export const HISTORY_CHANGED_REASONS = ["order", "topology"] as const;
 export type HistoryChangedReason = (typeof HISTORY_CHANGED_REASONS)[number];
-export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length"] as const;
+// Feature 014 contract Δ9 adds `path` and `path-repeat` for the path filter.
+export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length", "path", "path-repeat"] as const;
 export type UnsupportedFilterTextReason = (typeof UNSUPPORTED_FILTER_TEXT_REASONS)[number];
 export const SEARCH_UNSUPPORTED_REASONS = ["matching"] as const;
 // Contract Δ9: the new `OUTPUT_LIMIT` reasons. Each is the export name of its `limits.ts` bound.
@@ -105,7 +106,7 @@ export const SYNC_UNAVAILABLE_REASONS = [
 ] as const;
 export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
 export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure"] as const;
-export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready"] as const;
+export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready", "key-unreadable", "key-format", "key-not-loaded"] as const;
 export const DESTINATION_NOT_EMPTY_REASONS = ["not-empty", "file", "other"] as const;
 // Contract Δ5: the new `OUTPUT_LIMIT` reason. It is the export name of its `limits.ts` bound.
 export const SYNC_OUTPUT_LIMIT_REASONS = ["SYNC_REMOTES"] as const;
@@ -252,6 +253,11 @@ export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
 // Feature 015 contract Δ9 adds `missing-object`.
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;
+
+// Feature 014 contract Δ9: the new `OUTPUT_LIMIT` reasons, each the export name of its `limits.ts` bound, and the `readTreeFile` reasons.
+export const FILE_TREE_OUTPUT_LIMIT_REASONS = ["FILE_TREE_RETAINED_RECORDS", "FILE_TREE_REVEAL_DEPTH"] as const;
+export const TREE_FILE_REASONS = ["binary", "size", "lines", "path", "submodule"] as const;
+export type TreeFileReason = (typeof TREE_FILE_REASONS)[number];
 
 // Feature 006 contract Δ9: the reasons of `DICTIONARY_UNAVAILABLE`.
 export const DICTIONARY_UNAVAILABLE_REASONS = [

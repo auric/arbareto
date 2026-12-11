@@ -1,0 +1,5 @@
+{
+  "schema": "renderer-envelope",
+  "expected": "valid",
+  "text": "{\"version\":1,\"sessionId\":\"0f0f0f0f-0000-4000-8000-000000000001\",\"requestId\":\"0f0f0f0f-0000-4000-8000-000000000002\",\"operation\":\"searchHistory\",\"repositoryId\":\"0f0f0f0f-0000-4000-8000-000000000004\",\"payload\":{\"viewId\":\"0f0f0f0f-0000-4000-8000-000000000003\",\"paths\":[\"src/f0.ts\",\"src/f1.ts\",\"src/f2.ts\",\"src/f3.ts\",\"src/f4.ts\",\"src/f5.ts\",\"src/f6.ts\",\"src/f7.ts\",\"src/f8.ts\",\"src/f9.ts\",\"src/f10.ts\",\"src/f11.ts\",\"src/f12.ts\",\"src/f13.ts\",\"src/f14.ts\",\"src/f15.ts\",\"src/f16.ts\",\"src/f17.ts\",\"src/f18.ts\",\"src/f19.ts\",\"src/f20.ts\",\"src/f21.ts\",\"src/f22.ts\",\"src/f23.ts\",\"src/f24.ts\",\"src/f25.ts\",\"src/f26.ts\",\"src/f27.ts\",\"src/f28.ts\",\"src/f29.ts\",\"src/f30.ts\",\"src/f31.ts\"]}}"
+}

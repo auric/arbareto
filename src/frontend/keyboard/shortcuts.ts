@@ -40,7 +40,9 @@ export type ShortcutAction =
   | { type: "match"; direction: "next" | "previous" }
   | { type: "toggleScope" }
   // Feature 003 plan.md D12: Fetch, the Pull main part, and Push.
-  | { type: "sync"; control: "fetch" | "pull" | "push" };
+  | { type: "sync"; control: "fetch" | "pull" | "push" }
+  // Feature 014 spec FR-033: Show all files.
+  | { type: "clearPaths" };
 
 export type ShortcutContext = {
   messageField: object | null;
@@ -48,6 +50,8 @@ export type ShortcutContext = {
   modalOpen: boolean;
   menuOpen: boolean;
   commitEnabled: boolean;
+  /** Feature 014 spec FR-033: the focus is in the History view. Ctrl+Shift+H acts only then. */
+  historyFocused?: boolean;
 };
 
 export type ShortcutEvent = Pick<KeyboardEvent, "type" | "key" | "code" | "keyCode" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey" | "repeat" | "isComposing" | "getModifierState" | "preventDefault"> & {
@@ -119,6 +123,8 @@ export function createShortcutHandler() {
     const letter = letterOf(e);
     if (m === CTRL && letter === "F") return { type: "focusFilter" };
     if (m === CTRL_SHIFT && letter === "B") return { type: "toggleScope" };
+    // Feature 014 spec FR-033: also in an editable field of the History view. The `isComposing` return above covers an IME composition.
+    if (m === CTRL_SHIFT && letter === "H") return context.historyFocused === true ? { type: "clearPaths" } : null;
     if (editable) return null;
     if (m === CTRL && letter === "O") return { type: "openFolder" };
     if (m === CTRL && letter === "R") return { type: "openSwitcher" };
@@ -189,7 +195,11 @@ export type ScopedAction =
   | "openFileWith"
   | "saveAs"
   | "renameFile"
-  | "blame";
+  | "blame"
+  // Feature 014 spec FR-031, FR-032.
+  | "showInTree"
+  | "filterFiles"
+  | "fileHistory";
 const BRANCH_ROWS: readonly KeyScope[] = ["localBranchRow", "remoteBranchRow"];
 /** `aria` is the `aria-keyshortcuts` value, `text` is the visible key text. */
 export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: readonly KeyScope[] }> = {
@@ -231,6 +241,10 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   saveAs: { aria: "Control+S", text: "Ctrl+S", scopes: ["commitFileList"] },
   renameFile: { aria: "F2", text: "F2", scopes: ["commitFileList"] },
   blame: { aria: "B", text: "B", scopes: ["commitFileList"] },
+  // Feature 014 spec FR-031, FR-032: T, F, and H act only in the History file list.
+  showInTree: { aria: "T", text: "T", scopes: ["commitFileList"] },
+  filterFiles: { aria: "F", text: "F", scopes: ["commitFileList"] },
+  fileHistory: { aria: "H", text: "H", scopes: ["commitFileList"] },
 };
 const BY_KEY = new Map(Object.entries(KEYS).flatMap(([action, k]) => k.scopes.map((scope) => [`${scope} ${k.aria}`, action as ScopedAction] as const)));
 

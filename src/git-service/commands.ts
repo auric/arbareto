@@ -228,8 +228,11 @@ function searchArgs(patterns: readonly string[]): string[] {
   return read("-c", "i18n.logOutputEncoding=UTF-8", "rev-list", "--date-order", "--fixed-strings", "--regexp-ignore-case", ...greps, "--stdin");
 }
 
-export function historySearchArgs(text: string): string[] {
-  return searchArgs([text]);
+// Feature 014 contract Δ3 `searchHistory`: the grep items come only with text, and `-- <p>…` only with paths.
+// A path search never runs `--follow`, `--parents`, `--full-history`, or `--simplify-merges` (research.md R2).
+export function historySearchArgs(text: string | null, paths: readonly string[] | null = null): string[] {
+  const args = text === null ? read("rev-list", "--date-order", "--stdin") : searchArgs([text]);
+  return paths === null ? args : [...args, "--", ...pathItems(paths)];
 }
 
 // Feature 002 contract Δ3 "Matching probe": a new bare repository in `dir`, outside every repository. `--template=` copies no template file (research.md R4).
@@ -288,9 +291,10 @@ export function commitNumstatArgs(base: string, oid: string, objectFormat: Objec
   return read("diff-tree", ...NUMSTAT_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
-// Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, the object ID, and the size (git-ls-tree(1) `--long`).
+// Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, and the object ID.
+// No `-l`: with `--no-lazy-fetch`, Git prints the size `BAD` for a missing blob and exits 0 (014 research.md R2 P4).
 export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, ...paths: string[]): string[] {
-  return read("ls-tree", "-z", "-l", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));
+  return read("ls-tree", "-z", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
 // Step 2: the binary fact (spec FR-061). `git diff` of two trees loads no index (builtin/diff.c `builtin_diff_tree`).
@@ -301,6 +305,16 @@ export function blameNumstatArgs(emptyTree: string, oid: string, objectFormat: O
 // Step 3: the blob bytes. It names no pathspec.
 export function blobArgs(oid: string, objectFormat: ObjectFormat): string[] {
   return [NO_LAZY_FETCH, "--no-optional-locks", "cat-file", "blob", treeItem(oid, objectFormat)];
+}
+
+// Feature 014 contract Δ3 `readTree`: one folder in the default record form. No pathspec, and no `-l` (research.md R2 P4).
+export function treeListArgs(oid: string, objectFormat: ObjectFormat): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "ls-tree", "-z", treeItem(oid, objectFormat)];
+}
+
+// Feature 014 contract Δ3 `readTreeFile` and `BlameTreeFile`: the blob size, with the object ID on stdin. It names no pathspec.
+export function blobSizeArgs(): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "cat-file", "--batch-check"];
 }
 
 // Step 4: every `blame.ignoreRevsFile` value, as `git_config_pathname` expands it (builtin/config.c, builtin/blame.c). Exit 1 means no value.

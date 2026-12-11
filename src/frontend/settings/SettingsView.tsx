@@ -209,7 +209,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         <IconButton ref={closeButton} icon={Cancel01Icon} label={TEXTS.close} keys={{ aria: "Escape", text: "Esc" }} onClick={close} />
       </div>
       <Tabs orientation="vertical" value={active} onValueChange={(value) => setPage(String(value))} className="min-h-0 flex-1 gap-0">
-        <div data-section="pageList" tabIndex={-1} className="flex w-52 shrink-0 flex-col gap-1 overflow-y-auto border-r border-divider p-1">
+        <div data-section="pageList" tabIndex={-1} className="flex w-[calc(208px*var(--text-scale))] shrink-0 flex-col gap-1 overflow-y-auto border-r border-divider p-1">
           <div className="relative flex shrink-0 items-center">
             <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-2 size-(--icon-size) text-muted-text" />
             <Tooltip>

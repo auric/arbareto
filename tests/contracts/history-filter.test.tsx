@@ -330,3 +330,29 @@ describe("spec FR-032 to FR-035: filter mode", () => {
     expect(text(host)).toContain('Cannot search this text. It holds a backslash followed by "E" (\\E).');
   });
 });
+
+// 014 tasks.md T067. 001 plan.md "Windows text size": text never clips. The DOM harness has no layout, so the test checks the width rules.
+describe("Windows text size (014 T067)", () => {
+  test("the filter is 256 DIPs times --text-scale wide and can shrink; the name and tooltip keep the full text", async () => {
+    const { input } = await mount({ total: 30, loaded: 30 });
+    const classes = input.className.split(" ");
+    expect(classes).toContain("w-[calc(256px*var(--text-scale))]");
+    expect(classes).toContain("min-w-0");
+    expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
+    for (const wrapper of [input.parentElement!, input.parentElement!.parentElement!]) {
+      expect(wrapper.className.split(" ")).toContain("min-w-0");
+      expect(wrapper.className.split(" ")).not.toContain("shrink-0");
+    }
+    expect(input.getAttribute("aria-label")).toBe("Filter commit messages");
+  });
+
+  test("the author cap is 192 DIPs times --text-scale, and the option name holds the full author", async () => {
+    const { host } = await mount({ total: 30, loaded: 30 });
+    const authors = [...host.querySelectorAll<HTMLElement>("[data-row-id] span")].filter((s) => s.textContent === "Ada");
+    expect(authors.length).toBeGreaterThan(0);
+    for (const author of authors) {
+      expect(author.className.split(" ")).toContain("max-w-[calc(192px*var(--text-scale))]");
+      expect(author.closest('[role="option"]')!.getAttribute("aria-label")).toContain("Ada");
+    }
+  });
+});

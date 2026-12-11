@@ -23,6 +23,7 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Probe: when the stored repository folder for the name exists, add exits 128. Git reuses it only with `--force`. So Add refuses `kept-git-folder` first.
 - Probe: in a linked worktree, Git puts the stored repository at `<worktree git dir>/modules/<name>`. `git rev-parse --path-format=absolute --git-path modules/<name>` gives the same path in the main worktree and in a linked worktree. This read is the authority for the folder. A custom location (`submodule.<name>.gitdir`, Git 2.52 and later) refuses as `gitdir-config`, as 001 FR-049 does.
 - Probe: a parent-local `url.<base>.insteadOf` did not apply to the clone. Which other parent-local settings the clone reads is not probed. T004 probes it.
+- Trust class (probe, Git 2.56.0.windows.2, owned global file, no system file, loopback only): the clone did not read the parent-local settings. A parent-local `protocol.file.allow=never` over a global `always` gave exit 0. A parent-local `protocol.file.allow=always` without a global value gave exit 128. A parent-local `core.sshCommand` and a parent-local `credential.helper` did not run; the same values in the global file ran. A parent `ls-remote` ran the parent-local helper (control). Decision: Add keeps the `workbench` trust class. The `sync` class gates repository-controlled transport keys, and the clone reads none.
 - Probe: a clean filter for `.gitmodules` from the parent local settings ran during add. Add then runs `git add` on `.gitmodules` and the gitlink. So 001 FR-025 trust applies (spec FR-016), as for Stage file.
 - Alternatives: a self-made `clone` plus `config` plus `update-index`. Rejected: it copies Git's internal name and layout rules.
 
@@ -34,15 +35,17 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Tracked path: `git ls-files -z --stage -- <literal path>` gives no record. Inside another submodule: a mode 160000 record of the parent index is a proper prefix of the path, followed by `/`.
 - `.gitmodules` state: the porcelain v2 `-z` record of `.gitmodules`. `Y` other than `.`, or a `u` record, refuses.
 - `.gitmodules` sections: `git config --file .gitmodules -z --list`, exact parse of `submodule.<name>.<key>`.
-- Folder: OS facts (`lstat`): absent, or a folder with no entry. A symbolic link or junction on any part of the path refuses.
+- Folder: OS facts (`lstat`): only an absent path passes. Any entry, an empty folder included, refuses `folder-exists` (R9 item 4). A symbolic link or junction on any part of the path refuses `path-link`.
 
 ## R3. Remove checks
 
 - Local changes: inside the submodule, `git status --porcelain=v2 -z --branch --untracked-files=all --ignore-submodules=none`. A `1`, `2`, `u`, or `?` record refuses `local-changes`. `# branch.oid` gives HEAD.
+- Index bits: git-update-index(1): Git does not check a file with the assume-unchanged or the skip-worktree bit, so the status shows no edit of it. `git ls-files -z --stage -v` gives the bits: a lowercase tag is assume-unchanged, `S` is skip-worktree. Either bit refuses `local-changes`. A sparse checkout sets skip-worktree on each file outside the cone, so Remove refuses there too.
 - Moved: `# branch.oid` differs from the parent index gitlink commit (`ls-files -z --stage`). Refuses `moved`.
 - Ignored files: `git ls-files -z --others --ignored --exclude-standard` inside the submodule. Exit 0. Each record is one file that Git deletes. Probe: `deinit` exited 0 and deleted an ignored file. git-rm(1) "SUBMODULES" states that `git rm` also deletes ignored files.
 - Unpushed: `git rev-list --count HEAD --not --remotes` inside the submodule. git-rev-list(1) defines `--count`. Above 0 refuses `unpushed`. Probe: 0 on a fresh clone, 1 after one local commit.
-- Nested: a mode 160000 record in `git ls-files -z --stage` inside the submodule refuses `nested`.
+- Nested: a mode 160000 record in `git ls-files -z --stage -v` inside the submodule refuses `nested`. This read comes before the status, so the recursive status never walks a nested submodule.
+- Unpushed: the `rev-list` arguments end with `--`. gitcli(7): without it, a file named `HEAD` makes the revision ambiguous, and Git stops.
 - Git directory inside: `lstat` of `<path>/.git` is a directory. Probe: deinit then moved it into the stored repository (absorbgitdirs) and exited 0. Refuses `git-directory`.
 - Staged: the parent porcelain v2 record of the path has `X` other than `.`. Probe: `git rm` exited 1 for a gitlink added and not committed.
 - Programs: probe: deinit ran the submodule's command-valued `core.fsmonitor`. The 001 FR-050 program list of `submodule-review.ts` (`rowPrograms`) applies.
@@ -60,14 +63,20 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 - Decision: `git submodule sync --recursive`, with `-- <path>` for one row. No network.
 - Probe: Git wrote the `.gitmodules` URL into `submodule.<name>.url` and into the submodule's `remote.origin.url`. A deinitialized row: exit 0, no write.
 - Signal: no exit-code table. Before and after the run, read `git config --local -z --get-regexp ^submodule\..*\.url$` in the parent and `git config --local -z --get-regexp ^remote\..*\.url$` in each checked-out submodule. The result lists each changed value (spec FR-043).
+- Compare: the row state and the result compare the raw URLs. `redactUrlUserInfo` gives `ssh://alice@host/x.git` and `ssh://bob@host/x.git` the same text, so only the shown values are redacted.
+- Default remote: Git `remote.c` dies on a `branch.<name>.remote` key without a value or with an empty branch name. The review refuses such a submodule with `remote-config`.
+- Active rule: Git `submodule.c` `is_submodule_active`, as for Initialize (R6).
 - Contract gap: Git resolves a relative URL (`./`, `../`) inside `submodule--helper`, which has no public contract. So the confirmation shows the `.gitmodules` value as written, not a predicted value. The result shows the value that Git wrote.
-- Open probe (T005, T006): which programs `sync`, `init`, `deinit`, and `rm` start in the parent (clean filter of `.gitmodules`, `core.fsmonitor`) and in the submodule. Until the probes pass, each action uses 001 FR-025 for the parent and the 001 FR-050 program list for the submodules.
+- Probes (T005, T006, Git 2.56.0.windows.2): `sync` ran the parent `core.fsmonitor` and the submodule `core.fsmonitor`, not the parent clean filter of `.gitmodules`. `init` ran the parent `core.fsmonitor` only. `deinit` and `rm` ran both parent programs. Each action uses 001 FR-025 for the parent and the 001 FR-050 program list for the submodules.
+- Trust: the parent trust gate refuses only when the parent has a repository-controlled program that the `workbench` class counts, such as a command-valued `core.fsmonitor`. A parent without such a program needs no approval.
 
 ## R6. `git submodule init`
 
 - Decision: `git submodule init -- <path>` for an inactive row only.
 - Probe: with `submodule.m1.active=false`, init exited 0 and set `true`. It also writes the URL and the update mode from `.gitmodules`.
 - Refusal: an update mode that 001 FR-049 refuses (`!command`, unknown value) refuses Initialize. Git `submodule-config.c` dies on it.
+- Active rule (spec FR-050, Default, awaiting the user): Git `submodule.c` `is_submodule_active`. The explicit `submodule.<name>.active` value wins. Without it, a set `submodule.active` decides by its pathspecs (`ls-files` matches them). Without both, a `submodule.<name>.url` setting makes the row active. A value that is no boolean refuses `active-value`, because `repo_config_get_bool` dies on it.
+- Programs: probe: `submodule init` ran the parent `core.fsmonitor` (parent trust, FR-007) and no submodule program. So Initialize asks no FR-050 confirmation.
 
 ## R7. Why no separate Deinitialize
 
@@ -75,11 +84,23 @@ Probes ran on Git 2.56.0.windows.2 in disposable repositories in local scratch, 
 
 ## R8. Remove leftovers after a failed Add
 
-- Decision: extend the 005 `fileDelete` shell op with a whole-tree mode (plan.md D7, open design item). The 005 op deletes reviewed status entries only. The Add review records both folders as absent. Only such a folder can be a leftover.
-- WSL: delete inside the distro through `src/git-service/wsl-files.ts`, as 005 FR-029 does.
+- Decision (T010, settled): reuse the 005 `fileDelete` request and its per-item identity checks. Do not add a request that deletes a folder without them. The service walks the leftover folder with `fileFacts` and sends each file as an entry with its expected facts, then the folders deepest first, as the 005 folder Delete does (005 contract Δ3 `delete`).
+- Why: the 005 shell checks each item (`PreDeleteItem` file ID, the held folder handle). A whole-folder delete without these checks can delete a file that another process wrote after the review.
+- Gap in the 005 op: it accepts only the `delete-files` and `revert-files` markers and only paths below the worktree root (`file_facts::below`). The stored repository lies below the repository Git folder, and in a linked worktree below `<common dir>/worktrees/<id>`. So the tree mode adds two rules: the `submodule-leftovers` marker, and a `root` field (`worktree` or `gitDirectory`) that moves the `below` rule to the Git folder of the workspace. Link and junction rules stay.
+- Bound: at most `MULTI_FILE_ACTION_FILES` files. A larger folder refuses `limit`, and the result names the folder and its remedy text.
+- Only a folder that the Add review recorded absent qualifies, and only when the Add run ended without `added`. The leftovers review binds the folder identity and the file facts. A difference at the check phase refuses `STALE_SELECTION`.
+- Windows: `recycle`. WSL: `permanent` through `src/git-service/wsl-files.ts`, as 005 FR-029 does.
+- Status: the shell part (T010 Rust tests, T011) and the service handler (T017, T020) are not built. `submodule-leftovers` has its contract entry and no handler, so a review gets `SERVICE_UNAVAILABLE`.
 
 ## R9. Contract gaps
 
 1. git-submodule(1) has no exit codes: fresh reads decide (spec FR-004).
 2. No public resolver for relative submodule URLs (R5).
 3. No machine-readable list of the programs that `submodule sync` can start (R5, WPR probe).
+4. Git 2.56.0.windows.2: `submodule add` exits 128 for an existing empty folder ("already exists and is not a valid git repo"). So the review refuses any entry at the path with `folder-exists` (spec edge case and FR-014). T015 checks it.
+5. 004 `inactive`: the 004 reviewer reads a row as inactive only when `submodule.active` is set. Initialize and Sync use Git's own rule instead (R6). So a row with only `submodule.<name>.active=false` is initializable (US4 scenario 3). This rule is a default that awaits the user (spec FR-050).
+6. Remove and status programs: every read inside the submodule loads its index, so it can start a command of `core.fsmonitor` or a `filter.*.clean` or `filter.*.process` (005 contract Δ3 `readSubmoduleWork`). The R3 checks would start it before the FR-050 confirmation. So Remove refuses with the new reason `programs`. The FR-026 confirmation covers every other listed program. Cost: `git lfs install --local` sets `filter.lfs.process`, so Remove always refuses a submodule with local Git LFS settings. The user removes it with Git.
+7. Deinit edits the stored repository `config` (it drops `core.worktree`). Every other file of the stored repository keeps its bytes (T005, T023).
+8. `errors.ts` has no `INVALID_INPUT`. An input refusal of Add uses `UNSUPPORTED_SUBMODULE` with the input reason (`url-*`, `path`, `path-name`, `branch`). A URL above 2,048 bytes gets `INVALID_REQUEST` from the payload schema.
+9. Phases: Remove, Sync, and Initialize steps use the new phase `integrate` (counters `step`, `stepCount`). Add uses phase `update` with the row path and the percent, so its step runs under the `network` policy.
+10. Probed (R1 "Trust class"): the clone reads no parent-local `core.sshCommand`, `credential.*`, `protocol.*.allow`, or `url.*.insteadOf` setting. Not probed: `http.*` settings.

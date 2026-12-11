@@ -626,3 +626,53 @@ describe("history view arrays (feature 002 contract Δ3)", () => {
     expect(build()).toEqual(copy);
   });
 });
+
+// Feature 025 T014: each step builder puts the user values after `--` or in one `--branch=` item. No builder holds a force option or a `-c` value.
+describe("feature 025 submodule step builders", () => {
+  const options = (args: readonly string[]) => args.slice(0, args.indexOf("--") < 0 ? args.length : args.indexOf("--"));
+  const SAFE = (args: readonly string[]) => {
+    expect(args[0]).toBe("--no-lazy-fetch");
+    expect(options(args).filter((a) => a === "-f" || a.startsWith("--force") || a === "-c" || a.startsWith("protocol."))).toEqual([]);
+  };
+
+  test("add puts the URL and the path after --, and the branch in one --branch= item", () => {
+    const args = commands.submoduleAddArgs("-x://u", "-p", "-b");
+    expect(args).toEqual(["--no-lazy-fetch", "submodule", "add", "--progress", "--branch=-b", "--", "-x://u", "-p"]);
+    SAFE(args);
+    expect(commands.submoduleAddArgs("u", "p", null)).toEqual(["--no-lazy-fetch", "submodule", "add", "--progress", "--", "u", "p"]);
+  });
+
+  test("deinit, rm, and sync take a literal pathspec after --", () => {
+    for (const args of [commands.submoduleDeinitArgs("-f"), commands.submoduleRmArgs("-f"), commands.submoduleSyncArgs("-f")]) {
+      SAFE(args);
+      expect(args.slice(-2)).toEqual(["--", ":(literal)-f"]);
+    }
+    expect(commands.submoduleSyncArgs(null)).toEqual(["--no-lazy-fetch", "submodule", "sync", "--recursive", "--"]);
+  });
+
+  test("the settings removal names one section, and the stored repository read names one Git path", () => {
+    expect(commands.submoduleSettingsRemoveArgs("libs/core")).toEqual(["--no-lazy-fetch", "config", "--local", "--remove-section", "submodule.libs/core"]);
+    expect(commands.storedRepositoryArgs("libs/core").slice(-4)).toEqual(["rev-parse", "--path-format=absolute", "--git-path", "modules/libs/core"]);
+    expect(() => commands.submoduleSettingsRemoveArgs("")).toThrow(TypeError);
+    expect(() => commands.storedRepositoryArgs("a\0b")).toThrow(TypeError);
+  });
+
+  test("the reads inside a submodule load no optional lock", () => {
+    for (const args of [commands.submoduleRemoveStatusArgs({ worktree: "w" }), commands.submoduleIgnoredArgs({ worktree: "w" }), commands.submoduleIndexArgs({ worktree: "w" }), commands.submoduleUnpushedArgs({ worktree: "w" })]) {
+      expect(args.slice(0, 2)).toEqual(["--no-lazy-fetch", "--no-optional-locks"]);
+      SAFE(args);
+    }
+  });
+
+  test("the index read shows the index bits, and the unpushed count ends its revisions with --", () => {
+    expect(commands.submoduleIndexArgs({ worktree: "w" }).slice(-4)).toEqual(["ls-files", "-z", "--stage", "-v"]);
+    expect(commands.submoduleUnpushedArgs({ worktree: "w" }).slice(-6)).toEqual(["rev-list", "--count", "HEAD", "--not", "--remotes", "--"]);
+  });
+
+  test("the parent status read takes the row path literally", () => {
+    const args = commands.manageStatusArgs(":(exclude)lib");
+    expect(args.indexOf("--literal-pathspecs")).toBeGreaterThan(-1);
+    expect(args.indexOf("--literal-pathspecs")).toBeLessThan(args.indexOf("status"));
+    expect(args.slice(-3)).toEqual(["--", ".gitmodules", ":(exclude)lib"]);
+  });
+});

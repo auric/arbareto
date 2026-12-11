@@ -83,6 +83,12 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-pop": "stash",
   "stash-drop": "stash",
   "stash-branch": "stash",
+  // Feature 025 spec FR-007: parent-repository trust covers these four actions. The leftover delete starts no Git process.
+  "submodule-add": "submodules",
+  "submodule-sync": "submodules",
+  "submodule-init": "submodules",
+  "submodule-remove": "submodules",
+  "submodule-leftovers": null,
 };
 
 /**

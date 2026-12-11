@@ -727,3 +727,68 @@ export function submoduleFetchArgs(worktree: string): string[] {
 export function submoduleFallbackFetchArgs(worktree: string, remote: string, target: string, objectFormat: ObjectFormat): string[] {
   return [NO_LAZY_FETCH, ...inSubmodule(worktree), "fetch", "--progress", "--no-recurse-submodules", "--", pathItem(remote), treeItem(target, objectFormat)];
 }
+
+// ---- Feature 025 plan.md D3 to D6 (research.md R1 to R6) ----
+// No step passes a force option or a `-c` value. User values go after `--` or as one `--branch=` item (git-submodule(1)).
+
+// Research.md R1: `git rev-parse --git-path` names the stored repository of a name, also in a linked worktree.
+export function storedRepositoryArgs(name: string): string[] {
+  if (typeof name !== "string" || name.length === 0 || name.includes("\0")) throw new TypeError("name refused");
+  return read("rev-parse", "--path-format=absolute", "--git-path", `modules/${name}`);
+}
+
+// Research.md R2: the porcelain v2 records of `.gitmodules` and of an optional path. `dirty` reads only the gitlink commits, so no submodule program runs.
+export function manageStatusArgs(path?: string): string[] {
+  return read("status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty", "--", ".gitmodules", ...(path === undefined ? [] : [pathItem(path)]));
+}
+
+// Research.md R3: the submodule's own status with every untracked file and nested submodule. `--branch` gives `# branch.oid`.
+export function submoduleRemoveStatusArgs(location: SubmoduleLocation): string[] {
+  return submoduleRead(location, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=none");
+}
+
+// Research.md R3: each ignored file that `deinit` and `rm` delete (git-rm(1) "SUBMODULES").
+export function submoduleIgnoredArgs(location: SubmoduleLocation): string[] {
+  return submoduleRead(location, "ls-files", "-z", "--others", "--ignored", "--exclude-standard");
+}
+
+// Research.md R3 `nested`: a mode 160000 record of the submodule index. git-ls-files(1) `-v`: a lowercase tag marks assume-unchanged, `S` skip-worktree.
+export function submoduleIndexArgs(location: SubmoduleLocation): string[] {
+  return submoduleRead(location, "ls-files", "-z", "--stage", "-v");
+}
+
+// Research.md R3: git-rev-list(1) `--count`, the HEAD commits that no remote-tracking ref holds.
+export function submoduleUnpushedArgs(location: SubmoduleLocation): string[] {
+  // gitcli(7): `--` keeps a file named `HEAD` from making the revision ambiguous.
+  return submoduleRead(location, "rev-list", "--count", "HEAD", "--not", "--remotes", "--");
+}
+
+// Research.md R1: one clone step from the worktree root. `--branch=` keeps the branch one item.
+export function submoduleAddArgs(url: string, path: string, branch: string | null): string[] {
+  if (typeof url !== "string" || url.length === 0 || url.includes("\0") || (branch !== null && (typeof branch !== "string" || branch.length === 0 || branch.includes("\0")))) throw new TypeError("value refused");
+  return [NO_LAZY_FETCH, "submodule", "add", "--progress", ...(branch === null ? [] : [`--branch=${branch}`]), "--", url, pathItem(path)];
+}
+
+// Research.md R5: all rows, or one row and its nested rows. No network.
+export function submoduleSyncArgs(path: string | null): string[] {
+  return [NO_LAZY_FETCH, "submodule", "sync", "--recursive", "--", ...(path === null ? [] : [literalPathspec(path)])];
+}
+
+// Research.md R4 steps 1 to 3.
+export function submoduleDeinitArgs(path: string): string[] {
+  return [NO_LAZY_FETCH, "submodule", "deinit", "--", literalPathspec(path)];
+}
+
+export function submoduleRmArgs(path: string): string[] {
+  return [NO_LAZY_FETCH, "rm", "-q", "--", literalPathspec(path)];
+}
+
+export function submoduleSettingsRemoveArgs(name: string): string[] {
+  if (typeof name !== "string" || name.length === 0 || name.includes("\0")) throw new TypeError("name refused");
+  return [NO_LAZY_FETCH, "config", "--local", "--remove-section", `submodule.${name}`];
+}
+
+// Research.md R5: the worktree `.gitmodules` of a checked-out submodule, the source that a nested sync reads first.
+export function submoduleGitmodulesFileArgs(location: SubmoduleLocation): string[] {
+  return submoduleRead(location, "config", "--file", ".gitmodules", "--null", "--list");
+}

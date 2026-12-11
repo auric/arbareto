@@ -85,7 +85,12 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove",
+            "submodule-leftovers"
           ]
         },
         "worktreeRoot": {

@@ -9,7 +9,7 @@ All values come from Git reads or OS facts (research.md). Paths are worktree-rel
 | path | parent `ls-files -z --stage`, mode 160000 |
 | name | `.gitmodules` `submodule.<name>.path` (`config --file .gitmodules -z --list`) |
 | gitlink | the index commit of the path |
-| active | the `active` fact of `submodule-review.ts` (Git `is_submodule_active`) |
+| active | Git `submodule.c` `is_submodule_active`: the explicit `submodule.<name>.active`, then the `submodule.active` pathspecs, then a `submodule.<name>.url` setting (spec FR-050, Default, awaiting the user) |
 | checkedOut | `<path>/.git` is a file and `rev-parse --absolute-git-dir` succeeds there |
 | storedRepository | `rev-parse --path-format=absolute --git-path modules/<name>`; `null` when absent |
 | urlModules / urlSettings | `.gitmodules` URL / `submodule.<name>.url` in the local settings |
@@ -17,7 +17,7 @@ All values come from Git reads or OS facts (research.md). Paths are worktree-rel
 ## 2. AddInput and AddPlan (`submodule-add`)
 
 - Input: `url` (1 to 2,048 bytes), `path`, `branch` (optional).
-- Bound facts: `.gitmodules` porcelain v2 record (or none), the index records at or below the path (none), the folder state (`absent` or `empty`), the stored repository state (`absent`), the trust digest.
+- Bound facts: `.gitmodules` porcelain v2 record (or none), the index records at or below the path (none), the folder state (`absent`; any entry refuses `folder-exists`), the stored repository state (`absent`), the trust digest.
 - Plan: `relativeUrl` (boolean), `recordedAbsent`: the subset of `folder` and `storedRepository` that was absent. D7 uses it.
 - Result: `parts` found by the fresh read: `storedRepository`, `folder`, `modulesSection`, `indexEntry`, `settingsSection`; `exitCode`; `outputTail`.
 

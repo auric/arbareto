@@ -1017,6 +1017,12 @@ export const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 025 contract Δ1.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "submodule-leftovers",
 ] as const;
 // Feature 004 contract Δ6: the action of a `started` frame of kind `workbench`. The close prompt names the side and the ignore target, so the action holds them.
 export const WORKBENCH_STARTED_ACTIONS = [
@@ -1055,6 +1061,12 @@ export const WORKBENCH_STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 025 contract Δ1.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "submodule-leftovers",
 ] as const;
 
 const startedFields = {

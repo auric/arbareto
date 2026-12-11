@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 025 T018: the parent programs that Add can start follow 001 FR-025 (spec FR-016, research.md R1 probe).
+
+import { describe, expect } from "bun:test";
+import { existsSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { printOrigin } from "../origin";
+import { useFixtureRoot } from "./fixture-root";
+import { caseTest, type Capability } from "./service-harness";
+import { bytesBelow, g, outcome, review, reviewed, run, stepsOf, SUCCEEDED, withWorld, world } from "./submodule-manage-harness";
+
+printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
+useFixtureRoot();
+
+const TASK = "T018";
+const SHELL: Capability[] = ["shell-double"];
+const TIMEOUT_MS = 180_000;
+const size = (path: string) => (existsSync(path) ? statSync(path).size : 0);
+const slash = (path: string) => path.replaceAll("\\", "/");
+
+const PROGRAMS = {
+  "a clean filter of .gitmodules": (w: ReturnType<typeof world>, marker: string) => {
+    g(w, w.sup.dir, ["config", "--local", "filter.m.clean", `printf x >> '${slash(marker)}'; cat`]);
+    writeFileSync(join(w.sup.dir, ".git", "info", "attributes"), ".gitmodules filter=m\n");
+  },
+  "a command-valued core.fsmonitor": (w: ReturnType<typeof world>, marker: string) => g(w, w.sup.dir, ["config", "--local", "core.fsmonitor", `printf x >> '${slash(marker)}'`]),
+};
+
+describe("T018 Add and parent programs", () => {
+  for (const [label, arm] of Object.entries(PROGRAMS)) {
+    caseTest(TASK, `${label}: without trust the review refuses and starts no program; with trust Add runs`, SHELL, async () => {
+      const w = world(`f025-add-trust-${label.length}`);
+      const marker = join(w.root, "program.marker");
+      arm(w, marker);
+      const payload = { action: "submodule-add", url: w.solo.url, path: "libs/new", branch: null };
+      const before = bytesBelow(w.root);
+      await withWorld(
+        w,
+        `f025-add-trust-${label.length}`,
+        async (service, r) => {
+          const from = service.runner.calls.length;
+          const response = await review(service, r, payload);
+          expect<unknown>({ ...outcome(response), result: response.result }).toEqual({ state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } });
+          expect(stepsOf(service, from)).toEqual([]);
+        },
+        {},
+        false,
+      );
+      expect(bytesBelow(w.root)).toEqual(before);
+      await withWorld(w, `f025-add-trusted-${label.length}`, async (service, r) => {
+        const rv = await reviewed(service, r, payload);
+        expect(outcome(await run(service, r, rv.workbenchToken))).toEqual(SUCCEEDED);
+      });
+      expect(size(marker) > 0).toBe(true);
+    }, TIMEOUT_MS);
+  }
+});

@@ -11,6 +11,7 @@ import { APPROVAL_LIFETIME_MS, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, SUBMODULE_U
 import type { OperationEvent } from "../contracts/outcome";
 import { buildRemedyCommand, type RemedyValue } from "../contracts/remedy-command";
 import type { StallRemedy } from "../contracts/submodules";
+import type { SubmoduleReviewer } from "./submodule-review";
 import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
 import type { Exclusion } from "./exclusion";
@@ -55,6 +56,10 @@ export type WorkbenchContext = PublishContext & {
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
   // Feature 015 plan.md D8: the in-process observer right before a stash removal step. Production passes none.
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
+  // Feature 025 plan.md D4 to D6: the 004 row facts, the active fact, and the 001 FR-050 program list of the submodule rows.
+  submodules: Pick<SubmoduleReviewer, "observe">;
+  // Feature 025 plan.md D4: the in-process observer right before the fresh check of each Git step. Production passes none.
+  submoduleManageCheckpoint?: (step: number) => Promise<void> | void;
 };
 
 // Contract Δ3 "Every review reads": the HEAD capture, the operation markers, and the trust listing.
@@ -78,6 +83,8 @@ export interface StepEnd {
 export interface StepOptions {
   context?: ProcessContext;
   counters?: Record<string, number>;
+  // Feature 025 plan.md D3: the submodule path of a clone step. The step runs under the policy `network` and reports Git's percent with phase `update`.
+  network?: string;
 }
 
 // The step helpers of one `runWorkbench` operation. `q` reads with a signal that never aborts (contract §8).
@@ -151,6 +158,8 @@ const REPOSITORY_GATE = { trustGate: "repository" } as const;
 // Feature 008 contract Δ9: `revert-changed`.
 // Feature 015 contract Δ9 and plan.md D2: `stash-changed`.
 const STASH_ACTIONS: readonly WorkbenchAction[] = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"];
+// Feature 025 contract Δ1.
+const SUBMODULE_MANAGE: ReadonlySet<string> = new Set(["submodule-add", "submodule-sync", "submodule-init", "submodule-remove", "submodule-leftovers"]);
 const STALE_REASONS: Readonly<Record<string, string>> = {
   delete: "files-changed",
   "ignore-save": "ignore-changed",
@@ -243,6 +252,9 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
   revertCheckpoint?: WorkbenchContext["revertCheckpoint"];
   // Test seam only. Production never sets it.
   stashCheckpoint?: WorkbenchContext["stashCheckpoint"];
+  submodules: WorkbenchContext["submodules"];
+  // Test seam only. Production never sets it.
+  submoduleManageCheckpoint?: WorkbenchContext["submoduleManageCheckpoint"];
 }
 
 export function createWorkbench(o: WorkbenchOptions) {
@@ -252,8 +264,10 @@ export function createWorkbench(o: WorkbenchOptions) {
     reader: o.reader,
     comparisons: o.comparisons,
     commits: o.commits,
+    submodules: o.submodules,
     ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }),
     ...(o.stashCheckpoint === undefined ? {} : { stashCheckpoint: o.stashCheckpoint }),
+    ...(o.submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint: o.submoduleManageCheckpoint }),
   };
   const tokens = new Map<string, Issued>();
 
@@ -301,7 +315,13 @@ export function createWorkbench(o: WorkbenchOptions) {
   // Feature 005 contract Δ3: a bound fact of `delete` or `ignore-save` that changed gives STALE_REVIEW with the reason of its action.
   function staleOf(e: Issued, action: WorkbenchPayload["action"], again: Full | Refused | Failure | Stop, generation: number): { code: ErrorCode; result?: unknown } | Stop | null {
     if (isStop(again) || "code" in again) return again;
-    const factsChanged = Object.hasOwn(STALE_REASONS, action) ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } } : { code: "STALE_REVIEW" as const };
+    // Feature 025 spec FR-005: a changed fact of a submodule action gives STALE_SELECTION.
+    const manage = SUBMODULE_MANAGE.has(action);
+    const factsChanged = manage
+      ? { code: "STALE_SELECTION" as const, result: { action } }
+      : Object.hasOwn(STALE_REASONS, action)
+        ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } }
+        : { code: "STALE_REVIEW" as const };
     if ("refused" in again) {
       if (again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED") return { code: again.refused, result: again.result };
       // Feature 015 contract Δ3: a stash lock at the run start gives LOCKED, as the review does.
@@ -314,7 +334,7 @@ export function createWorkbench(o: WorkbenchOptions) {
     const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
     // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
-    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || manage ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 
@@ -348,18 +368,23 @@ export function createWorkbench(o: WorkbenchOptions) {
         async step(args, phase, options = {}) {
           if (signal.aborted) return { exit: null, canceled: true, refused: null, outputTail: "" };
           const tool = phase === "mergetool";
+          const path = options.network;
+          let counters = options.counters;
           const report = () => {
             const state = registry.get(operationId)?.state;
-            if (state === "running" || state === "cancel-requested") registry.progress(operationId, phase, options.counters);
+            if (state === "running" || state === "cancel-requested") registry.progress(operationId, phase, counters, undefined, path);
           };
           report();
           const stdout = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
-          const stderr = stepStderr(() => {});
-          const stall = trackStall(registry, operationId, report, () => stallRemedy(args));
+          // Feature 003 contract Δ2 percent rule: only Git's own counter gives a percent.
+          const stderr = stepStderr(path === undefined ? () => {} : (percent) => ((counters = { percent }), report()));
+          // Feature 025 plan.md D3: a clone step argument holds the URL, so its notice names no command.
+          const stall = trackStall(registry, operationId, report, () => (path === undefined ? stallRemedy(args) : { text: STEP_REMEDY_TEXT }));
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
+          const policy = tool ? "mergetool" : path === undefined ? "integrate" : "network";
           try {
-            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: tool ? "mergetool" : "integrate", limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: policy, limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
             lastDescendants = exit.activeDescendants ?? 0;
           } catch (error) {
             if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;

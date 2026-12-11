@@ -152,7 +152,8 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "integrate"
       ]
     },
     "code": {

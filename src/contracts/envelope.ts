@@ -96,7 +96,20 @@ import {
 } from "./operations";
 import { ATTRIBUTION_REASONS, OPERATION_STATES } from "./outcome";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "./strict-json";
-import { StallRemedy, SubmoduleRowResult } from "./submodules";
+import {
+  StallRemedy,
+  SubmoduleAddPlan,
+  SubmoduleAddRun,
+  SubmoduleInitPlan,
+  SubmoduleInitRun,
+  SubmoduleManageRefusal,
+  SubmoduleRemovePlan,
+  SubmoduleRemoveRun,
+  SubmoduleRowResult,
+  SubmoduleSyncPlan,
+  SubmoduleSyncRun,
+  SubmoduleUrl,
+} from "./submodules";
 import { tagNameRefusal } from "./tag-name";
 
 const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
@@ -441,6 +454,12 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
     z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
     z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
+    // Feature 025 contract Δ2. The review checks the URL, path, and branch rules before any Git process (spec FR-011 to FR-013).
+    z.strictObject({ action: z.literal("submodule-add"), url: SubmoduleUrl, path: Text.min(1), branch: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleAdd" }),
+    z.strictObject({ action: z.literal("submodule-sync"), path: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleSync" }),
+    z.strictObject({ action: z.literal("submodule-init"), path: Text.min(1) }).meta({ title: "ReviewSubmoduleInit" }),
+    z.strictObject({ action: z.literal("submodule-remove"), path: Text.min(1) }).meta({ title: "ReviewSubmoduleRemove" }),
+    z.strictObject({ action: z.literal("submodule-leftovers"), addReviewToken: Identifier }).meta({ title: "ReviewSubmoduleLeftovers" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -2035,7 +2054,14 @@ export const ReviewWorkbenchResult = z
       reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
       reviewed("stash-drop", StashDropPlan, "StashDropReviewed"),
       reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
+      // Feature 025 contract Δ3.
+      reviewed("submodule-add", SubmoduleAddPlan, "SubmoduleAddReviewed"),
+      reviewed("submodule-sync", SubmoduleSyncPlan, "SubmoduleSyncReviewed"),
+      reviewed("submodule-init", SubmoduleInitPlan, "SubmoduleInitReviewed"),
+      reviewed("submodule-remove", SubmoduleRemovePlan, "SubmoduleRemoveReviewed"),
     ]),
+    // Feature 025 contract Δ3: the UNSUPPORTED_SUBMODULE value of a 025 review.
+    SubmoduleManageRefusal,
     z
       .strictObject({
         // Feature 005 contract Δ3: an `ignore-save` review gives STALE_REVIEW with reason `ignore-changed`.
@@ -2299,6 +2325,11 @@ const RUN_ACTIONS = [
   "rename-file",
   "stop-tracking",
   ...STASH_ACTIONS,
+  // Feature 025 contract Δ5.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2492,6 +2523,11 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
+    // Feature 025 contract Δ5.
+    SubmoduleAddRun,
+    SubmoduleRemoveRun,
+    SubmoduleSyncRun,
+    SubmoduleInitRun,
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
       .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })

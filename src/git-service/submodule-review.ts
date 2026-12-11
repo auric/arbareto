@@ -380,7 +380,7 @@ const submoduleKey = (name: string, variable: string) => (key: string) => {
 };
 
 // Contract §12 "Refusals" `gitdir-config`.
-function setsGitdir(entries: readonly ConfigEntry[]): boolean {
+export function setsGitdir(entries: readonly ConfigEntry[]): boolean {
   return entries.some((entry) => {
     const p = keyParts(entry.key);
     if (p === null) return false;
@@ -390,7 +390,7 @@ function setsGitdir(entries: readonly ConfigEntry[]): boolean {
 }
 
 // Git `submodule.c` `parse_submodule_update_type`: the named modes. Every other value is a `!command` or an invalid value.
-const UPDATE_MODES = new Set(["none", "checkout", "rebase", "merge"]);
+export const UPDATE_MODES: ReadonlySet<string> = new Set(["none", "checkout", "rebase", "merge"]);
 
 // Contract §12 "Trust": the Git-written keys. None names a program.
 const GIT_WRITTEN_CORE = new Set(["repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase", "precomposeunicode", "worktree"]);

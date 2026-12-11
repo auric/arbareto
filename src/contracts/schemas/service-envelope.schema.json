@@ -3545,6 +3545,131 @@
               ],
               "additionalProperties": false,
               "title": "ReviewStashBranch"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "submodule-add"
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "branch": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "url",
+                "path",
+                "branch"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewSubmoduleAdd"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "submodule-sync"
+                },
+                "path": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "path"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewSubmoduleSync"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "submodule-init"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "path"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewSubmoduleInit"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "submodule-remove"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "path"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewSubmoduleRemove"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "submodule-leftovers"
+                },
+                "addReviewToken": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              },
+              "required": [
+                "action",
+                "addReviewToken"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewSubmoduleLeftovers"
             }
           ],
           "title": "ReviewWorkbenchPayload"

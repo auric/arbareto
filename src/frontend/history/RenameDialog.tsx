@@ -52,7 +52,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
             setError(null);
           }}
           onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             event.preventDefault();
             void submit();
           }}

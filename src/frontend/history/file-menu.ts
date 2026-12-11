@@ -140,7 +140,10 @@ export function historyFileMenu(input: HistoryMenuInput): ToolItem[][] {
     ...(wsl ? [{ tool: "copy-wsl" as const, label: "Copy WSL path(s)", reason: badPath }] : []),
   ];
   const own = entry === null ? null : entry.kind === "submodule" ? LIMITATION_TEXT.submodule : null;
-  const renameLimit = entry === null ? null : (own ?? (entry.kind === "link" ? LIMITATION_TEXT.symlink : null));
+  // shortcut: spec FR-035 and FR-041 allow one file, but no plan text names a marked set; this reuses the limitation text `path` until the user approves one.
+  const one = set.length > 1 ? LIMITATION_TEXT.path : null;
+  const renameLimit = entry === null ? null : (own ?? one ?? (entry.kind === "link" ? LIMITATION_TEXT.symlink : null));
+  const stopLimit = own ?? one;
   return [
     group1(input, true, true),
     [
@@ -159,7 +162,7 @@ export function historyFileMenu(input: HistoryMenuInput): ToolItem[][] {
     ],
     [
       { tool: "rename", label: "Rename / move…", keys: KEYS.renameFile, reason: folder ?? renameLimit ?? block, ...(folder === null && renameLimit === null && block !== null ? { blocked: true as const } : {}) },
-      { tool: "stop-tracking", label: "Stop tracking", reason: folder ?? own ?? block, ...(folder === null && own === null && block !== null ? { blocked: true as const } : {}) },
+      { tool: "stop-tracking", label: "Stop tracking", reason: folder ?? stopLimit ?? block, ...(folder === null && stopLimit === null && block !== null ? { blocked: true as const } : {}) },
     ],
     [{ tool: "sort", label: "Sort and group by", reason: null, radio: SORT }],
   ];

@@ -2080,7 +2080,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             if (open === undefined || event.operationId === undefined) return;
             const id = event.operationId;
             operationId = id;
-            setDifftools((d) => ({ ...d, [id]: open }));
+            // The service starts every child before the first one ends, so `open` reaches 0 only after the last tool.
+            setDifftools(({ [id]: _, ...rest }) => (open === 0 ? rest : { ...rest, [id]: open }));
           }),
         FILE_TOOL_TRUST.openDifftool,
         askTrust,

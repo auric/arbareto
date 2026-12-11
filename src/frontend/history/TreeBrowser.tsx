@@ -69,8 +69,11 @@ export function TreeBrowser({ tree }: { tree: CommitTree }) {
   const rows = useMemo(() => treeRows(state), [state.tree, state.folders, state.children, state.expanded, state.folderFailures]);
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-busy={state.status === "loading" || undefined}>
-      {state.notice === null ? null : <Note warning={state.notice.kind !== "reloaded"}>{NOTICE[state.notice.kind](state.notice.path)}</Note>}
-      {state.status === "failed" && state.failure !== null ? <p className="shrink-0 p-2">{readFailureText("The changed files", state.failure)}</p> : null}
+      {/* The live region stays mounted, so a screen reader speaks each new text. */}
+      <div role="status" className="flex shrink-0 flex-col">
+        {state.notice === null ? null : <Note warning={state.notice.kind !== "reloaded"}>{NOTICE[state.notice.kind](state.notice.path)}</Note>}
+        {state.status === "failed" && state.failure !== null ? <p className="p-2">{readFailureText("The changed files", state.failure)}</p> : null}
+      </div>
       {state.tree === null ? null : <Tree tree={tree} rows={rows} selectedKey={state.selection?.key ?? null} focus={state.focus} />}
     </div>
   );

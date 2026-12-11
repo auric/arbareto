@@ -105,6 +105,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let loadSeq = 0;
   let loadOperation: string | null = null;
   let fileOperation: string | null = null;
+  // Spec FR-030: true from a reload until a load that is not a reload. A second UNKNOWN_TARGET then fails.
+  let reloadedTree = false;
   const cancel = (operationId: string | null) => void (operationId === null ? undefined : bridge.cancel({ operationId }));
 
   /** The path of the current selection, as bytes, or null. */
@@ -116,6 +118,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
    */
   async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false }: { reloaded?: boolean; focus?: boolean } = {}) {
     const mine = ++loadSeq;
+    reloadedTree = reloaded;
     cancel(loadOperation);
     loadOperation = null;
     cancel(fileOperation);
@@ -141,7 +144,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     const result = response.result;
     if (response.code === "OUTPUT_LIMIT" && (result as { reason?: unknown } | undefined)?.reason === "FILE_TREE_REVEAL_DEPTH") {
       // Plan.md D5: the root without a `reveal`, then the "Reveal limit" text. The chain ends there.
-      await open(viewId, oid, null, { focus });
+      await open(viewId, oid, null, { focus, reloaded });
       if (loadSeq === mine + 1 && state.status === "loaded" && reveal !== null) set({ notice: { kind: "revealLimit", path: reveal } });
       return;
     }
@@ -231,7 +234,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   function lost() {
     const commit = state.commit;
     if (commit === null || state.tree === null) return;
-    if (state.notice?.kind === "reloaded") return set({ status: "failed", failure: { code: "UNKNOWN_TARGET" } });
+    if (reloadedTree) return set({ status: "failed", failure: { code: "UNKNOWN_TARGET" } });
     void open(commit.viewId, commit.oid, currentPath(), { reloaded: true });
   }
 
@@ -302,6 +305,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
       cancel(loadOperation);
       cancel(fileOperation);
       loadOperation = fileOperation = null;
+      reloadedTree = false;
       set(INITIAL);
     },
   };

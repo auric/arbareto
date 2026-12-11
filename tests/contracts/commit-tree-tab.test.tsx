@@ -138,6 +138,7 @@ async function mount(oid = fakeOid(2), profile: "wide" | "constrained" = "wide")
 }
 const tabs = (host: Element) => [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
 const fileRow = (host: Element, label: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')].find((e) => (e.getAttribute("aria-label") ?? "").startsWith(label))!;
+const liveRegion = (host: Element) => host.querySelector('[data-slot="file-tree"] [role="status"]');
 const treeItems = (host: Element) => [...host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].map((e) => e.getAttribute("aria-label") ?? text(e));
 const LISTING = [{ path: "src/app.ts" }, { path: "old.ts", status: "deleted" }];
 async function listed(m: Awaited<ReturnType<typeof mount>>, oid = fakeOid(2)) {
@@ -268,14 +269,34 @@ describe("the FR-030 recovery (plan.md D5)", () => {
     await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
     await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
     expect(m.d.of("readTree").map((c) => c.payload).at(-1)).toEqual({ viewId: m.viewId, oid: fakeOid(2), reveal: "src/app.ts" });
+    // Review T042 finding 3: one polite live region holds the notice and the failure line. It exists before the texts.
+    expect(liveRegion(m.host)).not.toBeNull();
     await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
-    expect(text(m.host)).toContain("The tree of this commit is no longer loaded. Arbareto loaded it again.");
+    expect(text(liveRegion(m.host))).toBe("The tree of this commit is no longer loaded. Arbareto loaded it again.");
     expect(treeItems(m.host)).toEqual(["src", "app.ts", "README.md"]);
     const reads = m.d.calls.length;
     await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
     expect(m.d.calls.length).toBe(reads);
     expect(m.d.of("readTree").length).toBe(2);
-    expect(text(m.host)).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+    expect(text(liveRegion(m.host))).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+  });
+
+  test("a reload whose reveal is absent shows Path missing; a second UNKNOWN_TARGET then shows the failure state and reads nothing (review T042 finding 4)", async () => {
+    const m = await opened();
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    const absent = { ...treeResult(fakeOid(2), false), revealed: "absent" };
+    expect(ReadTreeResult.safeParse(absent).success).toBe(true);
+    await answer(m.d.last("readTree"), ok(absent));
+    expect(text(liveRegion(m.host))).toBe("src/app.ts is not in this commit.");
+    const readme = [...m.host.querySelectorAll<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')].find((e) => e.getAttribute("aria-label") === "README.md")!;
+    await act(async () => readme.click());
+    await settle();
+    const reads = m.d.calls.length;
+    await answer(m.d.last("readTreeFile"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(m.d.calls.length).toBe(reads);
+    expect(m.d.of("readTree").length).toBe(2);
+    expect(text(liveRegion(m.host))).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
   });
 
   test("late responses of an older readTree and of a read on an older tree change nothing and show no text", async () => {

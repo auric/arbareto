@@ -217,6 +217,16 @@ describe("availability by row kind (plan D3, D6, D7, D12; spec FR-012, FR-028, F
     expect(marked(null, { block })).toEqual([]);
   });
 
+  test("a marked set of 3 files: Rename and Stop tracking are unavailable and not `blocked` (spec FR-035, FR-041; review T074 finding 1)", () => {
+    const set = [file("a.txt"), file("b.txt"), file("c.txt")];
+    const groups = historyFileMenu(input(set[1]!, { set, block: "A merge is in progress. Finish or abort it first." }));
+    for (const tool of ["rename", "stop-tracking"]) {
+      expect(reason(groups, tool)).toBe("Arbareto cannot match this path to exactly one file.");
+      expect(find(groups, tool).blocked).toBeUndefined();
+    }
+    expect(reason(historyFileMenu(input(set[1]!)), "rename")).toBeNull();
+  });
+
   test("folder: the file items are unavailable; Show in Explorer, Copy path(s), Find file…, and Sort stay", () => {
     const r = reasons(input(null));
     const kept = new Set(["reveal", "copy-relative", "copy-full", "find", "sort"]);

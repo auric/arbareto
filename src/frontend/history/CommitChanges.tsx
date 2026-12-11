@@ -28,7 +28,7 @@ import { AlertConfirm } from "../changes/RevertConfirm";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../changes/revert-text";
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
-import { HISTORY_FILTER_PATHS } from "../../contracts/limits";
+import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
 import { TreeBrowser } from "./TreeBrowser";
 import { TreeFileView } from "./TreeFileView";
@@ -49,7 +49,7 @@ const PatchPool = lazy(() => import("../changes/PatchPool"));
 type Entry = Changes["files"][number];
 export type ChangeRow =
   | { kind: "file"; key: string; depth: number; entry: Entry; flat: boolean; pos: number; size: number }
-  | { kind: "folder"; key: string; depth: number; name: string; path: string; count: number; expanded: boolean; pos: number; size: number; group?: true };
+  | { kind: "folder"; key: string; depth: number; name: string; path: string; count: number; expanded: boolean; pos: number; size: number; group?: true; /** The folder path bytes, base64. A group row has none. */ pathBytes?: string };
 
 export const FILTER_FILES = "Filter files";
 export const NO_FILE_MATCH = "No file matches the filter.";
@@ -63,6 +63,11 @@ const PATH_TEXT = "This path name is not supported.";
 // Feature 014 plan.md D9 texts.
 const NOT_IN_COMMIT = "This file is not in this commit.";
 const PATH_LIMIT = `A filter holds at most ${HISTORY_FILTER_PATHS} paths.`;
+const BYTES_LIMIT = `A filter holds at most ${HISTORY_FILTER_PATH_BYTES.toLocaleString("en-US")} bytes of paths and ${REPO_PATH_BYTES.toLocaleString("en-US")} bytes per path.`;
+const utf8Length = (path: string) => encoder.encode(path).length;
+/** Feature 014 contract Δ3 `searchHistory` reason `length`: the UTF-8 bytes of each path and of all paths. */
+const filterBytesReason = (paths: readonly string[]): { reason: string } | null =>
+  paths.some((p) => utf8Length(p) > REPO_PATH_BYTES) || paths.reduce((sum, p) => sum + utf8Length(p), 0) > HISTORY_FILTER_PATH_BYTES ? { reason: BYTES_LIMIT } : null;
 const TREE_TAB = "File tree";
 /** Feature 014 spec FR-020: a path is in the filter when it equals a filter path or lies below it. */
 export function inFilter(path: Uint8Array, filters: readonly Uint8Array[]): boolean {
@@ -75,8 +80,6 @@ export function stickyFile(sorted: readonly Entry[], paths: readonly string[]): 
   const filters = paths.map((p) => encoder.encode(p));
   return sorted.find((e) => inFilter(bytesOf(e.pathBytes), filters) || (e.oldPathBytes !== undefined && inFilter(bytesOf(e.oldPathBytes), filters))) ?? null;
 }
-/** The bytes of a folder row path: its key holds them (`commitRows`). */
-const folderBytes = (key: string) => bytesOf(key.slice(2));
 const noSubscribe = () => () => {};
 const STATUS_WORD: Record<Entry["status"], string> = { added: "added", deleted: "deleted", modified: "modified", renamed: "renamed", "type-changed": "type changed" };
 const STATUS_LETTER: Record<Entry["status"], string> = { added: "A", deleted: "D", modified: "M", renamed: "R", "type-changed": "T" };
@@ -186,7 +189,7 @@ function treeRows(sorted: readonly Entry[], base: number, scope: string, out: Ch
       const path = prefix + name;
       const key = `${scope}d:${btoa(path)}`;
       const expanded = !collapsed.has(key);
-      out.push({ kind: "folder", key, depth, name: display(name), path: display(path), count: node.count, expanded, pos: i + 1, size: children.length });
+      out.push({ kind: "folder", key, depth, name: display(name), path: display(path), count: node.count, expanded, pos: i + 1, size: children.length, pathBytes: btoa(path) });
       if (expanded) walk(node, path + SLASH, depth + 1);
     });
   };
@@ -510,7 +513,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     const changesId = result.changesId;
     if (row.kind === "folder") {
       // A folder row reveals the folder through a file below it (005 contract Δ3 `revealPath` `folder`), and copies its own path.
-      const folder = row.key.slice(row.key.lastIndexOf("d:") + 2);
+      const folder = row.pathBytes!;
       const prefix = `${atob(folder)}${SLASH}`;
       const below = sorted.find((e) => atob(e.pathBytes).startsWith(prefix));
       if (tool === "reveal" && below !== undefined) tools.reveal({ changesId, fileId: below.fileId }, row.path, folder);
@@ -638,18 +641,20 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const tab = useSyncExternalStore(paths?.tree.subscribe ?? noSubscribe, () => paths?.tree.getState().tab ?? "changed", () => paths?.tree.getState().tab ?? "changed");
   /** One plan for the key and the menu item, so both refuse alike (spec FR-032: an unavailable item states its reason). */
   function pathPlan(tool: PathTool, row: ChangeRow): { reason: string } | { reveal: Uint8Array } | { paths: string[] } {
+    // A group row of the extension or status order names no path.
+    if (row.kind === "folder" && row.pathBytes === undefined) return { reason: FILE_TOOL_TEXT.folder };
     if (tool === "showInTree") {
       if (row.kind === "file" && row.entry.status === "deleted") return { reason: NOT_IN_COMMIT };
-      const bytes = row.kind === "file" ? bytesOf(row.entry.pathBytes) : folderBytes(row.key);
+      const bytes = bytesOf(row.kind === "file" ? row.entry.pathBytes : row.pathBytes!);
       return strictText(bytes) === null ? { reason: PATH_TEXT } : { reveal: bytes };
     }
     // Spec FR-006: F takes the marked rows, H only the focused row. A renamed row adds its old path.
     const entries = row.kind === "folder" ? [] : tool === "filterFiles" ? targetSet(row.entry) : [row.entry];
-    const raw = row.kind === "folder" ? [folderBytes(row.key)] : entries.flatMap((e) => [bytesOf(e.pathBytes), ...(e.oldPathBytes === undefined ? [] : [bytesOf(e.oldPathBytes)])]);
+    const raw = row.kind === "folder" ? [bytesOf(row.pathBytes!)] : entries.flatMap((e) => [bytesOf(e.pathBytes), ...(e.oldPathBytes === undefined ? [] : [bytesOf(e.oldPathBytes)])]);
     const wanted = raw.map(strictText);
     if (wanted.some((p) => p === null)) return { reason: PATH_TEXT };
     const distinct = [...new Set(wanted as string[])];
-    return distinct.length > HISTORY_FILTER_PATHS ? { reason: PATH_LIMIT } : { paths: distinct };
+    return distinct.length > HISTORY_FILTER_PATHS ? { reason: PATH_LIMIT } : (filterBytesReason(distinct) ?? { paths: distinct });
   }
   function onPathTool(tool: PathTool, row: ChangeRow) {
     if (paths === undefined || result === null) return;
@@ -671,7 +676,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     renamed === null || paths === undefined ? null : (
       <RenameNotice
         old={textOf(renamed.oldPathBytes!)}
-        reason={strictText(bytesOf(renamed.oldPathBytes!)) === null ? PATH_TEXT : paths.filterPaths.length >= HISTORY_FILTER_PATHS ? PATH_LIMIT : null}
+        reason={strictText(bytesOf(renamed.oldPathBytes!)) === null ? PATH_TEXT : paths.filterPaths.length >= HISTORY_FILTER_PATHS ? PATH_LIMIT : (filterBytesReason([...paths.filterPaths, strictText(bytesOf(renamed.oldPathBytes!))!])?.reason ?? null)}
         onAdd={() => paths.onPaths([...paths.filterPaths, strictText(bytesOf(renamed.oldPathBytes!))!], "filterFiles")}
       />
     );

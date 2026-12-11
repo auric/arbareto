@@ -227,6 +227,7 @@ The user approved boards 16 to 20 on 2026-12-10. Each row names its board. "Filt
 | Moved selection, to the last match | "<short ID> is not in the simplified history of this file. Arbareto selected the last commit that changes it." ("these files" for several paths; board 18 c draws "these files" with "changes it", word for word) |
 | Rename notice | "Renamed from <old>" and the button "Add <old> to the filter", above the file list. The file list keeps the sticky file selected (board 18 a) |
 | Limit | "A filter holds at most 32 paths." (32 distinct paths, old paths of renamed rows included) (board 18 note) |
+| Byte limit (no board; proposal, awaiting the user) | "A filter holds at most 16,384 bytes of paths and 4,096 bytes per path." (UTF-8 bytes, contract Δ3 reason `length`; the renderer checks before it sends) |
 | Tabs | "Changed files (<n>)", "File tree" (boards 16, 18, 19) |
 | T unavailable | "This file is not in this commit." (board 20 l) |
 | Path missing | "<path> is not in this commit." (board 20 j) |

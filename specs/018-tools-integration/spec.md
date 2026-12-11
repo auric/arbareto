@@ -26,6 +26,12 @@ The user was not available when the spec was written. The orchestrator chose eac
 - Q8: Which font settings does Appearance offer? → Accepted by the user, 2026-12-10: Interface text size, Code text size, and Code font. The interface font family stays fixed. A code font that the user names goes before the default code font list of 2026-11-07, and that list stays the fallback. The commit message keeps the code font (FR-017 to FR-020).
 - Q9: Can `http.proxy` hold a user name and a password? → Accepted by the user, 2026-12-10: Arbareto shows such a value only redacted, makes it read-only, and refuses to save one. Git asks the credential helper for proxy credentials (research R7). The 001 FR-026 rule keeps credentials out of the view (FR-023).
 
+### Session 2026-12-11
+
+User decision 2026-12-11 (late batch). The user approved the recommendation for the one open 018 item. This batch has no 018 mockup and no 018 wording item.
+
+- Q10: Does a Git process end that the service cannot classify show as "Unknown"? → User decision 2026-12-11 (late batch): Yes. The end is the typed state `unknown` with no exit code, never a success. Only the `checkCall` refusal proves that no Git ran, so every other rejected call is `unknown` (FR-001, plan.md D2 and "Texts").
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Git command log (Priority: P1)
@@ -133,7 +139,7 @@ A user wants to know when a newer Arbareto version exists, without an automatic 
 
 ### Edge Cases
 
-- A Git process that never starts (the service refuses the call before it reaches the shell) gives a log entry with the end `not started` and no exit code. A call that the runner refuses after a possible start gives the end `unknown` and no exit code (Default, awaiting the user, 2026-12-10).
+- A Git process that never starts (the service refuses the call before it reaches the shell) gives a log entry with the end `not started` and no exit code. A call that the runner refuses after a possible start gives the end `unknown` and no exit code (Default 2026-12-10. Approved by the user 2026-12-11.)
 - A canceled process gives the end `canceled`. A process stopped at its deadline gives `deadline`.
 - An argument with a line break or another control character shows as an escape, so one entry stays one line.
 - An argument longer than 1,024 characters shows cut, with the count of hidden characters. A call with many paths shows cut after 4,096 characters, with the count of hidden arguments.
@@ -151,7 +157,7 @@ A user wants to know when a newer Arbareto version exists, without an automatic 
 
 #### Git command log (US1)
 
-- **FR-001**: The service MUST record each Git process that it starts, for every repository and every operation, reads included. A record MUST hold the start time, the repository path that the user opened, the Git arguments, the environment policy name, the end, the exit code, and the duration in milliseconds. The end MUST be one of `exited`, `canceled`, `deadline`, `stopped`, `job closed`, `not started`, and `unknown`, from the runner's own facts. `unknown` means that the runner refused the call after a possible start, so it is open whether Git ran (Default, awaiting the user, 2026-12-10).
+- **FR-001**: The service MUST record each Git process that it starts, for every repository and every operation, reads included. A record MUST hold the start time, the repository path that the user opened, the Git arguments, the environment policy name, the end, the exit code, and the duration in milliseconds. The end MUST be one of `exited`, `canceled`, `deadline`, `stopped`, `job closed`, `not started`, and `unknown`, from the runner's own facts. `unknown` means that the runner refused the call after a possible start, so it is open whether Git ran (Default 2026-12-10. Approved by the user 2026-12-11.)
 - **FR-002**: The records MUST stay in the memory of the service, at most 1,000 per service session. A new record above 1,000 MUST drop the oldest record. The service MUST NOT write records to a file, and MUST NOT copy them into the 001 session log (001 contracts/operations.md §7).
 - **FR-003**: Before a record enters memory, each argument MUST pass the 001 §7 "URL user information" redaction. A record MUST NOT hold standard input bytes, output bytes, or environment values. This extends 001 FR-026 to a new display. Redaction cannot find every secret form (001 contracts/operations.md §7, research R5 of 001), and the panel MUST state this. The redaction ends an authority at the first `/`, as Git `credential_from_url` does. So a password that holds `/` before the `@` stays visible, and a token in a URL query stays visible.
 - **FR-004**: View > Git command log MUST open a docked panel below the main view, with Close. The panel MUST list the records newest first. Each row MUST show the time, the repository, the command as one line, the exit code, the end, and the duration. The command MUST start with `git` for a Windows repository and with `git (WSL <distro>)` for a WSL repository. A process that has not ended MUST show the end "Running" and no exit code.

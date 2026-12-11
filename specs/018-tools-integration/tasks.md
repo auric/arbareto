@@ -79,6 +79,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T014 redaction and cuts" tests passed. ORIGIN lines name files in the worktree under test. Control c2 (cut before redact) turned red.
 - [x] T015 [P] [US1] Failing tests for the runner hook with the runner test double: ends `exited`, `canceled`, `deadline`, `stopped`, `jobClosed`, and `notStarted`; exit code; duration; WSL distro and `script` calls record the Linux arguments (FR-001, FR-008). Control mutation: skip `end()` for `notStarted`.
   - Evidence 2026-12-11: batch test queue (local scratch), tree 23f2f59c. Run r1: exit 0, 152 pass, 0 fail. The "T015 the runner hook" and "commandSource" tests passed. ORIGIN lines name files in the worktree under test. Control c3 (no `notStarted` end) turned red. Controls c7, c8, and c9 also turned red.
+  - Note 2026-12-11 (late batch): the user approved the `unknown` end (spec.md Q10). The test "end unknown" in `tests/git/command-log.test.ts` covers it. The task text above does not list that end.
 - [ ] T016 [P] [US1] Failing timing test: record append at most 0.1 ms at the 95th percentile over 10,000 appends, and heap growth at most 2 MiB for 1,000 typical records (plan.md "Budgets").
   - Open 2026-12-11: the timing test does not exist.
 
@@ -96,6 +97,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Open 2026-12-11: the DOM test file does not exist.
 - [ ] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
   - Open 2026-12-11: frontend work is not built.
+  - Note 2026-12-11 (late batch): the user approved the "Unknown" end text (plan.md "Texts"). No user decision blocks T022. T018, T020, and T021 are open.
 
 ## Phase 5: User Story 2 — Open terminal and Open in Explorer (P1)
 

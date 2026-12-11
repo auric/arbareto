@@ -82,7 +82,7 @@ contracts/operations.md lists each new operation and process request with its fi
 
 - `createCommandLog()` in `src/git-service/command-log.ts` holds a ring of 1,000 records and a sequence number. `git-runner.ts` calls `begin(call)` before the spawn request and `end(handle, exit | notStarted)` after the exit reply. `begin` copies the context repository path, the policy, the WSL distro, and the arguments.
 - Order per argument: redact by `redactUrlUserInfo` first, then cut to 1,024 characters, then add to the 4,096-character record total. Redaction before the cut keeps a split URL from showing its user information.
-- The end comes from `exitKind()` and the cancel signal: `exited`, `canceled` (the call's `signal` aborted before the exit), `deadline`, `stopped`, or `jobClosed`. `diagnosticLimit` maps to `stopped`. A rejected call gives `canceled` when its signal aborted, `notStarted` when `checkCall` refuses it (no frame reached the shell), and `unknown` otherwise. The runner can reject after a start (a malformed exit reply, a broken channel), so only the `checkCall` refusal proves that no Git ran (Default, awaiting the user, 2026-12-10).
+- The end comes from `exitKind()` and the cancel signal: `exited`, `canceled` (the call's `signal` aborted before the exit), `deadline`, `stopped`, or `jobClosed`. `diagnosticLimit` maps to `stopped`. A rejected call gives `canceled` when its signal aborted, `notStarted` when `checkCall` refuses it (no frame reached the shell), and `unknown` otherwise. The runner can reject after a start (a malformed exit reply, a broken channel), so only the `checkCall` refusal proves that no Git ran (Default 2026-12-10. Approved by the user 2026-12-11.)
 - The hook wraps `run` and the WSL Git probe `wslProbe`. A probe record has no arguments, the `probe` policy, and the distro of the probe. A context with only `gitInstallationId` (`globalConfig`, `clone`, discovery) gets the distro of that WSL Git.
 - Duration: `performance.now()` difference, whole milliseconds.
 - `readCommandLog({ after })` returns the records with a sequence above `after`, newest first, and `firstSequence`, so the panel knows about dropped records. `clearCommandLog` empties the ring and keeps the sequence counter.
@@ -198,7 +198,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Menu item: "Git command log"
 - Panel title: "Git command log"
 - Columns: "Time", "Repository", "Command", "Exit code", "End", "Duration"
-- Ends: "Running", "Exited", "Canceled", "Deadline", "Stopped", "Job closed", "Not started", "Unknown" ("Unknown": Default, awaiting the user, 2026-12-10)
+- Ends: "Running", "Exited", "Canceled", "Deadline", "Stopped", "Job closed", "Not started", "Unknown" (approved 2026-12-11: a typed unknown state, never a success)
 - Duration: "{n} ms"
 - Buttons: "Copy", "Copy all", "Save as…", "Clear", "Close"
 - Empty: "No Git commands ran in this session."

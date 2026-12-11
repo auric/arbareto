@@ -58,6 +58,67 @@ pub struct Settings {
     pub switch_choice: SwitchChoice,
     /// Feature 006 data-model §8.
     pub spelling: Spelling,
+    /// Feature 027 data-model §1.
+    pub background_fetch: BackgroundFetch,
+}
+
+/// Feature 027 data-model §1 `backgroundFetchRemotes`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BackgroundRemotes {
+    #[default]
+    Default,
+    All,
+}
+
+impl BackgroundRemotes {
+    pub fn text(self) -> &'static str {
+        match self {
+            BackgroundRemotes::Default => "default",
+            BackgroundRemotes::All => "all",
+        }
+    }
+}
+
+/// Feature 027 data-model §1: the global background fetch setting. Never in Git configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackgroundFetch {
+    pub enabled: bool,
+    /// `BACKGROUND_MINUTES_MIN` to `BACKGROUND_MINUTES_MAX` (contract Δ7).
+    pub minutes: u32,
+    pub remotes: BackgroundRemotes,
+}
+
+/// Feature 027 contract Δ7, the values of `src/contracts/limits.ts`.
+pub const BACKGROUND_MINUTES_MIN: u32 = 5;
+pub const BACKGROUND_MINUTES_MAX: u32 = 1_440;
+pub const BACKGROUND_MINUTES_DEFAULT: u32 = 15;
+
+impl Default for BackgroundFetch {
+    fn default() -> BackgroundFetch {
+        BackgroundFetch {
+            enabled: false,
+            minutes: BACKGROUND_MINUTES_DEFAULT,
+            remotes: BackgroundRemotes::Default,
+        }
+    }
+}
+
+impl BackgroundFetch {
+    /// Data-model §1: `minutes` outside the range gives `INVALID_REQUEST`.
+    pub fn new(
+        enabled: bool,
+        minutes: u32,
+        remotes: BackgroundRemotes,
+    ) -> Result<BackgroundFetch, &'static str> {
+        (BACKGROUND_MINUTES_MIN..=BACKGROUND_MINUTES_MAX)
+            .contains(&minutes)
+            .then_some(BackgroundFetch {
+                enabled,
+                minutes,
+                remotes,
+            })
+            .ok_or("INVALID_REQUEST")
+    }
 }
 
 /// Feature 004 data-model §13 `switchChoice`: the preselected switch choice. `discard` is no stored choice (spec FR-010).
@@ -774,6 +835,29 @@ pub fn load(path: &Path) -> Settings {
                 spelling
             })
             .unwrap_or_default(),
+        background_fetch: background_fetch(&file),
+    }
+}
+
+/// Feature 027 data-model §1: each missing field or unknown value reads as its default.
+fn background_fetch(file: &Map<String, Value>) -> BackgroundFetch {
+    let default = BackgroundFetch::default();
+    let minutes = file
+        .get("backgroundFetchMinutes")
+        .and_then(Value::as_u64)
+        .and_then(|minutes| u32::try_from(minutes).ok())
+        .and_then(|minutes| BackgroundFetch::new(false, minutes, default.remotes).ok())
+        .map_or(default.minutes, |fetch| fetch.minutes);
+    BackgroundFetch {
+        enabled: file
+            .get("backgroundFetch")
+            .and_then(Value::as_bool)
+            .unwrap_or(default.enabled),
+        minutes,
+        remotes: match file.get("backgroundFetchRemotes").and_then(Value::as_str) {
+            Some("all") => BackgroundRemotes::All,
+            _ => BackgroundRemotes::Default,
+        },
     }
 }
 
@@ -837,6 +921,19 @@ fn save_with(path: &Path, settings: &Settings, fault: Fault) -> io::Result<()> {
     }
     if settings.spelling != Spelling::default() {
         file.insert("spelling".to_string(), settings.spelling.to_json());
+    }
+    let (fetch, default) = (settings.background_fetch, BackgroundFetch::default());
+    if fetch.enabled != default.enabled {
+        file.insert("backgroundFetch".to_string(), json!(fetch.enabled));
+    }
+    if fetch.minutes != default.minutes {
+        file.insert("backgroundFetchMinutes".to_string(), json!(fetch.minutes));
+    }
+    if fetch.remotes != default.remotes {
+        file.insert(
+            "backgroundFetchRemotes".to_string(),
+            json!(fetch.remotes.text()),
+        );
     }
     if let Some(window) = settings.window {
         file.insert(
@@ -2197,6 +2294,7 @@ mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            background_fetch: Default::default(),
         }
     }
 
@@ -2540,6 +2638,111 @@ mod tests {
             std::fs::write(&path, file.to_string()).expect("write");
             assert_eq!(load(&path).sync, expected, "{file}");
         }
+    }
+
+    /// Feature 027 data-model §1: the defaults, and the minutes range of contract Δ7.
+    #[test]
+    fn the_background_fetch_defaults_and_minutes_range() {
+        assert_eq!(
+            Settings::default().background_fetch,
+            BackgroundFetch {
+                enabled: false,
+                minutes: 15,
+                remotes: BackgroundRemotes::Default
+            }
+        );
+        for minutes in [0, 4, 1_441, u32::MAX] {
+            assert_eq!(
+                BackgroundFetch::new(true, minutes, BackgroundRemotes::All),
+                Err("INVALID_REQUEST"),
+                "{minutes}"
+            );
+        }
+        for minutes in [5, 15, 1_440] {
+            assert_eq!(
+                BackgroundFetch::new(true, minutes, BackgroundRemotes::All)
+                    .map(|fetch| fetch.minutes),
+                Ok(minutes)
+            );
+        }
+    }
+
+    /// Feature 027 data-model §1: a missing field reads as its default. An unknown value of a known field reads as the default,
+    /// and only the next save writes the field back. The default writes nothing.
+    #[test]
+    fn the_background_fetch_fields_round_trip_and_an_unknown_value_reads_as_the_default() {
+        let fixture = Fixture::new();
+        let path = fixture.path("settings.json");
+        let set = BackgroundFetch::new(true, 1_440, BackgroundRemotes::All).expect("valid");
+        save(
+            &path,
+            &Settings {
+                background_fetch: set,
+                ..Settings::default()
+            },
+        )
+        .expect("save");
+        let file: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("JSON");
+        assert_eq!(file["backgroundFetch"], json!(true));
+        assert_eq!(file["backgroundFetchMinutes"], json!(1_440));
+        assert_eq!(file["backgroundFetchRemotes"], json!("all"));
+        assert_eq!(load(&path).background_fetch, set);
+        for (file, expected) in [
+            (json!({}), BackgroundFetch::default()),
+            (
+                json!({ "backgroundFetch": true }),
+                BackgroundFetch {
+                    enabled: true,
+                    ..BackgroundFetch::default()
+                },
+            ),
+            (
+                json!({ "backgroundFetchMinutes": 5, "backgroundFetchRemotes": "all" }),
+                BackgroundFetch {
+                    minutes: 5,
+                    remotes: BackgroundRemotes::All,
+                    ..BackgroundFetch::default()
+                },
+            ),
+            (
+                json!({ "backgroundFetch": "yes", "backgroundFetchMinutes": 4, "backgroundFetchRemotes": "some" }),
+                BackgroundFetch::default(),
+            ),
+            (
+                json!({ "backgroundFetch": 1, "backgroundFetchMinutes": 1_441, "backgroundFetchRemotes": "All" }),
+                BackgroundFetch::default(),
+            ),
+            (
+                json!({ "backgroundFetchMinutes": 15.5, "backgroundFetchRemotes": null }),
+                BackgroundFetch::default(),
+            ),
+            (
+                json!({ "backgroundFetchMinutes": "30" }),
+                BackgroundFetch::default(),
+            ),
+        ] {
+            std::fs::write(&path, file.to_string()).expect("write");
+            assert_eq!(load(&path).background_fetch, expected, "{file}");
+        }
+        let unknown = json!({ "backgroundFetchMinutes": 4 }).to_string();
+        std::fs::write(&path, &unknown).expect("write");
+        let loaded = load(&path);
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            unknown,
+            "a load writes nothing"
+        );
+        save(&path, &loaded).expect("save");
+        let file: Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("JSON");
+        assert_eq!(
+            file.get("backgroundFetchMinutes"),
+            None,
+            "the default writes nothing"
+        );
+        assert_eq!(file.get("backgroundFetch"), None);
+        assert_eq!(file.get("backgroundFetchRemotes"), None);
     }
 
     /// Feature 004 data-model §13: `switchChoice` is `keep` or `stash`. Any other value reads as `keep`, and `keep` writes nothing.

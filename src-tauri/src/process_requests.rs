@@ -2979,10 +2979,14 @@ impl ProcessRequests {
         // Feature 003 contract Δ6: `remote` serves only an operation that started as kind `sync`.
         // Feature 004 contract Δ6 and Δ14: `integrate` also serves kinds `workbench` and `applyFiles`,
         // and `mergetool` serves only kind `workbench` with action `mergetool`.
+        // Feature 027 contract Δ4: `background` serves only a `sync` fetch with `background: true`, and that fetch takes no `remote` run.
         let started_kind = started.and_then(Mutation::kind);
+        let background = started == Some(Mutation::BackgroundFetch);
         let started_fits = match policy {
-            EnvironmentPolicy::Remote => clone || started_kind == Some(StartedKind::Sync),
-            EnvironmentPolicy::Background => started_kind == Some(StartedKind::Sync),
+            EnvironmentPolicy::Remote => {
+                clone || (started_kind == Some(StartedKind::Sync) && !background)
+            }
+            EnvironmentPolicy::Background => background,
             EnvironmentPolicy::Integrate => matches!(
                 started_kind,
                 Some(StartedKind::Sync | StartedKind::Workbench | StartedKind::ApplyFiles)
@@ -6700,9 +6704,13 @@ pub(crate) mod tests {
     fn remote_and_integrate_runs_take_the_network_limits_and_fit_only_a_registered_run() {
         let harness = Harness::child();
         let workspace = harness.child_workspace("repo");
-        let operation = uuid();
-        harness.started_as(&operation, Mutation::Fetch, &workspace);
-        for policy in ["remote", "integrate", "background"] {
+        for (policy, mutation) in [
+            ("remote", Mutation::Fetch),
+            ("integrate", Mutation::Fetch),
+            ("background", Mutation::BackgroundFetch),
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
             let call = uuid();
             harness.send(run_body(
                 &call,
@@ -6763,7 +6771,6 @@ pub(crate) mod tests {
     }
 
     /// Feature 003 contract Δ6: `remote` and `integrate` fit only an operation whose `started` kind is `sync`.
-    /// Feature 027 contract Δ4: `background` too.
     #[test]
     fn remote_and_integrate_runs_need_a_sync_operation() {
         let harness = Harness::child();
@@ -6772,7 +6779,7 @@ pub(crate) mod tests {
         harness.started_as(&sync, Mutation::Fetch, &workspace);
         harness.started_as(&commit, Mutation::Commit, &workspace);
         harness.started_as(&submodules, Mutation::UpdateSubmodules, &workspace);
-        for policy in ["remote", "integrate", "background"] {
+        for policy in ["remote", "integrate"] {
             let base = |call: &str| {
                 run_body(
                     call,
@@ -6798,6 +6805,54 @@ pub(crate) mod tests {
                 ),
             ];
             expect_refusals(&harness, base, cases, "INVALID_REQUEST");
+        }
+    }
+
+    /// Feature 027 contract Δ4: only the service starts a background run, as a `sync` fetch with `background: true`.
+    /// So `background` fits only a `BackgroundFetch` operation, and that operation gets no `remote` run.
+    #[test]
+    fn a_background_run_fits_only_a_background_fetch_and_a_background_fetch_gets_no_remote_run() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (background, fetch, commit) = (uuid(), uuid(), uuid());
+        harness.started_as(&background, Mutation::BackgroundFetch, &workspace);
+        harness.started_as(&fetch, Mutation::Fetch, &workspace);
+        harness.started_as(&commit, Mutation::Commit, &workspace);
+        for (operation, policy) in [(&background, "background"), (&fetch, "remote")] {
+            let call = uuid();
+            harness.send(run_body(
+                &call,
+                operation,
+                &workspace,
+                &["sleep", "10"],
+                policy,
+                network_limits(30_000, 60_000),
+            ));
+            assert_eq!(
+                harness.exit(&call, WAIT).expect("exit").1["exitCode"],
+                0,
+                "{policy}"
+            );
+        }
+        for (operation, policy) in [
+            (&fetch, "background"),
+            (&commit, "background"),
+            (&background, "remote"),
+        ] {
+            let call = uuid();
+            harness.send(run_body(
+                &call,
+                operation,
+                &workspace,
+                &["sleep", "10"],
+                policy,
+                network_limits(30_000, 60_000),
+            ));
+            assert_eq!(
+                harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{policy}"
+            );
         }
     }
 
@@ -10359,10 +10414,14 @@ pub(crate) mod tests {
 
         // Feature 003 contract Δ11: a `sync` step starts the anchor too, and the wrapper runs in the mode of its policy.
         // Feature 027 contract Δ6: `background` runs in wrapper mode `background`.
-        for (policy, mode) in [
-            ("remote", wsl::Mode::Remote),
-            ("integrate", wsl::Mode::Integrate),
-            ("background", wsl::Mode::Background),
+        for (policy, mode, mutation) in [
+            ("remote", wsl::Mode::Remote, Mutation::Fetch),
+            ("integrate", wsl::Mode::Integrate, Mutation::Fetch),
+            (
+                "background",
+                wsl::Mode::Background,
+                Mutation::BackgroundFetch,
+            ),
         ] {
             let sync = uuid();
             let common = wsl::WslIdentity {
@@ -10372,7 +10431,7 @@ pub(crate) mod tests {
             };
             wsl.harness.requests.tag(
                 &sync,
-                Mutation::Fetch,
+                mutation,
                 crate::bootstrap::PhysicalIdentity::Wsl(common),
             );
             let before = wsl.host.commands().len();
@@ -12936,6 +12995,21 @@ pub(crate) mod tests {
             ssh_variables(&harness, &operation, &workspace, "remote"),
             none,
             "Git's own configuration"
+        );
+    }
+
+    /// Feature 027 spec Q8 and FR-011: a background run never gets the PuTTY pair, also under plink.
+    #[test]
+    fn a_background_run_gets_no_putty_pair_under_plink() {
+        let harness = ssh_free_harness();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::BackgroundFetch, &workspace);
+        let plink = harness.fixture.path("plink.exe");
+        sync_settings(&harness, plink_settings(&plink));
+        assert_eq!(
+            ssh_variables(&harness, &operation, &workspace, "background"),
+            json!({ "GIT_SSH_COMMAND": null, "GIT_SSH_VARIANT": null })
         );
     }
 

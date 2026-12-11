@@ -172,10 +172,11 @@ pub fn mutation_request(
         kind,
         direction,
         action,
+        background,
         ..
     } = &request
     {
-        Mutation::of(*kind, *direction, *action).ok_or(INVALID)?;
+        Mutation::of(*kind, *direction, *action, *background).ok_or(INVALID)?;
     }
     Ok(request)
 }

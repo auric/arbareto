@@ -138,6 +138,8 @@ pub enum Mutation {
     StashPop,
     StashDrop,
     StashBranch,
+    /// Feature 027 contract Δ4: a `sync` fetch with `background: true`.
+    BackgroundFetch,
 }
 
 impl Mutation {
@@ -149,9 +151,18 @@ impl Mutation {
         kind: StartedKind,
         direction: Option<StartedDirection>,
         action: Option<StartedAction>,
+        background: Option<bool>,
     ) -> Option<Mutation> {
         use StartedAction as A;
         use StartedDirection::{Resolve, Stage, Unstage};
+        // Feature 027 contract Δ4: typify reads the `background: true` constant as a `bool`.
+        match (background, kind, direction, action) {
+            (None, ..) => {}
+            (Some(true), StartedKind::Sync, None, Some(A::Fetch)) => {
+                return Some(Mutation::BackgroundFetch);
+            }
+            _ => return None,
+        }
         Some(match (kind, direction, action) {
             (StartedKind::ApplyHunk, Some(Stage), None) => Mutation::HunkStaging,
             (StartedKind::ApplyHunk, Some(Unstage), None) => Mutation::HunkUnstaging,
@@ -227,7 +238,8 @@ impl Mutation {
             | M::Abort
             | M::Continue
             | M::Skip
-            | M::DeleteRemoteBranch => StartedKind::Sync,
+            | M::DeleteRemoteBranch
+            | M::BackgroundFetch => StartedKind::Sync,
             M::Switch
             | M::CreateBranch
             | M::RenameBranch
@@ -314,6 +326,7 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
+            Mutation::BackgroundFetch => "Background fetch",
         }
     }
 }
@@ -368,8 +381,14 @@ impl Running {
     }
 
     /// The running mutations, sorted and without repeats.
+    /// Feature 027 contract Δ4: a background fetch does not join the close confirmation list.
     pub fn mutations(&self) -> Vec<Mutation> {
-        let mut mutations: Vec<Mutation> = self.lock().values().copied().collect();
+        let mut mutations: Vec<Mutation> = self
+            .lock()
+            .values()
+            .copied()
+            .filter(|mutation| *mutation != Mutation::BackgroundFetch)
+            .collect();
         mutations.sort();
         mutations.dedup();
         mutations
@@ -815,7 +834,7 @@ mod tests {
                 "Delete remote branch",
             ),
         ] {
-            let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
+            let mutation = Mutation::of(kind, direction, action, None).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
             let text = prompt(&[mutation]).text;
             assert_eq!(
@@ -833,12 +852,18 @@ mod tests {
         let pulls = running(&[
             (
                 OPERATION,
-                Mutation::of(StartedKind::Sync, None, Some(StartedAction::Pull)).expect("pull"),
+                Mutation::of(StartedKind::Sync, None, Some(StartedAction::Pull), None)
+                    .expect("pull"),
             ),
             (
                 OTHER,
-                Mutation::of(StartedKind::Sync, None, Some(StartedAction::Integrate))
-                    .expect("integrate"),
+                Mutation::of(
+                    StartedKind::Sync,
+                    None,
+                    Some(StartedAction::Integrate),
+                    None,
+                )
+                .expect("integrate"),
             ),
         ]);
         assert_eq!(
@@ -902,7 +927,7 @@ mod tests {
                 ),
             ]);
         for (kind, direction, action, name) in cases {
-            let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
+            let mutation = Mutation::of(kind, direction, action, None).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
             assert_eq!(
                 prompt(&[mutation]).text,
@@ -946,7 +971,7 @@ mod tests {
             (StartedKind::Commit, None, Some(A::ConfigSave)),
         ] {
             assert_eq!(
-                Mutation::of(kind, direction, action),
+                Mutation::of(kind, direction, action, None),
                 None,
                 "{kind:?} {direction:?} {action:?}"
             );
@@ -961,7 +986,7 @@ mod tests {
             "Clone is running. Arbareto cannot guarantee a rollback if you interrupt it. The repository can keep a part of the change."
         );
         let fetch =
-            Mutation::of(StartedKind::Sync, None, Some(StartedAction::Fetch)).expect("fetch");
+            Mutation::of(StartedKind::Sync, None, Some(StartedAction::Fetch), None).expect("fetch");
         assert_eq!(
             prompt(&running(&[(OPERATION, Mutation::Clone), (OTHER, fetch)]).mutations()).text,
             "Fetch and Clone are running. Arbareto cannot guarantee a rollback if you interrupt them. The repository can keep a part of the change."
@@ -990,11 +1015,49 @@ mod tests {
             (StartedKind::ApplyHunk, Some(Stage), fetch),
         ] {
             assert_eq!(
-                Mutation::of(kind, direction, action),
+                Mutation::of(kind, direction, action, None),
                 None,
                 "{kind:?} {direction:?} {action:?}"
             );
         }
+    }
+
+    /// Feature 027 contract Δ4: only a `sync` frame with action `fetch` carries `background: true` (`channel.ts` `directionRule`).
+    #[test]
+    fn only_a_sync_fetch_with_background_true_names_a_background_fetch() {
+        use StartedAction as A;
+        let fetch = (StartedKind::Sync, None, Some(A::Fetch));
+        assert_eq!(
+            Mutation::of(fetch.0, fetch.1, fetch.2, Some(true)),
+            Some(Mutation::BackgroundFetch)
+        );
+        assert_eq!(Mutation::BackgroundFetch.kind(), Some(StartedKind::Sync));
+        assert_eq!(Mutation::of(fetch.0, fetch.1, fetch.2, Some(false)), None);
+        for (kind, direction, action) in [
+            (StartedKind::Sync, None, Some(A::FetchAll)),
+            (StartedKind::Sync, None, Some(A::Pull)),
+            (StartedKind::Sync, None, Some(A::Push)),
+            (StartedKind::Workbench, None, Some(A::Switch)),
+            (StartedKind::Commit, None, None),
+        ] {
+            assert_eq!(
+                Mutation::of(kind, direction, action, Some(true)),
+                None,
+                "{kind:?} {direction:?} {action:?}"
+            );
+        }
+    }
+
+    /// Feature 027 contract Δ4: a background fetch does not join the close confirmation list. A close cancels it.
+    #[test]
+    fn a_background_fetch_is_not_in_the_close_list() {
+        let running = running(&[(OPERATION, Mutation::BackgroundFetch)]);
+        assert!(running.mutations().is_empty());
+        for request in CLOSING {
+            assert_eq!(decide(request, &running, &no_prompt()), Decision::Close);
+        }
+        running.started(OTHER, Mutation::Fetch);
+        assert_eq!(running.mutations(), [Mutation::Fetch]);
     }
 
     #[test]

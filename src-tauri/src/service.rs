@@ -1277,13 +1277,14 @@ fn mutation(
             kind,
             direction,
             action,
+            background,
             worktree_root,
             common_directory,
             ..
         } => {
             let call_id = call_id.ok_or(MutationCode::InvalidRequest)?;
-            let mutation =
-                Mutation::of(kind, direction, action).ok_or(MutationCode::InvalidRequest)?;
+            let mutation = Mutation::of(kind, direction, action, background)
+                .ok_or(MutationCode::InvalidRequest)?;
             let common = PathBuf::from(common_directory.as_str());
             // A service exit after the frame read changes the epoch, and the late finish then takes no mutex.
             let epoch = markers.epoch();
@@ -2358,6 +2359,34 @@ mod tests {
         );
         assert_eq!(shell.ended(SECOND), None);
         assert!(shell.running.mutations().is_empty(), "ended");
+    }
+
+    /// Feature 027 contract Δ4: `background: true` fits only a `sync` fetch. The run takes its marker but no close prompt entry.
+    #[test]
+    fn a_background_fetch_takes_a_marker_and_stays_out_of_the_close_list() {
+        let shell = Shell::new();
+        let worktree = shell.folder("repo");
+        shell.folder("repo\\.git");
+        let mut frame = started_frame(CALL, FIRST, &worktree);
+        frame["background"] = json!(true);
+        assert_eq!(
+            shell.mutation(frame.clone()),
+            Some(reply::mutation_refused(CALL, MutationCode::InvalidRequest)),
+            "kind commit"
+        );
+        frame["kind"] = json!("sync");
+        frame["action"] = json!("fetch");
+        frame["background"] = json!(false);
+        assert_eq!(
+            shell.mutation(frame.clone()),
+            Some(reply::mutation_refused(CALL, MutationCode::InvalidRequest)),
+            "background false"
+        );
+        frame["background"] = json!(true);
+        let returned = shell.mutation(frame);
+        assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
+        assert!(shell.running.mutations().is_empty());
+        assert_eq!(shell.ended(FIRST), None);
     }
 
     /// T339 (d): the close prompt names an unstage by the direction of the `started` frame (contract §6 "Mutation frames").

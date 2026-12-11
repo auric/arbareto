@@ -5,7 +5,7 @@
 // The oracle is Git's own `git stash list`. The large fixtures write the reflog records, because 10,001 `stash store` runs take too long.
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ReadStashesResult } from "../../src/contracts/envelope";
 import { REFLOG_SCAN_ENTRIES, STASH_LISTING_BYTES, UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION } from "../../src/contracts/limits";
@@ -45,7 +45,7 @@ const head = (repo: string) => gitText(repo, ["rev-parse", "HEAD"]).trim();
 const parentsOf = (repo: string, oid: string) => gitText(repo, ["--no-replace-objects", "rev-list", "--parents", "-n", "1", oid]).trim().split(" ").slice(1);
 
 // A repository with one commit H and one entry from `git stash push`: W with parents H and I.
-function stashed(name: string): { repo: string; h: string; w: string; i: string } {
+function build(name: string): { repo: string; h: string; w: string; i: string } {
   const repo = join(fixtureDir(`t028-${name}-${++builds}`), "repo");
   mkdirSync(repo, { recursive: true });
   git(repo, ["init", "-q", "-b", "main"]);
@@ -57,6 +57,17 @@ function stashed(name: string): { repo: string; h: string; w: string; i: string 
   const [w, h, i] = gitText(repo, ["rev-list", "--parents", "-n", "1", "refs/stash"]).trim().split(" ") as [string, string, string];
   expect(head(repo)).toBe(h);
   return { repo, h, w, i };
+}
+
+// Each test gets a byte copy of one build. The build holds no absolute path.
+let template: ReturnType<typeof build> | undefined;
+function stashed(name: string): { repo: string; h: string; w: string; i: string } {
+  template ??= build("template");
+  const repo = join(fixtureDir(`t028-${name}-${++builds}`), "repo");
+  cpSync(template.repo, repo, { recursive: true });
+  // A copy gets new file times. The refresh restores the index stat cache, as `tests/git/stash-apply.test.ts` `copy` does.
+  git(repo, ["update-index", "-q", "--refresh"], { allowExit: [0, 1] });
+  return { ...template, repo };
 }
 
 // `count` new commits with `parents`, in one fast-import run. Commit k has the message `<prefix> k`.

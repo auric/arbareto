@@ -917,7 +917,7 @@ The selected SDK x64 `kernel32.Lib` exists at `C:\Program Files (x86)\Windows Ki
 - `restoreWorkspace`, the first restore in a new service session: 125.6 ms on M and 127.8 ms on L.
 - Git processes per read, on M and L, with and without a commit-graph file: discovery 4, trust listing 2, `readWorkspace` check `full` 5, and a no-change check `changes` 0. `readHistory` starts 7 with its own trust listing and 5 with a shared listing. These counts confirm the process estimate above.
 - `readHistory` on L, median wall: 166.2 ms with its own listing and 168.1 ms with a shared listing, with a commit-graph file. Without the file: 626.7 ms and 634.9 ms.
-- The T192 lines follow verbatim.
+- The T192 lines follow verbatim. Evidence runs: set `ARBARETO_EVIDENCE_RUNS=1`.
 
 ```text
 OBSERVATION T192: R6 fixture M: 20 check "full" reads: median wall 412.2 ms, median CPU 546.6 ms (CPU = service process plus Git children)
@@ -1167,7 +1167,7 @@ The 25 slowest cases:
 
 **Groups.** `tests/groups.json` holds both lists, and `tests/run.ts` reads it. A file that measures wall or CPU time, or asserts a wall-clock budget, runs in the serial step. The code decides membership, not a run time:
 
-- `tests/git/poll-cost.test.ts`: the T192 observations measure wall and CPU time (`process.cpuUsage`, `performance.now`).
+- `tests/git/poll-cost.test.ts`: the T192 observations measure wall and CPU time (`process.cpuUsage`, `performance.now`). Evidence runs: set `ARBARETO_EVIDENCE_RUNS=1`.
 - `tests/git/external-changes.test.ts`: watcher hints within `HINT_BUDGET_MS`.
 - `tests/git/read-inputs.test.ts`: no watcher hint within `HINT_BUDGET_MS`.
 - `tests/git/read-lifecycle.test.ts`: `DEADLINE_MS` and `RECONCILIATION_TARGET_MS` bounds.

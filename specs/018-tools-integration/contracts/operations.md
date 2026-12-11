@@ -6,13 +6,22 @@ These deltas extend 001 contracts/operations.md. Section numbers there stay vali
 
 | Operation | Request | Result |
 |---|---|---|
-| `readCommandLog` | `{ after: integer ≥ 0 }` | `{ records: CommandRecord[] (newest first), firstSequence, lastSequence }` (data-model §1) |
+| `readCommandLog` | `{ after: integer ≥ 0 }` | `{ records: CommandRecord[] (newest first), cut: boolean, firstSequence, lastSequence }` (data-model §1) |
 | `clearCommandLog` | `{}` | `{ cleared: true }` |
 | `openTerminal` | envelope `repositoryId` | `started`, or refusal `PROGRAM_MISSING { program, searched }`, `FOLDER_MISSING { path }`, `START_FAILED { program, code }` |
 | `openRepositoryFolder` | envelope `repositoryId` | `started`, or refusal `FOLDER_MISSING`, `START_FAILED` |
 | `reviewPullRequest` | envelope `repositoryId`, `{ branch: string }` | data-model §3, without the opened URL side effect |
 
 `branch` is a local branch name that `git check-ref-format --branch` accepts. The service reads `refs/heads/<branch>` only.
+
+Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 bytes) of encoded JSON, `COMMAND_LOG_RESULT_BYTES` in `src/contracts/command-log.ts`. It is equal to `HISTORY_PAGE_BYTES`. It is not in `limits.ts`, because each `limits.ts` name is an OUTPUT_LIMIT reason.
+
+- The result holds the newest records above `after` that fit. The records stay newest first, without gaps.
+- `cut: true`: at least one older record above `after` does not fit. `cut: false`: the result holds all records above `after`.
+- A newest record above the bound gives `records: []` and `cut: true`.
+- A cut result is no failure. The operation state stays `succeeded`.
+- The service measures the fixed fields with `"cut":true`. `"cut":false` is 1 byte longer, so the uncut result must fit with `false`.
+- The bound keeps a result of 1,000 records of 4,096 control characters (6 encoded bytes each) inside the 16 MiB pipe frame.
 
 ## Δ2 Service process requests (service → shell)
 
@@ -33,6 +42,12 @@ These deltas extend 001 contracts/operations.md. Section numbers there stay vali
 | `setFonts` | `{ uiSize, codeSize, codeFont }` | `{ ok: true }` or `FONT_NAME_CHARACTER { character }`, `FONT_NAME_LENGTH`, `FONT_NAME_SPACE`, `INVALID_REQUEST` |
 | `setUpdateCheck` | `{ enabled: boolean }` | `{ ok: true }` or `UNAVAILABLE_LOCAL_BUILD` |
 | `openReleaseLink` | adds target `tag` with `version` | 007 contract result |
+
+Note 2026-12-11: `saveTextFile` gets its own shell request bound, `SAVE_TEXT_REQUEST_BYTES = 6 × 8 MiB + 2 MiB` (52,428,800 bytes). A later work package changes the shell. Until then, the shell checks every request body against `PUBLIC_REQUEST_BYTES` (2 MiB) before the parse, so a body above 2 MiB gives `FRAME_LIMIT`.
+
+- JSON escapes a control character as 6 bytes (`\u0001`). So 8 MiB of text can encode to 48 MiB. The 2 MiB part covers the envelope.
+- The shell answers `saveTextFile` itself (`NATIVE_ANSWERS` in `ipc.rs`). It never forwards the request to the service, so the 16 MiB pipe frame bound does not apply.
+- The renderer counts the exact UTF-8 bytes of the text before it sends. Above 8 MiB it sends nothing and shows the save-too-large text (plan.md "Texts", awaiting the user).
 
 ## Δ4 Service operation `checkUpdate` (shell → service)
 
@@ -57,3 +72,5 @@ Key on page Advanced, kind string. Read-only reason `credentials-in-value` and s
 ## Δ7 Earlier contract note
 
 001 §7 gets a note: the command log of feature 018 is a separate in-memory store. It holds redacted arguments. The session log rule stays unchanged.
+
+Note 2026-12-11: 001 §5 "Finite bounds" gets a note. The `readCommandLog` result bound is 8 MiB (Δ1). The `saveTextFile` request bound is 50 MiB (Δ3), for the shell only.

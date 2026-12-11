@@ -72,6 +72,7 @@
     "tests/contracts/bridge.test.ts",
     "tests/contracts/clone-dialog.test.tsx",
     "tests/contracts/clone-name.test.ts",
+    "tests/contracts/command-log-panel.test.tsx",
     "tests/contracts/commit-actions-contract.test.ts",
     "tests/contracts/commit-actions.test.tsx",
     "tests/contracts/commit-changes-parts.test.tsx",

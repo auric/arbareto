@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { EnvironmentPolicy } from "./channel";
+import { HISTORY_PAGE_BYTES } from "./limits";
 import { ChannelPath, Count } from "./operations";
 
 // Spec FR-002: the 001 session log bound (001 contracts/operations.md §5 "Session log entries").
@@ -37,10 +38,14 @@ export const CommandRecord = z
   .meta({ title: "CommandRecord" });
 export type CommandRecord = z.infer<typeof CommandRecord>;
 
+// Contract Δ1: the encoded result bound. It stays out of `limits.ts`, because each `limits.ts` name is an OUTPUT_LIMIT reason (envelope.ts `LIMIT_NAMES`).
+export const COMMAND_LOG_RESULT_BYTES = HISTORY_PAGE_BYTES;
+
 export const ReadCommandLogPayload = z.strictObject({ after: Count }).meta({ title: "ReadCommandLogPayload" });
 // `firstSequence`: the lowest kept sequence, or `lastSequence + 1` when the ring is empty. `lastSequence`: 0 before the first record.
+// `cut`: older records above `after` do not fit in COMMAND_LOG_RESULT_BYTES. `records` can then be empty.
 export const ReadCommandLogResult = z
-  .strictObject({ records: z.array(CommandRecord).max(COMMAND_LOG_RECORDS), firstSequence: z.int().min(1), lastSequence: Count })
+  .strictObject({ records: z.array(CommandRecord).max(COMMAND_LOG_RECORDS), cut: z.boolean(), firstSequence: z.int().min(1), lastSequence: Count })
   .meta({ title: "ReadCommandLogResult" });
 export const ClearCommandLogPayload = z.strictObject({}).meta({ title: "ClearCommandLogPayload" });
 export const ClearCommandLogResult = z.strictObject({ cleared: z.literal(true) }).meta({ title: "ClearCommandLogResult" });

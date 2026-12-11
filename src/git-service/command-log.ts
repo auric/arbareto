@@ -5,9 +5,10 @@
 // The log is no 001 session log. It never holds standard input, output, or environment values (spec FR-003).
 
 import type { ProcessContext } from "../contracts/channel";
-import { COMMAND_ARGUMENT_UNITS, COMMAND_ARGUMENTS_UNITS, COMMAND_LOG_RECORDS, type CommandEnd, type CommandRecord } from "../contracts/command-log";
+import { COMMAND_ARGUMENT_UNITS, COMMAND_ARGUMENTS_UNITS, COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES, type CommandEnd, type CommandRecord } from "../contracts/command-log";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { checkCall, checkWslProbe, exitKind, type GitCall, type GitExit, type GitRunner, type WslProbeRun } from "./git-runner";
+import { encodedBytes } from "./read-steps";
 
 // The registration facts of a call context. Null fields: the context names no registered repository, or no WSL Git.
 export type CommandSource = (context: ProcessContext) => { repository: string | null; wslDistro: string | null };
@@ -67,11 +68,23 @@ export function createCommandLog(now: () => number = Date.now, clock: () => numb
       handle.record.exitCode = exitCode;
       handle.record.durationMs = Math.max(0, Math.round(clock() - handle.started));
     },
-    // Contract Δ1 `readCommandLog`: newest first.
-    read(after: number): { records: CommandRecord[]; firstSequence: number; lastSequence: number } {
+    // Contract Δ1 `readCommandLog`: newest first, the newest records that fit in COMMAND_LOG_RESULT_BYTES.
+    read(after: number): { records: CommandRecord[]; cut: boolean; firstSequence: number; lastSequence: number } {
       const out: CommandRecord[] = [];
       for (let i = records.length - 1; i >= 0 && records[i]!.sequence > after; i--) out.push({ ...records[i]! });
-      return { records: out, firstSequence: records[0]?.sequence ?? last + 1, lastSequence: last };
+      const facts = { firstSequence: records[0]?.sequence ?? last + 1, lastSequence: last };
+      // Each record adds its bytes and one comma. `"cut":true` encodes 1 byte shorter than `"cut":false`.
+      let size = encodedBytes({ records: [], cut: true, ...facts });
+      let kept = 0;
+      for (const record of out) {
+        const next = size + encodedBytes(record) + (kept > 0 ? 1 : 0);
+        if (next > COMMAND_LOG_RESULT_BYTES) break;
+        size = next;
+        kept++;
+      }
+      if (kept === out.length && size + 1 <= COMMAND_LOG_RESULT_BYTES) return { records: out, cut: false, ...facts };
+      // A cut result always drops at least the oldest record.
+      return { records: out.slice(0, Math.min(kept, out.length - 1)), cut: true, ...facts };
     },
     // Contract Δ1 `clearCommandLog`: the sequence counter stays.
     clear(): void {

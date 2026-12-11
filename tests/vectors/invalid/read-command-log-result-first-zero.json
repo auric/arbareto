@@ -1,5 +1,5 @@
 {
   "schema": "read-command-log-result",
   "expected": "INVALID_REQUEST",
-  "text": "{\"records\":[],\"firstSequence\":0,\"lastSequence\":0}"
+  "text": "{\"records\":[],\"cut\":false,\"firstSequence\":0,\"lastSequence\":0}"
 }

@@ -66,8 +66,10 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 - [ ] T011 Write failing tests in `tests/contracts/tools-contracts.test.ts` for each schema of Δ1 to Δ4 and Δ6: valid and invalid requests, closed code enums, the `version`, `owner`, and `repository` patterns, and the 8 MiB `saveTextFile` bound. Control mutation: widen the `version` pattern to allow a leading zero.
   - Open 2026-12-11: the Δ1, Δ4, and Δ6 tests of `tools-contracts.test.ts` passed in run r1, and control c6 (leading zero) turned red. Gap: no Δ2 or Δ3 schema test and no 8 MiB `saveTextFile` case.
+  - Note 2026-12-11 (result bound, contract Δ1): new tests for the required `cut` field, and a session case with 1,000 records of 4 × 1,024 U+0001 (`succeeded`, `cut: true`, inside the pipe frame). Control: return the whole result; the session case turns red. Open: no run yet.
 - [ ] T012 Implement the schemas in `src/contracts/command-log.ts`, `src/contracts/pull-request.ts`, `src/contracts/update-check.ts`, and `src/contracts/schemas/`, and regenerate the envelopes. Depends on T011.
   - Open 2026-12-11: `src/contracts/pull-request.ts` does not exist.
+  - Note 2026-12-11 (result bound): `ReadCommandLogResult` has the field `cut`, and `COMMAND_LOG_RESULT_BYTES` (8 MiB) is in `src/contracts/command-log.ts`. The schemas and the result vectors are regenerated. `export:schemas --check` passes.
 
 ## Phase 4: User Story 1 — Git command log (P1)
 
@@ -87,17 +89,23 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
 
 - [ ] T017 [US1] Implement `src/git-service/command-log.ts` (plan.md D2). Depends on T012, T013, T014, T016.
   - Open 2026-12-11: the T016 timing test does not exist. The T013 and T014 tests passed in run r1.
+  - Note 2026-12-11 (result bound): `read()` keeps the newest records within `COMMAND_LOG_RESULT_BYTES` and sets `cut` (plan.md D2). Tests in `tests/git/command-log.test.ts`: exactly the bound, 1 byte more, the `"cut":true` window, a 9 MiB record, and the full ring. Controls: return the whole result; measure the fixed fields with `"cut":false`; keep the oldest records. Open: no run yet.
 - [ ] T018 [US1] Hook `begin` and `end` into `src/git-service/git-runner.ts`, and add the `readCommandLog` and `clearCommandLog` operations. Depends on T015, T017.
   - Open 2026-12-11: the runner hook passed in run r1 (T015). Gap: no `readCommandLog` or `clearCommandLog` operation is registered in the service.
 - [ ] T019 [P] [US1] Failing Rust tests for `saveTextFile` with an injected dialog: saved, canceled, failed, and the size bound. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Note 2026-12-11 (save request bound): add a case for a `saveTextFile` body above 2 MiB and at most `SAVE_TEXT_REQUEST_BYTES` (50 MiB) that reaches the dialog, and a body of 50 MiB plus 1 byte that gives `FRAME_LIMIT` (contract Δ3).
 - [ ] T020 [US1] Implement `saveTextFile` in `src-tauri/src/` with the native save dialog of `dialogs.rs`. Depends on T019. `Local: Rust`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
+  - Note 2026-12-11 (save request bound): the shell checks a `saveTextFile` body against `SAVE_TEXT_REQUEST_BYTES`, not `PUBLIC_REQUEST_BYTES` (contract Δ3). A later work package does this change.
 - [ ] T021 [P] [US1] Failing DOM tests for the panel: View menu item, rows and display rule of plan.md D3, empty text, 1 s poll only while open, focus and selection stay on new records, Copy, Copy all, Save as…, Clear, Close, one Tab stop with roving focus (FR-004 to FR-007).
   - Open 2026-12-11: the DOM test file does not exist.
+  - Note 2026-12-11 (main session): `tests/contracts/command-log-panel.test.tsx` now exists and is in the `parallel` group of `tests/groups.json`. The group check needs each test file in one group.
+  - Note 2026-12-11 (proposed texts T1 and T2, awaiting the user): add cases for a cut result (T2 with `{n}` from plan.md D4) and for a text above 8 MiB UTF-8 bytes (T1, no `saveTextFile` call). The bridge double then answers `cut`.
 - [ ] T022 [US1] Implement `src/frontend/tools/CommandLogPanel.tsx` and the View menu item with `components/docked-panel.tsx`. Depends on T005, T018, T020, T021.
   - Open 2026-12-11: frontend work is not built.
   - Note 2026-12-11 (late batch): the user approved the "Unknown" end text (plan.md "Texts"). No user decision blocks T022. T018, T020, and T021 are open.
+  - Note 2026-12-11 (proposed, awaiting the user): the panel shows T2 for `cut: true` and checks the exact UTF-8 byte count before Save as… (plan.md D4). Texts T1 and T2 wait for the user.
 
 ## Phase 5: User Story 2 — Open terminal and Open in Explorer (P1)
 
@@ -191,6 +199,7 @@ Run `bun test ./tests/windows/tools-packaged.test.ts` with `ARBARETO_APP_DIR` se
   - Open 2026-12-11: needs a packaged run.
 - [ ] T055 [US1] Packaged command log case: panel with 1,000 records, first paint budget, status refresh at the 001 SC-005 targets with the panel open, Save as… to a scratch path, and no new file in the profile folder (SC-002, SC-003). Depends on T022.
   - Open 2026-12-11: needs a packaged run.
+  - Note 2026-12-11 (save size): add a packaged Save as… of a 2 to 8 MiB text. Compare the saved file bytes with the sent UTF-8 bytes, and measure the time from Save to the done text. Depends on the T020 request bound.
 - [ ] T056 [US6] Packaged no-network run of T051 on the app copy. Depends on T050, T051.
   - Open 2026-12-11: needs a packaged run.
 - [ ] T057 Packaged accessibility run for every new control: keyboard, names, contrast, forced colors, both densities, both themes (SC-009). Depends on T022, T030, T034, T037, T044, T050.

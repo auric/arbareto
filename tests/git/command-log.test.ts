@@ -4,11 +4,14 @@
 // T013, T014, T015: the feature 018 command log (plan.md D2, data-model §1, spec FR-001 to FR-003, FR-007, FR-008, SC-001, SC-002).
 // The oracle is the call list of a runner test double. No Git process runs.
 // Control mutations: drop the oldest record only at 1,002 (T013); cut before redact (T014); skip `end()` for `notStarted` (T015).
+// Result bound controls (contract Δ1): return the whole result; measure the base with `"cut":false`; keep the oldest records.
 
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import { commandSource, createCommandLog, recordCalls, type CommandSource } from "../../src/git-service/command-log";
 import { createCollector, RunnerRefusal, type GitCall, type GitExit, type GitRunner, type WslProbeRun } from "../../src/git-service/git-runner";
+import { encodedBytes } from "../../src/git-service/read-steps";
+import { COMMAND_LOG_RECORDS, COMMAND_LOG_RESULT_BYTES } from "../../src/contracts/command-log";
 
 printOrigin("../../src/git-service/command-log.ts", import.meta.dir);
 
@@ -85,7 +88,7 @@ describe("T013 the ring (SC-001)", () => {
     const s = setup();
     for (let i = 0; i < 3; i++) await s.runner.run(call(["status"]));
     s.log.clear();
-    expect(s.log.read(0)).toEqual({ records: [], firstSequence: 4, lastSequence: 3 });
+    expect(s.log.read(0)).toEqual({ records: [], cut: false, firstSequence: 4, lastSequence: 3 });
     await s.runner.run(call(["status"]));
     expect(s.log.read(0).records.map((r) => r.sequence)).toEqual([4]);
   });
@@ -100,6 +103,67 @@ describe("T013 the ring (SC-001)", () => {
     await running;
     expect(before.end).toBe("running");
     expect(s.log.read(0).records[0]!.end).toBe("exited");
+  });
+});
+
+describe("the read result bound (contract Δ1)", () => {
+  const LIMIT = COMMAND_LOG_RESULT_BYTES;
+  // Records with ASCII repository paths of the given lengths, oldest first. The clocks stay 0, so each path character adds exactly 1 encoded byte.
+  function sized(lengths: number[]) {
+    const log = createCommandLog(() => 0, () => 0);
+    for (const n of lengths) log.begin({ arguments: ["status"], environmentPolicy: "read" }, { repository: "r".repeat(n), wslDistro: null });
+    return log;
+  }
+  // The uncut result of three records with empty paths, and its oldest record.
+  const small = sized([0, 0, 0]).read(0);
+  const whole = encodedBytes(small);
+  const oldest = encodedBytes(small.records[2]);
+  // The result with the next older record added. `cut` keeps its value, so the result only grows.
+  const plusNext = (read: { records: unknown[] }, next: unknown) => encodedBytes({ ...read, records: [...read.records, next] });
+  const newestFirst = (sequences: number[], last: number) => expect(sequences).toEqual(Array.from({ length: sequences.length }, (_, i) => last - i));
+
+  test("a result of exactly the bound is not cut", () => {
+    expect(small.cut).toBe(false);
+    const read = sized([LIMIT - whole, 0, 0]).read(0);
+    expect(read.cut).toBe(false);
+    expect(read.records.map((r) => r.sequence)).toEqual([3, 2, 1]);
+    expect(encodedBytes(read)).toBe(LIMIT);
+  });
+
+  test("one byte more cuts the result, and the oldest record leaves", () => {
+    // With `"cut":true`, all three records are exactly the bound. A cut result must still drop a record.
+    const read = sized([LIMIT - whole + 1, 0, 0]).read(0);
+    expect({ cut: read.cut, first: read.firstSequence, last: read.lastSequence, sequences: read.records.map((r) => r.sequence) }).toEqual({ cut: true, first: 1, last: 3, sequences: [3, 2] });
+    expect(encodedBytes(read)).toBeLessThanOrEqual(LIMIT);
+  });
+
+  test("a window that fits only with the shorter `\"cut\":true` is kept whole, and the result is exactly the bound", () => {
+    // Records 3 and 2 with `"cut":true`: the uncut size without the oldest record and its comma, and 1 byte less for `true`.
+    const read = sized([0, LIMIT - (whole - oldest - 1 - 1), 0]).read(0);
+    expect(read.cut).toBe(true);
+    expect(read.records.map((r) => r.sequence)).toEqual([3, 2]);
+    expect(encodedBytes(read)).toBe(LIMIT);
+  });
+
+  test("a newest record above the bound gives no records and cut", () => {
+    const read = sized([0, 9 * 1024 * 1024]).read(0);
+    expect({ cut: read.cut, first: read.firstSequence, last: read.lastSequence, sequences: read.records.map((r) => r.sequence) }).toEqual({ cut: true, first: 1, last: 2, sequences: [] });
+  });
+
+  test("a full ring keeps the newest records only, newest first and without gaps, and no older record fits", () => {
+    const log = sized(Array(COMMAND_LOG_RECORDS).fill(20_000));
+    const read = log.read(0);
+    expect(read.cut).toBe(true);
+    newestFirst(read.records.map((r) => r.sequence), 1000);
+    expect(read.records.length).toBeGreaterThan(0);
+    expect(encodedBytes(read)).toBeLessThanOrEqual(LIMIT);
+    // The next older record is a copy of any kept record with the next lower sequence.
+    expect(plusNext(read, { ...read.records[0]!, sequence: read.records.at(-1)!.sequence - 1 })).toBeGreaterThan(LIMIT);
+    // `after` moves the window: only records above it count.
+    const newer = log.read(990);
+    expect(newer.cut).toBe(false);
+    newestFirst(newer.records.map((r) => r.sequence), 1000);
+    expect(newer.records).toHaveLength(10);
   });
 });
 

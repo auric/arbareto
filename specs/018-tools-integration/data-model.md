@@ -19,6 +19,8 @@
 
 Ring: 1,000 records. A new record above 1,000 drops the lowest sequence.
 
+Read bound (note 2026-12-11): a `readCommandLog` result holds the newest records that fit in 8 MiB of encoded JSON, and `cut: true` when older records do not fit (contract Δ1).
+
 ## 2 Settings (shell settings file)
 
 | Entry | Type | Default |

@@ -15,6 +15,8 @@ import { ReadGitSettingsResult, validateRequest } from "../../src/contracts/enve
 import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
 import { createCommandLog, type CommandLog } from "../../src/git-service/command-log";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
+import { encodeFrame, type Frame } from "../../src/git-service/transport";
+import { PIPE_FRAME_BYTES } from "../../src/contracts/limits";
 import type { UpdateFetch } from "../../src/git-service/update-check";
 import { WORKBENCH_UNAVAILABLE_REASONS } from "../../src/contracts/errors";
 import * as update from "../../src/contracts/update-check";
@@ -102,7 +104,13 @@ describe("Δ1 command log", () => {
   });
   test("the ring holds 1,000 records", () => {
     expect(log.COMMAND_LOG_RECORDS).toBe(1000);
-    expect(ok(log.ReadCommandLogResult, { records: Array(1001).fill(record()), firstSequence: 1, lastSequence: 1001 })).toBe(false);
+    expect(ok(log.ReadCommandLogResult, { records: Array(1001).fill(record()), cut: false, firstSequence: 1, lastSequence: 1001 })).toBe(false);
+  });
+  test("the result needs a boolean `cut`, and a cut result can hold no records", () => {
+    expect(log.COMMAND_LOG_RESULT_BYTES).toBe(8 * 1024 * 1024);
+    expect(ok(log.ReadCommandLogResult, { records: [record()], cut: false, firstSequence: 1, lastSequence: 1 })).toBe(true);
+    expect(ok(log.ReadCommandLogResult, { records: [], cut: true, firstSequence: 1, lastSequence: 1 })).toBe(true);
+    for (const cut of [undefined, null, 0, "false"]) expect(ok(log.ReadCommandLogResult, { records: [], cut, firstSequence: 1, lastSequence: 1 })).toBe(false);
   });
 });
 
@@ -222,11 +230,19 @@ describe("Δ1 and Δ3 command log operations", () => {
     for (const value of [{ result: "saved" }, { result: "saved", path: "relative.txt" }, { result: "failed" }, { result: "failed", code: "ACCESS_DENIED" }, { result: "canceled", path: "C:\\x" }]) expect(ok(log.SaveTextFileResult, value)).toBe(false);
   });
 
-  type Answer = { requestId: string | null; state: string; code?: string; result?: unknown };
+  // `frameBytes`: the `encodeFrame` length of the response frame, or null when `encodeFrame` refuses it.
+  type Answer = { requestId: string | null; state: string; code?: string; result?: unknown; frameBytes?: number | null };
+  const frameBytes = (frame: Frame) => {
+    try {
+      return encodeFrame(frame).length;
+    } catch {
+      return null;
+    }
+  };
   function session(commandLog: CommandLog) {
     const responses: Answer[] = [];
     const s = createSession({
-      writer: { write: (frame) => void ("response" in frame && responses.push(frame.response as Answer)), flush: async () => {} },
+      writer: { write: (frame) => void ("response" in frame && responses.push({ ...(frame.response as Answer), frameBytes: frameBytes(frame) })), flush: async () => {} },
       runner: { closeJob: () => {}, release: () => {}, receive: () => false } as unknown as SessionOptions["runner"],
       fail: () => {},
       commandLog,
@@ -284,6 +300,24 @@ describe("Δ1 and Δ3 command log operations", () => {
 
   test("an empty log answers no records, firstSequence 1, and lastSequence 0", async () => {
     const ask = session(createCommandLog());
-    expect(await ask("readCommandLog", { after: 0 })).toMatchObject({ state: "succeeded", result: { records: [], firstSequence: 1, lastSequence: 0 } });
+    expect(await ask("readCommandLog", { after: 0 })).toMatchObject({ state: "succeeded", result: { records: [], cut: false, firstSequence: 1, lastSequence: 0 } });
+  });
+
+  test("a full ring of the largest records answers succeeded with cut, within the result bound and the pipe frame", async () => {
+    // U+0001 encodes as 6 JSON bytes, so 1,000 records of 4 × 1,024 such characters need about 24 MB.
+    const commandLog = createCommandLog();
+    for (let i = 0; i < log.COMMAND_LOG_RECORDS; i++) commandLog.begin({ arguments: Array(4).fill("\u0001".repeat(log.COMMAND_ARGUMENT_UNITS)), environmentPolicy: "read" }, { repository: null, wslDistro: null });
+    const answer = await session(commandLog)("readCommandLog", { after: 0 });
+    const result = answer.result as { cut: boolean; firstSequence: number; lastSequence: number };
+    // Small facts only: a failed matcher prints its received value, and the result can be 24 MB.
+    expect({ state: answer.state, cut: result.cut, first: result.firstSequence, last: result.lastSequence }).toEqual({ state: "succeeded", cut: true, first: 1, last: 1000 });
+    expect(log.ReadCommandLogResult.safeParse(answer.result).success).toBe(true);
+    const kept = sequences(answer);
+    expect(kept.length).toBeLessThan(1000);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept).toEqual(Array.from({ length: kept.length }, (_, i) => 1000 - i));
+    expect(Buffer.byteLength(JSON.stringify(answer.result))).toBeLessThanOrEqual(log.COMMAND_LOG_RESULT_BYTES);
+    expect(answer.frameBytes).not.toBeNull();
+    expect(answer.frameBytes!).toBeLessThanOrEqual(PIPE_FRAME_BYTES);
   });
 });

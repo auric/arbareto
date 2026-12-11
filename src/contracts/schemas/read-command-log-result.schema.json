@@ -123,6 +123,9 @@
         "title": "CommandRecord"
       }
     },
+    "cut": {
+      "type": "boolean"
+    },
     "firstSequence": {
       "type": "integer",
       "minimum": 1,
@@ -136,6 +139,7 @@
   },
   "required": [
     "records",
+    "cut",
     "firstSequence",
     "lastSequence"
   ],

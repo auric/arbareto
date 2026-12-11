@@ -86,6 +86,7 @@ contracts/operations.md lists each new operation and process request with its fi
 - The hook wraps `run` and the WSL Git probe `wslProbe`. A probe record has no arguments, the `probe` policy, and the distro of the probe. A context with only `gitInstallationId` (`globalConfig`, `clone`, discovery) gets the distro of that WSL Git.
 - Duration: `performance.now()` difference, whole milliseconds.
 - `readCommandLog({ after })` returns the records with a sequence above `after`, newest first, and `firstSequence`, so the panel knows about dropped records. `clearCommandLog` empties the ring and keeps the sequence counter.
+- Note 2026-12-11: the encoded result has a bound of 8 MiB, `COMMAND_LOG_RESULT_BYTES` (contract Δ1). `read()` keeps the newest records that fit, without gaps, and sets `cut: true` when an older record above `after` does not fit. A newest record above the bound gives `records: []` and `cut: true`. The fixed fields count with `"cut":true`; an uncut result must fit with `"cut":false`. The state stays `succeeded`.
 
 ### D3 Command display rule (FR-007)
 
@@ -99,6 +100,8 @@ contracts/operations.md lists each new operation and process request with its fi
 - The panel reads at open and then every 1 second while open. `after` is the lowest sequence of its `running` rows minus 1, or the last sequence when no row runs. The panel replaces rows by sequence. No read runs while the panel is closed (Default 2026-12-10. User decision 2026-12-11: approved as stated.)
 - One Tab stop for the list, roving focus, Enter or Ctrl+C copies the focused row. Buttons: Copy, Copy all, Save as…, Clear, Close.
 - Save as… calls the shell command `saveTextFile` with the text and a suggested name `git-command-log.txt`. The shell opens the native save dialog (`dialogs.rs`) and writes UTF-8 bytes to the chosen path only. Cancel writes nothing.
+- Note 2026-12-11 (proposed, awaiting the user): before Save as… sends, the panel counts the exact UTF-8 bytes of the text. Above 8 MiB it sends nothing and shows the text T1 ("Texts"). The shell request bound is `SAVE_TEXT_REQUEST_BYTES` (contract Δ3).
+- Note 2026-12-11 (proposed, awaiting the user): a result with `cut: true` shows the text T2 below the oldest row. `{n}` is the count of sequences from `max(after + 1, firstSequence)` to the lowest returned sequence minus 1. With no returned record, the upper end is `lastSequence`. The result carries no count of its own.
 
 ### D5 Open terminal and Open in Explorer (FR-010 to FR-016)
 
@@ -145,6 +148,8 @@ Task T003 adds dated notes: 003 FR-041 (the update request joins the network lis
 - Update check: an injected `fetch` with fixture responses. Oracle: the result enum. Packaged no-network test: zero requests with the setting off and in a local build. Control mutation: follow redirects; the redirect case turns red.
 - `http.proxy`: configuration file bytes before and after. Control mutation: drop the user-information check on save; the refusal case turns red.
 - Every refusal test asserts the code, never a text.
+- Command log result bound (note 2026-12-11): records with ASCII repository paths of exact lengths. Oracle: `encodedBytes` of the result against `COMMAND_LOG_RESULT_BYTES`, and the sequences. Cases: exactly the bound is not cut; 1 byte more cuts and drops the oldest record; a window that fits only with `"cut":true` stays whole at exactly the bound; a newest record of 9 MiB gives `records: []`; the records stay newest first without gaps. Session case: 1,000 records of 4 × 1,024 U+0001 answer `succeeded` with `cut: true`, and `encodeFrame` accepts the response frame. Control mutations: return the whole result; measure the fixed fields with `"cut":false`; keep the oldest records.
+- Save size (note 2026-12-11): T055 saves a text of 2 to 8 MiB in the packaged app. Oracle: the saved file bytes against the sent text, and the time from Save to the done text.
 
 ## Budgets
 
@@ -206,6 +211,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Cuts: "… {n} more characters", "… {n} more arguments"
 - Save done: "Saved the Git command log to {path}."
 - Save failed: "Arbareto could not save the file. Windows error {code}."
+- T1 Save too large (proposed 2026-12-11, awaiting the user): "Arbareto could not save the file. The text is larger than 8 MiB."
+- T2 Records cut (proposed 2026-12-11, awaiting the user): "… {n} older records do not fit in the panel."
 
 ### Terminal and Explorer
 

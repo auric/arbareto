@@ -18,18 +18,28 @@ description: "Task list for feature 017 tags and branch commands"
 ## Phase 1: Setup
 
 - [ ] T001 Build the static HTML mockup boards B1 to B4 of plan D13 with sample data marked as sample, in local scratch. Use the arbareto-ux skill and the plan D12 texts. Change no plan.md and no code.
-- [ ] T002 Gate: the user reviews boards B1 to B4 in one batch. Record the decisions in specs/017-tags-branches/research.md "Mockup review (T002)". Update plan.md D12 and D13 through /speckit-plan, then /speckit-tasks and /speckit-analyze for any change.
+  - Open 2026-12-11: needs the mockup boards.
+- [ ] T002 Gate: the user reviews boards B1 to B4 in one batch. Record the decisions in specs/017-tags-branches/research.md "Mockup review (T002)". In the same batch, present the product questions PQ-1 to PQ-5 of spec.md and the `config-in-include` default of research P7. Record the answers in spec.md Clarifications. Update plan.md D12 and D13 through /speckit-plan, then /speckit-tasks and /speckit-analyze for any change.
+  - Open 2026-12-11: needs the user review.
 
 ## Phase 2: Foundational
 
-- [ ] T003 [P] Write failing Git probe tests P1 to P6 of research.md in tests/git/tags-branches-probes.test.ts. Use disposable repositories and a local bare remote. P2 sets every hook in `core.hooksPath` to write a marker file.
-- [ ] T004 If probe P2 shows a hook run, change plan.md D6 and D9 to trust class `workbench` before T030. Record the result in research.md R4.
-- [ ] T005 [P] Add `MERGED_BATCH_ROWS` = 1000 and `PICK_COMMITS` = 100 to src/contracts/limits.ts.
-- [ ] T006 [P] Add the reasons of contracts/operations.md Δ6 to src/contracts/errors.ts and src/contracts/envelope.ts: `merge-in-selection`, `no-remote-branch`, `no-upstream`, `tag-changed`, `no-remote-choice`, `tag-fetch-refspec`, `remote-tag-differs`, `remote-tag-absent`, and the `MergedRow` reasons `config-in-include` and `invalid-name`.
+- [x] T003 [P] Write failing Git probe tests P1 to P6 of research.md in tests/git/tags-branches-probes.test.ts. Use disposable repositories and a local bare remote. P2 sets every hook in `core.hooksPath` to write a marker file.
+  - Evidence 2026-12-11: batch test queue (local scratch), tree 638dad07. Run r2: exit 0, 38 pass, 0 fail. Probes P1 to P6 of `tags-branches-probes.test.ts` passed. ORIGIN lines name files in the worktree under test (`src/git-service/tag-sync.ts`). The task names no control.
+- [x] T004 If probe P2 shows a hook run, change plan.md D6 and D9 to trust class `workbench` before T030. Record the result in research.md R4.
+  - Evidence 2026-12-11: probe P2 ("no hook runs for branch --set-upstream-to and --unset-upstream") passed in run r2 (exit 0, 38 pass, 0 fail), tree 638dad07, batch test queue (local scratch). No hook ran, so plan.md D6 and D9 stay. research.md R4 records the result. ORIGIN lines name files in the worktree under test.
+- [x] T005 [P] Add `MERGED_BATCH_ROWS` = 1000 and `PICK_COMMITS` = 100 to src/contracts/limits.ts.
+  - Evidence 2026-12-11: `tags-contract.test.ts` "Δ1 and Δ6: the actions, the reasons, and the limits" passed in run r1 (exit 0, 186 pass, 0 fail), tree 638dad07, batch test queue (local scratch). ORIGIN lines name files in the worktree under test.
+- [x] T006 [P] Add the reasons of contracts/operations.md Δ6 to src/contracts/errors.ts and src/contracts/envelope.ts: `merge-in-selection`, `no-remote-branch`, `no-upstream`, `tag-changed`, `no-remote-choice`, `tag-fetch-refspec`, `remote-tag-differs`, `remote-tag-absent`, and the `MergedRow` reasons `config-in-include` and `invalid-name`.
+  - Evidence 2026-12-11: `tags-contract.test.ts` "Δ1 and Δ6: the actions, the reasons, and the limits" passed in run r1 (exit 0, 186 pass, 0 fail), tree 638dad07, batch test queue (local scratch). ORIGIN lines name files in the worktree under test.
 - [ ] T007 Add the payloads, plans, and results of contracts/operations.md Δ1 to Δ3 to src/contracts/envelope.ts, src/contracts/channel.ts, and src/contracts/schemas/. `mainline` non-null requires exactly one commit. `commits` holds 1 to 100 IDs without duplicates.
+  - Open 2026-12-11: the Δ1 and Δ2 payloads passed in run r1. The Δ3 widened `cherry-pick` (`commits`, 1 to 100 IDs) is not built.
 - [ ] T008 [P] Add valid and invalid payload vectors for each new action in tests/vectors/valid/ and tests/vectors/invalid/, and contract tests in tests/contracts/tags-contract.test.ts.
+  - Open 2026-12-11: `tags-contract.test.ts` passed in run r1, and control c6 turned red. Gap: the commit adds no `tests/vectors/` file for the new actions.
 - [ ] T009 Add the six started actions and progress phases to src-tauri/src/schema.rs and the `Mutation` names to src-tauri/src/close.rs. Add the trust sentences of plan D9 to src-tauri/src/dialogs.rs `action_sentence`.
+  - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T010 Add the tag menu shell in src/frontend/tags/TagMenu.tsx with G1 to G4 and the Del key on a focused tag row in src/frontend/refs/ReferencesSidebar.tsx and on a History tag label. Depends on T002.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 
 **Checkpoint**: contracts compile, vectors pass, probes run.
 
@@ -40,10 +50,15 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: each delete equals `update-ref -d refs/tags/<name> <oid>` on a copy. A moved tag stays.
 
 - [ ] T011 [P] [US1] Write failing tests in tests/git/tag-delete.test.ts: annotated, lightweight, tree tag, nested tag, tag that alone holds commits, moved tag (`tag-changed`), tag name equal to a branch name, `reference-transaction` hook only after `workbench` approval, a review older than 60 s refuses with the expiry (spec FR-071), a failed step shows at most 64 KiB of output tail (spec FR-073). Compare refs and configuration bytes with Git on a copy.
+  - Open 2026-12-11: `tag-delete.test.ts` passed in run r2, and controls c1 and c12 turned red. Gap: no case for a nested tag, a tag name equal to a branch name, the `reference-transaction` hook, the 60 s expiry, or the 64 KiB output tail.
 - [ ] T012 [US1] Implement the `delete-tag` review and run of plan D2 in src/git-service/tag-ops.ts and the step in src/git-service/workbench-commands.ts.
-- [ ] T013 [US1] Control mutation: drop the object ID from the step. Confirm that T011 turns red. Restore.
+  - Open 2026-12-11: the T011 gaps stay open.
+- [x] T013 [US1] Control mutation: drop the object ID from the step. Confirm that T011 turns red. Restore.
+  - Evidence 2026-12-11: control c1 drops the object ID from the `update-ref -d` step. The T011 test "a tag that moved after the review is never deleted" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T014 [US1] Implement src/frontend/tags/TagDeleteConfirm.tsx: modal alert, Cancel first focus, no default button, texts G5 to G10. Depends on T002, T010.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 - [ ] T015 [P] [US1] Add renderer tests in tests/contracts/tag-delete.test.tsx for focus order, texts, and the danger style.
+  - Open 2026-12-11: the renderer test file does not exist.
 
 ## Phase 4: User Story 2 - Push one tag (Priority: P1)
 
@@ -52,11 +67,17 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: each push equals `push --porcelain --no-follow-tags <remote> refs/tags/<name>:refs/tags/<name>` on a copy. No other remote ref changes.
 
 - [ ] T016 [P] [US2] Write failing tests in tests/git/tag-push.test.ts: new tag (`*`), same tag (`=`), different remote tag (`!`), `push.followTags=true` with other annotated tags, `remote.<name>.push` set, two remotes with preselection (research R8), several push URLs, mirror, remote helper, pre-push hook only after `sync` approval, Cancel, push during a merge in progress allowed and during another running mutation refused (spec FR-017), a push URL with user and password never shows in a display, a diagnostic, a log, or a command line record (spec FR-076).
-- [ ] T017 [P] [US2] Write a failing test in tests/git/sync-push.test.ts: a branch push with `push.followTags=true` sends no tag (spec FR-016, SC-003).
+  - Open 2026-12-11: `tag-push.test.ts` passed in run r2, and control c2 turned red. Gap: no case for `remote.<name>.push`, a remote helper, the pre-push hook, a refusal during another mutation, or a push URL with user and password (FR-076).
+- [x] T017 [P] [US2] Write a failing test in tests/git/sync-push.test.ts: a branch push with `push.followTags=true` sends no tag (spec FR-016, SC-003).
+  - Evidence 2026-12-11: run r3 (filter "017 FR-016") of `sync-push.test.ts`: exit 0, 1 pass, 0 fail, tree 638dad07, batch test queue (local scratch). ORIGIN lines name files in the worktree under test. Control c7 turned red.
 - [ ] T018 [US2] Implement the `push-tag` review and run of plan D3 in src/git-service/tag-sync.ts, `tagPushArgs` in src/git-service/sync-commands.ts, and the flag mapping in src/git-service/sync-parsers.ts. Reuse the remote facts of src/git-service/remote-delete.ts and src/git-service/ref-facts.ts.
-- [ ] T019 [US2] Control mutation: drop `--no-follow-tags` from `tagPushArgs`. Confirm that T016 turns red. Restore.
+  - Open 2026-12-11: the T016 gaps stay open.
+- [x] T019 [US2] Control mutation: drop `--no-follow-tags` from `tagPushArgs`. Confirm that T016 turns red. Restore.
+  - Evidence 2026-12-11: control c2 drops `--no-follow-tags` from `tagPushArgs`. The T016 test "Push sends only refs/tags/vA" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T020 [US2] Implement src/frontend/tags/TagPushPopover.tsx: anchored popover, remote choice, texts G11 to G17. Push stays unavailable with G13 until a remote is chosen. Depends on T002, T010.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 - [ ] T021 [P] [US2] Add renderer tests in tests/contracts/tag-push.test.tsx for preselection, focus, and outcome texts.
+  - Open 2026-12-11: the renderer test file does not exist.
 
 ## Phase 5: User Story 3 - Delete a tag on a remote (Priority: P2)
 
@@ -65,9 +86,13 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: each delete equals `push --force-with-lease=refs/tags/<name>:<oid> <remote> :refs/tags/<name>` on a copy.
 
 - [ ] T022 [P] [US3] Write failing tests in tests/git/remote-tag-delete.test.ts: equal remote tag (`-`), moved remote tag (`remote-tag-differs`), absent remote tag (`remote-tag-absent`), fetch URL different from push URL (reason stays `rejected`), local refs unchanged, Cancel, credentials in the push URL never show (spec FR-076).
+  - Open 2026-12-11: `remote-tag-delete.test.ts` passed in run r2, and controls c3 and c8 turned red. Gap: no Cancel case and no case for credentials in the push URL (FR-076).
 - [ ] T023 [US3] Implement the `delete-remote-tag` review and run of plan D4 in src/git-service/tag-sync.ts and the lease step in src/git-service/sync-commands.ts. Reuse the 011 follow-up `ls-remote --exit-code` read.
-- [ ] T024 [US3] Control mutation: drop the lease from the step. Confirm that T022 turns red. Restore.
+  - Open 2026-12-11: the T022 gaps stay open.
+- [x] T024 [US3] Control mutation: drop the lease from the step. Confirm that T022 turns red. Restore.
+  - Evidence 2026-12-11: control c3 drops the lease from the delete step. The T022 test "a remote tag that differs gives remote-tag-differs" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T025 [US3] Implement src/frontend/tags/RemoteTagDeleteConfirm.tsx: modal alert, Cancel first, remote choice, texts G21 to G27. Depends on T002, T010.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 
 ## Phase 6: User Story 4 - Delete merged branches (Priority: P2)
 
@@ -76,9 +101,13 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: each run equals `update-ref -d` of each selected branch with its reviewed object ID on a copy.
 
 - [ ] T026 [P] [US4] Write failing tests in tests/git/merged-batch.test.ts: 100 branches with 60 merged, current branch and target not listed, worktree branch unavailable, default-branch row unchecked (`refs/remotes/origin/HEAD`), no `refs/remotes/origin/HEAD` gives no note, squash-merged branch not listed, target moved (`STALE_REVIEW`, nothing deleted), checked branch moved to an unmerged commit after the review (`STALE_REVIEW`, nothing deleted), branch moved mid-run (stop, partial outcome), 1,001 merged branches (`limit`), `branch.<name>` sections removed only for deleted branches, Cancel after branch 3 of 10 (spec FR-039: fresh read gives 3 deleted and 7 untouched, no rollback claim).
+  - Open 2026-12-11: `merged-batch.test.ts` passed in run r2, and controls c4, c9, and c11 turned red. Gap: no case for 100 branches with 60 merged, a squash-merged branch, or a missing `refs/remotes/origin/HEAD`.
 - [ ] T027 [US4] Implement plan D5 in src/git-service/merged-branches.ts. Reuse `deleteSteps`, `readWorktrees`, and `heldElsewhere` from src/git-service/branch-ops.ts.
-- [ ] T028 [US4] Control mutation: drop the target check before the first delete. Confirm that T026 turns red. Restore.
+  - Open 2026-12-11: the T026 gaps stay open.
+- [x] T028 [US4] Control mutation: drop the target check before the first delete. Confirm that T026 turns red. Restore.
+  - Evidence 2026-12-11: control c4 removes the bound target object ID. The T026 test "a target that is not HEAD and moved forward one commit after the review gives STALE_REVIEW" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T029 [US4] Implement src/frontend/branches/MergedBranchesPanel.tsx and the G20 menu item in src/frontend/branches/BranchActions.tsx, with texts G31 to G36 and G33a to G33c. Depends on T002.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 
 ## Phase 7: User Story 5 - Set or remove upstream (Priority: P2)
 
@@ -87,9 +116,13 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: configuration bytes equal Git's own `branch --set-upstream-to` or `--unset-upstream` on a copy.
 
 - [ ] T030 [P] [US5] Write failing tests in tests/git/upstream.test.ts: set, change, remove, remove keeps `pushRemote` and `rebase`, remote-tracking ref that no refspec maps (`no-remote-branch`), branch name that starts with `-`, upstream changed after review (`STALE_REVIEW`), missing remote shows "missing" and allows remove, a key in an included file or the global file (`config-in-include`, research P7).
+  - Open 2026-12-11: `upstream.test.ts` passed in run r2, and controls c5 and c10 turned red. Gap: no case for a change of an existing upstream or a branch name that starts with `-`.
 - [ ] T031 [US5] Implement plan D6 in src/git-service/upstream.ts and the steps in src/git-service/workbench-commands.ts. Reuse the 011 refspec mapping in src/git-service/ref-facts.ts.
-- [ ] T032 [US5] Control mutation: skip the stale read before the step. Confirm that T030 turns red. Restore.
+  - Open 2026-12-11: the T030 gaps stay open.
+- [x] T032 [US5] Control mutation: skip the stale read before the step. Confirm that T030 turns red. Restore.
+  - Evidence 2026-12-11: control c5 removes the bound upstream facts that the stale read compares. The T030 test "a change of branch.<name>.merge after the review gives STALE_REVIEW" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T033 [US5] Implement src/frontend/branches/UpstreamPanel.tsx and the G30 menu item in src/frontend/branches/BranchActions.tsx, with texts G50 to G55. Depends on T002.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 
 ## Phase 8: User Story 6 - Cherry-pick several commits (Priority: P2)
 
@@ -98,14 +131,23 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: each result equals Git's own `cherry-pick [-x] <oldest> … <newest>` on a copy.
 
 - [ ] T034 [P] [US6] Write failing tests in tests/git/pick-several.test.ts: three clean commits, order from reverse row order, `-x` on one and on three commits, merge commit in a selection (`merge-in-selection`), commit already on branch (`already-on-branch` with its ID), 101 commits (`limit`), dirty tree, hooks only after `workbench` approval, Cancel during a ten-commit pick (fresh reads report the actual state, no rollback claim).
+  - Open 2026-12-11: `tests/git/pick-several.test.ts` does not exist.
 - [ ] T035 [P] [US6] Write failing tests in tests/git/pick-sequence.test.ts: conflict on commit 2, then Skip; then Abort returns HEAD to the old value; then Continue after Mark resolved; revert sequence keeps `sequence`; `sequencer-active` without `CHERRY_PICK_HEAD` keeps `sequence`.
+  - Open 2026-12-11: `tests/git/pick-sequence.test.ts` does not exist.
 - [ ] T036 [US6] Widen the `cherry-pick` review, steps, and outcome of plan D7 in src/git-service/commit-actions.ts and src/git-service/workbench-commands.ts.
+  - Open 2026-12-11: no test covers the widened `cherry-pick` (T034 does not exist).
 - [ ] T037 [US6] Widen `observeConflictAction` and the Skip step of plan D8 in src/git-service/sync-review.ts and src/git-service/sync-integrate.ts.
+  - Open 2026-12-11: no test covers the Skip step (T035 does not exist).
 - [ ] T038 [US6] Control mutations: send the commits newest first; allow Abort for a revert sequence. Confirm that T034 and T035 turn red. Restore.
+  - Open 2026-12-11: T034 and T035 do not exist.
 - [ ] T039 [US6] Implement History multi-select in src/frontend/history/HistoryList.tsx: Ctrl+click, Shift+click, Shift+Up, Shift+Down, Escape, `aria-multiselectable`, one Tab stop, details dock on the focus row (spec FR-050). Depends on T002.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 - [ ] T040 [US6] Implement G40 to G49 in src/frontend/history/CommitActions.tsx and src/frontend/history/commit-texts.ts: the multi-commit menu, the pick popover with G43 and G43a, and Copy commit IDs. Depends on T039.
+  - Open 2026-12-11: frontend work is not built.
 - [ ] T041 [US6] Show Skip and the G48 Abort body for a cherry-pick sequence in src/frontend/sync/ConflictActions.tsx. Depends on T002.
+  - Open 2026-12-11: frontend work is not built. It needs T002.
 - [ ] T042 [P] [US6] Add renderer tests in tests/contracts/history-multiselect.test.tsx: selection keys, reset rules, menu availability, pick order sent to the service.
+  - Open 2026-12-11: the renderer test file does not exist.
 
 ## Phase 9: User Story 7 - WSL parity (Priority: P3)
 
@@ -114,17 +156,26 @@ description: "Task list for feature 017 tags and branch commands"
 **Independent Test**: each Git fixture of stories 1 to 6 gives the same result in `Ubuntu-26.04`.
 
 - [ ] T043 [US7] Write tests/wsl/tags-branches-wsl.test.ts on tests/wsl/workbench-wsl-harness.ts for every action of stories 1 to 6, including hooks in the distro. Run the file alone.
+  - Open 2026-12-11: needs a `Local: WSL` run.
 
 ## Phase 10: Polish and cross-cutting
 
 - [ ] T044 Add fixture M-T to tests/windows/perf-fixtures.ts (plan D10).
+  - Open 2026-12-11: needs the packaged perf harness.
 - [ ] T045 Write tests/windows/tags-branches-packaged.test.ts: menus by right-click, Shift+F10, and Menu key; Del on a tag row; dialog focus; forced colors; both themes; both densities; 150% and 225% text; the CDP IME record for the multi-select keys (constitution VI). Set `ARBARETO_PROFILE_ROOT` to a scratch folder. Check that the dry-run ORIGIN names the `ARBARETO_APP_DIR` copy.
-- [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Record results in specs/017-tags-branches/research.md.
+  - Open 2026-12-11: needs a packaged build (`tests/windows`).
+- [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Run no measurement before the user approves the budgets (PQ-5, T002). Record results in specs/017-tags-branches/research.md.
+  - Open 2026-12-11: needs a packaged build.
 - [ ] T047 Add the dated notes of plan D14 to specs/010-commit-menu/spec.md, specs/010-commit-menu/plan.md, specs/004-workbench-ux/spec.md, specs/001-desktop-qualification/spec.md, and specs/002-full-history/spec.md.
+  - Open 2026-12-11: the notes in the earlier specs are not written.
 - [ ] T048 Add the user-visible items to README.md "Features" and to the changelog of the next version.
+  - Open 2026-12-11: README.md and the changelog are not changed.
 - [ ] T049 Run the README "Development" typecheck, schema check, and groups test. Record the results.
+  - Open 2026-12-11: the queue does not run the typecheck, the schema check, or the groups test.
 - [ ] T050 Dispatch `reviewer` for the batch, with explicit safety scrutiny of the delete and push actions (constitution Delivery Gates).
+  - Open 2026-12-11: needs the independent review.
 - [ ] T051 Run /speckit-converge.
+  - Open 2026-12-11: needs the other tasks.
 
 ## Dependencies and order
 

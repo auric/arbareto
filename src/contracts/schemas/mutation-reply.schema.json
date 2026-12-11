@@ -44,6 +44,12 @@
             "busy": {
               "type": "boolean",
               "const": true
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "yield"
+              ]
             }
           },
           "required": [

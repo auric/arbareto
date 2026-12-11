@@ -10,6 +10,8 @@
 
 A missing field reads as its default. An unknown value of a known field reads as the default and is written back only on the next user save.
 
+Contract field names (2026-12-11): the three keys above are the names in the settings file. The `setBackgroundFetch` payload, the `readSyncSettings` field `backgroundFetch`, and the `backgroundSettings` signal use `enabled`, `minutes`, and `remotes` for them. The settings result adds `available`: true only when the shell build has a qualified network-cost fact (FR-023). The signal adds the 003 `sshClient` (contract gap G3).
+
 ## 2 Schedule entry (service memory, FR-004, FR-007)
 
 One entry for the active repository of the application window: `repositoryId`, `due` (monotonic ms), `waitSlot` (boolean), `waitVisible` (boolean). The entry ends when the repository stops being active or the setting turns off.
@@ -49,8 +51,13 @@ A `skip` with `remote` skips that remote only. Without `remote` it skips the rep
 
 ## 4 Background result (service → renderer event, FR-024 to FR-026)
 
-`{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason? }`. The renderer keeps the latest one. It is never written to disk. `running` goes out only when the run reaches the phase `preflight`, after it entered the exclusion.
+`{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason?, value? (the redacted helper of reason `helper`) }`. The renderer keeps the latest one. It is never written to disk. `running` goes out only when the run reaches the phase `preflight`, after it entered the exclusion.
 
 ## 5 Network facts (shell → service reply, FR-021, FR-022)
 
 `{ profile: boolean, costType: "unrestricted" | "fixed" | "variable" | "unknown", roaming, overDataLimit, backgroundRestricted, visible, minimized }`, or `{ unsupported: true }`, or `{ failed: true }`. Values come from the Windows APIs of research R8 at the time of the request. No cache.
+
+Rules (2026-12-11):
+- Without an internet connection profile, the shell sends `profile: false`, `costType: "unknown"`, and `roaming`, `overDataLimit`, and `backgroundRestricted` as `false`. The service reads `profile` first.
+- The shell sends facts only. The service decides the reason of §3.
+- The service bounds the call with `READ_DEADLINE_MS` of `src/contracts/limits.ts`. A call without a reply in that time reads as `{ failed: true }`.

@@ -1560,6 +1560,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
+    // Feature 027 contract Δ1. T019 adds the handler. Until then the service answers SERVICE_UNAVAILABLE.
+    setBackgroundTarget: undefined,
   };
 
   function receiveHandshake(frame: Fields) {

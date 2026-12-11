@@ -103,7 +103,7 @@ export function trackingList(world: World) {
   return { entries: world.branches.map((b) => ({ name: b.name, invalidUtf8: false, objectId: b.objectId, upstream: b.upstream, upstreamObjectId: b.upstreamObjectId, track: b.track, current: b.current })) };
 }
 
-/** Data-model §10 `readSyncSettings`. Feature 006 contract Δ12 adds `spelling`. */
+/** Data-model §10 `readSyncSettings`. Feature 006 contract Δ12 adds `spelling`. Feature 027 contract Δ2 adds `backgroundFetch`. */
 export const settings = (defaultPullAction: World["defaultPullAction"]) => ({
   sshClient: "git",
   defaultPullAction,
@@ -114,6 +114,7 @@ export const settings = (defaultPullAction: World["defaultPullAction"]) => ({
   defaultCloneFolder: null,
   lastCloneParent: null,
   spelling: { enabled: true, languages: ["en"] },
+  backgroundFetch: { enabled: false, minutes: 15, remotes: "default", available: true },
 });
 
 // Feature 002 contract Δ3: a linear history of `world.oids` with the checkout at row 0.

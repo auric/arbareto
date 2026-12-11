@@ -148,6 +148,37 @@
           ],
           "additionalProperties": false,
           "title": "SpellingSetting"
+        },
+        "backgroundFetch": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 1440
+            },
+            "remotes": {
+              "type": "string",
+              "enum": [
+                "default",
+                "all"
+              ]
+            },
+            "available": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "minutes",
+            "remotes",
+            "available"
+          ],
+          "additionalProperties": false,
+          "title": "BackgroundFetchSetting"
         }
       },
       "required": [
@@ -159,7 +190,8 @@
         "remoteKeyFiles",
         "defaultCloneFolder",
         "lastCloneParent",
-        "spelling"
+        "spelling",
+        "backgroundFetch"
       ],
       "additionalProperties": false,
       "title": "SyncSettings"

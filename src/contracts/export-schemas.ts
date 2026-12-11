@@ -11,6 +11,7 @@ import {
   MutationRequest,
   ProcessReply,
   ProcessRequest,
+  ShellSignal,
   TrustRecord,
   TrustReply,
   TrustRequest,
@@ -70,6 +71,7 @@ import {
   RunWorkbenchResult,
   SearchHistoryResult,
   ServiceEnvelope,
+  ServiceEvent,
   SessionResult,
   SyncResult,
   SyncSettingsResult,
@@ -154,6 +156,9 @@ export const EXPORTED = {
   "trust-request": TrustRequest,
   "trust-reply": TrustReply,
   "wsl-request": WslRequest,
+  // Feature 027 contract Δ1 and Δ3.
+  signal: ShellSignal,
+  event: ServiceEvent,
 } as const;
 
 const SUFFIX = ".schema.json";

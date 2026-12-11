@@ -6,15 +6,19 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 
 - `setBackgroundTarget { repositoryId | null }`: names the active repository of the window. `null` ends the schedule entry. A `repositoryId` that is not registered gives `UNKNOWN_TARGET`.
 - Event `backgroundFetch`: the data-model §4 result. Sent for every outcome except `silent` and the pause reason `hidden`.
+- Frames (2026-12-11): `setBackgroundTarget` is a forwarded public operation with the ID in the payload. The event is the public frame `{ "kind": "public", "event": { "type": "backgroundFetch", … } }` of schema file `event.schema.json`. The shell checks it and emits the window event `background-fetch`.
 
 ## Δ2 Shell commands (renderer → shell)
 
 - `setBackgroundFetch { enabled, minutes, remotes }`: stores data-model §1. Out-of-range `minutes` gives `INVALID_REQUEST`. The shell forwards the stored values to the service.
+- Result (2026-12-11): the `readSyncSettings` result. Its field `backgroundFetch` holds `enabled`, `minutes`, `remotes`, and `available` (FR-023).
+- Forward (2026-12-11): the shell sends the signal `backgroundSettings { enabled, minutes, remotes, sshClient }` after each handshake, and after each native answer that changes one of these four values.
 
 ## Δ3 Private process requests
 
-- Service → shell `networkFacts {}` → data-model §5.
+- Service → shell `networkFacts {}` → data-model §5. The request carries only `callId`. The reply group has `NetworkFactsResult`, `NetworkFactsUnsupported`, and `NetworkFactsFailed`. The service bounds the call with `READ_DEADLINE_MS`.
 - Shell → service `windowShown {}`: the window became visible and not minimized. The service runs a waiting entry (data-model §2).
+- Signal frame (2026-12-11): the shell sends `windowShown`, `yield`, and `backgroundSettings` as `{ "kind": "signal", "signal": { "type": … } }` of schema file `signal.schema.json`. The frame has no `callId` and gets no reply. The service never sends a `signal` frame. A signal outside the schema gives `INVALID_REQUEST` and changes no state.
 
 ## Δ4 Background run and mutation exclusion (001 §6, 003 Δ3)
 
@@ -23,6 +27,7 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 - Yield event, order on the holder side: create the named event `Local\Arbareto.FetchYield.<suffix>` (suffix of the 001 mutex name), then take the mutex, then run. At the end: release the mutex, then close the event. When the mutex is not free, close the event and end with `silent`.
 - A user `started` frame that finds the mutex held: the shell opens the event. When it opens, the shell sets it and waits on the mutex for at most `BACKGROUND_YIELD_MS`. When it does not open, the shell replies `busy` as before. A timeout replies `busy` with reason `yield`.
 - The holder shell waits on its own event. A set event sends `yield` to the service, which cancels the run through the 001 cancel path.
+- Wire form (2026-12-11): the `yield` signal carries the `operationId` of the holder. The `started` reply `busy` takes an optional `reason: "yield"`.
 - In the same service, a user mutation that finds the slot held by a background run causes the same cancel without the event.
 
 ## Δ5 Environment policy and argv (001 §7, 003 Δ7)
@@ -55,8 +60,8 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 
 Found during the service implementation (2026-12-10). Each gap stays open until a task defines the frame or the fact.
 
-- G1 Shell to service: the service receives only replies to its own calls (`native-runner.ts` `receive`). No frame carries the Δ2 setting forward, Δ3 `windowShown`, or the Δ4 `yield` signal. The service takes them through `createSession` option `background` and the returned `background` handle. The Rust tasks T018 and T032 must name the frames. No frame tells this service that another instance freed its slot, so a cross-instance `BUSY` ends the attempt and the next interval counts (FR-007).
-- G2 Service to renderer: the service envelope has no event frame for Δ1 `backgroundFetch`, and the renderer envelope has no `setBackgroundTarget`. Both wait for the frontend tasks and the Rust schema check (T011).
+- G1 (closed 2026-12-11 by the `signal` frame of Δ3; the service side lands with T019, T029, and T031) Shell to service: the service receives only replies to its own calls (`native-runner.ts` `receive`). No frame carries the Δ2 setting forward, Δ3 `windowShown`, or the Δ4 `yield` signal. The service takes them through `createSession` option `background` and the returned `background` handle. The Rust tasks T018 and T032 must name the frames. No frame tells this service that another instance freed its slot, so a cross-instance `BUSY` ends the attempt and the next interval counts (FR-007).
+- G2 (closed 2026-12-11 by the `event` frame and `setBackgroundTarget` of Δ1) Service to renderer: the service envelope has no event frame for Δ1 `backgroundFetch`, and the renderer envelope has no `setBackgroundTarget`. Both wait for the frontend tasks and the Rust schema check (T011).
 - G3 SSH client: the service does not know the 003 `sshClient` value. The `pageant` request starts Pageant, so the gate cannot ask it (FR-011). The Δ2 forward must carry `sshClient`. A WSL Git reads `GIT_SSH` and `GIT_SSH_COMMAND` in the distro, so the service has no fact. The gate skips each SSH remote of a WSL repository with reason `ssh-program`. For the same reason, it skips each `git` URL of a WSL repository with reason `git-proxy`, because the distro can hold `GIT_PROXY_COMMAND`.
 - G4 Exit code: the 003 `sync` fetch result has no Git exit code per remote. The data-model §4 `exitCode` and the Details heading need a new result field.
 - G5 SSH programs outside Git (research R5): an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation can wait or open a window. SC-002 leaves these cases out (plan.md P8).

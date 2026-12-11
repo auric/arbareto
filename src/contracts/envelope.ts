@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
-import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { BACKGROUND_FETCH_FIELDS, BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
 import {
   BLAME_UNAVAILABLE_REASONS,
@@ -552,6 +552,12 @@ const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enu
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 
+// ---- Feature 027 operations (contract Δ1 and Δ2, data-model §1) ----
+
+// Contract Δ1: `null` ends the schedule entry.
+const SetBackgroundTarget = op("setBackgroundTarget", {}, z.strictObject({ repositoryId: Identifier.nullable() }));
+const SetBackgroundFetch = op("setBackgroundFetch", {}, z.strictObject(BACKGROUND_FETCH_FIELDS));
+
 // ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
 
 const difftoolIds = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(limits.DIFFTOOL_FILES_PER_ACTION).refine(uniqueIds);
@@ -679,6 +685,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  SetBackgroundTarget,
+  SetBackgroundFetch,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -714,6 +722,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   OpenReleaseLink,
   // Feature 013 contract Δ1.
   SaveFiles,
+  // Feature 027 contract Δ2.
+  SetBackgroundFetch,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -782,6 +792,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 027 contract Δ1.
+  SetBackgroundTarget,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1675,11 +1687,33 @@ export const SyncSettings = z
     lastCloneParent: ChannelPath.nullable(),
     // Feature 006 contract Δ12: data-model §8 `spelling`.
     spelling: SpellingSetting,
+    // Feature 027 contract Δ2: data-model §1. `available` is false on a build without a qualified network-cost fact (FR-023).
+    backgroundFetch: z.strictObject({ ...BACKGROUND_FETCH_FIELDS, available: z.boolean() }).meta({ title: "BackgroundFetchSetting" }),
   })
   .refine((s) => Array.isArray(s.programs) && new Set(s.programs.map((p) => p?.program)).size === s.programs.length && s.programs.length === (s.plinkPath === null ? 0 : PUTTY_PROGRAMS.length))
   .meta({ title: "SyncSettings" });
 // The six settings operations and feature 004 `setSwitchChoice` give the settings, or a PuTTY refusal of `chooseSyncPath` and `launchPuttygen`.
 export const SyncSettingsResult = z.union([SyncSettings, PuttyRefused]).meta({ title: "SyncSettingsResult" });
+
+// ---- Feature 027 event (contract Δ1, data-model §3 and §4) ----
+
+export const BACKGROUND_SKIP_REASONS = ["trust", "review", "helper", "remote-helper", "scheme", "ssh-program", "putty", "git-proxy"] as const;
+export const BACKGROUND_PAUSE_REASONS = ["offline", "cost-unknown", "metered", "hidden", "unsupported"] as const;
+// The public frame `{ "kind": "public", "event": … }`. The renderer keeps the latest one. `value` is the redacted helper of reason `helper`.
+export const ServiceEvent = z
+  .strictObject({
+    type: z.literal("backgroundFetch"),
+    repositoryId: Identifier,
+    at: UtcTime,
+    outcome: z.enum(["running", "fetched", "failed", "stopped", "skipped", "paused"]),
+    remote: RemoteName.optional(),
+    changed: Count.optional(),
+    exitCode: z.int().optional(),
+    output: OutputTail.optional(),
+    reason: z.enum([...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS]).optional(),
+    value: Text.optional(),
+  })
+  .meta({ title: "ServiceEvent" });
 
 // ---- Feature 004 results (contract Δ3 and Δ10, data-model §2 to §7) ----
 

@@ -36,7 +36,8 @@ description: "Task list for the Auto-fetch feature"
 
 ## Phase 1: WP0 — documents, notes, mockup, and user review
 
-- [x] T001 Check that `.specify/feature.json` selects `specs/027-auto-fetch` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, reasons, bounds, and texts. Fix differences in these files only.
+- [ ] T001 Check that `.specify/feature.json` selects `specs/027-auto-fetch` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, reasons, bounds, and texts. Fix differences in these files only.
+  - Reopened 2026-12-11: contracts/operations.md Δ1 to Δ4 name the `signal` frame, the `event` frame, `setBackgroundTarget`, the busy reason `yield`, and the `available` field, and close G1 and G2. data-model.md §1 maps the file keys to the contract fields. §4 adds `value`. §5 adds the no-profile rule and the `READ_DEADLINE_MS` bound.
 - [x] T002 Add each new test file of this feature to `serial` or `parallel` of `tests/groups.json`. The file has no named groups. The group names in later tasks name these files: `autofetch-contracts` is `tests/contracts/autofetch.test.ts`, `autofetch-service` is `tests/git/autofetch-*.test.ts`, and the other names are the shell, DOM, Windows, and WSL files of their tasks.
 - [ ] T003 Add the dated notes of plan.md D8 to `specs/003-remote-sync/spec.md` (FR-041, FR-003), `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/contracts/operations.md` (Δ11), and `specs/001-desktop-qualification/contracts/operations.md` (§6). Remove no earlier text.
   - Open 2026-12-11: no test covers this task. The test queue did not check the notes.
@@ -85,6 +86,7 @@ description: "Task list for the Auto-fetch feature"
 
 - [ ] T018 [US1] `Local: Rust` Implement the settings fields and `setBackgroundFetch` in `src-tauri/src/settings.rs`. Depends on T014, T012.
   - Open 2026-12-11: needs the Rust shell.
+- [ ] T053 [US1] `Local: Rust` Add `setBackgroundTarget` and `setBackgroundFetch` to the shell lists, commands, capability grants, and permissions. Add the `signal` and `event` schemas to `build.rs` and `src-tauri/src/schema.rs`, the event arm of `renderer_message`, and the `backgroundSettings` signal after each handshake and each changed native answer. Control mutation: skip the signal after `setSshClient`; its case turns red. Depends on T012.
 - [ ] T019 [US1] Implement the schedule of plan.md D2 and the remote selection in `src/git-service/background-fetch.ts`. Depends on T015, T012.
   - Open 2026-12-11: controls c4 (fetch end inside the attempt), c7 (new target during an attempt), and c14 (slot wait) red in queue run r1. T015 has a gap.
 - [ ] T020 [US1] Implement the Δ5 argv in `src/git-service/sync-commands.ts` and the `background: true` sync path without the `pageant` step and the stall notice. Depends on T016, T019.
@@ -136,7 +138,7 @@ description: "Task list for the Auto-fetch feature"
 
 ### Tests (write first)
 
-- [ ] T034 [P] [US4] `Local: Rust` Failing tests in `src-tauri/src/network.rs` with injected facts: each row of data-model §3 cost reasons, null profile, failed call gives `cost-unknown`, non-Windows gives `unsupported`.
+- [ ] T034 [P] [US4] `Local: Rust` Failing tests in `src-tauri/src/network.rs` with injected facts. The tests assert the data-model §5 replies: each cost type and flag, the null-profile reply, `failed` for a failed call, and `unsupported` on a build without network facts. The service, not the shell, decides the §3 reasons.
   - Open 2026-12-11: needs the Rust shell.
 - [ ] T035 [P] [US4] Failing service tests in `tests/git/autofetch-schedule.test.ts`: `hidden` sets `waitVisible` and runs on restore; each pause shows its reason; `hidden` shows no line.
   - Open 2026-12-11: queue runs r1 and r3 on committed tree 611970f4 pass; ORIGIN in the feature worktree. The service cases are in `tests/git/autofetch-gate.test.ts`. Gap: only `metered` and `hidden` are checked through the service; the other pause reasons have pure-function cases only.
@@ -153,6 +155,7 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: waits for T036.
 - [ ] T040 [US4] Verification: groups `autofetch-service`, `autofetch-shell`, `autofetch-dom`. Control mutation: accept cost type `fixed`; its case turns red. Depends on T037 to T039.
   - Open 2026-12-11: control c5 (accept cost type `fixed`) red in queue run r1, counted by hand: the filter is a `bun -t` regex, and the one test that ran matches it and failed (queue result correction line). The groups `autofetch-shell` and `autofetch-dom` need the Rust shell and DOM tests.
+- [ ] T052 Production wiring in `src/git-service/main.ts`: pass the `background` seams (clock, timer, `runner.networkFacts`, and `emit` as the `event` frame). Test first in `tests/contracts/service-boundary.test.ts`: `backgroundSettings` with `enabled: false` and a target starts no process (FR-001). Control mutation: read a missing setting as on; the case turns red. Depends on T019, T029, T031, T032, T037.
 
 ## Phase 8: Packaged runs (`Local: package`)
 

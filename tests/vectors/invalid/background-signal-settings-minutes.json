@@ -1,0 +1,5 @@
+{
+  "schema": "signal",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"type\":\"backgroundSettings\",\"enabled\":true,\"minutes\":1441,\"remotes\":\"default\",\"sshClient\":\"plink\"}"
+}

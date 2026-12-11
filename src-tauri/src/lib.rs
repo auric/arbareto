@@ -175,6 +175,8 @@ pub fn run() {
             ipc::open_file,
             ipc::save_files,
             ipc::read_stashes,
+            ipc::set_background_target,
+            ipc::set_background_fetch,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

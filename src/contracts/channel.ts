@@ -3,6 +3,8 @@
 
 import { z } from "zod";
 import {
+  BACKGROUND_MINUTES_MAX,
+  BACKGROUND_MINUTES_MIN,
   BOOTSTRAP_DEADLINE_CAP_MS,
   COMPARED_RAW_VERSION_BYTES,
   DAMAGED_MARKER_FILE_NAME_UNITS,
@@ -651,6 +653,8 @@ export const ProcessRequest = z.xor([
   named("Shadow", z.strictObject({ type: z.literal("shadow"), ...call, operationId: Identifier, repositoryId: Identifier, op: z.enum(["create"]) })),
   // 001 contract §6 "Index publication" (T424). `lock`: the identity reply of the owned `index.lock`. Windows only.
   named("IndexPublish", z.strictObject({ type: z.literal("indexPublish"), ...call, operationId: Identifier, repositoryId: Identifier, lock: FileIdentity })),
+  // Feature 027 contract Δ3: no operation exists at the call, so the request names none.
+  named("NetworkFacts", z.strictObject({ type: z.literal("networkFacts"), ...call })),
 ]);
 
 // Contract §6 "Process replies": the `refused` codes. The service refuses its own invalid request with INVALID_REQUEST.
@@ -937,6 +941,25 @@ export const IndexPublishReply = z.union([
   z.strictObject({ type: z.literal("indexPublish"), ...walkDeadline }).meta({ title: "IndexPublishDeadline" }),
 ]);
 
+// Feature 027 data-model §5: facts only. The service decides the reason.
+const networkFacts = { type: z.literal("networkFacts"), ...call };
+export const NetworkFactsReply = z.union([
+  z
+    .strictObject({
+      ...networkFacts,
+      profile: z.boolean(),
+      costType: z.enum(["unrestricted", "fixed", "variable", "unknown"]),
+      roaming: z.boolean(),
+      overDataLimit: z.boolean(),
+      backgroundRestricted: z.boolean(),
+      visible: z.boolean(),
+      minimized: z.boolean(),
+    })
+    .meta({ title: "NetworkFactsResult" }),
+  z.strictObject({ ...networkFacts, unsupported: z.literal(true) }).meta({ title: "NetworkFactsUnsupported" }),
+  z.strictObject({ ...networkFacts, failed: z.literal(true) }).meta({ title: "NetworkFactsFailed" }),
+]);
+
 export const ProcessReply = z.xor([
   OutputReply,
   ActivityReply,
@@ -969,6 +992,8 @@ export const ProcessReply = z.xor([
   SaveOpenReply.meta({ title: "SaveOpenGroup" }),
   SaveWriteReply.meta({ title: "SaveWriteGroup" }),
   SaveCloseReply,
+  // Feature 027 contract Δ3.
+  NetworkFactsReply.meta({ title: "NetworkFactsGroup" }),
 ]);
 
 // ---- `mutation` frames (contract §6 "Recovery markers") ----
@@ -1094,12 +1119,25 @@ export type MarkerFailure = (typeof MARKER_FAILURES)[number];
 const started = { type: z.literal("started"), ...call };
 export const StartedReply = z.union([
   z.strictObject({ ...started, markerId: Identifier }).meta({ title: "StartedMarker" }),
-  z.strictObject({ ...started, busy: z.literal(true) }).meta({ title: "StartedBusy" }),
+  // Feature 027 contract Δ4: `yield` is a background fetch that did not yield within BACKGROUND_YIELD_MS.
+  z.strictObject({ ...started, busy: z.literal(true), reason: z.enum(["yield"]).optional() }).meta({ title: "StartedBusy" }),
   // `folder` is the `recovery` folder path.
   z.strictObject({ ...started, failure: z.enum(MARKER_FAILURES), folder: ChannelPath }).meta({ title: "StartedFailure" }),
   z.strictObject({ type: z.literal("started"), ...walkDeadline }).meta({ title: "StartedDeadline" }),
 ]);
 export const MutationReply = z.xor([StartedReply.meta({ title: "StartedGroup" }), Refused]);
+
+// ---- `signal` frames (feature 027 contract Δ3) ----
+
+// Data-model §1 under its contract field names.
+export const BACKGROUND_FETCH_FIELDS = { enabled: z.boolean(), minutes: z.int().min(BACKGROUND_MINUTES_MIN).max(BACKGROUND_MINUTES_MAX), remotes: z.enum(["default", "all"]) };
+// Shell to service only. A signal has no `callId` and gets no reply.
+export const ShellSignal = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("yield"), operationId: Identifier }).meta({ title: "YieldSignal" }),
+  z.strictObject({ type: z.literal("windowShown") }).meta({ title: "WindowShownSignal" }),
+  // Contract gap G3: the 003 `sshClient` goes with the setting.
+  z.strictObject({ type: z.literal("backgroundSettings"), ...BACKGROUND_FETCH_FIELDS, sshClient: z.enum(["git", "plink"]) }).meta({ title: "BackgroundSettingsSignal" }),
+]).meta({ title: "ShellSignal" });
 
 // ---- `trust` frames (contract §7 "Trust approval store", feature 004 contract Δ6) ----
 

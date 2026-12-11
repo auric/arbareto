@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 027 T011 (TypeScript part), T016, and the pure rules of T015, T024, and T035: contracts/operations.md Δ4, Δ5, Δ6, Δ7, data-model §2, §3, and §5, and research R3 to R5 and R8.
+// Feature 027 T011 (TypeScript part, with the Δ1 to Δ4 frames), T016, and the pure rules of T015, T024, and T035: contracts/operations.md Δ4, Δ5, Δ6, Δ7, data-model §2, §3, and §5, and research R3 to R5 and R8.
 // Every assertion names a code, a reason, a value, or an argv item. No assertion reads a message text.
 
 import { describe, expect, test } from "bun:test";
 import policyFile from "../../src/contracts/git-environment.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
-import { EnvironmentPolicy, StartedCall } from "../../src/contracts/channel";
-import { BACKGROUND_YIELD_MS } from "../../src/contracts/limits";
-import { createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, validMinutes, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
+import { EnvironmentPolicy, MutationReply, ProcessReply, ProcessRequest, ShellSignal, StartedCall } from "../../src/contracts/channel";
+import { BACKGROUND_PAUSE_REASONS, BACKGROUND_SKIP_REASONS, NativeFirstEnvelope, ServiceEvent, SyncSettingsResult, validateRequest } from "../../src/contracts/envelope";
+import { BACKGROUND_MINUTES_DEFAULT, BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, BACKGROUND_YIELD_MS } from "../../src/contracts/limits";
+import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
+import { createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, urlClass, validMinutes, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "../../src/git-service/background-fetch";
 import { backgroundFetchArgs, fetchArgs, remoteUrlArgs } from "../../src/git-service/sync-commands";
 import type { ConfigEntry } from "../../src/git-service/trust";
 import { printOrigin } from "../origin";
 
-for (const module of ["../../src/git-service/background-fetch.ts", "../../src/git-service/sync-commands.ts", "../../src/contracts/channel.ts", "../../src/contracts/git-environment.json"]) printOrigin(module, import.meta.dir);
+for (const module of ["../../src/git-service/background-fetch.ts", "../../src/git-service/sync-commands.ts", "../../src/contracts/channel.ts", "../../src/contracts/envelope.ts", "../../src/contracts/git-environment.json"]) printOrigin(module, import.meta.dir);
 
 type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null; preserve: string[] };
 const policies = policyFile.policies as Record<string, Policy>;
@@ -335,5 +337,108 @@ describe("data-model §2 schedule", () => {
     s.setTarget(null);
     await clock.advance(60 * MIN);
     expect(runs).toEqual([]);
+  });
+});
+
+// Contract Δ1 to Δ4 frames: the `signal` frame, the busy reason, `networkFacts`, `setBackgroundTarget`, `setBackgroundFetch`, and the event.
+describe("Δ1 to Δ4 frames and operations", () => {
+  const rid = crypto.randomUUID();
+  const envelope = (operation: string, payload: unknown) => ({ version: 1, sessionId: crypto.randomUUID(), requestId: crypto.randomUUID(), operation, payload });
+  const settings = { enabled: true, minutes: 15, remotes: "all", sshClient: "git" } as const;
+
+  test("setBackgroundTarget is forwarded, and setBackgroundFetch is answered by the shell", () => {
+    expect(OPERATIONS).toEqual(expect.arrayContaining(["setBackgroundTarget", "setBackgroundFetch"]));
+    expect(SHELL_ONLY).toContain("setBackgroundFetch");
+    expect(SHELL_ONLY).not.toContain("setBackgroundTarget");
+    for (const repositoryId of [rid, null]) {
+      expect(validateRequest(envelope("setBackgroundTarget", { repositoryId }), "renderer").ok).toBe(true);
+      expect(validateRequest(envelope("setBackgroundTarget", { repositoryId }), "service").ok).toBe(true);
+    }
+    for (const payload of [{}, { repositoryId: "r1" }, { repositoryId: rid, extra: 1 }]) expect(validateRequest(envelope("setBackgroundTarget", payload), "renderer")).toEqual({ ok: false, code: "INVALID_REQUEST" });
+    expect(validateRequest(envelope("setBackgroundFetch", { enabled: true, minutes: 15, remotes: "all" }), "service")).toEqual({ ok: false, code: "UNKNOWN_OPERATION" });
+  });
+
+  test("setBackgroundFetch takes minutes from 5 to 1,440 and the remotes `default` or `all`", () => {
+    const set = (payload: unknown) => NativeFirstEnvelope.safeParse(envelope("setBackgroundFetch", payload)).success;
+    for (const minutes of [BACKGROUND_MINUTES_MIN, BACKGROUND_MINUTES_DEFAULT, BACKGROUND_MINUTES_MAX]) for (const remotes of ["default", "all"]) expect(set({ enabled: false, minutes, remotes })).toBe(true);
+    for (const payload of [
+      { enabled: true, minutes: 4, remotes: "all" },
+      { enabled: true, minutes: 1_441, remotes: "all" },
+      { enabled: true, minutes: 5.5, remotes: "all" },
+      { enabled: true, minutes: 15, remotes: "origin" },
+      { enabled: "yes", minutes: 15, remotes: "all" },
+      { enabled: true, minutes: 15 },
+      { enabled: true, minutes: 15, remotes: "all", available: true },
+    ])
+      expect({ payload, valid: set(payload) }).toEqual({ payload, valid: false });
+  });
+
+  test("the settings result carries backgroundFetch with `available`", () => {
+    const base = { sshClient: "git", defaultPullAction: "pull", switchChoice: "keep", plinkPath: null, programs: [], remoteKeyFiles: [], defaultCloneFolder: null, lastCloneParent: null, spelling: { enabled: true, languages: [] } };
+    const fetch = { enabled: false, minutes: 15, remotes: "default", available: true };
+    expect(SyncSettingsResult.safeParse({ ...base, backgroundFetch: fetch }).success).toBe(true);
+    expect(SyncSettingsResult.safeParse(base).success).toBe(false);
+    for (const wrong of [{ ...fetch, available: undefined }, { ...fetch, minutes: 1_441 }, { ...fetch, sshClient: "git" }]) expect(SyncSettingsResult.safeParse({ ...base, backgroundFetch: wrong }).success).toBe(false);
+  });
+
+  test("each signal member is strict, and no signal carries a callId", () => {
+    for (const signal of [{ type: "yield", operationId: rid }, { type: "windowShown" }, { type: "backgroundSettings", ...settings }]) expect(ShellSignal.safeParse(signal).success).toBe(true);
+    for (const signal of [
+      { type: "yield" },
+      { type: "yield", operationId: rid, callId: rid },
+      { type: "windowShown", visible: true },
+      { type: "backgroundSettings", ...settings, minutes: 4 },
+      { type: "backgroundSettings", ...settings, sshClient: "putty" },
+      { type: "backgroundSettings", enabled: true, minutes: 15, remotes: "all" },
+      { type: "focus" },
+    ])
+      expect({ signal, valid: ShellSignal.safeParse(signal).success }).toEqual({ signal, valid: false });
+    // `BackgroundSettings` of the service is the signal without `type`.
+    const forwarded: BackgroundSettings = settings;
+    expect(ShellSignal.safeParse({ type: "backgroundSettings", ...forwarded }).success).toBe(true);
+  });
+
+  test("a busy `started` reply takes the reason `yield` only", () => {
+    const busy = { type: "started", callId: rid, busy: true };
+    expect(MutationReply.safeParse(busy).success).toBe(true);
+    expect(MutationReply.safeParse({ ...busy, reason: "yield" }).success).toBe(true);
+    for (const reason of ["other", "", null]) expect(MutationReply.safeParse({ ...busy, reason }).success).toBe(false);
+    expect(MutationReply.safeParse({ type: "started", callId: rid, markerId: rid, reason: "yield" }).success).toBe(false);
+  });
+
+  test("networkFacts carries only its callId, and its three replies are the data-model §5 forms", () => {
+    expect(ProcessRequest.safeParse({ type: "networkFacts", callId: rid }).success).toBe(true);
+    for (const extra of [{ repositoryId: rid }, { operationId: rid }]) expect(ProcessRequest.safeParse({ type: "networkFacts", callId: rid, ...extra }).success).toBe(false);
+    const facts: NetworkFacts[] = [
+      { profile: true, costType: "unrestricted", roaming: false, overDataLimit: false, backgroundRestricted: false, visible: true, minimized: false },
+      { profile: false, costType: "unknown", roaming: false, overDataLimit: false, backgroundRestricted: false, visible: false, minimized: true },
+      { unsupported: true },
+      { failed: true },
+    ];
+    for (const f of facts) expect(ProcessReply.safeParse({ type: "networkFacts", callId: rid, ...f }).success).toBe(true);
+    for (const f of [{ ...facts[0], costType: "metered" }, { ...facts[0], visible: undefined }, { unsupported: false }, { failed: true, unsupported: true }, {}])
+      expect({ f, valid: ProcessReply.safeParse({ type: "networkFacts", callId: rid, ...f }).success }).toEqual({ f, valid: false });
+  });
+
+  test("the backgroundFetch event takes the data-model §4 fields", () => {
+    const at = "2026-12-11T10:00:00.000Z";
+    const event = { type: "backgroundFetch", repositoryId: rid, at, outcome: "skipped", remote: "origin", reason: "helper", value: "manager" };
+    expect(ServiceEvent.safeParse(event).success).toBe(true);
+    expect(ServiceEvent.safeParse({ type: "backgroundFetch", repositoryId: rid, at, outcome: "fetched", remote: "origin", changed: 2, exitCode: 0, output: "x\n" }).success).toBe(true);
+    for (const outcome of ["running", "fetched", "failed", "stopped", "skipped", "paused"]) expect(ServiceEvent.safeParse({ type: "backgroundFetch", repositoryId: rid, at, outcome }).success).toBe(true);
+    for (const wrong of [
+      { ...event, type: "progress" },
+      { ...event, outcome: "silent" },
+      { ...event, reason: "hidden-window" },
+      { ...event, changed: -1 },
+      { ...event, changed: 1.5 },
+      { ...event, at: "yesterday" },
+      { ...event, output: "x\n".repeat(101) },
+      { ...event, extra: 1 },
+    ])
+      expect({ wrong, valid: ServiceEvent.safeParse(wrong).success }).toEqual({ wrong, valid: false });
+    // Each service result reason is a contract reason.
+    const reasons: BackgroundResult["reason"][] = [...BACKGROUND_SKIP_REASONS, ...BACKGROUND_PAUSE_REASONS];
+    expect(reasons.length).toBe(13);
   });
 });

@@ -68,7 +68,7 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 - `git remote add`, `set-url`, `git config set`, and `git config unset` start no hook, no filter, and no transport (builtin/remote.c, builtin/config.c). So these changes need no trust prompt under 004 FR-069.
 - `git remote rename` and `git remote remove` update references, so Git runs the `reference-transaction` hook (githooks(5)). A probe on Git 2.56.0.windows.2 confirmed it: the hook got `preparing`, `aborted`, `prepared`, `committed` for each command, and nothing for `remote add`, `remote set-url`, or `config set`. So Rename and Remove need the 004 `workbench` trust class. The service decides the class from the change kind. T012 checks this with a hook fixture.
-- A URL that selects a remote helper becomes a repository program for later network actions (003 FR-009, `selectsHelper`). The approval holds no program digest (004 FR-071). So in a trusted repository a new helper URL runs at the next fetch without a prompt. The review names the program before the change, and the user typed the URL. This is a default for the user (plan.md D4).
+- A URL that selects a remote helper becomes a repository program for later network actions (003 FR-009, `selectsHelper`). The approval holds no program digest (004 FR-071). So in a trusted repository a new helper URL runs at the next fetch without a prompt. The review names the program before the change, and the user typed the URL. This is a default for the user (plan.md D4), approved by the user 2026-12-11 (plan.md Q2).
 - The Prune check is a fetch. It asks for trust under 004 FR-069 like 003 Fetch. The apply step runs the `reference-transaction` hook and follows the same rule.
 
 ## R7. PuTTY key file entries

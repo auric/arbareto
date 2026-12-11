@@ -22,7 +22,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 
 **Project Type**: Desktop app (Tauri shell, Bun Git service, React frontend).
 
-**Performance Goals**: spec SC-008.
+**Performance Goals**: spec SC-008. Budgets approved by the user 2026-12-11.
 
 **Constraints**: No heuristics. No raw URL outside the service. No network for Add and Change URL.
 
@@ -61,6 +61,8 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **Q1**: Refuse a password in a URL (default), or store it as Git does? Recommended: refuse. Git itself warns about it (`transfer.credentialsInUrl`).
 - **Q2**: A new remote helper URL in a trusted repository runs at the next fetch without a new trust prompt (004 FR-071). Keep that (default), or ask again? Recommended: keep; the review names the program.
 - **Q3**: Placement as a Settings page (default) or a separate docked panel? Recommended: Settings page; the mockup review decides.
+- User decision 2026-12-11: approved as stated: Q1 (refuse), Q2 (keep), Q3 (Settings page). The mockup review (T002) still decides the final layout.
+- User decision 2026-12-11: approved as stated: the spec SC-008 budgets.
 
 ## Visible texts (ASD-STE100)
 

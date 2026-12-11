@@ -42,6 +42,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): the mockup boards do not exist.
 - [ ] T002 [WP1, user] Batched user review of T001 together with the other 016 to 024 boards. Record the decisions and the answers to plan.md Q1 to Q3 in spec.md Clarifications and plan.md. Run `/speckit-analyze` after any tasks.md edit. Gate for T003 to T024.
   - Open (2026-12-11): needs the user review. The service code of T003 to T018 exists before this gate.
+  - Decided (2026-12-11): the user approved Q1 to Q3 and the SC-008 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T001 mockup review is still open.
 
 ## Phase 2: Contracts (WP2)
 

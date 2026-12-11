@@ -33,7 +33,7 @@ Five facts drive the design (research.md R2 to R4):
 
 **Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
 
-**Performance Goals**: "Budgets" below. They are proposals until the user fixes them in task T003, before any measurement (constitution VII).
+**Performance Goals**: "Budgets" below. They are proposals until the user fixes them in task T003, before any measurement (constitution VII). The user approved them as stated on 2026-12-11.
 
 **Constraints**: No read writes the repository index, a ref, a working file, or the configuration (spec FR-005). No read runs textconv, an external diff, or a hook. The renderer sends option values, commit IDs, and full ref names; the service validates each.
 
@@ -221,7 +221,9 @@ Mockup needed for each board. Light, dark, and forced-colors themes; compact and
 - **M6 Branch menu**: the new item, on a local branch, a remote-tracking branch, the current branch, and a detached HEAD.
 - **M7 Comparison pane**: two commits, branch with HEAD, working tree with CMP_UNTRACKED, same commit, reading with Cancel, list at its bound, missing object, an index-write refusal, and the constrained window profile ("Changes" tab).
 
-## Budgets (proposals; the user fixes them in T003)
+## Budgets (approved by the user 2026-12-11)
+
+User decision 2026-12-11: approved as stated: B1 to B7. The B5 fixture name is not fixed yet.
 
 Measured on the packaged build on the reference PC, cold and warm. B1 to B5 record CPU and complete process-tree memory by the 002 rule. B6 records input latency and UI stalls (constitution VII).
 
@@ -237,13 +239,14 @@ Measured on the packaged build on the reference PC, cold and warm. B1 to B5 reco
 
 ## Open items and product questions
 
-Defaults chosen by the orchestrator, 2026-12-10, open for the user (spec Clarifications):
+Defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11 (spec Clarifications):
 - Q1: Hunk and line actions only in the default view (recommended), or also with other context counts after a later qualification.
 - Q2: Options persist across restarts (recommended), or reset per session.
 - Q3: Two commits through the mark flow (recommended), or Ctrl+click multi-select in the History list.
 - Q4: Branch comparison as two trees (recommended), or also a merge-base option.
 - Q5: No keys for the options (recommended), or keys after a key and IME review.
 - Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
+- User decision 2026-12-11: approved as stated: Q1, Q2, Q3, Q4, Q5. Q6 stays open; a probe is pending.
 
 ## Phases
 

@@ -44,8 +44,10 @@ description: "Task list for the Diff View Options and Comparisons feature"
   - Open 2026-12-11: the notes in the earlier specs are not written. No queue test covers this task.
 - [ ] T003 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Present the product questions Q1 to Q6 of plan.md "Open items" with the recommended answers. Record the fixed budgets in plan.md "Budgets" and spec.md SC-007, the answers in spec.md Clarifications, and the dates in research.md R7. No measurement runs before this task. Depends on T001. Blocks T010 and T030.
   - Open 2026-12-11: needs a user decision.
+  - Decided 2026-12-11: the user approved budgets B1 to B7 and Q1 to Q5 as stated (research.md R7). Q6 (gap G5) stays open, so T003 stays open. The B5 fixture name is not fixed yet.
 - [ ] T004 Build the mockup through the `arbareto-ux` skill on the canvas of 012 to 015: boards M1 to M7 of plan.md "Mockup boards", with the D9 texts, in the light, dark, and forced-colors themes and both densities. Use only sample data that is marked as sample. Present it in the batched user review with the spec.md Clarifications defaults; name the defaults that differ from Git Extensions (research.md R1). Record the answers in spec.md Clarifications and plan.md D9. Depends on T001. Blocks WP4 and WP5.
   - Open 2026-12-11: needs the mockup and the user review.
+  - Decided 2026-12-11: the user approved the spec.md Clarifications defaults as stated. The mockup approval stays open.
 - [x] T005 Run `/speckit-analyze` for 016 with `SPECIFY_FEATURE_DIRECTORY=specs/016-diff-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding in the 016 documents. Depends on T001. Done 2026-12-10, inline with T001, with `.specify/feature.json` selecting 016: 1 CRITICAL and 6 HIGH fixed; the second pass found none (research.md R7). Rerun after T002 to T004 change the documents.
 
 ### Probes (write first; no implementation)
@@ -149,10 +151,12 @@ description: "Task list for the Diff View Options and Comparisons feature"
 
 - [ ] T030 Budget gate: check that research.md R7 holds the T003 approval and that spec.md SC-007 and plan.md "Budgets" hold the fixed values. When any is missing, stop and report. Depends on T003 and T029.
   - Open 2026-12-11: needs T003 and a packaged build.
+  - Decided 2026-12-11: research.md R7 holds the budget approval (B1 to B7). The B5 fixture name is not fixed yet.
 - [ ] T031 [P] [US1] [US2] [US3] [US4] [US5] Write `tests/windows/diff-options-packaged.test.ts` through `findInstalledApp(readAppFolder)`, CDP, and UIA: each option by pointer and keyboard; S, U, and R in a non-default view arrive and show the reason with no change (index digest); the commit menu group by right click, Shift+F10, and the Menu key; the branch item; the comparison pane for each kind; text sizes 150% and 225%; 4.5:1 text contrast through `tests/windows/contrast.ts` and the CDP `forced-colors` emulation (SC-008); record "Windows contrast theme: unverified" in research.md R7 unless the user runs one. Check the installed app's uninstall entry and `arbareto.exe` SHA-256 before and after. Depends on T030.
   - Open 2026-12-11: needs a packaged build (`tests/windows`).
 - [ ] T032 [P] Write `tests/windows/diff-options-perf.test.ts` with the T003 budgets B1 to B7, cold and warm (B7 next to Git Extensions 7.2.1 under the 001 SC-015 conditions); for B1 to B5, CPU and complete process-tree memory by the 002 rule; for B6, input latency and UI stalls. Record the results in research.md R7. Depends on T030.
   - Open 2026-12-11: needs a packaged build and the T003 budgets.
+  - Decided 2026-12-11: the user approved budgets B1 to B7 as stated. The packaged build is still needed.
 
 ---
 

@@ -1127,6 +1127,7 @@ mod tests {
                 kind: "commit",
                 worktree_root: &fixture.path("repo"),
                 common_directory: &common,
+                background: false,
             },
             markers.epoch(),
             &identity,

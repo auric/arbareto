@@ -1516,13 +1516,19 @@ pub mod reply {
         }))
     }
 
-    pub fn started_busy(call_id: &str) -> Value {
+    /// Feature 027 contract Δ4: reason `yield` after a yield wait of `BACKGROUND_YIELD_MS`.
+    pub fn started_busy(call_id: &str, reason: Option<m::StartedBusyReason>) -> Value {
         encode(m::MutationReply::StartedGroup(m::StartedGroup::Busy {
             busy: true,
             call_id: field(call_id),
-            reason: None,
+            reason,
             type_: "started".into(),
         }))
+    }
+
+    /// Feature 027 contract Δ4: the `yield` signal with the `operationId` of the background fetch.
+    pub fn yield_signal(operation_id: &str) -> Value {
+        json!({ "type": "yield", "operationId": operation_id })
     }
 
     /// Feature 027 contract Δ2 and Δ3: the `backgroundSettings` signal. `remotes` and `ssh_client` are contract enum texts.
@@ -2231,8 +2237,19 @@ mod tests {
                 json!({ "type": "started", "callId": call, "markerId": other }),
             ),
             (
-                reply::started_busy(call),
+                reply::started_busy(call, None),
                 json!({ "type": "started", "callId": call, "busy": true }),
+            ),
+            (
+                reply::started_busy(
+                    "0f0f0f0f-0000-4000-8000-000000000003",
+                    Some(mutation_reply::StartedBusyReason::Yield),
+                ),
+                vector("background-started-reply-busy-yield.json"),
+            ),
+            (
+                reply::yield_signal("0f0f0f0f-0000-4000-8000-000000000004"),
+                vector("background-signal-yield.json"),
             ),
             (
                 reply::background_settings(true, 15, "all", "plink"),
@@ -2295,6 +2312,8 @@ mod tests {
             let built = reply::background_settings(enabled, minutes, remotes, client);
             assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
         }
+        let built = reply::yield_signal(call);
+        assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
         assert_eq!(deadline("identity"), vector("identity-reply-deadline.json"));
         for (built, expected) in cases {
             assert!(

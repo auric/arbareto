@@ -10,16 +10,17 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::macros::format_description;
 use windows::Win32::Foundation::{
-    CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_ABANDONED, WAIT_ABANDONED_0,
+    WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::Cryptography::{
     BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom, BCryptHash,
@@ -28,13 +29,18 @@ use windows::Win32::Storage::FileSystem::{
     DELETE, FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FILE_SHARE_READ, FileDispositionInfo,
     FileRenameInfo, SetFileInformationByHandle,
 };
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+use windows::Win32::System::SystemServices::MAXIMUM_WAIT_OBJECTS;
+use windows::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, INFINITE, ReleaseMutex, SetEvent, WaitForMultipleObjects,
+    WaitForSingleObject,
+};
 use windows::core::HSTRING;
 
 use crate::bootstrap::{Identity, PhysicalIdentity};
+use crate::fetch_yield;
 use crate::file_facts::is_wsl_path;
-use crate::process_requests::{VERSION_BYTES, is_identifier, path};
-use crate::schema::mutation_reply::StartedFailureFailure;
+use crate::process_requests::{Owned as OwnedHandle, VERSION_BYTES, is_identifier, path};
+use crate::schema::mutation_reply::{StartedBusyReason, StartedFailureFailure};
 use crate::schema::{self, reply};
 use crate::wsl::WslIdentity;
 
@@ -92,6 +98,7 @@ pub struct BackgroundFetch {
 pub const BACKGROUND_MINUTES_MIN: u32 = 5;
 pub const BACKGROUND_MINUTES_MAX: u32 = 1_440;
 pub const BACKGROUND_MINUTES_DEFAULT: u32 = 15;
+pub const BACKGROUND_YIELD_MS: u32 = 5_000;
 
 impl Default for BackgroundFetch {
     fn default() -> BackgroundFetch {
@@ -1397,6 +1404,8 @@ pub struct Started<'a> {
     pub kind: &'a str,
     pub worktree_root: &'a Path,
     pub common_directory: &'a Path,
+    /// Feature 027 contract Δ4: a background fetch. Only it creates the yield event, and it never sets one.
+    pub background: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -1406,7 +1415,8 @@ pub enum StartedReply {
         marker_id: String,
         identity: PhysicalIdentity,
     },
-    Busy,
+    /// Feature 027 contract Δ4: reason `yield` after a yield wait of `BACKGROUND_YIELD_MS`.
+    Busy { reason: Option<StartedBusyReason> },
     /// `folder` is the `recovery` folder.
     Failure {
         failure: StartedFailureFailure,
@@ -1418,7 +1428,7 @@ impl StartedReply {
     pub fn reply(&self, call_id: &str) -> Value {
         match self {
             StartedReply::Marker { marker_id, .. } => reply::started_marker(call_id, marker_id),
-            StartedReply::Busy => reply::started_busy(call_id),
+            StartedReply::Busy { reason } => reply::started_busy(call_id, *reason),
             StartedReply::Failure { failure, folder } => {
                 reply::started_failure(call_id, *failure, &folder.to_string_lossy())
             }
@@ -1438,15 +1448,19 @@ pub struct Scan {
 
 /// The name `Local\Arbareto-mutation-<SHA-256 of the identity>` (contract §6 "Recovery markers").
 pub fn mutex_name(identity: &PhysicalIdentity) -> String {
-    format!(
-        "Local\\Arbareto-mutation-{}",
-        hex(&sha256(identity.text().as_bytes()))
-    )
+    format!("Local\\Arbareto-mutation-{}", mutex_suffix(identity))
+}
+
+/// Feature 027 contract Δ4: the yield event name takes this suffix of the mutex name.
+fn mutex_suffix(identity: &PhysicalIdentity) -> String {
+    hex(&sha256(identity.text().as_bytes()))
 }
 
 enum Taken {
     Yes,
     Busy,
+    /// Feature 027 contract Δ4: the background fetch of another instance kept the mutex for the whole yield wait.
+    YieldTimeout,
     Failed,
 }
 
@@ -1454,76 +1468,302 @@ enum Command {
     Take {
         operation_id: String,
         name: String,
+        /// Feature 027 contract Δ4: the name of the yield event.
+        event: String,
+        background: bool,
         reply: Sender<Taken>,
     },
-    /// `None` releases every held mutex.
+    /// `None` releases every held mutex and fails every yield wait.
     Release {
         operation_id: Option<String>,
         done: Sender<()>,
     },
 }
 
-/// A Windows mutex belongs to the thread that takes it, so this one thread takes and releases every mutex.
-fn mutex_thread(commands: Receiver<Command>) {
-    let mut held: HashMap<String, (String, HANDLE)> = HashMap::new();
-    for command in commands {
+/// Feature 027 contract Δ4: gets the `operationId` of the background fetch whose yield event another instance set.
+/// It runs on the mutex thread, so it must not wait on the markers.
+pub type YieldSink = Box<dyn Fn(&str) + Send + Sync>;
+
+/// A mutex that the mutex thread owns.
+struct Held {
+    name: String,
+    mutex: HANDLE,
+    /// Feature 027 contract Δ4: the yield event of a background fetch. It closes after the mutex release.
+    event: Option<OwnedHandle>,
+    /// True until the yield event fires once.
+    watched: bool,
+}
+
+/// Feature 027 contract Δ4: a user take that set the yield event of another instance and now waits for the mutex.
+struct Waiting {
+    operation_id: String,
+    name: String,
+    mutex: HANDLE,
+    until: Instant,
+    reply: Sender<Taken>,
+}
+
+/// The state of the mutex thread.
+struct Mutexes {
+    held: HashMap<String, Held>,
+    waiting: Vec<Waiting>,
+    yielded: Arc<OnceLock<YieldSink>>,
+    yield_wait: Duration,
+}
+
+impl Mutexes {
+    fn command(&mut self, command: Command) {
         match command {
             Command::Take {
                 operation_id,
                 name,
+                event,
+                background,
                 reply,
-            } => {
-                // This thread owns a held mutex already, and a second wait would succeed at once.
-                let taken = if held.contains_key(&operation_id)
-                    || held.values().any(|(held_name, _)| *held_name == name)
-                {
-                    Taken::Busy
-                } else {
-                    take_mutex(&name).map_or(Taken::Failed, |handle| match handle {
-                        Some(handle) => {
-                            held.insert(operation_id, (name, handle));
-                            Taken::Yes
-                        }
-                        None => Taken::Busy,
-                    })
-                };
-                let _ = reply.send(taken);
-            }
+            } => self.take(operation_id, name, &event, background, reply),
             Command::Release { operation_id, done } => {
-                let released: Vec<String> = match operation_id {
-                    Some(operation_id) => vec![operation_id],
-                    None => held.keys().cloned().collect(),
-                };
-                for operation_id in released {
-                    if let Some((_, handle)) = held.remove(&operation_id) {
-                        release_mutex(handle);
-                    }
-                }
+                self.release(operation_id);
                 let _ = done.send(());
             }
         }
     }
-    for (_, handle) in held.into_values() {
-        release_mutex(handle);
+
+    /// One wait covers the wake event, each waiting mutex, and each watched yield event.
+    fn room(&self) -> bool {
+        let watched = self.held.values().filter(|held| held.watched).count();
+        1 + self.waiting.len() + watched < MAXIMUM_WAIT_OBJECTS as usize
     }
+
+    fn take(
+        &mut self,
+        operation_id: String,
+        name: String,
+        event: &str,
+        background: bool,
+        reply: Sender<Taken>,
+    ) {
+        // This thread owns a held mutex already, and a second wait would succeed at once.
+        let held = self.held.contains_key(&operation_id)
+            || self.held.values().any(|held| held.name == name)
+            || self
+                .waiting
+                .iter()
+                .any(|waiting| waiting.operation_id == operation_id || waiting.name == name);
+        let taken = if held {
+            Taken::Busy
+        } else if background {
+            // Contract Δ4: the event comes before the take. A failed take drops the event, so it closes.
+            match self.room().then(|| fetch_yield::create(event)).flatten() {
+                None => Taken::Failed,
+                Some(event) => match take_mutex(&name) {
+                    Ok(Some(mutex)) => {
+                        self.hold(operation_id, name, mutex, Some(event));
+                        Taken::Yes
+                    }
+                    Ok(None) => Taken::Busy,
+                    Err(()) => Taken::Failed,
+                },
+            }
+        } else {
+            match open_mutex(&name) {
+                Err(()) => Taken::Failed,
+                Ok(mutex) => match try_take(mutex) {
+                    Ok(true) => {
+                        self.hold(operation_id, name, mutex, None);
+                        Taken::Yes
+                    }
+                    Ok(false) => {
+                        // Contract Δ4: only a background fetch keeps the event open. Without it, a user mutation holds the mutex.
+                        if self.room() && fetch_yield::set(event) {
+                            let until = Instant::now() + self.yield_wait;
+                            self.waiting.push(Waiting {
+                                operation_id,
+                                name,
+                                mutex,
+                                until,
+                                reply,
+                            });
+                            return;
+                        }
+                        close_handle(mutex);
+                        Taken::Busy
+                    }
+                    Err(()) => {
+                        close_handle(mutex);
+                        Taken::Failed
+                    }
+                },
+            }
+        };
+        let _ = reply.send(taken);
+    }
+
+    fn hold(
+        &mut self,
+        operation_id: String,
+        name: String,
+        mutex: HANDLE,
+        event: Option<OwnedHandle>,
+    ) {
+        let watched = event.is_some();
+        let held = Held {
+            name,
+            mutex,
+            event,
+            watched,
+        };
+        self.held.insert(operation_id, held);
+    }
+
+    fn release(&mut self, operation_id: Option<String>) {
+        let released: Vec<String> = match operation_id {
+            Some(operation_id) => vec![operation_id],
+            None => {
+                self.fail_waiting();
+                self.held.keys().cloned().collect()
+            }
+        };
+        for operation_id in released {
+            if let Some(held) = self.held.remove(&operation_id) {
+                // Contract Δ4: the mutex release comes before the event close.
+                release_mutex(held.mutex);
+                drop(held.event);
+            }
+        }
+    }
+
+    fn fail_waiting(&mut self) {
+        for waiting in self.waiting.drain(..) {
+            close_handle(waiting.mutex);
+            let _ = waiting.reply.send(Taken::Failed);
+        }
+    }
+
+    /// One wait for the wake event, a waiting mutex, a watched yield event, or the end of the next yield wait.
+    /// False when the wait fails.
+    fn wait(&mut self, wake: HANDLE) -> bool {
+        let now = Instant::now();
+        let (expired, waiting) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|waiting| waiting.until <= now);
+        self.waiting = waiting;
+        for waiting in expired {
+            close_handle(waiting.mutex);
+            let _ = waiting.reply.send(Taken::YieldTimeout);
+        }
+        let watched: Vec<(String, HANDLE)> = self
+            .held
+            .iter()
+            .filter(|(_, held)| held.watched)
+            .filter_map(|(id, held)| held.event.as_ref().map(|event| (id.clone(), event.0)))
+            .collect();
+        let mut handles = vec![wake];
+        handles.extend(self.waiting.iter().map(|waiting| waiting.mutex));
+        handles.extend(watched.iter().map(|(_, event)| *event));
+        // Each `until` lies after `now`, so the rounded-up time-out is at least 1 ms. Only the expiry above replies `YieldTimeout`.
+        let timeout = self
+            .waiting
+            .iter()
+            .map(|waiting| waiting.until)
+            .min()
+            .map_or(INFINITE, |until| {
+                let left = until
+                    .saturating_duration_since(now)
+                    .as_micros()
+                    .div_ceil(1_000);
+                u32::try_from(left).unwrap_or(INFINITE - 1)
+            });
+        // SAFETY: each handle stays open until the wait returns, and no handle repeats.
+        let woke = unsafe { WaitForMultipleObjects(&handles, false, timeout) };
+        let count = handles.len() as u32;
+        // Only a mutex gives `WAIT_ABANDONED_0 + n`, and an abandoned mutex counts as taken.
+        let index = [WAIT_OBJECT_0, WAIT_ABANDONED_0]
+            .into_iter()
+            .find_map(|base| woke.0.checked_sub(base.0).filter(|n| *n < count));
+        match index.map(|n| n as usize) {
+            Some(0) => {}
+            Some(n) if n <= self.waiting.len() => {
+                let waiting = self.waiting.remove(n - 1);
+                self.hold(waiting.operation_id, waiting.name, waiting.mutex, None);
+                let _ = waiting.reply.send(Taken::Yes);
+            }
+            Some(n) => {
+                let operation_id = &watched[n - 1 - self.waiting.len()].0;
+                // A manual-reset event stays set, so the wait drops it after one `yield`.
+                if let Some(held) = self.held.get_mut(operation_id) {
+                    held.watched = false;
+                }
+                if let Some(yielded) = self.yielded.get() {
+                    yielded(operation_id);
+                }
+            }
+            None => return woke == WAIT_TIMEOUT,
+        }
+        true
+    }
+}
+
+/// A Windows mutex belongs to the thread that takes it, so this one thread takes and releases every mutex.
+/// Feature 027 contract Δ4: its one wait also covers the yield waits and the yield events, so no command waits behind a yield.
+fn mutex_thread(commands: Receiver<Command>, wake: Arc<OwnedHandle>, mut mutexes: Mutexes) {
+    loop {
+        let command = match commands.try_recv() {
+            Ok(command) => command,
+            Err(TryRecvError::Empty) => {
+                if mutexes.wait(wake.0) {
+                    continue;
+                }
+                // A failed wait takes nothing. The waits and the watches end, and the next command wakes the thread.
+                mutexes.fail_waiting();
+                mutexes
+                    .held
+                    .values_mut()
+                    .for_each(|held| held.watched = false);
+                match commands.recv() {
+                    Ok(command) => command,
+                    Err(_) => break,
+                }
+            }
+            Err(TryRecvError::Disconnected) => break,
+        };
+        mutexes.command(command);
+    }
+    mutexes.release(None);
 }
 
 /// Takes the named mutex without waiting. `WAIT_ABANDONED` counts as taken. `Ok(None)` means that another owner holds it.
 pub(crate) fn take_mutex(name: &str) -> Result<Option<HANDLE>, ()> {
+    let handle = open_mutex(name)?;
+    match try_take(handle) {
+        Ok(true) => Ok(Some(handle)),
+        taken => {
+            close_handle(handle);
+            taken.map(|_| None)
+        }
+    }
+}
+
+fn open_mutex(name: &str) -> Result<HANDLE, ()> {
     // SAFETY: the name is a live HSTRING for the call.
-    let handle = unsafe { CreateMutexW(None, false, &HSTRING::from(name)) }.map_err(drop)?;
+    unsafe { CreateMutexW(None, false, &HSTRING::from(name)) }.map_err(drop)
+}
+
+/// A wait without a time-out. `WAIT_ABANDONED` counts as taken. `Ok(false)` means that another owner holds the mutex.
+fn try_take(handle: HANDLE) -> Result<bool, ()> {
     // SAFETY: `handle` is a live mutex handle.
     let wait = unsafe { WaitForSingleObject(handle, 0) };
     if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
-        return Ok(Some(handle));
-    }
-    // SAFETY: `handle` is live, and this thread does not own the mutex.
-    let _ = unsafe { CloseHandle(handle) };
-    if wait == WAIT_TIMEOUT {
-        Ok(None)
+        Ok(true)
+    } else if wait == WAIT_TIMEOUT {
+        Ok(false)
     } else {
         Err(())
     }
+}
+
+fn close_handle(handle: HANDLE) {
+    // SAFETY: the caller owns `handle`, and this thread does not own the mutex.
+    let _ = unsafe { CloseHandle(handle) };
 }
 
 pub(crate) fn release_mutex(handle: HANDLE) {
@@ -1553,15 +1793,42 @@ pub struct Markers {
     state: Mutex<MarkerState>,
     /// The count of service exits. A `started` of an older epoch takes no mutex. Its lock orders each take before or after a release of every mutex.
     epoch: Mutex<u64>,
-    mutexes: Option<Sender<Command>>,
+    /// The command queue of the mutex thread and its wake event. Each queued command sets the event.
+    mutexes: Option<(Sender<Command>, Arc<OwnedHandle>)>,
+    yielded: Arc<OnceLock<YieldSink>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Markers {
     /// Creates the folder when it is absent.
     pub fn open(folder: &Path) -> Markers {
+        Markers::open_with(folder, Duration::from_millis(BACKGROUND_YIELD_MS.into()))
+    }
+
+    /// `yield_wait` bounds each yield wait (contract Δ4). Tests pass a shorter bound.
+    fn open_with(folder: &Path, yield_wait: Duration) -> Markers {
         let _ = std::fs::create_dir_all(folder);
-        let (sender, receiver) = mpsc::channel();
+        let yielded: Arc<OnceLock<YieldSink>> = Arc::default();
+        // SAFETY: an auto-reset event without a name and without security attributes.
+        let wake = unsafe { CreateEventW(None, false, false, None) }.ok();
+        // Without the wake event, no mutex thread runs, and each take fails.
+        let (mutexes, thread) = match wake.map(|wake| Arc::new(OwnedHandle(wake))) {
+            Some(wake) => {
+                let (sender, receiver) = mpsc::channel();
+                let (thread_wake, yielded) = (Arc::clone(&wake), Arc::clone(&yielded));
+                let thread = std::thread::spawn(move || {
+                    let mutexes = Mutexes {
+                        held: HashMap::new(),
+                        waiting: Vec::new(),
+                        yielded,
+                        yield_wait,
+                    };
+                    mutex_thread(receiver, thread_wake, mutexes)
+                });
+                (Some((sender, wake)), Some(thread))
+            }
+            None => (None, None),
+        };
         Markers {
             folder: folder.to_path_buf(),
             state: Mutex::new(MarkerState {
@@ -1570,33 +1837,34 @@ impl Markers {
                 fault: None,
             }),
             epoch: Mutex::new(0),
-            mutexes: Some(sender),
-            thread: Some(std::thread::spawn(move || mutex_thread(receiver))),
+            mutexes,
+            yielded,
+            thread,
         }
     }
 
-    fn take(&self, operation_id: &str, name: String) -> Taken {
-        let (reply, taken) = mpsc::channel();
-        let command = Command::Take {
-            operation_id: operation_id.to_string(),
-            name,
-            reply,
-        };
-        match self.mutexes.as_ref().map(|mutexes| mutexes.send(command)) {
-            Some(Ok(())) => taken.recv().unwrap_or(Taken::Failed),
-            _ => Taken::Failed,
+    /// Feature 027 contract Δ4: the sink of the `yield` signal. Only the first call sets it.
+    pub fn set_yield(&self, yielded: YieldSink) {
+        let _ = self.yielded.set(yielded);
+    }
+
+    /// Queues one command. Without a mutex thread, the command drops, and its reply channel closes.
+    fn send(&self, command: Command) {
+        if let Some((sender, wake)) = &self.mutexes
+            && sender.send(command).is_ok()
+        {
+            // SAFETY: `wake` stays open while its Arc lives.
+            let _ = unsafe { SetEvent(wake.0) };
         }
     }
 
     fn release(&self, operation_id: Option<&str>) {
         let (done, released) = mpsc::channel();
-        let command = Command::Release {
+        self.send(Command::Release {
             operation_id: operation_id.map(str::to_string),
             done,
-        };
-        if let Some(Ok(())) = self.mutexes.as_ref().map(|mutexes| mutexes.send(command)) {
-            let _ = released.recv();
-        }
+        });
+        let _ = released.recv();
     }
 
     /// The epoch of the current service session.
@@ -1617,17 +1885,30 @@ impl Markers {
         let Some(identity) = read(request.common_directory) else {
             return failure(StartedFailureFailure::Other);
         };
-        let taken = {
+        let (reply, taken) = mpsc::channel();
+        {
             let current = lock(&self.epoch);
             // A service exit came after the frame read. Its release of every mutex ran, so a take now would stay held.
             if *current != epoch {
                 return failure(StartedFailureFailure::Other);
             }
-            self.take(request.operation_id, mutex_name(&identity))
-        };
-        match taken {
+            self.send(Command::Take {
+                operation_id: request.operation_id.to_string(),
+                name: mutex_name(&identity),
+                event: fetch_yield::event_name(&mutex_suffix(&identity)),
+                background: request.background,
+                reply,
+            });
+        }
+        // Feature 027 contract Δ4: a yield wait lasts up to `BACKGROUND_YIELD_MS`, so the epoch lock stays free during it.
+        match taken.recv().unwrap_or(Taken::Failed) {
             Taken::Yes => {}
-            Taken::Busy => return StartedReply::Busy,
+            Taken::Busy => return StartedReply::Busy { reason: None },
+            Taken::YieldTimeout => {
+                return StartedReply::Busy {
+                    reason: Some(StartedBusyReason::Yield),
+                };
+            }
             Taken::Failed => return failure(StartedFailureFailure::Other),
         }
         match self.write(request, identity.clone()) {
@@ -1674,9 +1955,16 @@ impl Markers {
 
     /// Releases every mutex after a service exit, when the operation Jobs close. The marker files stay.
     pub fn service_exited(&self) {
-        let mut epoch = lock(&self.epoch);
-        *epoch += 1;
-        self.release(None);
+        let (done, released) = mpsc::channel();
+        {
+            let mut epoch = lock(&self.epoch);
+            *epoch += 1;
+            self.send(Command::Release {
+                operation_id: None,
+                done,
+            });
+        }
+        let _ = released.recv();
     }
 
     /// Deletes the marker file.
@@ -1831,8 +2119,12 @@ impl Markers {
 
 impl Drop for Markers {
     fn drop(&mut self) {
-        // The closed channel ends the mutex thread, and the thread releases each held mutex.
-        self.mutexes.take();
+        // The closed queue ends the mutex thread. The thread releases each held mutex and fails each yield wait.
+        if let Some((sender, wake)) = self.mutexes.take() {
+            drop(sender);
+            // SAFETY: `wake` stays open while its Arc lives.
+            let _ = unsafe { SetEvent(wake.0) };
+        }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -2197,6 +2489,22 @@ mod tests {
                     let mut line = String::new();
                     let _ = std::io::stdin().lock().read_line(&mut line);
                 }
+            }
+            // holder <mutex> <event>: a background holder of feature 027 contract Δ4. A set event ends it without a release.
+            "holder" => {
+                let event = fetch_yield::create(&args[1]).expect("event");
+                let taken = take(&args[0]).is_some();
+                print_line(&format!("HOLDER {}", if taken { "taken" } else { "busy" }));
+                // SAFETY: `event` stays open for the call.
+                let wait = unsafe { WaitForSingleObject(event.0, WAIT.as_millis() as u32) };
+                print_line(&format!(
+                    "HOLDER {}",
+                    if wait == WAIT_OBJECT_0 {
+                        "set"
+                    } else {
+                        "timeout"
+                    }
+                ));
             }
             // file <path>: opens the file without sharing and holds it.
             "file" => {
@@ -3507,6 +3815,7 @@ mod tests {
             kind: "commit",
             worktree_root: &repository.worktree,
             common_directory: &repository.common,
+            background: false,
         }
     }
 
@@ -3642,7 +3951,7 @@ mod tests {
                 markers.epoch(),
                 &native_identity
             ),
-            StartedReply::Busy
+            StartedReply::Busy { reason: None }
         );
         assert_eq!(entries(&recovery), Vec::<String>::new());
     }
@@ -3993,8 +4302,15 @@ mod tests {
             json!({ "type": "started", "callId": call, "markerId": marker })
         );
         assert_eq!(
-            StartedReply::Busy.reply(call),
+            StartedReply::Busy { reason: None }.reply(call),
             json!({ "type": "started", "callId": call, "busy": true })
+        );
+        assert_eq!(
+            StartedReply::Busy {
+                reason: Some(StartedBusyReason::Yield)
+            }
+            .reply(call),
+            json!({ "type": "started", "callId": call, "busy": true, "reason": "yield" })
         );
         assert_eq!(
             StartedReply::Failure {
@@ -4004,6 +4320,288 @@ mod tests {
             .reply(call),
             json!({ "type": "started", "callId": call, "failure": "disk-full", "folder": "C:\\data\\recovery" })
         );
+    }
+
+    // ---- Yield event (feature 027 contract Δ4) ----
+
+    fn background<'a>(repository: &'a Repository, operation_id: &'a str) -> Started<'a> {
+        Started {
+            background: true,
+            ..started(repository, operation_id)
+        }
+    }
+
+    fn event_of(repository: &Repository) -> String {
+        fetch_yield::event_name(&mutex_suffix(&crate::bootstrap::PhysicalIdentity::Windows(
+            read_identity(&repository.common).expect("identity"),
+        )))
+    }
+
+    fn started_on(markers: &Markers, request: &Started) -> StartedReply {
+        markers.started_with(request, markers.epoch(), &native_identity)
+    }
+
+    /// The `operationId` of each `yield` that `markers` sends.
+    fn yields(markers: &Markers) -> mpsc::Receiver<String> {
+        let (sender, yields) = mpsc::channel();
+        markers.set_yield(Box::new(move |operation_id| {
+            let _ = sender.send(operation_id.to_string());
+        }));
+        yields
+    }
+
+    const YIELD_BUSY: StartedReply = StartedReply::Busy {
+        reason: Some(StartedBusyReason::Yield),
+    };
+    const PLAIN_BUSY: StartedReply = StartedReply::Busy { reason: None };
+
+    /// T030: only a background fetch keeps the event, from before its take to after its release.
+    #[test]
+    fn only_a_background_holder_keeps_the_yield_event_and_the_release_closes_it() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let markers = Markers::open(&fixture.path("recovery"));
+        let (event, name) = (event_of(&repository), name_of(&repository));
+        marker_id(started_on(&markers, &started(&repository, "op-1")));
+        assert_eq!(fetch_yield::tests::state(&event), None, "a user holder");
+        markers.ended("op-1");
+        marker_id(started_on(&markers, &background(&repository, "op-2")));
+        assert_eq!(
+            fetch_yield::tests::state(&event),
+            Some(false),
+            "a background holder"
+        );
+        assert!(!mutex_is_free(&name));
+        markers.ended("op-2");
+        assert!(mutex_is_free(&name));
+        assert_eq!(
+            fetch_yield::tests::state(&event),
+            None,
+            "closed after the release"
+        );
+    }
+
+    /// T030: a background take that finds the mutex held closes its event and gives plain busy.
+    #[test]
+    fn a_failed_background_take_closes_its_event_and_gives_plain_busy() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let recovery = fixture.path("recovery");
+        let markers = Markers::open(&recovery);
+        let holder = start(&["mutex", &name_of(&repository), "hold"]);
+        assert_eq!(holder.lines.wait("MUTEX", WAIT), "taken");
+        assert_eq!(
+            started_on(&markers, &background(&repository, "op-1")),
+            PLAIN_BUSY
+        );
+        assert_eq!(fetch_yield::tests::state(&event_of(&repository)), None);
+        assert_eq!(entries(&recovery), Vec::<String>::new());
+    }
+
+    /// Plan step 6: only a user `started` sets the event. A background take against a background holder gives plain busy.
+    #[test]
+    fn a_background_take_never_sets_the_yield_event_of_another_instance() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let first = Markers::open(&fixture.path("first"));
+        let second = Markers::open(&fixture.path("second"));
+        let yields = yields(&first);
+        marker_id(started_on(&first, &background(&repository, "op-1")));
+        assert_eq!(
+            started_on(&second, &background(&repository, "op-2")),
+            PLAIN_BUSY
+        );
+        assert_eq!(
+            fetch_yield::tests::state(&event_of(&repository)),
+            Some(false),
+            "not set"
+        );
+        first.ended("op-1");
+        assert_eq!(yields.try_iter().count(), 0);
+    }
+
+    /// T030 and plan step 6: a user holder of another instance has no event, so a user take gets plain busy.
+    #[test]
+    fn a_user_take_against_a_user_holder_of_another_instance_gives_plain_busy() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let first = Markers::open(&fixture.path("first"));
+        let second = Markers::open(&fixture.path("second"));
+        marker_id(started_on(&first, &started(&repository, "op-1")));
+        assert_eq!(
+            started_on(&second, &started(&repository, "op-2")),
+            PLAIN_BUSY
+        );
+        first.ended("op-1");
+    }
+
+    /// Plan step 6: a name that this instance holds gives plain busy at once. The event stays unset.
+    #[test]
+    fn a_name_that_this_instance_holds_gives_plain_busy_without_a_yield() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let markers = Markers::open(&fixture.path("recovery"));
+        let yields = yields(&markers);
+        marker_id(started_on(&markers, &background(&repository, "op-1")));
+        assert_eq!(
+            started_on(&markers, &started(&repository, "op-2")),
+            PLAIN_BUSY
+        );
+        assert_eq!(
+            fetch_yield::tests::state(&event_of(&repository)),
+            Some(false),
+            "not set"
+        );
+        markers.ended("op-1");
+        assert_eq!(yields.try_iter().count(), 0);
+    }
+
+    /// T030 and T032: a user take sets the event, the holder sends one `yield` with its `operationId`,
+    /// and the take gets the mutex after the release.
+    #[test]
+    fn a_set_yield_event_sends_one_yield_and_the_user_take_follows_the_release() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let holder = Markers::open(&fixture.path("holder"));
+        let asker = Markers::open(&fixture.path("asker"));
+        let yields = yields(&holder);
+        marker_id(started_on(&holder, &background(&repository, "op-1")));
+        let (reply, (yielded, yields)) = std::thread::scope(|scope| {
+            let holder = &holder;
+            // The service of the holder cancels the run. Its `ended` releases the mutex.
+            let service = scope.spawn(move || {
+                let yielded = yields.recv_timeout(WAIT).expect("yield");
+                holder.ended(&yielded);
+                (yielded, yields)
+            });
+            let reply = started_on(&asker, &started(&repository, "op-2"));
+            (reply, service.join().expect("service"))
+        });
+        assert_eq!(yielded, "op-1");
+        marker_id(reply);
+        assert_eq!(yields.try_iter().count(), 0, "one yield");
+        asker.ended("op-2");
+    }
+
+    /// T032: a yield wait that reaches its bound gives busy with reason `yield`. The asker keeps no mutex and no marker.
+    #[test]
+    fn a_yield_wait_that_reaches_its_bound_gives_busy_with_reason_yield() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let holder = Markers::open(&fixture.path("holder"));
+        let asker = Markers::open_with(&fixture.path("asker"), Duration::from_millis(50));
+        let yields = yields(&holder);
+        marker_id(started_on(&holder, &background(&repository, "op-1")));
+        assert_eq!(
+            started_on(&asker, &started(&repository, "op-2")),
+            YIELD_BUSY
+        );
+        assert_eq!(yields.recv_timeout(WAIT), Ok("op-1".to_string()));
+        holder.ended("op-1");
+        assert_eq!(yields.try_iter().count(), 0, "one yield");
+        assert!(
+            mutex_is_free(&name_of(&repository)),
+            "the asker keeps no mutex"
+        );
+        assert_eq!(entries(&fixture.path("asker")), Vec::<String>::new());
+    }
+
+    /// T030: `WAIT_ABANDONED` counts as taken also at the end of a yield wait.
+    #[test]
+    fn an_abandoned_mutex_counts_as_taken_after_a_yield_wait() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let markers = Markers::open(&fixture.path("recovery"));
+        let holder = start(&["holder", &name_of(&repository), &event_of(&repository)]);
+        assert_eq!(holder.lines.wait("HOLDER", WAIT), "taken");
+        marker_id(started_on(&markers, &started(&repository, "op-1")));
+        assert_eq!(
+            holder.lines.wait("HOLDER", WAIT),
+            "set",
+            "the yield wait ran"
+        );
+        assert!(
+            exits_within(holder.handle(), WAIT),
+            "the holder exits without a release"
+        );
+        markers.ended("op-1");
+    }
+
+    /// T032: neither the epoch lock nor a release waits behind a yield wait.
+    #[test]
+    fn a_yield_wait_blocks_no_epoch_read_and_no_release() {
+        let fixture = Fixture::new();
+        let (repository, other) = (repository(&fixture, "repo"), repository(&fixture, "other"));
+        let holder = Markers::open(&fixture.path("holder"));
+        let asker = Markers::open(&fixture.path("asker"));
+        let yields = yields(&holder);
+        marker_id(started_on(&holder, &background(&repository, "op-1")));
+        marker_id(started_on(&asker, &started(&other, "op-3")));
+        let reply = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| started_on(&asker, &started(&repository, "op-2")));
+            assert_eq!(
+                yields.recv_timeout(WAIT),
+                Ok("op-1".to_string()),
+                "the wait runs"
+            );
+            let epoch = asker.epoch();
+            asker.ended("op-3");
+            assert!(mutex_is_free(&name_of(&other)), "the release ran");
+            assert!(!waiting.is_finished(), "the yield wait still runs");
+            holder.ended("op-1");
+            let reply = waiting.join().expect("asker");
+            assert_eq!(asker.epoch(), epoch);
+            reply
+        });
+        marker_id(reply);
+        asker.ended("op-2");
+    }
+
+    /// T032: a service exit fails a yield wait, so a late take never stays held.
+    #[test]
+    fn a_service_exit_fails_a_yield_wait() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let holder = Markers::open(&fixture.path("holder"));
+        let recovery = fixture.path("asker");
+        let asker = Markers::open(&recovery);
+        let yields = yields(&holder);
+        marker_id(started_on(&holder, &background(&repository, "op-1")));
+        let reply = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| started_on(&asker, &started(&repository, "op-2")));
+            assert_eq!(
+                yields.recv_timeout(WAIT),
+                Ok("op-1".to_string()),
+                "the wait runs"
+            );
+            asker.service_exited();
+            waiting.join().expect("asker")
+        });
+        assert_eq!(
+            reply,
+            StartedReply::Failure {
+                failure: StartedFailureFailure::Other,
+                folder: recovery.clone()
+            }
+        );
+        holder.ended("op-1");
+        assert!(
+            mutex_is_free(&name_of(&repository)),
+            "the asker keeps no mutex"
+        );
+        assert_eq!(entries(&recovery), Vec::<String>::new());
+    }
+
+    /// The close path: a drop with a held background fetch releases the mutex and closes the event.
+    #[test]
+    fn a_drop_releases_a_background_hold_and_closes_its_event() {
+        let fixture = Fixture::new();
+        let repository = repository(&fixture, "repo");
+        let markers = Markers::open(&fixture.path("recovery"));
+        marker_id(started_on(&markers, &background(&repository, "op-1")));
+        drop(markers);
+        assert!(mutex_is_free(&name_of(&repository)));
+        assert_eq!(fetch_yield::tests::state(&event_of(&repository)), None);
     }
 
     #[test]

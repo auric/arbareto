@@ -283,9 +283,16 @@ impl Service {
     }
 
     /// Sends the startup handshake and waits for its reply. An error means that no service session runs (contract §2).
-    pub fn connect(&self, facts: Facts, stores: Stores) -> Result<(), Event> {
+    pub fn connect(self: &Arc<Self>, facts: Facts, stores: Stores) -> Result<(), Event> {
         self.facts.get_or_init(|| facts);
-        self.stores.get_or_init(|| stores);
+        let stores = self.stores.get_or_init(|| stores);
+        // Feature 027 contract Δ4: a set yield event sends `yield` with the `operationId` of the background fetch.
+        let me = Arc::downgrade(self);
+        stores.markers.set_yield(Box::new(move |operation_id| {
+            if let Some(me) = me.upgrade() {
+                me.signal(reply::yield_signal(operation_id));
+            }
+        }));
         self.open_session(false)
     }
 
@@ -1397,6 +1404,7 @@ fn mutation(
                         kind: &kind,
                         worktree_root: &worktree,
                         common_directory: &common,
+                        background: mutation == Mutation::BackgroundFetch,
                     };
                     let (reply, marked) = self::started(
                         &markers, requests, &started, mutation, &call, epoch, identity,
@@ -2477,6 +2485,55 @@ mod tests {
         assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
         assert!(shell.running.mutations().is_empty());
         assert_eq!(shell.ended(FIRST), None);
+    }
+
+    /// Feature 027 contract Δ4: a background `started` frame keeps the yield event.
+    /// A user take of another instance sets it, the frame owner gets one `yield`, and the take follows the release.
+    #[test]
+    fn a_background_started_frame_yields_once_to_a_user_take_of_another_instance() {
+        let shell = Shell::new();
+        let worktree = shell.folder("repo");
+        let common = shell.folder("repo\\.git");
+        let (sender, yields) = mpsc::channel();
+        shell
+            .stores
+            .markers
+            .set_yield(Box::new(move |operation_id| {
+                let _ = sender.send(operation_id.to_string());
+            }));
+        let mut frame = started_frame(CALL, FIRST, &worktree);
+        frame["kind"] = json!("sync");
+        frame["action"] = json!("fetch");
+        frame["background"] = json!(true);
+        let returned = shell.mutation(frame);
+        assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
+        let other = Markers::open(&shell.folder("other"));
+        let identity = |path: &Path| {
+            crate::bootstrap::read_identity(path)
+                .ok()
+                .map(PhysicalIdentity::Windows)
+        };
+        let (reply, (yielded, yields)) = std::thread::scope(|scope| {
+            let holder = &shell;
+            let service = scope.spawn(move || {
+                let yielded = yields.recv_timeout(Duration::from_secs(10)).expect("yield");
+                assert_eq!(holder.ended(&yielded), None);
+                (yielded, yields)
+            });
+            let started = Started {
+                operation_id: SECOND,
+                kind: "commit",
+                worktree_root: &worktree,
+                common_directory: &common,
+                background: false,
+            };
+            let reply = other.started_with(&started, other.epoch(), &identity);
+            (reply, service.join().expect("service"))
+        });
+        assert_eq!(yielded, FIRST);
+        assert!(matches!(reply, StartedReply::Marker { .. }), "{reply:?}");
+        assert_eq!(yields.try_iter().count(), 0, "one yield");
+        other.ended(SECOND);
     }
 
     /// T339 (d): the close prompt names an unstage by the direction of the `started` frame (contract §6 "Mutation frames").

@@ -28,7 +28,7 @@ import { sha256 } from "../git/git-oracle";
 import { buildBlame, buildBranches, buildHistory, buildPartialClone, buildRenames, EMPTY_TREE, HISTORY_LABELS, RENAME_PAIRS, type Built, type ObjectFormat } from "../git/history-diff-fixtures";
 import { outcome, readOk, subcommand, SUCCEEDED, until, workPages } from "../git/hunk-harness";
 import { gitOut, gitRun, type GitHost, type RunOptions } from "../git/remote-fixtures";
-import { OPERATION_MARKERS } from "../../src/git-service/commands";
+import { MARKER_NAMES } from "../../src/git-service/commands";
 import { GIT_PROCESS_DEADLINE_MS, PREVIEW_GROUP_PATHS, STATUS_LISTING_BYTES, SUBMODULE_WORK_PAGE, TRUST_INPUT_BYTES } from "../../src/contracts/limits";
 import { comparePaths } from "../../src/contracts/tree-order";
 import { openService, withFsCalls, type Envelope, type FsCall, type RegistrationResult, type Service, type ServiceResponse } from "../git/service-harness";
@@ -1247,9 +1247,9 @@ describe("T059 service rows through the shell test double and the distro Git (qu
     const f = buildIgnoreForm(gitPath(), "t059-q25", "crlf");
     const repo = `${copyIn(w, f.root, "t059-q25")}/repo`;
     prepare(h, [repo]);
-    // 001 contract §11 "Paths and file access" keeps the seven operation-marker `stat` calls through UNC (`commands.ts` `OPERATION_MARKERS`).
+    // 001 contract §11 "Paths and file access" keeps the marker `stat` calls through UNC (`commands.ts` `MARKER_NAMES`; feature 024 adds the bisect files).
     // Every other `\\wsl.localhost` call fails FR-043.
-    const markers = OPERATION_MARKERS.map((m) => `${uncPath(w, `${repo}/.git`)}\\${m.replaceAll("/", "\\")}`.toLowerCase());
+    const markers = MARKER_NAMES.map((m) => `${uncPath(w, `${repo}/.git`)}\\${m.replaceAll("/", "\\")}`.toLowerCase());
     const crossing = (calls: FsCall[]) => calls.filter((c) => /^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]/i.test(c.path) && !(c.name === "stat" && markers.includes(c.path.toLowerCase())));
     await withWsl(w, "t059-q25", async (s) => {
       const r = await s.register(uncPath(w, repo));
@@ -1647,11 +1647,11 @@ describe("T059 service rows through the shell test double and the distro Git (qu
 
 // ---- Delete, preview, and Save through the WSL file actions of the shell test double (T078) ----
 
-// 001 contract §11 "Paths and file access" keeps the seven operation-marker `stat` calls through UNC (`commands.ts` `OPERATION_MARKERS`),
+// 001 contract §11 "Paths and file access" keeps the marker `stat` calls through UNC (`commands.ts` `MARKER_NAMES`; feature 024 adds the bisect files),
 // and the raw index bytes after a changed index digest in a read ("Change polling"). Every other `\\wsl.localhost` call of a WSL repository fails FR-043.
 function crossingIn(w: WslHost, repo: string): (calls: FsCall[]) => FsCall[] {
   const git = uncPath(w, `${repo}/.git`);
-  const markers = OPERATION_MARKERS.map((m) => `${git}\\${m.replaceAll("/", "\\")}`.toLowerCase());
+  const markers = MARKER_NAMES.map((m) => `${git}\\${m.replaceAll("/", "\\")}`.toLowerCase());
   const index = `${git}\\index`.toLowerCase();
   return (calls) => calls.filter((c) => /^[\\/]{2}(?:wsl\$|wsl\.localhost)[\\/]/i.test(c.path) && !(c.name === "stat" && markers.includes(c.path.toLowerCase())) && !(c.name === "open" && c.path.toLowerCase() === index));
 }

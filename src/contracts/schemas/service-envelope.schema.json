@@ -353,7 +353,8 @@
               "type": "string",
               "enum": [
                 "all",
-                "current"
+                "current",
+                "bisect"
               ]
             }
           },
@@ -3545,6 +3546,93 @@
               ],
               "additionalProperties": false,
               "title": "ReviewStashBranch"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "bisect-start"
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "mark": {
+                  "type": "string",
+                  "enum": [
+                    "bad",
+                    "good"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "commit",
+                "mark"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewBisectStart"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "bisect-mark"
+                },
+                "commit": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "mark": {
+                  "type": "string",
+                  "enum": [
+                    "bad",
+                    "good",
+                    "skip"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "commit",
+                "mark"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewBisectMark"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "bisect-next"
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewBisectNext"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "bisect-stop"
+                },
+                "stay": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "action",
+                "stay"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewBisectStop"
             }
           ],
           "title": "ReviewWorkbenchPayload"
@@ -5369,6 +5457,56 @@
       ],
       "additionalProperties": false,
       "title": "ReadStashesRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "readBisect"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repositoryGeneration": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false,
+          "title": "ReadBisectPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "repositoryGeneration",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "ReadBisectRequest"
     }
   ],
   "title": "ServiceEnvelope"

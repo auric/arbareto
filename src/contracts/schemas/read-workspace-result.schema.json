@@ -142,6 +142,14 @@
             "unknown"
           ]
         },
+        "bisect": {
+          "type": "string",
+          "enum": [
+            "none",
+            "active",
+            "unknown"
+          ]
+        },
         "recoveryState": {
           "type": "string",
           "enum": [
@@ -385,6 +393,7 @@
                     "CONFLICTED",
                     "LOCKED",
                     "UNSUPPORTED_SUBMODULE",
+                    "UNSUPPORTED_BISECT",
                     "TRUST_REQUIRED",
                     "TRUST_CHANGED",
                     "STALE_SELECTION",
@@ -978,6 +987,7 @@
         "identity",
         "head",
         "operationState",
+        "bisect",
         "recoveryState",
         "completeness",
         "hunkEligibility",
@@ -1227,6 +1237,7 @@
                     "CONFLICTED",
                     "LOCKED",
                     "UNSUPPORTED_SUBMODULE",
+                    "UNSUPPORTED_BISECT",
                     "TRUST_REQUIRED",
                     "TRUST_CHANGED",
                     "STALE_SELECTION",

@@ -107,6 +107,7 @@ function snapshot(generation: number, root: string, entries: ChangeEntry[]): Wor
     identity: { worktreeRoot: root, gitDirectory: `${root}\\.git`, commonDirectory: `${root}\\.git`, indexPath: `${root}\\.git\\index`, objectFormat: "sha1", refFormat: "files" },
     head: { state: "branch", target: "refs/heads/main", oid: HEAD },
     operationState: "normal",
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },

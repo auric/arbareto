@@ -13,14 +13,14 @@ These deltas extend the 001 contract, the 002 history contract, the 004 workbenc
 ## Δ2 `readBisect` (new read)
 
 - Request: `{ repositoryId, generation }`. Read slot of 001. Trust class: none, because no step runs a repository program.
-- Steps, in order. Each step stops the read with `unknown` on a failed or bounded exit.
+- Steps, in order. A failed Git step gives the state `unknown`. A Cancel or a deadline stops the read. A failed HEAD read or file stat gives its error code. The bounds of steps 1 and 4 give `OUTPUT_LIMIT`.
   0. The stat facts of Δ1 and a bounded read (64 KiB) of `BISECT_NAMES`. Only one LF byte passes (research R4).
   1. `for-each-ref --format=%(refname)%00%(objectname) refs/bisect/`.
   2. Only when `BISECT_TERMS` exists: `bisect terms --term-good`, then `bisect terms --term-bad`. Exact bytes `good` LF and `bad` LF. A missing file means the default terms (research R4).
   3. `show-ref --exists BISECT_HEAD`. Exit 0 or 2 only.
-  4. With `bad` and at least one good: `rev-list --count --stdin` with `<bad>` and `^<good>` lines. Only when `BISECT_ANCESTORS_OK` is missing: `merge-base --all <bad> <good>...`. Above the command-line bound: `UNSUPPORTED_BISECT` `too-many-marks`.
+  4. With `bad` and at least one good: `rev-list --count --stdin` with `<bad>` and `^<good>` lines. Only when `BISECT_ANCESTORS_OK` is missing: `merge-base --all <bad> <good>...`, with the output bound `REF_LISTING_BYTES`, because two commits can have any number of merge bases (git-merge-base(1)). Above that bound: `OUTPUT_LIMIT` with `REF_LISTING_BYTES`. Above the command-line bound: `UNSUPPORTED_BISECT` `too-many-marks`.
   5. Only when `rangeCount - 1` is at most the skip count: `rev-list --stdin` with the same input.
-- Result: the bisect state of data-model §2, or a refusal with `UNSUPPORTED_BISECT` and its reason.
+- Result: the bisect state of data-model §2. An unsupported session is the state `unsupported` with its `reason`, not a refusal. A failed Git read gives the state `unknown`. A ref listing above a 001 bound gives `OUTPUT_LIMIT` with the bound name (`REF_LISTING_RECORDS` or `REF_LISTING_BYTES`).
 - The read never runs `git bisect visualize`, `git bisect log`, or `rev-list --bisect*`.
 
 ## Δ3 Workbench actions
@@ -36,11 +36,13 @@ These deltas extend the 001 contract, the 002 history contract, the 004 workbenc
 - The run observes the bound again. A difference gives `STALE_REVIEW` `bisect-changed`.
 - After the last step, the run reads the workspace and `readBisect` again. The outcome holds both reads. The exit codes only select whether the output tail shows (spec FR-002).
 - Cancel stops the step. The outcome reports the fresh reads and never a rollback.
+- `bisect-next` has no intended fact (research G6). A HEAD change gives `COMPLETED_WITH_EFFECTS`.
+- `bisect-start` runs its second step only when a fresh `readBisect` after the first step gives `waiting-both`.
 
 ## Δ4 History (002)
 
-- The ref capture adds `refs/bisect/` of the current worktree. These refs give labels of kind `bisect-bad`, `bisect-good`, and `bisect-skip`. They are not start points of scope `all`.
-- `openHistory` scope adds `bisect`. The service takes `bad` and `good` from the capture, not from the request. A scope `bisect` without a plain session with both marks refuses with `UNSUPPORTED_BISECT` `range-unavailable`.
+- The ref capture adds `refs/bisect/` of the current worktree. These refs give labels of kind `bisect-bad`, `bisect-good`, and `bisect-skip`. They are not start points of scope `all`. A symbolic ref under `refs/bisect/`, or HEAD on such a ref, gives no label and does not stop the capture.
+- `openHistory` scope adds `bisect`. The service takes `bad` and `good` from the capture, not from the request. A scope `bisect` without a plain session with both marks refuses with `UNSUPPORTED_BISECT` `range-unavailable`. Research O-1: the 002 page reader does not accept excluded start points, so every scope `bisect` request refuses with this reason.
 
 ## Δ5 Errors
 

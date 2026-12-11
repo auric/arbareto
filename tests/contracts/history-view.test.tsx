@@ -426,6 +426,7 @@ describe("History open retry", () => {
     identity: { worktreeRoot: String.raw`C:\repo`, gitDirectory: String.raw`C:\repo\.git`, commonDirectory: String.raw`C:\repo\.git`, indexPath: String.raw`C:\repo\.git\index`, objectFormat: "sha1", refFormat: "files" },
     head: { state: "branch", target: "refs/heads/main", oid: oid(0) },
     operationState: "normal",
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },

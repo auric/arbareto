@@ -61,6 +61,7 @@ export function snapshot(world: World): WorkspaceSnapshot {
     identity: { worktreeRoot: "C:\\repo", gitDirectory: "C:\\repo\\.git", commonDirectory: "C:\\repo\\.git", indexPath: "C:\\repo\\.git\\index", objectFormat: "sha1", refFormat: "files" },
     head: world.head,
     operationState: world.operationState,
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },

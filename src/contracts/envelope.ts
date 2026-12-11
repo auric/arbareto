@@ -9,6 +9,7 @@ import {
   BLAME_UNAVAILABLE_REASONS,
   DESTINATION_NOT_EMPTY_REASONS,
   DICTIONARY_UNAVAILABLE_REASONS,
+  BISECT_SHAPE_REASONS,
   ERROR_CODES,
   HISTORY_CHANGED_REASONS,
   HISTORY_OUTPUT_LIMIT_REASONS,
@@ -146,7 +147,8 @@ const ReadEntries = op("readEntries", snapshot, z.strictObject({ snapshotId: Ide
 // Contract §3 `readRefs`: no renderer ref, pattern, or format.
 const ReadRefs = op("readRefs", snapshot, empty());
 // Feature 002 contract Δ2 and Δ3. `viewId` and `searchId` are §2 identifiers that the service issues. The service checks the object format of an `oid`.
-const OpenHistory = op("openHistory", snapshot, z.strictObject({ scope: z.enum(["all", "current"]) }));
+// Feature 024 contract Δ4 adds scope `bisect`.
+const OpenHistory = op("openHistory", snapshot, z.strictObject({ scope: z.enum(["all", "current", "bisect"]) }));
 const HistoryNeed = z.union([
   z.strictObject({ row: z.int().min(0).max(HISTORY_VIEW_COMMITS) }).meta({ title: "NeedRow" }),
   z.strictObject({ oid: ObjectId }).meta({ title: "NeedOid" }),
@@ -441,6 +443,11 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
     z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
     z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
+    // Feature 024 data-model §4. Each commit is a full object ID (spec FR-009).
+    z.strictObject({ action: z.literal("bisect-start"), commit: ObjectId, mark: z.enum(["bad", "good"]) }).meta({ title: "ReviewBisectStart" }),
+    z.strictObject({ action: z.literal("bisect-mark"), commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "ReviewBisectMark" }),
+    z.strictObject({ action: z.literal("bisect-next") }).meta({ title: "ReviewBisectNext" }),
+    z.strictObject({ action: z.literal("bisect-stop"), stay: z.boolean() }).meta({ title: "ReviewBisectStop" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -551,6 +558,8 @@ const OpenLicenceLink = op("openLicenceLink", {}, language());
 const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
+// Feature 024 contract Δ2 `readBisect`: the snapshot target and an empty payload.
+const ReadBisect = op("readBisect", snapshot, empty());
 
 // ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
 
@@ -679,6 +688,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  // Feature 024 contract Δ2.
+  ReadBisect,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -782,6 +793,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 024 contract Δ2.
+  ReadBisect,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1055,6 +1068,42 @@ export const HunkEligibility = z
 
 // Data-model §2 `operationState` and `recoveryState`.
 export const WorkspaceOperationState = z.enum(["normal", "conflicted", "merging", "rebasing", "cherry-picking", "reverting", "sequencer-active", "unknown"]);
+
+// ---- Feature 024 bisect (contract Δ1, Δ2, data-model §1 to §3) ----
+
+// Data-model §1: the bisect fact of the workspace read. It is no operation state.
+export const BisectFact = z.enum(["none", "active", "unknown"]);
+// Data-model §3. `none`: the fresh fact is `none`, for example after Stop.
+export const BISECT_STATES = ["none", "waiting-good", "waiting-bad", "waiting-both", "testing", "result", "only-skipped", "unsupported", "inconsistent", "unknown"] as const;
+// Data-model §2. `reason` names the unsupported session shape or `too-many-marks` (research.md G5). The marks are ascending.
+export const BisectState = z
+  .strictObject({
+    state: z.enum(BISECT_STATES),
+    reason: z.enum([...BISECT_SHAPE_REASONS, "too-many-marks"]).optional(),
+    bad: ObjectId.nullable(),
+    good: z.array(ObjectId).max(REF_LISTING_RECORDS),
+    skip: z.array(ObjectId).max(REF_LISTING_RECORDS),
+    head: ObjectId.nullable(),
+    rangeCount: Count.nullable(),
+    ancestorsOk: z.boolean(),
+    mergeBase: ObjectId.nullable(),
+    firstBad: ObjectId.nullable(),
+    possible: z.array(ObjectId).max(REF_LISTING_RECORDS).nullable(),
+    headMarked: z.boolean(),
+  })
+  .refine(
+    (s) =>
+      (s.reason !== undefined) === (s.state === "unsupported") &&
+      (s.state === "result" ? s.firstBad !== null && s.firstBad === s.bad && s.rangeCount === 1 : s.firstBad === null) &&
+      (s.possible !== null) === (s.state === "only-skipped") &&
+      (s.mergeBase === null || (s.state === "testing" && !s.ancestorsOk)),
+  )
+  .meta({ title: "BisectState" });
+export type BisectState = z.infer<typeof BisectState>;
+// Contract Δ2: the state, or the ref listing bound that stopped the read.
+export const ReadBisectResult = z
+  .union([BisectState, z.strictObject({ reason: z.enum(["REF_LISTING_RECORDS", "REF_LISTING_BYTES"]) }).meta({ title: "BisectLimited" })])
+  .meta({ title: "ReadBisectResult" });
 export const RecoveryState = z.enum(["ready", "refreshing", "reconciling", "unknown", "unavailable"]);
 
 // Contract §8 "Observed locks": `applyHunk` and `applyFile` name at most 6 files. The restart list of foreign files uses the same bound.
@@ -1104,6 +1153,8 @@ export const WorkspaceSnapshot = z
     }),
     head: Head,
     operationState: WorkspaceOperationState,
+    // Feature 024 contract Δ1.
+    bisect: BisectFact,
     recoveryState: RecoveryState,
     completeness: Completeness,
     // Feature 004 contract Δ4 "Status cut": `untracked` keeps every tracked, unmerged, and staged entry. Null for a complete read.
@@ -1227,6 +1278,8 @@ export type RefsRefusal = z.infer<typeof RefsRefusal>;
 const ViewRemedy = z.strictObject({ text: z.string().min(1), command: z.string().nullable() }).meta({ title: "ViewRemedy" });
 // The reason of the response code (contract Δ8, Δ9). An `OUTPUT_LIMIT` reason is the export name of its `limits.ts` bound.
 const ViewReason = z.enum([
+  // Feature 024 contract Δ4: scope `bisect` without a page rule (research.md O-1).
+  "range-unavailable",
   ...HISTORY_CHANGED_REASONS,
   ...UNSUPPORTED_FILTER_TEXT_REASONS,
   ...SEARCH_UNSUPPORTED_REASONS,
@@ -1244,7 +1297,7 @@ export const OpenHistoryResult = z
     z
       .strictObject({
         viewId: Identifier,
-        scope: z.enum(["all", "current"]),
+        scope: z.enum(["all", "current", "bisect"]),
         generation: Generation,
         head: Head,
         startCount: Count.max(REF_LISTING_RECORDS + 1),
@@ -1296,7 +1349,8 @@ export const HistoryViewRow = z
     reducedParents: z.array(z.strictObject({ oid: ObjectId, skip: z.boolean() })).max(HISTORY_PARENTS_PER_COMMIT).optional(),
     reducedParentCount: Count.max(HISTORY_VIEW_COMMITS).optional(),
     reducedSkips: z.boolean().optional(),
-    labels: z.array(z.strictObject({ kind: z.enum(["branch", "remote", "tag", "stash"]), name: z.string(), invalidUtf8: z.boolean() })).max(REF_LISTING_RECORDS),
+    // Feature 024 contract Δ4: the bisect refs give the label kinds `bisect-bad`, `bisect-good`, and `bisect-skip`.
+    labels: z.array(z.strictObject({ kind: z.enum(["branch", "remote", "tag", "stash", "bisect-bad", "bisect-good", "bisect-skip"]), name: z.string(), invalidUtf8: z.boolean() })).max(REF_LISTING_RECORDS),
     checkout: z.boolean(),
     // Present when the request has `searchId`. Null while the match state of the row is not known.
     match: z.boolean().nullable().optional(),
@@ -2035,6 +2089,11 @@ export const ReviewWorkbenchResult = z
       reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
       reviewed("stash-drop", StashDropPlan, "StashDropReviewed"),
       reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
+      // Feature 024 data-model §4.
+      reviewed("bisect-start", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good"]) }).meta({ title: "BisectStartPlan" }), "BisectStartReviewed"),
+      reviewed("bisect-mark", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "BisectMarkPlan" }), "BisectMarkReviewed"),
+      reviewed("bisect-next", z.strictObject({}).meta({ title: "BisectNextPlan" }), "BisectNextReviewed"),
+      reviewed("bisect-stop", z.strictObject({ stay: z.boolean() }).meta({ title: "BisectStopPlan" }), "BisectStopReviewed"),
     ]),
     z
       .strictObject({
@@ -2254,6 +2313,7 @@ const HISTORY_REVERT_ACTIONS = [
 ] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
 const STASH_ACTIONS = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"] as const;
+const BISECT_ACTIONS = ["bisect-start", "bisect-mark", "bisect-next", "bisect-stop"] as const;
 // Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
 const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
 const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
@@ -2299,6 +2359,7 @@ const RUN_ACTIONS = [
   "rename-file",
   "stop-tracking",
   ...STASH_ACTIONS,
+  ...BISECT_ACTIONS,
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2321,6 +2382,7 @@ const STALE_ACTIONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((action) => [action, "stash-changed"])),
+  ...Object.fromEntries(BISECT_ACTIONS.map((action) => [action, "bisect-changed"])),
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
@@ -2492,9 +2554,11 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
+    // Feature 024 contract Δ3: the fresh reads after the last step. The exit selects only the output tail (spec FR-002).
+    z.strictObject({ action: z.enum(BISECT_ACTIONS), head: Head, refs: RefChanges, bisect: BisectState, outputTail: OutputTail.optional() }).meta({ title: "BisectRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS, ...BISECT_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),

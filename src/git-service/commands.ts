@@ -132,9 +132,59 @@ export function headRefExistsArgs(name: string): string[] {
 export const OPERATION_MARKERS = ["MERGE_HEAD", "rebase-apply", "rebase-apply/applying", "rebase-merge", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"] as const;
 export type OperationMarker = (typeof OPERATION_MARKERS)[number];
 
+// Feature 024 plan.md D2: the bisect files of the current worktree. Only `BISECT_START` and `BISECT_LOG` decide the fact (research.md R2).
+export const BISECT_MARKERS = ["BISECT_START", "BISECT_LOG", "BISECT_NAMES", "BISECT_TERMS", "BISECT_FIRST_PARENT", "BISECT_RESET_WHEN_FOUND", "BISECT_ANCESTORS_OK"] as const;
+export type BisectMarker = (typeof BISECT_MARKERS)[number];
+// The names of `markerPathArgs`, in output order.
+export const MARKER_NAMES = [...OPERATION_MARKERS, ...BISECT_MARKERS] as const;
+
 // Research R2 "Repository identity": Git resolves each marker path. Git prints one absolute path for each name, in order.
 export function markerPathArgs(): string[] {
-  return read("rev-parse", "--path-format=absolute", ...OPERATION_MARKERS.flatMap((name) => ["--git-path", name]));
+  return read("rev-parse", "--path-format=absolute", ...MARKER_NAMES.flatMap((name) => ["--git-path", name]));
+}
+
+// ---- Feature 024 bisect reads and steps (contract Δ2, Δ3) ----
+
+// Research.md R6: the bisect refs of the current worktree.
+export function bisectRefsArgs(): string[] {
+  return read("for-each-ref", "--format=%(refname)%00%(objectname)", "refs/bisect/");
+}
+
+// Research.md R4: git-bisect(1) "terms" prints one term and LF.
+export function bisectTermArgs(which: "good" | "bad"): string[] {
+  return read("bisect", "terms", which === "good" ? "--term-good" : "--term-bad");
+}
+
+// Research.md R4: git-show-ref(1) `--exists` exits 0 for an existing ref and 2 for a missing ref.
+export function bisectHeadExistsArgs(): string[] {
+  return read("show-ref", "--exists", "BISECT_HEAD");
+}
+
+// Research.md R5: stdin holds `<bad>` and `^<good>` lines. Without `count`, Git lists the range R.
+export function bisectRangeArgs(count: boolean): string[] {
+  return read("rev-list", ...(count ? ["--count"] : []), "--stdin");
+}
+
+// Research.md R3: git-merge-base(1) `--all A B C` takes the bad commit first. It takes no `--stdin`.
+export function bisectMergeBaseArgs(bad: string, good: readonly string[], objectFormat: ObjectFormat): string[] {
+  for (const oid of [bad, ...good]) if (!isObjectId(oid, objectFormat)) throw new TypeError("object ID refused");
+  return read("merge-base", "--all", bad, ...good);
+}
+
+// Data-model §4 steps. Each commit is a full object ID (spec FR-009).
+export type BisectStep = { kind: "start" } | { kind: "mark"; mark: "bad" | "good" | "skip"; commit: string } | { kind: "next" } | { kind: "reset"; stay: boolean };
+export function bisectStepArgs(step: BisectStep, objectFormat: ObjectFormat): string[] {
+  switch (step.kind) {
+    case "start":
+      return [NO_LAZY_FETCH, "bisect", "start"];
+    case "mark":
+      if (!["bad", "good", "skip"].includes(step.mark) || !isObjectId(step.commit, objectFormat)) throw new TypeError("bisect mark refused");
+      return [NO_LAZY_FETCH, "bisect", step.mark, step.commit];
+    case "next":
+      return [NO_LAZY_FETCH, "bisect", "next"];
+    case "reset":
+      return [NO_LAZY_FETCH, "bisect", "reset", ...(step.stay ? ["HEAD"] : [])];
+  }
 }
 
 // Contract §8 "Change check" (T088 decision E7): Git resolves the file of a `files` ref, also for a per-worktree ref. Git prints one absolute path.
@@ -199,8 +249,9 @@ export function refsArgs(): string[] {
 }
 
 // Feature 002 contract Δ3 `openHistory` capture: the `refsArgs` array with `refs/replace`. A `refs/replace/` record enters only the topology fingerprint.
+// Feature 024 contract Δ4: the capture also lists `refs/bisect/` of the current worktree, for labels only.
 export function historyRefsArgs(): string[] {
-  return [...refsArgs(), "refs/replace"];
+  return [...refsArgs(), "refs/bisect/", "refs/replace"];
 }
 
 // Feature 002 contract Δ3 `loadHistory`: the replace records of the topology fingerprint, with the same record format.

@@ -82,7 +82,8 @@
         "saveFiles",
         "readTree",
         "readTreeFile",
-        "readStashes"
+        "readStashes",
+        "readBisect"
       ]
     },
     "state": {
@@ -152,7 +153,8 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "bisect"
       ]
     },
     "code": {
@@ -178,6 +180,7 @@
         "CONFLICTED",
         "LOCKED",
         "UNSUPPORTED_SUBMODULE",
+        "UNSUPPORTED_BISECT",
         "TRUST_REQUIRED",
         "TRUST_CHANGED",
         "STALE_SELECTION",

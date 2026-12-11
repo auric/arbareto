@@ -2279,6 +2279,257 @@
         "action": {
           "type": "string",
           "enum": [
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop"
+          ]
+        },
+        "head": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "branch"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "state",
+                "target",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "BranchHead"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "detached"
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "state",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "DetachedHead"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "unborn"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "target"
+              ],
+              "additionalProperties": false,
+              "title": "UnbornHead"
+            }
+          ],
+          "title": "Head"
+        },
+        "refs": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            },
+            "required": [
+              "ref"
+            ],
+            "additionalProperties": false,
+            "title": "RefChange"
+          }
+        },
+        "bisect": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "none",
+                "waiting-good",
+                "waiting-bad",
+                "waiting-both",
+                "testing",
+                "result",
+                "only-skipped",
+                "unsupported",
+                "inconsistent",
+                "unknown"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "custom-terms",
+                "path-filter",
+                "first-parent",
+                "no-checkout",
+                "reset-when-found",
+                "too-many-marks"
+              ]
+            },
+            "bad": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "good": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              }
+            },
+            "skip": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              }
+            },
+            "head": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rangeCount": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ancestorsOk": {
+              "type": "boolean"
+            },
+            "mergeBase": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "firstBad": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "possible": {
+              "anyOf": [
+                {
+                  "maxItems": 10000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "headMarked": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "state",
+            "bad",
+            "good",
+            "skip",
+            "head",
+            "rangeCount",
+            "ancestorsOk",
+            "mergeBase",
+            "firstBad",
+            "possible",
+            "headMarked"
+          ],
+          "additionalProperties": false,
+          "title": "BisectState"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "head",
+        "refs",
+        "bisect"
+      ],
+      "additionalProperties": false,
+      "title": "BisectRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
             "delete",
             "ignore-save",
             "revert-lines",
@@ -2294,7 +2545,11 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop"
           ]
         },
         "reason": {
@@ -2303,7 +2558,8 @@
             "files-changed",
             "ignore-changed",
             "revert-changed",
-            "stash-changed"
+            "stash-changed",
+            "bisect-changed"
           ]
         }
       },
@@ -2353,7 +2609,11 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop"
           ]
         }
       },
@@ -2509,7 +2769,8 @@
             "saveFiles",
             "readTree",
             "readTreeFile",
-            "readStashes"
+            "readStashes",
+            "readBisect"
           ]
         },
         "state": {
@@ -2579,7 +2840,8 @@
             "difftool",
             "stash-push",
             "stash-apply",
-            "stash-drop"
+            "stash-drop",
+            "bisect"
           ]
         },
         "code": {
@@ -2605,6 +2867,7 @@
             "CONFLICTED",
             "LOCKED",
             "UNSUPPORTED_SUBMODULE",
+            "UNSUPPORTED_BISECT",
             "TRUST_REQUIRED",
             "TRUST_CHANGED",
             "STALE_SELECTION",

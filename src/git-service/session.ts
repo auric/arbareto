@@ -64,6 +64,7 @@ import "./switch";
 import "./branch-ops";
 import "./merge-rebase";
 import "./commit-actions";
+import { readBisect as readBisectState } from "./bisect";
 import "./resolve";
 import { readGitSettings as readSettings } from "./git-settings";
 import { openWorktreeTarget, readWorktreeList } from "./worktrees";
@@ -505,6 +506,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readBranches"
         | "readWorktrees"
         | "readStashes"
+        | "readBisect"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -580,7 +582,12 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     scheduleRead(
       request,
-      (t) => views.open({ ...t, installation, workspace, generation: request.repositoryGeneration }, request.payload.scope),
+      // Feature 024 research.md O-1: the 002 page reader fails a load whose rows name parents outside the rows, so scope `bisect` has no page rule.
+      (t) => {
+        const scope = request.payload.scope;
+        if (scope === "bisect") return Promise.resolve({ result: "failed", code: "UNSUPPORTED_BISECT", value: { reason: "range-unavailable" } } as const);
+        return views.open({ ...t, installation, workspace, generation: request.repositoryGeneration }, scope);
+      },
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE", value: {} }),
       { result: "failed", code: "GIT_FAILED", value: {} },
     );
@@ -658,6 +665,26 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     scheduleRead(
       request,
       async (t) => factResult(await readWorktreeList({ runner, trust, reader, ...t, workspace, installation }), (v) => ({ entries: v.entries })),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+    );
+  };
+
+  // Feature 024 contract Δ2 `readBisect`: one read slot, and the generation decides at acceptance as for `readRefs`. No step runs a repository program.
+  const readBisect: Handler<"readBisect"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readBisect", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    scheduleRead(
+      request,
+      async (t) => {
+        const read = await readBisectState({ runner, trust, reader, ...t, workspace, installation });
+        return "limit" in read ? { result: "limited", code: "OUTPUT_LIMIT", value: { reason: read.limit } } : factResult(read, (v) => v);
+      },
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
     );
@@ -1365,6 +1392,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
+    readBisect,
   };
 
   function receiveHandshake(frame: Fields) {

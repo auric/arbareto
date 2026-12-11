@@ -30,7 +30,7 @@ Sources: the Git v2.55.0 tag (README minimum): `builtin/bisect.c`, `bisect.c`, `
   2. `BISECT_ANCESTORS_OK` is missing: Arbareto runs `merge-base --all <bad> <good>...`. A printed bad commit gives `inconsistent`. Otherwise the state is `testing`. When a merge base is neither good nor skipped, it is the commit that Git tests next (`mergeBase`). Never `result`.
   3. `BISECT_ANCESTORS_OK` exists: the range rule above (`result`, `only-skipped`, or `testing`).
 - `git merge-base --all A B C` computes the merge bases of A and a hypothetical merge of B and C (git-merge-base(1)). That equals `get_merge_bases_many(rev[0], ...)` with the bad commit first (`get_bad_and_good_commits`). The command takes no `--stdin`, so the good count is bounded by the 001 command-line bound. Above it, the read gives `UNSUPPORTED_BISECT` `too-many-marks`.
-- P2: merge fixture `G0-a1-a2` and `G0-b1-b2`, merged to M. Start M bad, G0 good, then a2 good: a2 is not an ancestor of the next bad commit b2. Git continues and tests b1. Start b2 bad and a2 good: `BISECT_ANCESTORS_OK` is missing, and Git checks out the merge base G0. After `good`, the file exists and Git tests b1. Start a2 bad, b1 good, then G0 bad: exit 3, and no file.
+- P2: merge fixture `G0-a1-a2` and `G0-b1-b2`, merged to M. Start M bad, G0 good, then a2 good: Git keeps `BISECT_ANCESTORS_OK` and tests b2 (Git 2.56.0 probe; the count is 4). Start b2 bad and a2 good: `BISECT_ANCESTORS_OK` is missing, and Git checks out the merge base G0. After `good`, the file exists and Git tests b1. Start a2 bad, b1 good, then G0 bad: exit 3, and no file.
 - P1: a 8-commit fixture, start with c8 bad and c1 good. After 3 marks the range count is 1, `refs/bisect/bad` is c5 (the known first bad), and HEAD stays at the last tested commit. Git does not move HEAD at the result.
 - P1: 6 skips on the same fixture. The count stays 7 (bad plus 6 skipped). The sixth skip exits 2.
 - Rejected: `rev-list --bisect-vars`. git-rev-list(1) defines its variable names (`bisect_rev`, `bisect_nr`, `bisect_good`, `bisect_bad`, `bisect_all`), but it does not use the refs in `refs/bisect/` and has no skip notion. Rejected: `--bisect-all`. Its line form "(dist=N)" is not defined in the documentation. Rejected: the `# first '<term>' commit:` line of `BISECT_LOG`. Its form is source text, not a contract.
@@ -51,7 +51,7 @@ Sources: the Git v2.55.0 tag (README minimum): `builtin/bisect.c`, `bisect.c`, `
 
 ## R5 Marks
 
-- `git bisect start` with no arguments: writes `BISECT_START`, `BISECT_LOG`, `BISECT_NAMES`, and `BISECT_TERMS`. It moves no HEAD (P1).
+- `git bisect start` with no arguments: writes `BISECT_START`, `BISECT_LOG`, and `BISECT_NAMES`. It writes no `BISECT_TERMS` and moves no HEAD. The first `good` or `bad` mark writes `BISECT_TERMS` (`bad` LF `good` LF). Git 2.56.0 probe T010 confirms R4 and corrects the earlier P1 note.
 - `git bisect bad <oid>` and `git bisect good <oid>`: `bisect_write` writes `refs/bisect/bad` or `refs/bisect/good-<oid>`, then `bisect_auto_next` checks out the next commit when both marks exist.
 - `git bisect skip <oid>`: writes `refs/bisect/skip-<oid>`. The range form of skip stays out of scope.
 - `git bisect next`: git-bisect(1) "Bisect next" defines it as the explicit next step.
@@ -72,12 +72,14 @@ Sources: the Git v2.55.0 tag (README minimum): `builtin/bisect.c`, `bisect.c`, `
 - A plain `git checkout` refuses to overwrite an untracked file that is not ignored (git-checkout(1)). It overwrites an ignored file, because `--overwrite-ignore` is the default. The 004 "Keep changes" switch accepts the same Git behavior. The 004 untracked check exists for `stash push` rollback, which bisect does not run. So bisect adds no untracked check. Unverified: probe T012 checks both cases on Git 2.55.0.
 - Tracked changes: Git carries changes that do not conflict into the next commit. Arbareto refuses them (spec Clarifications Q2), with the 004 read `status --porcelain=v2 -z --untracked-files=no`.
 - `git bisect start` during a bisect resets the old session first. Arbareto offers start only with the fact `none`.
-- `git bisect reset` with an empty `BISECT_START` prints text and still cleans the state (v2.55.0 `bisect_reset` ends with `return bisect_clean_state()`). So Stop also clears an `unknown` state.
+- `git bisect reset` with an empty `BISECT_START` still cleans the state (v2.55.0 `bisect_reset` ends with `return bisect_clean_state()`). Git 2.56.0 probe: exit 0, no bisect ref or file stays, HEAD stays detached.
+- `git bisect reset` and `git bisect reset HEAD` with a lone `BISECT_LOG` (`BISECT_START` missing or empty): Git 2.56.0 probe gives exit 0, and no bisect file stays. So Stop clears the `unknown` fact of a lone `BISECT_LOG`. Git 2.55.0 is not probed (T012).
 
 ## R8 History range rows
 
 - Decision: the range filter uses the 002 page reader with start point `<bad>` and the excluded points `<good>...`. This equals git-log(1) `--bisect`, which `git bisect visualize` uses.
 - Open item O-1 (probe T013): the 002 paging rule must accept excluded start points. If it does not, the toggle refuses with `UNSUPPORTED_BISECT` reason `range-unavailable`, and plan.md records the gap.
+- O-1 answer (code reading, T013): `history-topology.ts` `end()` gives `MALFORMED` while a listed parent has no row (`pending > 0`). An excluded start point leaves such parents, so the 002 page reader rejects the range. Scope `bisect` refuses with `UNSUPPORTED_BISECT` `range-unavailable` (plan.md R-1).
 
 ## R9 Git Extensions reference (ideas only)
 
@@ -90,3 +92,11 @@ Sources: the Git v2.55.0 tag (README minimum): `builtin/bisect.c`, `bisect.c`, `
 - G3: the session-shape files of R4 are source facts. Arbareto uses them only to refuse.
 - G4: `BISECT_ANCESTORS_OK` is a source fact, not a documented file. Arbareto needs it to know whether Git's range step applies (R3). A failed stat gives `unknown`.
 - G5: `merge-base --all` takes no `--stdin`. Sessions with more good marks than the command-line bound give `UNSUPPORTED_BISECT` `too-many-marks`.
+- G6: `git bisect next` writes no documented fact that names the commit it checks out. A HEAD change after Check out next commit gives `COMPLETED_WITH_EFFECTS`, never a confirmed success.
+- G7 (withdrawn): an earlier note said that `git bisect reset` cleans nothing without `BISECT_START`. The Git 2.56.0 probe (R7) shows that Stop cleans a lone `BISECT_LOG`. If a Git version leaves the file, the fresh read still gives `unknown`, and the Stop outcome reports that no intended effect happened.
+
+## Probe record (T010 to T012)
+
+- Git 2.56.0.windows.2 only. Git 2.55.0 exists only in a WSL distro on this PC, so T010 to T012 stay open for 2.55.0.
+- Confirmed on 2.56.0: R2 paths in a linked worktree, R3 P1 and P2 (with the b2 correction), R4 file bytes (`BISECT_NAMES` LF; path filter `'--' 'f'` LF; `BISECT_FIRST_PARENT` LF; `BISECT_RESET_WHEN_FOUND` `original` LF; custom terms `new` LF `old` LF with `refs/bisect/new` and `refs/bisect/old-<oid>`), R5, R7 half steps (tracked change and untracked file in the way: the ref is written, HEAD stays), and the R7 reset cases.
+- `BISECT_ANCESTORS_OK` is an empty file. Git also writes `BISECT_EXPECTED_REV`. Arbareto does not read it.

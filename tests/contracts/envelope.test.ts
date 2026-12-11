@@ -158,6 +158,8 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   readTreeFile: { renderer: () => ({ treeId: id(), folderId: id(), record: 1 }), service: () => ({ treeId: id(), folderId: id(), record: 1 }) },
   // Feature 015 contract Δ1.
   readStashes: { renderer: () => ({}), service: () => ({}) },
+  // Feature 024 contract Δ2.
+  readBisect: { renderer: () => ({}), service: () => ({}) },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -191,6 +193,8 @@ const GENERATION_REQUIRED = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 024 contract Δ2.
+  "readBisect",
 ];
 const GENERATION_ABSENT = NAMES.filter((n) => !GENERATION_REQUIRED.includes(n) && n !== "readWorkspace");
 
@@ -231,6 +235,7 @@ const REPOSITORY_BOUND = [
   "readTree",
   "readTreeFile",
   "readStashes",
+  "readBisect",
 ];
 // Feature 003 data-model §11: a sync target names its repository, and a clone target without a workspace names none.
 // Feature 004 contract Δ3 `readGitSettings`: without `repositoryId`, the read runs in the `globalConfig` context.
@@ -270,9 +275,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, and the feature 015 readStashes", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, and the feature 024 readBisect", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(73);
+    expect(OPERATIONS.length).toBe(74);
   });
 
   for (const name of NAMES) {

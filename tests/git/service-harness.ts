@@ -20,6 +20,7 @@ import {
   ReadDictionaryResult,
   ReadGitSettingsResult,
   ReadStashesResult,
+  ReadBisectResult,
   ReadWorktreesResult,
   RemoveDictionaryResult,
   ReviewCommitResult,
@@ -477,6 +478,8 @@ export interface WorkspaceResult {
   head: Head;
   operationState: string;
   recoveryState: string;
+  // Feature 024 data-model §1.
+  bisect: "none" | "active" | "unknown";
   completeness: Completeness;
   hunkEligibility: { eligible: true } | { eligible: false; reason: "sparse-index" | "split-index" | "index-change-hook" | "executable-monitor" | "unqualified-monitor" };
   location: { kind: "native" } | { kind: "wsl"; distro: string; git: { path: string; version: string } };
@@ -597,6 +600,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   removeDictionary: RemoveDictionaryResult,
   // Feature 015 contract Δ3 (T028).
   readStashes: ReadStashesResult,
+  // Feature 024 contract Δ2.
+  readBisect: ReadBisectResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {

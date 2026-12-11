@@ -49,7 +49,7 @@ export interface RevertCheckpoint {
 // Feature 008 plan.md D3: `comparisons` gives `revert-lines` the retained comparison.
 // Feature 012 data-model §3: `commits` gives the History actions the retained listing entry and the retained patch.
 export type WorkbenchContext = PublishContext & {
-  reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection">;
+  reader: Pick<WorkspaceReader, "operationState" | "entry" | "readWorkspace" | "selection" | "bisectFiles">;
   comparisons: Pick<ComparisonReader, "get">;
   commits: Pick<CommitChanges, "entry" | "shown" | "listing">;
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
@@ -151,11 +151,14 @@ const REPOSITORY_GATE = { trustGate: "repository" } as const;
 // Feature 008 contract Δ9: `revert-changed`.
 // Feature 015 contract Δ9 and plan.md D2: `stash-changed`.
 const STASH_ACTIONS: readonly WorkbenchAction[] = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"];
+// Feature 024 contract Δ3 and spec FR-004: any difference of a bisect bound gives `bisect-changed`, a HEAD change too.
+const BISECT_ACTIONS: readonly WorkbenchAction[] = ["bisect-start", "bisect-mark", "bisect-next", "bisect-stop"];
 const STALE_REASONS: Readonly<Record<string, string>> = {
   delete: "files-changed",
   "ignore-save": "ignore-changed",
   ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((a) => [a, "stash-changed"])),
+  ...Object.fromEntries(BISECT_ACTIONS.map((a) => [a, "bisect-changed"])),
 };
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
@@ -314,7 +317,7 @@ export function createWorkbench(o: WorkbenchOptions) {
     const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
     // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
-    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || BISECT_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 

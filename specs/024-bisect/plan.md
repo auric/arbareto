@@ -37,12 +37,12 @@ Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks c
 | III. Validated Operation Boundaries | Pass. Typed payloads with full object IDs, review and run with bound facts, argument arrays, `--stdin` for long lists, bounded output, Cancel. |
 | IV. Real Git State Verification | Pass. Tests in real temporary repositories compare refs, HEAD, index bytes, and working-file bytes with Git's own `git bisect` on a copy (D10). |
 | V. Untrusted Repositories | Pass. Every step that can check out needs the `workbench` trust approval. Reads run no repository program. |
-| VI. Platform Evidence | Pass. Packaged Windows tasks and WSL tasks (Phase 7, Phase 8). |
+| VI. Platform Evidence | Pass. Packaged Windows tasks and WSL tasks (Phase 8, Phase 9). |
 | VII. Accessible and Measured Interface | Pass. Labels without color dependence, keyboard, forced colors, densities, text scale, and budgets set before testing (SC-007). |
 | VIII. Locked Dependencies | Pass. No dependency change. |
 | IX. One Upstream Planning Process | Pass. Spec Kit artifacts only. |
 
-No-heuristics rule: research R1 to R6 name the source of each decision. Gaps G1 to G4 refuse or use a documented replacement.
+No-heuristics rule: research R1 to R6 name the source of each decision. Gaps G1 to G6 refuse, report an unconfirmed effect, or use a documented replacement. G7 is withdrawn (research.md R7).
 
 ## Project Structure
 
@@ -158,7 +158,7 @@ ASD-STE100. Mockup review can change them.
 - Unsupported reasons: `too-many-marks` "it has too many good marks for Arbareto", `custom-terms` "it uses other terms than good and bad", `path-filter` "it uses a path filter", `first-parent` "it follows first parents only", `no-checkout` "it does not check out commits", `reset-when-found` "it stops by itself when it finds the commit".
 - Buttons: "Good", "Bad", "Skip", "Check out next commit", "Show bisect range only", "Select commit", "Refresh", "Stop bisect…". Tooltips: Good "Mark the current commit as good.", Bad "Mark the current commit as bad.", Skip "Skip the current commit. Git selects another commit."
 - Stop dialog: title "Stop bisect?". Body "Git removes the bisect marks and the bisect log." Choices "Return to the start" with "Git checks out the branch or commit where the bisect started.", and "Stay at the current commit". Buttons "Stop bisect", "Cancel".
-- Labels: "bad", "good", "skip". Accessible names "Bisect mark: bad", "Bisect mark: good", "Bisect mark: skipped".
+- Labels: "bad", "good", "skip". Accessible names "Bisect mark: bad", "Bisect mark: good", "Bisect mark: skipped". Commit details list them as "bisect mark: bad", "bisect mark: good", and "bisect mark: skipped".
 - Outcomes: `OUTCOME_MARKED` "Marked <short ID> as <mark>.", `OUTCOME_STARTED` "Bisect started.", `OUTCOME_STOPPED` "Bisect stopped.", `OUTCOME_FAILED` "Git stopped. See the output.", `OUTCOME_CANCELED` "Canceled. The marks and HEAD show the current state."
 - Announcements: the bar text of the new state, once per change.
 
@@ -193,7 +193,7 @@ ASD-STE100. Mockup review can change them.
 
 ### Risks
 
-- R-1: the 002 paging rule may not accept excluded start points (research O-1). Fallback is a typed refusal, not a guess.
+- R-1: the 002 paging rule may not accept excluded start points (research O-1). Fallback is a typed refusal, not a guess. Result: the rule does not accept them, so scope `bisect` refuses with `range-unavailable`.
 - R-2: features 017, 019, and 023 also add commit menu items. The group order can conflict. The merge of the later feature resolves it.
 - R-4: `BISECT_ANCESTORS_OK` and the session-shape files are Git source facts (research G3, G4). A Git change can move them. Probes T010 and T011 run on each supported Git version.
 - R-3: Git 2.56 `branch -d` reports a branch that a bisect uses. The 004 and 011 delete flows decide by exit code and fresh reads, so no change is expected. T012 checks it.

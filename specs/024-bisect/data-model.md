@@ -10,11 +10,11 @@
 
 ## §2 Bisect state (read `readBisect`)
 
-Read only while the fact is `active` or `unknown`.
+With the fact `none`, the read gives the state `none` and reads no ref.
 
 | Field | Type | Source |
 |---|---|---|
-| `shape` | `"plain"` or one unsupported reason: `custom-terms`, `path-filter`, `first-parent`, `no-checkout`, `reset-when-found` | research R4 |
+| `reason` | only in state `unsupported`: `custom-terms`, `path-filter`, `first-parent`, `no-checkout`, `reset-when-found`, or `too-many-marks` (G5). A plain session has no `reason`. | research R4 |
 | `bad` | object ID or null | `refs/bisect/bad` |
 | `good` | object IDs, ascending | `refs/bisect/good-*` |
 | `skip` | object IDs, ascending | `refs/bisect/skip-*` |
@@ -25,6 +25,7 @@ Read only while the fact is `active` or `unknown`.
 | `state` | see §3 | derived |
 | `firstBad` | object ID or null | `bad`, only in state `result` |
 | `possible` | object IDs or null | the commits of the range R, only in state `only-skipped` |
+| `headMarked` | boolean | `head` equals `bad`, a good, or a skip commit |
 
 Bounds: the ref listing bounds of 001 (`REF_LISTING_RECORDS`, `REF_LISTING_BYTES`). A larger listing gives `OUTPUT_LIMIT`.
 
@@ -32,14 +33,17 @@ Bounds: the ref listing bounds of 001 (`REF_LISTING_RECORDS`, `REF_LISTING_BYTES
 
 Evaluated in this order. The first match wins (research R3, R4).
 
-1. `unknown`: the fact is `unknown`, a read failed, a ref name under `refs/bisect/` is not one of the three forms, or bisect refs exist without `BISECT_TERMS`.
-2. `unsupported`: `shape` is not `plain`.
-3. `waiting-good`: `bad` set, no good. `waiting-bad`: good set, no `bad`. `waiting-both`: no marks.
-4. `inconsistent`: `rangeCount` is 0, or `ancestorsOk` is false and `merge-base --all` prints `bad`.
-5. `testing` with `mergeBase`: `ancestorsOk` is false. `mergeBase` is the first merge base that is neither good nor skipped, or null.
-6. `result`: `rangeCount` is 1.
-7. `only-skipped`: every commit of R except `bad` has a skip ref.
-8. `testing`: every other case. `headMarked` is true when `head` equals `bad`, a good, or a skip commit.
+1. `none`: the fact is `none`, for example after Stop.
+2. `unknown`: the fact is `unknown`, a read failed, or bisect refs exist without `BISECT_TERMS`.
+3. `unsupported` `custom-terms`: `BISECT_TERMS` exists and its terms are not the default terms. This check comes before the ref names, because custom terms give other ref names.
+4. `unknown`: with the default terms, a ref name under `refs/bisect/` is not one of the three forms.
+5. `unsupported`: any other session shape of research R4.
+6. `waiting-good`: `bad` set, no good. `waiting-bad`: good set, no `bad`. `waiting-both`: no marks.
+7. `inconsistent`: `rangeCount` is 0, or `ancestorsOk` is false and `merge-base --all` prints `bad`.
+8. `testing` with `mergeBase`: `ancestorsOk` is false. `mergeBase` is the first merge base that is neither good nor skipped, or null. Above the command-line bound, the state is `unsupported` `too-many-marks` (research G5).
+9. `result`: `rangeCount` is 1.
+10. `only-skipped`: every commit of R except `bad` has a skip ref.
+11. `testing`: every other case. `headMarked` is true when `head` equals `bad`, a good, or a skip commit.
 
 ## §4 Workbench actions (review and run)
 

@@ -85,7 +85,11 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop"
           ]
         },
         "worktreeRoot": {

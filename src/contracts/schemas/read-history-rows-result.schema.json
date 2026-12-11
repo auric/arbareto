@@ -229,7 +229,10 @@
                         "branch",
                         "remote",
                         "tag",
-                        "stash"
+                        "stash",
+                        "bisect-bad",
+                        "bisect-good",
+                        "bisect-skip"
                       ]
                     },
                     "name": {
@@ -425,6 +428,7 @@
         "reason": {
           "type": "string",
           "enum": [
+            "range-unavailable",
             "order",
             "topology",
             "line-break",

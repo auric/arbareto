@@ -391,6 +391,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 #### Busy state
 
 - **FR-063**: Open with difftool, Open, Open with…, Edit, Open this version, and Save as MUST show a busy line in the status bar notice slot from the key or menu item to the clear point of plan.md D12 "Busy line". The texts are "Opening the diff tool…" (Open with difftool), "Opening the file…" (Open, Open with…, and Edit of the working file), "Copying this version…" (Open this version), and "Saving…" for one file or "Saving <n> files…" for several (Save as). User decision 2026-12-11: these texts are approved. This line is the SC-010 busy state.
+  - Proposal, not approved (note of 2026-12-11): Rename / move and Stop tracking show the action label as the busy line until the run starts (plan.md D12 "Busy line"). No approved busy text exists for these two actions. The user decides which state counts as their SC-010 busy state.
 
 ### Key Entities *(include if feature involves data)*
 

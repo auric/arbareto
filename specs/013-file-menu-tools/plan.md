@@ -510,6 +510,19 @@ Busy state and dialog time (values unchanged):
 - The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T102).
 - User decision 2026-12-11: the Save as dialog time is a record, not a budget. Tasks.md T103 records it apart. The 0.1.8 plan reads 661 to 1,183 ms from the T069 logs.
 
+## 0.1.8 speed and memory (plan of 2026-12-11)
+
+Added 2026-12-11 for tasks.md Phase 12. The source is the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). This section keeps its 013 items, so the tasks do not depend on the scratch file. The user approved only the items that "User decision 2026-12-11" marks (spec.md "Session 2026-12-11"). Every gain is an estimate and stays unverified until T110.
+
+- 1, busy line: D12 "Busy line" (T105 to T107).
+- 3a, measure first (T103, T104): the B6 case gets `cpuRecord` for each process, a Git oracle of 50 runs of the same `cat-file --filters --path` argv through `gitRun`, the read time apart from the hand-off time, the renderer heap after a forced garbage collection (014 T055), and the Save as dialog time as a record. It needs no elevation.
+- Gate (T104): 3b runs only if 3a shows that the Git process start time is the main term of B6. If 3a shows one busy Arbareto process (research.md R8 F3), `investigator` analyzes that process first. The exact gate rule is open ("Open items").
+- 3b, read-ahead (T109): `saveFiles` runs at most `MULTI_FILE_PROOF_CONCURRENCY` (8) `writeVersion` runs at once, each into its own spool file. The hand-off stays serial and in item order. The first failed item in item order decides the end. No batch process (D7). The argv, the `read` policy, the byte cap of each file, and the exit-code rule do not change. Contract Δ5 then gets: "Save as keeps at most 8 spool files, each at most `REVISION_FILE_BYTES`." The worst case is 4 GiB of spool. The 2 GiB total rule still ends the action at the hand-off.
+- 3b keeps these safety rules: one trust gate before any process; path validation before any frame; `saveOpen` refuses `exists` before any write; the shell writes in item order with create-new and flushes each file; each read stops at its byte cap, and the total cap stays; each end but `done` sends `saveClose cancel`; the pool returns only after each started process ends, as `firstOf` does (`multi-publish.ts`). Save as changes no Git state, so no re-read applies.
+- 3b risks: 8 Git processes at once need free cores, so a 4-core PC gains less. Unverified: the shell accepts 8 concurrent `read` runs of one operation.
+- 3c, shell sink (T111, conditional): only if B6 still misses after 3b, or B8 still misses after 014 plan.md "0.1.8 speed and memory" 2c. `run` gets `stdoutFile` (a path below the session revisions folder, create-new, with a byte cap), `exit` gets `stdoutBytes`, and `saveWrite` gets a `spool` form. No content byte then crosses the pipe. This changes contract Δ4. Constitution II (note of 2026-12-11, not from the scratch plan): the `Plan` step of T111 records the platform need of this shell code before any code.
+- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 spec text (T102); WP1 measurement helpers (T103); WP3 baseline run (T104); WP4 busy line (T105 to T107); WP9 Save as (T108, T109); WP10 package, runs, and review (T110).
+
 ## Open items and reviewer defaults
 
 - The user approved the T003 boards on 2026-12-10. The D11 keys and the D12 texts with a board mark are final.
@@ -526,6 +539,7 @@ Busy state and dialog time (values unchanged):
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.
 - Closed by the user on 2026-12-11: the busy-line texts (D12 "Busy line"), Save as Cancel in 0.1.8 (D7, tasks.md T108), the Save as dialog time as a record ("Budgets"), and the refusal of `git cat-file --batch` for Save as (D7).
 - Proposal, not approved: the action label on the busy line for Rename / move and Stop tracking (D12 "Busy line").
+- Open (note of 2026-12-11): the T104 gate rule. "The Git process start time is the main term of B6" names no measure and no threshold. The user sets the rule before T104 records its result.
 
 ## Phases
 

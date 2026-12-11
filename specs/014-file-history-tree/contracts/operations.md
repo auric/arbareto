@@ -7,6 +7,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - New public read operations `readTree` and `readTreeFile`. Each has its own `#[tauri::command]` wrapper on the `read_blame` pattern.
 - `searchHistory` gains the optional field `paths`. The shell does not read `paths`, as it does not read `text` (002 Δ1).
 - No new private request.
+- 0.1.8 (2026-12-11; tasks.md T054, T059, T060; plan.md "0.1.8 speed and memory" 2b): a `readTreeFile` response with `content` reaches the renderer as a raw body. The body is the header length (4 bytes, little-endian), the response JSON without `content`, and then the content bytes. The base64 length of `content` is at most `ceil(BLAME_FILE_BYTES / 3) * 4`. Another shape gives `SERVICE_UNAVAILABLE`. Every other response stays JSON. The service schema `TreeFile` does not change.
 
 ## Δ2 Envelope (001 §2)
 

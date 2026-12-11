@@ -1088,6 +1088,8 @@ export const BisectState = z
     ancestorsOk: z.boolean(),
     mergeBase: ObjectId.nullable(),
     firstBad: ObjectId.nullable(),
+    // Decision 2026-12-11: the subject of `firstBad` for the plan.md D11 `RESULT` text. Null in every other state.
+    subject: z.string().nullable(),
     possible: z.array(ObjectId).max(REF_LISTING_RECORDS).nullable(),
     headMarked: z.boolean(),
   })
@@ -1095,6 +1097,7 @@ export const BisectState = z
     (s) =>
       (s.reason !== undefined) === (s.state === "unsupported") &&
       (s.state === "result" ? s.firstBad !== null && s.firstBad === s.bad && s.rangeCount === 1 : s.firstBad === null) &&
+      (s.subject !== null) === (s.state === "result") &&
       (s.possible !== null) === (s.state === "only-skipped") &&
       (s.mergeBase === null || (s.state === "testing" && !s.ancestorsOk)),
   )

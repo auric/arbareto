@@ -53,6 +53,7 @@ function store() {
       readEntries: () => record("readEntries"),
       readRefs: () => record("readRefs"),
       readStashes: () => record("readStashes"),
+      readBisect: () => record("readBisect"),
       readComparison: () => record("readComparison"),
       cancel: () => record("cancel"),
     },

@@ -77,6 +77,8 @@ Note (2026-12-11): the "scope" entries of `history-view.ts` and `HistoryList.tsx
 
 **Structure Decision**: the existing three boundaries. One new service module and one new frontend component. No shell change.
 
+Note (2026-12-11, T065): the shell needs one change. `readBisect` joins the shell command list (`build.rs`, the capability, `ipc.rs`, `lib.rs`), as `readStashes` did. No other Rust change.
+
 ## Design
 
 ### D1 Contracts
@@ -92,6 +94,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 
 - Steps of contract Δ2. Derived state of data-model §3. All reads run in the read slot with the read deadline.
 - The frontend runs `readBisect` after each workspace read whose fact is not `none`, and after each bisect outcome.
+- Note (2026-12-11, T065): only the facts `active` and `unknown` start `readBisect`. Another fact clears the shown state. A `retained` workspace reply repeats the fact of the kept full read (001 contract §3), so it starts no `readBisect`. The reconcile read after each bisect outcome starts it. A failed `readBisect` shows the state `unknown` (data-model §3 rule 1).
 - `BISECT_NAMES` bytes come from a bounded file read of at most 64 KiB. Only the exact single LF passes.
 
 ### D4 Actions (spec FR-003 to FR-015, FR-030, FR-031)
@@ -177,6 +180,10 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
   - `refreshing` "Arbareto is reading the bisect state. Wait for the result." (approved 2026-12-11).
   - `OPERATION_IN_PROGRESS` "A {operation} is in progress. Finish or abort it first." (approved 2026-12-11). The text names the running operation. `{operation}` is the operation name of `src/frontend/app/NoticeBand.tsx` `OPERATION`: "merge", "rebase", "cherry-pick", "revert", or, for `sequencer-active`, "cherry-pick or revert sequence". For the state `unknown`, the reason is the NoticeBand fallback "Arbareto cannot identify the Git operation in progress."
   - `stop-dirty-tree` "You have changes to tracked files. Git cannot check out the start commit." (approved 2026-12-11).
+- Main-session decision 2026-12-11 (result subject): `RESULT` needs the subject of the first bad commit. `readBisect` returns `subject` only in the state `result` (contract Δ2, data-model §2). One bounded read gives it: `log -z --format=%H%x00%s --max-count=1 <firstBad>`, with the 001 bound `HISTORY_COMMIT_OBJECT_BYTES`. A failed, malformed, or over-bound read gives the state `unknown` (data-model §3 rule 1). So `RESULT` always has a subject.
+- Main-session decision 2026-12-11 (`CONFLICTED`): unmerged paths are tracked changes in the index. The service already refuses them with the distinct code `CONFLICTED`, before `dirty-tree` (`bisect.ts` review reads, spec FR-006). So that case applies. The frontend shows the 004 `CONFLICTED` text from the review. Its `dirty-tree` reason counts only staged and unstaged entries, and none while a conflicted entry exists.
+- Open (2026-12-11, T063): D11 has no status-bar name or running text for the bisect runs. The code uses the menu and button labels as the name and the running text ("Start bisect", "Mark as bad", "Mark as good", "Skip this commit", "Check out next commit", "Stop bisect"), with the 004 heading form "<name> details". This needs a user approval.
+- Open (2026-12-11, T063): D11 has no reason for the mark items while the fact is `active` and no `readBisect` state has arrived. The code uses `refreshing`. This needs a user approval.
 
 ## Budgets
 

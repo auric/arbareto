@@ -12,7 +12,7 @@ import { stubLayout } from "./history-fake";
 import { button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T061 (feature 024, WP5). Story US1. Spec FR-005, FR-006, FR-010, FR-011, FR-013, FR-015, FR-030. Plan.md D7, D8, D11 "Menu", "Reasons", "Start confirmation", "Stop dialog", "Approved texts (late batch)".
-// Not covered here: the `unborn` reason (an unborn HEAD has no commit row, so no commit menu opens) and the `refreshing` and `running` reasons (no task defines the refresh signal of the menu yet).
+// Not covered here: the `refreshing` and `running` reasons (no task defines the refresh signal of the menu yet).
 
 printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/bisect-texts.ts", import.meta.dir);
@@ -40,6 +40,7 @@ const BOTH = "Mark a good commit and a bad commit first.";
 const NOT_MARKABLE = "The bisect cannot take more marks. See the bisect bar.";
 const DIRTY = "You have changes to tracked files. Commit or stash them first.";
 const STOP_DIRTY = "You have changes to tracked files. Git cannot check out the start commit.";
+const UNBORN = "This branch has no commits.";
 const OPERATIONS = [
   ["merging", "A merge is in progress. Finish or abort it first."],
   ["rebasing", "A rebase is in progress. Finish or abort it first."],
@@ -52,7 +53,7 @@ const OPERATIONS = [
 
 /** A `readBisect` state over the history A, B, C: A is bad, C is good, and HEAD is B, the one commit left to test. It passes the contract refine. */
 const state = (fields: Partial<BisectState> = {}): BisectState =>
-  BisectState.parse({ state: "testing", bad: A, good: [C], skip: [], head: B, rangeCount: 2, ancestorsOk: true, mergeBase: null, firstBad: null, possible: null, headMarked: false, ...fields });
+  BisectState.parse({ state: "testing", bad: A, good: [C], skip: [], head: B, rangeCount: 2, ancestorsOk: true, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false, ...fields });
 const UNKNOWN_STATE: Partial<BisectState> = { state: "unknown", bad: null, good: [], rangeCount: null };
 
 const unstaged = (path: string): ChangeEntry => ({ entryId: crypto.randomUUID(), category: "unstaged", path, pathBytes: Buffer.from(path).toString("base64") }) as ChangeEntry;
@@ -140,7 +141,7 @@ describe("availability reasons (spec FR-005, FR-006, FR-013, plan.md D7)", () =>
   });
 
   for (const bisect of [
-    state({ state: "result", good: [B], rangeCount: 1, firstBad: A, head: A, headMarked: true }),
+    state({ state: "result", good: [B], rangeCount: 1, firstBad: A, head: A, headMarked: true, subject: "Commit 0" }),
     state({ state: "only-skipped", skip: [B], possible: [A, B].toSorted(), headMarked: true }),
     state({ state: "unsupported", reason: "path-filter" }),
     state({ state: "inconsistent", rangeCount: 0 }),
@@ -154,6 +155,13 @@ describe("availability reasons (spec FR-005, FR-006, FR-013, plan.md D7)", () =>
       expect(reason(STOP)).toBeNull();
     });
   }
+
+  // Spec FR-015. The history rows stay, so the commit menu opens on an unborn HEAD.
+  test("an unborn HEAD makes the start items unavailable with unborn", async () => {
+    await mountWorkbench(workbench, bisectWorld("none", null, { head: { state: "unborn", target: "refs/heads/main" }, branches: [] }));
+    await rightClick(option(B));
+    for (const label of [START_BAD, START_GOOD]) expect(reason(label)).toBe(UNBORN);
+  });
 
   test("tracked changes make the start items unavailable with dirty-tree", async () => {
     await mountWorkbench(workbench, bisectWorld("none", null, { entries: [unstaged("a.txt")] }));

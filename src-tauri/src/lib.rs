@@ -175,6 +175,7 @@ pub fn run() {
             ipc::open_file,
             ipc::save_files,
             ipc::read_stashes,
+            ipc::read_bisect,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

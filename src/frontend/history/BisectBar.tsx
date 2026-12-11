@@ -16,8 +16,6 @@ type Mark = "good" | "bad" | "skip";
 export type BisectBarProps = {
   /** The last `readBisect` state. The caller shows no bar for the state `none`. */
   bisect: BisectState;
-  /** The subject of the first bad commit, for the state `result`. */
-  subject: string | null;
   /** A `readBisect` runs. The bar keeps its last text and shows the busy mark. */
   busy: boolean;
   /** A mutation runs. Every control is unavailable; the 001 Cancel is in the status bar. */
@@ -39,8 +37,8 @@ const MARKS: readonly { mark: Mark; icon: IconSvgElement }[] = [
 ];
 
 /** The bisect bar above the History list. It is one row and wraps only when the row has no room. */
-export function BisectBar({ bisect, subject, busy, running, trackedChanges, operationState, onMark, onNext, onSelect, onRefresh, onStop }: BisectBarProps) {
-  const text = barText(bisect, subject);
+export function BisectBar({ bisect, busy, running, trackedChanges, operationState, onMark, onNext, onSelect, onRefresh, onStop }: BisectBarProps) {
+  const text = barText(bisect);
   if (text === null) return null;
   const s = bisect.state;
   // Spec FR-006: every bisect action refuses during a Git operation. Select commit and Refresh run no Git step.

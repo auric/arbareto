@@ -20,6 +20,7 @@ These deltas extend the 001 contract, the 002 history contract, the 004 workbenc
   3. `show-ref --exists BISECT_HEAD`. Exit 0 or 2 only.
   4. With `bad` and at least one good: `rev-list --count --stdin` with `<bad>` and `^<good>` lines. Only when `BISECT_ANCESTORS_OK` is missing: `merge-base --all <bad> <good>...`, with the output bound `REF_LISTING_BYTES`, because two commits can have more than one merge base (git-merge-base(1)). Above that bound: `OUTPUT_LIMIT` with `REF_LISTING_BYTES`. Above the command-line bound: `UNSUPPORTED_BISECT` `too-many-marks`. Note (analyze 2026-12-11): this is the state `unsupported` with reason `too-many-marks`, not a refusal (Result below, data-model §3 step 8). Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` is removed (Δ5).
   5. Only when `rangeCount - 1` is at most the skip count: `rev-list --stdin` with the same input.
+  6. Decision 2026-12-11: only at `rangeCount` 1: `log -z --format=%H%x00%s --max-count=1 <bad>`, with the bound `HISTORY_COMMIT_OBJECT_BYTES`. It gives `subject`. A failed, malformed, or over-bound read gives the state `unknown`.
 - Result: the bisect state of data-model §2. An unsupported session is the state `unsupported` with its `reason`, not a refusal. A failed Git read gives the state `unknown`. A ref listing above a 001 bound gives `OUTPUT_LIMIT` with the bound name (`REF_LISTING_RECORDS` or `REF_LISTING_BYTES`).
 - The read never runs `git bisect visualize`, `git bisect log`, or `rev-list --bisect*`.
 

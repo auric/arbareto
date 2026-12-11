@@ -171,6 +171,11 @@ export function bisectMergeBaseArgs(bad: string, good: readonly string[], object
   return read("merge-base", "--all", bad, ...good);
 }
 
+// Decision 2026-12-11: the subject of the first bad commit, as `submoduleLogArgs` reads it. `-z` ends the record with NUL.
+export function bisectSubjectArgs(oid: string, objectFormat: ObjectFormat): string[] {
+  return read("log", "-z", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--format=%H%x00%s", "--max-count=1", treeItem(oid, objectFormat));
+}
+
 // Data-model §4 steps. Each commit is a full object ID (spec FR-009).
 export type BisectStep = { kind: "start" } | { kind: "mark"; mark: "bad" | "good" | "skip"; commit: string } | { kind: "next" } | { kind: "reset"; stay: boolean };
 export function bisectStepArgs(step: BisectStep, objectFormat: ObjectFormat): string[] {

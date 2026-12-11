@@ -25,7 +25,7 @@ const check = (operation: string, payload: unknown) => {
   return result.ok ? "ok" : result.code;
 };
 const ACTIONS = ["bisect-start", "bisect-mark", "bisect-next", "bisect-stop"];
-const state = (over: Partial<envelope.BisectState>): envelope.BisectState => ({ state: "testing", bad: OID, good: [OID2], skip: [], head: OID2, rangeCount: 5, ancestorsOk: true, mergeBase: null, firstBad: null, possible: null, headMarked: false, ...over });
+const state = (over: Partial<envelope.BisectState>): envelope.BisectState => ({ state: "testing", bad: OID, good: [OID2], skip: [], head: OID2, rangeCount: 5, ancestorsOk: true, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false, ...over });
 
 describe("contract Δ1 and Δ3: operations and review payloads", () => {
   test("readBisect is one read operation; the four actions are workbench actions with a started frame", () => {
@@ -63,12 +63,16 @@ describe("contract Δ2 and data-model §1 to §3: the fact and the state", () =>
     expect(envelope.WorkspaceSnapshot.shape.bisect).toBe(envelope.BisectFact);
   });
 
-  test("the state shape: result needs firstBad equal to bad at range count 1; reason only for unsupported; possible only for only-skipped; mergeBase only while testing", () => {
+  test("the state shape: result needs firstBad equal to bad at range count 1 and a subject; reason only for unsupported; possible only for only-skipped; mergeBase only while testing", () => {
     const cases: [envelope.BisectState, boolean][] = [
       [state({}), true],
-      [state({ state: "result", rangeCount: 1, firstBad: OID }), true],
-      [state({ state: "result", rangeCount: 2, firstBad: OID }), false],
-      [state({ state: "result", rangeCount: 1, firstBad: OID2 }), false],
+      [state({ state: "result", rangeCount: 1, firstBad: OID, subject: "Fix" }), true],
+      [state({ state: "result", rangeCount: 1, firstBad: OID, subject: "" }), true],
+      // Decision 2026-12-11: the subject comes only with the result.
+      [state({ state: "result", rangeCount: 1, firstBad: OID }), false],
+      [state({ subject: "Fix" }), false],
+      [state({ state: "result", rangeCount: 2, firstBad: OID, subject: "Fix" }), false],
+      [state({ state: "result", rangeCount: 1, firstBad: OID2, subject: "Fix" }), false],
       [state({ firstBad: OID }), false],
       [state({ state: "unsupported", reason: "path-filter" }), true],
       [state({ state: "unsupported" }), false],

@@ -31,6 +31,9 @@ function marksOf(h: GitHost, repo: string) {
   };
 }
 
+// Decision 2026-12-11: the subject oracle is `show -s --format=%s`, a command other than the service read.
+const subjectOf = (h: GitHost, repo: string, oid: string) => gitOut(h, repo, ["show", "-s", "--format=%s", oid]).replace(/\n$/, "");
+
 const rangeCount = (h: GitHost, repo: string, bad: string, good: string[]) => Number(gitOut(h, repo, ["rev-list", "--count", bad, "--not", ...good]).trim());
 
 async function stateOf(name: string, repo: string) {
@@ -59,7 +62,7 @@ describeGit("readBisect (T031)", () => {
       terminalBisect(h, f);
       const s = await stateOf(`t031-result-${name}`, f.repo);
       const m = marksOf(h, f.repo);
-      expect(s).toEqual({ state: "result", ...m, head: headOid(h, f.repo), rangeCount: 1, ancestorsOk: true, mergeBase: null, firstBad: f.firstBad, possible: null, headMarked: s.headMarked });
+      expect(s).toEqual({ state: "result", ...m, head: headOid(h, f.repo), rangeCount: 1, ancestorsOk: true, mergeBase: null, firstBad: f.firstBad, subject: subjectOf(h, f.repo, f.firstBad), possible: null, headMarked: s.headMarked });
       expect(m.bad).toBe(f.firstBad);
     }
   }, TIMEOUT_MS);

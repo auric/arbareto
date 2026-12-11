@@ -52,8 +52,7 @@ export const WAIT_BOTH = "Bisect: mark a bad commit and a good commit.";
 export const TESTING = (head: string, left: number) => `Bisect: test the current commit ${shortId(head)}. ${left === 1 ? "1 commit left" : `${n(left)} commits left`}.`;
 export const HEAD_MARKED = "Git did not check out the next commit.";
 export const MERGE_BASE = (oid: string) => `Git tests a merge base first: ${shortId(oid)}.`;
-// shortcut: a null subject shows the ID alone; plan.md D11 has no text for a commit without a subject.
-export const RESULT = (oid: string, subject: string | null) => (subject === null ? `First bad commit: ${shortId(oid)}` : `First bad commit: ${shortId(oid)} ${subject}`);
+export const RESULT = (oid: string, subject: string) => `First bad commit: ${shortId(oid)} ${subject}`;
 export const ONLY_SKIPPED = (count: number) => `Bisect cannot find one commit. The first bad commit is one of ${n(count)} commits.`;
 export const UNSUPPORTED = (reason: string) => `Continue this bisect in a terminal. Reason: ${reason}.`;
 export const INCONSISTENT = "The bisect marks do not agree. A good commit can be newer than the bad commit. Stop the bisect.";
@@ -93,8 +92,8 @@ export const OUTCOME = {
   canceled: "Canceled. The marks and HEAD show the current state.",
 };
 
-/** The bar text of `s` (plan.md D6). `subject` is the subject of the first bad commit. Null for the state `none`, which shows no bar. */
-export function barText(s: BisectState, subject: string | null): string | null {
+/** The bar text of `s` (plan.md D6). Null for the state `none`, which shows no bar. */
+export function barText(s: BisectState): string | null {
   switch (s.state) {
     case "none":
       return null;
@@ -110,7 +109,7 @@ export function barText(s: BisectState, subject: string | null): string | null {
       return parts.filter((p) => p !== null).join(" ");
     }
     case "result":
-      return RESULT(s.firstBad!, subject);
+      return RESULT(s.firstBad!, s.subject!);
     case "only-skipped":
       return ONLY_SKIPPED(s.possible!.length);
     case "unsupported":

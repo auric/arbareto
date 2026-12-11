@@ -140,6 +140,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): scope `bisect` (spec FR-021). The labels get the colors of plan.md D5.
+- [ ] T065 [US1] Wire the bisect bar into History (main-session decision 2026-12-11). Add `readBisect` to `src/frontend/bridge.ts` and the shell command list. Read `snapshot.bisect` in `src/frontend/state/requests.ts` and run `readBisect` per plan.md D3. Show `BisectBar` above the History list per plan.md D6, with the bar actions of T063. Write DOM tests through the Workbench in `tests/contracts/bisect-wiring.test.tsx`. Control mutation: run `readBisect` for every fact; the "fact none" case must turn red. Depends on T062, T063.
 
 ## Phase 8: WP6 — packaged tests (Local: Windows, package)
 
@@ -178,7 +179,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 | FR-003, FR-004, FR-008, FR-009 | T040, T042, T043, T044 |
 | FR-005, FR-006 | T040, T042 |
 | FR-010 to FR-015 | T040, T043, T061, T063 |
-| FR-020, FR-023 to FR-026 | T031, T033, T060, T062 |
+| FR-020, FR-023 to FR-026 | T031, T033, T060, T062, T065 |
 | FR-021 | dropped by user decision 2026-12-11 (no task) |
 | FR-022 | T050, T051, T064, T070 |
 | FR-030, FR-031 | T042, T044, T063 |

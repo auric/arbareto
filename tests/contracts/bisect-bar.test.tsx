@@ -27,7 +27,7 @@ const short = (oid: string) => oid.slice(0, 12);
 
 /** A `readBisect` state that passes the contract refine. */
 const state = (fields: Partial<BisectState>): BisectState =>
-  BisectState.parse({ state: "testing", bad: BAD, good: [GOOD], skip: [], head: HEAD, rangeCount: 24, ancestorsOk: true, mergeBase: null, firstBad: null, possible: null, headMarked: false, ...fields });
+  BisectState.parse({ state: "testing", bad: BAD, good: [GOOD], skip: [], head: HEAD, rangeCount: 24, ancestorsOk: true, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false, ...fields });
 
 // Plan.md D11 "Bar", "Buttons", "Unsupported reasons", and "Approved texts (late batch)".
 const STOP = "Stop bisect…";
@@ -46,7 +46,7 @@ const OPERATIONS = [
   ["unknown", "Arbareto cannot identify the Git operation in progress."],
 ] as const;
 
-const STATES: { name: string; bisect: BisectState; subject?: string; text: string; controls: string[] }[] = [
+const STATES: { name: string; bisect: BisectState; text: string; controls: string[] }[] = [
   { name: "waiting-good", bisect: state({ state: "waiting-good", good: [], head: BAD, rangeCount: null }), text: "Bisect: mark a good commit.", controls: [STOP] },
   { name: "waiting-bad", bisect: state({ state: "waiting-bad", bad: null, rangeCount: null }), text: "Bisect: mark a bad commit.", controls: [STOP] },
   { name: "waiting-both", bisect: state({ state: "waiting-both", bad: null, good: [], rangeCount: null }), text: "Bisect: mark a bad commit and a good commit.", controls: [STOP] },
@@ -59,7 +59,7 @@ const STATES: { name: string; bisect: BisectState; subject?: string; text: strin
     controls: TESTING_CONTROLS,
   },
   { name: "testing with headMarked", bisect: state({ head: GOOD, headMarked: true, rangeCount: 12 }), text: `Bisect: test the current commit ${short(GOOD)}. 11 commits left. Git did not check out the next commit.`, controls: TESTING_CONTROLS },
-  { name: "result", bisect: state({ state: "result", rangeCount: 1, firstBad: BAD, head: BAD }), subject: "Round tab stops to whole pixels", text: `First bad commit: ${short(BAD)} Round tab stops to whole pixels`, controls: ["Select commit", STOP] },
+  { name: "result", bisect: state({ state: "result", rangeCount: 1, firstBad: BAD, head: BAD, subject: "Round tab stops to whole pixels" }), text: `First bad commit: ${short(BAD)} Round tab stops to whole pixels`, controls: ["Select commit", STOP] },
   { name: "only-skipped", bisect: state({ state: "only-skipped", rangeCount: 3, skip: [HEAD, SKIP].toSorted(), possible: [BAD, HEAD, SKIP].toSorted() }), text: "Bisect cannot find one commit. The first bad commit is one of 3 commits.", controls: [STOP] },
   ...(
     [
@@ -87,7 +87,6 @@ async function show(fields: Partial<Props>): Promise<Calls> {
   const calls: Calls = { mark: [], next: 0, select: [], refresh: 0, stop: 0 };
   let props: Props = {
     bisect: state({}),
-    subject: null,
     busy: false,
     running: false,
     trackedChanges: false,
@@ -124,7 +123,7 @@ const unavailable = (label: string) => button(label, bar()!).getAttribute("aria-
 describe("bar states (plan.md D6, spec FR-020, FR-023 to FR-026)", () => {
   for (const s of STATES) {
     test(`${s.name}: the region "Bisect" shows "${s.text}" and the controls ${s.controls.join(", ")}`, async () => {
-      await show({ bisect: s.bisect, subject: s.subject ?? null });
+      await show({ bisect: s.bisect });
       expect(bar()).not.toBeNull();
       expect(text(status())).toBe(s.text);
       expect(controls()).toEqual(s.controls);
@@ -139,7 +138,7 @@ describe("bar states (plan.md D6, spec FR-020, FR-023 to FR-026)", () => {
 
   test("no state shows the dropped toggle Show bisect range only (user decision 2026-12-11)", async () => {
     for (const s of STATES) {
-      await show({ bisect: s.bisect, subject: s.subject ?? null });
+      await show({ bisect: s.bisect });
       expect(text(bar()!)).not.toContain("Show bisect range only");
       expect(bar()!.querySelector("[aria-pressed]")).toBeNull();
       for (const unmount of unmounts.splice(0)) await unmount();
@@ -148,7 +147,7 @@ describe("bar states (plan.md D6, spec FR-020, FR-023 to FR-026)", () => {
 
   test("each control has an icon and an accessible name", async () => {
     for (const s of [STATES.find((x) => x.name === "testing")!, STATES.find((x) => x.name === "result")!, STATES.find((x) => x.name === "unknown")!]) {
-      await show({ bisect: s.bisect, subject: s.subject ?? null });
+      await show({ bisect: s.bisect });
       for (const b of bar()!.querySelectorAll("button")) {
         expect((b.getAttribute("aria-label") ?? text(b)).length).toBeGreaterThan(0);
         expect(b.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
@@ -171,7 +170,7 @@ describe("controls (spec FR-012 to FR-014, plan.md D6)", () => {
 
   test("Select commit selects the first bad commit; Refresh refreshes the unknown state", async () => {
     const result = STATES.find((x) => x.name === "result")!;
-    const calls = await show({ bisect: result.bisect, subject: result.subject! });
+    const calls = await show({ bisect: result.bisect });
     await click(button("Select commit", bar()!));
     expect(calls.select).toEqual([BAD]);
     await rerender({ bisect: STATES.find((x) => x.name === "unknown")!.bisect });
@@ -221,7 +220,7 @@ describe("controls (spec FR-012 to FR-014, plan.md D6)", () => {
 
   test("a running mutation makes every control unavailable with the running reason and marks the region busy (plan.md D6)", async () => {
     for (const s of [STATES.find((x) => x.name === "testing")!, STATES.find((x) => x.name === "result")!, STATES.find((x) => x.name === "unknown")!]) {
-      const calls = await show({ bisect: s.bisect, subject: s.subject ?? null, running: true });
+      const calls = await show({ bisect: s.bisect, running: true });
       expect(bar()!.getAttribute("aria-busy")).toBe("true");
       expect(text(status())).toBe(s.text);
       for (const label of s.controls) {

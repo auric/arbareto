@@ -105,6 +105,12 @@
             }
           ]
         },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "possible": {
           "anyOf": [
             {
@@ -134,6 +140,7 @@
         "ancestorsOk",
         "mergeBase",
         "firstBad",
+        "subject",
         "possible",
         "headMarked"
       ],

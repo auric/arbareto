@@ -24,6 +24,7 @@ With the fact `none`, the read gives the state `none` and reads no ref.
 | `mergeBase` | object ID or null | `merge-base --all`, only when `ancestorsOk` is false |
 | `state` | see §3 | derived |
 | `firstBad` | object ID or null | `bad`, only in state `result` |
+| `subject` | text or null | `log -z --format=%H%x00%s --max-count=1 <firstBad>`, only in state `result` (decision 2026-12-11, plan.md D11) |
 | `possible` | object IDs or null | the commits of the range R, only in state `only-skipped` |
 | `headMarked` | boolean | `head` equals `bad`, a good, or a skip commit |
 

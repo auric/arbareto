@@ -6,8 +6,8 @@
 
 import { open } from "node:fs/promises";
 import type { BisectState } from "../contracts/envelope";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REF_LISTING_BYTES, REF_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
-import { bisectHeadExistsArgs, bisectMergeBaseArgs, bisectRangeArgs, bisectRefsArgs, bisectStepArgs, bisectTermArgs, isObjectId, type BisectStep } from "./commands";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_COMMIT_OBJECT_BYTES, REF_LISTING_BYTES, REF_LISTING_RECORDS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { bisectHeadExistsArgs, bisectMergeBaseArgs, bisectRangeArgs, bisectRefsArgs, bisectStepArgs, bisectSubjectArgs, bisectTermArgs, isObjectId, type BisectStep } from "./commands";
 import { conflicted } from "./commit-actions";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
 import { captureHead } from "./history";
@@ -16,6 +16,7 @@ import { latin1 } from "./read-steps";
 import { unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { bisectFactOf, type WorkspaceReader } from "./status";
+import { displayPath } from "./status-parser";
 import { detachCommit, trackedStatus } from "./switch";
 import { changedRefs } from "./sync";
 import { observe } from "./sync-integrate";
@@ -28,7 +29,7 @@ export type BisectLimit = { limit: "REF_LISTING_RECORDS" | "REF_LISTING_BYTES" }
 
 const BISECT = "refs/bisect/";
 const LF = 0x0a;
-const EMPTY = { bad: null, good: [], skip: [], rangeCount: null, ancestorsOk: false, mergeBase: null, firstBad: null, possible: null, headMarked: false } as const;
+const EMPTY = { bad: null, good: [], skip: [], rangeCount: null, ancestorsOk: false, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false } as const;
 const bare = (state: "none" | "unknown", head: string | null): BisectState => ({ ...EMPTY, good: [], skip: [], state, head });
 
 // A failed Git read gives the `unknown` state (data-model §3 rule 1). A Cancel or a deadline stops the read.
@@ -70,6 +71,16 @@ async function bisectHead(ctx: ObserveContext): Promise<Read<boolean>> {
   const step = await stepOf(ctx, bisectHeadExistsArgs(), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
   if (!("exit" in step)) return isStop(step) ? step : "unknown";
   return step.exit.exitCode === 0 ? { value: true } : step.exit.exitCode === 2 ? { value: false } : "unknown";
+}
+
+// Decision 2026-12-11: `log -z --format=%H%x00%s` prints the object ID, NUL, the subject bytes, and NUL. Above the 001 commit object bound, the read is no fact (data-model §3 rule 1).
+async function subjectOf(ctx: ObserveContext, oid: string): Promise<Read<string>> {
+  const r = readOf(await readOut(ctx, bisectSubjectArgs(oid, ctx.workspace.objectFormat), HISTORY_COMMIT_OBJECT_BYTES));
+  if (r === "unknown" || !("value" in r)) return r;
+  const bytes = r.value;
+  const idEnd = bytes.indexOf(0);
+  if (idEnd < 0 || latin1(bytes.subarray(0, idEnd)) !== oid || bytes.indexOf(0, idEnd + 1) !== bytes.length - 1) return "unknown";
+  return { value: displayPath(bytes.subarray(idEnd + 1, bytes.length - 1)) };
 }
 
 // Contract Δ2 `readBisect`, data-model §2 and §3.
@@ -167,7 +178,11 @@ export async function readBisect(ctx: BisectContext): Promise<Fact<BisectState> 
     if (bases.includes(bad)) return { value: { ...ranged, state: "inconsistent" } };
     return { value: { ...ranged, state: "testing", mergeBase: bases.find((b) => !good.includes(b) && !skip.includes(b)) ?? null } };
   }
-  if (rangeCount === 1) return { value: { ...ranged, state: "result", firstBad: bad } };
+  if (rangeCount === 1) {
+    const subject = await subjectOf(ctx, bad);
+    if (subject === "unknown" || !("value" in subject)) return subject === "unknown" ? unknown : subject;
+    return { value: { ...ranged, state: "result", firstBad: bad, subject: subject.value } };
+  }
 
   // Contract Δ2 step 5: only when the skip refs can cover every range commit but the bad one.
   if (rangeCount - 1 <= skip.length) {

@@ -50,9 +50,10 @@ description: "Task list for the History Navigation feature"
 - [x] T005 Present budgets B1 to B5 (constitution VII). The user fixes each value. Record them in spec.md SC-008 and plan.md "Budgets". No measurement runs before this task. Depends on T002.
   - Open 2026-12-11: needs a user decision on the budgets.
   - Done 2026-12-11: the user approved budgets B1 to B5 as stated (plan.md "Budgets", spec.md SC-008).
-- [ ] T006 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, with clearly marked sample data, in the light, dark, and forced-colors themes. Present them in one batched review. Record the answers in plan.md D12 and "Texts". This task gates T031 to T037. Depends on T004.
+- [x] T006 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, with clearly marked sample data, in the light, dark, and forced-colors themes. Present them in one batched review. Record the answers in plan.md D12 and "Texts". This task gates T031 to T037. Depends on T004.
   - Open 2026-12-11: needs the mockup boards and the user review.
   - Decided 2026-12-11: T004 is done, so the T004 dependency is met. The mockup boards and their review stay open.
+  - Done 2026-12-11 (late batch): the user approved boards M1 to M6 as recommended (local scratch mockup), with every proposed text and answer. plan.md D3, D9, D12, and "Texts" record them (spec.md Clarifications, late batch session).
 
 ---
 
@@ -128,11 +129,13 @@ description: "Task list for the History Navigation feature"
 
 - [ ] T027 [P] [US2] Write failing tests in `tests/contracts/history-navigation-model.test.ts` for `src/frontend/state/navigation.ts` (data-model §3): the 150-step script of SC-002, the bound of 100, the step replace rule, the forward discard, and `clear`. Depends on T026.
   - Open 2026-12-11: the test file does not exist.
+  - Update 2026-12-11: commits f1e9b852 and e89f387d add the file with 7 tests: the SC-002 150-step script, the bound of 100, the forward discard, the same-entry rule, the step replace rule on the current entry, Back and Forward at the ends, and `clear`. The gated test run is pending, so the task stays open.
 - [ ] T028 [P] [US1] [US2] [US4] [US5] Write failing DOM tests in `tests/contracts/history-nav-state.test.tsx` for `history-view.ts`: the `source` of each selection, and no entry from the store's own selections (view open, Refresh keep and fallback, mode-switch move, switch keep); Go to and Back with targets found, not in the list, not loaded, and beyond the view limit; the FR-014 causes for each scope, first parent, and filter; the filter-mode running-search notice; scope `selected` transitions of data-model §1; a first-parent switch keeps the selection and runs the search again; the filter fields keep through Refresh, a scope switch, and a first-parent switch; the navigation list stays through them and clears on a repository switch (FR-026); "Current branch only" stays unchecked in the `selected` scope, and checking it selects `current` (FR-054); a stale view selects nothing on Go to and Back. Depends on T026.
   - Open 2026-12-11: the test file does not exist.
 - [ ] T029 Implement `navigation.ts` and the `history-view.ts` changes (plan.md D3, D4, D7 renderer part, D8, D9). Depends on T027 and T028.
   - Open 2026-12-11: frontend work is not built.
   - Decided 2026-12-11: the user approved T004 decision 1 (plan.md "User decisions" 1, FR-021). The step replace rule of `src/frontend/state/navigation.ts` can now be built.
+  - Model part 2026-12-11: commit e89f387d builds the step replace rule in `src/frontend/state/navigation.ts`: a step selection replaces the current entry when that entry is a step entry (FR-021, data-model §3). The 7 tests of T027 cover it. The gated run is pending. The `history-view.ts` changes are not built.
 - [ ] T030 WP3 verification: `bun run typecheck`, `bun run test:fast`. Control mutation: remove the step replace rule; T027 turns red. Depends on T029.
   - Open 2026-12-11: frontend work is not built.
 
@@ -140,14 +143,17 @@ description: "Task list for the History Navigation feature"
 
 ## Phase 6: WP4 — UI
 
-**Agent**: frontend-implementer with `arbareto-ux`, `vercel-react-best-practices`, and `web-design-guidelines`. Every visible text comes from plan.md "Texts". Blocked by T006.
+**Agent**: frontend-implementer with `arbareto-ux`, `vercel-react-best-practices`, and `web-design-guidelines`. Every visible text comes from plan.md "Texts". Blocked by T006. Update 2026-12-11 (late batch): T006 is done; T031 to T033 now wait only for T030.
 
 - [ ] T031 [P] [US1] Write failing DOM tests in `tests/contracts/history-goto.test.tsx`: Ctrl+Shift+G opens the popover with focus in the field; Enter resolves; a refusal keeps the popover and the text; Escape closes it; the notice actions; `aria-keyshortcuts`. Depends on T006 and T030.
   - Open 2026-12-11: the DOM test file does not exist. It needs T006.
+  - Update 2026-12-11 (late batch): T006 is done. It still needs T030.
 - [ ] T032 [P] [US2] [US6] Write failing DOM tests in `tests/contracts/history-nav-keys.test.tsx`: Alt+Left, Alt+Right, and the mouse buttons 3 and 4 call `preventDefault` and run Back and Forward in the FR-023 regions; the Blame list keeps its Alt+Left; the Back and Forward buttons are unavailable at the ends; find text input, Space rule, Backspace, the Escape precedence of plan.md D11, other keys, pointer selection, and focus leave; Alt+Up and Alt+Down; the live region texts; no single-letter key of 002 to 015 changes meaning. Depends on T006 and T030.
   - Open 2026-12-11: the DOM test file does not exist. It needs T006.
+  - Update 2026-12-11 (late batch): T006 is done. It still needs T030 and the T040 probe for T035.
 - [ ] T033 [P] [US3] [US4] [US5] Write failing DOM tests in `tests/contracts/history-filter-options.test.tsx`: the Filter options popover fields, Apply, Clear, the date refusal, the chips and their ✕, the merge mark name, the View menu checkbox, the sidebar menu items of FR-051 for each row kind, the "Branches" chip tooltip with a missing ref, and the empty state. Depends on T006 and T030.
   - Open 2026-12-11: the DOM test file does not exist. It needs T006.
+  - Update 2026-12-11 (late batch): T006 is done. It still needs T030.
 - [ ] T034 [US1] Implement `GoToCommit.tsx`, the heading button, and the notice band. Depends on T031.
   - Open 2026-12-11: frontend work is not built.
 - [ ] T035 [US2] [US6] Implement the keys and buttons of plan.md D11 in `HistoryList.tsx`, the details pane, the changed-file list, and `shortcuts.ts`, and the find indicator. Depends on T032 and T040.

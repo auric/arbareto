@@ -88,7 +88,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 - `GoToCommit.tsx`: a Base UI popover anchored on the heading button. One text field, label "Commit ID or reference". Enter runs. The field keeps its text after a refusal.
 - Flow: `resolveRevision` → in full mode `revealOid(oid)`; in filter mode `selectOid(oid)`.
-- `found`: select, add a navigation entry, close the popover.
+- `found`: select, add a navigation entry, close the popover. Approved 2026-12-11 (late batch): the popover closes at `found`. The existing 002 load row with Cancel shows a long load (FR-013, FR-015).
 - `none` or `unknown` on a complete list: the FR-014 notice. Causes come from the view options: scope not `all`, `firstParent` true, an active search. A view stopped at `HISTORY_VIEW_COMMITS` gives the limit text.
 - Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Try again when it ends.".
 - Notice actions apply the named change only when the user selects them. After the change, the renderer runs Go to again with the same commit ID.
@@ -131,6 +131,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - Service: contract Δ1 capture rule. `history-view.ts` `open` filters the records by exact name.
 - Renderer: `Scope` becomes `"all" | "current" | "selected"`, with `refs`. The chip and the menu items read the view options.
 - `ReferencesSidebar.tsx`: the 004 FR-014 branch menus of local and remote-tracking rows gain the FR-051 items. The current branch keeps the 002 item and gains Add and Remove in the selected scope. Tag rows have no menu at commit c669d6df; 019 adds one with only the FR-051 items. Feature 017 adds tag commands in parallel, so the later merge joins both item groups.
+- Approved 2026-12-11 (late batch): "Show only this branch's history" stays in the menu in the selected-branches scope (FR-051).
 
 ### D10 Find by typing (FR-060 to FR-065)
 
@@ -156,10 +157,10 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 ### D12 UI states
 
-- History heading: Back and Forward icon buttons, the Go to commit icon button, the 002 filter box, the Filter options button, the chip row (scope, first parent, 014 path, author, committer, date), and the find indicator.
+- History heading: Back and Forward icon buttons, the Go to commit icon button, the 002 filter box, the Filter options button, the chip row (scope, first parent, 014 path, author, committer, date), and the find indicator. Approved 2026-12-11 (late batch): the chips go on their own second heading row, which wraps. Chip dates use the ISO form (2026-11-01).
 - Filter options popover: four fields, Apply, Clear. Inline refusal text under the field that caused it.
-- Go to popover states: idle, resolving (spinner and Cancel), refused (text under the field), closed after a selection.
-- Notice band (FR-014, FR-024): text and the action buttons that apply.
+- Go to popover states: idle, resolving (spinner and Cancel), refused (text under the field), closed after a selection. Approved 2026-12-11 (late batch): the popover closes at `found`; the existing 002 load row with Cancel shows a long load.
+- Notice band (FR-014, FR-024): text and the action buttons that apply. Approved 2026-12-11 (late batch): the notice shows in the History notes area and clears on the next selection.
 - Graph: a merge in the first-parent view shows the merge mark next to the node.
 - Find indicator states: text, searching (progress and "Esc to stop"), wrapped, no match.
 - Selected-branches empty state: text and "Show all branches".
@@ -216,6 +217,8 @@ User decision 2026-12-11: approved as stated: 8 and 9.
 
 ## Mockup boards (mockup needed, one batched review)
 
+Approved 2026-12-11 (late batch): the user approved boards M1 to M6 as recommended (local scratch mockup), with every proposed text and every recommended answer. D3, D9, D12, and "Texts" hold the answers.
+
 - M1: Go to commit popover in each D12 state, and the FR-014 notice with each action.
 - M2: History heading with Back, Forward, and Go to buttons, and the chip row with every chip.
 - M3: Filter options popover with the refusals and the no-match text.
@@ -249,6 +252,12 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - Tag row menu accessible name: "Actions for <tag>", as the 004 branch menu.
 - "<name> (missing)", "None of the selected branches exists."
 - "Find: <text>", "Search continued from the top.", "Search continued from the bottom.", "No loaded row starts with "<text>".", "<n> rows are not loaded yet.", "Searching loaded rows. Press Esc to stop."
+- "Resolving…" (Go to popover, with the spinner and Cancel) (approved 2026-12-11).
+- "Type a commit ID or a reference." (Go to, Enter with an empty field) (approved 2026-12-11).
+- "Git gave output that Arbareto cannot read: MALFORMED_GIT_OUTPUT." (approved 2026-12-11).
+- Chip ✕ accessible names: "Clear author filter", "Clear committer filter", "Clear date filter" (approved 2026-12-11).
+- "The date must lie between 1970-01-01 and 9999-12-31." (approved 2026-12-11).
+- Author or committer refusal: the 002 wording with the field name, for example "Cannot search the author text. It holds a line break. Remove it and press Enter again." (approved 2026-12-11).
 
 ## Phases
 

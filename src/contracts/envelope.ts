@@ -237,6 +237,26 @@ const RemoveRecentRepository = op("removeRecentRepository", {}, z.strictObject({
 // A name from `git remote`. The service checks membership and refuses another name with INVALID_REQUEST.
 const RemoteName = Text.min(1);
 const SyncMode = z.enum(["rebase", "merge"]);
+// Feature 022 contract Δ3: a remote name that the user typed. Git's own check runs in the service (spec FR-012).
+const RemoteNameInput = Text.min(1).refine((name) => name.isWellFormed() && new TextEncoder().encode(name).length <= limits.REMOTE_NAME_BYTES);
+// Feature 022 contract Δ3: 1 to 8,192 UTF-8 bytes and no Unicode Cc character, as `CloneUrl`. The service applies spec FR-011.
+export const RemoteUrl = z
+  .string()
+  .min(1)
+  .regex(/^[^\u0000-\u001f\u007f-\u009f]+$/)
+  .refine((url) => url.isWellFormed() && new TextEncoder().encode(url).length <= limits.REMOTE_URL_BYTES);
+export const REMOTE_CHANGE_KINDS = ["add", "set-url", "set-push-url", "clear-push-url", "rename", "remove", "push-default"] as const;
+const RemoteChange = z
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("add"), name: RemoteNameInput, url: RemoteUrl }).meta({ title: "RemoteAdd" }),
+    z.strictObject({ kind: z.literal("set-url"), url: RemoteUrl }).meta({ title: "RemoteSetUrl" }),
+    z.strictObject({ kind: z.literal("set-push-url"), url: RemoteUrl }).meta({ title: "RemoteSetPushUrl" }),
+    z.strictObject({ kind: z.literal("clear-push-url") }).meta({ title: "RemoteClearPushUrl" }),
+    z.strictObject({ kind: z.literal("rename"), name: RemoteNameInput }).meta({ title: "RemoteRename" }),
+    z.strictObject({ kind: z.literal("remove") }).meta({ title: "RemoteRemove" }),
+    z.strictObject({ kind: z.literal("push-default"), value: z.boolean() }).meta({ title: "RemotePushDefault" }),
+  ])
+  .meta({ title: "RemoteChange" });
 // The service checks `refs/heads/<branch>` with `isRefName`.
 const PushDestinationChoice = z.strictObject({ remote: RemoteName, branch: Text.min(1), setUpstream: z.boolean() }).meta({ title: "PushDestinationChoice" });
 // Feature 004 contract Δ3: `<ref>` is a full ref name from the review. Data-model §1: a branch is under `refs/heads/` or `refs/remotes/`.
@@ -256,6 +276,8 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("skip") }).meta({ title: "ReviewSkip" }),
   // Feature 011 data-model §1: only the combined delete names `local`. The service checks both names with `isRefName`.
   z.strictObject({ action: z.literal("delete-remote-branch"), ref: RemoteRef, local: LocalRef.optional() }).meta({ title: "ReviewDeleteRemoteBranch" }),
+  // Feature 022 contract Δ3 `prune-check`: the dry-run fetch of one remote. The `update-ref` lease of `remote-prune` binds the result (plan.md D3).
+  z.strictObject({ action: z.literal("prune-check"), remote: RemoteName }).meta({ title: "ReviewPruneCheck" }),
 ]);
 // Contract Δ3 `clone`: 1 to 4,096 UTF-8 bytes and no control character (Unicode category Cc).
 const CloneUrl = z
@@ -441,6 +463,13 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
     z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
     z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
+    // Feature 022 contract Δ3 `remote-change`. Add carries no `remote` and no `token`. Every other change carries both.
+    z
+      .strictObject({ action: z.literal("remote-change"), remote: RemoteNameInput.optional(), token: Fingerprint.optional(), change: RemoteChange })
+      .refine((p) => (p.change?.kind === "add") === (p.remote === undefined) && (p.remote === undefined) === (p.token === undefined))
+      .meta({ title: "ReviewRemoteChange" }),
+    // Feature 022 contract Δ3 `remote-prune`: the service holds the plan. `count` must equal the plan count.
+    z.strictObject({ action: z.literal("remote-prune"), planId: Identifier, count: z.int().min(1).max(limits.PRUNE_CANDIDATES) }).meta({ title: "ReviewRemotePrune" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -551,6 +580,8 @@ const OpenLicenceLink = op("openLicenceLink", {}, language());
 const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
+// Feature 022 contract Δ3 `listRemotes`: the snapshot target and an empty payload.
+const ListRemotes = op("listRemotes", snapshot, empty());
 
 // ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
 
@@ -679,6 +710,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  ListRemotes,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -782,6 +814,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 022 contract Δ1.
+  ListRemotes,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1601,6 +1635,17 @@ export const Integration = z
   ])
   .meta({ title: "Integration" });
 const FETCHING: readonly string[] = ["fetch", "fetch-all", "pull"];
+// Feature 022 data-model §4. The service holds the refs and object IDs of a ready plan. `count` of a refusal is the candidate count.
+const PruneCheck = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("empty") }).meta({ title: "PruneEmpty" }),
+    z
+      .strictObject({ state: z.literal("ready"), planId: Identifier, count: z.int().min(1).max(limits.PRUNE_CANDIDATES), candidates: z.array(z.strictObject({ shortName: Text.min(1) }).meta({ title: "PruneCandidate" })).min(1).max(limits.PRUNE_CANDIDATES) })
+      .refine((p) => Array.isArray(p.candidates) && p.candidates.length === p.count)
+      .meta({ title: "PruneReady" }),
+    z.strictObject({ state: z.literal("refused"), reason: z.enum(["prune-outside-remote-tracking", "prune-too-many"]), count: Count }).meta({ title: "PruneRefused" }),
+  ])
+  .meta({ title: "PruneCheck" });
 const PUSHING: readonly string[] = ["push", "force-push", "delete-remote-branch"];
 const INTEGRATING: readonly string[] = ["pull", "integrate", "abort", "continue", "skip"];
 // Contract Δ3 "Results and states": the `SYNC_UNAVAILABLE` reasons that a pull or integrate result holds after the fetch or the count.
@@ -1627,10 +1672,13 @@ export const SyncResult = z
     // `localNotDeleted` marks a local write that did not complete after the remote part.
     remoteGone: z.literal(true).optional(),
     localNotDeleted: z.literal(true).optional(),
+    // Feature 022 contract Δ3 `prune-check` and data-model §4.
+    prune: PruneCheck.optional(),
   })
   .refine(
     (r) =>
       (r.fetch === undefined || FETCHING.includes(r.action)) &&
+      (r.prune === undefined || r.action === "prune-check") &&
       ((r.remoteGone === undefined && r.localNotDeleted === undefined) || r.action === "delete-remote-branch") &&
       (r.push === undefined || PUSHING.includes(r.action)) &&
       (r.integration === undefined || INTEGRATING.includes(r.action)) &&
@@ -1988,6 +2036,26 @@ const StashPushPlan = z.strictObject({ submodules: z.boolean(), ignoredReplaced:
 const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean() }).meta({ title: "StashApplyPlan" });
 const StashDropPlan = z.strictObject({ selector: z.string().min(1), message: z.string() }).meta({ title: "StashDropPlan" });
 const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId }).meta({ title: "StashBranchPlan" });
+// Feature 022 data-model §1: a shown URL. `text` is the redacted value, and it is empty for a helper URL.
+const remoteUrl = { text: Text, hasUserInfo: z.boolean(), helper: Text.min(1).nullable() };
+const helperRule = (u: { text: string; helper: string | null }) => u.helper === null || u.text === "";
+const RemoteUrlShown = z.strictObject(remoteUrl).refine(helperRule).meta({ title: "RemoteUrlShown" });
+const RemoteUrlEntry = z.strictObject({ ...remoteUrl, scope: ConfigScope }).refine(helperRule).meta({ title: "RemoteUrlEntry" });
+// Feature 022 contract Δ3 review data of `remote-change` (spec FR-008, FR-015, FR-016). `upstreamOf` names the local branches whose
+// `branch.<b>.remote` names the remote. `pushDefault`: the repository value names it. `otherPushDefault`: the other scopes that name it.
+const RemoteChangePlan = z
+  .strictObject({
+    kind: z.enum(REMOTE_CHANGE_KINDS),
+    remote: Text.min(1),
+    name: Text.min(1).optional(),
+    url: RemoteUrlShown.optional(),
+    trackingCount: Count,
+    upstreamOf: z.array(Text.min(1)),
+    pushDefault: z.boolean(),
+    otherPushDefault: z.array(ConfigScope),
+  })
+  .meta({ title: "RemoteChangePlan" });
+const RemotePrunePlan = z.strictObject({ remote: Text.min(1), count: Count }).meta({ title: "RemotePrunePlan" });
 const reviewed = <A extends string, P extends z.ZodType>(action: A, plan: P, title: string) => z.strictObject({ action: z.literal(action), plan, workbenchToken: Identifier }).meta({ title });
 // Feature 008: the remedy of an eligibility reason, or of a LOCKED refusal with the lock `path` (001 FR-016).
 const WorkbenchRemedy = z.strictObject({ text: Text.min(1) }).meta({ title: "WorkbenchRemedy" });
@@ -2035,6 +2103,8 @@ export const ReviewWorkbenchResult = z
       reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
       reviewed("stash-drop", StashDropPlan, "StashDropReviewed"),
       reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
+      reviewed("remote-change", RemoteChangePlan, "RemoteChangeReviewed"),
+      reviewed("remote-prune", RemotePrunePlan, "RemotePruneReviewed"),
     ]),
     z
       .strictObject({
@@ -2177,6 +2247,34 @@ export const ReadStashesResult = z
   ])
   .meta({ title: "ReadStashesResult" });
 
+// ---- Feature 022 results (contract Δ3, data-model §1 and §2) ----
+
+// Data-model §1. Each URL is redacted. `pushDefault` lists each `remote.pushDefault` entry that names the remote, and `effective` marks Git's last value.
+const RemoteRow = z
+  .strictObject({
+    name: Text.min(1),
+    fetchUrls: z.array(RemoteUrlEntry),
+    pushUrls: z.array(RemoteUrlEntry),
+    trackingCount: Count,
+    pushDefault: z.array(z.strictObject({ scope: ConfigScope, effective: z.boolean() }).meta({ title: "RemotePushDefault" })),
+    editable: z.union([z.literal(true), z.strictObject({ reason: z.enum(["remote-outside-repository-config", "legacy-remote"]) }).meta({ title: "RemoteReadOnly" })]),
+    renameBlocked: z.literal("custom-fetch-refspec").nullable(),
+    token: Fingerprint,
+  })
+  .meta({ title: "RemoteRow" });
+// Data-model §2. Above MAX_REMOTES, `rows` is empty and `overBound` holds the count.
+export const RemotesView = z
+  .strictObject({
+    rows: z.array(RemoteRow).max(limits.MAX_REMOTES),
+    overBound: z.strictObject({ count: Count }).meta({ title: "RemotesOverBound" }).nullable(),
+    rewriteRules: Count,
+    pushDefaultMultiple: z.array(Text),
+    legacyNames: z.array(Text.min(1)).max(limits.MAX_REMOTES),
+  })
+  .refine((v) => v.overBound === null || (Array.isArray(v.rows) && v.rows.length === 0))
+  .meta({ title: "RemotesView" });
+export const ListRemotesResult = RemotesView;
+
 // Data-model §8 `readWorktrees`. `invalidUtf8`: the path or the branch bytes are no valid UTF-8, so they are display text only. Reasons are Git's untrusted text.
 const WorktreeEntry = z
   .strictObject({
@@ -2254,6 +2352,7 @@ const HISTORY_REVERT_ACTIONS = [
 ] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
 const STASH_ACTIONS = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"] as const;
+const REMOTE_ACTIONS = ["remote-change", "remote-prune"] as const;
 // Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
 const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
 const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
@@ -2299,6 +2398,7 @@ const RUN_ACTIONS = [
   "rename-file",
   "stop-tracking",
   ...STASH_ACTIONS,
+  ...REMOTE_ACTIONS,
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2321,6 +2421,8 @@ const STALE_ACTIONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((action) => [action, "stash-changed"])),
+  "remote-change": "stale-remote",
+  "remote-prune": "prune-stale",
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
@@ -2492,9 +2594,13 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
+    // Feature 022 contract Δ3: the view comes from the reconciliation read (spec FR-010). `reason` maps the documented exit codes.
+    z.strictObject({ action: z.literal("remote-change"), view: RemotesView, reason: z.enum(["remote-missing", "remote-exists", "stale-remote"]).optional(), outputTail: OutputTail.optional() }).meta({ title: "RemoteChangeRun" }),
+    // Contract Δ3: `prune-stale` comes from the re-read object IDs, and Git then deleted nothing.
+    z.strictObject({ action: z.literal("remote-prune"), deleted: Count, view: RemotesView, reason: z.literal("prune-stale").optional(), outputTail: OutputTail.optional() }).meta({ title: "RemotePruneRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS, ...REMOTE_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),

@@ -29,6 +29,7 @@ import { lastValue, listRefs, observeSync, refKey, refText, type Observation, ty
 import type { ConfigEntry, Trust } from "./trust";
 import { deleteRefArgs, removeBranchSectionArgs } from "./workbench-commands";
 import { processEnd } from "./wsl-files";
+import { pruneCheckArgs, prunePlan } from "./remotes-prune";
 
 // Contract Δ3 "Remedies".
 export const STEP_REMEDY_TEXT = "This command runs the step in a terminal, where Git and SSH can ask for input. Then use the action again.";
@@ -530,6 +531,47 @@ export function createSyncer(o: SyncerOptions) {
       return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, { ...result, remedy });
     };
 
+    // ---- prune-check (feature 022 contract Δ3 `prune-check`, research.md R4, spec FR-018 to FR-020) ----
+    const runPruneCheck = async (entries: readonly ConfigEntry[]) => {
+      const remote = b.remotes[0]!;
+      const action = b.payload.action;
+      const before = await listRefs(ctx);
+      if (!("value" in before)) return refuse(before);
+      const counters = { remoteIndex: 1, remoteCount: 1 };
+      const reply = await pageant(remote, counters).catch((error: unknown) => {
+        if (error instanceof RunnerRefusal) return { result: "refused" as const, code: error.code };
+        throw error;
+      });
+      if (reply !== null && reply.result === "refused") return refuse({ code: reply.code });
+      if (reply !== null && reply.result === "failed") return refuse({ code: "PUTTY_UNAVAILABLE", result: { reason: reply.reason, program: reply.program, path: reply.path } });
+      if (signal.aborted) return refuse({ stop: "canceled" });
+      const userInfo = holdsUserInfo(entries, remote);
+      const remedy = remedyOf("& {git} --no-lazy-fetch -C {root} fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- {remote}", { remote }, userInfo);
+      const out = createCollector({ maxBytes: SYNC_REFS_BYTES });
+      const end = await networkStep(pruneCheckArgs(remote), "sync-fetch", counters, remedy, out);
+      const lines = end.exit === null || out.limited ? null : fetchLines(out.take(), w.objectFormat);
+      enterReconciling(registry, operationId, end.exit?.deadline !== undefined, lastDescendants);
+      const unread = { action };
+      if (!(await processEnded([end]))) return unknown({ code: "GIT_FAILED" }, unread);
+      const after = await listRefs(q);
+      if (!("value" in after)) return unknown(after, unread);
+      // A dry run changes no ref. A changed listing comes from another process.
+      const changed = changes(before.value, after.value).length > 0;
+      if (end.exit?.exitCode !== 0 || lines === null) {
+        keepTarget("remote", remote);
+        const result = { action, remedy };
+        if (changed) return finish({ type: "failed-with-effects" }, result);
+        if (end.canceled) return finish({ type: "no-effects", observed: "canceled" }, result);
+        const deadline = end.exit?.deadline !== undefined;
+        const code: ErrorCode | undefined = deadline ? undefined : (end.refused ?? (out.limited || end.exit?.diagnosticLimit ? "OUTPUT_LIMIT" : end.exit?.exitCode === 0 ? "MALFORMED_GIT_OUTPUT" : "GIT_FAILED"));
+        return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, result);
+      }
+      const prune = prunePlan(w, remote, lines.all);
+      // Spec FR-019 edge case: above the bound, the result offers `git remote prune <name>`.
+      const terminal = prune.state === "refused" && prune.reason === "prune-too-many" ? { remedy: remedyOf("& {git} --no-lazy-fetch -C {root} remote prune -- {remote}", { remote }, userInfo) } : {};
+      return finish(changed ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, { action, prune, ...terminal });
+    };
+
     // ---- delete-remote-branch (feature 011 plan.md D6 to D8, data-model §4 and §5) ----
     const runDelete = async (entries: readonly ConfigEntry[]) => {
       const d = b.destination!;
@@ -636,6 +678,7 @@ export function createSyncer(o: SyncerOptions) {
     if (b.payload.action === "fetch" || b.payload.action === "fetch-all") await runFetch(entries);
     else if (b.payload.action === "push" || b.payload.action === "force-push") await runPush(entries);
     else if (b.payload.action === "delete-remote-branch") await runDelete(entries);
+    else if (b.payload.action === "prune-check") await runPruneCheck(entries);
     else {
       const enter = (deadline: boolean) => enterReconciling(registry, operationId, deadline, lastDescendants);
       await runIntegration({ ctx, q, binding: b, entries, refuse, finish, unknown, enter, step: networkStep, remedyOf, processEnded, keepTarget, fetchStep, fetchRemedy, notStarted, fetchVerdict, fetchObserved, changes });

@@ -36,7 +36,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 | II. TypeScript/Bun | Pass | Service and frontend only. No shell change. |
 | III. Validated Boundaries | Pass | Typed operations (contracts Δ3). Argument arrays with `--`. Snapshot token stale check (FR-009). Bounds D6. |
 | IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
-| V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check (R6). Names and URLs render as plain text. |
+| V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check, and workbench trust for Rename, Remove, and the Prune apply step (R6). Names and URLs render as plain text. |
 | VI. Platform Evidence | Pass | Packaged tasks T025 to T030. WSL tasks T031, T032. |
 | VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). |
 | VIII. Locked Dependencies | Pass | No dependency change. |
@@ -48,7 +48,7 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 
 - **D1 Read model**: One `config list -z` read plus `git remote` plus one `for-each-ref`. Reuse the `trust.ts` entry parser and the `commands.ts` read. No `git remote -v` (research.md R1).
 - **D2 Placement**: Settings view page "Remotes" below the repository Git settings pages. Actions apply at once; they are not pending Settings changes. The sidebar opens the same page. Mockup board decides the final layout (T002).
-- **D3 Stale check**: The snapshot token of data-model §3. The service compares it immediately before each command. Prune uses the stronger `update-ref` lease.
+- **D3 Stale check**: The snapshot token of data-model §3. The service compares it immediately before each command. Prune uses the stronger `update-ref` lease, so the Prune check carries no token.
 - **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again.
 - **D5 Credentials**: Refuse passwords in URLs (spec FR-011). Product question Q1.
 - **D6 Bounds**: `MAX_REMOTES` 256, `PRUNE_CANDIDATES` 5,000, URL 8,192 bytes, output per 001 bounds. New constants in `src/contracts/limits.ts`.

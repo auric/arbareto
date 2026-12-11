@@ -43,7 +43,7 @@ description: "Task list for the Remotes Management feature"
 
 ## Phase 2: Contracts (WP2)
 
-- [ ] T003 [P] [WP2, implementer] Write failing contract tests in `tests/contracts/remotes-contract.test.ts` for `listRemotes`, `changeRemote`, `checkPrune`, and `applyPrune`: payload bounds, `RemoteUrl` refuses NUL, CR, and LF, the change kinds, no raw URL field in any result, and the refusal codes of data-model §5. Control mutation: allow LF in `RemoteUrl`. FR-003, FR-007, FR-011.
+- [ ] T003 [P] [WP2, implementer] Write failing contract tests in `tests/contracts/remotes-contract.test.ts` for `listRemotes`, `remote-change`, `prune-check`, and `remote-prune`: payload bounds, `RemoteUrl` refuses NUL, CR, and LF, the change kinds, no raw URL field in any result, and the refusal codes of data-model §5. Control mutation: allow LF in `RemoteUrl`. FR-003, FR-007, FR-011.
 - [ ] T004 [P] [WP2, implementer] Add `MAX_REMOTES`, `PRUNE_CANDIDATES`, and `REMOTE_URL_BYTES` to `src/contracts/limits.ts` and the refusal codes to `src/contracts/errors.ts` (plan.md D6). Depends on T003.
 - [ ] T005 [WP2, implementer] Add the four operations to `src/contracts/envelope.ts`, export the schemas, and make T003 pass. Run the schema check. Depends on T003, T004.
 - [ ] T006 [WP2, implementer, Local: Rust] Check whether the Tauri shell lists operations or mutations. Add the new names only where it does. Record "no change" with the file evidence otherwise. Depends on T005.
@@ -57,20 +57,20 @@ description: "Task list for the Remotes Management feature"
 
 - [ ] T009 [US2] [US4] [WP3, implementer] Write failing tests in `tests/git/remotes.test.ts` for Add, Change URL, Set and Clear push URL, and the default push remote: configuration bytes equal Git's own command on a copy (SC-001); exit 2, 3, and 5 mapping; `invalid-remote-name` by `check-ref-format`; `remote-name-overlap` for `a/b` beside `a` and `x` beside `x/y`, for Add and Rename; `credentials-in-url`; `invalid-url`; `multiple-values`. Prove no network with `protocol.allow=never` in the owned global configuration and no new `refs/remotes/<name>/*` (SC-006). Control mutation: add `-f` to `remote add`. FR-007, FR-010 to FR-012, FR-023, SC-001, SC-006.
 - [ ] T010 [US2] [WP3, implementer] Write failing external-change tests: a configuration change between the list read and the action gives `stale-remote` and unchanged bytes (SC-004); a merge in progress gives `OPERATION_IN_PROGRESS`; a second mutation gives busy. Control mutation: skip the token compare. FR-009, FR-013, SC-004.
-- [ ] T011 [US2] [US4] [WP3, implementer] Implement `changeRemote` for add, set-url, set-push-url, clear-push-url, and push-default, with the re-read of FR-010 and the redacted bounded output. Depends on T008, T009, T010.
+- [ ] T011 [US2] [US4] [WP3, implementer] Implement `remote-change` for add, set-url, set-push-url, clear-push-url, and push-default, with the re-read of FR-010 and the redacted bounded output. Depends on T008, T009, T010.
 
 ## Phase 5: User Story 3 - Rename and Remove (P2, WP3)
 
 - [ ] T012 [US3] [WP3, implementer] Write failing tests: Rename and Remove equal Git's own commands on a copy (configuration bytes, `for-each-ref`, `branch.<b>.remote`); `custom-fetch-refspec` for a refspec without `:refs/remotes/<old>/`; the review lists branches that lose their upstream and the global `remote.pushDefault` note; key file entries move or go for every listed worktree, and stay for a missing worktree folder and after a failed action. Control mutation: drop the refspec check. FR-014 to FR-016, FR-024, SC-001.
-- [ ] T013 [US3] [WP3, implementer] Implement rename and remove in `changeRemote`, the review data for the confirmation, and the key file update through the 003 settings path (research.md R7). Depends on T011, T012.
+- [ ] T013 [US3] [WP3, implementer] Implement rename and remove in `remote-change`, the review data for the confirmation, and the key file update through the 003 settings path (research.md R7). Depends on T011, T012. The key file part needs the shell settings path and stays open until integration. Rename and Remove must not ship to users without it (spec FR-024).
 - [ ] T014 [US3] [WP3, implementer] Write and pass interruption tests: cancel and process kill during Rename of a remote with 10,000 remote-tracking branches. The result reports the re-read state and no rollback; the key file entries stay unless the re-read shows the new name. Control mutation: report "done" without the re-read. FR-010, FR-017. Depends on T013.
 
 ## Phase 6: User Story 5 - Prune (P2, WP4)
 
 - [ ] T015 [US5] [WP4, implementer-xhigh] Write failing tests in `tests/git/remotes-prune.test.ts` for the check: porcelain `-` lines only; `--no-prune-tags` with `fetch.pruneTags=true`; `prune-outside-remote-tracking` with a `+refs/*:refs/*` refspec; `prune-too-many` above 5,000; empty result; cancel and stall per 003 FR-003; the trust prompt before the check in an untrusted repository with a `reference-transaction` hook; and test vectors for the porcelain parser. Control mutation: accept a candidate outside `refs/remotes/`. FR-018 to FR-020.
-- [ ] T016 [US5] [WP4, implementer-xhigh] Implement `checkPrune` in `src/git-service/remotes-prune.ts` with the 003 fetch runner, environment, PuTTY rules, and service-held plans. Depends on T005, T015.
+- [ ] T016 [US5] [WP4, implementer-xhigh] Implement `prune-check` in `src/git-service/remotes-prune.ts` with the 003 fetch runner, environment, PuTTY rules, and service-held plans. Depends on T005, T015.
 - [ ] T017 [US5] [WP4, implementer-xhigh] Write failing tests for the apply step: one candidate moved after the check deletes none (SC-005); a symbolic `HEAD` candidate deletes only that ref (`no-deref`); a plan works once; a wrong count refuses; refs and reflogs equal `update-ref` on a copy. Control mutation: omit the old object ID. FR-021, FR-022, SC-005.
-- [ ] T018 [US5] [WP4, implementer-xhigh] Implement `applyPrune` with one `update-ref --stdin -z` transaction, the re-read, and the 003 FR-013 refresh. Depends on T016, T017.
+- [ ] T018 [US5] [WP4, implementer-xhigh] Implement `remote-prune` with one `update-ref --stdin -z` transaction, the re-read, and the 003 FR-013 refresh. Depends on T016, T017.
 
 ## Phase 7: Frontend (WP5)
 

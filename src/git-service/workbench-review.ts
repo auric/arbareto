@@ -78,6 +78,10 @@ export interface StepEnd {
 export interface StepOptions {
   context?: ProcessContext;
   counters?: Record<string, number>;
+  // Feature 022 contract Δ3 `remote-prune`: the `update-ref --stdin -z` commands.
+  input?: Uint8Array;
+  // Feature 022 spec FR-003: an argument with URL user information keeps the stall command out of the operation view.
+  hideStallCommand?: boolean;
 }
 
 // The step helpers of one `runWorkbench` operation. `q` reads with a signal that never aborts (contract §8).
@@ -144,7 +148,12 @@ const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged", ...(O
 const REVERTS: ReadonlySet<string> = new Set(REVERT_ACTIONS);
 // Feature 013 contract Δ2: `rename-file` and `stop-tracking` run no repository program either.
 const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking"]);
-const classOf = (action: string): "workbench" | "mergetool" | null => (CLASSLESS.has(action) ? null : action === "mergetool" ? "mergetool" : "workbench");
+// Feature 022 research.md R6: `git remote rename` and `git remote remove` run the `reference-transaction` hook. The other remote changes start no hook.
+const HOOKED_REMOTE_CHANGES: ReadonlySet<string> = new Set(["rename", "remove"]);
+const classOf = (p: { action: string; change?: { kind: string } }): "workbench" | "mergetool" | null => {
+  if (p.action === "remote-change") return HOOKED_REMOTE_CHANGES.has(p.change?.kind ?? "") ? "workbench" : null;
+  return CLASSLESS.has(p.action) ? null : p.action === "mergetool" ? "mergetool" : "workbench";
+};
 // Plan.md O-20: the result of a trust refusal by the trust listing of this repository.
 const REPOSITORY_GATE = { trustGate: "repository" } as const;
 // Feature 005 contract Δ9 `STALE_REVIEW` reasons of each action.
@@ -156,6 +165,9 @@ const STALE_REASONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((a) => [a, "stash-changed"])),
+  // Feature 022 data-model §5.
+  "remote-change": "stale-remote",
+  "remote-prune": "prune-stale",
 };
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
@@ -268,8 +280,8 @@ export function createWorkbench(o: WorkbenchOptions) {
   }
 
   // The class flag of an action in a listing. An action without a class needs no approval.
-  const required = (action: string, listing: Pick<TrustListing, "approvalRequired">): boolean => {
-    const cls = classOf(action);
+  const required = (payload: WorkbenchPayload, listing: Pick<TrustListing, "approvalRequired">): boolean => {
+    const cls = classOf(payload);
     return cls !== null && listing.approvalRequired[cls];
   };
 
@@ -279,7 +291,7 @@ export function createWorkbench(o: WorkbenchOptions) {
     const listed = await settled(ctx.signal, list());
     if (!("ok" in listed)) return listed;
     if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : { code: listed.code };
-    const cls = classOf(payload.action);
+    const cls = classOf(payload);
     const gate = cls === null ? null : ctx.trust.gate(ctx.workspace, listed.listing, ctx.installation, cls);
     // Plan.md O-20: a trust refusal names its gate. `worktrees.ts` gives the gate `target`.
     if (gate !== null) return { refused: gate, result: { ...REPOSITORY_GATE } };
@@ -299,7 +311,8 @@ export function createWorkbench(o: WorkbenchOptions) {
 
   // Data-model §2: a trust difference gives TRUST_REQUIRED or TRUST_CHANGED, and any other difference STALE_REVIEW. A trust code keeps its gate (plan.md O-20).
   // Feature 005 contract Δ3: a bound fact of `delete` or `ignore-save` that changed gives STALE_REVIEW with the reason of its action.
-  function staleOf(e: Issued, action: WorkbenchPayload["action"], again: Full | Refused | Failure | Stop, generation: number): { code: ErrorCode; result?: unknown } | Stop | null {
+  function staleOf(e: Issued, payload: WorkbenchPayload, again: Full | Refused | Failure | Stop, generation: number): { code: ErrorCode; result?: unknown } | Stop | null {
+    const action = payload.action;
     if (isStop(again) || "code" in again) return again;
     const factsChanged = Object.hasOwn(STALE_REASONS, action) ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } } : { code: "STALE_REVIEW" as const };
     if ("refused" in again) {
@@ -309,7 +322,7 @@ export function createWorkbench(o: WorkbenchOptions) {
       if (Object.hasOwn(FACT_REFUSALS, action)) return FACT_REFUSALS[action]!.includes(again.refused) ? factsChanged : { code: again.refused, ...(again.result === undefined ? {} : { result: again.result }) };
       return factsChanged;
     }
-    if ((e.trust.required || required(action, again.common.listing)) && again.common.listing.fingerprint !== e.trust.fingerprint) return { code: "TRUST_CHANGED", result: REPOSITORY_GATE };
+    if ((e.trust.required || required(payload, again.common.listing)) && again.common.listing.fingerprint !== e.trust.fingerprint) return { code: "TRUST_CHANGED", result: REPOSITORY_GATE };
     // Feature 015 plan.md D2: each stash bound holds its exact facts, and a concurrent stash push rewrites the index. So a stash run compares no generation.
     const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
@@ -355,11 +368,11 @@ export function createWorkbench(o: WorkbenchOptions) {
           report();
           const stdout = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
           const stderr = stepStderr(() => {});
-          const stall = trackStall(registry, operationId, report, () => stallRemedy(args));
+          const stall = trackStall(registry, operationId, report, () => (options.hideStallCommand ? { text: STEP_REMEDY_TEXT } : stallRemedy(args)));
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
           try {
-            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: tool ? "mergetool" : "integrate", limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: tool ? "mergetool" : "integrate", limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, ...(options.input === undefined ? {} : { input: options.input }), stdout, stderr, signal, onActivity: stall.onActivity });
             lastDescendants = exit.activeDescendants ?? 0;
           } catch (error) {
             if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;
@@ -391,7 +404,7 @@ export function createWorkbench(o: WorkbenchOptions) {
 
       // Contract Δ3 `runWorkbench` step 2: every bound value again, from an own trust listing.
       const again = await observeAll(ctx, payload, () => o.trust.listTrust({ operationId, signal, workspace: w }));
-      const stale = staleOf(e, payload.action, again, w.generation);
+      const stale = staleOf(e, payload, again, w.generation);
       if (stale !== null) return refuse(stale);
       const later = accept(token, operationId);
       if (!later.ok) return refuse({ code: "code" in later ? later.code : "UNKNOWN_TARGET" });
@@ -440,7 +453,7 @@ export function createWorkbench(o: WorkbenchOptions) {
         payload,
         head,
         operationState,
-        trust: { fingerprint: listing.fingerprint, required: required(payload.action, listing) },
+        trust: { fingerprint: listing.fingerprint, required: required(payload, listing) },
         bound: observed.bound,
         issuedAt: at,
         consumed: null,
@@ -465,7 +478,7 @@ export function createWorkbench(o: WorkbenchOptions) {
       const payload = e.payload!;
       if (e.repositoryId !== request.repositoryId) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
       // Contract Δ7 "Mutation trust": the reviewed listing decides before any process.
-      const cls = classOf(payload.action);
+      const cls = classOf(payload);
       const gate = cls === null ? null : o.trust.gate(w, { approvalRequired: { [cls]: e.trust.required }, inputLimited: false }, installation, cls);
       if (gate !== null) return void registry.apply(operationId, { type: "invalid-approval", code: gate }, REPOSITORY_GATE);
       // Contract §2: the token is in use before the first await. A run that ends before the consumption leaves it to a later run (data-model §2).

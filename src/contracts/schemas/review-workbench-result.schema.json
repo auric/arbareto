@@ -3025,6 +3025,168 @@
           ],
           "additionalProperties": false,
           "title": "StashBranchReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "remote-change"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "set-url",
+                    "set-push-url",
+                    "clear-push-url",
+                    "rename",
+                    "remove",
+                    "push-default"
+                  ]
+                },
+                "remote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "url": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "hasUserInfo": {
+                      "type": "boolean"
+                    },
+                    "helper": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "hasUserInfo",
+                    "helper"
+                  ],
+                  "additionalProperties": false,
+                  "title": "RemoteUrlShown"
+                },
+                "trackingCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "upstreamOf": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                },
+                "pushDefault": {
+                  "type": "boolean"
+                },
+                "otherPushDefault": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "system",
+                      "global",
+                      "local",
+                      "worktree",
+                      "command",
+                      "submodule",
+                      "unknown"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "remote",
+                "trackingCount",
+                "upstreamOf",
+                "pushDefault",
+                "otherPushDefault"
+              ],
+              "additionalProperties": false,
+              "title": "RemoteChangePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "RemoteChangeReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "remote-prune"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "remote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "remote",
+                "count"
+              ],
+              "additionalProperties": false,
+              "title": "RemotePrunePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "RemotePruneReviewed"
         }
       ]
     },
@@ -3138,6 +3300,18 @@
             "stash-duplicate",
             "local-changes",
             "staged-changes",
+            "remote-missing",
+            "remote-exists",
+            "remote-name-overlap",
+            "invalid-remote-name",
+            "invalid-url",
+            "credentials-in-url",
+            "multiple-values",
+            "custom-fetch-refspec",
+            "remote-outside-repository-config",
+            "legacy-remote",
+            "prune-outside-remote-tracking",
+            "prune-too-many",
             "untracked-in-way",
             "not-empty",
             "file",
@@ -3146,6 +3320,8 @@
             "ignore-changed",
             "revert-changed",
             "stash-changed",
+            "stale-remote",
+            "prune-stale",
             "missing-object",
             "binary",
             "encoding",

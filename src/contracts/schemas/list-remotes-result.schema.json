@@ -1,0 +1,252 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "rows": {
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$"
+          },
+          "fetchUrls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "hasUserInfo": {
+                  "type": "boolean"
+                },
+                "helper": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "global",
+                    "local",
+                    "worktree",
+                    "command",
+                    "submodule",
+                    "unknown"
+                  ]
+                }
+              },
+              "required": [
+                "text",
+                "hasUserInfo",
+                "helper",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "title": "RemoteUrlEntry"
+            }
+          },
+          "pushUrls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "hasUserInfo": {
+                  "type": "boolean"
+                },
+                "helper": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "global",
+                    "local",
+                    "worktree",
+                    "command",
+                    "submodule",
+                    "unknown"
+                  ]
+                }
+              },
+              "required": [
+                "text",
+                "hasUserInfo",
+                "helper",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "title": "RemoteUrlEntry"
+            }
+          },
+          "trackingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "pushDefault": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "global",
+                    "local",
+                    "worktree",
+                    "command",
+                    "submodule",
+                    "unknown"
+                  ]
+                },
+                "effective": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "scope",
+                "effective"
+              ],
+              "additionalProperties": false,
+              "title": "RemotePushDefault"
+            }
+          },
+          "editable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "remote-outside-repository-config",
+                      "legacy-remote"
+                    ]
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "title": "RemoteReadOnly"
+              }
+            ]
+          },
+          "renameBlocked": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "custom-fetch-refspec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "name",
+          "fetchUrls",
+          "pushUrls",
+          "trackingCount",
+          "pushDefault",
+          "editable",
+          "renameBlocked",
+          "token"
+        ],
+        "additionalProperties": false,
+        "title": "RemoteRow"
+      }
+    },
+    "overBound": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "count"
+          ],
+          "additionalProperties": false,
+          "title": "RemotesOverBound"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rewriteRules": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "pushDefaultMultiple": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^\\u0000]*$"
+      }
+    },
+    "legacyNames": {
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^\\u0000]*$"
+      }
+    }
+  },
+  "required": [
+    "rows",
+    "overBound",
+    "rewriteRules",
+    "pushDefaultMultiple",
+    "legacyNames"
+  ],
+  "additionalProperties": false,
+  "title": "RemotesView"
+}

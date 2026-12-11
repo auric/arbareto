@@ -62,6 +62,8 @@ import "./history-revert";
 import "./file-move";
 import "./switch";
 import "./branch-ops";
+import { listRemotes as readRemotes } from "./remotes";
+import { releasePlans } from "./remotes-prune";
 import "./merge-rebase";
 import "./commit-actions";
 import "./resolve";
@@ -308,6 +310,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       workbench.release(workspace.repositoryId);
       previews.release(workspace.repositoryId);
       stashes.release(workspace.repositoryId);
+      releasePlans(workspace.repositoryId);
       for (const owners of [committer.owners, syncs.owners, updater.owners, publisher.owners]) for (const [operationId, id] of owners) if (id === workspace.repositoryId) owners.delete(operationId);
       trust.release(workspace, replaced);
       recovery.release(workspace);
@@ -505,6 +508,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readBranches"
         | "readWorktrees"
         | "readStashes"
+        | "listRemotes"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -678,6 +682,24 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
       "readStashes",
+    );
+  };
+
+  // Feature 022 contract Δ3 `listRemotes`: one read slot, and the generation decides at acceptance as for `readStashes`.
+  const listRemotes: Handler<"listRemotes"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("listRemotes", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    scheduleRead(
+      request,
+      async (t) => factResult(await readRemotes({ runner, trust, reader, ...t, workspace, installation }), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+      "listRemotes",
     );
   };
 
@@ -1365,6 +1387,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
+    listRemotes,
   };
 
   function receiveHandshake(frame: Fields) {

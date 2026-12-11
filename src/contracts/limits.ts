@@ -243,3 +243,12 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 022 plan.md D6 "Bounds". The 001 to 015 bounds above stay in force.
+// Remotes of one `listRemotes` view. Above it, the view gives the count and no rows.
+export const MAX_REMOTES = 256;
+// Candidates of one prune check. Above it, the check refuses with `prune-too-many`.
+export const PRUNE_CANDIDATES = 5_000;
+// UTF-8 bytes of a URL in `remote-change`.
+export const REMOTE_URL_BYTES = 8 * KIB;
+// UTF-8 bytes of a remote name in `remote-change`.
+export const REMOTE_NAME_BYTES = 255;

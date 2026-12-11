@@ -4,13 +4,16 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 ## Δ1 Transport (001 §1)
 
-- New read operation `listRemotes`. New mutation operation `changeRemote`. New network operations `checkPrune` and `applyPrune`.
-- `checkPrune` reuses the 003 `started` and progress frames with the step text "Checking <remote>…".
-- No new `TRUST_ACTIONS` value. `checkPrune` asks through the 003 fetch trust action. `applyPrune` asks through the action that covers the `reference-transaction` hook.
+- New read operation `listRemotes`. The changes use the existing 003 `sync` and 004 workbench operations. They add no operation.
+- New 004 workbench actions `remote-change` and `remote-prune`. They use `reviewWorkbench` and `runWorkbench`, and their `started` actions have the same names.
+- New 003 sync action `prune-check`. It uses `reviewSync` and `sync`, and it reuses the 003 `started` and progress frames with the step text "Prune".
+- No new `TRUST_ACTIONS` value. `prune-check` asks through the 003 fetch trust action.
+- `remote-change` with `rename` or `remove`, and `remote-prune`, need the 004 `workbench` trust class. Git runs the `reference-transaction` hook for them (research.md R6). The frontend asks through the `branch` trust action. Other `remote-change` kinds need no trust class.
 
 ## Δ2 Envelope (001 §2)
 
-- `MUTATIONS` gains `changeRemote` and `applyPrune`. `checkPrune` changes no reference and is not a mutation, but it holds the repository network slot like 003 Fetch.
+- `MUTATIONS` gains nothing. `runWorkbench` and `sync` are already mutations, so `remote-change`, `remote-prune`, and `prune-check` hold the mutation slot and write the existing recovery markers.
+- `prune-check` changes no reference, but it runs as `sync` and so holds the repository network slot like 003 Fetch.
 - Events carry no URL and no Git text.
 
 ## Δ3 Public operations (001 §3)
@@ -20,18 +23,18 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 ### `listRemotes`
 
 - Payload: `{ repositoryId }`.
-- Git: `L config list --show-scope --show-origin -z`, `L remote`, `L for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/remotes/`.
+- Git: `L config list --show-scope --show-origin -z`, `L remote`, `L for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/remotes/`. When a local entry exists, also `L config list --local --no-includes --show-scope --show-origin -z` (spec FR-004).
 - Result: `RemotesView` (data-model §2). Every URL is redacted. No raw configuration value leaves the service.
 
-### `changeRemote`
+### `reviewWorkbench` and `runWorkbench` action `remote-change`
 
-- Payload: `{ repositoryId, remote: RemoteName, token, change }`. `change` is one of:
-  - `{ kind: "add", name: RemoteName, url: RemoteUrl }` (`remote` and `token` absent).
+- Review payload: `{ action: "remote-change", remote?: RemoteName, token?, change }`. `remote` and `token` are absent for `add` and present for every other kind. `change` is one of:
+  - `{ kind: "add", name: RemoteName, url: RemoteUrl }`.
   - `{ kind: "set-url", url: RemoteUrl }`, `{ kind: "set-push-url", url: RemoteUrl }`, `{ kind: "clear-push-url" }`.
   - `{ kind: "rename", name: RemoteName }`, `{ kind: "remove" }`.
   - `{ kind: "push-default", value: boolean }`.
 - `RemoteName`: 1 to 255 UTF-8 bytes, no NUL. Git's name check runs in the service (spec FR-012).
-- `RemoteUrl`: 1 to 8,192 bytes, no NUL, no CR, no LF. The service applies spec FR-011.
+- `RemoteUrl`: 1 to 8,192 UTF-8 bytes and no Unicode Cc character, as `CloneUrl`. The service applies spec FR-011.
 - Git (argument arrays, data in literal arguments):
   - add: `L remote add -- <name> <url>`
   - set-url: `L remote set-url -- <remote> <url>`
@@ -41,24 +44,26 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
   - remove: `L remote remove -- <remote>`
   - push-default: `L config set --local -- remote.pushDefault <remote>` or `L config unset --local -- remote.pushDefault`
   - name check: `L check-ref-format refs/remotes/<name>/test`
-- Result: `{ outcome: "done" | "refused" | "failed" | "cancelled", code?, view: RemotesView, output?: BoundedRedactedText }`. `view` always comes from a fresh read (spec FR-010).
+- Review result: the plan `RemoteChangePlan` (data-model §3).
+- Run result: `RemoteChangeRun { action, view: RemotesView, reason?: "remote-missing" | "remote-exists" | "stale-remote", outputTail? }`. `view` always comes from a fresh read (spec FR-010). A documented Git exit code gives `STALE_REVIEW` with its `reason`. A change after the review gives `STALE_REVIEW` with `stale-remote` and no view.
 
-### `checkPrune`
+### `reviewSync` and `sync` action `prune-check`
 
-- Payload: `{ repositoryId, remote: RemoteName, token }`.
+- Payload: `{ action: "prune-check", remote: RemoteName }`. It carries no token. The apply step uses the `update-ref` lease instead (plan.md D3).
 - Git: `L fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <remote>`, with the 003 environment (PuTTY, stall rules, `GIT_TERMINAL_PROMPT=0`).
-- Result: `{ outcome: "empty" | "ready" | "refused" | "failed" | "cancelled", planId?, candidates?: { shortName }[], count?, code?, connectTarget? }`.
+- Result: the 003 `SyncResult` with `prune: { state: "empty" } | { state: "ready", planId, count, candidates: { shortName }[] } | { state: "refused", reason, count }`.
 
-### `applyPrune`
+### `reviewWorkbench` and `runWorkbench` action `remote-prune`
 
-- Payload: `{ repositoryId, planId, count }`. `count` must equal the plan count.
+- Review payload: `{ action: "remote-prune", planId, count }`. `count` must equal the plan count.
 - Git: `L update-ref --stdin -z`. Input per candidate: `option no-deref` NUL, `delete <ref>` NUL `<old-oid>` NUL.
-- Result: `{ outcome: "done" | "refused" | "failed" | "cancelled", code?: "prune-stale" | …, deleted: number, view: RemotesView }`. A plan is used once and expires when the repository closes.
+- Run result: `RemotePruneRun { action, deleted, view: RemotesView, reason?: "prune-stale", outputTail? }`. A plan is used once and expires when the repository closes.
 
 ## Δ4 Redaction (001 §5 output rules)
 
 - Each command record and each bounded output passes through `redactUrlUserInfo` before it leaves the service or reaches a log.
 - Argument arrays that hold a URL are never logged as raw text.
+- The stall notice of a `remote-change` step with URL user information carries no command, as in 003 `sync`.
 
 ## Δ5 Settings store (003 Δ settings)
 

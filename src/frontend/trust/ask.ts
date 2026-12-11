@@ -32,6 +32,8 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   skip: "pull",
   // Feature 011 plan.md D9: the trust ask names the push.
   "delete-remote-branch": "push",
+  // Feature 022 research.md R6: the check is a fetch.
+  "prune-check": "fetch",
 };
 
 /** Feature 010 plan.md D6: Abort and Continue of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
@@ -83,6 +85,9 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-pop": "stash",
   "stash-drop": "stash",
   "stash-branch": "stash",
+  // Feature 022 research.md R6: Rename and Remove run the `reference-transaction` hook, as a branch delete does. The service gives TRUST_REQUIRED only for these two kinds.
+  "remote-change": "branch",
+  "remote-prune": "branch",
 };
 
 /**

@@ -9,7 +9,7 @@
 | `name` | string | config key subsection, `git remote` | Untrusted text. Shown as plain text. |
 | `fetchUrls` | `{ text, scope, hasUserInfo, helper }[]` | `remote.<name>.url` entries | `text` is `redactUrlUserInfo(value)`. `helper` is `urlHelper(value)`; when set, `text` is empty. |
 | `pushUrls` | same as `fetchUrls` | `remote.<name>.pushurl` entries | Empty array means "same as fetch". |
-| `trackingCount` | number | `for-each-ref refs/remotes/` | References that match the destination of a fetch refspec of this remote (research.md R1). Excludes a symbolic `HEAD`. |
+| `trackingCount` | number | `for-each-ref refs/remotes/` | References that match the destination of a fetch refspec of this remote and of no other remote (research.md R1, builtin/remote.c `rm`). Excludes a symbolic `HEAD`. |
 | `pushDefault` | `{ scope } \| null` | `remote.pushDefault` entries | Last value per Git's "last one wins" rule; each scope listed. |
 | `keyFile` | string \| null \| "n/a" | 003 `remoteKeyFiles` | "n/a" for a WSL repository. |
 | `editable` | `true \| { reason }` | spec FR-004, FR-014 | Reasons: `remote-outside-repository-config`, `legacy-remote`. |
@@ -21,7 +21,7 @@
 - `rows`: `RemoteRow[]`, bound `MAX_REMOTES` = 256 (plan.md D6). Above it: `overBound: { count }` and no rows editable.
 - `rewriteRules`: number of `url.<base>.insteadOf` and `url.<base>.pushInsteadOf` entries.
 - `pushDefaultMultiple`: values list when the local scope holds several values (spec FR-023).
-- `legacyNames`: names from `git remote` without a configuration section.
+- `legacyNames`: names from `git remote` without a configuration section. Git 2.56 `git remote` lists configured remotes only, so this list and `legacy-remote` stay empty there (research.md R8). The typed refusal stays for a Git that lists such a name.
 
 ## 3. Snapshot token
 

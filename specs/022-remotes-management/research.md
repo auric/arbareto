@@ -66,7 +66,8 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 ## R6. Trust
 
-- `git remote add`, `set-url`, `rename`, `remove`, and `git config set` start no hook, no filter, and no transport (builtin/remote.c, builtin/config.c). So these changes need no trust prompt under 004 FR-069.
+- `git remote add`, `set-url`, `git config set`, and `git config unset` start no hook, no filter, and no transport (builtin/remote.c, builtin/config.c). So these changes need no trust prompt under 004 FR-069.
+- `git remote rename` and `git remote remove` update references, so Git runs the `reference-transaction` hook (githooks(5)). A probe on Git 2.56.0.windows.2 confirmed it: the hook got `preparing`, `aborted`, `prepared`, `committed` for each command, and nothing for `remote add`, `remote set-url`, or `config set`. So Rename and Remove need the 004 `workbench` trust class. The service decides the class from the change kind. T012 checks this with a hook fixture.
 - A URL that selects a remote helper becomes a repository program for later network actions (003 FR-009, `selectsHelper`). The approval holds no program digest (004 FR-071). So in a trusted repository a new helper URL runs at the next fetch without a prompt. The review names the program before the change, and the user typed the URL. This is a default for the user (plan.md D4).
 - The Prune check is a fetch. It asks for trust under 004 FR-069 like 003 Fetch. The apply step runs the `reference-transaction` hook and follows the same rule.
 
@@ -74,3 +75,10 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 
 - The 003 setting stores entries as `{ worktreeKey, remote, path }`. A remote is shared by all worktrees of a repository, but the key is per worktree. Rename moves, and Remove deletes, the entries of every worktree that `git worktree list --porcelain -z` lists for this repository, keyed by the same `worktreeKey` function that 003 uses (`registration.ts`, from the OS file identity of the worktree root). A listed worktree whose folder is missing has no identity, so its entries stay. Entries of unknown worktrees stay.
 - Git Extensions also writes `remote.<name>.puttykeyfile`. `git remote rename` moves the whole section, so that value follows the remote. 003 O-8 treats it as a proposal only.
+
+## R8. Contract gaps found in WP2 to WP4
+
+- **update-ref failure cause**: git-update-ref(1) documents the all-or-nothing rule, but no exit code names the cause. After a nonzero exit, `prune-stale` comes from the re-read: a candidate whose value differs from its old object ID. Any other failure gives GIT_FAILED.
+- **Tracking count**: builtin/remote.c `rm` keeps a reference that another remote also fetches into. So the row count and the Remove review count only the references that no other remote's fetch refspec matches. With remotes `a` and `a/b`, `refs/remotes/a/b/y` counts for neither.
+- **Repository file entries**: The `-z` listing gives no "included" flag. A second read, `config list --local --no-includes`, gives the origin of the repository configuration file itself (004 plan.md D11).
+- **Legacy remotes**: Probe on Git 2.56.0.windows.2: `git remote` lists no `.git/remotes` or `.git/branches` remote. Git reads such a file only on a lookup by name, with a removal warning. So the list never holds a legacy remote, and `legacy-remote` stays only for a name without a configuration section. R1 "Legacy remotes" does not hold on this Git.

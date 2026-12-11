@@ -56,6 +56,7 @@
             "continue",
             "skip",
             "delete-remote-branch",
+            "prune-check",
             "switch",
             "create-branch",
             "rename-branch",
@@ -85,7 +86,9 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "remote-change",
+            "remote-prune"
           ]
         },
         "worktreeRoot": {

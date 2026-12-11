@@ -28,7 +28,7 @@ Add a Commit options menu button and an Earlier messages button to the commit wo
 
 **Project Type**: desktop app (Tauri 2 shell, compiled Bun Git service, React renderer).
 
-**Performance Goals**: B1 Earlier messages list visible within 300 ms after the press, p95, moderate fixture, packaged. B2 template text in the editor within 150 ms after the commit workspace shows, p95. B3 History menu with the fixup items within the 010 menu budget. All are defaults open for the user (U-6).
+**Performance Goals**: B1 Earlier messages list visible within 300 ms after the press, p95, moderate fixture, packaged. B2 template text in the editor within 150 ms after the commit workspace shows, p95. B3 History menu with the fixup items within the 010 menu budget. All are defaults, approved by the user 2026-12-11 (U-6).
 
 **Constraints**: no heuristics; argument arrays; bounded output; Cancel; re-read after an interrupted step; no Git config writes; no hook bypass.
 
@@ -48,7 +48,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | IV. Real Git verification | Every story test compares with Git's own `commit --signoff`, `--author`, `--fixup`, `--squash`, and `rebase --autosquash` on a copy, in a disposable repository. | Pass |
 | V. Untrusted repositories | The template file named by local or worktree config is read only on the explicit Start from template action, because the trust fingerprint does not cover the key (FR-028); its path and scope show first, and its bytes are capped. Log runs with `--no-show-signature` and `--no-lazy-fetch`. Text shows as plain text. Commits keep the 001 trust class. | Pass |
 | VI. Platform evidence | The author field and the squash message are editable targets: they keep the full packaged IME evidence (T040). Menu and picker keys act on non-editable focus with the 4.1.0 VI CDP record (T040). | Pass, evidence in T040 |
-| VII. Accessible and measured | One Tab stop per list, menu keyboard, announced refusals. B1 to B3 measured in T041. | Pass (U-6 open) |
+| VII. Accessible and measured | One Tab stop per list, menu keyboard, announced refusals. B1 to B3 measured in T041. | Pass (U-6 approved by the user 2026-12-11) |
 | VIII. Locked dependencies | No dependency change. | Pass |
 | IX. One planning process | All artifacts in `specs/020-commit-options`. The notes in earlier specs are one task (T003). | Pass |
 
@@ -228,3 +228,7 @@ All texts are ASD-STE100. `{x}` is a value.
 - U-8 Fixup forms: plain fixup and squash only (default), or also `fixup=amend:` and `fixup=reword:`.
 
 U-1 (Skip commit hooks) is closed: rejected by constitution principle I (scope correction 2026-12-10).
+
+- User decision 2026-12-11: approved as stated: U-2, U-3, U-4, U-5, U-7, U-8 (the defaults above).
+- User decision 2026-12-11: approved as stated: U-6 (budgets B1 300 ms, B2 150 ms, B3 the 010 menu budget).
+- The mockup boards M1 to M6 (T004) are still open for the user review.

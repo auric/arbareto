@@ -38,6 +38,7 @@
   - Open (2026-12-11): the mockup does not exist. The batch test queue checks no mockup.
 - [ ] T005 Present the T004 mockup and plan.md "User decisions needed" (U-2 to U-8) to the user in the batched review. Record each answer in spec.md Clarifications (a new session) and in plan.md. Update the texts and FRs that an answer changes, then run `/speckit-analyze` again. **Gate: no UI implementation task (T031, T037) starts before T005.** Depends on T004.
   - Open (2026-12-11): needs the user review.
+  - Decided (2026-12-11): the user approved U-2 to U-8 as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T004 mockup review is still open.
 
 ---
 

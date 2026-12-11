@@ -375,6 +375,9 @@ export interface ServiceSeams {
   historyViewCommits?: number;
   // The expected matches of each matching probe run, changed for a probe mismatch (T033).
   historyProbeRuns?: SessionOptions["historyProbeRuns"];
+  // Feature 019 T016: the header and date probe runs, changed for a probe mismatch.
+  historyHeaderRuns?: SessionOptions["historyHeaderRuns"];
+  historyDateRuns?: SessionOptions["historyDateRuns"];
   // Feature 006 plan.md D5 (T019): the owned dictionary folder. Without it, the dictionary operations get SERVICE_UNAVAILABLE.
   dictionaryFolder?: string;
   // A synthetic catalog. The service does not parse it, so a case can name an `http:` URL.
@@ -702,6 +705,8 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.stashCheckpoint === undefined ? {} : { stashCheckpoint: options.stashCheckpoint }),
     ...(options.historyViewCommits === undefined ? {} : { historyViewCommits: options.historyViewCommits }),
     ...(options.historyProbeRuns === undefined ? {} : { historyProbeRuns: options.historyProbeRuns }),
+    ...(options.historyHeaderRuns === undefined ? {} : { historyHeaderRuns: options.historyHeaderRuns }),
+    ...(options.historyDateRuns === undefined ? {} : { historyDateRuns: options.historyDateRuns }),
     ...(options.dictionaryFolder === undefined ? {} : { dictionaryFolder: options.dictionaryFolder }),
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),

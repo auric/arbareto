@@ -80,7 +80,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 ### D2 Go to commit, service (FR-011, FR-012)
 
-- `resolveRevisionArgs(text)` in `commands.ts`: `read("rev-parse", "--verify", "-q", "--end-of-options", text + "^{commit}")`. The text checks run first and throw no Git process.
+- `resolveRevisionArgs(text)` in `commands.ts`: `[NO_LAZY_FETCH, "--no-optional-locks", "rev-parse", "--verify", "-q", "--end-of-options", text]`, contract Δ3 step 1. `peelCommitArgs(oid)` is the same array with `oid + "^{commit}"`, contract Δ3 step 2. Step 1 takes the text without a suffix, because Git reads all text after `:/` as the message pattern (research.md R1). Step 2 names the exact step 1 ID, so a ref move between the steps cannot change the answer. A non-zero exit of either step gives `REVISION_NOT_RESOLVED`. The command names no pathspec, so it carries no `--literal-pathspecs` (the `refsArgs` rule). The text checks run first and throw no Git process.
 - Parse: stdout must be one object ID of `objectFormat` and one LF. Exit 0 with other output: `MALFORMED_GIT_OUTPUT`. Non-zero: `REVISION_NOT_RESOLVED`.
 - WSL: the same argv through the 006 route.
 
@@ -102,7 +102,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 ### D5 Filter fields, service (FR-031 to FR-036)
 
-- `historySearchArgs` becomes `historySearchArgs(fields, paths, firstParent)` and builds the contract Δ2 item order. The existing argv tests keep their 002 and 014 shapes for text-only and path-only payloads.
+- `historySearchArgs(text, paths = null)` gains the trailing parameters `fields = {}` and `firstParent = false` and builds the contract Δ2 item order. The existing argv tests keep their 002 and 014 shapes for text-only and path-only payloads.
 - The author and committer checks reuse the 002 text check function, with the field name.
 - Merge rule: unchanged choice by `paths`.
 
@@ -166,7 +166,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 ### D13 Tests and oracles
 
-- Go to oracle: `git rev-parse --verify -q --end-of-options <x>^{commit}` for: full ID, 7-digit short ID, ambiguous short ID, branch, remote-tracking branch, annotated tag, nested tag, tag of a tree, tree ID, `HEAD~2`, `M8^2`, `stash@{0}`, `HEAD@{1}`, `:/<subject>`, `-x`, `nosuch`, and a non-ASCII branch name.
+- Go to oracle: the two steps of plan.md D2: `rev-parse --verify -q --end-of-options <text>`, then `rev-parse --verify -q --end-of-options <oid>^{commit}` on the exact step 1 ID, for: full ID, 7-digit short ID, ambiguous short ID, branch, remote-tracking branch, annotated tag, nested tag, tag of a tree, tree ID, `HEAD~2`, `M8^2`, `stash@{0}`, `HEAD@{1}`, `:/<subject>`, `-x`, `nosuch`, and a non-ASCII branch name.
 - Filter oracle: `git rev-list` with the contract Δ2 argv over the same start points, compared as an ordered list.
 - First-parent oracle: `git rev-list --first-parent --date-order --parents`, edge = first parent.
 - Selected oracle: `git rev-list --date-order` over the selected commits.

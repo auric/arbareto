@@ -988,7 +988,7 @@ describe("change check with suppressed hints (contract §8 \"Change check\")", (
         expect((await poll("changes")).full).toBe(true);
         expect(stubbed).toBeGreaterThanOrEqual(2);
         const before = service.runner.calls.length;
-        const read = await views.open({ ...target(), generation: second.generation }, "current");
+        const read = await views.open({ ...target(), generation: second.generation }, { scope: "current" });
         expect({ result: read.result, listed: listedTrust(service.runner.calls.slice(before)) }).toEqual({ result: "succeeded", listed: true });
       }),
     TIMEOUT_MS,

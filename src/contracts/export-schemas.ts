@@ -50,6 +50,8 @@ import {
   ReadHistoryRowsResult,
   ReadRefsResult,
   ReadStashesResult,
+  ResolveRevisionResult,
+  FindHistoryRowResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -133,6 +135,9 @@ export const EXPORTED = {
   "save-files-result": SaveFilesResult,
   // Feature 015 contract Δ3 and Δ10.
   "read-stashes-result": ReadStashesResult,
+  // Feature 019 contract Δ3 and Δ5.
+  "resolve-revision-result": ResolveRevisionResult,
+  "find-history-row-result": FindHistoryRowResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

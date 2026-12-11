@@ -89,6 +89,9 @@ export const OPERATION_NAMES = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 019 contract Δ3 and Δ5.
+  "resolveRevision",
+  "findHistoryRow",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -226,6 +229,8 @@ export const PHASES = [
   "stash-push",
   "stash-apply",
   "stash-drop",
+  // Feature 019 contract Δ5: `findHistoryRow` counts the rows read.
+  "history-find",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -245,6 +250,7 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   dictionary: ["received", "total"],
   "revert-files": ["fileIndex", "fileCount"],
   difftool: ["open"],
+  "history-find": ["searched"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.

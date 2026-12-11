@@ -38,6 +38,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   recovery: ["COMPLETED_WITH_EFFECTS", "FAILED_WITH_EFFECTS", "STATE_UNKNOWN", "SERVICE_UNAVAILABLE", "RECOVERY_MARKER_FAILED"],
   // Feature 002 contract Δ9. The contract gives these codes no 001 category.
   history: ["HISTORY_CHANGED", "UNSUPPORTED_FILTER_TEXT", "SEARCH_UNSUPPORTED"],
+  // Feature 019 contract Δ6. The contract gives these codes no 001 category.
+  navigation: ["REVISION_NOT_RESOLVED", "INVALID_REVISION_TEXT", "DATE_FILTER_UNSUPPORTED"],
   // Feature 003 contract Δ9. The contract gives these codes no 001 category.
   sync: ["SYNC_UNAVAILABLE", "PUSH_REJECTED", "PUTTY_UNAVAILABLE", "DESTINATION_NOT_EMPTY"],
   // Feature 004 contract Δ9. The contract gives these codes no 001 category.
@@ -63,9 +65,14 @@ export type WslUnavailableReason = (typeof WSL_UNAVAILABLE_REASONS)[number];
 export const HISTORY_CHANGED_REASONS = ["order", "topology"] as const;
 export type HistoryChangedReason = (typeof HISTORY_CHANGED_REASONS)[number];
 // Feature 014 contract Δ9 adds `path` and `path-repeat` for the path filter.
-export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length", "path", "path-repeat"] as const;
+// Feature 019 contract Δ6 adds `date-range`.
+export const UNSUPPORTED_FILTER_TEXT_REASONS = ["line-break", "nul", "quote-end", "length", "path", "path-repeat", "date-range"] as const;
 export type UnsupportedFilterTextReason = (typeof UNSUPPORTED_FILTER_TEXT_REASONS)[number];
 export const SEARCH_UNSUPPORTED_REASONS = ["matching"] as const;
+// Feature 019 contract Δ2 and Δ3: the field of an author or committer refusal, and the reasons of INVALID_REVISION_TEXT.
+export const FILTER_FIELDS = ["author", "committer"] as const;
+export const INVALID_REVISION_TEXT_REASONS = ["length", "line-break", "nul"] as const;
+export type InvalidRevisionTextReason = (typeof INVALID_REVISION_TEXT_REASONS)[number];
 // Contract Δ9: the new `OUTPUT_LIMIT` reasons. Each is the export name of its `limits.ts` bound.
 export const HISTORY_OUTPUT_LIMIT_REASONS = ["HISTORY_PARENTS_PER_COMMIT", "HISTORY_VIEW_COMMITS"] as const;
 export type HistoryOutputLimitReason = (typeof HISTORY_OUTPUT_LIMIT_REASONS)[number];

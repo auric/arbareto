@@ -85,7 +85,12 @@ export class HistoryTopology {
   // The parent IDs of the W line before the filter, in Git order.
   private stashParentIds: Int32Array | null = null;
 
-  constructor(objectFormat: ObjectFormat) {
+  // Feature 019 contract Δ1 and research.md R2: in a first-parent view only the first parent is a graph parent and a pending parent.
+  // The CSR keeps every parent in Git order, so the re-read compare and `rawParents` stay exact.
+  constructor(
+    objectFormat: ObjectFormat,
+    private readonly firstParent = false,
+  ) {
     this.rawLength = objectFormat === "sha1" ? 20 : 32;
     this.hexLength = this.rawLength * 2;
     this.lineCap = (LINE_OIDS + 1) * (this.hexLength + 1);
@@ -165,14 +170,16 @@ export class HistoryTopology {
     return this.hex(this.rowToId[row]!);
   }
 
+  /** The graph parents of row `row`, in Git order. */
   parents(row: number): string[] {
-    return Array.from(this.parentIds.subarray(this.parentStart[row]!, this.parentStart[row + 1]!), (id) => this.hex(id));
+    return Array.from(this.parentIdsOf(row), (id) => this.hex(id));
   }
 
   /** The parents of row `row` in Git order. The W row keeps the parents that the filter hides (plan.md D9 step 6). */
   rawParents(row: number): string[] {
     const raw = this.stashParentIds;
-    return raw !== null && this.rowToId[row] === this.stashId ? Array.from(raw, (id) => this.hex(id)) : this.parents(row);
+    if (raw !== null && this.rowToId[row] === this.stashId) return Array.from(raw, (id) => this.hex(id));
+    return Array.from(this.parentIds.subarray(this.parentStart[row]!, this.parentStart[row + 1]!), (id) => this.hex(id));
   }
 
   /** The numeric ID of row `row`. `ReducedGraph.step` takes these IDs. */
@@ -180,9 +187,15 @@ export class HistoryTopology {
     return this.rowToId[row]!;
   }
 
-  /** The parent IDs of row `row`, in Git order. The view stays valid until the next `push`. */
+  /** The graph parent IDs of row `row`, in Git order. The view stays valid until the next `push`. */
   parentIdsOf(row: number): Int32Array {
-    return this.parentIds.subarray(this.parentStart[row]!, this.parentStart[row + 1]!);
+    return this.parentIds.subarray(this.parentStart[row]!, this.graphEnd(row));
+  }
+
+  // The end of the graph parents of row `row` in the CSR.
+  private graphEnd(row: number): number {
+    const end = this.parentStart[row + 1]!;
+    return this.firstParent ? Math.min(end, this.parentStart[row]! + 1) : end;
   }
 
   /** The row of ID `id`, or -1 while it is not a row. */
@@ -207,7 +220,7 @@ export class HistoryTopology {
     const id = this.rowToId[row]!;
     const children: number[] = [];
     for (let r = 0; r < row; r++) {
-      for (let k = this.parentStart[r]!; k < this.parentStart[r + 1]!; k++) {
+      for (let k = this.parentStart[r]!; k < this.graphEnd(r); k++) {
         if (this.parentIds[k] === id) {
           children.push(r);
           break;
@@ -262,9 +275,11 @@ export class HistoryTopology {
     const id = this.internAt(0);
     if (this.idToRow[id]! !== PENDING) return MALFORMED;
     // A parent that already showed as a row, this row included (data-model.md §3). The checks run before the row enters, so a failed line adds no row.
+    // A side parent of a first-parent view can be a row of another start before or after this row (research.md R2).
+    const graph = this.firstParent ? Math.min(parents, 1) : parents;
     for (let p = 1; p <= parents; p++) {
       const parent = this.find(p * this.rawLength);
-      if (parent === id || (parent >= 0 && this.idToRow[parent]! !== PENDING)) return MALFORMED;
+      if (parent === id || (p <= graph && parent >= 0 && this.idToRow[parent]! !== PENDING)) return MALFORMED;
       if (this.stashId >= 0 && this.isHidden(parent)) return CHANGED;
     }
     if (this.named[id] === 1) this.pending--;
@@ -277,7 +292,7 @@ export class HistoryTopology {
     for (let p = 1; p <= parents; p++) {
       const parent = this.internAt(p * this.rawLength);
       this.parentIds[first + p - 1] = parent;
-      if (this.named[parent] === 0) {
+      if (p <= graph && this.named[parent] === 0) {
         this.named[parent] = 1;
         this.pending++;
       }

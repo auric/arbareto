@@ -34,7 +34,7 @@ A developer reads a commit ID in a review comment. She opens Go to commit, paste
 
 **Why this priority**: It is the fastest way to reach a known commit. Git Extensions has it (Ctrl+Shift+G), and Arbareto has no equal.
 
-**Independent Test**: In the sample repository, open Go to commit, enter each of a full ID, a short ID, `v1.0`, `feature/login`, and `HEAD~2`. Compare each selected commit with `git rev-parse --verify -q --end-of-options <text>^{commit}`.
+**Independent Test**: In the sample repository, open Go to commit, enter each of a full ID, a short ID, `v1.0`, `feature/login`, and `HEAD~2`. Compare each selected commit with the two steps of plan.md D2: `rev-parse --verify -q --end-of-options <text>`, then `rev-parse --verify -q --end-of-options <oid>^{commit}` on the exact step 1 ID.
 
 **Acceptance Scenarios**:
 
@@ -219,7 +219,7 @@ This feature changes these requirements for builds that include it. Task T003 ap
 #### Go to commit
 
 - **FR-010**: Ctrl+Shift+G with focus in the History view, and the History heading button "Go to commit", MUST open a non-modal popover with one text field. Enter in the field MUST start the read. Escape MUST close the popover.
-- **FR-011**: The service MUST resolve the text with `rev-parse --verify -q --end-of-options <text>^{commit}`. Exit 0 with one full object ID line MUST give that commit. Any non-zero exit MUST give the refusal `REVISION_NOT_RESOLVED`, shown as "Git did not resolve "<text>" to a commit.". Other output MUST give `MALFORMED_GIT_OUTPUT`.
+- **FR-011**: The service MUST resolve the text in the two steps of plan.md D2: `rev-parse --verify -q --end-of-options <text>`, then `rev-parse --verify -q --end-of-options <oid>^{commit}` on the exact step 1 ID. Exit 0 of both steps with one full object ID line each MUST give the step 2 commit. A non-zero exit of either step MUST give the refusal `REVISION_NOT_RESOLVED`, shown as "Git did not resolve "<text>" to a commit.". Other output MUST give `MALFORMED_GIT_OUTPUT`.
 - **FR-012**: The text MUST be well-formed UTF-8 with 1 to 1,024 bytes. A line break or a NUL character MUST give a typed refusal that names the character. The application MUST send the text unchanged, without trimming.
 - **FR-013**: A resolved commit MUST be selected in the shown list by the 005 `revealOid` rule. When the full list has not loaded the commit, the list MUST load up to it with progress and Cancel. A stale view MUST keep its 002 stale notice and select nothing until Refresh.
 - **FR-014**: When the shown list does not hold the commit, the selection MUST stay. A notice MUST state "Commit <short ID> is not in the shown history.". It MUST offer each change that applies, from these: "Show all branches" when the scope is not all branches, "Show all parents" when First parent only is on, and "Clear filter" when filter mode shows a search. When the view stopped at the 002 commit bound before the commit, the notice MUST state the limit instead. In filter mode with a running search, when the search has not yet reached the commit, the notice MUST state "The filter search is still running. Try again when it ends.". The application MUST NOT apply a change by itself.
@@ -289,9 +289,9 @@ This feature changes these requirements for builds that include it. Task T003 ap
 
 These outcomes are qualification targets, not measured results. SC-008 values are proposed and need the user's approval (plan.md "Budgets" B1 to B5).
 
-- **SC-001**: For every Go to case of plan.md D9, the result equals `git rev-parse --verify -q --end-of-options <text>^{commit}`: the same commit, or a refusal for every non-zero exit. A found commit is selected exactly when Git's list of the view holds it.
+- **SC-001**: For every Go to case of plan.md D13, the result equals the two steps of plan.md D2: `rev-parse --verify -q --end-of-options <text>`, then `rev-parse --verify -q --end-of-options <oid>^{commit}` on the exact step 1 ID: the same commit, or a refusal for every non-zero exit. A found commit is selected exactly when Git's list of the view holds it.
 - **SC-002**: For a scripted sequence of 150 selections, Back, and Forward, the navigation list equals the reference model of FR-020 to FR-022 after every step.
-- **SC-003**: For every filter case of plan.md D9, filter mode shows exactly the commits of `git rev-list` with the same flags and start points, in the full-history order. The cases include Ukrainian names in both cases, an email address, a legacy-encoded author, pattern characters, and each field combination.
+- **SC-003**: For every filter case of plan.md D13, filter mode shows exactly the commits of `git rev-list` with the same flags and start points, in the full-history order. The cases include Ukrainian names in both cases, an email address, a legacy-encoded author, pattern characters, and each field combination.
 - **SC-004**: For every date case, the matches equal Git's for the probe bounds. The cases include commits one second before, at, and after each bound, and a daylight-saving day in two time zones.
 - **SC-005**: In the first-parent view, the rows equal `git rev-list --first-parent --date-order` over the start points, and each edge equals the first parent of its row.
 - **SC-006**: In the selected-branches scope, the rows equal `git rev-list --date-order` over the commits of the selected refs.

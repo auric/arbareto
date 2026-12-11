@@ -1,0 +1,5 @@
+{
+  "schema": "resolve-revision-result",
+  "expected": "valid",
+  "text": "{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+}

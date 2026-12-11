@@ -13,7 +13,8 @@
           "type": "string",
           "enum": [
             "all",
-            "current"
+            "current",
+            "selected"
           ]
         },
         "generation": {
@@ -99,6 +100,16 @@
         },
         "shallow": {
           "type": "boolean"
+        },
+        "firstParent": {
+          "type": "boolean"
+        },
+        "missingRefs": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -108,7 +119,9 @@
         "head",
         "startCount",
         "refsDigest",
-        "shallow"
+        "shallow",
+        "firstParent",
+        "missingRefs"
       ],
       "additionalProperties": false,
       "title": "HistoryViewOpened"
@@ -127,6 +140,7 @@
             "length",
             "path",
             "path-repeat",
+            "date-range",
             "matching",
             "HISTORY_PARENTS_PER_COMMIT",
             "HISTORY_VIEW_COMMITS",
@@ -155,6 +169,13 @@
           ],
           "additionalProperties": false,
           "title": "ViewRemedy"
+        },
+        "field": {
+          "type": "string",
+          "enum": [
+            "author",
+            "committer"
+          ]
         }
       },
       "additionalProperties": false,

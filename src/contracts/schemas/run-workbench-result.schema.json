@@ -2509,7 +2509,9 @@
             "saveFiles",
             "readTree",
             "readTreeFile",
-            "readStashes"
+            "readStashes",
+            "resolveRevision",
+            "findHistoryRow"
           ]
         },
         "state": {
@@ -2579,7 +2581,8 @@
             "difftool",
             "stash-push",
             "stash-apply",
-            "stash-drop"
+            "stash-drop",
+            "history-find"
           ]
         },
         "code": {
@@ -2635,6 +2638,9 @@
             "HISTORY_CHANGED",
             "UNSUPPORTED_FILTER_TEXT",
             "SEARCH_UNSUPPORTED",
+            "REVISION_NOT_RESOLVED",
+            "INVALID_REVISION_TEXT",
+            "DATE_FILTER_UNSUPPORTED",
             "SYNC_UNAVAILABLE",
             "PUSH_REJECTED",
             "PUTTY_UNAVAILABLE",

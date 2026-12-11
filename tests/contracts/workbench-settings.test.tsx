@@ -195,7 +195,7 @@ describe("scopes and sources (FR-058, FR-059)", () => {
   test("without a repository, Settings shows the app pages, and the Git pages need an open repository", async () => {
     const r = await render({ target: null });
     expect(r.double.of("readGitSettings").length).toBe(0);
-    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "SSH", "Clone", "Branch switch", "Spelling"]);
+    expect(pageNames()).toEqual(["User", "Editor and tools", "Line endings", "Pull and push", "Fetch", "Merge and rebase", "Credentials", "Advanced", "Remotes", "SSH", "Clone", "Branch switch", "Spelling"]);
     expect(text(content())).toContain("SSH client");
     await page("User");
     expect(text(content())).toContain("Git settings need an open repository.");

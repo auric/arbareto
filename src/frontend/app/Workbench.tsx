@@ -146,6 +146,7 @@ export type WorkbenchBridge = RequestBridge &
     | "reviewSync"
     | "sync"
     | "readSyncSettings"
+    | "listRemotes"
     | "readDictionary"
     | "listDictionaries"
     | "downloadDictionary"

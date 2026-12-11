@@ -39,7 +39,8 @@ describe("T026 the FR-050 run confirmation", () => {
       const response = await run(service, r, rv.workbenchToken);
       expect(outcome(response).state).toBe("canceled");
       expect(stepsOf(service, from)).toEqual([]);
-      expect(service.runner.frames.slice(frames).filter((f) => (f as { type?: string }).type === "confirmRun").length).toBe(1);
+      // Feature 025 contract Δ4: the confirmation names Remove submodule (tasks.md T047).
+      expect(service.runner.frames.slice(frames).filter((f) => (f as { type?: string }).type === "confirmRun").map((f) => (f as { action?: string }).action)).toEqual(["submodule-remove"]);
     });
     expect(bytesBelow(w.root)).toEqual(before);
   }, TIMEOUT_MS);

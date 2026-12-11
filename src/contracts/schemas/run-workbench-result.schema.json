@@ -2327,6 +2327,10 @@
             }
           ]
         },
+        "canceled": {
+          "type": "boolean",
+          "const": true
+        },
         "outputTail": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"

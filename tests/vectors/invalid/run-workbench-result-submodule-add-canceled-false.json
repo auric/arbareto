@@ -1,0 +1,8 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"action\":\"submodule-add\",\"added\":false,\"parts\":{\"storedRepository\":true,\"folder\":false,\"modulesSection\":false,\"indexEntry\":false,\"settingsSection\":false},\"nested\":false,\"exitCode\":null,\"canceled\":false}",
+  "repair": {
+    "canceled": true
+  }
+}

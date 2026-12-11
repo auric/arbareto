@@ -47,7 +47,7 @@ const ROW_A = fixtureId(20);
 const ROW_A1 = fixtureId(21);
 const ROW_B = fixtureId(22);
 const planRow = (fields: Partial<SubmodulePlanRow> & { rowId: string; path: string }) =>
-  SubmodulePlanRow.parse({ pathBytes: btoa(fields.path), name: fields.path, depth: 0, parentRowId: null, url: null, head: OLD, target: NEW, remotes: [], action: "fetch-checkout", notes: [], refusal: null, ...fields });
+  SubmodulePlanRow.parse({ pathBytes: btoa(fields.path), name: fields.path, depth: 0, parentRowId: null, url: null, head: OLD, target: NEW, remotes: [], action: "fetch-checkout", active: true, notes: [], refusal: null, ...fields });
 const A = planRow({ rowId: ROW_A, path: "libs/a" });
 const A1 = planRow({ rowId: ROW_A1, path: "libs/a/deps/c", depth: 1, parentRowId: ROW_A, head: null, action: "clone" });
 const B = planRow({ rowId: ROW_B, path: "vendor/b" });

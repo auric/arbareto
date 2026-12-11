@@ -90,7 +90,7 @@ async function panel(props: { phase?: Phase; refusal?: Refusal | null; blockedRe
 }
 
 // A Submodules group with one listed row and no update.
-const ROW = { rowId: crypto.randomUUID(), pathBytes: btoa("lib/ui"), path: "lib/ui", name: "lib/ui", depth: 0, parentRowId: null, url: null, head: null, target: null, remotes: [], action: "none" as const, notes: [], refusal: null };
+const ROW = { rowId: crypto.randomUUID(), pathBytes: btoa("lib/ui"), path: "lib/ui", name: "lib/ui", depth: 0, parentRowId: null, url: null, head: null, target: null, remotes: [], action: "none" as const, active: true, notes: [], refusal: null };
 const fakeUpdate = () => ({
   rows: [ROW],
   branches: new Map(),

@@ -59,7 +59,15 @@ function lastSep(s: Uint8Array, platform: GitPlatform): number {
 }
 
 // Thrown where Git dies (`chop_last_dir`) or hits `BUG` (an empty remote URL). Git then sets no URL and chooses no remote.
-export class SubmoduleUrlError extends Error {}
+export class SubmoduleUrlError extends Error {
+  // `branch`: the `<name>` of a value-less `branch.<name>.remote` key.
+  constructor(
+    message: string,
+    readonly branch?: string,
+  ) {
+    super(message);
+  }
+}
 
 // `relative_url` with `up_path` NULL, as `resolve_relative_url` calls it from `init_submodule` and `get_default_remote_submodule`.
 export function relativeUrl(remoteUrl: string, url: string, platform: GitPlatform): string {
@@ -118,7 +126,8 @@ export function defaultRemote(context: RemoteContext): string {
     if (p === null || p.subsection === null) continue;
     if (p.section === "branch" && p.subsection === "") throw new SubmoduleUrlError(`bad config key '${entry.key}'`);
     if (p.section === "branch" && p.variable === "remote") {
-      const value = needValue(entry);
+      if (entry.value === null) throw new SubmoduleUrlError(`missing value for '${entry.key}'`, p.subsection);
+      const value = entry.value;
       if (p.subsection === branch) branchRemote = value;
     } else if (p.section === "remote" && !p.subsection.startsWith("/")) remotes.add(p.subsection);
   }

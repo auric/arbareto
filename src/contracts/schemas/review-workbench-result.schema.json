@@ -3744,6 +3744,11 @@
         "folder": {
           "type": "string",
           "pattern": "^[^\\u0000]*$"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*$"
         }
       },
       "required": [

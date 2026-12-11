@@ -868,7 +868,7 @@ describe("native runner frame walks", () => {
     const channel = createChannelDouble();
     const requests: TrustRequest[] = [
       { type: "confirm", worktreeRoot: REPO, adminDirectory: GIT_DIR, commonDirectory: GIT_DIR, gitSelectedPath: GIT_PATH, policyVersion: 2, action: "commit", details: DETAILS },
-      { type: "confirmRun", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 1, uncheckedCount: 0 },
+      { type: "confirmRun", action: "submodule-update", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 1, uncheckedCount: 0 },
     ];
     for (const request of requests) {
       const result = channel.runner.trust(request);
@@ -979,7 +979,7 @@ describe("native runner mutation and trust frames", () => {
     const revoked = channel.runner.trust({ type: "revoke", commonDirectory: GIT_DIR });
     channel.reply("trust", { type: "revoke", callId: channel.last("revoke").callId, endedProcesses: 2 });
     expect(await revoked).toEqual({ endedProcesses: 2 });
-    const run: TrustRequest & { type: "confirmRun" } = { type: "confirmRun", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 2, uncheckedCount: 1 };
+    const run: TrustRequest & { type: "confirmRun" } = { type: "confirmRun", action: "submodule-update", worktreeRoot: REPO, submodulePaths: [isWindows ? "C:\\repo\\sub" : "/repo/sub"], programCount: 2, uncheckedCount: 1 };
     const approved = channel.runner.trust(run);
     channel.reply("trust", { type: "confirmRun", callId: channel.last("confirmRun").callId, result: "approved" });
     expect(await approved).toEqual({ result: "approved" });

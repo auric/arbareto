@@ -133,10 +133,20 @@ describe("T030 refusals", () => {
     const before = bytesBelow(w.root);
     await withWorld(w, "f025-sync-remote-config", async (service, r) => {
       const from = service.runner.calls.length;
-      expect<unknown>(refusalOf(await review(service, r, { action: "submodule-sync", path: null }))).toEqual(refused("remote-config", { path: CORE }));
+      // The refusal names the branch of the value-less key, so the text names no `<name>` placeholder.
+      expect<unknown>(refusalOf(await review(service, r, { action: "submodule-sync", path: null }))).toEqual(refused("remote-config", { path: CORE, branch: "x" }));
       expect(stepsOf(service, from)).toEqual([]);
     });
     expect(bytesBelow(w.root)).toEqual(before);
+  }, TIMEOUT_MS);
+
+  // Git `config.c` rejects the key `branch..remote` (an empty subsection). The service then knows no branch name.
+  caseTest(TASK, "a submodule key with an empty branch name refuses remote-config without a branch", SHELL, async () => {
+    const w = world("f025-sync-remote-empty");
+    writeFileSync(join(w.sup.dir, ".git", "modules", ...CORE.split("/"), "config"), '[branch ""]\n\tremote = origin\n', { flag: "a" });
+    await withWorld(w, "f025-sync-remote-empty", async (service, r) => {
+      expect<unknown>(refusalOf(await review(service, r, { action: "submodule-sync", path: null }))).toEqual(refused("remote-config", { path: CORE }));
+    });
   }, TIMEOUT_MS);
 
   // Spec FR-004: only a fact change gives STALE_SELECTION. A refused confirmation keeps its own code.
@@ -148,8 +158,11 @@ describe("T030 refusals", () => {
       expect((rv.plan as { programs: unknown[] }).programs.length).toBeGreaterThan(0);
       service.runner.inject.confirmRun = () => Promise.reject(new RunnerRefusal("INVALID_REQUEST", "confirmRun"));
       const from = service.runner.calls.length;
+      const frames = service.runner.frames.length;
       expect(outcome(await run(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "INVALID_REQUEST" });
       expect(stepsOf(service, from)).toEqual([]);
+      // Feature 025 contract Δ4: the confirmation names Synchronize submodule URLs (tasks.md T047).
+      expect(service.runner.frames.slice(frames).filter((f) => (f as { type?: string }).type === "confirmRun").map((f) => (f as { action?: string }).action)).toEqual(["submodule-sync"]);
     });
   }, TIMEOUT_MS);
 

@@ -103,7 +103,7 @@ describe("the Remove confirmation (plan.md D4, board M4)", () => {
 });
 
 // ---- The group (plan.md D1, "UI states", boards M3 and M5). ----
-const ROW = (path: string) => ({ rowId: crypto.randomUUID(), pathBytes: btoa(path), path, name: path, depth: 0, parentRowId: null, url: null, head: null, target: null, remotes: [], action: "none" as const, notes: [], refusal: null });
+const ROW = (path: string) => ({ rowId: crypto.randomUUID(), pathBytes: btoa(path), path, name: path, depth: 0, parentRowId: null, url: null, head: null, target: null, remotes: [], action: "none" as const, active: true, notes: [], refusal: null });
 const fakeUpdate = (paths: string[]) => ({
   rows: paths.map(ROW),
   branches: new Map(),

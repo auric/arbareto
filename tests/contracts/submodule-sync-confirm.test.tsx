@@ -93,7 +93,7 @@ describe("the Synchronize confirmation (plan.md D5, board M6)", () => {
 });
 
 describe("the row item and the result line (plan.md D1, board M6)", () => {
-  const ROW = { rowId: crypto.randomUUID(), pathBytes: btoa("lib/ui"), path: "lib/ui", name: "lib/ui", depth: 0, parentRowId: null, url: null, head: null, target: null, remotes: [], action: "none" as const, notes: [], refusal: null };
+  const ROW = { rowId: crypto.randomUUID(), pathBytes: btoa("lib/ui"), path: "lib/ui", name: "lib/ui", depth: 0, parentRowId: null, url: null, head: null, target: null, remotes: [], action: "none" as const, active: true, notes: [], refusal: null };
   const update = { rows: [ROW], branches: new Map(), results: new Map(), run: null, refusals: [], hosts: null, summary: null, listing: false, listFailure: null, attention: false, update: () => {}, confirmHosts: () => {}, dismissHosts: () => {}, refreshed: () => {}, attended: () => {} };
 
   test("the row menu holds Synchronize URL… after Update, before Copy path, and it names the row", async () => {

@@ -78,6 +78,47 @@ describe("T016 the clone ends early", () => {
   }, TIMEOUT_MS);
 });
 
+// Feature 025 contract Δ5 `canceled`: only the cancel flag of the operation sets it (plan.md "Texts" `addCancelled`).
+// The test writes a stored repository folder while the clone step waits, so the fresh read finds a part in both cases.
+describe("T016 the cancel marker of an add with effects", () => {
+  async function addWithPart(name: string, cancel: boolean) {
+    const w = world(name);
+    let result: (AddRun & { canceled?: unknown }) | null = null;
+    let state: unknown = null;
+    await withWorld(w, name, async (service, r) => {
+      const rv = await reviewed(service, r, { action: "submodule-add", url: w.solo.url, path: NEW, branch: null });
+      const match = (c: { arguments: readonly string[] }) => isAdd(c.arguments);
+      const release = service.runner.holdStart(match);
+      let requestId: string | null = null;
+      try {
+        requestId = service.send("runWorkbench", { workbenchToken: rv.workbenchToken, start: true }, { repositoryId: r.repositoryId });
+        await until(() => service.runner.calls.some(match), "clone step", TIMEOUT_MS);
+        const stored = join(w.sup.dir, ".git", "modules", "libs", "new");
+        mkdirSync(stored, { recursive: true });
+        writeFileSync(join(stored, "part.txt"), "x\n");
+        if (cancel) await service.cancel(await service.operationId(requestId));
+      } finally {
+        release();
+      }
+      const response = await service.response<AddRun & { canceled?: unknown }>(requestId!);
+      state = outcome(response).state;
+      result = response.result!;
+    });
+    const r = result!;
+    expect({ state, added: r.added, stored: r.parts.storedRepository }).toEqual({ state: "failed-with-effects", added: false, stored: true });
+    expect(r.parts).toEqual(partsOf(w));
+    return r;
+  }
+
+  caseTest(TASK, "Cancel with a part left: the result carries canceled true", SHELL, async () => {
+    expect((await addWithPart("f025-add-cancel-marker", true)).canceled).toBe(true);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "a failed add with a part left and no Cancel carries no cancel marker", SHELL, async () => {
+    expect("canceled" in (await addWithPart("f025-add-no-cancel-marker", false))).toBe(false);
+  }, TIMEOUT_MS);
+});
+
 describe("T016 an external change before the run refuses STALE_SELECTION with no step", () => {
   for (const [label, change] of [
     ["a file appears in the folder", (w: ReturnType<typeof world>) => (mkdirSync(join(w.sup.dir, "libs", "new"), { recursive: true }), writeFileSync(join(w.sup.dir, "libs", "new", "user.txt"), "x\n"))],

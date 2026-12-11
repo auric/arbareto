@@ -1088,6 +1088,7 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
             target: link.oid,
             remotes: [],
             action: "clone",
+            active: null,
             notes: [],
             refusal: null,
           };
@@ -1159,6 +1160,8 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
             refuse("active-value", display, REFUSAL_TEXTS.activeValue(display, nameText), null, row);
             continue;
           }
+          // Feature 025 contract Δ7: Git `is_submodule_active`, unlike `isActive` below, also reads the settings URL when `submodule.active` is unset.
+          if (lv.depth === 0 && lv.active !== undefined) row.active = explicitValue !== undefined ? explicitValue === 1 : lv.active !== null ? lv.active.has(latin1(link.path)) : (configUrl?.value ?? null) !== null;
           let isActive = true;
           if (lv.active !== undefined && lv.active !== null) isActive = explicitValue !== undefined ? explicitValue === 1 : lv.active.has(latin1(link.path));
           if (lv.active === null && explicitValue === 0) row.notes.push(NOTES.activates);

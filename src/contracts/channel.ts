@@ -1155,8 +1155,11 @@ const confirm = {
   details: TrustDetails,
 };
 const revoke = { type: z.literal("revoke"), commonDirectory: ChannelPath };
+// Feature 025 contract Δ4: the action that the run confirmation names. Initialize starts no submodule program (research.md R6).
+export const CONFIRM_RUN_ACTIONS = ["submodule-update", "submodule-remove", "submodule-sync"] as const;
 const confirmRun = {
   type: z.literal("confirmRun"),
+  action: z.enum(CONFIRM_RUN_ACTIONS),
   worktreeRoot: ChannelPath,
   submodulePaths: z.array(ChannelPath).min(1).max(SUBMODULE_REVIEW_SUBMODULES),
   programCount: z.int().min(1),

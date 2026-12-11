@@ -222,7 +222,7 @@ async function reviewed(ctx: WorkbenchContext, head: Head, index: Index, scope: 
 const programDigest = (entries: readonly ProgramEntry[]) => sha256(entries.map((e) => [e.owner, e.identity, e.program.digest]));
 
 // 004 contract §12 "Trust": the 001 FR-050 run confirmation names the worktree of each program row and each kept Git directory, in native form.
-async function confirmPrograms(ctx: WorkbenchContext, forms: PathForms, read: Observed): Promise<"approved" | "declined" | Ended> {
+async function confirmPrograms(ctx: WorkbenchContext, forms: PathForms, read: Observed, action: "submodule-remove" | "submodule-sync"): Promise<"approved" | "declined" | Ended> {
   const worktreeOf = new Map(read.rows.map((p) => [p.row.rowId, p.worktree]));
   const paths = new Set<string>();
   for (const e of read.programs) {
@@ -232,7 +232,7 @@ async function confirmPrograms(ctx: WorkbenchContext, forms: PathForms, read: Ob
   }
   let reply;
   try {
-    reply = await ctx.runner.trust({ type: "confirmRun", worktreeRoot: ctx.workspace.worktreeRoot, submodulePaths: [...paths], programCount: read.programs.length, uncheckedCount: read.programs.filter((e) => e.program.digest === "unchecked").length });
+    reply = await ctx.runner.trust({ type: "confirmRun", action, worktreeRoot: ctx.workspace.worktreeRoot, submodulePaths: [...paths], programCount: read.programs.length, uncheckedCount: read.programs.filter((e) => e.program.digest === "unchecked").length });
   } catch (error) {
     if (error instanceof RunnerRefusal) return { code: error.code };
     throw error;
@@ -520,7 +520,7 @@ registerWorkbenchAction<"submodule-remove", RemoveBound>("submodule-remove", {
     // Spec FR-026: the 001 FR-050 run confirmation after the modal, before step 1. The check before step 1 compares the program list again.
     if (bound.programs !== programDigest([])) {
       const read = await caught(async () => scopedRow(ctx, r.common, await indexOf(ctx), bytesOf(p.path)));
-      const answer = ended(read) ? read : await confirmPrograms(ctx, forms, read);
+      const answer = ended(read) ? read : await confirmPrograms(ctx, forms, read, "submodule-remove");
       if (typeof answer !== "string") abort = answer;
       else declined = answer === "declined";
     }
@@ -600,7 +600,7 @@ async function syncRows(ctx: WorkbenchContext, head: Head, scope: string | null,
       } catch (error) {
         // Git dies on such a remote configuration, so its sync of this row fails.
         if (!(error instanceof SubmoduleUrlError)) throw error;
-        refuse("remote-config", { path: p.row.path });
+        refuse("remote-config", { path: p.row.path, ...(error.branch === undefined ? {} : { branch: error.branch }) });
       }
       remote = { name: remoteName!, url: lastOf(p.repo.entries, (e) => e.key === `remote.${remoteName}.url`) };
     }
@@ -635,7 +635,7 @@ registerWorkbenchAction<"submodule-sync", SyncBound>("submodule-sync", {
     let before: Awaited<ReturnType<typeof syncRows>> | null = null;
     if (bound.programs !== programDigest([])) {
       const read = await caught(() => syncRows(ctx, r.common.head, p.path));
-      const answer = ended(read) ? read : await confirmPrograms(ctx, forms, read.read);
+      const answer = ended(read) ? read : await confirmPrograms(ctx, forms, read.read, "submodule-sync");
       if (typeof answer !== "string") abort = answer;
       else declined = answer === "declined";
       if (!ended(read)) before = read;
@@ -758,7 +758,7 @@ registerWorkbenchAction<"submodule-add", AddBound>("submodule-add", {
     });
     if (ended(fresh)) return r.unknown("stop" in fresh ? fresh : { code: "code" in fresh ? fresh.code : "GIT_FAILED" }, base);
     const added = end.exit?.exitCode === 0 && fresh.parts.indexEntry && fresh.parts.modulesSection && fresh.parts.settingsSection;
-    const result = { ...base, added, parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }) };
+    const result = { ...base, added, parts: fresh.parts, nested: fresh.nested, ...(end.exit === null ? {} : { exitCode: end.exit.exitCode }), ...(settled.canceled ? { canceled: true } : {}) };
     conclude(r, { done: added, intended: true, changed: Object.values(fresh.parts).some(Boolean), canceled: settled.canceled, failed: added ? null : end }, result);
   },
 });

@@ -53,6 +53,7 @@ const ObjectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
 
 // Data-model §9 "Plan row". `url` is null for a gitlink without a `.gitmodules` entry (reason `no-url`).
+// Feature 025 contract Δ7 `active`: Git `is_submodule_active` for a top-level row. Null: the review reads no exact fact for the row.
 export const SubmodulePlanRow = z
   .strictObject({
     rowId: Identifier,
@@ -66,6 +67,7 @@ export const SubmodulePlanRow = z
     target: ObjectId.nullable(),
     remotes: z.array(z.strictObject({ name: Text, url: Text, default: z.boolean() })),
     action: z.enum(SUBMODULE_ACTIONS),
+    active: z.boolean().nullable(),
     notes: z.array(Text),
     refusal: z.enum(SUBMODULE_REFUSAL_REASONS).nullable(),
   })
@@ -549,9 +551,16 @@ export const SubmoduleUrl = Text.refine((url) => utf8Bytes(url) >= 1 && utf8Byte
 export const REMOVE_IGNORED_PATHS = 20;
 
 // The review refusal value. `count` goes with `unpushed`, `part` with `path-name`, and `folder` with `kept-git-folder`.
+// `branch` goes only with `remote-config`: the `<name>` of the value-less `branch.<name>.remote` key.
 export const SubmoduleManageRefusal = z
-  .strictObject({ reason: z.enum(SUBMODULE_MANAGE_REASONS), path: Text.optional(), name: Text.optional(), count: Count.optional(), part: Text.optional(), folder: Text.optional() })
-  .refine((r) => (r.count !== undefined) === (r.reason === "unpushed") && (r.part !== undefined) === (r.reason === "path-name") && (r.folder !== undefined) === (r.reason === "kept-git-folder"))
+  .strictObject({ reason: z.enum(SUBMODULE_MANAGE_REASONS), path: Text.optional(), name: Text.optional(), count: Count.optional(), part: Text.optional(), folder: Text.optional(), branch: Text.min(1).optional() })
+  .refine(
+    (r) =>
+      (r.count !== undefined) === (r.reason === "unpushed") &&
+      (r.part !== undefined) === (r.reason === "path-name") &&
+      (r.folder !== undefined) === (r.reason === "kept-git-folder") &&
+      (r.branch === undefined || r.reason === "remote-config"),
+  )
   .meta({ title: "SubmoduleManageRefusal" });
 
 // Data-model §1. URLs pass `redactUrlUserInfo`.
@@ -611,6 +620,8 @@ export const SubmoduleAddRun = z
     parts: z.strictObject({ storedRepository: z.boolean(), folder: z.boolean(), modulesSection: z.boolean(), indexEntry: z.boolean(), settingsSection: z.boolean() }).meta({ title: "SubmoduleAddParts" }),
     nested: z.boolean(),
     exitCode: ExitCode.optional(),
+    // The user cancelled the run. Only the cancel flag of the operation sets it.
+    canceled: z.literal(true).optional(),
     outputTail: OutputTail.optional(),
   })
   .meta({ title: "SubmoduleAddRun" });

@@ -8,9 +8,11 @@ import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { caseTest, type Capability } from "./service-harness";
+import { reviewSubmodules, rowOf } from "./submodule-harness";
 import { CORE, g, reviewed, withWorld, world } from "./submodule-manage-harness";
 
 printOrigin("../../src/git-service/submodule-manage.ts", import.meta.dir);
+printOrigin("../../src/git-service/submodule-review.ts", import.meta.dir);
 useFixtureRoot();
 
 const TASK = "T012";
@@ -48,4 +50,32 @@ describe("T012 SubmoduleRowFacts", () => {
       expect(plan.row).toEqual({ path: CORE, name: CORE, gitlink: w.solo.second, active: false, checkedOut: false, storedRepository: null, urlModules: "../solo.git", urlSettings: null });
     });
   }, TIMEOUT_MS);
+});
+
+// Feature 025 contract Δ7: the list review row carries Git's `is_submodule_active` fact. The action `skip` has other causes.
+// Each case pairs the fact with the action, so a fact derived from `skip` fails at least one case.
+describe("T012 the active fact of the list review row", () => {
+  // `setup`: "checkout" runs `submodule update --init`; "init" runs `submodule init`, which writes `active=true` and the URL; "none" runs neither.
+  const cases: [string, "checkout" | "init" | "none", string[] | null, { active: boolean; action: string }][] = [
+    ["a checked-out row", "checkout", null, { active: true, action: "none" }],
+    // Without `submodule.active`, the 004 update registers the row. Git reads no settings URL, so the row is not active.
+    ["a row without a settings URL", "none", null, { active: false, action: "clone" }],
+    // The explicit value wins. The 004 update still acts on the row, because `submodule.active` is unset.
+    ["active=false without submodule.active", "init", [`submodule.${CORE}.active`, "false"], { active: false, action: "clone" }],
+    ["a row outside the submodule.active pathspec", "none", ["submodule.active", "nomatch"], { active: false, action: "skip" }],
+    // The update mode `none` skips an active row.
+    ["an active row with the update mode none", "init", [`submodule.${CORE}.update`, "none"], { active: true, action: "skip" }],
+  ];
+  for (const [label, setup, setting, expected] of cases) {
+    caseTest(TASK, label, SHELL, async () => {
+      const name = `f025-rows-active-${label.length}`;
+      const w = world(name, { checkout: setup === "checkout" });
+      if (setup === "init") g(w, w.sup.dir, ["submodule", "init", "-q"]);
+      if (setting !== null) g(w, w.sup.dir, ["config", "--local", ...setting]);
+      await withWorld(w, name, async (service, r) => {
+        const row = rowOf(await reviewSubmodules(service, r.repositoryId), CORE);
+        expect<unknown>({ active: row.active, action: row.action }).toEqual(expected);
+      });
+    }, TIMEOUT_MS);
+  }
 });

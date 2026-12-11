@@ -205,6 +205,14 @@ Notes 2026-12-11 (user decisions):
 - `programs` ends with "Git LFS settings also count."
 - `trustSubmodules` replaces the 001 and 004 trust sentence of the trust action `submodules` in `src-tauri/src/dialogs.rs`. tasks.md T047 changes it.
 
+Notes 2026-12-11 (main-session decisions, contract gaps):
+- Initialize… shows only on a row with `active: false` (contracts/operations.md Δ7). The action `skip` does not decide it, because `skip` has three causes in `submodule-review.ts`.
+- The `active` fact comes from Git's `is_submodule_active` rule with exact reads: the `config list -z` entries and the `ls-files` match of the `submodule.active` pathspecs. Arbareto does not use `git submodule--helper`, because Git does not document it as an interface.
+- `active` is null for a nested row and for a row that the review refuses before it reads the fact. Initialize works on top-level rows only.
+- `addCancelled` shows only for a `failed-with-effects` Add result with `canceled: true` (contracts/operations.md Δ5). Only the cancel flag of the operation sets the field.
+- `remoteConfig` fills `<name>` from the refusal field `branch`. Without `branch` (an empty branch name), the text keeps `branch.<name>.remote` literally.
+- The trust ask of the five actions reuses the trust action `submodules`, so `TRUST_ACTIONS` gets no new name. The `confirmRun` request carries `action`, so `programsRemove` and `programsSync` name their action (D8, tasks.md T047).
+
 ## Mockup boards (approved by the user 2026-12-11, late batch)
 
 The user approved boards M1 to M7 as recommended (local scratch mockup). Each board shows light, dark, compact and comfortable density, 225% text, and simulated forced colors.

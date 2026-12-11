@@ -312,6 +312,7 @@ export function createSubmoduleUpdater(o: SubmoduleUpdaterOptions) {
     try {
       reply = await o.runner.trust({
         type: "confirmRun",
+        action: "submodule-update",
         worktreeRoot: w.worktreeRoot,
         submodulePaths: [...paths],
         programCount: read.programs.length,

@@ -41,7 +41,7 @@ afterEach(async () => {
 
 const PARENT_ENTRY = fixtureId(0x9e0);
 const CHILD = { repositoryId: fixtureId(2), generation: 1, worktreeKey: "b".repeat(64) };
-type Row = { path: string; depth?: number; parent?: string; action?: string; pathBytes?: string };
+type Row = { path: string; depth?: number; parent?: string; action?: string; pathBytes?: string; active?: boolean | null };
 let rowIds = 0x9f00;
 function rows(list: Row[]) {
   const ids = new Map<string, string>();
@@ -60,6 +60,8 @@ function rows(list: Row[]) {
       target: "1".repeat(40),
       remotes: [],
       action: row.action ?? "none",
+      // Contract Δ7: a nested row has no active fact.
+      active: row.active !== undefined ? row.active : (row.depth ?? 0) === 0 ? true : null,
       notes: [],
       refusal: null,
     };
@@ -254,6 +256,16 @@ describe("refusal texts (plan D15 Submodules, US6-5)", () => {
       expect(statusBar()).toContain(sentence);
     });
   }
+
+  // Feature 025 spec "Changed earlier specs" (005 FR-048): the list row that Git reads as not active names Initialize.
+  test("the submodule-not-initialized refusal of an inactive row gives the 025 text", async () => {
+    const { double } = await setup([{ path: "lib", action: "skip", active: false }]);
+    await act(async () => groupRow("lib").focus());
+    await pressKey(groupRow("lib"), "Enter");
+    await settle();
+    await answer(double.pending("openSubmodule"), rejected("SUBMODULE_UNAVAILABLE", { reason: "submodule-not-initialized" }));
+    expect(statusBar()).toContain("This submodule is not active. Select Initialize, then Update.");
+  });
 
   // Feature 004 tasks.md T142, spec FR-107: Filter references does not filter the Submodules group.
   test("Filter references leaves the Submodules group unchanged", async () => {

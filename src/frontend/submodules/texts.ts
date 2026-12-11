@@ -53,6 +53,12 @@ export const S = {
   syncing: "Synchronizing submodule URLs…",
   synced: (n: number) => `Git changed ${num(n)} URLs.`,
   syncedNone: "Git changed no URL.",
+  initTitle: (path: string) => `Initialize submodule ${path}?`,
+  initBody: "Git writes these settings:",
+  initValues: (name: string, url: string, update: string | null) => [`submodule.${name}.active = true`, `submodule.${name}.url = ${url}`, ...(update === null ? [] : [`submodule.${name}.update = ${update}`])],
+  initConfirm: "Initialize",
+  initialized: (path: string) => `Initialized submodule ${path}. Select Update to check it out.`,
+  notActive: "This submodule is not active. Select Initialize, then Update.",
   cancel: "Cancel",
   checking: "Arbareto reads the Git facts.",
   dangerGroup: "Remove from the repository",
@@ -74,7 +80,7 @@ export const syncChangeText = (c: { path: string; where: "settings" | "remote"; 
   `${c.where === "remote" && c.remote !== undefined ? `${c.path}, remote ${c.remote}` : c.path}: ${c.old ?? ""} → ${c.new ?? ""}`;
 
 /** The fields of a `SubmoduleManageRefusal` value (contract Δ3). */
-export type ManageRefusal = { reason: SubmoduleManageReason; path?: string; name?: string; count?: number; part?: string; folder?: string };
+export type ManageRefusal = { reason: SubmoduleManageReason; path?: string; name?: string; count?: number; part?: string; folder?: string; branch?: string };
 
 /**
  * The plan.md "Texts" row of a 025 refusal reason. `row` is the path and the `.gitmodules` name of the row that the action names.
@@ -138,8 +144,8 @@ export function manageRefusalText(r: ManageRefusal, row: { path: string; name: s
     case "active-value":
       return row?.name == null ? null : `The setting submodule.${row.name}.active is not true or false. Correct the setting first.`;
     case "remote-config":
-      // The refusal carries no branch name, so `branch.<name>.remote` stays as board M6 draws it.
-      return path === undefined ? null : `The branch settings of the submodule ${path} name no remote. Correct the setting branch.<name>.remote first.`;
+      // Plan.md note 2026-12-11: an empty branch name gives no `branch`, so `branch.<name>.remote` stays literal.
+      return path === undefined ? null : `The branch settings of the submodule ${path} name no remote. Correct the setting branch.${r.branch ?? "<name>"}.remote first.`;
     case "update-mode":
       return ".gitmodules sets an update mode that Arbareto does not run. Use Git in a terminal.";
     case "inactive":

@@ -8,21 +8,21 @@ import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AddSubmodulePanel, type AddPhase, type AddRefusal, type AddRequest } from "./AddSubmodulePanel";
-import { addOutcome, refusalLine, removeOutcome, syncOutcome, type ManageLine } from "./lines";
-import { RemoveConfirm, SyncConfirm, type RemovePlan } from "./SubmoduleConfirm";
+import { addOutcome, initOutcome, refusalLine, removeOutcome, syncOutcome, type ManageLine } from "./lines";
+import { InitConfirm, RemoveConfirm, SyncConfirm, type InitPlan, type RemovePlan } from "./SubmoduleConfirm";
 import { fieldOf, S } from "./texts";
 
-// Feature 025 plan.md D2 to D5 and "UI states": each action reviews, shows its confirmation, runs one token, and gives a line in the group.
+// Feature 025 plan.md D2 to D6 and "UI states": each action reviews, shows its confirmation, runs one token, and gives a line in the group.
 
 type Bridge = Pick<ReturnType<typeof createBridge>, "reviewWorkbench" | "runWorkbench">;
 type Target = { repositoryId: string; repositoryGeneration: number };
 type Payload = Parameters<Bridge["reviewWorkbench"]>[1];
-type RunAction = "submodule-add" | "submodule-sync" | "submodule-remove";
+type RunAction = "submodule-add" | "submodule-sync" | "submodule-init" | "submodule-remove";
 /** `name` is the `.gitmodules` name of the list row, or null for a row with no plan row. */
 export type ManageRow = { path: string; name: string | null };
 
 /** The close prompt names of `close.rs` (plan.md "Texts" `closeNames`). */
-const NAMES: Record<RunAction, string> = { "submodule-add": "Add submodule", "submodule-sync": "Synchronize submodule URLs", "submodule-remove": "Remove submodule" };
+const NAMES: Record<RunAction, string> = { "submodule-add": "Add submodule", "submodule-sync": "Synchronize submodule URLs", "submodule-init": "Initialize submodule", "submodule-remove": "Remove submodule" };
 
 export type SubmoduleManageOptions = {
   bridge: Bridge;
@@ -41,7 +41,10 @@ export type SubmoduleManageOptions = {
   onCancel(): void;
 };
 
-type Overlay = { kind: "remove"; row: ManageRow; plan: RemovePlan; token: string } | { kind: "sync"; path: string | null; rows: SubmoduleSyncRow[]; token: string };
+type Overlay =
+  | { kind: "remove"; row: ManageRow; plan: RemovePlan; token: string }
+  | { kind: "sync"; path: string | null; rows: SubmoduleSyncRow[]; token: string }
+  | { kind: "init"; row: ManageRow; plan: InitPlan; token: string };
 
 const reviewedOf = (response: BridgeResponse): { token: string; plan: Record<string, unknown> } | null => {
   const r = isObject(response.result) ? response.result : {};
@@ -73,7 +76,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
     return mine === seq.current && target()?.repositoryId === t.repositoryId ? response : null;
   }
 
-  async function run(token: string, action: RunAction, runningText: (event: ProgressEvent | null) => string, conclude: (response: BridgeResponse) => ManageLine, onProgress?: (event: ProgressEvent) => void) {
+  async function run(token: string, action: RunAction, runningText: (event: ProgressEvent | null) => string | undefined, conclude: (response: BridgeResponse) => ManageLine, onProgress?: (event: ProgressEvent) => void) {
     const t = target();
     if (t === null || busy.current) return null;
     busy.current = true;
@@ -165,9 +168,23 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
     setOverlay({ kind: "sync", path, rows: reviewed.plan.rows as SubmoduleSyncRow[], token: reviewed.token });
   }
 
+  // ---- Initialize (plan.md D6, board M7) ----
+
+  async function startInit(row: ManageRow) {
+    if (running || blockedReason !== null) return;
+    setLines([]);
+    const response = await review({ action: "submodule-init", path: row.path });
+    if (response === null) return;
+    const reviewed = reviewedOf(response);
+    if (reviewed === null || !isObject(reviewed.plan.row) || !isObject(reviewed.plan.values)) return setLines([{ key: `refusal:${row.path}`, path: row.path, text: refusalLine(response, row), refusal: true }]);
+    setOverlay({ kind: "init", row, plan: reviewed.plan as InitPlan, token: reviewed.token });
+  }
+
   function confirm(o: Overlay) {
     setOverlay(null);
-    if (o.kind === "remove") {
+    // Plan.md "Texts" has no Initialize step text, so the status area keeps its default running text.
+    if (o.kind === "init") void run(o.token, "submodule-init", () => undefined, (r) => initOutcome(o.row.path, r));
+    else if (o.kind === "remove") {
       const path = o.row.path;
       void run(o.token, "submodule-remove", (event) => {
         const i = counter(event, "step");
@@ -184,6 +201,8 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
   const overlays =
     overlay === null ? null : overlay.kind === "remove" ? (
       <RemoveConfirm path={overlay.row.path} plan={overlay.plan} onConfirm={() => confirm(overlay)} onCancel={() => setOverlay(null)} />
+    ) : overlay.kind === "init" ? (
+      <InitConfirm path={overlay.row.path} plan={overlay.plan} onConfirm={() => confirm(overlay)} onCancel={() => setOverlay(null)} />
     ) : (
       <SyncConfirm path={overlay.path} rows={overlay.rows} onConfirm={() => confirm(overlay)} onCancel={() => setOverlay(null)} />
     );
@@ -194,6 +213,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
     startAdd,
     closeAdd: () => setAdd(null),
     startRemove: (row: ManageRow) => void startRemove(row),
+    startInit: (row: ManageRow) => void startInit(row),
     startSync: (path: string | null, row: ManageRow | null = null) => void startSync(path, row),
   };
 }

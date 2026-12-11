@@ -112,7 +112,7 @@ const fakeUpdate = () => ({
 describe("entry points (FR-001, plan.md D1, board M1)", () => {
   test("the header button Add submodule sits beside Update submodules and opens the panel with itself as the opener", async () => {
     const openers: (Element | null)[] = [];
-    await render(<SubmodulesGroup update={fakeUpdate()} repository="r1" runningReason={null} blockedReason={null} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: (o) => void openers.push(o), onSync: () => {}, onRemove: () => {}, lines: [] }} />);
+    await render(<SubmodulesGroup update={fakeUpdate()} repository="r1" runningReason={null} blockedReason={null} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: (o) => void openers.push(o), onInit: () => {}, onSync: () => {}, onRemove: () => {}, lines: [] }} />);
     const header = document.querySelector('[data-slot="group-header"]')!;
     const labels = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label")).filter(Boolean);
     expect(labels).toEqual(["Add submodule", "Update submodules"]);
@@ -123,7 +123,7 @@ describe("entry points (FR-001, plan.md D1, board M1)", () => {
 
   test("a blocked repository shows Add submodule unavailable with the reason, and a click does nothing", async () => {
     let adds = 0;
-    await render(<SubmodulesGroup update={fakeUpdate()} repository="r2" runningReason={null} blockedReason={BUSY} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: () => void adds++, onSync: () => {}, onRemove: () => {}, lines: [] }} />);
+    await render(<SubmodulesGroup update={fakeUpdate()} repository="r2" runningReason={null} blockedReason={BUSY} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: () => void adds++, onInit: () => {}, onSync: () => {}, onRemove: () => {}, lines: [] }} />);
     const add = button("Add submodule");
     expect(unavailable(add)).toBe(true);
     expect(describedText(add)).toBe(BUSY);
@@ -249,7 +249,7 @@ describe("the Add panel (plan.md D3, 'UI states', board M2)", () => {
 
 describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
   const STORED = ".git/modules/lib/ui";
-  const ran = (state: "succeeded" | "failed" | "canceled", result: Record<string, unknown>) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, result: { action: "submodule-add", nested: false, ...result } });
+  const ran = (state: "succeeded" | "failed" | "canceled" | "failed-with-effects", result: Record<string, unknown>) => ({ requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state, result: { action: "submodule-add", nested: false, ...result } });
   const NONE = { storedRepository: false, folder: false, modulesSection: false, indexEntry: false, settingsSection: false };
   const show = async (line: ReturnType<typeof addOutcome>) => (await render(<ManageLineView line={line} />)).host;
 
@@ -267,10 +267,23 @@ describe("the result line (spec FR-018, plan.md 'UI states', board M2)", () => {
     expect(text(host)).not.toContain("Remove leftovers…");
   });
 
-  test("a cancelled add says that Git changed some parts", async () => {
-    const host = await show(addOutcome("lib/ui", STORED, ran("canceled", { added: false, parts: { ...NONE, storedRepository: true } })));
+  // Contract Δ5 note 2026-12-11: only a failed-with-effects result with `canceled: true` gives `addCancelled`.
+  test("a cancelled add that changed parts says that Git changed some parts, ahead of the exit code", async () => {
+    const host = await show(addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, canceled: true, exitCode: 1, parts: { ...NONE, storedRepository: true } })));
     expect(text(host)).toContain("Arbareto stopped the add. Git changed some parts.");
+    expect(text(host)).not.toContain("Git exit code");
     expect(text(host)).toContain("Arbareto found: the stored repository .git/modules/lib/ui.");
+  });
+
+  test("a failed-with-effects add without the cancel flag (a time limit) gives the exit code, not the cancel line", async () => {
+    const host = await show(addOutcome("lib/ui", STORED, ran("failed-with-effects", { added: false, exitCode: 128, parts: { ...NONE, folder: true } })));
+    expect(text(host)).not.toContain("Arbareto stopped the add.");
+    expect(text(host)).toContain("Arbareto could not add the submodule lib/ui. Git exit code 128.");
+  });
+
+  test("a canceled add without the cancel flag in the result gives no cancel line", async () => {
+    const host = await show(addOutcome("lib/ui", STORED, ran("canceled", { added: false, parts: { ...NONE, storedRepository: true } })));
+    expect(text(host)).not.toContain("Arbareto stopped the add.");
   });
 
   test("a failed add with no part found shows no found line", async () => {

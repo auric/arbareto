@@ -27,7 +27,8 @@ const FILE_REASONS: Record<string, string> = { ...LIMITATION_TEXT, missing: "The
 // Feature 005 plan.md D15 "Delete unavailable reasons".
 export const DELETE_REASON: Record<string, string> = {
   conflicted: "Arbareto does not delete a file with a conflict.",
-  submodule: "Arbareto does not delete a submodule.",
+  // Feature 025 plan.md "Texts" `deleteSubmoduleRow`.
+  submodule: "Arbareto does not delete a submodule here. Use Remove submodule in the Submodules group.",
   "nested-repository": "This folder holds another Git repository.",
   limit: "Delete covers at most 10,000 files.",
   "long-path": "Arbareto does not move a path of 260 or more characters to the Recycle Bin. Use Delete permanently…",

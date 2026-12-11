@@ -125,7 +125,7 @@ let repositories = 0;
 async function group(lines: readonly ManageLine[], blockedReason: string | null = null) {
   const removed: { path: string; name: string | null }[] = [];
   await render(
-    <SubmodulesGroup update={fakeUpdate(["lib/a", "lib/ui"])} repository={`r${repositories++}`} runningReason={null} blockedReason={blockedReason} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: () => {}, onSync: () => {}, onRemove: (r) => void removed.push(r), lines }} />,
+    <SubmodulesGroup update={fakeUpdate(["lib/a", "lib/ui"])} repository={`r${repositories++}`} runningReason={null} blockedReason={blockedReason} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: () => {}, onInit: () => {}, onSync: () => {}, onRemove: (r) => void removed.push(r), lines }} />,
   );
   return removed;
 }
@@ -211,6 +211,40 @@ describe("refusal lines and results (plan.md 'UI states', board M5)", () => {
     expect([...at.querySelectorAll("li > span")].map((s) => text(s))).toEqual(["Deinitialize: Done", "Remove from the index and .gitmodules: Not done", "Remove the settings: Unknown"]);
     expect([...at.querySelectorAll("code")].map((c) => text(c))).toEqual(["git rm -- lib/ui", "git config --local --remove-section submodule.lib/ui"]);
     expect(buttons("Copy command", at)).toHaveLength(2);
+  });
+
+  // Main-session decision 2026-12-11 (arbareto-ux "one Tab stop per list"): the row buttons are no Tab stops. The row menu holds them.
+  test("the Copy command and Show output buttons of a row line are no Tab stops; the row menu holds them, one group per open step", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: (value: string) => (copied.push(value), Promise.resolve()) } });
+    const line = removeOutcome(
+      "lib/ui",
+      ran([
+        { step: 1, state: "done" },
+        { step: 2, state: "not-done", command: "git rm -- lib/ui", exitCode: 128, outputTail: "fatal: x\n" },
+        { step: 3, state: "unknown", command: "git config --local --remove-section submodule.lib/ui" },
+      ]) as never,
+    );
+    await group([line]);
+    const at = row("lib/ui");
+    expect([...buttons("Copy command", at), ...buttons("Show output", at)].map((b) => b.tabIndex)).toEqual([-1, -1, -1]);
+    await openMenu("lib/ui");
+    const groups = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="group"]')].filter((g) => [...g.querySelectorAll('[role="menuitem"]')].some((i) => i.querySelector('[data-slot="menu-label"]')?.textContent === "Copy command"));
+    expect(groups.map((g) => text(document.getElementById(g.getAttribute("aria-labelledby")!)!))).toEqual(["Remove from the index and .gitmodules", "Remove the settings"]);
+    await click(groups[1]!.querySelector<HTMLElement>('[role="menuitem"]')!);
+    expect(copied).toEqual(["git config --local --remove-section submodule.lib/ui"]);
+    await openMenu("lib/ui");
+    expect(row("lib/ui").querySelector("pre")).toBeNull();
+    await click(menuItem("Show output"));
+    expect(text(row("lib/ui").querySelector("pre")!)).toBe("fatal: x");
+  });
+
+  test("a line above the rows keeps its buttons as Tab stops", async () => {
+    const line = removeOutcome("lib/gone", ran([{ step: 2, state: "not-done", command: "git rm -- lib/gone" }, { step: 3, state: "not-done", command: "git config --local --remove-section submodule.lib/gone" }]) as never);
+    await group([line]);
+    const above = document.querySelector<HTMLElement>('[data-slot="manage-line"]')!;
+    expect(above.closest('[role="tree"]')).toBeNull();
+    expect(buttons("Copy command", above).map((b) => b.tabIndex)).toEqual([0, 0]);
   });
 
   test("a stale run is incomplete even when the finished steps are done", () => {

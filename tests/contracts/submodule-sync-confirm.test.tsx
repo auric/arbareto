@@ -98,7 +98,7 @@ describe("the row item and the result line (plan.md D1, board M6)", () => {
 
   test("the row menu holds Synchronize URL… after Update, before Copy path, and it names the row", async () => {
     const synced: unknown[] = [];
-    await render(<SubmodulesGroup update={update} repository="sync-r1" runningReason={null} blockedReason={null} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: () => {}, onSync: (r) => void synced.push(r), onRemove: () => {}, lines: [] }} />);
+    await render(<SubmodulesGroup update={update} repository="sync-r1" runningReason={null} blockedReason={null} onCancel={() => {}} onTrustReads={() => {}} manage={{ onAdd: () => {}, onInit: () => {}, onSync: (r) => void synced.push(r), onRemove: () => {}, lines: [] }} />);
     await act(async () => void document.querySelector('[role="treeitem"][data-path="lib/ui"]')!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
     await settle();
     const labels = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.querySelector('[data-slot="menu-label"]')?.textContent);
@@ -126,6 +126,8 @@ describe("the row item and the result line (plan.md D1, board M6)", () => {
 
   test.each([
     ["limit", {}, "The repository has more than 1,024 submodules. Use Git in a terminal."],
+    // Plan.md note 2026-12-11: `branch` fills `<name>`. Without `branch` (an empty branch name), the text keeps `branch.<name>.remote`.
+    ["remote-config", { path: "lib/ui", branch: "main" }, "The branch settings of the submodule lib/ui name no remote. Correct the setting branch.main.remote first."],
     ["remote-config", { path: "lib/ui" }, "The branch settings of the submodule lib/ui name no remote. Correct the setting branch.<name>.remote first."],
   ])("the refusal %s gives its plan.md text", (reason, extra, expected) => {
     expect(refusalLine({ requestId: crypto.randomUUID(), state: "failed", code: "UNSUPPORTED_SUBMODULE", result: { reason, ...extra } } as never, null)).toBe(expected);

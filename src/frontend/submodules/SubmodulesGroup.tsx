@@ -347,6 +347,8 @@ function markView(mark: SubmoduleBranch | null): MarkView | null {
 
 // Feature 005 plan.md D11 "Availability" and D15 "Submodules" texts.
 export const INITIALIZE_FIRST = "Initialize this submodule first. Select Update submodules.";
+/** Feature 025 spec "Changed earlier specs" (005 FR-048, FR-073): a row that Git reads as not active names Initialize. `active` is the contract Δ7 fact. */
+export const notInitializedText = (active: boolean | null | undefined) => (active === false ? S.notActive : INITIALIZE_FIRST);
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 const validUtf8 = (base64: string) => {
   try {
@@ -362,7 +364,7 @@ const validUtf8 = (base64: string) => {
  */
 export function openSubmoduleReason(rows: readonly SubmodulePlanRow[] | null, pathBytes: string | null, chain: number): string | null {
   const row = pathBytes === null ? undefined : rows?.find((r) => r.pathBytes === pathBytes);
-  if (row !== undefined && (row.action === "clone" || row.action === "reuse")) return INITIALIZE_FIRST;
+  if (row !== undefined && (row.action === "clone" || row.action === "reuse")) return notInitializedText(row.active);
   if (row !== undefined && row.depth > 0) return `Open ${rows!.find((r) => r.rowId === row.parentRowId)?.path ?? row.path} first.`;
   if (chain >= SUBMODULE_REVIEW_NESTING_LEVELS) return `Arbareto opens at most ${SUBMODULE_REVIEW_NESTING_LEVELS} nested submodules in a row. Open this submodule with Open repository.`;
   if (pathBytes !== null && !validUtf8(pathBytes)) return "The submodule path is not valid UTF-8, so Arbareto cannot open it.";
@@ -396,8 +398,8 @@ export type SubmodulesGroupProps = {
   onHintsOpen?(open: boolean): void;
   /** `metrics(density, textScale).reducedPaneMin` for the D20 fit rule. Absent: no form fits. */
   hintsMin?: number;
-  /** Feature 025 plan.md D1: Add submodule, the row items Synchronize URL… and Remove submodule…, and the 025 lines. */
-  manage?: { onAdd(opener: Element | null): void; onSync(row: ManageRow): void; onRemove(row: ManageRow): void; lines: readonly ManageLine[] };
+  /** Feature 025 plan.md D1: Add submodule, the row items Initialize…, Synchronize URL…, and Remove submodule…, and the 025 lines. */
+  manage?: { onAdd(opener: Element | null): void; onInit(row: ManageRow): void; onSync(row: ManageRow): void; onRemove(row: ManageRow): void; lines: readonly ManageLine[] };
 };
 
 // The compact row height (plan.md density table). The measured height of each mounted row replaces it.
@@ -422,6 +424,8 @@ type RowActions = {
   menu(path: string, anchor: HTMLElement): void;
   retry(path: string): void;
   toggleOutput(path: string): void;
+  /** Show output of the 025 line with this key. */
+  toggleNote(key: string): void;
 };
 type ItemProps = { index: number; selected: boolean; actions: RowActions };
 
@@ -498,9 +502,11 @@ type SubmoduleItemProps = ItemProps & {
   reason: string | null;
   /** Feature 025 plan.md "UI states": the 025 lines of this row. */
   notes?: readonly ManageLine[];
+  /** The keys of the 025 lines whose output shows. */
+  notesOpen?: ReadonlySet<string>;
 };
 const SubmoduleItem = memo(function SubmoduleItem(props: SubmoduleItemProps) {
-  const { row, actions, state, running, result, outputOpen, reason, notes } = props;
+  const { row, actions, state, running, result, outputOpen, reason, notes, notesOpen } = props;
   const line = running || result === undefined ? null : observed(result);
   const failed = !running && result?.state === "failed";
   const output = failed && (result.outputTail !== undefined || result.remedy !== undefined);
@@ -601,7 +607,9 @@ const SubmoduleItem = memo(function SubmoduleItem(props: SubmoduleItemProps) {
           {typeof result!.remedy?.command === "string" ? <code className="block break-all select-text">{result!.remedy.command}</code> : null}
         </>
       ) : null}
-      {notes?.map((line) => <ManageLineView key={line.key} line={line} />)}
+      {notes?.map((line) => (
+        <ManageLineView key={line.key} line={line} row={{ outputOpen: notesOpen?.has(line.key) ?? false, onToggleOutput: () => actions.toggleNote(line.key) }} />
+      ))}
     </div>
   );
 });
@@ -618,6 +626,12 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
   if (stored.repository !== repository) setStored({ repository, closed: sessionClosed.get(repository) ?? new Set<string>() });
   const closed = stored.closed;
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [notesOpen, setNotesOpen] = useState<ReadonlySet<string>>(new Set());
+  const [notesFor, setNotesFor] = useState(manage?.lines);
+  if (notesFor !== manage?.lines) {
+    setNotesFor(manage?.lines);
+    setNotesOpen(new Set());
+  }
   const [remedies, setRemedies] = useState<ReadonlySet<number>>(new Set());
   const [menu, setMenu] = useState<{ path: string; anchor: HTMLElement; byKey?: boolean } | null>(null);
   const elements = useRef(new Map<string, HTMLElement>());
@@ -762,10 +776,17 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
     const row = shown.find((r): r is SubmoduleNode => r.kind === "submodule" && r.path === path);
     if (onOpen !== undefined && row !== undefined) actions.unshift({ label: "Open submodule", icon: CubeIcon, reason: openReason(row), onSelect: () => openRow(row) });
     const target: ManageRow = { path, name: row?.row?.name ?? null };
+    // Contract Δ7: Initialize… only for a top-level row that Git reads as not active. Null is no fact.
+    if (manage !== undefined && row?.row?.depth === 0 && row.row.active === false) actions.push({ label: S.rowInit, reason, onSelect: () => manage.onInit(target) });
     if (manage !== undefined) actions.push({ label: S.rowSync, reason, onSelect: () => manage.onSync(target) });
     if (failed) actions.push({ label: "Retry", reason, onSelect: () => update.update(path) });
     if (failed && (result.outputTail !== undefined || result.remedy !== undefined)) actions.push({ label: "Show output", onSelect: () => setOpened((s) => toggle(s, path)) });
-    const groups: ActionGroup[] = [actions, [{ label: "Copy path", onSelect: () => copy(path) }]];
+    // The 025 line buttons in a row are no Tab stops (arbareto-ux). The step name labels each Copy command group.
+    const lineGroups = (notesOf(path) ?? []).flatMap((line): ActionGroup[] => [
+      ...(line.steps ?? []).flatMap(({ name, command }) => (command === null ? [] : [{ label: name, items: [{ label: "Copy command", onSelect: () => copy(command) }] }])),
+      ...(line.output === undefined ? [] : [[{ label: "Show output", onSelect: () => setNotesOpen((s) => toggle(s, line.key)) }]]),
+    ]);
+    const groups: ActionGroup[] = [actions, ...lineGroups, [{ label: "Copy path", onSelect: () => copy(path) }]];
     if (manage !== undefined) groups.push({ label: S.dangerGroup, items: [{ label: S.rowRemove, danger: true, reason, onSelect: () => manage.onRemove(target) }] });
     return groups;
   }
@@ -782,6 +803,7 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
       menu: (path, anchor) => setMenu({ path, anchor }),
       retry: (path) => void (live.current.reason === null && live.current.update.update(path)),
       toggleOutput: (path) => setOpened((s) => toggle(s, path)),
+      toggleNote: (key) => setNotesOpen((s) => toggle(s, key)),
     }),
     [],
   );
@@ -808,6 +830,7 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
         outputOpen={opened.has(row.path)}
         reason={reason}
         notes={notesOf(row.path)}
+        notesOpen={notesOpen}
       />
     );
 

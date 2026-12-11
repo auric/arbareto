@@ -6,7 +6,7 @@ import type { ChangeEntry, RequestOf, SubmoduleChange, SubmoduleWork } from "../
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
-import { INITIALIZE_FIRST } from "../submodules/SubmodulesGroup";
+import { notInitializedText } from "../submodules/SubmodulesGroup";
 import { NOT_LOCATED_TEXT } from "./limitation-text";
 
 // Feature 005 plan.md D19 (Layout, Keyboard, Texts), spec FR-069 to FR-076, data-model §15 and §16, contract Δ3 `readSubmoduleChange` and `readSubmoduleWork`.
@@ -21,6 +21,8 @@ export type SubmoduleReader = {
   open(path: string): void;
   /** Feature 005 plan.md D11 "Availability" of Open submodule, or null. */
   reason(pathBytes: string): string | null;
+  /** Feature 025 contract Δ7: the `active` fact of the list row with these path bytes. Null or absent: no fact. */
+  active?(pathBytes: string): boolean | null;
 };
 type WorkRow = { entry: WorkEntry; extra: SubmoduleWork["extraRows"][number] | null; snapshotId: string };
 /**
@@ -95,7 +97,7 @@ export function extraEntries(work: SubmoduleWork | null, shown: readonly ChangeE
 export const indexGitlink = (entry: ChangeEntry) => entry.entryId.startsWith(EXTRA_ID) || (entry.modes?.length === 3 && entry.modes[1] === "160000");
 
 /** Plan D19 Working tree row of the gitlink with `pathBytes` in the index of `snapshotId`. */
-function workText(read: WorkRead | null, snapshotId: string | undefined, pathBytes: string): string {
+function workText(read: WorkRead | null, snapshotId: string | undefined, pathBytes: string, notInitialized: string): string {
   if (read === null || read.snapshotId !== snapshotId) return PENDING_TEXT;
   if (read.work === null) return `Working tree is unavailable: ${read.failure}`;
   const row = read.rows.get(pathBytes);
@@ -103,7 +105,7 @@ function workText(read: WorkRead | null, snapshotId: string | undefined, pathByt
   if (entry === undefined && read.more) return PENDING_TEXT;
   // Contract Δ3: each of the first 256 stage-0 gitlinks has one entry, and `limited` counts the rest. No entry with `limited` 0 breaks the contract.
   if (entry === undefined) return read.work.limited > 0 ? WORK_LIMIT_TEXT : "Working tree is unavailable: STATE_UNKNOWN";
-  if (entry.state === "not-initialized") return INITIALIZE_FIRST;
+  if (entry.state === "not-initialized") return notInitialized;
   if (entry.state === "not-located") return NOT_LOCATED_TEXT;
   if (entry.state === "unchecked") return entry.reason === "programs" ? PROGRAMS_TEXT : `Working tree is unavailable: ${entry.code}`;
   return marksOf(entry).join(", ") || NO_EDITS;
@@ -253,13 +255,14 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
   const reasonId = useId();
   const result = changeOf(change);
   const reason = reader === undefined ? null : reader.reason(pathBytes);
+  const notInitialized = notInitializedText(reader?.active?.(pathBytes));
   const failure = change === null || change === "pending" || result !== null ? null : `Submodule change is unavailable: ${change.code ?? change.state}`;
   const ids = result === null ? null : [result.old, result.new].filter((id) => id !== null);
   const changed = result === null ? null : changeText(result);
   const note =
     result === null ? null
     : result.state.state === "missing" ? MISSING_TEXT
-    : result.state.state === "not-initialized" ? INITIALIZE_FIRST
+    : result.state.state === "not-initialized" ? notInitialized
     : result.state.state === "not-located" ? NOT_LOCATED_TEXT
     : null;
   const commits = result?.state.state === "commits" ? result.state : null;
@@ -318,7 +321,7 @@ export function SubmodulePreview({ path, pathBytes, change, work, reader, reason
         {work === undefined ? null : (
           <>
             <dt className="text-muted-text">Working tree</dt>
-            <dd>{workText(work.read, work.snapshotId, pathBytes)}</dd>
+            <dd>{workText(work.read, work.snapshotId, pathBytes, notInitialized)}</dd>
           </>
         )}
       </dl>

@@ -74,7 +74,7 @@ import { createDraftStore } from "../state/draft-store";
 import { OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice } from "../submodules/SubmoduleNotice";
 import { useSubmoduleManage } from "../submodules/manage";
-import { INITIALIZE_FIRST, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
+import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
 import { ParentButton } from "./ParentButton";
 import { needsTrust, type AskTrust } from "../trust/ask";
@@ -295,16 +295,17 @@ export const NO_DECISION = "This entry has no file-action decision";
 export const NO_DECISION_PENDING = "Its comparison is still loading.";
 // Feature 005 plan.md D11 and D15 "Submodules" texts.
 const PARENT_LOST = "Open the parent repository with Open repository.";
-const SUBMODULE_REASON: Record<string, (path: string) => string> = {
-  "submodule-not-initialized": () => INITIALIZE_FIRST,
+// `active` is the feature 025 contract Δ7 fact of the list row (spec "Changed earlier specs", 005 FR-048).
+const SUBMODULE_REASON: Record<string, (path: string, active: boolean | null | undefined) => string> = {
+  "submodule-not-initialized": (_, active) => notInitializedText(active),
   "not-submodule": (path) => `Git lists no submodule at ${path}.`,
   path: () => "The submodule path holds a link, so Arbareto cannot open it.",
 };
-function submoduleRefusal(response: BridgeResponse, path: string): string {
+function submoduleRefusal(response: BridgeResponse, path: string, active: boolean | null | undefined): string {
   if (response.code === "BUSY") return "A Git operation is running in this repository. Wait for its result, then open the submodule.";
   const reason = (response.result as { reason?: unknown } | undefined)?.reason;
   const known = response.code === "SUBMODULE_UNAVAILABLE" && typeof reason === "string" ? SUBMODULE_REASON[reason] : undefined;
-  return known?.(path) ?? `Open submodule did not complete: ${response.code ?? response.state}.`;
+  return known?.(path, active) ?? `Open submodule did not complete: ${response.code ?? response.state}.`;
 }
 // plan.md "Required visible states", No selection.
 export const DOCK_HINT = "Select the Working directory row to commit, or a commit to see its details.";
@@ -1027,6 +1028,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [state.selection]);
   const openSubmoduleLatest = useLatest((path: string) => openSubmodule(path));
   const submoduleReasonLatest = useLatest((pathBytes: string) => openSubmoduleReason(submoduleUpdate.rows, pathBytes, parents.length));
+  const submoduleActiveLatest = useLatest((pathBytes: string) => submoduleUpdate.rows?.find((r) => r.pathBytes === pathBytes)?.active ?? null);
   const submoduleReader = useMemo<SubmoduleReader>(
     () => ({
       read: (source, onProgress) => {
@@ -1037,6 +1039,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       cancel: (operationId) => void bridge.cancel({ operationId }),
       open: openSubmoduleLatest,
       reason: submoduleReasonLatest,
+      active: submoduleActiveLatest,
     }),
     [bridge, requests],
   );
@@ -1565,7 +1568,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       const chain = store.getState().parents;
       const response = await bridge.openSubmodule({ repositoryId: repository.repositoryId, path });
       if (response.state === "succeeded" && isRegistration(response.result)) return registered(response, [...chain, parent]);
-      setNotice(submoduleRefusal(response, path));
+      setNotice(submoduleRefusal(response, path, submoduleUpdate.rows?.find((r) => r.path === path)?.active));
     });
   }
   // Feature 005 spec FR-051: one click opens the parent entry. A missing entry clears the chain.
@@ -1940,7 +1943,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       store.setView(viewKey, "history");
     },
   });
-  // Feature 025 plan.md D1 to D5: Add submodule, Synchronize submodule URLs, and Remove submodule.
+  // Feature 025 plan.md D1 to D6: Add submodule, Synchronize submodule URLs, Initialize submodule, and Remove submodule.
   const submoduleManage = useSubmoduleManage({
     bridge,
     askTrust,
@@ -2315,6 +2318,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           hintsMin={m.reducedPaneMin}
           manage={{
             onAdd: (opener) => submoduleManage.startAdd(opener),
+            onInit: submoduleManage.startInit,
             onSync: (row) => submoduleManage.startSync(row.path, row),
             onRemove: submoduleManage.startRemove,
             lines: submoduleManage.lines,

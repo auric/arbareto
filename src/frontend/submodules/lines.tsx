@@ -44,8 +44,8 @@ export function addOutcome(path: string, storedRepository: string, response: Bri
     parts.indexEntry ? S.partIndex : null,
     parts.settingsSection ? S.partSettings : null,
   ].filter((part) => part !== null);
-  // `addCancelled` says that Git changed parts, so it needs a found part.
-  const head = response.state === "canceled" && found.length > 0 ? S.addCancelled : typeof r.exitCode === "number" ? S.addFailed(path, r.exitCode) : codedText(response, "");
+  // Contract Δ5 note 2026-12-11: only the cancel flag of the operation sets `canceled`. A killed Git can also carry an exit code.
+  const head = response.state === "failed-with-effects" && r.canceled === true ? S.addCancelled : typeof r.exitCode === "number" ? S.addFailed(path, r.exitCode) : codedText(response, "");
   return { key, path: null, text: head, details: found.length === 0 ? undefined : [S.partsFound(found)], output };
 }
 
@@ -66,6 +66,14 @@ export function removeOutcome(path: string, response: BridgeResponse): ManageLin
   };
 }
 
+/** Contract Δ5 `SubmoduleInitRun`: the line under the row. */
+export function initOutcome(path: string, response: BridgeResponse): ManageLine {
+  const r = resultOf(response);
+  const output = typeof r.outputTail === "string" ? r.outputTail : undefined;
+  const done = response.state === "succeeded" && r.action === "submodule-init";
+  return { key: `init:${path}`, path, text: done ? S.initialized(path) : codedText(response, ""), output };
+}
+
 /** Contract Δ5 `SubmoduleSyncRun`: the count line, then one line per changed value. */
 export function syncOutcome(response: BridgeResponse): ManageLine {
   const r = resultOf(response);
@@ -75,9 +83,14 @@ export function syncOutcome(response: BridgeResponse): ManageLine {
   return { key: "sync", path: null, text: changes.length === 0 ? S.syncedNone : S.synced(changes.length), details: changes.map(syncChangeText) };
 }
 
-/** One 025 line. The accessible name holds the path (plan.md "UI states", refusal lines). */
-export function ManageLineView({ line }: { line: ManageLine }) {
-  const [open, setOpen] = useState(false);
+/**
+ * One 025 line. The accessible name holds the path (plan.md "UI states", refusal lines).
+ * `row`: the line sits in a tree row. Its buttons are then no Tab stops, and the row menu holds them (arbareto-ux "one Tab stop per list").
+ */
+export function ManageLineView({ line, row }: { line: ManageLine; row?: { outputOpen: boolean; onToggleOutput(): void } }) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = row?.outputOpen ?? ownOpen;
+  const tabIndex = row === undefined ? undefined : -1;
   return (
     <div data-slot={line.refusal ? "manage-refusal" : "manage-line"} role="group" aria-label={line.path === null ? line.text : `${line.path}: ${line.text}`} className="flex flex-col gap-1 px-2 py-1">
       <p className="break-words">{line.text}</p>
@@ -95,7 +108,9 @@ export function ManageLineView({ line }: { line: ManageLine }) {
                 <>
                   <code className="block break-all select-text">{step.command}</code>
                   <div>
-                    <CopyButton text={step.command}>Copy command</CopyButton>
+                    <CopyButton text={step.command} tabIndex={tabIndex}>
+                      Copy command
+                    </CopyButton>
                   </div>
                 </>
               )}
@@ -105,7 +120,18 @@ export function ManageLineView({ line }: { line: ManageLine }) {
       )}
       {line.output === undefined ? null : (
         <div>
-          <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            tabIndex={tabIndex}
+            aria-expanded={open}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (row === undefined) setOwnOpen((x) => !x);
+              else row.onToggleOutput();
+            }}
+          >
             Show output
           </Button>
         </div>

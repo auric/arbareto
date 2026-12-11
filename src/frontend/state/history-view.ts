@@ -157,6 +157,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   let searchCancel = 0;
   let revealSeq = 0;
   let reading = false;
+  // True when a pump came while a row read was in flight. Plan.md D6: the latest request wins.
+  let pumpMissed = false;
   let loading: Promise<unknown> | null = null;
   let cancelWanted = false;
 
@@ -261,7 +263,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   /** One row read in flight per view. The newest window wins: a read starts for it when the previous one ends. */
   function pump() {
     const view = state.view;
-    if (reading || view === null || state.stale !== null) return;
+    if (reading) return void (pumpMissed = true);
+    if (view === null || state.stale !== null) return;
     const live = liveSearch();
     const mode = live?.mode === "filter" ? "filter" : "full";
     const searchId = live === null ? null : live.searchId;
@@ -289,6 +292,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const first = missing[0]!;
     const count = Math.min(HISTORY_ROWS_PER_REQUEST, (missing.at(-1)! - first + 1) * PAGE_ROWS, total - first * PAGE_ROWS);
     reading = true;
+    pumpMissed = false;
     void textRead(() => bridge.readHistoryRows(repository(), { viewId: view.viewId, mode, ...(searchId !== null ? { searchId } : {}), at: { row: first * PAGE_ROWS }, count, text: "rows" })).then(
       (response) => {
         reading = false;
@@ -297,15 +301,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
         if (response.state === "succeeded" && result !== undefined && "target" in result) {
           if (result.target === "found" && key === cacheKey) store(result);
           set({ ...rowsState(result), version: state.version + 1 });
-          // A read that fills its first page up to its own `count` makes progress. Another read follows only then, so a short result cannot loop.
+          // A read that fills its first page up to its own `count` makes progress. Another read follows only then or after a request from outside the read, so a short result cannot loop.
           // A load can end during the read, so `listRows()` can be larger now than at the send.
-          if (keyNow() !== key || pages.get(first)?.rows.length === Math.min(PAGE_ROWS, count)) pump();
+          if (keyNow() !== key || pumpMissed || pages.get(first)?.rows.length === Math.min(PAGE_ROWS, count)) pump();
           return;
         }
         // A newer text read of the view cancels this one (contract Δ3).
         if (response.state === "canceled") return pump();
         readFailed(response, searchId !== null);
-        if (keyNow() !== key) pump();
+        // Only a request from outside this read starts another one, so a repeating failure cannot loop. A stale view refuses in `pump`.
+        if (keyNow() !== key || pumpMissed) pump();
       },
     );
   }

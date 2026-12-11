@@ -188,7 +188,7 @@ Moved into WP1 (main-session decision 2026-11-26, as the 005 contract batch did)
 - [x] T054 [P] Implement plan.md D11 keys in `src/frontend/keyboard/shortcuts.ts`: `FILE_TOOL_SCOPE`, the F3 line change of the page handler, and the scope entries. Depends on T053.
 - [x] T055 [P] Implement submenus and radio items in `src/frontend/components/action-menu.tsx`. Depends on T053.
 - [x] T056 [P] Implement the menu model in `src/frontend/history/file-menu.ts` (new). Depends on T053.
-- [ ] T057 WP5a verification: `bun run typecheck`, `bun run test:contracts`, and `bun run test:fast`. Control mutation 6: let the page handler claim F3 inside `FILE_TOOL_SCOPE`; T050 must turn red. Record it in research.md R8. Depends on T054, T055, T056.
+- [x] T057 WP5a verification: `bun run typecheck`, `bun run test:contracts`, and `bun run test:fast`. Control mutation 6: let the page handler claim F3 inside `FILE_TOOL_SCOPE`; T050 must turn red. Record it in research.md R8. Depends on T054, T055, T056. Done 2026-12-11 on the 0.1.7 trunk merge: `test:fast` 172 of 172 files, parallel 8051 pass, 1 fail, 37 skip, serial 109 pass, 0 fail; `test:contracts` 7993 pass, 1 fail, 37 skip. The one failure in both runs was the stale shortcuts-013 reserved-key test; it is fixed, and its rerun gave 24 pass, 0 fail.
 
 ---
 
@@ -207,7 +207,7 @@ Moved into WP1 (main-session decision 2026-11-26, as the 005 contract batch did)
 - [x] T061 [P] Implement the texts of plan.md D12 in `src/frontend/history/file-tools-text.ts` (new). Depends on T060.
 - [x] T062 [P] [US4] Implement `src/frontend/history/RenameDialog.tsx` (new) as a house dialog. Depends on T060.
 - [x] T063 Implement the wiring in `src/frontend/history/CommitChanges.tsx` (the row menu from `file-menu.ts`, the keys before the modifier early return at `:394`, `HistoryPanes.order`, `commitRows` group level), `src/frontend/changes/ChangesPane.tsx` (Commit-view items of plan.md D11), `src/frontend/app/Workbench.tsx` (operation tracking, the diff tool status, the fresh workspace status read after any `openDifftool` end (plan.md D3), Find file focus), and `src/frontend/trust/ask.ts` (classes `difftool` and `revision`, action `open`). Save as of one file sends the last name of the row path as the optional `defaultName` (plan.md D7, main-session decision of 2026-11-29). Depends on T061, T062.
-- [ ] T064 WP5b verification: `bun run typecheck`, `bun run test:contracts`, and `bun run test:fast`. Control mutation: send a path from the renderer in `openFile`; T058 must turn red. Depends on T063.
+- [x] T064 WP5b verification: `bun run typecheck`, `bun run test:contracts`, and `bun run test:fast`. Control mutation: send a path from the renderer in `openFile`; T058 must turn red. Depends on T063. Done 2026-12-11 on the 0.1.7 trunk merge: `test:fast` 172 of 172 files, parallel 8051 pass, 1 fail, 37 skip, serial 109 pass, 0 fail; `test:contracts` 7993 pass, 1 fail, 37 skip. The one failure in both runs was the stale shortcuts-013 reserved-key test; it is fixed, and its rerun gave 24 pass, 0 fail.
 
 ---
 

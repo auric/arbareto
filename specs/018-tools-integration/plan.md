@@ -100,8 +100,9 @@ contracts/operations.md lists each new operation and process request with its fi
 - The panel reads at open and then every 1 second while open. `after` is the lowest sequence of its `running` rows minus 1, or the last sequence when no row runs. The panel replaces rows by sequence. No read runs while the panel is closed (Default 2026-12-10. User decision 2026-12-11: approved as stated.)
 - One Tab stop for the list, roving focus, Enter or Ctrl+C copies the focused row. Buttons: Copy, Copy all, Save as…, Clear, Close.
 - Save as… calls the shell command `saveTextFile` with the text and a suggested name `git-command-log.txt`. The shell opens the native save dialog (`dialogs.rs`) and writes UTF-8 bytes to the chosen path only. Cancel writes nothing.
-- Note 2026-12-11 (proposed, awaiting the user): before Save as… sends, the panel counts the exact UTF-8 bytes of the text. Above 8 MiB it sends nothing and shows the text T1 ("Texts"). The shell request bound is `SAVE_TEXT_REQUEST_BYTES` (contract Δ3).
-- Note 2026-12-11 (proposed, awaiting the user): a result with `cut: true` shows the text T2 below the oldest row. `{n}` is the count of sequences from `max(after + 1, firstSequence)` to the lowest returned sequence minus 1. With no returned record, the upper end is `lastSequence`. The result carries no count of its own.
+- Note 2026-12-11 (approved 2026-12-12): before Save as… sends, the panel counts the exact UTF-8 bytes of the text. Above 8 MiB it sends nothing and shows the text T1 ("Texts"). The shell request bound is `SAVE_TEXT_REQUEST_BYTES` (contract Δ3).
+- Note 2026-12-11 (approved 2026-12-12): a result with `cut: true` shows the text T2 below the oldest row. `{n}` is the count of sequences from `max(after + 1, firstSequence)` to the lowest returned sequence minus 1. With no returned record, the upper end is `lastSequence`. The result carries no count of its own. The T2 line is not a Tab stop. It describes the list (`aria-describedby`). It also ends the text of Copy all and Save as….
+- Note 2026-12-12 (T022, Default 2026-12-12, awaiting the user): the cut line stays after later reads without a cut, until Clear or Close. `{n}` is then the count of sequences from `firstSequence` to `lastSequence` that have no row. It equals the count above when the cut read overlaps no shown row. A shown row that the cut read did not return counts as included.
 
 ### D5 Open terminal and Open in Explorer (FR-010 to FR-016)
 
@@ -211,8 +212,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Cuts: "… {n} more characters", "… {n} more arguments"
 - Save done: "Saved the Git command log to {path}."
 - Save failed: "Arbareto could not save the file. Windows error {code}."
-- T1 Save too large (proposed 2026-12-11, awaiting the user): "Arbareto could not save the file. The text is larger than 8 MiB."
-- T2 Records cut (proposed 2026-12-11, awaiting the user): "… {n} older records do not fit in the panel."
+- T1 Save too large (approved 2026-12-12): "Arbareto could not save the file. The text is larger than 8 MiB."
+- T2 Records cut (approved 2026-12-12): "… {n} older records are not included." Count of 1: "… 1 older record is not included."
 
 ### Terminal and Explorer
 

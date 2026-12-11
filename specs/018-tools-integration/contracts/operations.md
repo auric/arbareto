@@ -43,11 +43,11 @@ Note 2026-12-11: the `readCommandLog` result has a bound of 8 MiB (8,388,608 byt
 | `setUpdateCheck` | `{ enabled: boolean }` | `{ ok: true }` or `UNAVAILABLE_LOCAL_BUILD` |
 | `openReleaseLink` | adds target `tag` with `version` | 007 contract result |
 
-Note 2026-12-11: `saveTextFile` gets its own shell request bound, `SAVE_TEXT_REQUEST_BYTES = 6 × 8 MiB + 2 MiB` (52,428,800 bytes). A later work package changes the shell. Until then, the shell checks every request body against `PUBLIC_REQUEST_BYTES` (2 MiB) before the parse, so a body above 2 MiB gives `FRAME_LIMIT`.
+Note 2026-12-11: `saveTextFile` gets its own shell request bound, `SAVE_TEXT_REQUEST_BYTES = 6 × 8 MiB + 2 MiB` (52,428,800 bytes). Done 2026-12-12 (commit fd5daf66): the shell checks a `saveTextFile` body against this bound before the parse. Every other request body keeps `PUBLIC_REQUEST_BYTES` (2 MiB).
 
 - JSON escapes a control character as 6 bytes (`\u0001`). So 8 MiB of text can encode to 48 MiB. The 2 MiB part covers the envelope.
 - The shell answers `saveTextFile` itself (`NATIVE_ANSWERS` in `ipc.rs`). It never forwards the request to the service, so the 16 MiB pipe frame bound does not apply.
-- The renderer counts the exact UTF-8 bytes of the text before it sends. Above 8 MiB it sends nothing and shows the save-too-large text (plan.md "Texts", awaiting the user).
+- The renderer counts the exact UTF-8 bytes of the text before it sends. Above 8 MiB it sends nothing and shows the save-too-large text T1 (plan.md "Texts", approved 2026-12-12).
 
 ## Δ4 Service operation `checkUpdate` (shell → service)
 

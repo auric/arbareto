@@ -64,7 +64,7 @@ import {
 import { Splitter } from "../layout/Splitter";
 import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
 import { createHistoryView, createInspection, refsChanged, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
-import { createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
+import { browserClock, createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
 import { metrics as densityMetrics } from "../layout/profiles";
 import { darkPaletteAttribute, DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
 import { createDrafts } from "../state/drafts";
@@ -110,6 +110,7 @@ import { WorktreesGroup } from "../worktrees/WorktreesGroup";
 import { StashDetails } from "../stash/StashDetails";
 import { rowOf, StashesGroup, type StashList, type StashViews } from "../stash/StashesGroup";
 import { StashPanel } from "../stash/StashPanel";
+import { CommandLogPanel } from "../tools/CommandLogPanel";
 import { selectorOf, useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
@@ -179,6 +180,9 @@ export type WorkbenchBridge = RequestBridge &
     | "openSubmodule"
     | "readSubmoduleChange"
     | "readSubmoduleWork"
+    | "readCommandLog"
+    | "clearCommandLog"
+    | "saveTextFile"
   >;
 /** The hunk and file staging facts that the workbench gives the changes pane and the comparison view (T145, T202). */
 export type Staging = {
@@ -1101,6 +1105,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
     setStash(null);
+    setCommandLog(null);
     setIntegrate({ key: viewKey, request, opener });
   };
   // Feature 015 plan.md D10 and M4: the Stash panel of one worktree. `opened` remounts the panel, so each open starts cleared (FR-011).
@@ -1108,8 +1113,18 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
     setIntegrate(null);
+    setCommandLog(null);
     store.setView(viewKey, "history");
     setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
+  };
+  // Feature 018 plan.md D4: the session-wide Git command log takes the dock. It reads only while it is mounted.
+  const [commandLog, setCommandLog] = useState<{ opener: Element | null } | null>(null);
+  const openCommandLog = () => {
+    worktrees.closeAdd();
+    setIntegrate(null);
+    setStash(null);
+    store.setView(viewKey, "history");
+    setCommandLog({ opener: beforeMenu.current });
   };
   // Feature 015 plan.md D3, D5, decisions gap 6: the last list stays after a failed read. A failure shows only while no list has loaded.
   const stashFailure = state.stashes === null ? state.stashesFailure : null;
@@ -1933,6 +1948,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onDock: () => {
       setIntegrate(null);
       setStash(null);
+      setCommandLog(null);
       store.setView(viewKey, "history");
     },
   });
@@ -2168,7 +2184,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
-  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null;
+  // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
+  const commandLogShown = commandLog !== null && view === "history" && mainPanel === null;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || commandLogShown;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   const dock = (
@@ -2190,7 +2208,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onClose={() => setStash(null)}
           />
         ) : !integrateDocked ? (
-          worktrees.addPanel
+          (worktrees.addPanel ?? (!commandLogShown ? null : <CommandLogPanel bridge={bridge} clock={clock ?? browserClock} opener={commandLog.opener} onClose={() => setCommandLog(null)} />))
         ) : (
           <IntegratePanel
             askTrust={askTrust}
@@ -2561,6 +2579,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                     }}
                   >
                     Reset pane sizes
+                  </MenubarItem>
+                  <MenubarSeparator />
+                  {/* Feature 018 plan.md D4. The dock exists only with an open repository. */}
+                  <MenubarItem disabled={state.repository === null} onClick={openCommandLog}>
+                    Git command log
                   </MenubarItem>
                   <MenubarSeparator />
                   {/* Feature 004 plan.md D15: View ▸ Settings… opens the Settings view. */}

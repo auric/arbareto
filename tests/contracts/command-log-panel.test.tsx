@@ -4,12 +4,16 @@
 // Feature 018 T021: the Git command log panel (spec FR-004 to FR-007, plan.md D3 and D4, plan.md "Texts").
 // The tests drive the Workbench through View > Git command log. The bridge double answers `readCommandLog`, `clearCommandLog`, and `saveTextFile`.
 // The panel takes its timers from the Workbench `clock` prop. The test clock fires the 1 s interval by hand (user decision 2026-12-11).
+// The 001 change poll (`requests.ts` POLL_MS) also takes a 1,000 ms interval of that clock, so the interval counts are relative to the count at mount.
 // The tests pin no `after` value of the poll reads.
-// T022 adds `printOrigin` for `src/frontend/tools/CommandLogPanel.tsx` once the file exists.
+// Texts T1 and T2 and the D4 notes: approved by the user 2026-12-12 (text pack 3, section 3).
 // Control mutation (for T022): keep the poll interval after Close. The "only while open" case turns red.
+// Control mutation (T1): count `text.length` in place of the UTF-8 bytes. The 8 MiB case sends and turns red.
+// Control mutation (T2): show the cut line only for the read that has `cut: true`. The "stays after an uncut read" case turns red.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
+import { SAVE_TEXT_FILE_BYTES, SAVE_TEXT_FILE_NAME } from "../../src/contracts/command-log";
 import type { Clock } from "../../src/frontend/state/requests";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -17,8 +21,10 @@ import { stubLayout } from "./history-fake";
 import { button, click, createWorld, itemLabel, mountWorkbench, press, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/tools/CommandLogPanel.tsx", import.meta.dir);
 registerDom();
 const workbench = await import("../../src/frontend/app/Workbench");
+const logPanel = await import("../../src/frontend/tools/CommandLogPanel");
 
 let restoreLayout: () => void = () => {};
 beforeAll(() => void (restoreLayout = stubLayout(800)));
@@ -28,6 +34,7 @@ const original = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboar
 let copied: string[] = [];
 beforeEach(() => {
   copied = [];
+  scripted = [];
   Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => void copied.push(value) } });
 });
 afterEach(async () => {
@@ -70,8 +77,10 @@ const record = (sequence: number, args: string[], fields: Partial<LogRecord> = {
 // A `readCommandLog` result: the records above `after`, newest first (contract Δ1).
 function logResult(records: LogRecord[], after: number, firstSequence = records.length === 0 ? 1 : Math.min(...records.map((r) => r.sequence))) {
   const lastSequence = records.reduce((n, r) => Math.max(n, r.sequence), firstSequence - 1);
-  return succeeded({ records: records.filter((r) => r.sequence > after).sort((a, b) => b.sequence - a.sequence), firstSequence, lastSequence });
+  return succeeded({ records: records.filter((r) => r.sequence > after).sort((a, b) => b.sequence - a.sequence), cut: false, firstSequence, lastSequence });
 }
+// A cut result (contract Δ1): the ring holds `firstSequence` to `lastSequence`, and only `kept` (newest first) fit.
+const cutResult = (kept: LogRecord[], firstSequence: number, lastSequence: number) => succeeded({ records: [...kept].sort((a, b) => b.sequence - a.sequence), cut: true, firstSequence, lastSequence });
 
 // ---- The test clock ----
 
@@ -102,10 +111,15 @@ function manualClock() {
 // ---- Panel helpers ----
 
 let records: LogRecord[] = [];
+// Answers the next reads in order, then falls back to `records`.
+let scripted: ((after: number) => unknown)[] = [];
 function world(): World {
   return createWorld({
     answers: {
-      readCommandLog: (args) => logResult(records, (args[0] as { after: number }).after),
+      readCommandLog: (args) => {
+        const after = (args[0] as { after: number }).after;
+        return (scripted.shift() ?? ((a: number) => logResult(records, a)))(after);
+      },
       clearCommandLog: () => ((records = []), succeeded({ cleared: true })),
     },
   });
@@ -230,19 +244,19 @@ describe("T021 the 1 s poll only while open (FR-005, plan.md D4, user decision 2
   test("no read runs before the panel opens; each 1 s tick reads while it is open; Close stops the reads", async () => {
     records = [record(1, ["status"])];
     const { double, time } = await mount();
-    expect(time.live(1_000)).toHaveLength(0);
+    const base = time.live(1_000).length;
     await time.fire(1_000);
     expect(reads(double)).toHaveLength(0);
     await openPanel();
     expect(reads(double)).toHaveLength(1);
-    expect(time.live(1_000)).toHaveLength(1);
+    expect(time.live(1_000)).toHaveLength(base + 1);
     await time.fire(1_000);
     expect(reads(double)).toHaveLength(2);
     await time.fire(1_000);
     expect(reads(double)).toHaveLength(3);
     await click(button("Close", panel()!));
     expect(panel()).toBeNull();
-    expect(time.live(1_000)).toHaveLength(0);
+    expect(time.live(1_000)).toHaveLength(base);
     await time.fire(1_000);
     expect(reads(double)).toHaveLength(3);
   });
@@ -356,5 +370,136 @@ describe("T021 keyboard, Copy, Copy all, Save as…, Clear, and Close (FR-005, F
     await act(async () => list().focus());
     await press(document.activeElement!, "Escape");
     expect(panel()).toBeNull();
+  });
+});
+
+describe("T021 cut results and the 8 MiB Save as bound (plan.md D4 notes, texts T1 and T2, approved 2026-12-12)", () => {
+  beforeEach(() => void (records = []));
+
+  const T1 = "Arbareto could not save the file. The text is larger than 8 MiB.";
+  const ring = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => record(from + i, ["log", `-${from + i}`]));
+  /** The element that shows `value`, outside the list. */
+  const lineOf = (value: string) => [...panel()!.querySelectorAll<HTMLElement>("p, div, span")].find((e) => e.children.length === 0 && text(e) === value) ?? null;
+
+  test("the panel bound and name equal the contract values", () => {
+    expect(logPanel.SAVE_TEXT_BYTES).toBe(SAVE_TEXT_FILE_BYTES);
+    expect(logPanel.SAVE_TEXT_NAME).toBe(SAVE_TEXT_FILE_NAME);
+  });
+
+  test("a cut read shows T2 with {n} = lowest returned sequence - max(after + 1, firstSequence) below the list; it is no Tab stop and describes the list", async () => {
+    // The ring holds 3 to 12. Only 9 to 12 fit, so 3 to 8 are not included: n = 9 - max(0 + 1, 3) = 6.
+    scripted = [(after) => (expect(after).toBe(0), cutResult(ring(9, 12), 3, 12))];
+    await mount();
+    await openPanel();
+    expect(rows().map((r) => r.dataset.sequence)).toEqual(["12", "11", "10", "9"]);
+    const line = lineOf("… 6 older records are not included.");
+    expect(line).not.toBeNull();
+    expect(list().contains(line)).toBe(false);
+    expect(line!.hasAttribute("tabindex")).toBe(false);
+    expect(line!.matches('a[href], button, input, select, textarea, [tabindex]')).toBe(false);
+    expect(line!.compareDocumentPosition(list()) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(line!.id).not.toBe("");
+    expect((list().getAttribute("aria-describedby") ?? "").split(" ")).toContain(line!.id);
+    expect([list(), ...rows()].filter((e) => e.tabIndex >= 0)).toHaveLength(1);
+    expect(text(panel()!)).not.toContain("No Git commands ran in this session.");
+  });
+
+  test("a cut read with no returned record counts up to lastSequence, uses the singular for 1, and hides the empty text", async () => {
+    scripted = [() => cutResult([], 5, 7)];
+    await mount();
+    await openPanel();
+    expect(rows()).toHaveLength(0);
+    expect(lineOf("… 3 older records are not included.")).not.toBeNull();
+    expect(text(panel()!)).not.toContain("No Git commands ran in this session.");
+    await click(button("Close", panel()!));
+    scripted = [() => cutResult([record(2, ["status"])], 1, 2)];
+    await openPanel();
+    expect(lineOf("… 1 older record is not included.")).not.toBeNull();
+  });
+
+  test("a cut poll read counts from after + 1 when that is above firstSequence", async () => {
+    // Rows 1 to 4 show. The poll asks above 4. The ring holds 1 to 10, and only 9 and 10 fit: n = 9 - max(4 + 1, 1) = 4.
+    records = ring(1, 4);
+    const { time } = await mount();
+    await openPanel();
+    expect(rows()).toHaveLength(4);
+    expect(text(panel()!)).not.toContain("older record");
+    scripted = [(after) => (expect(after).toBe(4), cutResult(ring(9, 10), 1, 10))];
+    await time.fire(1_000);
+    expect(rows().map((r) => r.dataset.sequence)).toEqual(["10", "9", "4", "3", "2", "1"]);
+    expect(lineOf("… 4 older records are not included.")).not.toBeNull();
+  });
+
+  test("the cut line stays after an uncut read, and Clear removes it", async () => {
+    scripted = [() => cutResult(ring(9, 12), 3, 12)];
+    records = ring(3, 12);
+    const { time } = await mount();
+    await openPanel();
+    expect(lineOf("… 6 older records are not included.")).not.toBeNull();
+    // The next read asks above 12 and gets no cut.
+    await time.fire(1_000);
+    expect(lineOf("… 6 older records are not included.")).not.toBeNull();
+    await click(button("Clear", panel()!));
+    expect(text(panel()!)).not.toContain("older record");
+    expect(text(panel()!)).toContain("No Git commands ran in this session.");
+  });
+
+  test("Copy all and Save as… end with the T2 line", async () => {
+    scripted = [() => cutResult(ring(9, 12), 3, 12)];
+    const { double } = await mount();
+    await openPanel();
+    await click(button("Copy all", panel()!));
+    const all = copied.at(-1)!;
+    expect(all.endsWith("\n… 6 older records are not included.")).toBe(true);
+    expect(all.indexOf("git log -12")).toBeLessThan(all.indexOf("git log -9"));
+    await click(button("Save as…", panel()!));
+    expect(double.pending("saveTextFile")?.args[0]).toEqual({ text: all, suggestedName: "git-command-log.txt" });
+  });
+
+  // U+20AC takes 3 UTF-8 bytes and 1 UTF-16 unit. A row of 4 × 1,024 of them holds 12,288 bytes of arguments.
+  const heavy = (count: number) => Array.from({ length: count }, (_, i) => record(i + 1, Array.from({ length: 4 }, () => "€".repeat(1_024))));
+
+  test("Save as… of a text above 8 MiB UTF-8 bytes sends nothing and shows T1, although its UTF-16 length is below 8 MiB", async () => {
+    records = heavy(700);
+    const { double } = await mount();
+    await openPanel();
+    await click(button("Copy all", panel()!));
+    const all = copied.at(-1)!;
+    expect(new TextEncoder().encode(all).length > SAVE_TEXT_FILE_BYTES).toBe(true);
+    expect(all.length < SAVE_TEXT_FILE_BYTES).toBe(true);
+    await click(button("Save as…", panel()!));
+    expect(double.count("saveTextFile")).toBe(0);
+    expect(lineOf(T1)).not.toBeNull();
+  }, 60_000);
+
+  test("Save as… of a text at most 8 MiB UTF-8 bytes sends it", async () => {
+    records = heavy(650);
+    const { double } = await mount();
+    await openPanel();
+    await click(button("Save as…", panel()!));
+    const sent = (double.pending("saveTextFile")?.args[0] as { text: string } | undefined)?.text ?? "";
+    const bytes = new TextEncoder().encode(sent).length;
+    expect(bytes > 7 * 1024 * 1024 && bytes <= SAVE_TEXT_FILE_BYTES).toBe(true);
+    expect(lineOf(T1)).toBeNull();
+  }, 60_000);
+});
+
+describe("T021 no read while closed (plan.md D4, user decision 2026-12-11)", () => {
+  beforeEach(() => void (records = []));
+
+  test("Escape stops the 1 s reads, and a reopen reads once and starts one interval", async () => {
+    records = [record(1, ["status"])];
+    const { double, time } = await mount();
+    const base = time.live(1_000).length;
+    await openPanel();
+    await act(async () => list().focus());
+    await press(document.activeElement!, "Escape");
+    expect(panel()).toBeNull();
+    expect(time.live(1_000)).toHaveLength(base);
+    await time.fire(1_000);
+    expect(reads(double)).toHaveLength(1);
+    await openPanel();
+    expect(reads(double)).toHaveLength(2);
+    expect(time.live(1_000)).toHaveLength(base + 1);
   });
 });

@@ -35,8 +35,8 @@ export const S = {
   removeIndex: "Remove the submodule from the index and from .gitmodules. Git stages both changes.",
   removeSettings: "Remove the submodule settings from the repository settings.",
   removeStoredStays: (folder: string) => `The stored repository ${folder} stays. Arbareto does not delete it.`,
-  removeIgnored: (n: number) => `Remove also deletes ${num(n)} ignored files in the submodule folder.`,
-  moreFiles: (m: number) => `and ${num(m)} more files.`,
+  removeIgnored: (n: number) => `Remove also deletes ${count(n, "ignored file", "ignored files")} in the submodule folder.`,
+  moreFiles: (m: number) => `and ${count(m, "more file", "more files")}.`,
   removeConfirm: "Remove submodule",
   removing: (path: string, i: number, n: number) => `Removing submodule ${path}: step ${i} of ${n}…`,
   removed: (path: string) => `Removed submodule ${path}. Commit the change to finish.`,
@@ -51,14 +51,17 @@ export const S = {
   syncInactive: "Git skips this submodule because it is not active.",
   syncConfirm: "Synchronize",
   syncing: "Synchronizing submodule URLs…",
-  synced: (n: number) => `Git changed ${num(n)} URLs.`,
+  synced: (n: number) => `Git changed ${count(n, "URL", "URLs")}.`,
   syncedNone: "Git changed no URL.",
   initTitle: (path: string) => `Initialize submodule ${path}?`,
   initBody: "Git writes these settings:",
   initValues: (name: string, url: string, update: string | null) => [`submodule.${name}.active = true`, `submodule.${name}.url = ${url}`, ...(update === null ? [] : [`submodule.${name}.update = ${update}`])],
   initConfirm: "Initialize",
   initialized: (path: string) => `Initialized submodule ${path}. Select Update to check it out.`,
+  initializing: (path: string) => `Initializing submodule ${path}…`,
   notActive: "This submodule is not active. Select Initialize, then Update.",
+  isActive: "This submodule is active. Select Update to check it out.",
+  noUrl: "no URL",
   cancel: "Cancel",
   checking: "Arbareto reads the Git facts.",
   dangerGroup: "Remove from the repository",
@@ -67,17 +70,18 @@ export const S = {
 } as const;
 
 const num = (n: number) => n.toLocaleString("en-US");
+const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${num(n)} ${many}`);
 
 /** `syncRow`: "<path>: .gitmodules <url>, settings <url>, <syncRemote>". The `<syncRemote>` part shows only for a row with a remote. */
 export function syncRowText(row: { path: string; urlModules: string | null; urlSettings: string | null; remote: { name: string; url: string | null } | null }): string {
-  const parts = [`.gitmodules ${row.urlModules ?? ""}`, `settings ${row.urlSettings ?? ""}`];
-  if (row.remote !== null) parts.push(`remote ${row.remote.name} ${row.remote.url ?? ""}`);
+  const parts = [`.gitmodules ${row.urlModules ?? S.noUrl}`, `settings ${row.urlSettings ?? S.noUrl}`];
+  if (row.remote !== null) parts.push(`remote ${row.remote.name} ${row.remote.url ?? S.noUrl}`);
   return `${row.path}: ${parts.join(", ")}`;
 }
 
 /** `syncChange`, and the M6 form "<path>, remote <name>: <old> → <new>" for a submodule remote (decision 2026-12-11). */
 export const syncChangeText = (c: { path: string; where: "settings" | "remote"; remote?: string; old: string | null; new: string | null }) =>
-  `${c.where === "remote" && c.remote !== undefined ? `${c.path}, remote ${c.remote}` : c.path}: ${c.old ?? ""} → ${c.new ?? ""}`;
+  `${c.where === "remote" && c.remote !== undefined ? `${c.path}, remote ${c.remote}` : c.path}: ${c.old ?? S.noUrl} → ${c.new ?? S.noUrl}`;
 
 /** The fields of a `SubmoduleManageRefusal` value (contract Δ3). */
 export type ManageRefusal = { reason: SubmoduleManageReason; path?: string; name?: string; count?: number; part?: string; folder?: string; branch?: string };
@@ -124,7 +128,8 @@ export function manageRefusalText(r: ManageRefusal, row: { path: string; name: s
     case "local-changes":
       return "The submodule has local changes. Commit, stash, or delete them first.";
     case "unpushed":
-      return r.count === undefined ? null : `The submodule has ${num(r.count)} commits that are not on a remote. Push them first.`;
+      if (r.count === undefined) return null;
+      return r.count === 1 ? "The submodule has 1 commit that is not on a remote. Push it first." : `The submodule has ${num(r.count)} commits that are not on a remote. Push them first.`;
     case "moved":
       return "The submodule is at another commit than the parent records. Stage or update it first.";
     case "staged":
@@ -149,8 +154,9 @@ export function manageRefusalText(r: ManageRefusal, row: { path: string; name: s
     case "update-mode":
       return ".gitmodules sets an update mode that Arbareto does not run. Use Git in a terminal.";
     case "inactive":
+      return S.notActive;
     case "active":
-      return null;
+      return S.isActive;
   }
 }
 

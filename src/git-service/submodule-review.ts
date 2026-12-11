@@ -191,7 +191,7 @@ export const REFUSAL_TEXTS = {
   limit: "This repository has more than 1,024 submodules or more than 8 nesting levels. Update them in a terminal.",
   // Feature 004 contract Δ12.
   parentNotInitialized: (parent: string, path: string) => `Submodule ${parent} is not initialized. Update ${parent} first, then update submodule ${path}.`,
-  inactive: (path: string) => `Submodule ${path} is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again.`,
+  inactive: (path: string) => `Submodule ${path} is not active. Select Initialize, then Update.`,
 };
 const NOTES = {
   relative: "Git resolves this URL against the remote of the parent repository.",

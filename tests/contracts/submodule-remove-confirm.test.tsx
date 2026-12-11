@@ -96,6 +96,17 @@ describe("the Remove confirmation (plan.md D4, board M4)", () => {
     expect(text(dialog())).toContain("and 123 more files.");
   });
 
+  test("one ignored file gives the singular form (approved 2026-12-12)", async () => {
+    await confirm(plan({ ignored: { count: 1, paths: ["build/one.bin"] } }));
+    expect(text(dialog())).toContain("Remove also deletes 1 ignored file in the submodule folder.");
+  });
+
+  test("one more file gives and 1 more file. (approved 2026-12-12)", async () => {
+    const paths = Array.from({ length: 20 }, (_, i) => `build/f${String(i).padStart(2, "0")}.bin`);
+    await confirm(plan({ ignored: { count: 21, paths } }));
+    expect(text(dialog())).toContain("and 1 more file.");
+  });
+
   test("no ignored file: no ignored line", async () => {
     await confirm(plan());
     expect(text(dialog())).not.toContain("ignored files");
@@ -163,6 +174,7 @@ describe("refusal lines and results (plan.md 'UI states', board M5)", () => {
   test.each([
     ["local-changes", {}, "The submodule has local changes. Commit, stash, or delete them first."],
     ["unpushed", { count: 2 }, "The submodule has 2 commits that are not on a remote. Push them first."],
+    ["unpushed", { count: 1 }, "The submodule has 1 commit that is not on a remote. Push it first."],
     ["moved", {}, "The submodule is at another commit than the parent records. Stage or update it first."],
     ["staged", {}, "The submodule has a staged change. Commit or unstage it first."],
     ["no-entry", {}, ".gitmodules does not name this path. Arbareto removes only a submodule from .gitmodules."],

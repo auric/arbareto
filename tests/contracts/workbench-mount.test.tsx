@@ -538,7 +538,7 @@ describe("submodule update mount", () => {
       expect(document.querySelector<HTMLElement>('[data-view="history"]')!.hidden).toBe(true);
       await act(async () => bandButton()!.click());
       await settle();
-      const refusal = "Submodule a is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again.";
+      const refusal = "Submodule a is not active. Select Initialize, then Update.";
       await resolve(latest(double, "reviewSubmodules"), succeeded({ ...REVIEW(), refusals: [{ code: "UNSUPPORTED_SUBMODULE", reason: "inactive", path: "a", text: refusal, remedy: null }] }));
       await settle();
       expect(document.querySelector(COMMIT_VIEW)).toBeNull();

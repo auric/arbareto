@@ -23,7 +23,8 @@ registerDom();
 const { createRoot } = await import("react-dom/client");
 const { InitConfirm } = await import("../../src/frontend/submodules/SubmoduleConfirm");
 const { SubmodulesGroup, openSubmoduleReason, notInitializedText } = await import("../../src/frontend/submodules/SubmodulesGroup");
-const { initOutcome, ManageLineView } = await import("../../src/frontend/submodules/lines");
+const { initOutcome, ManageLineView, refusalLine } = await import("../../src/frontend/submodules/lines");
+const { S } = await import("../../src/frontend/submodules/texts");
 const { SubmodulePreview } = await import("../../src/frontend/changes/SubmodulePreview");
 const { DELETE_REASON } = await import("../../src/frontend/changes/file-actions");
 type InitPlan = import("../../src/frontend/submodules/SubmoduleConfirm").InitPlan;
@@ -204,6 +205,17 @@ describe("the result line (spec FR-052, board M7)", () => {
     expect(line.path).toBe("vendor/parser");
     const host = await render(<ManageLineView line={line} />);
     expect(button("Show output", host)).toBeDefined();
+  });
+
+  test("the running text names the path (approved 2026-12-12)", () => {
+    expect(S.initializing("vendor/parser")).toBe("Initializing submodule vendor/parser…");
+  });
+
+  test.each([
+    ["active", "This submodule is active. Select Update to check it out."],
+    ["inactive", "This submodule is not active. Select Initialize, then Update."],
+  ])("the refusal %s gives its plan.md text (approved 2026-12-12)", (reason, expected) => {
+    expect(refusalLine({ requestId: crypto.randomUUID(), state: "failed", code: "UNSUPPORTED_SUBMODULE", result: { reason } } as never, { path: "vendor/parser", name: "parser" })).toBe(expected);
   });
 });
 

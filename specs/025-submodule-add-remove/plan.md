@@ -193,6 +193,19 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | leftoversDone | Arbareto removed the leftovers. (approved 2026-12-11) |
 | closeNames | Add submodule / Synchronize submodule URLs / Initialize submodule / Remove submodule / Remove leftovers (approved 2026-12-11) |
 | trustSubmodules | Git runs them when you add, update, synchronize, initialize, or remove submodules. (approved 2026-12-11) |
+| statusHeadings | Add submodule details / Synchronize submodule URLs details / Initialize submodule details / Remove submodule details / Remove leftovers details (approved 2026-12-12) |
+| syncedOne | Git changed 1 URL. (approved 2026-12-12) |
+| unpushedOne | The submodule has 1 commit that is not on a remote. Push it first. (approved 2026-12-12) |
+| removeIgnoredOne | Remove also deletes 1 ignored file in the submodule folder. (approved 2026-12-12) |
+| leftoversCountOne | <folder> (1 file) (approved 2026-12-12) |
+| moreFilesOne | and 1 more file. (approved 2026-12-12) |
+| noUrl | no URL (approved 2026-12-12) |
+| initializing | Initializing submodule <path>… (approved 2026-12-12) |
+| initActive | This submodule is active. Select Update to check it out. (approved 2026-12-12) |
+| initInactive | This submodule is not active. Select Initialize, then Update. (approved 2026-12-12) |
+| copyCommand / showOutput | Copy command / Show output (approved 2026-12-12) |
+| treeMenuHint | Open the row menu: Open submodule, Update, Synchronize URL…, Copy path, Remove submodule…. An inactive row adds Initialize…. A failed row adds Retry, and Show output when it has output. A row with open steps adds Copy command. Folder rows have no menu. (approved 2026-12-12) |
+| inactiveUpdate | Submodule <path> is not active. Select Initialize, then Update. (approved 2026-12-12) |
 
 Notes 2026-12-11 (late batch): `folderNotEmpty` stays for the Remove reason `folder-not-empty`; Add uses `folderExists`. `programsRemove` and `programsSync` follow the 004 FR-080 sentence form and the 004 "Run the programs of these submodules?" instruction; `<n> programs` uses "program" for one, as 004 does. `syncChange` names a submodule remote value as "<path>, remote <name>: <old> → <new>" (board M6). `checking` also stays in "UI states".
 
@@ -212,6 +225,16 @@ Notes 2026-12-11 (main-session decisions, contract gaps):
 - `addCancelled` shows only for a `failed-with-effects` Add result with `canceled: true` (contracts/operations.md Δ5). Only the cancel flag of the operation sets the field.
 - `remoteConfig` fills `<name>` from the refusal field `branch`. Without `branch` (an empty branch name), the text keeps `branch.<name>.remote` literally.
 - The trust ask of the five actions reuses the trust action `submodules`, so `TRUST_ACTIONS` gets no new name. The `confirmRun` request carries `action`, so `programsRemove` and `programsSync` name their action (D8, tasks.md T047).
+
+Notes 2026-12-12 (user approval, text pack 3):
+- `statusHeadings` are the status area headings "<name> details" of the `closeNames`.
+- A count of 1 uses the singular rows: `syncedOne`, `unpushedOne`, `removeIgnoredOne`, `leftoversCountOne`, and `moreFilesOne`.
+- `noUrl` replaces a null URL value in `syncRow`, `syncRemote`, and `syncChange`. Examples: "<path>: .gitmodules no URL, settings <url>", "<path>: no URL → <url>", "remote origin no URL".
+- `initializing` is the status bar running text of Initialize.
+- `initActive` and `initInactive` are the Initialize refusals for the reasons `active` and `inactive`.
+- `copyCommand` and `showOutput` are the row-menu labels of a 025 line. The step name labels each Copy command group.
+- `treeMenuHint` is the row-menu sentence of the Submodules key hints.
+- `inactiveUpdate` replaces the 004 service text of the Update refusal `inactive` (004 contracts/operations.md Δ12).
 
 ## Mockup boards (approved by the user 2026-12-11, late batch)
 

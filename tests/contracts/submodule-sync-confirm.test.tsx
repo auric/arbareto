@@ -124,6 +124,17 @@ describe("the row item and the result line (plan.md D1, board M6)", () => {
     expect(syncOutcome(ran([]) as never).text).toBe("Git changed no URL.");
   });
 
+  test("one change gives the singular form, and a null URL shows as no URL (approved 2026-12-12)", async () => {
+    const line = syncOutcome(ran([{ path: "lib/ui", where: "settings", old: null, new: UI }]) as never);
+    const host = await render(<ManageLineView line={line} />);
+    expect([...host.querySelectorAll("p")].map((p) => text(p))).toEqual(["Git changed 1 URL.", `lib/ui: no URL → ${UI}`]);
+  });
+
+  test("a null URL in the confirmation shows as no URL (approved 2026-12-12)", async () => {
+    await confirm(null, [{ path: "lib/ui", urlModules: null, urlSettings: UI, remote: { name: "origin", url: null }, state: "change" }]);
+    expect(rowItems()).toEqual([[`lib/ui: .gitmodules no URL, settings ${UI}, remote origin no URL`]]);
+  });
+
   test.each([
     ["limit", {}, "The repository has more than 1,024 submodules. Use Git in a terminal."],
     // Plan.md note 2026-12-11: `branch` fills `<name>`. Without `branch` (an empty branch name), the text keeps `branch.<name>.remote`.

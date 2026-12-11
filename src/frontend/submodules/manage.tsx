@@ -182,8 +182,7 @@ export function useSubmoduleManage({ bridge, target, repositoryId, askTrust, blo
 
   function confirm(o: Overlay) {
     setOverlay(null);
-    // Plan.md "Texts" has no Initialize step text, so the status area keeps its default running text.
-    if (o.kind === "init") void run(o.token, "submodule-init", () => undefined, (r) => initOutcome(o.row.path, r));
+    if (o.kind === "init") void run(o.token, "submodule-init", () => S.initializing(o.row.path), (r) => initOutcome(o.row.path, r));
     else if (o.kind === "remove") {
       const path = o.row.path;
       void run(o.token, "submodule-remove", (event) => {

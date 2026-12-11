@@ -2,11 +2,11 @@
 
 **Branch**: `020-commit-options` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/020-commit-options/spec.md` (Clarifications 2026-12-10, defaults chosen by the orchestrator, open for the user; scope correction 2026-12-10)
+**Input**: Feature specification from `specs/020-commit-options/spec.md` (Clarifications 2026-12-10, defaults chosen by the orchestrator, open for the user; scope correction 2026-12-10). Update 2026-12-11: the user approved the defaults, the mockup, and the identity environment rule (spec.md Clarifications sessions 2026-12-11).
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: needed. Boards M1 to M6 ("Mockup boards") go to one batched user review with the other Git Extensions parity features. Task T005 gates all UI work.
+**Mockup**: needed. Boards M1 to M6 ("Mockup boards") go to one batched user review with the other Git Extensions parity features. Task T005 gates all UI work. Approved 2026-12-11 (late batch): the user approved the local scratch mockup, boards M1 to M6, as recommended. T005 is done.
 
 **Base**: HEAD c669d6df (main v0.1.6 + 013 + 014 in progress + 015). File citations are for this commit.
 
@@ -116,7 +116,7 @@ After exit 0 and the 001 reconcile read, one read `git log -1 --format=%an%x00%a
 
 ### D5 Identity read (FR-036)
 
-research.md R11. `readCommitIdentity` reuses the 004 config list read and parse, and applies Git's documented key order. The renderer calls it at workspace open and after a settings save. It feeds the sign-off line, the author prefill, and the picker.
+research.md R11. `readCommitIdentity` reuses the 004 config list read and parse, and applies Git's documented key order. User decision 2026-12-11 (late batch): for a Windows repository it also reads `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` from the service environment, in Git's order. A WSL repository reads none. The renderer calls it at workspace open and after a settings save. It feeds the sign-off line, the author prefill, and the picker.
 
 ### D6 Earlier messages read (FR-017 to FR-021)
 
@@ -129,6 +129,14 @@ research.md R6, R7. `git config get --show-scope --show-origin --type=path -z co
 ### D8 Layout
 
 Commit workspace, next to Amend last commit, left to right: the Amend check box, the Earlier messages icon button (history icon), the Commit options icon button (sliders icon). Both buttons have a tooltip and an accessible name. Below the message editor, above the button row, an option line shows the active notes in this order: fixup or squash target chip with Remove, template note, sign-off trailer line, author chip with Remove. Each note is one line and wraps; nothing truncates. The message editor keeps `font-mono` (2026-11-07). The picker rows use `font-mono` for the summary line, because it is message text.
+
+Layout answers, user decision 2026-12-11 (late batch, mockup review):
+
+- The option line sits directly below the message editor, in the left column.
+- Replace in the replace confirmation uses the danger style, because it discards typed text.
+- The Commit options button has no "options active" mark. The option line already shows the active options.
+- An unavailable Earlier messages button shows a tooltip with its name and the reason.
+- While the author value is invalid, the Commit reason is the same text as the field error (`T-author-form`, `T-author-empty`, `T-author-edge`, or `T-author-long`).
 
 History commit menu (010): Create fixup commit and Create squash commit go in the group with Cherry-pick and Revert. While `readFixupTarget` runs, both items show as unavailable with the loading reason.
 
@@ -155,6 +163,8 @@ research.md R10. Keyed by `worktreeKey`. Read at workspace open. Written on each
 
 All texts are ASD-STE100. `{x}` is a value.
 
+User decision 2026-12-11 (late batch): the user approved the local scratch mockup, boards M1 to M6, with the texts the boards show. The boards show every row below except `T-changed-signoff` and `T-changed-author`. Rows tagged "(approved 2026-12-11)" are the new texts of that review. The tag is not part of the text. `T-earlier-loading` and `T-fixup-loading` reuse the existing "Loading…" (`REVIEW_PENDING`, `src/frontend/history/commit-texts.ts`); `T-fixup-loading` shows on both History items during the FR-015 check. `T-template-fixup` reuses `T-earlier-fixup` as the Start from template reason during a fixup.
+
 | ID | Text |
 |---|---|
 | T-earlier-button | Earlier messages |
@@ -166,6 +176,7 @@ All texts are ASD-STE100. `{x}` is a value.
 | T-earlier-excluded | {n} messages are not shown. They are too large or are not UTF-8 text. |
 | T-earlier-failed | Arbareto cannot read earlier messages: {code}. |
 | T-earlier-fixup | A fixup commit uses no message. |
+| T-earlier-loading | Loading… (approved 2026-12-11) |
 | T-options-button | Commit options |
 | T-signoff-item | Add Signed-off-by |
 | T-signoff-line | Commit adds "Signed-off-by: {name} <{email}>". |
@@ -184,6 +195,8 @@ All texts are ASD-STE100. `{x}` is a value.
 | T-fixup-chip | Fixup for {shortId} {subject} |
 | T-squash-chip | Squash into {shortId} {subject} |
 | T-fixup-remove | Remove fixup target |
+| T-squash-remove | Remove squash target (approved 2026-12-11) |
+| T-fixup-loading | Loading… (approved 2026-12-11) |
 | T-fixup-editor | A fixup commit takes its message from commit {shortId}. |
 | T-squash-hint | Optional. Git adds this text after "squash! {subject}". |
 | T-fixup-notcontained | The current branch does not contain this commit. |
@@ -193,6 +206,7 @@ All texts are ASD-STE100. `{x}` is a value.
 | T-template-item | Start from template |
 | T-template-note | The message starts from the template {path} ({scope} settings). |
 | T-template-unset | No commit template is set. |
+| T-template-fixup | A fixup commit uses no message. (approved 2026-12-11) |
 | T-template-repo | This repository sets the template {path} ({scope} settings). Select Start from template to load it. |
 | T-template-missing | Arbareto cannot load the template {path}. The file does not exist. |
 | T-template-notfile | Arbareto cannot load the template {path}. It is not a file. |
@@ -232,3 +246,4 @@ U-1 (Skip commit hooks) is closed: rejected by constitution principle I (scope c
 - User decision 2026-12-11: approved as stated: U-2, U-3, U-4, U-5, U-7, U-8 (the defaults above).
 - User decision 2026-12-11: approved as stated: U-6 (budgets B1 300 ms, B2 150 ms, B3 the 010 menu budget).
 - The mockup boards M1 to M6 (T004) are still open for the user review.
+- User decision 2026-12-11 (late batch): the user approved the local scratch mockup, boards M1 to M6, as recommended, with its texts and answers (D8, Texts). The user also approved the identity environment rule (D5, spec.md FR-036). No U-item is open.

@@ -31,10 +31,25 @@ Each answer below is a default chosen by the orchestrator, 2026-12-10, open for 
 
 ### Session 2026-12-11
 
-The user reviewed the batched decision pack (local scratch). The mockup boards (T004) are not part of this decision.
+The user reviewed the batched decision pack (local scratch). The mockup boards (T004) are not part of this decision. Update 2026-12-11: the session "User decision 2026-12-11 (late batch)" below approves the boards.
 
 - User decision 2026-12-11: approved as stated: U-2 (picker source and bounds), U-3 (sign-off per worktree), U-4 (template comment lines kept), U-5 (Commit and push refuses a rewriting amend), U-7 (empty author email refused), U-8 (plain fixup and squash only).
 - User decision 2026-12-11: approved as stated: the other Clarifications of session 2026-12-10 (author override for one commit, the `Name <email>` field, the template auto-insert rules, fixup only for HEAD ancestors) and U-6 (budgets B1 300 ms, B2 150 ms, B3 the 010 menu budget).
+
+### User decision 2026-12-11 (late batch)
+
+The user approved the mockup (local scratch mockup, boards M1 to M6) as recommended, about 23:30. This covers the proposed texts and the recommended answers of the mockup review, and the recommendations of the leftover-decision list (local scratch) for 020. The wording pack of the same date has no 020 item.
+
+- Q: Are the mockup boards M1 to M6 approved? → A: Yes, as recommended. M1 workspace with Amend, Earlier messages, and Commit options; M2 Earlier messages picker; M3 options menu and author field; M4 option line; M5 History fixup and squash items; M6 Commit and push refusal (T004, T005).
+- Q: Which text shows while the picker loads, and while the History fixup and squash items run their check? → A: The existing "Loading…" (plan.md `T-earlier-loading`, `T-fixup-loading`).
+- Q: Which reason shows for Start from template while a fixup is active? → A: The existing "A fixup commit uses no message." (plan.md `T-template-fixup`; FR-025).
+- Q: Which accessible name does the remove button of the squash chip have? → A: "Remove squash target" (plan.md `T-squash-remove`; FR-013).
+- Q: Which reason does Commit show while the author value is invalid? → A: The same text as the field error (FR-008).
+- Q: Where does the option line sit? → A: Directly below the message editor, in the left column (FR-004, plan.md D8).
+- Q: Which style does Replace in the replace confirmation use? → A: The danger style, because it discards typed text (FR-019, plan.md D8).
+- Q: Does the Commit options button show an "options active" mark? → A: No. The option line already shows the active options (plan.md D8).
+- Q: How does an unavailable Earlier messages button show its reason? → A: A tooltip with the button name and the reason (FR-019, plan.md D8).
+- Q: Does the identity read count the `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` environment variables? → A: Yes, in Git's documented order, for a Windows repository only. A WSL repository reads none (FR-036, research.md R11).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -198,7 +213,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 - **FR-001**: The commit workspace MUST offer a Commit options menu button next to Amend last commit. The menu MUST hold Add Signed-off-by, Set author, and Start from template. The options MUST apply to Commit, Commit and push, Amend last commit, fixup, and squash in the same way.
 - **FR-002**: The author override MUST hold for each worktree in the window session. It MUST reset after each commit that Git started, whatever its result. A refusal before Git starts MUST keep it.
 - **FR-003**: Add Signed-off-by MUST be off by default. Arbareto MUST keep its state for each worktree in the application profile. Arbareto MUST NOT write Git configuration for any option.
-- **FR-004**: The commit workspace MUST show each active option next to the message editor: the trailer line for sign-off, the author for the override, and the target for a fixup or squash.
+- **FR-004**: The commit workspace MUST show each active option next to the message editor: the trailer line for sign-off, the author for the override, and the target for a fixup or squash. User decision 2026-12-11 (late batch): the option line sits directly below the message editor, in the left column. The Commit options button shows no "options active" mark.
 
 #### Sign-off
 
@@ -208,7 +223,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 #### Author override
 
 - **FR-007**: Set author MUST open one text field, prefilled with the author name and email from FR-036 when the configuration gives both.
-- **FR-008**: The field MUST accept only the form `Name <email>`. The name and the email MUST NOT be empty. They MUST NOT hold `<`, `>`, a line feed, a carriage return, or NUL. They MUST NOT start or end with a character that Git's identity code removes (research.md R3). The value MUST NOT exceed 1,024 UTF-8 bytes. While the value is invalid, Commit and Commit and push MUST be unavailable, and the field MUST state the reason.
+- **FR-008**: The field MUST accept only the form `Name <email>`. The name and the email MUST NOT be empty. They MUST NOT hold `<`, `>`, a line feed, a carriage return, or NUL. They MUST NOT start or end with a character that Git's identity code removes (research.md R3). The value MUST NOT exceed 1,024 UTF-8 bytes. While the value is invalid, Commit and Commit and push MUST be unavailable, and the field MUST state the reason. User decision 2026-12-11 (late batch): the Commit reason is the same text as the field error.
 - **FR-009**: The commit MUST pass `--author=<Name> <<email>>`. The value always holds `>`, so Git never treats it as a search pattern.
 - **FR-010**: After a successful commit with an override, the reconcile read MUST compare the author name and email of the new commit with the override, byte for byte. A difference MUST give a changed-result warning.
 - **FR-011**: The author override MUST NOT change the committer. The commit workspace MUST keep showing the committer identity.
@@ -216,7 +231,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 #### Fixup and squash
 
-- **FR-013**: The History commit menu MUST offer Create fixup commit and Create squash commit. Each MUST open the commit workspace with the target shown: its short ID and its subject. The target MUST stay until Commit starts, the user removes it, or the user checks Amend last commit.
+- **FR-013**: The History commit menu MUST offer Create fixup commit and Create squash commit. Each MUST open the commit workspace with the target shown: its short ID and its subject. The target MUST stay until Commit starts, the user removes it, or the user checks Amend last commit. User decision 2026-12-11 (late batch): the remove button of the squash chip has the name "Remove squash target". While the check of FR-015 runs, both items show the existing "Loading…".
 - **FR-014**: A fixup MUST run `git commit --no-edit --fixup=<oid>` with no message input, and the message editor MUST be unavailable with its reason. A squash MUST run `git commit --squash=<oid> --file=-` with the editor text, which can be empty. Git builds the subject. Sign-off and the author override MUST apply.
 - **FR-015**: Both items MUST be available only when HEAD contains the target, by `git merge-base --is-ancestor <oid> HEAD` exit 0. Exit 1 MUST make them unavailable with the reason. Any other exit MUST refuse with its code. Both MUST be unavailable for an unborn branch and while a merge or a rebase is in progress.
 - **FR-016**: The commit review MUST bind the target and check FR-015 again. A failed check at the run MUST refuse as stale and create no commit. The staged changes MUST NOT be empty.
@@ -225,7 +240,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 
 - **FR-017**: Earlier messages MUST list the messages of the commits that HEAD reaches, newest first. It MUST read at most 500 commits. It MUST list a message only when the raw author email of its commit is byte-equal to the author email from FR-036. It MUST list each exact text once and at most 30 texts.
 - **FR-018**: Each row MUST show the summary line as plain text in the code font. The full text MUST be available as the accessible description and in a preview.
-- **FR-019**: A selected entry MUST go into an empty message box at once. When the box holds other text, a confirmation MUST ask first, with Cancel focused. With Amend last commit checked, the entry MUST replace the amend text under the same rule. During a fixup, Earlier messages MUST be unavailable.
+- **FR-019**: A selected entry MUST go into an empty message box at once. When the box holds other text, a confirmation MUST ask first, with Cancel focused. With Amend last commit checked, the entry MUST replace the amend text under the same rule. During a fixup, Earlier messages MUST be unavailable. User decision 2026-12-11 (late batch): Replace in the confirmation uses the danger style. An unavailable Earlier messages button shows a tooltip with its name and the reason.
 - **FR-020**: The read MUST show loading, the list, no commits on the branch, no author email in the configuration, no own message in the bound, a partial read, and a failure with its code. The read MUST run no repository program and MUST NOT use the network.
 - **FR-021**: A message over 64 KiB or not convertible to UTF-8 MUST stay out of the list. The list MUST state the count of such messages.
 
@@ -234,7 +249,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 - **FR-022**: Arbareto MUST read the value of `commit.template` that Git uses, with its scope, its origin, and Git's path expansion. An unset key MUST make Start from template unavailable with its reason.
 - **FR-023**: Arbareto MUST resolve a relative path against the top of the worktree, as Git does. In a WSL repository, the path is a distro path, and the distro reads the file.
 - **FR-024**: Arbareto MUST read only a regular file of at most 64 KiB that decodes as strict UTF-8 without NUL. Each other case MUST give a typed reason: missing, not a regular file, too large, not UTF-8 text, and read failure.
-- **FR-025**: A template from global, system, or command settings MUST go into the editor automatically when the message box is empty, no amend, fixup, or squash is active, and no merge or rebase is in progress. Arbareto MUST check this at workspace open and after each commit that empties the box. Start from template MUST insert any template at any time except during a fixup, behind the FR-019 confirmation.
+- **FR-025**: A template from global, system, or command settings MUST go into the editor automatically when the message box is empty, no amend, fixup, or squash is active, and no merge or rebase is in progress. Arbareto MUST check this at workspace open and after each commit that empties the box. Start from template MUST insert any template at any time except during a fixup, behind the FR-019 confirmation. User decision 2026-12-11 (late batch): during a fixup, Start from template shows the existing reason "A fixup commit uses no message."
 - **FR-026**: While the editor started from the template, a note MUST name the template path and its settings scope.
 - **FR-027**: While the message equals the loaded template text exactly, Commit and Commit and push MUST be unavailable with the reason. This holds for a squash text too.
 - **FR-028**: A template set in the repository's local or worktree settings MUST NOT be read until the user selects Start from template. Before that, the note MUST show its path and scope. Trust approval does not replace this action, because the trust fingerprint does not cover `commit.template`.
@@ -251,7 +266,7 @@ Exclude a GPG or SSH signing toggle (commit signing configuration still works th
 - **FR-033**: Every read and every option MUST work in WSL repositories through the distro's Git, under the 001 and 006 WSL rules.
 - **FR-034**: The message editor MUST keep the code font of the 2026-11-07 decision. Spell check (006) MUST cover inserted text as typed text.
 - **FR-035**: The menus, the picker, the author field, and the confirmation MUST work by keyboard alone, with one Tab stop for each list and visible focus. Every refusal MUST be announced to assistive technology.
-- **FR-036**: The author and committer identity for the picker, the sign-off line, and the prefill MUST come from one configuration read of `author.name`, `author.email`, `committer.name`, `committer.email`, `user.name`, and `user.email`, plus the environment variables `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, and `EMAIL`, in Git's documented order (research.md R11). Default, awaiting the user: the environment variables count, because the T010 probes show that they reach Git. A WSL repository reads no Windows variable. A missing name or email MUST give a typed reason that names the key or variable that blocks Git. An empty email is used as Git uses it. Arbareto MUST NOT decide from Git's identity error text.
+- **FR-036**: The author and committer identity for the picker, the sign-off line, and the prefill MUST come from one configuration read of `author.name`, `author.email`, `committer.name`, `committer.email`, `user.name`, and `user.email`, plus the environment variables `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, and `EMAIL`, in Git's documented order (research.md R11). User decision 2026-12-11 (late batch): the environment variables count for a Windows repository, because the T010 probes show that they reach Git. A WSL repository reads none. A missing name or email MUST give a typed reason that names the key or variable that blocks Git. An empty email is used as Git uses it. Arbareto MUST NOT decide from Git's identity error text.
 
 ### Key Entities *(include if feature involves data)*
 

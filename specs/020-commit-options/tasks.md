@@ -34,11 +34,14 @@
 - [x] T002 Write `specs/020-commit-options/tasks.md` and run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/020-commit-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001.
 - [ ] T003 Add the notes "Changed by 020 (date): …" at the end of each cited requirement, and change no test file: `specs/003-remote-sync/spec.md` FR-038 (FR-031), `specs/004-workbench-ux/spec.md` FR-098 and FR-099 (options apply to an amend; amend, fixup, and squash exclude each other), `specs/010-commit-menu/spec.md` scope (two History items, FR-013). Depends on T005.
   - Open (2026-12-11): the 003, 004, and 010 notes are not written. T005 comes first.
-- [ ] T004 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, as a static HTML file in local scratch with sample data marked as sample. Use only plan.md texts. Depends on T001.
+  - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The notes are still not written.
+- [x] T004 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, as a static HTML file in local scratch with sample data marked as sample. Use only plan.md texts. Depends on T001.
   - Open (2026-12-11): the mockup does not exist. The batch test queue checks no mockup.
-- [ ] T005 Present the T004 mockup and plan.md "User decisions needed" (U-2 to U-8) to the user in the batched review. Record each answer in spec.md Clarifications (a new session) and in plan.md. Update the texts and FRs that an answer changes, then run `/speckit-analyze` again. **Gate: no UI implementation task (T031, T037) starts before T005.** Depends on T004.
+  - Done (2026-12-11, late batch): the mockup exists in local scratch with boards M1 to M6, and the user approved it as recommended. The review added four new texts to plan.md Texts, each tagged "(approved 2026-12-11)". This note replaces the earlier "Open" note.
+- [x] T005 Present the T004 mockup and plan.md "User decisions needed" (U-2 to U-8) to the user in the batched review. Record each answer in spec.md Clarifications (a new session) and in plan.md. Update the texts and FRs that an answer changes, then run `/speckit-analyze` again. **Gate: no UI implementation task (T031, T037) starts before T005.** Depends on T004.
   - Open (2026-12-11): needs the user review.
   - Decided (2026-12-11): the user approved U-2 to U-8 as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T004 mockup review is still open.
+  - Done (2026-12-11, late batch): the user approved the T004 mockup as recommended, with its texts and layout answers, and the FR-036 identity environment rule. spec.md session "User decision 2026-12-11 (late batch)", plan.md D5, D8, Texts, and research.md R11 record it. `/speckit-analyze` ran again after the records. The UI gate is open.
 
 ---
 
@@ -75,6 +78,7 @@
   - Open (2026-12-11): T020 is open. The `UNKNOWN_FORM` case has no test.
 - [ ] T022 [P] [US1] Write failing renderer tests in `tests/contracts/commit-earlier-messages.test.tsx`: each picker state; the data-model §5 insert rule with the confirmation and Cancel focused; amend text replace; unavailable during a fixup; focus back to the editor; the row font class is `font-mono`; the 006 spell check marks a misspelled word in inserted text (FR-034). Control mutation: insert without the confirmation. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
+  - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
 
 ---
 
@@ -86,6 +90,7 @@
   - Done (2026-12-11, batch test queue): the T023 tests pass in run r2 (41 pass, 1 skip, 0 fail). `ORIGIN` lines name the checkout under test. Control c5 turned red.
 - [ ] T025 [P] [US2] Write failing renderer tests in `tests/contracts/commit-signoff.test.tsx`: the trailer line from `readCommitIdentity`; `T-signoff-noident` when the committer email is missing; persistence in `arbareto.signoff.v1` per `worktreeKey`; malformed storage reads as empty; the list holds at most 1,000 entries. Control mutation: store the state window-wide. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
+  - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
 
 ---
 
@@ -97,6 +102,7 @@
   - Open (2026-12-11): T026 is open.
 - [ ] T028 [P] [US3] Write failing renderer tests in `tests/contracts/commit-author.test.tsx`: prefill from identity; each reason text of plan.md; Commit and Commit and push unavailable while invalid; reset after a started commit in each terminal state; kept after a refusal before the start (FR-002); the committer identity stays shown with an override (FR-011). Control mutation: keep the override after a commit. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
+  - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
 
 ---
 
@@ -110,6 +116,7 @@
   - Run 2026-12-11: r2 41 pass, 1 skip, 0 fail. Control c7 turned red.
 - [ ] T031 [US4] Write failing renderer tests, then implement the two History items in `src/frontend/history/CommitActions.tsx` and `commit-texts.ts`, the target chip, the fixup editor state, and the mode rules of data-model §1 and §2 in `src/frontend/commit/CommitTray.tsx` and `src/frontend/state/workbench.ts`. Tests in `tests/contracts/commit-fixup.test.tsx`: availability by `contained`; Amend clears the target and the reverse; the blank-message reason does not apply; focus moves per plan.md D8. Control mutation: leave the target after Amend is checked. Agent: `frontend-implementer`. Depends on T005, T030.
   - Open (2026-12-11): needs T005. No frontend work exists.
+  - Update (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). Still blocked by T030.
 
 ---
 
@@ -121,6 +128,7 @@
   - Open (2026-12-11): T032 is open.
 - [ ] T034 [P] [US5] Write failing renderer tests in `tests/contracts/commit-template.test.tsx`: auto-insert only under FR-025, at open and after a commit empties the box, never for a local or worktree template; Start from template with the confirmation; the note with path and scope; the unchanged-template reason (FR-027) and its return after an edit back; CRLF to LF; no auto-insert during a merge, a rebase, amend, fixup, or squash. Control mutation: auto-insert into a non-empty box. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
+  - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
 
 ---
 
@@ -130,6 +138,7 @@
   - Open (2026-12-11): no test checks that sign-off and author reach the pushed commit. The unpushed-amend case runs no push and checks only the sign-off. The refusal cases pass in run r2, and control c9 turned red.
 - [ ] T036 [US6] Implement the D3 Commit and push refusal in `src/git-service/commit-review.ts` and the `push` flag in `CommitTray.tsx` `activate(true)`. T035 turns green. Depends on T035, T005.
   - Open (2026-12-11): the `push` flag in `CommitTray.tsx` is not built. Needs T005 and T035.
+  - Update (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). Still blocked by T035.
 
 ---
 
@@ -137,6 +146,8 @@
 
 - [ ] T037 Implement `src/frontend/commit/CommitOptionsMenu.tsx`, `EarlierMessages.tsx`, `texts.ts`, and the option line of plan.md D8 in `CommitTray.tsx` with the approved texts. T022, T025, T028, and T034 turn green. Keep `font-mono` on the message editor. Agent: `frontend-implementer`. Depends on T005, T021, T024, T027, T033, T036.
   - Open (2026-12-11): needs T005.
+  - Update (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). Still blocked by T021, T027, T033, and T036.
+  - Dependency note (2026-12-11, late batch, analyze): T037 also depends on T016. The renderer calls the four reads through the `src/frontend/bridge.ts` methods that T016 adds.
 - [ ] T038 Add the new test files to `tests/groups.json` and run `bun run test:contracts` and `bun run test:git`. Depends on T037, T031.
   - Open (2026-12-11): the new test files are not in `tests/groups.json`. The batch test queue ran single files, not `test:contracts` and `test:git`.
 

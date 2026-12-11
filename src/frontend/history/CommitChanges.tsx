@@ -62,7 +62,7 @@ const count = new Intl.NumberFormat("en-US");
 const shortId = (oid: string) => oid.slice(0, 12);
 const limitText = (n: number) => `This commit changes more files than Arbareto shows. Arbareto shows the first ${count.format(n)}.`;
 const emptyText = (parent: number | null) => (parent === null ? "This commit changes no file." : `This commit changes no file compared with parent ${parent + 1}.`);
-const failureText = (what: string, code: string | null) => (code === null ? unknownReadText(what) : `Arbareto cannot read ${what.toLowerCase()}: ${code}.`);
+export const failureText = (what: string, code: string | null) => (code === null ? unknownReadText(what) : `Arbareto cannot read ${what.toLowerCase()}: ${code}.`);
 const ROW_HEIGHT = 26;
 const VIRTUAL_MIN = 200;
 const SLASH = "/";
@@ -539,7 +539,7 @@ function HistoryConfirm({ texts, onConfirm, onCancel, finalFocus }: { texts: Con
   );
 }
 
-function Note({ warning = false, children }: { warning?: boolean; children: ReactNode }) {
+export function Note({ warning = false, children }: { warning?: boolean; children: ReactNode }) {
   return (
     <p className={`flex shrink-0 items-start gap-2 p-2 ${warning ? "bg-warning-fill" : ""}`}>
       {warning ? <WarningIcon /> : <HugeiconsIcon icon={InformationCircleIcon} size="1em" strokeWidth={2} aria-hidden="true" className="mt-0.5 shrink-0 text-muted-text" />}
@@ -584,10 +584,11 @@ type TreeActions = {
   onAction(action: FileAction, row: ChangeRow, element: HTMLElement): void;
   onMenu(row: ChangeRow, anchor: HTMLElement, byKey: boolean): void;
 };
-type FileTreeProps = { label: string; rows: readonly ChangeRow[]; selectedId: number | null; onSelect(entry: Entry): void; onToggle(key: string, open?: boolean): void; actions?: TreeActions };
+/** `onRowMenu`: the row menu of a list without `actions` (feature 016 board M7: Copy path only). */
+type FileTreeProps = { label: string; rows: readonly ChangeRow[]; selectedId: number | null; onSelect(entry: Entry): void; onToggle(key: string, open?: boolean): void; actions?: TreeActions; onRowMenu?: TreeActions["onMenu"] };
 
 /** One WAI-ARIA tree with one Tab stop and roving focus. TanStack Virtual renders only the rows near the view (spec FR-068). */
-function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: FileTreeProps) {
+export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions, onRowMenu }: FileTreeProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const toFocus = useRef<string | null>(null);
@@ -643,9 +644,10 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
       if (!event.repeat) actions!.onAction(action, row, item!);
       return;
     }
-    if (actions !== undefined && item !== null && ((event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey) || (event.key === "ContextMenu" && !event.shiftKey))) {
+    const openMenu = actions?.onMenu ?? onRowMenu;
+    if (openMenu !== undefined && item !== null && ((event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey) || (event.key === "ContextMenu" && !event.shiftKey))) {
       event.preventDefault();
-      return actions.onMenu(row, item, true);
+      return openMenu(row, item, true);
     }
     // Plan D10: Shift+Up and Shift+Down extend the marks.
     const range = actions !== undefined && event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
@@ -682,8 +684,8 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
     else onSelect(target.entry);
   }
 
-  const latest = useRef({ onSelect, onToggle, actions, visible });
-  latest.current = { onSelect, onToggle, actions, visible };
+  const latest = useRef({ onSelect, onToggle, actions, visible, onRowMenu });
+  latest.current = { onSelect, onToggle, actions, visible, onRowMenu };
   const [events] = useState<RowEvents>(() => ({
     ref: (key, element) => void (element ? elements.current.set(key, element) : elements.current.delete(key)),
     focus: (row) => setActiveKey(row.key),
@@ -697,11 +699,11 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
       latest.current.onSelect(row.entry);
     },
     menu: (row, event) => {
-      const a = latest.current.actions;
-      if (a === undefined) return;
+      const open = latest.current.actions?.onMenu ?? latest.current.onRowMenu;
+      if (open === undefined) return;
       event.preventDefault();
       setActiveKey(row.key);
-      a.onMenu(row, event.currentTarget, false);
+      open(row, event.currentTarget, false);
     },
   }));
   const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
@@ -820,8 +822,11 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
   return a < 0 || b < 0 ? new Set() : new Set(rows.rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((r) => r.hunk));
 }
 
-/** The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030). */
-function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame(): void; lineActions?: LineActions }) {
+/**
+ * The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030).
+ * Without `onBlame`, the header has no Blame button (feature 016 spec FR-036).
+ */
+export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
   const patch = useMemo(() => (result?.patch == null ? null : decodePatch(result.patch)), [result]);
@@ -966,9 +971,11 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: {
                 <IconButton icon={ArrowDown01Icon} label="Next hunk" keys={KEYS.nextHunk} onClick={() => move(1)} />
               </>
             ) : null}
-            <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onBlame}>
-              Blame
-            </Button>
+            {onBlame === undefined ? null : (
+              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onBlame}>
+                Blame
+              </Button>
+            )}
           </span>
         </div>
       )}

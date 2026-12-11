@@ -145,7 +145,7 @@ describe("entry points (plan D1, FR-001)", () => {
     const groups = [...document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot="dropdown-menu-group"]')].map((g) => [...g.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(itemLabel));
     expect(groups).toEqual([
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/feature…"],
-      ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…"],
+      ["Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Delete remote branch…"],
       ["Copy branch name"],
     ]);
     const item = openMenuItems().find((i) => itemLabel(i) === "Delete remote branch…")!;

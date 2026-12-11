@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Archive01Icon, Cancel01Icon, CloudIcon, GitBranchIcon, Search01Icon, Tag01Icon } from "@hugeicons/core-free-icons";
+import { Archive01Icon, Bookmark01Icon, Cancel01Icon, CloudIcon, GitBranchIcon, Search01Icon, Tag01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { HISTORY_VIEW_COMMITS } from "../../contracts/limits";
@@ -16,7 +16,7 @@ import { scopedAction } from "../keyboard/shortcuts";
 import { SPECIAL_ROWS, type Head, type HistoryView, type Scope, type SearchState, type ViewRow } from "../state/history-view";
 import { BOUNDARY_TEXT, columnWidth, LANE_SPACING, ViewCell, WorkingLineCell } from "./AncestryCell";
 import { INVALID_UTF8_TEXT, LOCAL_DATE } from "./CommitDetails";
-import { COMMIT_ANNOUNCE } from "./commit-texts";
+import { CMP, COMMIT_ANNOUNCE } from "./commit-texts";
 import { countText, HistoryFilter } from "./HistoryFilter";
 import { branchName, INDEX_ROW, LIMIT_TEXT, specialParts, WORKING_ROW, type Counted } from "./HistoryView";
 
@@ -288,10 +288,12 @@ export type HistoryListProps = {
   onCommitMenu?: (oid: string, anchor: HTMLElement, byKey: boolean, merge: boolean, pointerX?: number) => void;
   /** Feature 004 spec FR-072: the reason that no workspace read ran, in place of Loading…, or null. */
   unread?: string | null;
+  /** Feature 016 spec FR-032: the commit that is marked for comparison, or null. */
+  marked?: string | null;
 };
 
 /** The feature 002 history list: a fixed-height window over the service view (plan.md D6). One listbox, one Tab stop, focus on the list. */
-export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null }: HistoryListProps) {
+export function HistoryList({ view, entries, density, profile, textScale = 1, dateFormat = LOCAL_DATE, onSelect, onActivate, onScope, filterRef, tracking, onLabelMenu, onCreateBranch, onCommitMenu, unread = null, marked = null }: HistoryListProps) {
   const state = useSyncExternalStore(view.subscribe, view.getState);
   const ids = { heading: useId(), count: useId(), notes: useId(), list: useId() };
   const list = useRef<HTMLDivElement>(null);
@@ -548,9 +550,11 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
       );
     const selected = isSelected(item);
     const cell = row.cell;
+    const isMarked = row.oid === marked;
+    const name = viewRowName(row, head!, filter, dateFormat, tracking);
     return option(
       item,
-      viewRowName(row, head!, filter, dateFormat, tracking),
+      isMarked ? `${name}, ${CMP.badge}` : name,
       "",
       <>
         {cell === null ? (
@@ -565,6 +569,14 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
               <span data-slot="row-labels" className="relative flex min-w-0 max-w-[50%] shrink-0 items-center gap-1 overflow-hidden">
                 {row.checkout ? <span className="badge shrink-0">{head?.state === "detached" ? "HEAD, detached" : "HEAD"}</span> : null}
                 <RowLabels labels={row.labels} tracking={tracking} onMenu={onLabelMenu} active={row.oid === selectedRow?.oid ? activeLabel : null} />
+              </span>
+            </TextTooltip>
+          ) : null}
+          {isMarked ? (
+            // Spec FR-032: an icon, not color alone. The option name holds the same text, because the list keeps one Tab stop.
+            <TextTooltip text={CMP.badge}>
+              <span data-slot="compare-mark" className="flex shrink-0 items-center text-accent-role">
+                <HugeiconsIcon icon={Bookmark01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size)" />
               </span>
             </TextTooltip>
           ) : null}

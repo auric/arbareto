@@ -1,0 +1,588 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { act, type ReactNode } from "react";
+import { CompareChanges } from "../../src/contracts/envelope";
+import { registerDom } from "../dom";
+import { printOrigin } from "../origin";
+import { fixtureId } from "./bridge-contract";
+import { describedBy } from "./commit-fake";
+import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short } from "./commit-menu-fake";
+import { stubLayout } from "./history-fake";
+import { answer, button, buttons, click, createWorld, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
+
+// tasks.md T027 (feature 016, WP5). Stories US4 and US5. Spec FR-030 to FR-038, FR-036a. Plan D6, D9. Contract Δ3, Δ5.
+// Each `readCompareChanges` answer passes the `CompareChanges` schema before the test sends it.
+
+printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
+printOrigin("../../src/frontend/history/ComparisonPane.tsx", import.meta.dir);
+printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
+printOrigin("../../src/frontend/history/HistoryList.tsx", import.meta.dir);
+printOrigin("../../src/frontend/branches/BranchActions.tsx", import.meta.dir);
+printOrigin("../../src/frontend/state/history-view.ts", import.meta.dir);
+// The PatchView double shows whether the diff got the 012 hunk and line actions. Pierre needs the Vite build (T160).
+mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
+mock.module("../../src/frontend/changes/PatchView", () => ({
+  default: (props: Record<string, unknown>) => (
+    <pre data-slot="patch-double" data-hunk-action={String(props.hunkAction !== undefined)} data-lines={String(props.onLines !== undefined)}>
+      {props.patch as string}
+    </pre>
+  ),
+}));
+registerDom();
+const workbench = await import("../../src/frontend/app/Workbench");
+
+let restoreLayout: () => void = () => {};
+beforeAll(() => void (restoreLayout = stubLayout(800)));
+afterAll(() => restoreLayout());
+const clipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
+afterEach(async () => {
+  await unmountAll();
+  if (clipboard) Object.defineProperty(globalThis.navigator, "clipboard", clipboard);
+  else delete (globalThis.navigator as { clipboard?: unknown }).clipboard;
+});
+
+// ---- Plan D9 texts ----
+
+const MARK = "Mark for comparison";
+const UNMARK = "Clear comparison mark";
+const MARK_BADGE = "Marked for comparison";
+const CMP_MARKED = (id: string) => `Compare with marked commit (${short(id)})`;
+const CMP_MARKED_NONE = "Compare with marked commit";
+const CMP_NO_MARK = "No commit is marked.";
+const CMP_SELF = "This commit is the marked commit.";
+const CMP_WORKTREE = "Compare with working tree";
+const CMP_BRANCH = (current: string) => `Compare with current branch (${current})`;
+const CMP_HEAD = "Compare with HEAD";
+const CMP_BRANCH_CURRENT = "This branch is the current branch.";
+const CMP_BRANCH_UNBORN = "The current branch has no commit yet.";
+const CMP_HEADER = (l: string, ls: string, r: string, rs: string) => `Comparing ${short(l)} ${ls} with ${short(r)} ${rs}`;
+const CMP_HEADER_WT = (id: string, subject: string) => `Comparing ${short(id)} ${subject} with the working tree`;
+const CMP_SWAP = "Swap sides";
+const CMP_CLOSE = "Close comparison";
+const CMP_UNTRACKED = "Untracked files are not shown.";
+const CMP_SAME = "Both sides are the same commit.";
+const CMP_READING = "Reading the comparison…";
+const CMP_GROUP = "Compare";
+const CMP_CANCELED = "The read stopped. Use Refresh to read the comparison again.";
+const CMP_EMPTY = "The two sides have no changed file.";
+const CMP_LIMIT = (n: string) => `This comparison holds more changed files than Arbareto shows. Arbareto shows the first ${n}.`;
+// Texts of earlier features that the comparison reuses (mockup board M7).
+const CONFLICTED_2 = "Resolve the 2 conflicted files first.";
+const REMEDY = "This partial clone lacks objects that Git needs here. Arbareto never downloads objects. Download them in a terminal, for example with git backfill, then use Refresh.";
+const READ_FAILED = "Arbareto cannot read the changed files: GIT_FAILED.";
+
+// ---- Fixtures ----
+
+const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
+const PATCH = "diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-old\n+new\n";
+let seq = 0;
+type Side = { oid: string; subject: string } | { workingTree: true };
+/** A `readCompareChanges` result that passes the `CompareChanges` schema. */
+function compared(left: { oid: string; subject: string }, right: Side, paths: string[], fields: Record<string, unknown> = {}) {
+  const same = "oid" in right && right.oid === left.oid;
+  const value = {
+    changesId: fixtureId(0x1600 + ++seq),
+    left,
+    right,
+    state: same ? "same-commit" : "listed",
+    entries: paths.map((path, fileId) => ({ fileId, status: "modified", pathBytes: b64(path), kind: "file" })),
+    completeness: { state: "complete" },
+    ...fields,
+  };
+  return CompareChanges.parse(value);
+}
+const fileResult = (changesId: string, fileId: number) => ({ changesId, fileId, patchId: fixtureId(0x1700 + fileId), facts: {}, binary: false, patch: b64(PATCH), completeness: { state: "complete" } });
+const failed = (code: string, result?: Record<string, unknown>) => ({ requestId: fixtureId(0x16ff), operationId: fixtureId(0x16fe), state: "failed", code, ...(result === undefined ? {} : { result }) });
+const SB = { oid: B, subject: "Subject B" };
+const SC = { oid: C, subject: "Subject C" };
+
+const compareCalls = (double: { calls: Call[] }) => double.calls.filter((c) => c.operation === "readCompareChanges");
+const payloadOf = (call: Call) => call.args[1] as Record<string, unknown>;
+const pane = () => document.querySelector<HTMLElement>('[data-slot="comparison-pane"]');
+const heading = () => text(pane()!.querySelector("h2")!);
+const tree = () => pane()?.querySelector<HTMLElement>('[role="tree"]') ?? null;
+const treeRows = () => [...(tree()?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])].map((r) => r.getAttribute("aria-label"));
+const groupLabels = () => [...(menu()?.querySelectorAll('[data-slot="dropdown-menu-label"]') ?? [])].map((l) => text(l));
+const reasonOf = (label: string) => describedBy(menuItem(label)) || null;
+
+/** Opens the commit menu of `oid` and selects `label`. */
+async function commitItem(target: string, label: string) {
+  await keyMenu(target);
+  await click(menuItem(label));
+}
+/** Marks B, then opens the comparison of B (left) and C (right). Returns the pending `readCompareChanges` call. */
+async function openTwoCommits(world: World = menuWorld()) {
+  const double = await mountWorkbench(workbench, world);
+  await commitItem(B, MARK);
+  await commitItem(C, CMP_MARKED(B));
+  return { double, call: double.pending("readCompareChanges")! };
+}
+/** Answers the comparison with `result`, then the first file read. */
+async function showListing(double: { pending(operation: string): Call | undefined }, call: Call, result: ReturnType<typeof compared>) {
+  await answer(call, succeeded(result));
+  const file = double.pending("readCommitFile");
+  if (file !== undefined && result.entries.length > 0) await answer(file, succeeded(fileResult(result.changesId, (file.args[1] as { fileId: number }).fileId)));
+}
+
+// ---- Commit menu (FR-030, FR-032; plan D6 "Menu"; mockup board M5) ----
+
+describe("the Compare group of the commit menu (FR-030)", () => {
+  test("the group sits before Copy commit ID, has the label Compare, and its items have no key", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    await keyMenu(B);
+    const all = groups();
+    const at = all.findIndex((g) => g.includes(MARK));
+    expect(all[at]).toEqual([MARK, CMP_MARKED_NONE, CMP_WORKTREE]);
+    expect(all[at + 1]).toEqual(["Copy commit ID"]);
+    expect(groupLabels()).toContain(CMP_GROUP);
+    for (const label of all[at]!) expect(menuItem(label).getAttribute("aria-keyshortcuts")).toBeNull();
+  });
+
+  test("with no mark, Compare with marked commit has no short ID and states CMP_NO_MARK; the other items are available", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    await keyMenu(B);
+    expect(menuItem(CMP_MARKED_NONE).getAttribute("aria-disabled")).toBe("true");
+    expect(reasonOf(CMP_MARKED_NONE)).toBe(CMP_NO_MARK);
+    expect(reasonOf(MARK)).toBeNull();
+    expect(reasonOf(CMP_WORKTREE)).toBeNull();
+  });
+
+  test("Mark shows the row mark with its name and tooltip; the marked row offers Clear comparison mark and CMP_SELF; Clear removes the mark", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    await commitItem(B, MARK);
+    const badge = option(B).querySelector<HTMLElement>('[data-slot="compare-mark"]');
+    expect(badge).not.toBeNull();
+    expect(option(B).getAttribute("aria-label")).toContain(MARK_BADGE);
+    expect(option(C).querySelector('[data-slot="compare-mark"]')).toBeNull();
+    await keyMenu(B);
+    expect(groups().find((g) => g.includes(UNMARK))).toEqual([UNMARK, CMP_MARKED(B), CMP_WORKTREE]);
+    expect(reasonOf(CMP_MARKED(B))).toBe(CMP_SELF);
+    await click(menuItem(UNMARK));
+    expect(option(B).querySelector('[data-slot="compare-mark"]')).toBeNull();
+    expect(option(B).getAttribute("aria-label")).not.toContain(MARK_BADGE);
+  });
+
+  test("a mark on another row moves the mark: one commit per repository view", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    await commitItem(B, MARK);
+    await commitItem(C, MARK);
+    expect(option(B).querySelector('[data-slot="compare-mark"]')).toBeNull();
+    expect(option(C).querySelector('[data-slot="compare-mark"]')).not.toBeNull();
+  });
+
+  test("a stash row shows no Compare group (control mutation of T029)", async () => {
+    const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
+    const world = stashRowWorld(W0);
+    await mountWorkbench(workbench, world);
+    await keyMenu(W0);
+    expect(groups().flat()).not.toContain(MARK);
+    expect(groups().flat()).not.toContain(CMP_WORKTREE);
+    expect(groupLabels()).not.toContain(CMP_GROUP);
+  });
+});
+
+/** The menu world with a History row W0 that carries the `stash` label and is stash@{0} (feature 015 `historyGroup`). */
+function stashRowWorld(W0: string): World {
+  const world = menuWorld();
+  const rows = [
+    { oid: W0, parents: [A], labels: [{ kind: "stash", name: "stash", invalidUtf8: false }] },
+    { oid: A, parents: [B], labels: [{ kind: "branch", name: "main", invalidUtf8: false }] },
+    { oid: B, parents: [C], labels: [] },
+    { oid: C, parents: [], labels: [] },
+  ];
+  world.oids = rows.map((r) => r.oid);
+  const person = { name: "A", email: "a@example.invalid" };
+  world.answers.readHistoryRows = (args) => {
+    const payload = args[1] as { at: Record<string, unknown>; count: number; text: string };
+    const at = payload.at;
+    const first = "row" in at ? (at.row as number) : "oid" in at ? world.oids.indexOf(at.oid as string) : rows.length - 1;
+    const counts = { rowCount: rows.length, lanes: 1, complete: true, bytes: 1024 };
+    const found = first < 0 || first >= rows.length ? [] : rows.slice(first, first + payload.count);
+    if (found.length === 0) return succeeded({ target: "none", ...counts });
+    return succeeded({
+      target: "found",
+      cut: false,
+      ...counts,
+      rows: found.map((r, k) => ({
+        index: first + k,
+        oid: r.oid,
+        parents: r.parents,
+        cell: { node: 0, color: 0, merge: false, limited: false, segments: [], marks: r.parents.length === 0 ? ["root"] : [] },
+        labels: r.labels,
+        checkout: r.oid === A,
+        ...(payload.text === "none" ? {} : { subject: `Commit ${first + k}`, author: person, date: 1_700_000_000, encoding: null, invalidUtf8: false }),
+        ...(payload.text === "details" ? { body: "", bodyCut: false, committer: person, committerDate: 1_700_000_000, children: [] } : {}),
+      })),
+    });
+  };
+  world.answers.loadHistory = () => succeeded({ rows: rows.length, complete: true });
+  const entry = { oid: W0, position: 0, selector: "stash@{0}", message: "On main: sample", invalidUtf8: false, time: 1_700_000_000, parents: [A, oid(0x61)], author: person };
+  world.answers.readStashes = () => succeeded({ entries: [entry], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
+  return world;
+}
+
+// ---- Two commits (FR-033, FR-034, FR-036, FR-037; mockup board M7) ----
+
+describe("the comparison of two commits (FR-033, FR-034)", () => {
+  test("Compare with marked commit reads the marked commit on the left and the row on the right, with the History view ID", async () => {
+    const { double, call } = await openTwoCommits();
+    expect(payloadOf(call)).toEqual({ viewId: expect.any(String), left: { kind: "commit", oid: B }, right: { kind: "commit", oid: C } });
+    const views = double.calls.filter((c) => c.operation === "openHistory");
+    expect(views.length).toBeGreaterThan(0);
+    // The History view ID: `readCommitChanges` of the selected row names the same view.
+    const commitRead = double.calls.findLast((c) => c.operation === "readCommitChanges");
+    if (commitRead !== undefined) expect(payloadOf(call).viewId).toBe(payloadOf(commitRead).viewId);
+  });
+
+  test("while the read runs, the pane states CMP_READING with Cancel and shows no file", async () => {
+    await openTwoCommits();
+    expect(pane()).not.toBeNull();
+    expect(text(pane()!)).toContain(CMP_READING);
+    expect(buttons("Cancel", pane()!)).toHaveLength(1);
+    expect(tree()).toBeNull();
+  });
+
+  test("the header names both sides with short IDs and Git subjects, and offers Swap sides and Close comparison", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt", "src/b.txt"]));
+    expect(heading()).toBe(CMP_HEADER(B, "Subject B", C, "Subject C"));
+    expect(buttons(CMP_SWAP, pane()!)).toHaveLength(1);
+    expect(buttons(CMP_CLOSE, pane()!)).toHaveLength(1);
+    expect(text(pane()!)).not.toContain(CMP_UNTRACKED);
+  });
+
+  test("the list follows 005: tree order, status, and the first file shows its diff through readCommitFile of the comparison listing", async () => {
+    const { double, call } = await openTwoCommits();
+    const result = compared(SB, SC, ["src/b.txt", "src/a.txt"]);
+    await answer(call, succeeded(result));
+    const file = double.pending("readCommitFile")!;
+    expect(file.args[1]).toEqual({ changesId: result.changesId, fileId: 1 });
+    await answer(file, succeeded(fileResult(result.changesId, 1)));
+    expect(treeRows()).toEqual(["src, 2", "a.txt, modified", "b.txt, modified"]);
+    expect(text(pane()!.querySelector('[data-slot="patch-double"]')!)).toContain("+new");
+  });
+
+  test("the comparison is read-only: no hunk action, no line selection, no Blame, no 012 row marks; Copy path stays (FR-036)", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: (value: string) => (copied.push(value), Promise.resolve()) } });
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const patch = pane()!.querySelector<HTMLElement>('[data-slot="patch-double"]')!;
+    expect(patch.dataset.hunkAction).toBe("false");
+    expect(patch.dataset.lines).toBe("false");
+    expect(buttons("Blame", pane()!)).toHaveLength(0);
+    expect(tree()!.getAttribute("aria-multiselectable")).toBeNull();
+    await click(button("Copy path", pane()!));
+    expect(copied).toEqual(["src/a.txt"]);
+  });
+
+  test("the row menu of a file holds Copy path only (mockup board M7)", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: (value: string) => (copied.push(value), Promise.resolve()) } });
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const row = [...tree()!.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.getAttribute("aria-label") === "a.txt, modified")!;
+    await rightClick(row);
+    expect(groups()).toEqual([["Copy path"]]);
+    await click(menuItem("Copy path"));
+    expect(copied).toEqual(["src/a.txt"]);
+  });
+
+  test("R, S, Shift+R, and Shift+S on a row and S and R in the diff start no review", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const row = tree()!.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')!;
+    await act(async () => row.focus());
+    for (const [key, shiftKey] of [["r", false], ["s", false], ["R", true], ["S", true]] as const) await press(row, key, { shiftKey });
+    const body = pane()!.querySelector<HTMLElement>('[data-slot="diff-body"]')!;
+    await act(async () => body.focus());
+    for (const key of ["s", "r"]) await press(body, key);
+    expect(double.count("reviewWorkbench")).toBe(0);
+  });
+
+  test("F3, Alt+F3, and Shift+Alt+F3 in the pane send nothing and keep the comparison (FR-036)", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const before = double.calls.length;
+    const body = pane()!.querySelector<HTMLElement>('[data-slot="diff-body"]')!;
+    await act(async () => body.focus());
+    for (const init of [{}, { altKey: true }, { altKey: true, shiftKey: true }]) await press(body, "F3", init);
+    expect(double.calls.slice(before).map((c) => c.operation)).toEqual([]);
+    expect(pane()).not.toBeNull();
+  });
+
+  test("the pane has no File tree tab, and H, F, and T do nothing (FR-036a)", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    expect([...pane()!.querySelectorAll('[role="tab"]')].map((t) => text(t))).not.toContain("File tree");
+    const before = double.calls.length;
+    const row = tree()!.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')!;
+    await act(async () => row.focus());
+    for (const key of ["h", "f", "t"]) await press(row, key);
+    expect(double.calls.slice(before).map((c) => c.operation)).toEqual([]);
+    expect(pane()).not.toBeNull();
+  });
+
+  test("Swap sides reads again with the sides swapped", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    await click(button(CMP_SWAP, pane()!));
+    const next = double.pending("readCompareChanges")!;
+    expect(next).not.toBe(call);
+    expect(payloadOf(next)).toMatchObject({ left: { kind: "commit", oid: C }, right: { kind: "commit", oid: B } });
+    await showListing(double, next, compared(SC, SB, ["src/a.txt"]));
+    expect(heading()).toBe(CMP_HEADER(C, "Subject C", B, "Subject B"));
+  });
+
+  test("Close comparison ends it, and the selected commit reads its own changes again", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const reads = double.count("readCommitChanges");
+    await click(button(CMP_CLOSE, pane()!));
+    expect(pane()).toBeNull();
+    expect(text(document.body)).toContain("Selected commit");
+    expect(double.count("readCommitChanges")).toBeGreaterThan(reads);
+  });
+
+  test("selecting a History row ends the comparison, also the row that is already selected", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    await selectRow(A);
+    expect(pane()).toBeNull();
+    await commitItem(A, CMP_MARKED(B));
+    expect(pane()).not.toBeNull();
+    // The commit menu selected A, so A is the selected row.
+    await selectRow(A);
+    expect(pane()).toBeNull();
+  });
+
+  test("Refresh reads the comparison again", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const before = compareCalls(double).length;
+    await press(document.body, "F5");
+    await settle();
+    expect(compareCalls(double).length).toBeGreaterThan(before);
+    expect(payloadOf(compareCalls(double).at(-1)!)).toMatchObject({ left: { kind: "commit", oid: B }, right: { kind: "commit", oid: C } });
+  });
+
+  test("the newest read wins: a Swap during a read shows only the newer result", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    await click(button(CMP_SWAP, pane()!));
+    const swapped = double.pending("readCompareChanges")!;
+    await click(button(CMP_SWAP, pane()!));
+    const back = double.pending("readCompareChanges")!;
+    expect(back).not.toBe(swapped);
+    await answer(swapped, succeeded(compared(SC, SB, ["stale.txt"])));
+    expect(text(pane()!)).not.toContain("stale.txt");
+    await showListing(double, back, compared(SB, SC, ["fresh.txt"]));
+    expect(treeRows()).toEqual(["fresh.txt, modified"]);
+  });
+});
+
+// ---- States (FR-035, FR-037, FR-038; contract Δ5; mockup board M7) ----
+
+describe("the comparison states (FR-035, FR-037, FR-038)", () => {
+  test("same commit: CMP_SAME and no file list", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SB, []));
+    expect(text(pane()!)).toContain(CMP_SAME);
+    expect(tree()).toBeNull();
+    expect(text(pane()!)).not.toContain(CMP_EMPTY);
+  });
+
+  test("no changed file: CMP_EMPTY", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, []));
+    expect(text(pane()!)).toContain(CMP_EMPTY);
+    expect(tree()).toBeNull();
+  });
+
+  test("a list at its bound: CMP_LIMIT with the shown count, and the shown files", async () => {
+    const { double, call } = await openTwoCommits();
+    const result = compared(SB, SC, ["a.txt", "b.txt"], { completeness: { state: "limited", code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_RECORDS", shown: 2 } });
+    await answer(call, { ...succeeded(result), state: "limited", code: "OUTPUT_LIMIT" });
+    expect(text(pane()!)).toContain(CMP_LIMIT("2"));
+    expect(treeRows()).toEqual(["a.txt, modified", "b.txt, modified"]);
+  });
+
+  test("Cancel stops the read through its operation ID and states CMP_CANCELED", async () => {
+    const { double, call } = await openTwoCommits();
+    const operationId = fixtureId(0x16a1);
+    await act(async () => (call.args[2] as (e: unknown) => void)({ requestId: fixtureId(0x16a0), operationId, state: "accepted", counters: {} }));
+    await click(button("Cancel", pane()!));
+    expect(double.calls.filter((c) => c.operation === "cancel").map((c) => c.args[0])).toEqual([{ operationId }]);
+    await answer(call, { requestId: fixtureId(0x16a0), operationId, state: "canceled" });
+    expect(text(pane()!)).toContain(CMP_CANCELED);
+    expect(text(pane()!)).not.toContain(CMP_READING);
+  });
+
+  test("a missing object shows the service remedy (FR-038)", async () => {
+    const { call } = await openTwoCommits();
+    await answer(call, failed("OBJECT_MISSING", { remedy: { text: REMEDY } }));
+    expect(text(pane()!)).toContain(REMEDY);
+    expect(tree()).toBeNull();
+  });
+
+  test("a read failure shows the 005 failure form with its code", async () => {
+    const { call } = await openTwoCommits();
+    await answer(call, failed("GIT_FAILED"));
+    expect(text(pane()!)).toContain(READ_FAILED);
+  });
+
+  test("a read that needs trust shows the trust text and Trust…", async () => {
+    const { call } = await openTwoCommits();
+    await answer(call, failed("TRUST_REQUIRED"));
+    expect(buttons("Trust…", pane()!)).toHaveLength(1);
+    expect(tree()).toBeNull();
+  });
+});
+
+describe("the working-tree comparison (FR-035, contract Δ5)", () => {
+  async function openWorkingTree(world: World = menuWorld()) {
+    const double = await mountWorkbench(workbench, world);
+    await commitItem(B, CMP_WORKTREE);
+    return { double, call: double.pending("readCompareChanges")! };
+  }
+
+  test("it reads the row against the working tree; the header uses CMP_HEADER_WT and states CMP_UNTRACKED; no Swap sides", async () => {
+    const { double, call } = await openWorkingTree();
+    expect(payloadOf(call)).toMatchObject({ left: { kind: "commit", oid: B }, right: { kind: "working-tree" } });
+    await showListing(double, call, compared(SB, { workingTree: true }, ["src/a.txt"]));
+    expect(heading()).toBe(CMP_HEADER_WT(B, "Subject B"));
+    expect(text(pane()!)).toContain(CMP_UNTRACKED);
+    expect(buttons(CMP_SWAP, pane()!)).toHaveLength(0);
+    expect(buttons(CMP_CLOSE, pane()!)).toHaveLength(1);
+  });
+
+  test("a path that the service listed without a content check is an ordinary row (contract Δ3 batch split; G5 C2-diff: no mark)", async () => {
+    const { double, call } = await openWorkingTree();
+    await showListing(double, call, compared(SB, { workingTree: true }, ["fifo"]));
+    expect(treeRows()).toEqual(["fifo, modified"]);
+    const row = tree()!.querySelector('[role="treeitem"]')!;
+    expect([...row.querySelectorAll("[data-slot]")].map((e) => e.getAttribute("data-slot"))).toEqual(["row-icon", "status-letter"]);
+  });
+
+  test("a clean working tree states CMP_UNTRACKED and CMP_EMPTY", async () => {
+    const { double, call } = await openWorkingTree();
+    await showListing(double, call, compared(SB, { workingTree: true }, []));
+    expect(text(pane()!)).toContain(CMP_UNTRACKED);
+    expect(text(pane()!)).toContain(CMP_EMPTY);
+  });
+
+  test("unmerged entries: CONFLICTED with the count gives the 004 conflicted text and no list", async () => {
+    const { call } = await openWorkingTree();
+    await answer(call, failed("CONFLICTED", { unmerged: 2 }));
+    expect(text(pane()!)).toContain(CONFLICTED_2);
+    expect(tree()).toBeNull();
+  });
+
+  test("a status change reads the comparison again; the History view stays", async () => {
+    const { double, call } = await openWorkingTree();
+    await showListing(double, call, compared(SB, { workingTree: true }, ["src/a.txt"]));
+    const views = double.count("openHistory");
+    const before = compareCalls(double).length;
+    const reads = double.count("readWorkspace");
+    // A focus return sends a status read. Each snapshot of the double has a new `snapshotId`.
+    await act(async () => void window.dispatchEvent(new Event("blur")));
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await settle();
+    await settle();
+    expect(double.count("readWorkspace")).toBeGreaterThan(reads);
+    expect(compareCalls(double).length).toBeGreaterThan(before);
+    expect(double.count("openHistory")).toBe(views);
+  });
+});
+
+// ---- Branch menu (FR-031; mockup board M6) ----
+
+type Entry = Record<string, unknown>;
+const local = (name: string, fields: Entry = {}): Entry => ({ ref: `refs/heads/${name}`, kind: "local", name, invalidUtf8: false, oid: oid(4), upstream: null, tracking: null, heldBy: null, current: false, localName: null, upstreamPresent: null, ...fields });
+const remote = (name: string, fields: Entry = {}): Entry => ({ ref: `refs/remotes/${name}`, kind: "remote", name, invalidUtf8: false, oid: oid(9), upstream: null, tracking: null, heldBy: null, current: false, localName: null, upstreamPresent: null, ...fields });
+
+function branchWorld(fields: Partial<World> = {}, current = true): World {
+  const world = createWorld({
+    branches: [
+      { name: "feature", objectId: oid(4), upstream: null, upstreamObjectId: null, track: { state: "none" }, current: false },
+      { name: "main", objectId: oid(1), upstream: null, upstreamObjectId: null, track: { state: "none" }, current },
+    ],
+    remotes: [{ name: "origin/feature", objectId: oid(2) }],
+    ...fields,
+  });
+  world.answers.readBranches = () => succeeded({ entries: [local("feature"), local("main", { oid: oid(1), current }), remote("origin/feature", { localName: "feature", oid: oid(2) })] });
+  return world;
+}
+async function type(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
+async function sidebarRow(name: string): Promise<HTMLElement> {
+  const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+  if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await click(toggle);
+  await type(document.querySelector<HTMLInputElement>('input[aria-label="Filter references"]')!, name);
+  const found = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].filter((e) => (e.getAttribute("aria-label") ?? "").startsWith(`${name},`));
+  if (found.length !== 1) throw new Error(`expected one sidebar row "${name}", found ${found.length}`);
+  return found[0]!;
+}
+async function branchMenu(name: string) {
+  await act(async () => void (await sidebarRow(name)).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  await settle();
+}
+const branchGroups = () => [...document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot="dropdown-menu-group"]')].map((g) => [...g.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(itemLabel));
+
+describe("the branch menu item (FR-031)", () => {
+  test("a local branch: the item follows Add worktree for this branch and comes before Rename, with no key", async () => {
+    await mountWorkbench(workbench, branchWorld());
+    await branchMenu("feature");
+    expect(branchGroups()[1]).toEqual(["Create branch here…", "Add worktree for this branch…", CMP_BRANCH("main"), "Rename…", "Delete…"]);
+    expect(menuItem(CMP_BRANCH("main")).getAttribute("aria-keyshortcuts")).toBeNull();
+    expect(reasonOf(CMP_BRANCH("main"))).toBeNull();
+  });
+
+  test("a remote-tracking branch: the item comes before Delete remote branch", async () => {
+    await mountWorkbench(workbench, branchWorld());
+    await branchMenu("origin/feature");
+    expect(branchGroups()[1]).toEqual(["Create branch here…", "Add worktree for this branch…", CMP_BRANCH("main"), "Delete remote branch…"]);
+  });
+
+  test("the current branch: unavailable with CMP_BRANCH_CURRENT", async () => {
+    await mountWorkbench(workbench, branchWorld());
+    await branchMenu("main");
+    expect(menuItem(CMP_BRANCH("main")).getAttribute("aria-disabled")).toBe("true");
+    expect(reasonOf(CMP_BRANCH("main"))).toBe(CMP_BRANCH_CURRENT);
+  });
+
+  test("a detached HEAD: the item reads Compare with HEAD", async () => {
+    await mountWorkbench(workbench, branchWorld({ head: { state: "detached", oid: oid(1) } }, false));
+    await branchMenu("feature");
+    expect(reasonOf(CMP_HEAD)).toBeNull();
+  });
+
+  test("an unborn HEAD: unavailable with CMP_BRANCH_UNBORN", async () => {
+    await mountWorkbench(workbench, branchWorld({ head: { state: "unborn", target: "refs/heads/main" }, oids: [] }, false));
+    await branchMenu("feature");
+    expect(reasonOf(CMP_BRANCH("main"))).toBe(CMP_BRANCH_UNBORN);
+  });
+
+  test("the item opens the comparison of HEAD and the branch ref with no History row selected; no Swap sides; Refresh sends the ref again", async () => {
+    const double = await mountWorkbench(workbench, branchWorld());
+    expect(document.querySelector('[data-history-list] [role="option"][aria-selected="true"]')).toBeNull();
+    await branchMenu("feature");
+    await click(menuItem(CMP_BRANCH("main")));
+    const call = double.pending("readCompareChanges")!;
+    expect(payloadOf(call)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+    expect(pane()).not.toBeNull();
+    await showListing(double, call, compared({ oid: oid(1), subject: "Head subject" }, { oid: oid(4), subject: "Feature subject" }, ["a.txt"]));
+    expect(heading()).toBe(CMP_HEADER(oid(1), "Head subject", oid(4), "Feature subject"));
+    expect(buttons(CMP_SWAP, pane()!)).toHaveLength(0);
+    await press(document.body, "F5");
+    await settle();
+    expect(payloadOf(compareCalls(double).at(-1)!)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+  });
+});

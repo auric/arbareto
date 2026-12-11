@@ -176,7 +176,7 @@ describe("R in the History commit diff (FR-006)", () => {
     await act(async () => view.select(oid(2), 2, "full"));
     const calls: { operation: string; payload: Record<string, unknown>; resolve(response: BridgeResponse): void }[] = [];
     const call = (operation: string) => (_: unknown, payload: Record<string, unknown>) => new Promise<BridgeResponse>((resolve) => void calls.push({ operation, payload, resolve }));
-    const inspection = createInspection(contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) }), TARGET);
+    const inspection = createInspection(contractChecked({ readCommitChanges: call("readCommitChanges"), readCommitFile: call("readCommitFile"), readBlame: call("readBlame"), readCompareChanges: call("readCompareChanges"), cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse) }), TARGET);
     const reviewed: unknown[] = [];
     const revert = { reason: null, quiet: false, review: async (payload: unknown) => (reviewed.push(payload), null), run: async () => null, onStatus: () => {} };
     function WithPanes() {

@@ -88,6 +88,7 @@ function inspectionDouble() {
     readCommitChanges: call("readCommitChanges"),
     readCommitFile: call("readCommitFile"),
     readBlame: call("readBlame"),
+    readCompareChanges: call("readCompareChanges"),
     cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse),
   });
   const pending = (operation: string) => {

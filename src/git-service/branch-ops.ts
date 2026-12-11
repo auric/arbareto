@@ -54,7 +54,7 @@ export async function newName(ctx: ObserveContext, name: string): Promise<Fact<n
 }
 
 // Contract Δ3 `runWorkbench` step 4 for a ref action. `expect` holds the refs and HEAD that the action intends.
-async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: Map<string, string>; head: Head }): Promise<void> {
+export async function settle(r: WorkbenchRun, action: string, ends: StepEnd[], expect: { refs: Map<string, string>; head: Head }): Promise<void> {
   const settled = await r.reconcile(ends);
   if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
   const o = await observe(r.q, killed(ends));

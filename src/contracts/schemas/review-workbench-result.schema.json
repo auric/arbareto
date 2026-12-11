@@ -2120,6 +2120,375 @@
           "properties": {
             "action": {
               "type": "string",
+              "const": "delete-tag"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "oid": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "tag",
+                        "commit",
+                        "tree",
+                        "blob"
+                      ]
+                    },
+                    "commit": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "subject": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "oid",
+                    "type",
+                    "commit",
+                    "subject"
+                  ],
+                  "additionalProperties": false,
+                  "title": "TagTarget"
+                },
+                "onlyHere": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "commits": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "objectId": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "subject": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "objectId",
+                      "subject"
+                    ],
+                    "additionalProperties": false,
+                    "title": "LeaseCommit"
+                  }
+                }
+              },
+              "required": [
+                "tag",
+                "onlyHere",
+                "commits"
+              ],
+              "additionalProperties": false,
+              "title": "DeleteTagPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "DeleteTagReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "delete-merged-branches"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "targetOid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "rows": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      },
+                      "oid": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "available": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "other-worktree",
+                              "head-unresolved",
+                              "config-in-include",
+                              "invalid-name"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "worktree": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "checked": {
+                        "type": "boolean"
+                      },
+                      "defaultOf": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "oid",
+                      "available",
+                      "reason",
+                      "worktree",
+                      "checked",
+                      "defaultOf"
+                    ],
+                    "additionalProperties": false,
+                    "title": "MergedRow"
+                  }
+                }
+              },
+              "required": [
+                "target",
+                "targetOid",
+                "rows"
+              ],
+              "additionalProperties": false,
+              "title": "MergedBranchesPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan"
+          ],
+          "additionalProperties": false,
+          "title": "DeleteMergedBranchesReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "set-upstream"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "upstream": {
+                  "type": "string"
+                },
+                "remote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "merge": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "remoteMissing": {
+                  "type": "boolean"
+                },
+                "chosen": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "branch",
+                "upstream",
+                "remote",
+                "merge",
+                "remoteMissing",
+                "chosen"
+              ],
+              "additionalProperties": false,
+              "title": "UpstreamPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan"
+          ],
+          "additionalProperties": false,
+          "title": "SetUpstreamReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "unset-upstream"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "upstream": {
+                  "type": "string"
+                },
+                "remote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "merge": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "remoteMissing": {
+                  "type": "boolean"
+                },
+                "chosen": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "branch",
+                "upstream",
+                "remote",
+                "merge",
+                "remoteMissing",
+                "chosen"
+              ],
+              "additionalProperties": false,
+              "title": "UpstreamPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "UnsetUpstreamReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
               "const": "history-revert-files"
             },
             "plan": {
@@ -3138,6 +3507,9 @@
             "stash-duplicate",
             "local-changes",
             "staged-changes",
+            "merge-in-selection",
+            "no-remote-branch",
+            "no-upstream",
             "untracked-in-way",
             "not-empty",
             "file",
@@ -3146,6 +3518,7 @@
             "ignore-changed",
             "revert-changed",
             "stash-changed",
+            "tag-changed",
             "missing-object",
             "binary",
             "encoding",

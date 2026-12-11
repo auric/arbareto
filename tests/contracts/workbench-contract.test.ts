@@ -86,6 +86,11 @@ const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -124,6 +129,11 @@ const STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -289,6 +299,10 @@ describe("contract Δ9 codes", () => {
       "stash-duplicate",
       "local-changes",
       "staged-changes",
+      // Feature 017 contract Δ6.
+      "merge-in-selection",
+      "no-remote-branch",
+      "no-upstream",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -442,6 +456,13 @@ describe("contract Δ3 payloads", () => {
     { action: "stash-pop", stash: OID, restoreIndex: false },
     { action: "stash-drop", stash: OID },
     { action: "stash-branch", stash: OID, name: "topic" },
+    // Feature 017 contract Δ1.
+    { action: "delete-tag", ref: "refs/tags/v1.0" },
+    { action: "delete-merged-branches", target: "refs/heads/main" },
+    { action: "delete-merged-branches", target: "refs/remotes/origin/main", branches: ["refs/heads/a", "refs/heads/b"] },
+    { action: "set-upstream", branch: "refs/heads/topic", upstream: null },
+    { action: "set-upstream", branch: "refs/heads/topic", upstream: "refs/remotes/origin/topic" },
+    { action: "unset-upstream", branch: "refs/heads/topic" },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

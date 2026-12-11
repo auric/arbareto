@@ -150,6 +150,9 @@ export const SYNC_NAMES: Record<SyncAction, string> = {
   skip: "Skip",
   // Feature 011 plan.md D13 X18.
   "delete-remote-branch": "Delete remote branch",
+  // Feature 017 plan.md D12 G1 and G3.
+  "push-tag": "Push tag",
+  "delete-remote-tag": "Delete tag on remote",
 };
 function textsOf(op: StatusOperation): [name: string, running: string, heading: string] {
   if (op.texts !== undefined) return op.texts;

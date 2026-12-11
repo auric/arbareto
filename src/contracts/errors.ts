@@ -103,9 +103,14 @@ export const SYNC_UNAVAILABLE_REASONS = [
   "not-upstream",
   // Feature 011 contract Δ9 (T027): the push runs through a remote helper, which can drop the lease.
   "remote-helper",
+  // Feature 017 contract Δ6: the chosen remote is not in the `git remote` listing.
+  "no-remote-choice",
+  // Feature 017 research.md R3 gap: a fetch refspec maps the remote tag to a local ref, so the delete changes that local ref (spec FR-023).
+  "tag-fetch-refspec",
 ] as const;
 export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
-export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure"] as const;
+// Feature 017 contract Δ6: the `ls-remote` check after a refused remote tag delete.
+export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure", "remote-tag-differs", "remote-tag-absent"] as const;
 export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready"] as const;
 export const DESTINATION_NOT_EMPTY_REASONS = ["not-empty", "file", "other"] as const;
 // Contract Δ5: the new `OUTPUT_LIMIT` reason. It is the export name of its `limits.ts` bound.
@@ -237,6 +242,10 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "stash-duplicate",
   "local-changes",
   "staged-changes",
+  // Feature 017 contract Δ6. `no-remote-branch` and `no-upstream` take the 011 and 003 sync reasons for the upstream panel.
+  "merge-in-selection",
+  "no-remote-branch",
+  "no-upstream",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -248,8 +257,8 @@ export const BLAME_UNAVAILABLE_REASONS = ["no-history", "binary", "submodule", "
 export type BlameUnavailableReason = (typeof BLAME_UNAVAILABLE_REASONS)[number];
 export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-initialized", "path"] as const;
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
-// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed"] as const;
+// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`. Feature 017 contract Δ6 adds `tag-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "tag-changed"] as const;
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
 // Feature 015 contract Δ9 adds `missing-object`.
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;

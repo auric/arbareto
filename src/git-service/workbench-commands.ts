@@ -3,8 +3,8 @@
 
 // Contract Δ3 and plan.md D2 to D11: the argument arrays of the workbench reads and steps.
 
-import { HISTORY_PARENTS_PER_COMMIT, REFLOG_SCAN_ENTRIES } from "../contracts/limits";
-import { isObjectId, isOneLevelRefName, isRefName, type ObjectFormat } from "./commands";
+import { HISTORY_PARENTS_PER_COMMIT, MERGED_BATCH_ROWS, REFLOG_SCAN_ENTRIES, SYNC_LEASE_COMMITS } from "../contracts/limits";
+import { isObjectId, isOneLevelRefName, isRefName, isTagRef, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -297,6 +297,20 @@ export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");
 }
 
+// ---- Feature 017 reads (contract Δ1) ----
+
+function tagRef(name: string): string {
+  if (!isTagRef(name)) throw new TypeError("ref name refused");
+  return name;
+}
+
+// Research.md R2: the commits that only `refs/tags/<name>` holds. `--exclude` before `--tags` takes the name without `refs/tags/`, and ref names hold no glob character.
+function tagOnly(limit: string, commit: string, ref: string, objectFormat: ObjectFormat): string[] {
+  return read("rev-list", limit, oid(commit, objectFormat), "--not", "--branches", `--exclude=${tagRef(ref).slice("refs/tags/".length)}`, "--tags", "--remotes");
+}
+export const tagOnlyCountArgs = (commit: string, ref: string, objectFormat: ObjectFormat): string[] => tagOnly("--count", commit, ref, objectFormat);
+export const tagOnlyListArgs = (commit: string, ref: string, objectFormat: ObjectFormat): string[] => tagOnly(`--max-count=${SYNC_LEASE_COMMITS}`, commit, ref, objectFormat);
+
 // ---- Steps ----
 
 // Contract Δ3: this argv has no end-of-options marker, so a name that starts with `-` would be an option.
@@ -414,6 +428,27 @@ export function renameArgs(old: string, name: string): string[] {
 // git-update-ref(1): Git refuses the delete when the ref no longer holds `tip`.
 export function deleteRefArgs(branch: string, tip: string, objectFormat: ObjectFormat): string[] {
   return [L, "update-ref", "--no-deref", "-d", branchRef(branch), oid(tip, objectFormat)];
+}
+
+// Feature 017 research.md R4. `branch` reads `@` as the current branch, so `named` refuses it.
+export function setUpstreamArgs(upstream: string, branch: string): string[] {
+  if (!ref(upstream).startsWith("refs/remotes/")) throw new TypeError("ref name refused");
+  return [L, "branch", `--set-upstream-to=${upstream}`, "--end-of-options", named(branch)];
+}
+
+export function unsetUpstreamArgs(branch: string): string[] {
+  return [L, "branch", "--unset-upstream", "--end-of-options", named(branch)];
+}
+
+// Feature 017 research.md R5: the local branches that the target commit holds.
+// The listing also holds the current branch and the target, so `--count` stops the read one record above the bound of the other rows.
+export function mergedArgs(target: string, objectFormat: ObjectFormat): string[] {
+  return read("for-each-ref", `--merged=${oid(target, objectFormat)}`, `--count=${MERGED_BATCH_ROWS + 3}`, "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:remotename)", "refs/heads/");
+}
+
+// Feature 017 research.md R2: Git refuses the delete when the tag no longer holds `tip`.
+export function deleteTagArgs(name: string, tip: string, objectFormat: ObjectFormat): string[] {
+  return [L, "update-ref", "--no-deref", "-d", tagRef(name), oid(tip, objectFormat)];
 }
 
 export function removeBranchSectionArgs(branch: string): string[] {

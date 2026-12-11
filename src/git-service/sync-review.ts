@@ -13,13 +13,14 @@ import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import type { Approvals } from "./approvals";
-import { batchCommandArgs, isObjectId, isRefName, type ObjectFormat } from "./commands";
+import { batchCommandArgs, isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
 import { createCollector, isChannelPath, isDeadlineStop, settleSteps } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { isMissing } from "./read-steps";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
+import { observeTagSync, type TagFacts } from "./tag-sync";
 import type { Head, OperationState } from "./snapshot";
 import { fetchUrlArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, syncRefsArgs } from "./sync-commands";
 import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, holdsExec, invalidRemoteValue, parsePushRecord, parsePushUrls, parseRebaseHead, parseRevListCount, upstreamRebase, type PushDestination } from "./sync-parsers";
@@ -84,6 +85,8 @@ export interface SyncBinding {
   sameUrl?: boolean;
   // Plan.md D5, force push with `sameUrl` false: the lease re-read may name the push URL. See `pushUrlReread`.
   urlReread?: boolean;
+  // Feature 017 data-model §1: the tag of `push-tag` and `delete-remote-tag`. A remote tag delete leases on `tag.oid`.
+  tag?: TagFacts;
 }
 
 export interface NeedsDestination {
@@ -98,13 +101,15 @@ export interface NeedsDestination {
 export type Observation =
   | { binding: SyncBinding; entries: readonly ConfigEntry[] }
   | { panel: NeedsDestination; operationState: OperationState }
+  // Feature 017 data-model §2: a tag review without a remote.
+  | { choice: { tag: TagFacts; remotes: string[]; preselected: string | null } }
   // Feature 011 data-model §6: a combined delete refuses with a local branch reason, and `worktree` names the worktree of `other-worktree` and `head-unresolved`.
   // `remote` names the resolved remote of `default-branch` and `default-unknown`.
   | { refused: ErrorCode; reason?: SyncUnavailableReason | WorkbenchUnavailableReason | "SYNC_REMOTES"; unmerged?: number; remedy?: { text: string; command: string | null }; worktree?: string; remote?: string }
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "todo" | "modeConfig" | "local" | "sameUrl" | "urlReread">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "todo" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -467,6 +472,7 @@ async function observePull(ctx: ObserveContext, payload: Extract<ReviewPayload, 
 export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list: () => Promise<ListingOutcome>): Promise<Observation> {
   const { trust, workspace: w, installation, signal } = ctx;
   if (payload.action === "delete-remote-branch" && !deletePayloadValid(payload)) return { refused: "INVALID_REQUEST" };
+  if ((payload.action === "push-tag" || payload.action === "delete-remote-tag") && !isTagRef(payload.ref)) return { refused: "INVALID_REQUEST" };
   const listed = await settled(signal, list());
   if (!("ok" in listed)) return listed;
   if (!listed.ok) return "stop" in listed ? { stop: listed.stop } : { code: listed.code };
@@ -510,6 +516,7 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, state, bound);
   if (payload.action === "pull" || payload.action === "integrate") return observePull(ctx, payload, { head, state, remotes: remotes.value, entries, branch }, bound);
   if (payload.action === "delete-remote-branch") return observeRemoteDelete(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
+  if (payload.action === "push-tag" || payload.action === "delete-remote-tag") return observeTagSync(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
 
   if (head.state === "unborn") return unavailable("unborn");
   if (head.state === "detached" || branch === null) return unavailable("detached");
@@ -601,6 +608,7 @@ export function planOf(b: SyncBinding) {
     ...operationStateOf(b.operationState),
     ...(b.skippedCommit === undefined ? {} : { skippedCommit: b.skippedCommit }),
     ...(b.local === undefined ? {} : { local: { ref: b.local.ref, oid: b.local.oid, reflogKeeps: b.local.reflogKeeps } }),
+    ...(b.tag === undefined ? {} : { tag: b.tag }),
   };
 }
 
@@ -639,6 +647,10 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
         return { result: "failed", code: observed.refused, ...(Object.keys(value).length === 0 ? {} : { value }) };
       }
       if ("panel" in observed) return { result: "succeeded", value: { action: payload.action, plan: { remotes: observed.panel.remotes, ...operationStateOf(observed.operationState), needsDestination: observed.panel } } };
+      if ("choice" in observed) {
+        const { tag, remotes, preselected } = observed.choice;
+        return { result: "succeeded", value: { action: payload.action, plan: { remotes, tag, remoteChoice: { remotes, preselected } } } };
+      }
       const syncReviewToken = crypto.randomUUID();
       o.approvals.issue({ kind: "sync", reviewToken: syncReviewToken, repositoryId: t.workspace.repositoryId, generation: t.generation, binding: observed.binding });
       return { result: "succeeded", value: { action: payload.action, plan: planOf(observed.binding), syncReviewToken } };

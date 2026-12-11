@@ -2082,6 +2082,54 @@
               ],
               "additionalProperties": false,
               "title": "ReviewDeleteRemoteBranch"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "push-tag"
+                },
+                "ref": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "remote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "ref"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewPushTag"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "delete-remote-tag"
+                },
+                "ref": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "remote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "ref"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewDeleteRemoteTag"
             }
           ],
           "title": "ReviewSyncPayload"
@@ -3562,6 +3610,103 @@
               ],
               "additionalProperties": false,
               "title": "ReviewRevertCommit"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "delete-tag"
+                },
+                "ref": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "ref"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewDeleteTag"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "delete-merged-branches"
+                },
+                "target": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "branches": {
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                }
+              },
+              "required": [
+                "action",
+                "target"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewDeleteMergedBranches"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "set-upstream"
+                },
+                "branch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "upstream": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "branch",
+                "upstream"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewSetUpstream"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "unset-upstream"
+                },
+                "branch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                }
+              },
+              "required": [
+                "action",
+                "branch"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewUnsetUpstream"
             },
             {
               "type": "object",

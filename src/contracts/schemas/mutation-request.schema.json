@@ -56,6 +56,8 @@
             "continue",
             "skip",
             "delete-remote-branch",
+            "push-tag",
+            "delete-remote-tag",
             "switch",
             "create-branch",
             "rename-branch",
@@ -85,7 +87,11 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream"
           ]
         },
         "worktreeRoot": {

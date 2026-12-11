@@ -22,7 +22,7 @@ import type { Workspace } from "./registration";
 import type { Head, OperationState, ReadInstallation } from "./snapshot";
 import { trackStall } from "./stall";
 import { stepStderr } from "./submodule-update";
-import { fetchArgs, lsRemoteArgs, pushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
+import { fetchArgs, lsRemoteArgs, pushArgs, tagPushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
 import { runIntegration, type StepPhase } from "./sync-integrate";
 import { createFetchParser, FETCH_FLAGS, parseLsRemote, parsePushPorcelain, trackingOf, type FetchFlag, type FetchList, type FetchUpdate, type PushStatus } from "./sync-parsers";
 import { lastValue, listRefs, observeSync, refKey, refText, type Observation, type SyncBinding, type SyncContext } from "./sync-review";
@@ -622,6 +622,61 @@ export function createSyncer(o: SyncerOptions) {
       return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, stated);
     };
 
+    // ---- push-tag and delete-remote-tag (feature 017 plan.md D3 and D4, contract Δ5) ----
+    // Spec FR-023: neither action changes a local ref, so every local change is an effect that the action did not intend.
+    const runTag = async (entries: readonly ConfigEntry[]) => {
+      const d = b.destination!;
+      const tag = b.tag!;
+      const del = b.payload.action === "delete-remote-tag";
+      const before = await listRefs(ctx);
+      if (!("value" in before)) return refuse(before);
+      const refused = await pushPageant(d.remote);
+      if (refused !== null) return refuse(refused);
+      const refspec = del ? `:${d.ref}` : `${d.ref}:${d.ref}`;
+      const userInfo = holdsUserInfo(entries, d.remote, [d.url]);
+      const remedy = del
+        ? remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags --force-with-lease={lease} -- {remote} {refspec}", { lease: `${d.ref}:${tag.oid}`, remote: d.remote, refspec }, userInfo)
+        : remedyOf("& {git} --no-lazy-fetch -C {root} push --no-follow-tags -- {remote} {refspec}", { remote: d.remote, refspec }, userInfo);
+      const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
+      const end = await networkStep(del ? pushArgs(d.remote, null, d.ref, tag.oid, w.objectFormat) : tagPushArgs(d.remote, d.ref), "sync-push", {}, remedy, out);
+      const ends: { exit: GitExit | null }[] = [end];
+      const deadline = end.exit?.deadline !== undefined;
+      const exited = end.exit !== null && end.exit.exitCode !== null && !out.limited && !end.exit.diagnosticLimit && !deadline;
+      // Research.md P1: a refused lease delete prints the source field `(delete):<dst>`.
+      const line = exited ? parsePushPorcelain(out.take(), refspec, end.exit!.exitCode!, del ? `(delete):${d.ref}` : undefined) : null;
+      const status: PushStatus = line?.status ?? "none";
+      // Contract Δ5: the flags that the action intends. Spec FR-014 and FR-022.
+      const intended: readonly PushStatus[] = del ? ["deleted"] : ["created", "up-to-date"];
+      // Spec FR-022 and feature 011 FR-012: after a refused delete, one exact-ref `ls-remote` names the cause when the fetch URL names the push URL byte for byte.
+      let remoteTag: "remote-tag-absent" | "remote-tag-differs" | null = null;
+      if (del && exited && status === "rejected" && b.sameUrl === true && !signal.aborted) {
+        const check = await leaseReread(d, userInfo);
+        ends.push(check.end);
+        if (check.remote !== null && check.remote.objectId !== tag.oid) remoteTag = check.remote.objectId === null ? "remote-tag-absent" : "remote-tag-differs";
+      }
+      enterReconciling(registry, operationId, ends.some((e) => e.exit?.deadline !== undefined), lastDescendants);
+      const push = { status, oldObjectId: null, newObjectId: null, reasonText: line?.reasonText ?? null, lease: del, upstreamWritten: false, upstreamNotSet: false, outputTail: end.outputTail };
+      const result = { action: b.payload.action, push };
+      if (!(await processEnded(ends))) return unknown({ code: "GIT_FAILED" }, result);
+      const read = await readAfter(result);
+      if (read === null) return;
+      const { after, head: observedHead, state } = read;
+      const changed = changes(before.value, after).length > 0 || !Bun.deepEquals(observedHead, b.head, true) || state !== b.operationState;
+      if (exited && intended.includes(status)) return finish(changed ? { type: "differing-effects" } : { type: "intended-effects-confirmed" }, result);
+      // Contract Δ5: a flag of another ref update means that the remote changed in another way.
+      if (exited && line !== null && SUCCESS.includes(status)) return finish({ type: "failed-with-effects" }, result);
+      if (end.canceled) {
+        if (changed) return finish({ type: "failed-with-effects" }, result);
+        return finish({ type: "no-effects", observed: "canceled" }, { ...result, remedy: { text: CANCELED_PUSH_TEXT, command: null } });
+      }
+      keepTarget("url", d.url);
+      if (changed) return finish({ type: "failed-with-effects" }, { ...result, remedy });
+      const reason = remoteTag ?? (status === "rejected" || status === "remote-rejected" || status === "remote-failure" ? status : null);
+      if (reason !== null) return finish({ type: "no-effects", observed: "failed", code: "PUSH_REJECTED" }, { ...result, reason });
+      const code: ErrorCode | undefined = deadline ? undefined : end.refused ?? (out.limited || end.exit?.diagnosticLimit ? "OUTPUT_LIMIT" : exited && line === null ? "MALFORMED_GIT_OUTPUT" : "GIT_FAILED");
+      return finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, { ...result, remedy });
+    };
+
     owners.set(operationId, w.repositoryId);
     // Contract Δ3 `sync` step 2: every bound value again, from an own trust listing.
     const again = await observeSync(ctx, b.payload, () => o.trust.listTrust({ operationId, signal, workspace: w }));
@@ -636,6 +691,7 @@ export function createSyncer(o: SyncerOptions) {
     if (b.payload.action === "fetch" || b.payload.action === "fetch-all") await runFetch(entries);
     else if (b.payload.action === "push" || b.payload.action === "force-push") await runPush(entries);
     else if (b.payload.action === "delete-remote-branch") await runDelete(entries);
+    else if (b.payload.action === "push-tag" || b.payload.action === "delete-remote-tag") await runTag(entries);
     else {
       const enter = (deadline: boolean) => enterReconciling(registry, operationId, deadline, lastDescendants);
       await runIntegration({ ctx, q, binding: b, entries, refuse, finish, unknown, enter, step: networkStep, remedyOf, processEnded, keepTarget, fetchStep, fetchRemedy, notStarted, fetchVerdict, fetchObserved, changes });
@@ -681,7 +737,7 @@ function staleOf(b: SyncBinding, again: Observation): { code: ErrorCode; reason?
   if ("code" in again) return again;
   if ("refused" in again && again.refused === "CONFLICTED") return { code: "CONFLICTED", result: { unmerged: again.unmerged } };
   if ("refused" in again) return again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED" ? { code: again.refused } : { code: "STALE_REVIEW" };
-  if ("panel" in again) return { code: "STALE_REVIEW" };
+  if ("panel" in again || "choice" in again) return { code: "STALE_REVIEW" };
   if ((b.trust.sync || again.binding.trust.sync) && again.binding.trust.fingerprint !== b.trust.fingerprint) return { code: "TRUST_CHANGED" };
   const { trust: _bound, ...bound } = b;
   const { trust: _now, ...now } = again.binding;

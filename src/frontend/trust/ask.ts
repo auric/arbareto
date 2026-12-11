@@ -32,6 +32,9 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   skip: "pull",
   // Feature 011 plan.md D9: the trust ask names the push.
   "delete-remote-branch": "push",
+  // Feature 017 plan.md D9: the trust ask names the push.
+  "push-tag": "push",
+  "delete-remote-tag": "push",
 };
 
 /** Feature 010 plan.md D6: Abort and Continue of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
@@ -83,6 +86,11 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-pop": "stash",
   "stash-drop": "stash",
   "stash-branch": "stash",
+  // Feature 017 plan.md D9 and research.md R4: an upstream write runs no repository program.
+  "delete-tag": "tag",
+  "delete-merged-branches": "branch",
+  "set-upstream": null,
+  "unset-upstream": null,
 };
 
 /**

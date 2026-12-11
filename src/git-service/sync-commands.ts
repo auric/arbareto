@@ -4,7 +4,7 @@
 // Contract Δ3 and plan.md D3 to D7: the argument arrays of fetch, push, pull, the conflict actions, and clone.
 
 import { SYNC_LEASE_COMMITS } from "../contracts/limits";
-import { isObjectId, isRefName, type ObjectFormat } from "./commands";
+import { isObjectId, isRefName, isTagRef, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -90,6 +90,13 @@ export function pushArgs(remote: string, branch: string | null, dst: string, lea
   const args = [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags"];
   if (lease !== null) args.push(`--force-with-lease=${ref(dst)}:${oid(lease, objectFormat)}`);
   return [...args, "--", item(remote), `${branch === null ? "" : branchRef(branch)}:${ref(dst)}`];
+}
+
+// Feature 017 research.md R3: one explicit refspec replaces `remote.<name>.push` and `push.default`, and `--no-follow-tags` overrides `push.followTags`.
+// No force option: Git refuses a remote tag that differs. A remote tag delete takes `pushArgs` with a null branch and the tag object ID as its lease.
+export function tagPushArgs(remote: string, tag: string): string[] {
+  if (!isTagRef(tag)) throw new TypeError("ref name refused");
+  return [L, "push", "--porcelain", "--progress", "--no-recurse-submodules", "--no-follow-tags", "--", item(remote), `${tag}:${tag}`];
 }
 
 // Feature 011 plan.md D4 read 6: the local symref of the remote default branch. No read contacts the remote.

@@ -145,7 +145,7 @@ tests/
 
 - Open payload `{ action: "delete-merged-branches", target }`. Run payload adds `branches: string[]` (the checked rows, at most `MERGED_BATCH_ROWS`).
 - Reads (research R5): target object ID, merged listing, worktrees, remote default refs.
-- Rows: `{ ref, oid, available, reason, checked, note }`. Default checked per spec FR-032.
+- Rows: `{ ref, oid, available, reason, worktree, checked, defaultOf }` (data-model §3). Default checked per spec FR-032.
 - Run: target check, then per branch the ancestry check and `deleteSteps`. Stop at the first non-zero exit or failed check.
 - Outcome: `{ deleted[], failed: { ref, reason } | null, untouched[] }`. Texts G34 to G36.
 - Cancel (spec FR-039): the run checks the cancel signal between branch steps. A fresh `for-each-ref refs/heads/` read builds the lists.
@@ -155,6 +155,7 @@ tests/
 - Payloads `{ action: "set-upstream", branch, upstream }` and `{ action: "unset-upstream", branch }`.
 - Reads (research R4): `%(upstream)`, raw `branch.<name>.remote` and `branch.<name>.merge`, the remote-tracking list, and the 011 refspec mapping for the chosen ref.
 - Steps: research R4. No trust class (probe P2). If P2 fails, the class becomes `workbench`, and the plan changes before code.
+- Refusal (research P7): a `branch.<name>.remote` or `branch.<name>.merge` key outside the local file refuses both actions and the open review with `config-in-include`. Default, awaiting the user.
 - Outcome: fresh `%(upstream)` read (research R4). Texts G52 to G54.
 - Panel: docked, as the 004 merge panel. Filter field first focus. List of remote-tracking branches with the current upstream marked. Buttons Set upstream and Remove upstream. A line names the keys (G51).
 

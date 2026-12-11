@@ -243,3 +243,8 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 017 contract Δ6. The 001 to 015 bounds above stay in force.
+// The rows of one merged-branches listing (research.md R5). The read stops at one more record.
+export const MERGED_BATCH_ROWS = 1000;
+// The commits of one cherry-pick (research.md R6).
+export const PICK_COMMITS = 100;

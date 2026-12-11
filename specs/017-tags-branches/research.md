@@ -107,3 +107,20 @@ Sources: Git v2.55.0 source and documentation (`builtin/revert.c`, `sequencer.c`
 - P4: `push.followTags=true` with the tag push sends only the named tag.
 - P5: a three-commit pick with a conflict on commit 2: `--skip` applies commit 3; `--abort` returns HEAD to the old value.
 - P6: `-x` with a conflict stop and Continue keeps the "cherry picked from" line.
+
+## Probe results and contract gaps (T004)
+
+- P1 to P6: Git 2.55 confirmed each fact with plain Git in a local scratch repository. `tests/git/tags-branches-probes.test.ts` holds the six probes.
+- P2 result: no hook ran for `branch --set-upstream-to` and `branch --unset-upstream`. Every githooks(5) hook was in `core.hooksPath`. A commit in the same repository ran its hooks. So `set-upstream` and `unset-upstream` take no trust class (plan D6).
+- Gap G-1 (R3): a fetch refspec can map `refs/tags/<name>` to a local ref, for example `+refs/tags/*:refs/tags/*`. After a remote delete, transport.c `transport_update_tracking_ref` deletes that local ref. The probe deleted the local tag. That breaks spec FR-023. Decision: the review refuses with the new `SYNC_UNAVAILABLE` reason `tag-fetch-refspec`. A tag push keeps the mapping, because Git writes the pushed value.
+- Gap G-2 (R5): a listed tip stays merged, because the listing binds the target object ID and each delete binds the listed tip. So the run reads no `merge-base --is-ancestor`, and the run result has no `not-merged` reason. The re-review before the run binds the target object ID (spec FR-035).
+- Gap G-3 (R5): `--merged` also lists the current branch and the target. `mergedArgs` stops at `MERGED_BATCH_ROWS + 3` records, and the limit check counts the rows without those two.
+- Gap G-4 (data-model §3): a row that a run cannot name again is unavailable. Reasons: `config-in-include` (004 delete rule) and `invalid-name` (the ref or its remote name is no valid UTF-8).
+- Gap G-5 (data-model §4): the upstream plan shows the last `branch.<name>.remote` and `branch.<name>.merge` values and `remoteMissing`. The review binds every raw value. The plan has no `choices` list: the panel takes the remote-tracking refs from the refs read. After Remove upstream, the fresh raw keys confirm the removal, because `%(upstream)` is empty for a remote that `git remote` does not list.
+- P7 (fix round 1, Git 2.56, plain Git in a local scratch repository): `branch --set-upstream-to` and `branch --unset-upstream` write and remove the two keys in the local file alone.
+  - U1: the local file holds `remote`, and an included file holds `merge`. Unset removed the local `remote`, then exited 128. The included `merge` stayed.
+  - U2 and U3: both keys in an included file, or both keys in the global file. Unset exited 128 and changed nothing.
+  - S1: both keys in an included file. Set exited 0 and wrote the local keys, but `%(upstream)` kept the included value.
+  - S2: `merge` in the global file alone. Set exited 0, and `%(upstream)` named the global value, not the chosen ref.
+  - Decision: when the trust listing holds more of the two keys than the `config list --local --no-includes` listing, both actions refuse with `config-in-include`. The open review refuses too. Default, awaiting the user.
+- P8 (fix round 1): a held `.git/config.lock` makes `config --local --remove-section` exit 255, and `update-ref -d` still runs. T026 uses it for the failed section step.

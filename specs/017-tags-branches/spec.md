@@ -167,6 +167,7 @@ The same actions work with the WSL Git selection with the same results (006).
 - The batch target is a remote-tracking branch that a fetch moved after the review: the run refuses with `STALE_REVIEW` before any delete.
 - A branch merged by squash or rebase: Git does not count it as merged. The panel does not list it. No heuristic adds it.
 - An upstream that names a remote that no longer exists: the panel shows the configured value as "missing" and offers Remove upstream.
+- An upstream key in an included file or in the global file: Git cannot change it, so Set upstream and Remove upstream refuse with `config-in-include` (research P7). Default, awaiting the user.
 - A cherry-pick selection across a History filter: only the selected rows count. Hidden rows never join.
 - A cherry-pick selection above 100 commits: the menu item is unavailable with the limit.
 - A cherry-pick sequence started outside Arbareto: Abort, Skip, and Continue work as for an app sequence, because Git's documented sequence rules apply to both.

@@ -130,8 +130,12 @@ describe("contract Δ9 codes", () => {
       "not-upstream",
       // Feature 011 contract Δ9, T027.
       "remote-helper",
+      // Feature 017 contract Δ6.
+      "no-remote-choice",
+      "tag-fetch-refspec",
     ]);
-    expect([...E.PUSH_REJECTED_REASONS]).toEqual(["rejected", "stale-lease", "remote-rejected", "remote-failure"]);
+    // Feature 017 contract Δ6 adds the two causes of a refused remote tag delete.
+    expect([...E.PUSH_REJECTED_REASONS]).toEqual(["rejected", "stale-lease", "remote-rejected", "remote-failure", "remote-tag-differs", "remote-tag-absent"]);
     expect([...E.PUTTY_UNAVAILABLE_REASONS]).toEqual(["missing", "unreadable", "version", "exit", "not-ready"]);
     expect([...E.DESTINATION_NOT_EMPTY_REASONS]).toEqual(["not-empty", "file", "other"]);
     expect([...E.PUTTY_PROGRAMS]).toEqual(["plink", "pageant", "puttygen"]);
@@ -716,8 +720,8 @@ describe("contract Δ6 private requests", () => {
   test("a started frame of kind sync carries its action and no direction, and only applyFile carries resolve", () => {
     const started = { type: "started", callId: id(), operationId: id(), repositoryId: id(), worktreeRoot: REPO, commonDirectory: `${REPO}${isWindows ? "\\" : "/"}.git` };
     for (const action of C.SYNC_ACTIONS ?? []) expect(ok(channel.MutationRequest, { ...started, kind: "sync", action })).toBe(true);
-    // Feature 011 contract Δ1 adds delete-remote-branch.
-    expect([...(C.SYNC_ACTIONS ?? [])]).toEqual(["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch"]);
+    // Feature 011 contract Δ1 adds delete-remote-branch. Feature 017 contract Δ1 adds push-tag and delete-remote-tag.
+    expect([...(C.SYNC_ACTIONS ?? [])]).toEqual(["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch", "push-tag", "delete-remote-tag"]);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync" })).toBe(false);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync", action: "prune" })).toBe(false);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync", action: "push", direction: "stage" })).toBe(false);

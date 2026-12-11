@@ -244,6 +244,8 @@ const refUnder = (...prefixes: string[]) => Text.refine((ref) => prefixes.some((
 const LocalRef = refUnder("refs/heads/");
 const RemoteRef = refUnder("refs/remotes/");
 const BranchRef = refUnder("refs/heads/", "refs/remotes/");
+// Feature 017 data-model §1: a full tag ref. The service checks it with `isRefName`.
+const TagRef = refUnder("refs/tags/");
 const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("fetch"), remote: RemoteName.optional() }).meta({ title: "ReviewFetch" }),
   z.strictObject({ action: z.literal("fetch-all") }).meta({ title: "ReviewFetchAll" }),
@@ -256,6 +258,9 @@ const ReviewSyncPayload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("skip") }).meta({ title: "ReviewSkip" }),
   // Feature 011 data-model §1: only the combined delete names `local`. The service checks both names with `isRefName`.
   z.strictObject({ action: z.literal("delete-remote-branch"), ref: RemoteRef, local: LocalRef.optional() }).meta({ title: "ReviewDeleteRemoteBranch" }),
+  // Feature 017 contract Δ2 and data-model §2: without `remote`, the review gives the remote choice and no token.
+  z.strictObject({ action: z.literal("push-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewPushTag" }),
+  z.strictObject({ action: z.literal("delete-remote-tag"), ref: TagRef, remote: RemoteName.optional() }).meta({ title: "ReviewDeleteRemoteTag" }),
 ]);
 // Contract Δ3 `clone`: 1 to 4,096 UTF-8 bytes and no control character (Unicode category Cc).
 const CloneUrl = z
@@ -404,6 +409,14 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("create-tag"), name: TagName.nullable(), target: ObjectId, message: MergeMessage.nullable() }).meta({ title: "ReviewCreateTag" }),
     z.strictObject({ action: z.literal("cherry-pick"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewCherryPick" }),
     z.strictObject({ action: z.literal("revert-commit"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewRevertCommit" }),
+    // Feature 017 contract Δ1. Without `branches`, the merged review gives the rows and no token. `upstream: null` gives the upstream values and no token.
+    z.strictObject({ action: z.literal("delete-tag"), ref: TagRef }).meta({ title: "ReviewDeleteTag" }),
+    z
+      .strictObject({ action: z.literal("delete-merged-branches"), target: BranchRef, branches: z.array(LocalRef).min(1).max(limits.MERGED_BATCH_ROWS).optional() })
+      .refine((p) => p.branches === undefined || uniqueIds(p.branches))
+      .meta({ title: "ReviewDeleteMergedBranches" }),
+    z.strictObject({ action: z.literal("set-upstream"), branch: LocalRef, upstream: RemoteRef.nullable() }).meta({ title: "ReviewSetUpstream" }),
+    z.strictObject({ action: z.literal("unset-upstream"), branch: LocalRef }).meta({ title: "ReviewUnsetUpstream" }),
     // Feature 012 data-model §1. `hunk` is the 0-based hunk ordinal of the patch that `patchId` names.
     z
       .strictObject({ action: z.literal("history-revert-files"), snapshotId: Identifier, changesId: Identifier, fileIds: HistoryFileIds })
@@ -1481,12 +1494,13 @@ export const PushDestination = z
   .refine((d) => d.setUpstream || !d.upstreamRebase)
   .meta({ title: "PushDestination" });
 // Plan.md D5: the commits that the force push removes. `count` is exact, and `commits` holds the first of them.
+const LeaseCommit = z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "LeaseCommit" });
 const Lease = z
   .strictObject({
     trackingRef: Text.min(1),
     expect: ObjectId,
     count: Count,
-    commits: z.array(z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "LeaseCommit" })).max(SYNC_LEASE_COMMITS),
+    commits: z.array(LeaseCommit).max(SYNC_LEASE_COMMITS),
   })
   .refine((l) => Array.isArray(l.commits) && l.commits.length === Math.min(l.count, SYNC_LEASE_COMMITS))
   .meta({ title: "Lease" });
@@ -1505,6 +1519,17 @@ const STOPPED_STATES = ["merging", "rebasing", "cherry-picking", "reverting"] as
 const PICK_STOPS: readonly string[] = ["cherry-picking", "reverting"];
 // Feature 011 data-model §6: the WORKBENCH_UNAVAILABLE reasons of the local branch in a combined delete review.
 const DELETE_LOCAL_REASONS = ["current-branch", "other-worktree", "head-unresolved", "config-in-include"] as const satisfies readonly (typeof WORKBENCH_UNAVAILABLE_REASONS)[number][];
+// Feature 017 data-model §1: `type` is the `cat-file -t` value, and `commit` the peeled commit. A tag of a tree or a blob has no commit.
+const TagTarget = z
+  .strictObject({ ref: Text.min(1), oid: ObjectId, type: z.enum(["tag", "commit", "tree", "blob"]), commit: ObjectId.nullable(), subject: z.string().nullable() })
+  .refine((t) => t.commit !== null || t.subject === null)
+  .meta({ title: "TagTarget" });
+// Feature 017 data-model §2: the configured remotes and the research.md R8 preselection.
+const RemoteChoice = z
+  .strictObject({ remotes: z.array(RemoteName).min(1).max(SYNC_REMOTES), preselected: RemoteName.nullable() })
+  .refine((c) => c.preselected === null || (Array.isArray(c.remotes) && c.remotes.includes(c.preselected)))
+  .meta({ title: "RemoteChoice" });
+const TAG_SYNC_ACTIONS: readonly string[] = ["push-tag", "delete-remote-tag"];
 // Data-model §2: the bound values for display.
 export const SyncPlan = z
   .strictObject({
@@ -1519,6 +1544,9 @@ export const SyncPlan = z
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
     local: z.strictObject({ ref: Text.min(1), oid: ObjectId, reflogKeeps: z.boolean() }).meta({ title: "PlanLocal" }).optional(),
+    // Feature 017 data-model §1 and §2. Only a review without a remote gives `remoteChoice`.
+    tag: TagTarget.optional(),
+    remoteChoice: RemoteChoice.optional(),
   })
   .meta({ title: "SyncPlan" });
 // Contract Δ3 `reviewSync`: a push without a destination gives `needsDestination` and no token.
@@ -1529,7 +1557,10 @@ export const ReviewSyncResult = z
       .strictObject({ action: SyncAction, plan: SyncPlan, syncReviewToken: Identifier.optional() })
       .refine(
         (r) =>
-          (r.syncReviewToken === undefined) === (r.plan?.needsDestination !== undefined) &&
+          (r.syncReviewToken === undefined) === (r.plan?.needsDestination !== undefined || r.plan?.remoteChoice !== undefined) &&
+          // Feature 017 contract Δ2: a tag action names its tag, and a tag action without a remote gives the remote choice.
+          (r.plan?.tag !== undefined) === TAG_SYNC_ACTIONS.includes(r.action) &&
+          (r.plan?.remoteChoice === undefined || (TAG_SYNC_ACTIONS.includes(r.action) && r.plan?.destination === undefined)) &&
           (r.plan?.needsDestination === undefined || r.action === "push") &&
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
@@ -1601,7 +1632,7 @@ export const Integration = z
   ])
   .meta({ title: "Integration" });
 const FETCHING: readonly string[] = ["fetch", "fetch-all", "pull"];
-const PUSHING: readonly string[] = ["push", "force-push", "delete-remote-branch"];
+const PUSHING: readonly string[] = ["push", "force-push", "delete-remote-branch", "push-tag", "delete-remote-tag"];
 const INTEGRATING: readonly string[] = ["pull", "integrate", "abort", "continue", "skip"];
 // Contract Δ3 "Results and states": the `SYNC_UNAVAILABLE` reasons that a pull or integrate result holds after the fetch or the count.
 const PULL_REFUSAL_REASONS = ["ff-only", "interactive-rebase", "upstream-gone"] as const;
@@ -1972,6 +2003,31 @@ const pickPlan = (title: string) =>
     .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
     .refine((p) => Array.isArray(p.parents) && (p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
     .meta({ title });
+// Feature 017 data-model §1: `onlyHere` counts the commits that only this tag holds, and `commits` holds the first of them.
+const DeleteTagPlan = z
+  .strictObject({ tag: TagTarget, onlyHere: Count, commits: z.array(LeaseCommit).max(SYNC_LEASE_COMMITS) })
+  .refine((p) => Array.isArray(p.commits) && p.commits.length === Math.min(p.onlyHere, SYNC_LEASE_COMMITS) && (p.tag?.commit !== null || p.onlyHere === 0))
+  .meta({ title: "DeleteTagPlan" });
+// Feature 017 data-model §3. `reason` names the 004 refusal of an unavailable row. `invalid-name`: the ref or its remote name is no valid UTF-8.
+// `defaultOf` names the remote whose `HEAD` symref names the upstream.
+const MergedRow = z
+  .strictObject({
+    ref: FullRef,
+    oid: ObjectId,
+    available: z.boolean(),
+    reason: z.enum(["other-worktree", "head-unresolved", "config-in-include", "invalid-name"]).nullable(),
+    worktree: Text.min(1).nullable(),
+    checked: z.boolean(),
+    defaultOf: RemoteName.nullable(),
+  })
+  .refine((r) => r.available === (r.reason === null) && (r.worktree === null || r.reason !== null) && (!r.checked || (r.available && r.defaultOf === null)))
+  .meta({ title: "MergedRow" });
+const MergedBranchesPlan = z.strictObject({ target: FullRef, targetOid: ObjectId, rows: z.array(MergedRow).max(limits.MERGED_BATCH_ROWS) }).meta({ title: "MergedBranchesPlan" });
+// Feature 017 data-model §4: `upstream` is the `%(upstream)` value, empty for none. `remote` and `merge` are Git's last values. `remoteMissing`: `git remote` does not list `remote`.
+const UpstreamPlan = z
+  .strictObject({ branch: FullRef, upstream: z.string(), remote: z.string().nullable(), merge: z.string().nullable(), remoteMissing: z.boolean(), chosen: FullRef.nullable() })
+  .refine((p) => !p.remoteMissing || p.remote !== null)
+  .meta({ title: "UpstreamPlan" });
 // Feature 008 data-model §7: a revert review refuses with UNSUPPORTED_COMPARISON and a support or line reason, or with UNSUPPORTED_HUNK_PROFILE
 // and an eligibility reason and its remedy. The service never gives `several-hunks` (`line-patch.ts`).
 const UNAVAILABLE: readonly string[] = WORKBENCH_UNAVAILABLE_REASONS;
@@ -2021,6 +2077,14 @@ export const ReviewWorkbenchResult = z
         .meta({ title: "CreateTagReviewed" }),
       reviewed("cherry-pick", pickPlan("CherryPickPlan"), "CherryPickReviewed"),
       reviewed("revert-commit", pickPlan("RevertCommitPlan"), "RevertCommitReviewed"),
+      // Feature 017 contract Δ1: the open merged review and the open upstream review give the plan with no token.
+      reviewed("delete-tag", DeleteTagPlan, "DeleteTagReviewed"),
+      z.strictObject({ action: z.literal("delete-merged-branches"), plan: MergedBranchesPlan, workbenchToken: Identifier.optional() }).meta({ title: "DeleteMergedBranchesReviewed" }),
+      z
+        .strictObject({ action: z.literal("set-upstream"), plan: UpstreamPlan, workbenchToken: Identifier.optional() })
+        .refine((r) => (r.workbenchToken === undefined) === (r.plan?.chosen === null))
+        .meta({ title: "SetUpstreamReviewed" }),
+      reviewed("unset-upstream", UpstreamPlan, "UnsetUpstreamReviewed"),
       reviewed("history-revert-files", HistoryRevertFilesPlan, "HistoryRevertFilesReviewed"),
       reviewed("history-reset-files", HistoryResetFilesPlan, "HistoryResetFilesReviewed"),
       reviewed("history-revert-lines", HistoryRevertLinesPlan, "HistoryRevertLinesReviewed"),
@@ -2254,6 +2318,7 @@ const HISTORY_REVERT_ACTIONS = [
 ] as const;
 const PICK_ACTIONS = ["cherry-pick", "revert-commit"] as const;
 const STASH_ACTIONS = ["stash-push", "stash-apply", "stash-pop", "stash-drop", "stash-branch"] as const;
+const UPSTREAM_ACTIONS = ["set-upstream", "unset-upstream"] as const;
 // Feature 015 contract Δ9: Apply never removes the entry, so it gives `kept` and never `dropped`.
 const STASH_APPLY_STATES = ["kept", ...STASH_KEPT_REASONS.map((reason) => `kept-${reason}` as const)] as const;
 const StashState = z.strictObject({ oid: ObjectId, state: z.enum(STASH_STATES) }).meta({ title: "StashState" });
@@ -2299,6 +2364,10 @@ const RUN_ACTIONS = [
   "rename-file",
   "stop-tracking",
   ...STASH_ACTIONS,
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  ...UPSTREAM_ACTIONS,
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2321,6 +2390,7 @@ const STALE_ACTIONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((action) => [action, "stash-changed"])),
+  "delete-tag": "tag-changed",
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
@@ -2452,6 +2522,18 @@ export const RunWorkbenchResult = z
     z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
+    // Feature 017 data-model §1, §3, and §4, from the fresh reads.
+    z.strictObject({ action: z.literal("delete-tag"), head: Head, refs: RefChanges, outputTail: OutputTail.optional() }).meta({ title: "DeleteTagRun" }),
+    z
+      .strictObject({
+        action: z.literal("delete-merged-branches"),
+        deleted: z.array(FullRef).max(limits.MERGED_BATCH_ROWS),
+        failed: z.strictObject({ ref: FullRef, reason: z.enum(["moved", "step-failed"]) }).meta({ title: "MergedFailed" }).nullable(),
+        untouched: z.array(FullRef).max(limits.MERGED_BATCH_ROWS),
+        outputTail: OutputTail.optional(),
+      })
+      .meta({ title: "DeleteMergedBranchesRun" }),
+    z.strictObject({ action: z.enum(UPSTREAM_ACTIONS), branch: FullRef, upstream: z.string(), outputTail: OutputTail.optional() }).meta({ title: "UpstreamRun" }),
     // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries exactly one of the `fileMove` refusal,
     // its HRESULT, the POSIX code of the WSL move script, and the 001 code of a generic shell refusal. An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
     z
@@ -2494,7 +2576,7 @@ export const RunWorkbenchResult = z
       .meta({ title: "StashBranchRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS, "delete-tag"]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),

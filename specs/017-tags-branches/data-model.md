@@ -39,9 +39,11 @@ Refusals: `several-push-urls`, `mirror`, `remote-helper`, `UNKNOWN_TARGET` (011)
 | targetOid | ObjectId | `rev-parse --verify --quiet` |
 | rows | Row[] ≤ `MERGED_BATCH_ROWS` | `for-each-ref --merged=<targetOid> refs/heads/` |
 
-Row: `{ ref, oid, upstream: ref | null, available: boolean, reason: "held-elsewhere" | null, checked: boolean, note: "default-branch" | null }`.
+Row: `{ ref, oid, available: boolean, reason, worktree: string | null, checked: boolean, defaultOf: remote | null }`. `available` is true exactly when `reason` is null.
 
-Run result: `{ deleted: ref[], failed: { ref, reason } | null, untouched: ref[] }`.
+Row reasons: `other-worktree` and `head-unresolved` (004 worktree check), `config-in-include` (an included file sets a `branch.<name>` key, 004 rule), and `invalid-name` (the ref or its remote name is no valid UTF-8). `defaultOf` names the remote whose `HEAD` names the upstream of the row.
+
+Run result: `{ deleted: ref[], failed: { ref, reason: "moved" | "step-failed" } | null, untouched: ref[] }`. The fresh read gives the lists. A section step that fails after its ref delete puts the ref in `deleted` and in `failed` with `step-failed`.
 
 State: open → reviewed → running → done. Done is reached after the last row or the first failure.
 
@@ -51,11 +53,12 @@ State: open → reviewed → running → done. Done is reached after the last ro
 |---|---|---|
 | branch | `refs/heads/<name>` | payload |
 | upstream | ref \| "" | `for-each-ref --format=%(upstream)` |
-| rawRemote, rawMerge | string[] | `config --get-all -z` |
-| choices | ref[] | remote-tracking refs that exactly one fetch refspec maps |
+| rawRemote, rawMerge | string[] | the trust listing (`config list --show-scope --show-origin -z`) |
 | chosen | ref \| null | payload (set only) |
 
-A change of `upstream`, `rawRemote`, or `rawMerge` before the step gives `STALE_REVIEW`.
+The plan shows `upstream`, the last `remote` and `merge` values, `remoteMissing` (`git remote` does not list `remote`), and `chosen`. The panel takes the remote-tracking refs from its ref listing.
+
+A change of `upstream`, `rawRemote`, or `rawMerge` before the step gives `STALE_REVIEW`. A key of the two names outside the local file refuses both actions with `config-in-include` (research.md P7).
 
 ## 5. Pick set (widened `cherry-pick`)
 
@@ -74,5 +77,5 @@ Refusals: `merge-in-selection`, `already-on-branch` (with the commit ID), `limit
 
 ## 7. New reasons and limits
 
-- Reasons: `merge-in-selection`, `tag-changed`, `remote-tag-differs`, `remote-tag-absent`, `no-remote-choice`.
+- Reasons: see contracts/operations.md Δ6.
 - Limits: `MERGED_BATCH_ROWS` = 1,000, `PICK_COMMITS` = 100.

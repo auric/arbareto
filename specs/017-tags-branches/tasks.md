@@ -25,7 +25,7 @@ description: "Task list for feature 017 tags and branch commands"
 - [ ] T003 [P] Write failing Git probe tests P1 to P6 of research.md in tests/git/tags-branches-probes.test.ts. Use disposable repositories and a local bare remote. P2 sets every hook in `core.hooksPath` to write a marker file.
 - [ ] T004 If probe P2 shows a hook run, change plan.md D6 and D9 to trust class `workbench` before T030. Record the result in research.md R4.
 - [ ] T005 [P] Add `MERGED_BATCH_ROWS` = 1000 and `PICK_COMMITS` = 100 to src/contracts/limits.ts.
-- [ ] T006 [P] Add the reasons `merge-in-selection`, `tag-changed`, `remote-tag-differs`, `remote-tag-absent`, `no-remote-choice` to src/contracts/errors.ts.
+- [ ] T006 [P] Add the reasons of contracts/operations.md Δ6 to src/contracts/errors.ts and src/contracts/envelope.ts: `merge-in-selection`, `no-remote-branch`, `no-upstream`, `tag-changed`, `no-remote-choice`, `tag-fetch-refspec`, `remote-tag-differs`, `remote-tag-absent`, and the `MergedRow` reasons `config-in-include` and `invalid-name`.
 - [ ] T007 Add the payloads, plans, and results of contracts/operations.md Δ1 to Δ3 to src/contracts/envelope.ts, src/contracts/channel.ts, and src/contracts/schemas/. `mainline` non-null requires exactly one commit. `commits` holds 1 to 100 IDs without duplicates.
 - [ ] T008 [P] Add valid and invalid payload vectors for each new action in tests/vectors/valid/ and tests/vectors/invalid/, and contract tests in tests/contracts/tags-contract.test.ts.
 - [ ] T009 Add the six started actions and progress phases to src-tauri/src/schema.rs and the `Mutation` names to src-tauri/src/close.rs. Add the trust sentences of plan D9 to src-tauri/src/dialogs.rs `action_sentence`.
@@ -75,7 +75,7 @@ description: "Task list for feature 017 tags and branch commands"
 
 **Independent Test**: each run equals `update-ref -d` of each selected branch with its reviewed object ID on a copy.
 
-- [ ] T026 [P] [US4] Write failing tests in tests/git/merged-batch.test.ts: 100 branches with 60 merged, current branch and target not listed, worktree branch unavailable, default-branch row unchecked (`refs/remotes/origin/HEAD`), no `refs/remotes/origin/HEAD` gives no note, squash-merged branch not listed, target moved (`STALE_REVIEW`, nothing deleted), branch moved mid-run (stop, partial outcome), 1,001 merged branches (`limit`), `branch.<name>` sections removed only for deleted branches, Cancel after branch 3 of 10 (spec FR-039: fresh read gives 3 deleted and 7 untouched, no rollback claim).
+- [ ] T026 [P] [US4] Write failing tests in tests/git/merged-batch.test.ts: 100 branches with 60 merged, current branch and target not listed, worktree branch unavailable, default-branch row unchecked (`refs/remotes/origin/HEAD`), no `refs/remotes/origin/HEAD` gives no note, squash-merged branch not listed, target moved (`STALE_REVIEW`, nothing deleted), checked branch moved to an unmerged commit after the review (`STALE_REVIEW`, nothing deleted), branch moved mid-run (stop, partial outcome), 1,001 merged branches (`limit`), `branch.<name>` sections removed only for deleted branches, Cancel after branch 3 of 10 (spec FR-039: fresh read gives 3 deleted and 7 untouched, no rollback claim).
 - [ ] T027 [US4] Implement plan D5 in src/git-service/merged-branches.ts. Reuse `deleteSteps`, `readWorktrees`, and `heldElsewhere` from src/git-service/branch-ops.ts.
 - [ ] T028 [US4] Control mutation: drop the target check before the first delete. Confirm that T026 turns red. Restore.
 - [ ] T029 [US4] Implement src/frontend/branches/MergedBranchesPanel.tsx and the G20 menu item in src/frontend/branches/BranchActions.tsx, with texts G31 to G36 and G33a to G33c. Depends on T002.
@@ -86,7 +86,7 @@ description: "Task list for feature 017 tags and branch commands"
 
 **Independent Test**: configuration bytes equal Git's own `branch --set-upstream-to` or `--unset-upstream` on a copy.
 
-- [ ] T030 [P] [US5] Write failing tests in tests/git/upstream.test.ts: set, change, remove, remove keeps `pushRemote` and `rebase`, remote-tracking ref that no refspec maps (`no-remote-branch`), branch name that starts with `-`, upstream changed after review (`STALE_REVIEW`), missing remote shows "missing" and allows remove.
+- [ ] T030 [P] [US5] Write failing tests in tests/git/upstream.test.ts: set, change, remove, remove keeps `pushRemote` and `rebase`, remote-tracking ref that no refspec maps (`no-remote-branch`), branch name that starts with `-`, upstream changed after review (`STALE_REVIEW`), missing remote shows "missing" and allows remove, a key in an included file or the global file (`config-in-include`, research P7).
 - [ ] T031 [US5] Implement plan D6 in src/git-service/upstream.ts and the steps in src/git-service/workbench-commands.ts. Reuse the 011 refspec mapping in src/git-service/ref-facts.ts.
 - [ ] T032 [US5] Control mutation: skip the stale read before the step. Confirm that T030 turns red. Restore.
 - [ ] T033 [US5] Implement src/frontend/branches/UpstreamPanel.tsx and the G30 menu item in src/frontend/branches/BranchActions.tsx, with texts G50 to G55. Depends on T002.

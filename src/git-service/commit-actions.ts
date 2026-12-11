@@ -7,13 +7,12 @@
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { tagNameRefusal } from "../contracts/tag-name";
 import { refExists } from "./branch-ops";
-import { batchCommandArgs, isObjectId, isRefName } from "./commands";
+import { isObjectId, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { objectStream } from "./history-view";
 import { stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { lastBool, trackedChanges, trackingRefOf } from "./merge-rebase";
 import { latin1 } from "./read-steps";
-import { revCount, unavailable, type Refused } from "./ref-facts";
+import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
 import type { Head } from "./snapshot";
 import { detachCommit, inTheWayCheck, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
@@ -224,23 +223,6 @@ async function parentsRead(ctx: ObserveContext, commit: string): Promise<Fact<st
   const ids = text.endsWith("\n") ? text.slice(0, -1).split(" ") : null;
   if (ids === null || ids[0] !== commit || !ids.every((id) => isObjectId(id, of))) return { code: "MALFORMED_GIT_OUTPUT" };
   return { value: ids.slice(1) };
-}
-
-// The subject of each parent from `cat-file --batch-command -Z`. Null: the object is above HISTORY_COMMIT_OBJECT_BYTES.
-async function subjectsOf(ctx: ObserveContext, oids: readonly string[]): Promise<Fact<(string | null)[]>> {
-  if (oids.length === 0) return { value: [] };
-  const stream = objectStream(oids, ctx.workspace.objectFormat);
-  const step = await stepOf(ctx, batchCommandArgs(), stream, new TextEncoder().encode(oids.map((oid) => `contents ${oid}\0`).join("")));
-  if (!("exit" in step)) return step;
-  const answers = stream.result();
-  if (answers === "MALFORMED_GIT_OUTPUT") return { code: step.exit.exitCode !== 0 && !stream.limited ? "GIT_FAILED" : "MALFORMED_GIT_OUTPUT" };
-  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const subjects: (string | null)[] = [];
-  for (const answer of answers) {
-    if (answer === "missing") return { code: "OBJECT_MISSING" };
-    subjects.push(answer === "large" ? null : answer.subject);
-  }
-  return { value: subjects };
 }
 
 // git-merge-base(1) `--is-ancestor`: exit 0 true, exit 1 false. Another exit gives GIT_FAILED.

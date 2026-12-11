@@ -32,6 +32,7 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - For a tree, the name is `<commit-oid>:<path>`. The service strips the exact prefix of the OID that it passed plus `:`. A path can hold `:` or LF, so no split on `:` applies. **experiment**
   - `--column`: "the 1-indexed byte-offset of the first match from the start of the matching line" (git-grep.adoc). Git gives no match length. So the view marks the line, not a span. **documented**
   - Without `-I`, a binary match prints the English line "Binary file <name> matches" (`grep.c:1707`), outside the `-z` record form. `-I` removes it. **documented (code)** and **experiment**
+  - On Git 2.56.0.windows.2, `update-index --index-info` drops a name with `:` or LF and still exits 0. `mktree -z` keeps those names, and `git grep <commit>` prints them with exact bytes. Such names reach a Windows user only through commits made elsewhere. **experiment**
   - `color.grep=always` puts escape codes into piped output. `--no-color` removes them. **experiment**
   - `submodule.recurse=true` with `--untracked` makes Git exit 128. `--no-recurse-submodules` removes it. **experiment**
   - `grep.patternType=perl` with `-F` still matches literally: `-F -e 'a.'` found no match. Command-line flags override `grep.patternType`. **experiment**
@@ -68,7 +69,8 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 
 ## R4 Exit status and stderr
 
-- **Decision**: Exit 0 with at least one record gives a result. Exit 1 with no record gives "No matches". Every other exit, and exit 0 with no record or exit 1 with a record, gives `GIT_FAILED`. Non-empty stderr with exit 0 or 1 marks the result as possibly incomplete (FR-016). A stopped or canceled search ignores the exit code.
+- **Decision**: Exit 0 with at least one record gives a result. Exit 1 with no record and empty stderr gives "No matches". Every other combination gives `GIT_FAILED`. Non-empty stderr with exit 0 marks the result as possibly incomplete (FR-016). A stopped or canceled search ignores the exit code.
+- **Rationale for exit 1 with stderr**: `error()` writes to stderr and does not change `ret = !hit`. So exit 1 with stderr can hide an unread file. No Git signal separates the cases, so the service refuses. **documented (code)**
 - **Rationale**:
   - `git-grep.adoc` has no EXIT STATUS section. It defines status only for `-q` ("exit with status 0 when there is a match and with non-zero status when there isn't") and for `--max-count 0`. **documented** (the gap)
   - `builtin/grep.c:1411` at v2.56.0 sets `ret = !hit`. Fatal errors use `die()`, which exits 128. **documented (code)** An unknown option exited 129. **experiment**
@@ -92,6 +94,7 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - A commit match line N is line N of the blob, because `git grep <tree>` reads the raw blob without filters (`--no-textconv`), as 014 FR-026 shows content. **documented** and **experiment** (CRLF kept)
   - A working-tree match line N is line N of the file on disk. Git reads the working file raw. No committed line maps to it when the file has edits or a filter. So Blame is unavailable (FR-023). **documented** (git-grep.adoc: "searching tracked files in the working tree")
   - The stale check compares the kept bytes of the line with the bytes of line N of the current file. This is an exact byte compare, not a guess. **documented** (contract)
+  - The read bytes must equal the no-follow file facts in size and, up to 1 MiB, in SHA-256 digest. The later `lstat` and open do not prove "no link" in parent components. A changed parent between the facts and the read fails this compare. **source** (`history-revert.ts` uses the same compare)
 - **Alternatives considered**:
   - Blame at HEAD with the working line number. Line numbers differ after an edit. Rejected.
   - A `git blame` of the working file (uncommitted lines as the zero OID). It extends 005 for one target. Left as a product question.
@@ -108,3 +111,5 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - Exit 1 for "no match" is defined in the Git source, not in the documentation (R4).
 - Read problems during a search show only as stderr text (R4). The view shows the text and marks the result as possibly incomplete.
 - Git does not promise the per-file output order (R2). The view keeps the received order.
+- The file facts give no digest above 1 MiB. A working file from 1 MiB to 4 MiB gets the size check only (R6).
+- FR-028 check: the shell drains the service stderr and keeps no byte (`src-tauri/src/service.rs`). The service writes no log. Git stderr goes only to the result as `stderrText`, and Git can echo the search text there after a bad `-P` expression. **source**

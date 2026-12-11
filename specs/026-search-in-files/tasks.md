@@ -29,7 +29,7 @@ description: "Task list for the Search in Files feature"
 - Every Git test uses an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`. No test touches a real repository, the user's configuration, or a real distro user's files.
 - Oracle (plan.md D9): Git's own `git grep -z -n --column -I` with the same scope, text, and options, run directly in the fixture. Tests compare path bytes, line, column, and line bytes.
 - A test that asserts a refusal asserts its code and reason, never a message text (spec SC-009).
-- `tests/groups.json` is shared. Only T030 edits it, and it is never `[P]`.
+- `tests/groups.json` is shared, and the groups test fails on an unlisted test file. The implementation task that turns a test file green adds that file. Implementation tasks run one at a time. T030 adds the frontend test files.
 - A probe task has no implementation. It prints `OBSERVATION <task ID>: <probe> <result>` with the Git, Windows, Bun, or distro version.
 - App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder. Packaged runs use an app-folder copy under `%LOCALAPPDATA%`. No task installs, replaces, or uninstalls the installed package. The dry-run `ORIGIN` must name the `ARBARETO_APP_DIR` copy, else the task stops.
 - Every process wait has a timeout. Leftover processes are ended by PID.
@@ -46,13 +46,13 @@ description: "Task list for the Search in Files feature"
 - [ ] T002 After 014 task T004 lands (it appends "Ctrl+Shift+F stays reserved" to 013), append "Superseded in part by 026 (2026-12-10): …" at the end of each line of spec.md "Supersedes", after any other note: 002 Scope Boundaries (content filters) and FR-040; 004 FR-118; 005 FR-053, FR-054, and FR-056; 010 FR-011; 012 FR-022 and FR-045; 013 Scope Boundaries, FR-050, plan D11 `commitFileList` reserved keys, and tasks T050; 014 Scope Boundaries, FR-024, and FR-026; `docs/project-brief.md` "File archaeology" row. Find each line by its FR, section, or task ID first. Each cite is a rule line, never a heading. Depends on T001.
 - [ ] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
 - [ ] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
-- [ ] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005, and the approval with its date in research.md. Depends on T001. Blocks T006 and every measurement.
+- [ ] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005. Record the approval with its date in research.md. Depends on T001. Blocks every measurement.
 
 ---
 
 ## Phase 2: WP1 — contracts, parser, probe, and argv
 
-**Agent**: implementer. Depends on T005.
+**Agent**: implementer. T005 gates only the measurements (T039) and the T100K timing, not WP1.
 
 ### Probes (write first)
 
@@ -63,7 +63,7 @@ description: "Task list for the Search in Files feature"
 ### Tests (write first)
 
 - [ ] T006 [P] Write failing tests in `tests/contracts/file-search.test.ts` for the `searchFiles` and `readWorkingFile` schemas of data-model §1, §3, and §6: the text bounds and refusal reasons (empty, 1,025 bytes, LF, CR, NUL, backslash-E in fixed mode, backslash-E allowed in regex mode), `includeUntracked` with a commit scope, the `probeOnly` form, and unknown fields.
-- [ ] T008 [P] Write failing parser vectors under `tests/vectors/` and `tests/git/grep-parser.test.ts` (plan.md D2): paths with `:`, LF, leading `-`, and spaces; CRLF; NUL inside a line; a 70,000-byte line cut at 1,024 with `shortened`; each field split across frames; a wrong `<oid>:` prefix, a zero line, a non-decimal column, and a stream that ends inside a record give `MALFORMED_GIT_OUTPUT`.
+- [ ] T008 [P] Write failing parser vectors in `tests/git/grep-parser.test.ts` (plan.md D2): paths with `:`, LF, leading `-`, and spaces; CRLF; NUL inside a line; a 70,000-byte line cut at 1,024 with `shortened`; each field split across frames; a wrong `<oid>:` prefix, a zero line, a non-decimal column, and a stream that ends inside a record give `MALFORMED_GIT_OUTPUT`.
 - [ ] T012 [P] Write failing tests in `tests/git/grep-probe.test.ts`: the probe stream imports into an empty bare repository; each fixed case and the regex case gives its contract record; a doctored expected record turns the probe to `fail`; the probe folder is gone afterwards.
 - [ ] T015 [P] Write failing tests in `tests/git/grep-args.test.ts` for `grepArgs` (plan.md D1): the exact argv for each scope, mode, and option; `-e` before the text; the full OID; `LC_ALL=C.UTF-8`. Add the hostile configuration fixture of plan.md D9 item 3 and compare its results with a clean fixture. Add a `core.fsmonitor` canary, a `filter.<x>.clean` and `smudge` canary, and a `diff.<x>.textconv` canary for both scopes: no canary runs after the trust approval path refuses, and the textconv canary never runs (spec FR-006).
 
@@ -84,7 +84,7 @@ description: "Task list for the Search in Files feature"
 
 - [ ] T017 [P] [US1] [US2] [US4] Write failing oracle tests in `tests/git/file-search.test.ts` (spec SC-001, SC-002), and build fixture T100K for plan.md B2 and B3: commit search; working tree with changed, staged, deleted, untracked, and ignored files, with and without `--untracked`; a submodule; special paths; binary files; CRLF; long lines; the case fixture; regex mode; no match.
 - [ ] T018 [P] Write failing tests in `tests/git/file-search-bounds.test.ts` (spec FR-014, FR-019, SC-004): 10,001 matches, 65 MiB of output, a result over 8 MiB with long paths, Cancel, and the deadline. Each checks the kept count, the reason, and no Git process 5 s later.
-- [ ] T019 [P] Write failing tests in `tests/git/file-search-outcome.test.ts` (spec FR-015, FR-016, research R4): each outcome row, stderr with exit 0 and 1, stderr above 4 KiB, an invalid regex with exit 128, the probe refusals, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, the working-tree search in an untrusted repository with `core.fsmonitor` set (refused before Git starts), and service logs that hold no search text, line text, or file content (spec FR-028).
+- [ ] T019 [P] Write failing tests in `tests/git/file-search-outcome.test.ts` (spec FR-015, FR-016, research R4): each outcome row, stderr with exit 0, stderr with exit 1 and no record (`GIT_FAILED`), stderr above 4 KiB, an invalid regex with exit 128, the probe refusals, `REPOSITORY_CHANGED`, `UNKNOWN_TARGET`, the working-tree search in an untrusted repository with `core.fsmonitor` set (refused before Git starts), and service logs that hold no search text, line text, or file content (spec FR-028).
 - [ ] T021 [P] [US3] Write failing tests in `tests/git/working-file.test.ts` (contract Δ2): `same`, `changed`, `beyond`, a shortened line, a link, a path through a linked folder or a junction, a missing file, a path outside the work tree, a file above 4 MiB, and above 100,000 lines.
 
 ### Implementation
@@ -97,7 +97,7 @@ description: "Task list for the Search in Files feature"
 
 ## Phase 4: WP3 — Rust shell
 
-- [ ] T024 Add command wrappers for `searchFiles` and `readWorkingFile` in `src-tauri/src/` on the 014 `readTree` pattern, and regenerate the schema export. `Local: Rust`. Depends on T007.
+- [ ] T024 Add command wrappers for `searchFiles` and `readWorkingFile` in `src-tauri/src/` on the 014 `readTree` pattern, and regenerate the schema export. Add the `grepProbe` WSL script to the shell script allow-list (plan.md D4). `Local: Rust`. Depends on T007.
 
 ---
 
@@ -163,7 +163,7 @@ description: "Task list for the Search in Files feature"
 ## Dependencies and parallel work
 
 - WP0 → WP1 → WP2 → WP3 → WP4 → WP5 → WP6 → WP8. WP7 runs after WP2 and before WP8.
-- T004 (mockup) gates every UI task (T025 to T034). T005 (budgets) gates WP1 and every measurement.
+- T004 (mockup) gates every UI task (T025 to T034). T005 (budgets) gates every measurement.
 - Inside each "Tests" group, `[P]` tasks run in parallel. Implementation tasks run one at a time.
 
 ## Requirement coverage

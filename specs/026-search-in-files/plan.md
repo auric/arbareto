@@ -32,7 +32,7 @@ Four facts drive the design (research R2 to R4):
 
 **Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
 
-**Performance Goals**: The budgets in "Budgets". The user approves them before any implementation task (task T005, constitution VII).
+**Performance Goals**: The budgets in "Budgets". The user approves them before any measurement (task T005, constitution VII).
 
 **Constraints**: No 026 step writes a file, changes a ref, or runs a repository program. The renderer sends a scope, text, and flags that the service validates. No search text, line text, or file content enters a log (spec FR-028).
 
@@ -52,7 +52,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | IV. Real Git verification | Every story test compares with Git's own `git grep -z -n --column -I` in real disposable repositories (D8). | Pass |
 | V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Pass |
 | VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution 4.1.0 VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. | Open until T035 to T037 |
-| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 wait for the user (T005) before any implementation task. | Open until T005 |
+| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 wait for the user (T005) before any measurement. | Open until T005 |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/026-search-in-files`. The contract lists only deltas. Earlier specs get "Superseded in part by 026" notes (T002). | Pass |
 
@@ -112,7 +112,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 - Commit scope: the name must start with the exact bytes `<oid>:`. Else `MALFORMED_GIT_OUTPUT`.
 - A record whose path equals the path of the previous record joins its group. Another path starts a group.
 - Line bytes above 1,024 are dropped while the parser still reads to LF. `shortened` records the cut.
-- Unit vectors under `tests/vectors/` (valid and invalid record sets): paths with `:`, LF, `-`, and spaces; CRLF; NUL inside a line; a line of 70,000 bytes; a split of each field across frames.
+- Unit vectors in `tests/git/grep-parser.test.ts` (valid and invalid record sets): paths with `:`, LF, `-`, and spaces; CRLF; NUL inside a line; a line of 70,000 bytes; a split of each field across frames.
 
 ### D3 Outcome, bounds, and Cancel (spec FR-014 to FR-019)
 
@@ -124,7 +124,8 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 ### D4 Grep probe (spec FR-009)
 
 - `src/contracts/grep-probe.ts` holds the fast-import stream (one commit, one file) and the expected records, as `matching-probe.ts` does. The service runs the probe in a session folder, then removes it (002 R4 `fs.rm`).
-- Fixed fail: every search refuses with `SEARCH_MATCHING_UNAVAILABLE`. Regex fail: the regex toggle shows unavailable; a regex request refuses with `SEARCH_REGEX_UNAVAILABLE`.
+- Fixed fail: every search refuses with `SEARCH_UNSUPPORTED` reason `matching`. Regex fail: the regex toggle is unavailable. A regex request refuses with `SEARCH_UNSUPPORTED` reason `regex`.
+- WSL: the probe runs through a `grepProbe` shell script, as the 002 `matchingProbe` script does (T024). Until that script exists, a WSL search refuses with `SEARCH_UNSUPPORTED` reason `matching`.
 - The view asks for the probe result when it opens, through `searchFiles` with `probeOnly: true` (contract Δ3). The answer is data-model §5.
 
 ### D5 Targets (spec FR-020 to FR-025)
@@ -139,7 +140,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 
 ### D6 Rust shell
 
-- Two command wrappers for `searchFiles` and `readWorkingFile`, on the pattern of the 014 `readTree` wrapper. No other shell change.
+- Two command wrappers for `searchFiles` and `readWorkingFile`, on the pattern of the 014 `readTree` wrapper. The `grepProbe` WSL script joins the shell script allow-list (D4). No other shell change.
 
 ### D7 Texts (proposals, pending T004)
 
@@ -221,7 +222,7 @@ Task T002 appends the Supersedes notes of spec.md to 002, 005, 013, 014, and the
 
 ## Budgets
 
-Proposed values. The user approves or changes them in T005, before any implementation task (constitution VII). CPU and memory follow the 002 rule (014 plan "Budgets").
+Proposed values. The user approves or changes them in T005, before any measurement (constitution VII). CPU and memory follow the 002 rule (014 plan "Budgets").
 
 | ID | Budget | Proposed value |
 | --- | --- | --- |

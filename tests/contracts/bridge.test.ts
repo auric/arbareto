@@ -96,6 +96,9 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   // Feature 014 contract Δ1.
   readTree: (b) => b.readTree(gen(), { viewId: id(), oid: "0123456789abcdef0123456789abcdef01234567", reveal: "src/a.ts" }),
   readTreeFile: (b) => b.readTreeFile(gen(), { treeId: id(), folderId: id(), record: 3 }),
+  // Feature 026 contract Δ1, Δ2.
+  searchFiles: (b) => b.searchFiles(gen(), { scope: { kind: "workingTree" }, text: "x", mode: "regex", matchCase: true, includeUntracked: true }),
+  readWorkingFile: (b) => b.readWorkingFile(gen(), { pathBytes: "YS50eHQ=", line: 1, expectedLineBytes: "eA==", shortened: false }),
   // Feature 006 contract Δ1.
   listDictionaries: (b) => b.listDictionaries(),
   readDictionary: (b) => b.readDictionary({ language: "uk", file: "index.dic", offset: 1_048_576 }),

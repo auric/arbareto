@@ -201,7 +201,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-007**: Fixed mode MUST match literal text. "Match case" off MUST add `-i`. Case folding MUST follow 002 FR-023: "є" matches "Є", "ß" matches "ẞ", and "ß" does not match "SS". The grep probe (FR-009) verifies these cases.
 - **FR-008**: "Regular expression" MUST use Perl-compatible expressions (`-P`). It MUST NOT fall back to another flavor.
 - **FR-009**: A grep probe MUST run once per Git installation per service session, before the first search. It MUST check the FR-007 cases in fixed mode and one non-ASCII case in regex mode. A failed fixed case MUST refuse every search with a typed reason. A failed regex case MUST make only "Regular expression" unavailable.
-- **FR-010**: The text MUST hold 1 to 1,024 bytes in UTF-8. A line break or a NUL MUST get a typed refusal that names the character (002 FR-026, FR-028). In fixed mode, a backslash followed by "E" MUST also get the 002 FR-028 refusal. No Git process MUST start after a refusal.
+- **FR-010**: The text MUST hold 1 to 1,024 bytes in UTF-8. A line break or a NUL MUST get a typed refusal that names the character (002 FR-026, FR-028). In fixed mode, a backslash followed by "E" MUST also get the 002 FR-028 refusal. This refusal also applies with "Match case" on. Git quotes the text with `\Q...\E` only for `-F -i` with non-ASCII text. The refusal is stricter than needed but safe. No Git process MUST start after a refusal.
 - **FR-011**: The search MUST start only at Enter or at the Search button. A pause in typing MUST NOT start a search.
 
 **Results**
@@ -209,8 +209,8 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-012**: Each match MUST come from one exact record of the NUL-separated Git output: path, line number, column, and line bytes (research R2). A record that does not parse MUST fail the search with `MALFORMED_GIT_OUTPUT`.
 - **FR-013**: The results MUST show one group per file, in Git's output order. Each group heading MUST show the path and the match count. Each match row MUST show "<line>:<column>" and the line text. The column is Git's 1-based byte offset of the first match in the line.
 - **FR-014**: The service MUST stop Git at 10,000 matches, at 64 MiB of Git output, or when the encoded result reaches 8 MiB. It MUST keep at most 1,024 bytes of each line. A stopped result MUST state its limit: "Search stopped at 10,000 matches.", "Search stopped at 64 MiB of Git output.", or "Search stopped at the result size limit." It MUST keep the matches before the limit and MUST never show as complete.
-- **FR-015**: The result outcome MUST follow research R4: exit 0 with at least one record is a result, exit 1 with no record is "No matches", any other exit or combination is `GIT_FAILED` with Git's stderr shown as plain text.
-- **FR-016**: When Git writes to stderr and exits 0 or 1, the result MUST state "Git reported problems. The result can be incomplete." It MUST show the stderr text as plain text, at most 4 KiB. Arbareto MUST NOT classify that text.
+- **FR-015**: The result outcome MUST follow research R4. Exit 0 with at least one record is a result. Exit 1 with no record and empty stderr is "No matches". Any other exit or combination is `GIT_FAILED`, with Git's stderr as plain text.
+- **FR-016**: When Git writes to stderr and exits 0 with records, the result MUST state "Git reported problems. The result can be incomplete." It MUST show the stderr text as plain text, at most 4 KiB. Arbareto MUST NOT classify that text.
 - **FR-017**: The service MUST return the result once, after Git ends or a bound stops it. While the search runs, the view MUST show "Searching…" and Cancel, and no result. The summary MUST show the match count, the file count, the scope, and "Binary files are not searched."
 - **FR-018**: The results list MUST be one Tab stop with roving focus. Arrow keys, Home, and End MUST move the focus. Right and Left MUST expand and collapse a group. While the search view shows, F3 and Shift+F3 MUST move to the next and previous match row, also from the text field (002 FR-040). Ctrl+F MUST focus the text field. Ctrl+Shift+B and Ctrl+Shift+H MUST keep their History meaning; the hidden History list updates.
 - **FR-019**: Each search MUST support Cancel and a deadline. Cancel MUST end the Git process tree. A canceled search MUST show "Search canceled." and no partial result.
@@ -247,7 +247,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **SC-002**: The case fixture agrees with FR-007 on Windows and on `Ubuntu-26.04`: "Виправлення" in lower and upper case, the pairs є/Є, і/І, ї/Ї, ґ/Ґ, and ß against ẞ and "SS". Characters outside the probe stay unverified.
 - **SC-003**: Every refused text of FR-010 refuses before any Git process starts. A fixed search for `a\Eb` never runs.
 - **SC-004**: In the 10,001-match fixture, the result keeps exactly 10,000 matches, states the limit, and no Git process remains 5 s later.
-- **SC-005**: The user approves the plan.md budgets B1 to B7 before any implementation task (tasks.md T005). The packaged runs meet the approved values.
+- **SC-005**: The user approves the plan.md budgets B1 to B7 before any measurement (tasks.md T005). The packaged runs meet the approved values.
 - **SC-006**: Keyboard-only users complete User Stories 1 to 4. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1.
 - **SC-007**: Every match target of FR-021 to FR-024 opens the content, blame line, or diff line that the Git oracle gives for that match.
 - **SC-008**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own `git grep` inside the distro.

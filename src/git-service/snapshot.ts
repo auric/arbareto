@@ -120,7 +120,7 @@ type FileIdentity = Pick<BigIntStats, "dev" | "ino">;
 // Opens a regular file without following a final link. O_NONBLOCK keeps a file replaced by a FIFO from blocking the open.
 // Bun on Windows defines neither flag, so the open follows a final reparse point. `expected` then detects a swapped path.
 // `no-identity`: a sentinel `ino` on either side makes the compare prove nothing (contract §6). It never retries.
-async function openRegular(path: string | Buffer, expected?: FileIdentity) {
+export async function openRegular(path: string | Buffer, expected?: FileIdentity) {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   const stat = await handle.stat({ bigint: true });
   if (!stat.isFile()) {

@@ -2509,7 +2509,9 @@
             "saveFiles",
             "readTree",
             "readTreeFile",
-            "readStashes"
+            "readStashes",
+            "searchFiles",
+            "readWorkingFile"
           ]
         },
         "state": {

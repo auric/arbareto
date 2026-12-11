@@ -54,6 +54,8 @@ import {
   ReadTrustResult,
   ReadWorkspaceResult,
   ReadWorktreesResult,
+  ReadWorkingFileResult,
+  SearchFilesResult,
   RecentRepositoriesResult,
   RegistrationResult,
   RemoveDictionaryResult,
@@ -144,6 +146,9 @@ export const EXPORTED = {
   // Feature 014 contract Δ3 and Δ10.
   "read-tree-result": ReadTreeResult,
   "read-tree-file-result": ReadTreeFileResult,
+  // Feature 026 contract Δ1 and Δ2.
+  "search-files-result": SearchFilesResult,
+  "read-working-file-result": ReadWorkingFileResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,

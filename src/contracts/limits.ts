@@ -243,3 +243,10 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 026 data-model §4. The text bound is FILTER_TEXT_BYTES (002 FR-026). The working-file bounds are BLAME_FILE_BYTES and BLAME_FILE_LINES (014 FR-026).
+export const SEARCH_MATCHES = 10_000;
+export const SEARCH_OUTPUT_BYTES = 64 * MIB;
+export const SEARCH_LINE_BYTES = 1024;
+export const SEARCH_STDERR_BYTES = 4 * KIB;
+// The encoded `groups` array of one `searchFiles` result.
+export const SEARCH_RESULT_BYTES = COMMIT_CHANGES_RESULT_BYTES;

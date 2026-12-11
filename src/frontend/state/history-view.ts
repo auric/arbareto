@@ -792,7 +792,7 @@ export function groupAt(blame: Pick<Blame, "groups">, line: number): Blame["grou
 }
 
 /** The 001 latest-wins rule of one read kind: a new read supersedes the older one, cancels it, and its response shows nothing. */
-function latestRead(cancel: InspectionBridge["cancel"]) {
+export function latestRead(cancel: InspectionBridge["cancel"]) {
   type Read = { operationId: string | null; dropped: boolean; stop: boolean };
   let current: Read | null = null;
   const end = (read: Read) => {

@@ -90,7 +90,7 @@ function limitText(reason: string): string {
 }
 
 /** Contract Δ9 `UNSUPPORTED_FILTER_TEXT`: the reason names the found character. */
-function refusedText(search: SearchState): string {
+export function refusedText(search: Pick<SearchState, "code" | "reason" | "found" | "remedy">): string {
   if (search.code === "UNSUPPORTED_FILTER_TEXT") {
     // `filter-text.ts`: reason `length` with a found character is text that is not well-formed. Without one, it is the byte bound.
     const what =

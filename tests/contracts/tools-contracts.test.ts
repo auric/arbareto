@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// T011 (part): the feature 018 schemas of contract Δ1 `readCommandLog` and `clearCommandLog`, Δ4 `checkUpdate`, and Δ6 `http.proxy` (data-model §1, §4).
+// T011 (part): the feature 018 schemas of contract Δ1 `readCommandLog` and `clearCommandLog`, Δ3 `saveTextFile`, Δ4 `checkUpdate`, and Δ6 `http.proxy` (data-model §1, §4).
+// T018 (operation part): the service answers `readCommandLog` and `clearCommandLog` from its command log.
 // Control mutation: widen the `version` pattern to allow a leading zero. The leading-zero cases turn red.
+// Control mutation (T018): the `readCommandLog` handler reads with `after` 0. The "after" case turns red.
+// Control mutation (T018): the `clearCommandLog` handler skips `clear()`. The "clear" case turns red.
 
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
@@ -10,6 +13,7 @@ import { printOrigin } from "../origin";
 import * as log from "../../src/contracts/command-log";
 import { ReadGitSettingsResult, validateRequest } from "../../src/contracts/envelope";
 import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
+import { createCommandLog, type CommandLog } from "../../src/git-service/command-log";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 import type { UpdateFetch } from "../../src/git-service/update-check";
 import { WORKBENCH_UNAVAILABLE_REASONS } from "../../src/contracts/errors";
@@ -19,6 +23,7 @@ printOrigin("../../src/contracts/command-log.ts", import.meta.dir);
 printOrigin("../../src/contracts/update-check.ts", import.meta.dir);
 printOrigin("../../src/contracts/envelope.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
+printOrigin("../../src/git-service/command-log.ts", import.meta.dir);
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
 const check = (overrides: Record<string, unknown>) => ok(update.CheckUpdateRequest, { owner: "auric", repository: "arbareto", version: "0.1.6", preview: true, ...overrides });
@@ -183,5 +188,102 @@ describe("Δ3 and Δ4 update operations", () => {
     expect(urls).toEqual([]);
     expect(await ask(FACTS)).toMatchObject({ state: "succeeded", result: { result: "available", version: "0.1.8" } });
     expect(urls).toEqual(["https://api.github.com/repos/auric/arbareto/releases"]);
+  });
+});
+
+// T011 (Δ3 part) and T018: contract Δ1 and Δ3 registration, the 8 MiB `saveTextFile` bound, and the service answers.
+describe("Δ1 and Δ3 command log operations", () => {
+  const envelope = (operation: string, payload: unknown) => ({ version: 1, sessionId: crypto.randomUUID(), requestId: crypto.randomUUID(), operation, payload });
+  const save = (text: string, suggestedName = log.SAVE_TEXT_FILE_NAME) => validateRequest(envelope("saveTextFile", { text, suggestedName }), "renderer");
+
+  test("the service gets readCommandLog and clearCommandLog, and only the shell gets saveTextFile", () => {
+    expect(OPERATIONS).toEqual(expect.arrayContaining(["readCommandLog", "clearCommandLog", "saveTextFile"]));
+    expect(SHELL_ONLY).toContain("saveTextFile");
+    for (const operation of ["readCommandLog", "clearCommandLog"]) expect(SHELL_ONLY).not.toContain(operation);
+    expect(validateRequest(envelope("readCommandLog", { after: 3 }), "service").ok).toBe(true);
+    expect(validateRequest(envelope("clearCommandLog", {}), "service").ok).toBe(true);
+    expect(validateRequest(envelope("saveTextFile", { text: "", suggestedName: log.SAVE_TEXT_FILE_NAME }), "service")).toEqual({ ok: false, code: "UNKNOWN_OPERATION" });
+  });
+
+  test("saveTextFile takes at most 8 MiB of UTF-8 bytes and the fixed suggested name only", () => {
+    expect(log.SAVE_TEXT_FILE_BYTES).toBe(8 * 1024 * 1024);
+    expect(ok(log.SaveTextFilePayload, { text: "a".repeat(log.SAVE_TEXT_FILE_BYTES), suggestedName: log.SAVE_TEXT_FILE_NAME })).toBe(true);
+    expect(ok(log.SaveTextFilePayload, { text: "a".repeat(log.SAVE_TEXT_FILE_BYTES + 1), suggestedName: log.SAVE_TEXT_FILE_NAME })).toBe(false);
+    // U+00E9 takes 2 UTF-8 bytes, so half the bound in code points fills it.
+    expect(ok(log.SaveTextFilePayload, { text: "\u00e9".repeat(log.SAVE_TEXT_FILE_BYTES / 2), suggestedName: log.SAVE_TEXT_FILE_NAME })).toBe(true);
+    expect(ok(log.SaveTextFilePayload, { text: "\u00e9".repeat(log.SAVE_TEXT_FILE_BYTES / 2) + "a", suggestedName: log.SAVE_TEXT_FILE_NAME })).toBe(false);
+    expect(save("git status").ok).toBe(true);
+    for (const name of ["other.txt", "", "..\\git-command-log.txt"]) expect(save("git status", name)).toEqual({ ok: false, code: "INVALID_REQUEST" });
+    expect(validateRequest(envelope("saveTextFile", { text: "git status", suggestedName: log.SAVE_TEXT_FILE_NAME, path: "C:\\x.txt" }), "renderer")).toEqual({ ok: false, code: "INVALID_REQUEST" });
+  });
+
+  test("saveTextFile results: saved with a path, canceled, and failed with a Windows error", () => {
+    for (const value of [{ result: "saved", path: "C:\\work\\git-command-log.txt" }, { result: "canceled" }, { result: "failed", code: 5 }, { result: "failed", code: null }]) expect(ok(log.SaveTextFileResult, value)).toBe(true);
+    for (const value of [{ result: "saved" }, { result: "saved", path: "relative.txt" }, { result: "failed" }, { result: "failed", code: "ACCESS_DENIED" }, { result: "canceled", path: "C:\\x" }]) expect(ok(log.SaveTextFileResult, value)).toBe(false);
+  });
+
+  type Answer = { requestId: string | null; state: string; code?: string; result?: unknown };
+  function session(commandLog: CommandLog) {
+    const responses: Answer[] = [];
+    const s = createSession({
+      writer: { write: (frame) => void ("response" in frame && responses.push(frame.response as Answer)), flush: async () => {} },
+      runner: { closeJob: () => {}, release: () => {}, receive: () => false } as unknown as SessionOptions["runner"],
+      fail: () => {},
+      commandLog,
+    });
+    const send = (frame: object) => s.receive({ type: "frame", body: new TextEncoder().encode(JSON.stringify(frame)) });
+    send({
+      kind: "handshake",
+      handshake: { version: 1, restarted: false, platformScope: "other", osBuild: 26200, webView2Version: "140.0.0.0", buildIdentity: { version: "0.1.7", commit: "0".repeat(40), channel: "preview" }, markers: [], unloadedMarkers: 0, damagedMarkers: [], trustRecords: [] },
+    });
+    const sessionId = s.sessionId as string;
+    return async (operation: string, payload: unknown): Promise<Answer> => {
+      const requestId = crypto.randomUUID();
+      send({ kind: "public", request: { version: 1, sessionId, requestId, operation, payload } });
+      const deadline = Date.now() + 5_000;
+      for (;;) {
+        const found = responses.find((r) => r.requestId === requestId && r.state !== "running" && r.state !== "accepted");
+        if (found !== undefined) return found;
+        if (Date.now() > deadline) throw new Error(`no response for ${requestId}`);
+        await Bun.sleep(10);
+      }
+    };
+  }
+  // Three ended records with sequences 1 to 3.
+  function filled(): CommandLog {
+    const commandLog = createCommandLog();
+    for (const args of [["status"], ["log", "-1"], ["fetch", "origin"]]) commandLog.end(commandLog.begin({ arguments: args, environmentPolicy: "read" }, { repository: "C:\\work\\repo", wslDistro: null }), "exited", 0);
+    return commandLog;
+  }
+  const sequences = (answer: Answer) => (answer.result as { records: { sequence: number }[] }).records.map((r) => r.sequence);
+
+  test("readCommandLog answers the records above after, newest first, with firstSequence and lastSequence", async () => {
+    const ask = session(filled());
+    const all = await ask("readCommandLog", { after: 0 });
+    expect(all).toMatchObject({ state: "succeeded", result: { firstSequence: 1, lastSequence: 3 } });
+    expect(log.ReadCommandLogResult.safeParse(all.result).success).toBe(true);
+    expect(sequences(all)).toEqual([3, 2, 1]);
+    expect((all.result as { records: { arguments: string[] }[] }).records[0]!.arguments).toEqual(["fetch", "origin"]);
+    const after = await ask("readCommandLog", { after: 2 });
+    expect(after).toMatchObject({ state: "succeeded", result: { firstSequence: 1, lastSequence: 3 } });
+    expect(sequences(after)).toEqual([3]);
+    expect(sequences(await ask("readCommandLog", { after: 3 }))).toEqual([]);
+    expect(await ask("readCommandLog", { after: -1 })).toMatchObject({ state: "rejected", code: "INVALID_REQUEST" });
+  });
+
+  test("clearCommandLog empties the records and keeps the sequence counter", async () => {
+    const commandLog = filled();
+    const ask = session(commandLog);
+    expect(await ask("clearCommandLog", {})).toMatchObject({ state: "succeeded", result: { cleared: true } });
+    const cleared = await ask("readCommandLog", { after: 0 });
+    expect(cleared).toMatchObject({ state: "succeeded", result: { records: [], firstSequence: 4, lastSequence: 3 } });
+    commandLog.begin({ arguments: ["status"], environmentPolicy: "read" }, { repository: null, wslDistro: null });
+    expect(sequences(await ask("readCommandLog", { after: 0 }))).toEqual([4]);
+    expect(await ask("clearCommandLog", { all: true })).toMatchObject({ state: "rejected", code: "INVALID_REQUEST" });
+  });
+
+  test("an empty log answers no records, firstSequence 1, and lastSequence 0", async () => {
+    const ask = session(createCommandLog());
+    expect(await ask("readCommandLog", { after: 0 })).toMatchObject({ state: "succeeded", result: { records: [], firstSequence: 1, lastSequence: 0 } });
   });
 });

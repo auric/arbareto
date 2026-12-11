@@ -93,6 +93,10 @@ export const OPERATION_NAMES = [
   "checkForUpdate",
   "readUpdateStatus",
   "setUpdateCheck",
+  // Feature 018 contract Δ1 and Δ3.
+  "readCommandLog",
+  "clearCommandLog",
+  "saveTextFile",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -136,6 +140,7 @@ export const SHELL_ONLY: readonly OperationName[] = [
   // Feature 018 contract Δ3.
   "readUpdateStatus",
   "setUpdateCheck",
+  "saveTextFile",
 ];
 
 // Contract §2: UUID-shaped ASCII identifiers.

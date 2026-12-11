@@ -180,6 +180,9 @@ pub fn run() {
             ipc::check_for_update,
             ipc::read_update_status,
             ipc::set_update_check,
+            ipc::read_command_log,
+            ipc::clear_command_log,
+            ipc::save_text_file,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

@@ -1,0 +1,5 @@
+{
+  "schema": "save-text-file-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"result\":\"failed\",\"code\":\"ACCESS_DENIED\"}"
+}

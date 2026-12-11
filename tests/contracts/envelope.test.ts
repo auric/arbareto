@@ -162,6 +162,10 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   checkForUpdate: { renderer: () => ({}), service: () => ({ owner: "auric", repository: "arbareto", version: "0.1.7", preview: true }) },
   readUpdateStatus: { renderer: () => ({}) },
   setUpdateCheck: { renderer: () => ({ enabled: true }) },
+  // Feature 018 contract Δ1 and Δ3: the shell answers saveTextFile itself.
+  readCommandLog: { renderer: () => ({ after: 0 }), service: () => ({ after: 0 }) },
+  clearCommandLog: { renderer: () => ({}), service: () => ({}) },
+  saveTextFile: { renderer: () => ({ text: "git status", suggestedName: "git-command-log.txt" }) },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -274,9 +278,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, and the 3 feature 018 contract Δ3 operations", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, and the 2 feature 018 contract Δ1 command log operations", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(76);
+    expect(OPERATIONS.length).toBe(79);
   });
 
   for (const name of NAMES) {

@@ -16,6 +16,7 @@ import {
   TrustRequest,
   WslRequest,
 } from "./channel";
+import { ReadCommandLogResult, SaveTextFileResult } from "./command-log";
 import {
   ApproveTrustResult,
   ChooseGitResult,
@@ -144,6 +145,9 @@ export const EXPORTED = {
   // Feature 014 contract Δ3 and Δ10.
   "read-tree-result": ReadTreeResult,
   "read-tree-file-result": ReadTreeFileResult,
+  // Feature 018 contract Δ1 and Δ3.
+  "read-command-log-result": ReadCommandLogResult,
+  "save-text-file-result": SaveTextFileResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,

@@ -13,7 +13,7 @@ import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import { RunnerRefusal, type FileToolsRunner, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
 import { createApprovals } from "./approvals";
-import { commandSource, createCommandLog, recordCalls } from "./command-log";
+import { commandSource, createCommandLog, recordCalls, type CommandLog } from "./command-log";
 import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
 import { createCommitChanges } from "./commit-changes";
@@ -126,6 +126,8 @@ export interface SessionOptions {
   revisionsFolder?: string;
   // Test seam only. Production uses REVISION_FILE_BYTES and SAVE_TOTAL_BYTES.
   fileToolLimits?: FileToolsOptions["limits"];
+  // Test seam only. Production creates an empty log per session.
+  commandLog?: CommandLog;
 }
 
 // The outcome forms of the reads that `read-scheduler.ts` runs. `cause` goes only into the session log entry (contract §8).
@@ -150,13 +152,12 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
   return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog() }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
   const log = createSessionLog();
   // Feature 018 plan.md D2: each Git process of this session gives one command record. The lookups read the registrations and the WSL Gits once they exist.
-  const commandLog = createCommandLog();
   let registered: (repositoryId: string) => Workspace | undefined = () => undefined;
   let wslDistroOf: (gitInstallationId: string) => string | undefined = () => undefined;
   runner = recordCalls(
@@ -1391,6 +1392,18 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         // Contract §9 gives no code for a check that throws. STATE_UNKNOWN keeps the operation from staying `running`.
         () => (cancelled() ? registry.apply(operationId, { type: "processes-stopped" }) : registry.apply(operationId, { type: "read-complete", result: "failed", code: "STATE_UNKNOWN" })),
       );
+    },
+    // Feature 018 contract Δ1: the command log is app memory. No Git process runs.
+    readCommandLog: (request) => {
+      const { operationId } = registry.start("readCommandLog", request.requestId);
+      registry.apply(operationId, { type: "valid-read" });
+      registry.apply(operationId, { type: "read-complete", result: "succeeded" }, commandLog.read(request.payload.after));
+    },
+    clearCommandLog: (request) => {
+      const { operationId } = registry.start("clearCommandLog", request.requestId);
+      registry.apply(operationId, { type: "valid-read" });
+      commandLog.clear();
+      registry.apply(operationId, { type: "read-complete", result: "succeeded" }, { cleared: true });
     },
   };
 

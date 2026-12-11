@@ -712,6 +712,11 @@ impl NativeFirst for Service {
             );
         }
         // Feature 018 contract Δ3.
+        if operation == "saveTextFile" {
+            return dialogs::save_text_file(&*self.dialogs, payload)
+                .map(Some)
+                .map_err(Into::into);
+        }
         if operation == "readUpdateStatus" {
             return Ok(Some(self.update.read()));
         }

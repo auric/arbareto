@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 76] = [
+pub const OPERATIONS: [&str; 79] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -109,11 +109,15 @@ pub const OPERATIONS: [&str; 76] = [
     "checkForUpdate",
     "readUpdateStatus",
     "setUpdateCheck",
+    // Feature 018 contract Δ1 and Δ3.
+    "readCommandLog",
+    "clearCommandLog",
+    "saveTextFile",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 27] = [
+const NATIVE_FIRST: [&str; 28] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -148,10 +152,11 @@ const NATIVE_FIRST: [&str; 27] = [
     "checkForUpdate",
     "readUpdateStatus",
     "setUpdateCheck",
+    "saveTextFile",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 15] = [
+const NATIVE_ANSWERS: [&str; 16] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -169,6 +174,7 @@ const NATIVE_ANSWERS: [&str; 15] = [
     // Feature 018 contract Δ3.
     "readUpdateStatus",
     "setUpdateCheck",
+    "saveTextFile",
 ];
 
 /// Feature 004 contract Δ1: the `reviewWorkbench` action whose path the shell binds first.
@@ -1357,6 +1363,33 @@ pub async fn set_update_check(
     call(webview, &ipc, "setUpdateCheck", request.body().clone()).await
 }
 
+#[tauri::command]
+pub async fn read_command_log(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCommandLog", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn clear_command_log(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "clearCommandLog", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn save_text_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "saveTextFile", request.body().clone()).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2209,6 +2242,10 @@ mod tests {
             ),
             ("readUpdateStatus", json!({})),
             ("setUpdateCheck", json!({ "enabled": true })),
+            (
+                "saveTextFile",
+                json!({ "text": "git status", "suggestedName": "git-command-log.txt" }),
+            ),
         ];
         for session in [Some(SESSION_ID.to_string()), None] {
             ipc.set_session(session);
@@ -2226,7 +2263,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 12);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 14);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"
@@ -2414,6 +2451,19 @@ mod tests {
         assert!(OPERATIONS.contains(&"readStashes"));
         assert!(!NATIVE_FIRST.contains(&"readStashes"));
         assert!(!NATIVE_ANSWERS.contains(&"readStashes"));
+    }
+
+    /// Feature 018 contract Δ1 and Δ3: the shell forwards the command log operations and answers `saveTextFile` itself.
+    #[test]
+    fn the_allowlist_holds_the_command_log_operations() {
+        for operation in ["readCommandLog", "clearCommandLog"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
+        assert!(OPERATIONS.contains(&"saveTextFile"));
+        assert!(NATIVE_FIRST.contains(&"saveTextFile"));
+        assert!(NATIVE_ANSWERS.contains(&"saveTextFile"));
     }
 
     #[test]

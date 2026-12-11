@@ -1855,9 +1855,10 @@ mod tests {
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
         // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
+        // Feature 018 T018 adds 2 `native-first-envelope` vectors for `saveTextFile` (contract Δ3).
         assert_eq!(
             checked,
-            if cfg!(windows) { 293 } else { 288 },
+            if cfg!(windows) { 295 } else { 290 },
             "shell-read vectors"
         );
     }

@@ -85,7 +85,10 @@
         "readStashes",
         "checkForUpdate",
         "readUpdateStatus",
-        "setUpdateCheck"
+        "setUpdateCheck",
+        "readCommandLog",
+        "clearCommandLog",
+        "saveTextFile"
       ]
     },
     "state": {

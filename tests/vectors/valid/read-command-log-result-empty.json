@@ -1,0 +1,5 @@
+{
+  "schema": "read-command-log-result",
+  "expected": "valid",
+  "text": "{\"records\":[],\"firstSequence\":4,\"lastSequence\":3}"
+}

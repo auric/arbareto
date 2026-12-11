@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
 import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { ClearCommandLogPayload, ReadCommandLogPayload, SaveTextFilePayload } from "./command-log";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
 import {
   BLAME_UNAVAILABLE_REASONS,
@@ -559,6 +560,11 @@ const OpenReleaseLink = op(
 const CheckForUpdate = op("checkForUpdate", {}, empty());
 const ReadUpdateStatus = op("readUpdateStatus", {}, empty());
 const SetUpdateCheck = op("setUpdateCheck", {}, z.strictObject({ enabled: z.boolean() }));
+// Feature 018 contract Δ1: the session command log has no target.
+const ReadCommandLog = op("readCommandLog", {}, ReadCommandLogPayload);
+const ClearCommandLog = op("clearCommandLog", {}, ClearCommandLogPayload);
+// Feature 018 contract Δ3: the renderer sends no path. The shell shows its Save dialog and writes the text.
+const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 
@@ -692,6 +698,9 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   CheckForUpdate,
   ReadUpdateStatus,
   SetUpdateCheck,
+  ReadCommandLog,
+  ClearCommandLog,
+  SaveTextFile,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -731,6 +740,7 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   CheckForUpdate,
   ReadUpdateStatus,
   SetUpdateCheck,
+  SaveTextFile,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -801,6 +811,9 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadStashes,
   // Feature 018 contract Δ4 and plan.md D8: the shell replaces the empty renderer payload with its build facts.
   op("checkForUpdate", {}, CheckUpdateRequest),
+  // Feature 018 contract Δ1.
+  ReadCommandLog,
+  ClearCommandLog,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 

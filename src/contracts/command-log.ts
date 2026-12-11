@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import { EnvironmentPolicy } from "./channel";
-import { Count } from "./operations";
+import { ChannelPath, Count } from "./operations";
 
 // Spec FR-002: the 001 session log bound (001 contracts/operations.md §5 "Session log entries").
 export const COMMAND_LOG_RECORDS = 1_000;
@@ -44,3 +44,24 @@ export const ReadCommandLogResult = z
   .meta({ title: "ReadCommandLogResult" });
 export const ClearCommandLogPayload = z.strictObject({}).meta({ title: "ClearCommandLogPayload" });
 export const ClearCommandLogResult = z.strictObject({ cleared: z.literal(true) }).meta({ title: "ClearCommandLogResult" });
+
+// Contract Δ3 `saveTextFile`: UTF-8 bytes. zod `max` counts code points, which never exceed UTF-8 bytes, so the refinement checks the byte bound.
+export const SAVE_TEXT_FILE_BYTES = 8 * 1024 * 1024;
+export const SAVE_TEXT_FILE_NAME = "git-command-log.txt";
+export const SaveTextFilePayload = z
+  .strictObject({
+    text: z
+      .string()
+      .max(SAVE_TEXT_FILE_BYTES)
+      .refine((t) => new TextEncoder().encode(t).length <= SAVE_TEXT_FILE_BYTES),
+    suggestedName: z.literal(SAVE_TEXT_FILE_NAME),
+  })
+  .meta({ title: "SaveTextFilePayload" });
+// `failed.code`: the Windows error of the write. Null: the OS error has no code.
+export const SaveTextFileResult = z
+  .discriminatedUnion("result", [
+    z.strictObject({ result: z.literal("saved"), path: ChannelPath }),
+    z.strictObject({ result: z.literal("canceled") }),
+    z.strictObject({ result: z.literal("failed"), code: z.int().nullable() }),
+  ])
+  .meta({ title: "SaveTextFileResult" });

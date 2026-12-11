@@ -1,0 +1,6 @@
+{
+  "schema": "save-text-file-result",
+  "expected": "valid",
+  "platform": "windows",
+  "text": "{\"result\":\"saved\",\"path\":\"C:\\\\work\\\\git-command-log.txt\"}"
+}

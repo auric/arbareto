@@ -1,0 +1,5 @@
+{
+  "schema": "read-command-log-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"records\":[{\"sequence\":2,\"startedAt\":1765000000000,\"repository\":\"C:\\\\work\\\\repo\",\"wslDistro\":null,\"script\":null,\"arguments\":[\"fetch\",\"https://host/r\"],\"hiddenArguments\":0,\"hiddenCharacters\":[0,0],\"policy\":\"remote\",\"end\":\"succeeded\",\"exitCode\":0,\"durationMs\":41}],\"firstSequence\":2,\"lastSequence\":2}"
+}

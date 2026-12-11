@@ -187,6 +187,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     checkForUpdate: (onProgress?: OnProgress) => call("checkForUpdate", {}, {}, onProgress),
     readUpdateStatus: (onProgress?: OnProgress) => call("readUpdateStatus", {}, {}, onProgress),
     setUpdateCheck: (payload: Payload<"setUpdateCheck">, onProgress?: OnProgress) => call("setUpdateCheck", {}, payload, onProgress),
+    // Feature 018 contract Δ1 and Δ3.
+    readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
+    clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
+    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
   };
 }
 

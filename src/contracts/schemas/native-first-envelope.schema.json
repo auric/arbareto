@@ -1396,6 +1396,57 @@
       ],
       "additionalProperties": false,
       "title": "SetUpdateCheckRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "saveTextFile"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 8388608
+            },
+            "suggestedName": {
+              "type": "string",
+              "const": "git-command-log.txt"
+            }
+          },
+          "required": [
+            "text",
+            "suggestedName"
+          ],
+          "additionalProperties": false,
+          "title": "SaveTextFilePayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "SaveTextFileRequest"
     }
   ],
   "title": "NativeFirstEnvelope"

@@ -85,6 +85,9 @@ const COMMANDS: &[&str] = &[
     "check_for_update",
     "read_update_status",
     "set_update_check",
+    "read_command_log",
+    "clear_command_log",
+    "save_text_file",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

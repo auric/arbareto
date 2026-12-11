@@ -31,6 +31,8 @@ The user was not available when the spec was written. The orchestrator chose eac
 User decision 2026-12-11 (late batch). The user approved the recommendation for the one open 018 item. This batch has no 018 mockup and no 018 wording item.
 
 - Q10: Does a Git process end that the service cannot classify show as "Unknown"? → User decision 2026-12-11 (late batch): Yes. The end is the typed state `unknown` with no exit code, never a success. Only the `checkCall` refusal proves that no Git ran, so every other rejected call is `unknown` (FR-001, plan.md D2 and "Texts").
+- Q11: What does About show when an update check ends with no service result (a failed forward, a service exit, a canceled or unknown answer)? → User decision 2026-12-11: "Check failed (NO_RESULT)", never "Not checked". The result is the typed failed state with code `NO_RESULT`.
+- Q12: When does the command log panel read the log? → User decision 2026-12-11: once when it opens, then every 1 second while it is open, and never while it is closed (plan.md D4).
 
 ## User Scenarios & Testing *(mandatory)*
 

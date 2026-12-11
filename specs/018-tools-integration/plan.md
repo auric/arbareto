@@ -96,7 +96,7 @@ contracts/operations.md lists each new operation and process request with its fi
 ### D4 Command log panel (FR-004 to FR-006)
 
 - The View menu gets "Git command log". The panel uses `components/docked-panel.tsx` below the main view, with its own scrollbar and a splitter.
-- The panel reads at open and then every 1 second while open. `after` is the lowest sequence of its `running` rows minus 1, or the last sequence when no row runs. The panel replaces rows by sequence. No read runs while the panel is closed (Default, awaiting the user, 2026-12-10).
+- The panel reads at open and then every 1 second while open. `after` is the lowest sequence of its `running` rows minus 1, or the last sequence when no row runs. The panel replaces rows by sequence. No read runs while the panel is closed (Default 2026-12-10. User decision 2026-12-11: approved as stated.)
 - One Tab stop for the list, roving focus, Enter or Ctrl+C copies the focused row. Buttons: Copy, Copy all, Save as…, Clear, Close.
 - Save as… calls the shell command `saveTextFile` with the text and a suggested name `git-command-log.txt`. The shell opens the native save dialog (`dialogs.rs`) and writes UTF-8 bytes to the chosen path only. Cancel writes nothing.
 
@@ -263,6 +263,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Notice actions: "Release page", "Dismiss"
 - About row label: "Update check"
 - About values: "Not checked", "Up to date", "Version {version} is available", "Check failed ({code})"
+- User decision 2026-12-11: a check without a service result shows "Check failed (NO_RESULT)", never "Not checked".
 - Codes: `NETWORK`, `TIMEOUT`, `REDIRECT`, `HTTP_STATUS {n}`, `TOO_LARGE`, `BAD_RESPONSE`
 
 ## Complexity Tracking

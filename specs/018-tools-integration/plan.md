@@ -124,6 +124,8 @@ contracts/operations.md lists each new operation and process request with its fi
 - After the main window shows, the renderer calls the shell command `checkForUpdate`. The shell returns `skipped { reason: "off" | "local" }` without a service call, or forwards `{ owner, repository, version, preview }` from its build facts (`release_link.rs`, 007 FR-002) to the service operation `checkUpdate`. The shell keeps the result for About.
 - `src/git-service/update-check.ts` takes an injected `fetch` like `dictionaries.ts`. It sends one GET to `https://api.github.com/repos/<owner>/<repository>/releases`, with `redirect: "manual"`, a 10-second abort, and a streamed body read that stops above 1 MiB. It parses JSON with a schema, applies the compare of FR-033, and returns `upToDate`, `available { version }`, or `failed { code }`.
 - Release page: the 007 `openReleaseLink` gets a target `tag` with a version that the shell checks against `^\d+\.\d+\.\d+$`.
+- Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles pattern), not `checkUpdate`. The shell guard and the payload replacement keep the renderer from calling it without the guard.
+- Note 2026-12-11: The 018 update check (`update-check.ts`) is the second network site. It is opt-in and off by default (user decision 2026-12-10).
 
 ### D9 `http.proxy` (FR-021 to FR-023)
 

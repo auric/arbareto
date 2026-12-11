@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 73] = [
+pub const OPERATIONS: [&str; 76] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -105,11 +105,15 @@ pub const OPERATIONS: [&str; 73] = [
     "readTreeFile",
     // Feature 015 contract Δ1.
     "readStashes",
+    // Feature 018 contract Δ3.
+    "checkForUpdate",
+    "readUpdateStatus",
+    "setUpdateCheck",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 24] = [
+const NATIVE_FIRST: [&str; 27] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -140,10 +144,14 @@ const NATIVE_FIRST: [&str; 24] = [
     "openReleaseLink",
     // Feature 013 contract Δ1.
     "saveFiles",
+    // Feature 018 contract Δ3 and plan.md D8: the shell checks the setting and the build before any `checkForUpdate` forward.
+    "checkForUpdate",
+    "readUpdateStatus",
+    "setUpdateCheck",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 13] = [
+const NATIVE_ANSWERS: [&str; 15] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -158,6 +166,9 @@ const NATIVE_ANSWERS: [&str; 13] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 018 contract Δ3.
+    "readUpdateStatus",
+    "setUpdateCheck",
 ];
 
 /// Feature 004 contract Δ1: the `reviewWorkbench` action whose path the shell binds first.
@@ -209,6 +220,8 @@ pub enum Ended {
     Rejected(&'static str),
     /// The renderer gets `failed` with the code and the result (contract §9).
     Failed(&'static str, Value),
+    /// The renderer gets `succeeded` with the result. The shell writes no service frame.
+    Answered(Value),
 }
 
 impl From<&'static str> for Ended {
@@ -424,6 +437,9 @@ impl Ipc {
                     Err(Ended::Failed(code, result)) => {
                         json!({ "requestId": request_id, "state": "failed", "code": code, "result": result })
                     }
+                    Err(Ended::Answered(result)) => {
+                        json!({ "requestId": request_id, "state": "succeeded", "result": result })
+                    }
                 });
             }
             envelope = strict;
@@ -472,6 +488,11 @@ impl Ipc {
                 Err(Ended::Failed(code, result)) => {
                     return answer(
                         json!({ "requestId": request_id, "state": "failed", "code": code, "result": result }),
+                    );
+                }
+                Err(Ended::Answered(result)) => {
+                    return answer(
+                        json!({ "requestId": request_id, "state": "succeeded", "result": result }),
                     );
                 }
                 Ok(None) => {
@@ -1307,6 +1328,33 @@ pub async fn launch_puttygen(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "launchPuttygen", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn check_for_update(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "checkForUpdate", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_update_status(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readUpdateStatus", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_update_check(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setUpdateCheck", request.body().clone()).await
 }
 
 #[cfg(test)]
@@ -2154,6 +2202,13 @@ mod tests {
             ("openLicenceLink", json!({ "language": "en" })),
             // Feature 007 contracts/release.md §5.
             ("openReleaseLink", json!({ "target": "tag-source" })),
+            // Feature 018 contract Δ3.
+            (
+                "openReleaseLink",
+                json!({ "target": "tag", "version": "0.1.8" }),
+            ),
+            ("readUpdateStatus", json!({})),
+            ("setUpdateCheck", json!({ "enabled": true })),
         ];
         for session in [Some(SESSION_ID.to_string()), None] {
             ipc.set_session(session);
@@ -2171,7 +2226,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(*native.prepares.lock().expect("prepares"), 6);
+        assert_eq!(*native.prepares.lock().expect("prepares"), 12);
         assert!(
             native.prepared.lock().expect("prepared").is_empty(),
             "no prepare step"
@@ -2204,6 +2259,63 @@ mod tests {
         assert_eq!(
             frame,
             json!({ "kind": "public", "request": request("importDictionary", native_payload) })
+        );
+    }
+
+    /// Feature 018 T047 and plan.md D8: a `skipped` answer of the native step reaches the renderer without a service frame.
+    #[test]
+    fn check_for_update_answers_skipped_without_a_service_frame() {
+        let skipped = json!({ "result": "skipped", "reason": "off" });
+        let answer = skipped.clone();
+        let (ipc, frames, native) =
+            connected(Box::new(move || Err(Ended::Answered(answer.clone()))));
+        assert_eq!(
+            send(&ipc, &request("checkForUpdate", json!({}))),
+            Outcome::Answer(
+                json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": skipped })
+            )
+        );
+        assert_eq!(
+            *native.prepared.lock().expect("prepared"),
+            vec![("checkForUpdate".to_string(), json!({}))]
+        );
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0);
+    }
+
+    /// Feature 018 contract Δ4 and plan.md D8: the service gets only the payload of the native step.
+    /// A renderer payload with any field fails the schema before the native step.
+    #[test]
+    fn check_for_update_forwards_only_the_shell_payload() {
+        let facts = json!({ "owner": "auric", "repository": "arbareto", "version": "0.1.7", "preview": true });
+        let forwarded = facts.clone();
+        let (ipc, frames, native) = connected(Box::new(move || {
+            Ok(Some(Prepared {
+                payload: forwarded.clone(),
+                path: None,
+            }))
+        }));
+        for payload in [
+            json!({ "owner": "attacker" }),
+            json!({ "owner": "attacker", "repository": "x", "version": "9.9.9", "preview": true }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("checkForUpdate", payload.clone())),
+                rejected("INVALID_REQUEST"),
+                "{payload}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 0);
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(
+            send(&ipc, &request("checkForUpdate", json!({}))),
+            Outcome::Forwarded
+        );
+        let frames = frames.lock().expect("frames");
+        let frame: Value = serde_json::from_str(&frames[0]).expect("frame");
+        assert_eq!(
+            frame,
+            json!({ "kind": "public", "request": request("checkForUpdate", facts) })
         );
     }
 

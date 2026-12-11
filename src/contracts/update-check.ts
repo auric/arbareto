@@ -31,5 +31,15 @@ export const UpdateCheckResult = z
   .meta({ title: "CheckUpdateResult" });
 export type UpdateCheckResult = z.infer<typeof UpdateCheckResult>;
 
+// Data-model §4: the shell keeps one value per application start. `readUpdateStatus` and `checkForUpdate` answer with it.
+export const UpdateStatus = z
+  .union([
+    z.strictObject({ result: z.literal("notChecked") }),
+    z.strictObject({ result: z.literal("skipped"), reason: z.enum(["off", "local"]) }),
+    UpdateCheckResult,
+  ])
+  .meta({ title: "UpdateStatus" });
+export type UpdateStatus = z.infer<typeof UpdateStatus>;
+
 // Data-model §5: an element without these three typed fields is ignored.
 export const ReleaseEntry = z.object({ tag_name: z.string(), draft: z.boolean(), prerelease: z.boolean() });

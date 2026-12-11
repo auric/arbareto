@@ -40,6 +40,7 @@ use crate::settings::{
     SwitchChoice, SyncSettings, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
+use crate::update_check::{self, Step};
 use crate::wsl;
 
 /// tauri-build copies `externalBin` next to the application executable without the target triple (tauri-build lib.rs:140-167).
@@ -98,6 +99,8 @@ pub struct Service {
     closing: AtomicBool,
     /// Set before the main window goes, so `RunEvent::Exit` always sees it.
     relaunch: AtomicBool,
+    /// Feature 018 data-model §4: the update check result of this application start.
+    update: update_check::Status,
 }
 
 impl Service {
@@ -164,6 +167,7 @@ impl Service {
             exits: AtomicU64::new(0),
             closing: AtomicBool::new(false),
             relaunch: AtomicBool::new(false),
+            update: update_check::Status::default(),
         });
         let native: Weak<Service> = Arc::downgrade(&service);
         let native: Weak<dyn NativeFirst> = native;
@@ -673,6 +677,22 @@ impl Host for Arc<Service> {
 impl NativeFirst for Service {
     fn prepare(&self, operation: &str, payload: &Value) -> Result<Option<Prepared>, Ended> {
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
+        // Feature 018 plan.md D8: the setting and the build channel decide before any service call.
+        if operation == "checkForUpdate" {
+            let enabled = lock(&stores.settings).update_check;
+            return match self.update.begin(
+                env!("ARBARETO_RELEASE_CHANNEL"),
+                enabled,
+                env!("CARGO_PKG_REPOSITORY"),
+                env!("CARGO_PKG_VERSION"),
+            )? {
+                Step::Answer(status) => Err(Ended::Answered(status)),
+                Step::Forward(payload) => Ok(Some(Prepared {
+                    payload,
+                    path: None,
+                })),
+            };
+        }
         prepare(
             stores,
             &*self.dialogs,
@@ -698,7 +718,18 @@ impl NativeFirst for Service {
         if operation == "openReleaseLink" {
             return release_link(&links::Shell, env!("ARBARETO_RELEASE_CHANNEL"), payload);
         }
+        // Feature 018 contract Δ3.
+        if operation == "readUpdateStatus" {
+            return Ok(Some(self.update.read()));
+        }
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
+        if operation == "setUpdateCheck" {
+            let enabled = update_check::set(env!("ARBARETO_RELEASE_CHANNEL"), payload)?;
+            let mut settings = lock(&stores.settings);
+            settings.update_check = enabled;
+            let _ = settings::save(&stores.settings_path, &settings);
+            return Ok(Some(json!({ "ok": true })));
+        }
         answer(
             stores,
             &*self.dialogs,
@@ -709,6 +740,10 @@ impl NativeFirst for Service {
     }
 
     fn finish(&self, operation: &str, prepared: &Prepared, response: Value) -> Value {
+        if operation == "checkForUpdate" {
+            self.update.finish(&response);
+            return response;
+        }
         let Some(stores) = self.stores.get() else {
             return response;
         };
@@ -891,13 +926,18 @@ fn release_link(
     payload: &Value,
 ) -> Result<Option<Value>, Ended> {
     let target = payload["target"].as_str().ok_or(INVALID)?;
-    let url = release_link::url(
-        channel,
-        env!("CARGO_PKG_REPOSITORY"),
-        env!("CARGO_PKG_VERSION"),
-        env!("ARBARETO_BUILD_IDENTITY"),
-        target,
-    )?;
+    let url = if target == "tag" {
+        let version = payload["version"].as_str().ok_or(INVALID)?;
+        release_link::tag_url(channel, env!("CARGO_PKG_REPOSITORY"), version)?
+    } else {
+        release_link::url(
+            channel,
+            env!("CARGO_PKG_REPOSITORY"),
+            env!("CARGO_PKG_VERSION"),
+            env!("ARBARETO_BUILD_IDENTITY"),
+            target,
+        )?
+    };
     match links::run(launcher, &url) {
         Some(value) if value > 32 => Ok(Some(json!({}))),
         Some(value) => Err(Ended::Failed(
@@ -3213,6 +3253,20 @@ mod tests {
                 ]
             );
         }
+        // Feature 018 spec FR-034: the `tag` target opens the release page of the checked version.
+        let launcher = Recorder::returning(42);
+        assert_eq!(
+            release_link(
+                &launcher,
+                "preview",
+                &json!({ "target": "tag", "version": "0.1.8" })
+            ),
+            Ok(Some(json!({})))
+        );
+        assert_eq!(
+            launcher.steps()[1],
+            format!("ShellExecuteW {repository}/releases/tag/v0.1.8")
+        );
         for returned in [32, 2, 0] {
             let launcher = Recorder::returning(returned);
             assert_eq!(
@@ -3245,6 +3299,18 @@ mod tests {
             ),
             ("preview", json!({ "target": "other" }), "INVALID_REQUEST"),
             ("preview", json!({}), "INVALID_REQUEST"),
+            // Feature 018 contract Δ3: the `tag` target needs a checked version.
+            (
+                "local",
+                json!({ "target": "tag", "version": "0.1.8" }),
+                "RELEASE_LINK_UNAVAILABLE",
+            ),
+            ("preview", json!({ "target": "tag" }), "INVALID_REQUEST"),
+            (
+                "preview",
+                json!({ "target": "tag", "version": "0.1.8/../../x" }),
+                "INVALID_REQUEST",
+            ),
         ] {
             let launcher = Recorder::returning(42);
             assert_eq!(

@@ -8,13 +8,17 @@ import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { printOrigin } from "../origin";
 import * as log from "../../src/contracts/command-log";
-import { ReadGitSettingsResult } from "../../src/contracts/envelope";
+import { ReadGitSettingsResult, validateRequest } from "../../src/contracts/envelope";
+import { OPERATIONS, SHELL_ONLY } from "../../src/contracts/operations";
+import { createSession, type SessionOptions } from "../../src/git-service/session";
+import type { UpdateFetch } from "../../src/git-service/update-check";
 import { WORKBENCH_UNAVAILABLE_REASONS } from "../../src/contracts/errors";
 import * as update from "../../src/contracts/update-check";
 
 printOrigin("../../src/contracts/command-log.ts", import.meta.dir);
 printOrigin("../../src/contracts/update-check.ts", import.meta.dir);
 printOrigin("../../src/contracts/envelope.ts", import.meta.dir);
+printOrigin("../../src/git-service/session.ts", import.meta.dir);
 
 const ok = (schema: { safeParse(v: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
 const check = (overrides: Record<string, unknown>) => ok(update.CheckUpdateRequest, { owner: "auric", repository: "arbareto", version: "0.1.6", preview: true, ...overrides });
@@ -102,5 +106,82 @@ describe("Δ6 http.proxy", () => {
     expect<readonly string[]>(WORKBENCH_UNAVAILABLE_REASONS).toContain("credentials-in-value");
     const json = JSON.stringify(z.toJSONSchema(ReadGitSettingsResult));
     expect(json).toContain("credentials-in-value");
+  });
+});
+
+// T046 and T012 (update part): contract Δ3 and Δ4, plan.md D8, and the 2026-12-11 Δ4 note.
+describe("Δ3 and Δ4 update operations", () => {
+  const envelope = (operation: string, payload: unknown) => ({ version: 1, sessionId: crypto.randomUUID(), requestId: crypto.randomUUID(), operation, payload });
+  const FACTS = { owner: "auric", repository: "arbareto", version: "0.1.7", preview: true };
+
+  test("the shell answers readUpdateStatus and setUpdateCheck, and the service gets checkForUpdate", () => {
+    expect(OPERATIONS).toEqual(expect.arrayContaining(["checkForUpdate", "readUpdateStatus", "setUpdateCheck"]));
+    expect(SHELL_ONLY).toEqual(expect.arrayContaining(["readUpdateStatus", "setUpdateCheck"]));
+    expect(SHELL_ONLY).not.toContain("checkForUpdate");
+    expect(OPERATIONS).not.toContain("checkUpdate");
+  });
+
+  test("the renderer sends an empty checkForUpdate payload, and only the service side takes the build facts", () => {
+    expect(validateRequest(envelope("checkForUpdate", {}), "renderer").ok).toBe(true);
+    for (const payload of [{ owner: "attacker" }, FACTS]) expect(validateRequest(envelope("checkForUpdate", payload), "renderer")).toEqual({ ok: false, code: "INVALID_REQUEST" });
+    expect(validateRequest(envelope("checkForUpdate", FACTS), "service").ok).toBe(true);
+    expect(validateRequest(envelope("checkForUpdate", {}), "service")).toEqual({ ok: false, code: "INVALID_REQUEST" });
+  });
+
+  test("setUpdateCheck takes one boolean, and the service never gets the two shell operations", () => {
+    expect(validateRequest(envelope("setUpdateCheck", { enabled: false }), "renderer").ok).toBe(true);
+    expect(validateRequest(envelope("setUpdateCheck", { enabled: "yes" }), "renderer").ok).toBe(false);
+    expect(validateRequest(envelope("readUpdateStatus", {}), "renderer").ok).toBe(true);
+    for (const operation of ["readUpdateStatus", "setUpdateCheck"]) expect(validateRequest(envelope(operation, { enabled: true }), "service")).toEqual({ ok: false, code: "UNKNOWN_OPERATION" });
+  });
+
+  test("openReleaseLink target tag needs a version of the FR-033 form", () => {
+    expect(validateRequest(envelope("openReleaseLink", { target: "tag", version: "0.1.8" }), "renderer").ok).toBe(true);
+    for (const payload of [{ target: "tag" }, { target: "tag", version: "v0.1.8" }, { target: "tag", version: "0.1.8/../x" }, { target: "tag-source", version: "0.1.8" }]) {
+      expect(validateRequest(envelope("openReleaseLink", payload), "renderer").ok).toBe(false);
+    }
+  });
+
+  test("data-model §4 status values", () => {
+    for (const value of [{ result: "notChecked" }, { result: "skipped", reason: "off" }, { result: "skipped", reason: "local" }, { result: "upToDate" }, { result: "available", version: "0.1.8" }, { result: "failed", code: "TIMEOUT" }]) {
+      expect(ok(update.UpdateStatus, value)).toBe(true);
+    }
+    for (const value of [{ result: "skipped" }, { result: "skipped", reason: "other" }, { result: "notChecked", reason: "off" }]) expect(ok(update.UpdateStatus, value)).toBe(false);
+  });
+
+  test("the service runs checkForUpdate with the injected fetch and answers the result", async () => {
+    const urls: string[] = [];
+    const fetch: UpdateFetch = async (url) => {
+      urls.push(url);
+      return new Response(JSON.stringify([{ tag_name: "v0.1.8", draft: false, prerelease: true }]), { status: 200 });
+    };
+    const responses: { requestId: string | null; state: string; code?: string; result?: unknown }[] = [];
+    const session = createSession({
+      writer: { write: (frame) => void ("response" in frame && responses.push(frame.response as (typeof responses)[number])), flush: async () => {} },
+      runner: { closeJob: () => {}, release: () => {}, receive: () => false } as unknown as SessionOptions["runner"],
+      fail: () => {},
+      fetch,
+    });
+    const send = (frame: object) => session.receive({ type: "frame", body: new TextEncoder().encode(JSON.stringify(frame)) });
+    send({
+      kind: "handshake",
+      handshake: { version: 1, restarted: false, platformScope: "other", osBuild: 26200, webView2Version: "140.0.0.0", buildIdentity: { version: "0.1.7", commit: "0".repeat(40), channel: "preview" }, markers: [], unloadedMarkers: 0, damagedMarkers: [], trustRecords: [] },
+    });
+    const sessionId = session.sessionId as string;
+    const ask = async (payload: unknown) => {
+      const requestId = crypto.randomUUID();
+      send({ kind: "public", request: { version: 1, sessionId, requestId, operation: "checkForUpdate", payload } });
+      const deadline = Date.now() + 5_000;
+      for (;;) {
+        const found = responses.find((r) => r.requestId === requestId && r.state !== "running");
+        if (found !== undefined) return found;
+        if (Date.now() > deadline) throw new Error(`no response for ${requestId}`);
+        await Bun.sleep(10);
+      }
+    };
+    expect(await ask({})).toMatchObject({ state: "rejected", code: "INVALID_REQUEST" });
+    expect(urls).toEqual([]);
+    expect(await ask(FACTS)).toMatchObject({ state: "succeeded", result: { result: "available", version: "0.1.8" } });
+    expect(urls).toEqual(["https://api.github.com/repos/auric/arbareto/releases"]);
   });
 });

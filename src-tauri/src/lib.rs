@@ -58,6 +58,8 @@ mod shadow;
 mod spawn;
 #[cfg(windows)]
 mod text_scale;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod update_check;
 #[cfg(windows)]
 mod webview;
 #[cfg(windows)]
@@ -175,6 +177,9 @@ pub fn run() {
             ipc::open_file,
             ipc::save_files,
             ipc::read_stashes,
+            ipc::check_for_update,
+            ipc::read_update_status,
+            ipc::set_update_check,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

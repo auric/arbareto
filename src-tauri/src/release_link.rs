@@ -8,6 +8,17 @@ pub const UNAVAILABLE: &str = "RELEASE_LINK_UNAVAILABLE";
 pub const OPEN_FAILED: &str = "RELEASE_LINK_OPEN_FAILED";
 const INVALID: &str = "INVALID_REQUEST";
 
+/// Feature 018 spec FR-034 and contract Δ3: the release page of the checked `version`, for target `tag`.
+pub fn tag_url(channel: &str, repository: &str, version: &str) -> Result<String, &'static str> {
+    if !crate::update_check::is_version(version) {
+        return Err(INVALID);
+    }
+    if channel != "preview" {
+        return Err(UNAVAILABLE);
+    }
+    Ok(format!("{repository}/releases/tag/v{version}"))
+}
+
 /// The URL of `target` for a build of `channel`, `repository` (`CARGO_PKG_REPOSITORY`), `version`, and `commit`.
 pub fn url(
     channel: &str,
@@ -58,6 +69,22 @@ mod tests {
                 url("local", REPOSITORY, "0.1.0", COMMIT, target),
                 Err(UNAVAILABLE),
                 "{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tag_target_opens_the_release_page_of_a_checked_version() {
+        assert_eq!(
+            tag_url("preview", REPOSITORY, "0.1.8").as_deref(),
+            Ok("https://github.com/auric/arbareto/releases/tag/v0.1.8")
+        );
+        assert_eq!(tag_url("local", REPOSITORY, "0.1.8"), Err(UNAVAILABLE));
+        for version in ["", "0.1", "v0.1.8", "0.1.8/../x", "0.1.8?a=b", "01.1.8"] {
+            assert_eq!(
+                tag_url("preview", REPOSITORY, version),
+                Err(INVALID),
+                "{version:?}"
             );
         }
     }

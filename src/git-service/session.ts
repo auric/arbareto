@@ -21,6 +21,7 @@ import { createCommitTrees } from "./commit-tree";
 import { createCloner, type RouteTarget } from "./clone";
 import { createCommitter } from "./commit";
 import { createDictionaries, type DictionaryFetch, type DictionaryTimer } from "./dictionaries";
+import { checkUpdate } from "./update-check";
 import catalogFile from "../contracts/dictionaries.json";
 import { Catalog } from "../contracts/dictionaries";
 import { createCommitReviewer } from "./commit-review";
@@ -1380,6 +1381,15 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
+    // Feature 018 contract Δ4: only the shell sends this request, after its setting and build checks (plan.md D8).
+    checkForUpdate: (request) => {
+      const { operationId } = registry.start("checkForUpdate", request.requestId);
+      registry.apply(operationId, { type: "valid-read" });
+      void checkUpdate(request.payload, fetch).then((result) => {
+        if (registry.get(operationId)?.state === "cancel-requested") return void registry.apply(operationId, { type: "processes-stopped" });
+        registry.apply(operationId, { type: "read-complete", result: "succeeded" }, result);
+      });
+    },
   };
 
   function receiveHandshake(frame: Fields) {

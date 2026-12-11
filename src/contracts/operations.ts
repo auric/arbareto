@@ -89,6 +89,10 @@ export const OPERATION_NAMES = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 018 contract Δ3.
+  "checkForUpdate",
+  "readUpdateStatus",
+  "setUpdateCheck",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -129,6 +133,9 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "openLicenceLink",
   // Feature 007 contracts/release.md §5.
   "openReleaseLink",
+  // Feature 018 contract Δ3.
+  "readUpdateStatus",
+  "setUpdateCheck",
 ];
 
 // Contract §2: UUID-shaped ASCII identifiers.

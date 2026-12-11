@@ -40,6 +40,8 @@ Request `{ owner, repository, version, preview: boolean }`. `owner` and `reposit
 
 Request: `GET https://api.github.com/repos/{owner}/{repository}/releases`, headers `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: Arbareto`. No other header that the service sets. Bun adds its transport headers (`Host`, `Connection`, `Accept-Encoding`). The 1 MiB bound counts decoded bytes. `redirect: "manual"`. Any 3xx gives `REDIRECT`. Any other non-200 status gives `HTTP_STATUS` with the number. Abort after 10 s gives `TIMEOUT`. Body above 1,048,576 bytes gives `TOO_LARGE`. Transport failure gives `NETWORK`.
 
+Note 2026-12-11: the service operation is `checkForUpdate` (the saveFiles pattern), not `checkUpdate`. The shell guard and the payload replacement keep the renderer from calling it without the guard.
+
 ## Δ5 Pull request URL
 
 `https://github.com/{owner}/{repository}/compare/{base}...{branch}?quick_pull=1`

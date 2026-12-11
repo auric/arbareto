@@ -98,6 +98,7 @@ import { ATTRIBUTION_REASONS, OPERATION_STATES } from "./outcome";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "./strict-json";
 import { StallRemedy, SubmoduleRowResult } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
+import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
 
 const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 
@@ -548,7 +549,16 @@ const SetSpelling = op("setSpelling", {}, SpellingSetting);
 // Contract Δ3: the renderer never sends a URL.
 const OpenLicenceLink = op("openLicenceLink", {}, language());
 // Feature 007 contracts/release.md §5: the renderer sends only the target. The shell builds the URL.
-const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
+// Feature 018 contract Δ3: the `tag` target adds the version of the release page.
+const OpenReleaseLink = op(
+  "openReleaseLink",
+  {},
+  z.union([z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }), z.strictObject({ target: z.literal("tag"), version: z.string().regex(VERSION_PATTERN) })]),
+);
+// Feature 018 contract Δ3: the renderer sends no build facts. The shell adds them before the forward.
+const CheckForUpdate = op("checkForUpdate", {}, empty());
+const ReadUpdateStatus = op("readUpdateStatus", {}, empty());
+const SetUpdateCheck = op("setUpdateCheck", {}, z.strictObject({ enabled: z.boolean() }));
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 
@@ -679,6 +689,9 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  CheckForUpdate,
+  ReadUpdateStatus,
+  SetUpdateCheck,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -714,6 +727,10 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   OpenReleaseLink,
   // Feature 013 contract Δ1.
   SaveFiles,
+  // Feature 018 contract Δ3.
+  CheckForUpdate,
+  ReadUpdateStatus,
+  SetUpdateCheck,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -782,6 +799,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 018 contract Δ4 and plan.md D8: the shell replaces the empty renderer payload with its build facts.
+  op("checkForUpdate", {}, CheckUpdateRequest),
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 

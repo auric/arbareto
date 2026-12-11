@@ -58,6 +58,8 @@ pub struct Settings {
     pub switch_choice: SwitchChoice,
     /// Feature 006 data-model §8.
     pub spelling: Spelling,
+    /// Feature 018 data-model §2 `updateCheck`. The default is off.
+    pub update_check: bool,
 }
 
 /// Feature 004 data-model §13 `switchChoice`: the preselected switch choice. `discard` is no stored choice (spec FR-010).
@@ -774,6 +776,7 @@ pub fn load(path: &Path) -> Settings {
                 spelling
             })
             .unwrap_or_default(),
+        update_check: file.get("updateCheck").and_then(Value::as_bool) == Some(true),
     }
 }
 
@@ -837,6 +840,9 @@ fn save_with(path: &Path, settings: &Settings, fault: Fault) -> io::Result<()> {
     }
     if settings.spelling != Spelling::default() {
         file.insert("spelling".to_string(), settings.spelling.to_json());
+    }
+    if settings.update_check {
+        file.insert("updateCheck".to_string(), json!(true));
     }
     if let Some(window) = settings.window {
         file.insert(
@@ -2197,6 +2203,7 @@ mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         }
     }
 
@@ -2586,6 +2593,39 @@ mod tests {
     }
 
     // ---- Feature 006 language selection and catalog (data-model §1, §2, §8) ----
+
+    /// Feature 018 data-model §2 and T047: `updateCheck` defaults to false. Only `true` reads as on. The default writes no key.
+    #[test]
+    fn the_update_check_setting_defaults_to_false_and_round_trips() {
+        let fixture = Fixture::new();
+        let path = fixture.path("settings.json");
+        assert!(!Settings::default().update_check);
+        assert!(!load(&path).update_check, "missing file");
+        for stored in [true, false] {
+            let settings = Settings {
+                update_check: stored,
+                ..Settings::default()
+            };
+            save(&path, &settings).expect("save");
+            assert_eq!(load(&path).update_check, stored);
+            let file: Value =
+                serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("JSON");
+            assert_eq!(
+                file.get("updateCheck").cloned(),
+                stored.then_some(json!(true))
+            );
+        }
+        for value in [
+            json!(null),
+            json!("true"),
+            json!(1),
+            json!({}),
+            json!(false),
+        ] {
+            std::fs::write(&path, json!({ "updateCheck": value }).to_string()).expect("write");
+            assert!(!load(&path).update_check, "{value}");
+        }
+    }
 
     fn spelling(enabled: bool, languages: &[&str]) -> Spelling {
         Spelling {

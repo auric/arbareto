@@ -108,7 +108,7 @@ A payload `ref` lies under `refs/heads/` for a local branch, under `refs/remotes
 
 ### `runWorkbench`
 
-- Payload: `{workbenchToken, start: true}`. For a review with host lines (Δ12) it is `updateSubmodules`, not this operation.
+- Payload: `{workbenchToken, start: true}`. For a review with host lines (Δ12) it is `updateSubmodules`, not this operation. Changed by 015 (2026-12-11, 0.1.8, T110): a `stash-push` run can carry `message`, and a `stash-branch` run can carry `name` (015 Δ3).
 - Protocol:
   1. Enter the mutation exclusion and wait for the recovery marker ID, kind `workbench` (001 §6).
   2. Re-read every bound value (data-model §2). A difference gives `STALE_REVIEW`, and no process starts. Consume the token only after validation. From its acceptance, the run holds the token: a second `runWorkbench` with that token gets the §2 repeat answer with the first operation. A run that ends before the consumption releases the token.

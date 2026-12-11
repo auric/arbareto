@@ -10,6 +10,7 @@ import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
 import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
+import { registerWorkbenchAction } from "../../src/git-service/workbench-review";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { sha256, workingFileDigests } from "./git-oracle";
@@ -451,3 +452,101 @@ function deny(path: string, rights: string, on: boolean): void {
   const proc = Bun.spawnSync(["icacls", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) throw new Error(`icacls ${args.join(" ")} exited ${proc.exitCode}`);
 }
+
+// ---- 0.1.8 run input (T115, contract Δ3 `runWorkbench` "Run input", user decision 2026-12-11) ----
+
+const CHANGED = { state: "failed", code: "STALE_REVIEW", result: { action: "stash-push", reason: "stash-changed" } };
+// A run request whose response can be a `rejected` one with no result, so the `stash-harness.ts` result check does not apply.
+const sendRun = (service: Service, r: RegistrationResult, token: string, carried: object) => service.response(service.send("runWorkbench", { workbenchToken: token, start: true, ...carried }, { repositoryId: r.repositoryId }));
+
+describe("stash run input refusals (T115)", () => {
+  // Plan.md D15 control mutations 80 to 86 each turn one row red. Control 51 (T098) turns the HEAD row red.
+  caseTest("T115", "contract Δ3 Run input rule 7 and plan.md D15 controls 80 to 86: with a carried message, a trust change, a new HEAD commit, an operation marker, refs/stash.lock, an unmerged entry, a new tracked change, an ignored file in the way, and a new refs/stash value after the review keep their run refusal; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t115-push-facts" }, async (service) => {
+      // `prepare` runs before the registration, `change` after the review.
+      const rows: [name: string, prepare: (repo: string) => void, change: (repo: string) => void, expected: (repo: string) => object][] = [
+        ["trust", (repo) => git(repo, ["config", "core.hooksPath", ".githooks"]), (repo) => git(repo, ["config", "--unset", "core.hooksPath"]), () => ({ state: "failed", code: "TRUST_CHANGED", result: { trustGate: "repository" } })],
+        ["HEAD", () => {}, (repo) => git(repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "outside"]), () => CHANGED],
+        ["operation state", () => {}, mergeInProgress, () => CHANGED],
+        ["refs/stash.lock", () => {}, (repo) => writeFileSync(lockPath(repo), ""), locked],
+        ["unmerged entry", () => {}, unmerge, () => conflictedIndex],
+        ["status digest", () => {}, (repo) => write(repo, "g.txt", "local\n"), () => CHANGED],
+        // `o.log` leaves the index and the folder, so an ignored file there later is in the way, and the status digest does not show it.
+        ["ignoredReplaced", (repo) => (write(repo, ".gitignore", "*.log\n"), git(repo, ["rm", "-q", "--", "o.log"])), (repo) => write(repo, "o.log", "late\n"), () => CHANGED],
+        ["refs/stash value", () => {}, (repo) => git(repo, ["stash", "store", "-m", "outside", gitText(repo, ["stash", "create"]).trim()]), () => CHANGED],
+      ];
+      for (const [name, prepare, change, expected] of rows) {
+        const repo = committed("t115-fact", { "f.txt": "base\n", "g.txt": "g\n", "o.log": "o\n" });
+        write(repo, "f.txt", "local\n");
+        prepare(repo);
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, PUSH());
+        change(repo);
+        const before = snapshot(repo);
+        const from = service.runner.calls.length;
+        expect({ name, ...refusal(await run(service, r, rv.workbenchToken, { message: "carried" })) } as object).toEqual({ name, ...expected(repo) });
+        expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [] });
+        expect({ name, state: snapshot(repo) }).toEqual({ name, state: before });
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Research.md R9 and T068: a schema-valid message cannot reach the `message-size` step of the stash handler, so a handler double gives it.
+  caseTest("T115", "contract Δ3 Run input rule 6: with a carried message, a message-size refusal of the run observation passes through in the review form, starts no step, and leaves the token unused; the same token then runs with another message (handler double)", SHELL, () =>
+    withService({ name: "t115-message-size" }, async (service) => {
+      const repo = stashed("t115-message-size", ["older"]);
+      write(repo, "f.txt", "local\n");
+      const r = await approved(service, repo);
+      const ran: (string | null)[] = [];
+      const restore = registerWorkbenchAction<"stash-push", Record<string, never>>("stash-push", {
+        observe: async (_ctx, p) => (p.message === "too long" ? { refused: "WORKBENCH_UNAVAILABLE", result: { reason: "message-size" } } : { bound: {}, plan: { submodules: false, ignoredReplaced: 0 } }),
+        started: () => "stash-push",
+        observeBefore: false,
+        async run(w, p) {
+          ran.push(p.message);
+          const settled = await w.reconcile([]);
+          if (settled === null) throw new Error("no process-end fact");
+          w.finish({ type: "intended-effects-confirmed" }, { action: "stash-push", created: null, selector: null, workingUnchanged: true, remaining: { submodules: 0 } });
+        },
+      });
+      try {
+        const rv = await reviewed(service, r, PUSH());
+        const refused = await run(service, r, rv.workbenchToken, { message: "too long" });
+        expect({ ...refusal(refused), ran: [...ran] }).toEqual({ ...unavailable("message-size"), ran: [] });
+        const response = await run(service, r, rv.workbenchToken, { message: "fits" });
+        expect({ ...outcome(response), ran, other: response.operationId !== refused.operationId }).toEqual({ state: "succeeded", code: undefined, ran: ["fits"], other: true });
+      } finally {
+        restore();
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T115", "contract Δ3 Run input rules 2 and 9: a message for an Apply, Drop, or Create branch token and a name for a push token give INVALID_REQUEST with no operation and no Git process; the push token then runs as reviewed", SHELL, () =>
+    withService({ name: "t115-mismatch" }, async (service) => {
+      const repo = stashed("t115-mismatch", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      // Create branch refuses a tracked change (FR-025), so the push change comes last.
+      const tokens: [object, object][] = [
+        [APPLY(w), { message: "m" }],
+        [DROP(w), { message: null }],
+        [BRANCH(w), { message: "m" }],
+        [PUSH(), { name: "nb" }],
+      ];
+      let push = "";
+      for (const [payload, carried] of tokens) {
+        if (payload === tokens.at(-1)![0]) write(repo, "f.txt", "local\n");
+        const rv = await reviewed(service, r, payload);
+        push = rv.workbenchToken;
+        const calls = service.runner.calls.length;
+        const response = await sendRun(service, r, rv.workbenchToken, carried);
+        expect({ payload, ...outcome(response), operationId: response.operationId, calls: service.runner.calls.length - calls } as object).toEqual({ payload, state: "rejected", code: "INVALID_REQUEST", operationId: undefined, calls: 0 });
+      }
+      expect(outcome(await run(service, r, push))).toEqual({ state: "succeeded", code: undefined });
+      expect(stashOids(repo).length).toBe(2);
+    }),
+    TIMEOUT_MS,
+  );
+});

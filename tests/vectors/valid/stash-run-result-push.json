@@ -1,5 +1,5 @@
 {
   "schema": "run-workbench-result",
   "expected": "valid",
-  "text": "{\"action\":\"stash-push\",\"created\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"workingUnchanged\":false,\"remaining\":{\"submodules\":1}}"
+  "text": "{\"action\":\"stash-push\",\"created\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"selector\":\"stash@{0}\",\"workingUnchanged\":false,\"remaining\":{\"submodules\":1}}"
 }

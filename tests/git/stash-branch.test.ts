@@ -5,7 +5,7 @@
 // The oracle is Git's own `stash branch` on a copy, or the D7 steps with their argv on a copy. Each oracle check runs before the service call.
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { RunWorkbenchResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
@@ -25,7 +25,8 @@ const TIMEOUT_MS = 300_000;
 const DIFFERING = { state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS" };
 const NAME = "nb";
 const REF = `refs/heads/${NAME}`;
-const BRANCH = (stash: string, name = NAME) => ({ action: "stash-branch", stash, name });
+// `name: null` is the 0.1.8 open review of the popover (T116).
+const BRANCH = (stash: string, name: string | null = NAME) => ({ action: "stash-branch", stash, name });
 // Plan.md D7 steps: the `createSwitchArgs` checkout without replace refs (research.md R18 G3), then the D6 apply with `--index`. git(1) `-c` sets a value for this command only.
 const checkoutArgs = (start: string) => ["--no-lazy-fetch", "--no-replace-objects", "checkout", "--no-recurse-submodules", "-b", NAME, start, "--"];
 const applyArgs = (oid: string) => ["--no-lazy-fetch", "--no-replace-objects", "-c", "submodule.recurse=false", "stash", "apply", "--quiet", "--index", oid];
@@ -84,7 +85,7 @@ function full(repo: string, nested = true) {
   };
 }
 
-const runBranch = (service: Service, r: RegistrationResult, token: string) => run<BranchRun>(service, r, token);
+const runBranch = (service: Service, r: RegistrationResult, token: string, carried: object = {}) => run<BranchRun>(service, r, token, carried);
 const isCheckout = (call: { arguments: readonly string[] }) => call.arguments.includes("checkout");
 const isApply = (call: { arguments: readonly string[] }) => call.arguments.includes("stash") && call.arguments.includes("apply");
 
@@ -765,6 +766,134 @@ describe("create branch read waves (T103)", () => {
       const l4 = service.runner.calls.slice(from).filter((c) => c.arguments.includes("diff-tree") && c.arguments.at(-2) === h && c.arguments.at(-1) === h);
       expect({ l4: l4.length, steps: steps(service, from) }).toEqual({ l4: 1, steps: [] });
       expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// ---- 0.1.8 run input (T116, contract Δ3 `runWorkbench` "Run input", user decision 2026-12-11, option B) ----
+
+describe("create branch run input (T116)", () => {
+  const NAMELESS = (stash: string) => BRANCH(stash, null);
+  // A run request whose response can be a `rejected` one with no result.
+  const sendRun = (service: Service, r: RegistrationResult, token: string, carried: object = {}) => service.response(service.send("runWorkbench", { workbenchToken: token, start: true, ...carried }, { repositoryId: r.repositoryId }));
+  const isNameRead = (c: { arguments: readonly string[] }) => c.arguments.includes("check-ref-format") || c.arguments.join("\0").includes("show-ref\0--exists\0refs/heads/");
+  // One entry at stash@{0} that changes `t.txt`, from a clean tree at H.
+  const entry = (name: string) => {
+    const repo = base(name);
+    write(repo, "t.txt", "t stash\n");
+    git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+    return { repo, w: stashOids(repo)[0]!, h: head(repo) };
+  };
+  // A run that carries NAME succeeds with the D7 steps and leaves HEAD on the new branch.
+  const runsWithName = async (service: Service, r: RegistrationResult, token: string, w: string, h: string) => {
+    const from = service.runner.calls.length;
+    const response = await runBranch(service, r, token, { name: NAME });
+    expect({ ...outcome(response), action: response.result?.action, head: response.result?.head, stash: response.result?.stash }).toEqual({ ...SUCCEEDED, action: "stash-branch", head: onBranch(h), stash: { oid: w, state: "dropped" } });
+    expect(steps(service, from)).toEqual([checkoutArgs(h), applyArgs(w), dropArgs(0)]);
+  };
+
+  // Plan.md D15 control mutation 73 (keep `name` in the bound) turns this case red.
+  caseTest("T116", "option B and R11: a nameless review gives the plan and a token and runs no name read; a run that carries the name equals Git's own `stash branch <name> <oid>` on a copy, with the entry dropped at its position", SHELL, () =>
+    withService({ name: "t116-nameless" }, async (service) => {
+      const { repo, w, h } = entry("t116-nameless");
+      const c = copy(repo);
+      git(c, ["stash", "branch", NAME, w]);
+      git(c, ["--no-replace-objects", "stash", "drop", "--quiet", "refs/stash@{0}"]);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      const rv = await reviewed(service, r, NAMELESS(w));
+      expect({ plan: rv.plan, nameReads: service.runner.calls.slice(from).filter(isNameRead).length }).toEqual({ plan: { selector: "stash@{0}", message: "On main: entry", start: h }, nameReads: 0 });
+      await runsWithName(service, r, rv.workbenchToken, w, h);
+      expect(full(repo)).toEqual(full(c));
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 68 (`observeAll` takes the reviewed payload) turns this case red.
+  caseTest("T116", "contract Δ3 Run input rule 6: name-exists at the run comes typed with ref, starts no step, and leaves the token unused; the same token then runs with another name", SHELL, () =>
+    withService({ name: "t116-name-exists" }, async (service) => {
+      const { repo, w, h } = entry("t116-name-exists");
+      git(repo, ["branch", "taken"]);
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, NAMELESS(w));
+      const before = full(repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await runBranch(service, r, rv.workbenchToken, { name: "taken" }))).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name-exists", ref: "refs/heads/taken" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(full(repo)).toEqual(before);
+      await runsWithName(service, r, rv.workbenchToken, w, h);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 72 (skip the precheck of a carried name) turns this case red.
+  caseTest("T116", "contract Δ3 Run input rule 5: `@` gives reserved-name with no Git process of the run; a name that check-ref-format refuses gives invalid-name; neither starts a step, and the token then runs with a valid name", SHELL, () =>
+    withService({ name: "t116-reserved" }, async (service) => {
+      const { repo, w, h } = entry("t116-reserved");
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, NAMELESS(w));
+      const before = full(repo);
+      const from = service.runner.calls.length;
+      const reserved = await runBranch(service, r, rv.workbenchToken, { name: "@" });
+      expect({ ...refusal(reserved), runCalls: service.runner.calls.slice(from).filter((c) => c.operationId === reserved.operationId).length }).toEqual({ ...unavailable("reserved-name"), runCalls: 0 });
+      const at = service.runner.calls.length;
+      expect(refusal(await runBranch(service, r, rv.workbenchToken, { name: "a..b" }))).toEqual(unavailable("invalid-name"));
+      expect(steps(service, at)).toEqual([]);
+      expect(full(repo)).toEqual(before);
+      await runsWithName(service, r, rv.workbenchToken, w, h);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutations 74 (accept a nameless run) and 87 (leave `digest` out of the bound) turn this case red.
+  caseTest("T116", "contract Δ3 Run input rule 2: a nameless token with no carried name gives INVALID_REQUEST with no operation and no Git process; an untracked file added after the nameless review gives STALE_REVIEW stash-changed with no step phase and leaves the token unused; after its removal the same token runs with a name", SHELL, () =>
+    withService({ name: "t116-no-name" }, async (service) => {
+      const { repo, w, h } = entry("t116-no-name");
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, NAMELESS(w));
+      const calls = service.runner.calls.length;
+      const bare = await sendRun(service, r, rv.workbenchToken);
+      expect({ ...outcome(bare), operationId: bare.operationId, calls: service.runner.calls.length - calls }).toEqual({ state: "rejected", code: "INVALID_REQUEST", operationId: undefined, calls: 0 });
+      write(repo, "x.txt", "x\n");
+      const from = service.runner.calls.length;
+      const staleId = service.send("runWorkbench", { workbenchToken: rv.workbenchToken, start: true, name: NAME }, { repositoryId: r.repositoryId });
+      expect(refusal(await service.response(staleId))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-branch", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      // Contract Δ3 "Run input" rule 8: the step phases follow the consumption, so a stale run sends none.
+      expect((service.progress as { requestId?: string; phase?: string }[]).filter((p) => p.requestId === staleId && (p.phase === "branch" || p.phase === "stash-apply"))).toEqual([]);
+      rmSync(join(repo, "x.txt"));
+      await runsWithName(service, r, rv.workbenchToken, w, h);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 70 (pass every WORKBENCH_UNAVAILABLE through) turns this case red.
+  caseTest("T116", "plan.md D2 option A of 2026-12-08: a tracked edit after the nameless review gives STALE_REVIEW stash-changed at the run that carries a name, not local-changes; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t116-local" }, async (service) => {
+      const { repo, w } = entry("t116-local");
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, NAMELESS(w));
+      write(repo, "t.txt", "t local\n");
+      const before = full(repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await runBranch(service, r, rv.workbenchToken, { name: NAME }))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-branch", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
+      expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 71 (pass the input reasons through without a carried field) turns this case red.
+  caseTest("T116", "contract Δ3 Run input rule 7: with a reviewed name, a branch of that name made after the review gives STALE_REVIEW stash-changed for a run without a field, as before 0.1.8; no step starts", SHELL, () =>
+    withService({ name: "t116-reviewed-name" }, async (service) => {
+      const { repo, w } = entry("t116-reviewed-name");
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, BRANCH(w));
+      git(repo, ["branch", NAME]);
+      const from = service.runner.calls.length;
+      expect(refusal(await runBranch(service, r, rv.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "stash-branch", reason: "stash-changed" } });
+      expect(steps(service, from)).toEqual([]);
     }),
     TIMEOUT_MS,
   );

@@ -312,7 +312,7 @@ description: "Task list for the Stash Management feature"
   - Records only: B8 H200K 31.2 ms. R15 (T060 note). WSL `Ubuntu-26.04` B3/B4 medians: Stash 2125.6/8882.7 ms, Apply 2206.3/3555.5 ms, Pop 2190.1/4181.3 ms, Drop 1137.5/2585.4 ms, Create branch 12/8001.4 ms.
   - Comparison: the same P4 Stash case on app copy m2 (built from f129a7c3 with Bun 1.4.4, before T099 to T101) gave B3 Stash 331.2 ms and B4 Stash 2702.1 ms. The misses are older than T099 to T101.
   - Open (2026-12-10): P4 misses its budgets. User decision 2026-12-10: release 0.1.6 with the four P4 misses recorded. The fixes move to 0.1.7. Plan.md D15 names no control mutation for the perf file.
-  - Open (waived for 0.1.7 by the user on 2026-12-11): on packaged app copy c2, B4 Stash median 2283 ms and B4 Create branch median 1944 ms miss the 1500 ms median. Plan.md "Budgets" Release 0.1.7 records the waiver. The speed-ups F6 (drop the review at press and at confirm) and the selector source from the push result (`%gD`) are 0.1.8 work.
+  - Open (waived for 0.1.7 by the user on 2026-12-11): on packaged app copy c2, B4 Stash median 2283 ms and B4 Create branch median 1944 ms miss the 1500 ms median. Plan.md "Budgets" Release 0.1.7 records the waiver. The speed-ups F6 (drop the review at press and at confirm) and the selector source from the push result (`%gD`) are 0.1.8 work (T109; T110 and T114 to T119).
 - [x] T067 Run research.md R12 on the app copy (an outside `git stash drop stash@{1}` on Windows; the WSL focus-return limit). Depends on T059.
   - Done (2026-12-09): K15 passed 3 of 3 and K16 passed 1 of 1 on app copy m2 (SHA-256 prefix cd376ea1). Windows record: `document.hasFocus()` is true. The reads after the outside drop are `read_workspace` 0–137 ms, `read_refs` 143–197 ms, and `read_stashes` 204–344 ms from the first call.
   - K15 race fix: a `readStashes` sent before the drop could already show the new list, so the read-order check ran too early. K15 now waits for a `read_stashes` sent after the drop, then checks the group again. In the diagnosis copy, the unfixed test failed 3 of 3 and the fixed test passed 8 of 8.
@@ -359,7 +359,7 @@ description: "Task list for the Stash Management feature"
 - Phase 15: T093 after T057. T066 waits for T093, so the B1 run measures the Drop busy state.
 - Phase 17: T099 → T100. Both change `stash.ts` and `tests/git/stash-list.test.ts`. The B7 run of T066 waits for both.
 - Phase 19: T104 → T102 → T103; T105 and T106 after T102; T107 after T103 and T105. T102, T103, T104, and T107 change `stash.ts`, so they run in sequence. Phase 20: T108 needs no Phase 19 task. T060 waits for T108. T066 waits for T102 to T108 and a new app copy.
-- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 to T113, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 22 probes. Phase 22: T111 and T112 run alone on the host in WSL; T113 is a code read.
+- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 to T119, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 22 probes. Phase 22: T111 and T112 run alone on the host in WSL; T113 is a code read.
 - User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
 Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, and T019 are separate scratch probes and can run at once on the Windows host.
@@ -374,12 +374,12 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-005 | T051, T057 |
 | FR-007, FR-008 | T012, T013, T027, T028, T031, T032 |
 | FR-009, FR-010 | T029, T034, T052, T053, T058, T087, T094 |
-| FR-011, FR-012 | T022, T051, T056, T102, T106 |
+| FR-011, FR-012 | T022, T051, T056, T102, T106, T110, T114, T115, T117 |
 | FR-013 | T007, T010, T040, T046, T082, T083, T084 |
 | FR-014 | T016, T041, T043, T048, T049, T083, T084, T103 |
 | FR-015 to FR-019 | T041, T048, T051, T057, T083, T084, T095, T096, T098 |
 | FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087, T091, T095, T098 |
-| FR-023 to FR-025 | T017, T043, T049, T057, T083, T084, T103 |
+| FR-023 to FR-025 | T017, T043, T049, T057, T083, T084, T103, T110, T114, T116, T118 |
 | FR-026, FR-027 | T014, T035 to T038, T068, T077 |
 | FR-028, FR-030, FR-031 | T044, T050, T068, T091 |
 | FR-029 | T018, T045, T059 |
@@ -397,7 +397,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | SC-006 | T036, T077 |
 | SC-007 | T045 |
 | SC-008 | T061, T062, T063, T065, T097, T108 |
-| SC-009a to SC-009e | T064, T066, T102 to T107 |
+| SC-009a to SC-009e | T064, T066, T102 to T107, T110, T115 to T119 |
 | SC-010 | T068, T069 |
 | SC-011 | T050, T072 |
 
@@ -494,6 +494,13 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 - [ ] T109 [US1] Take the selector of the new entry from the push outcome (plan.md D4, data-model §8; replaces the decision of 2026-12-04). New `stashHeadsArgs()` reads `%H`, `%gD`, and `%gd` of the two newest `refs/stash` records. `stashOf` (`src/git-service/switch.ts`) uses it and returns {oid, selector} from the record that proves the new entry. `parseStashHeads` (`src/git-service/workbench-parsers.ts`) refuses another field count, a bad OID, a `%gD` outside the D3 grammar, or an empty `%gd` with `MALFORMED_GIT_OUTPUT`. The push result gains `selector` (null without a proven new entry). The renderer reads it, and the `stashesAfter` waiter goes (T106). The 004 drop step keeps `stashReflogArgs`. Tests in `tests/git/stash-parsers.test.ts`, `tests/git/stash-push.test.ts` (oracle `git stash list --format=%gd` with a branch and a tag named `stash` and `log.date=iso`; another writer after the push step, with and without an older entry, gives `completed-with-effects`, the current value, and no selector), `tests/contracts/stash-contract.test.ts`, `tests/contracts/workbench-commands.test.ts`, `tests/contracts/stash-outcome.test.ts`, and `tests/contracts/stash-trigger.test.tsx`. Controls: drop the second-record check of `stashOf` (race cases red); remove `selector` from the push result (push cases red); read the selector from the run facts in `outcome.ts` (renderer cases red). Traces: FR-011, SC-009c.
 - [ ] T110 [US1] [US3] F6: drop the review at the Stash press and at the Create branch confirm. The 004 contract Δ3 `runWorkbench` step 2 stays. Blocked: the Stash press review binds the message, and the Create branch review binds the name. `runWorkbench` takes only `{workbenchToken, start: true}` (`envelope.ts`, 004 contracts/operations.md `runWorkbench` "Payload"). So F6 needs a contract change. The user decides the option before any code change. Traces: FR-011, FR-023, SC-009c.
+  - Decision (user, 2026-12-11; spec.md "Session 2026-12-11"): both actions change. Stash takes option A: `runWorkbench` carries `message`. Create branch takes option B: the popover reviews at open with no name, and the run carries `name`. D-1 (a): B3 of Create branch ends at the popover with the focused name field. D-2 (a): Close closes the panel, a sent run goes on, and no fallback starts. The fallback applies on `APPROVAL_EXPIRED`, `UNKNOWN_TARGET`, and `STALE_REVIEW`. The text placements reuse existing texts and are approved. The 004 note, 015 contract Δ3 "Run input", data-model §5 to §7, and plan.md D1, D2, D4, D7, D10, D15 (controls 67 to 87), "Texts", and "Budgets" record it (plan: local scratch `v018-f6-plan.md`). The main session runs `/speckit-analyze`.
+- [ ] T114 [US1] [US3] Schemas: the two run fields, the nullable `stash-branch` review name, `WorkbenchInputRefused`, the vectors, and `bun run export:schemas`. Tests first in `tests/contracts/stash-contract.test.ts`; `envelope`, `vectors`, and `schemas` tests run unchanged. Depends on T110. Traces: FR-011, FR-023.
+- [ ] T115 [US1] [US3] Frame: `RUN_INPUT`, the `run()` field check and the local run payload, the `execute()` precheck, and the `staleOf` pass-through in `src/git-service/workbench-review.ts`. Tests first in `tests/git/stash-push.test.ts`, `stash-refusals.test.ts`, and `switch.test.ts`. Controls 67, 69, 70, 79 to 86 (plan.md D15). Regression: `switch`, `stash-apply`, `stash-drop`, `stash-races`, `workbench-busy`, and `workbench-facts` run unchanged. Depends on T114. Traces: FR-011, SC-009c.
+- [ ] T116 [US3] Handlers: the null-name precheck, the bound without `name`, and the name from the run payload in `src/git-service/stash.ts`. Tests first in `tests/git/stash-branch.test.ts`. Controls 68, 70 to 74, and 87. Same change as T115. Traces: FR-023, SC-009c.
+- [ ] T117 [US1] Stash panel: the run at the press with the shown token and the message, the pending lock, the close rule (D-2 (a)), the refused-run state, and the one fallback. Tests first in `tests/contracts/stash-actions.test.tsx`. Controls 75, 76, 78. Depends on T115. Traces: FR-011, SC-009c.
+- [ ] T118 [US3] Create branch popover: the nameless open review, the name edit without a review, the run with `name`, the two refusal slots, and the one fallback. Tests first in `tests/contracts/stash-actions.test.tsx` and `stash-ui.test.tsx`. Control 77. Depends on T116. Traces: FR-023, SC-009c.
+- [ ] T119 [US1] [US3] Packaged proof: the `stash-perf` Create branch form (D-1 (a)) and the "one `run_workbench`, no `review_workbench`" check; `stash-packaged` and the WSL oracle case. Then T066 runs P4 Stash and Create branch on a new app copy and records B3 and B4. Depends on T117 and T118. Traces: SC-009b, SC-009c.
 
 ## Phase 22: Open plan items
 

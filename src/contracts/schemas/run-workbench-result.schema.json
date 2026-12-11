@@ -2329,6 +2329,30 @@
     {
       "type": "object",
       "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "message-size",
+            "invalid-name",
+            "reserved-name",
+            "name-exists"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "WorkbenchInputRefused"
+    },
+    {
+      "type": "object",
+      "properties": {
         "action": {
           "type": "string",
           "enum": [

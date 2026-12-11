@@ -164,6 +164,13 @@ const STALE_REASONS: Readonly<Record<string, string>> = {
 const REVERT_FACTS: readonly ErrorCode[] = ["STALE_SELECTION", "WORKBENCH_UNAVAILABLE", "UNSUPPORTED_COMPARISON", "UNSUPPORTED_HUNK_PROFILE"];
 // Feature 013: `rename-file` and `stop-tracking` take the 008 review refusals, so LOCKED keeps its guidance at the run.
 const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], ...Object.fromEntries([...REVERT_ACTIONS, "rename-file", "stop-tracking"].map((a) => [a, REVERT_FACTS])) };
+// Feature 015 contract Δ3 "Run input" (0.1.8): the field that a run of the action can carry, and the WORKBENCH_UNAVAILABLE reasons that this field alone can cause.
+// Any other action takes no field. `reserved-name` comes from the precheck, so it never reaches `staleOf`.
+type RunInput = { field: "message" | "name"; reasons: readonly string[] };
+const RUN_INPUT: Readonly<Record<string, RunInput>> = {
+  "stash-push": { field: "message", reasons: ["message-size"] },
+  "stash-branch": { field: "name", reasons: ["invalid-name", "name-exists"] },
+};
 
 // Contract §8: a step whose process was ended can leave `index.lock`, so the reconciliation read checks it.
 export const killed = (ends: readonly StepEnd[]): boolean => ends.some((end) => end.exit === null || end.exit.exitCode === null);
@@ -300,13 +307,16 @@ export function createWorkbench(o: WorkbenchOptions) {
 
   // Data-model §2: a trust difference gives TRUST_REQUIRED or TRUST_CHANGED, and any other difference STALE_REVIEW. A trust code keeps its gate (plan.md O-20).
   // Feature 005 contract Δ3: a bound fact of `delete` or `ignore-save` that changed gives STALE_REVIEW with the reason of its action.
-  function staleOf(e: Issued, action: WorkbenchPayload["action"], again: Full | Refused | Failure | Stop, generation: number): { code: ErrorCode; result?: unknown } | Stop | null {
+  // Feature 015 contract Δ3 "Run input" rule 6: `carried` is true when the run carries a field.
+  function staleOf(e: Issued, action: WorkbenchPayload["action"], again: Full | Refused | Failure | Stop, generation: number, carried: boolean): { code: ErrorCode; result?: unknown } | Stop | null {
     if (isStop(again) || "code" in again) return again;
     const factsChanged = Object.hasOwn(STALE_REASONS, action) ? { code: "STALE_REVIEW" as const, result: { action, reason: STALE_REASONS[action] } } : { code: "STALE_REVIEW" as const };
     if ("refused" in again) {
       if (again.refused === "TRUST_REQUIRED" || again.refused === "TRUST_CHANGED") return { code: again.refused, result: again.result };
       // Feature 015 contract Δ3: a stash lock at the run start gives LOCKED, as the review does.
       if (again.refused === "CONFLICTED" || again.refused === "LOCKED") return { code: again.refused, result: again.result };
+      const reason = again.result?.reason;
+      if (carried && again.refused === "WORKBENCH_UNAVAILABLE" && typeof reason === "string" && Object.hasOwn(RUN_INPUT, action) && RUN_INPUT[action]!.reasons.includes(reason)) return { code: again.refused, result: again.result };
       if (Object.hasOwn(FACT_REFUSALS, action)) return FACT_REFUSALS[action]!.includes(again.refused) ? factsChanged : { code: again.refused, ...(again.result === undefined ? {} : { result: again.result }) };
       return factsChanged;
     }
@@ -319,7 +329,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 
-  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, token: string, e: Issued, payload: WorkbenchPayload): Promise<void> {
+  // `payload` is the run payload. `carried` is true when it holds a carried field (feature 015 contract Δ3 "Run input").
+  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, token: string, e: Issued, payload: WorkbenchPayload, carried: boolean): Promise<void> {
     const handler = handlers.get(payload.action)!;
     const context: WorkbenchContext = { runner: o.runner, trust: o.trust, ...sources, operationId, signal, workspace: w, installation };
     await runMarked(o, { operationId, kind: "workbench", action: handler.started(payload), workspace: w }, context, async ({ ctx, q, refuse, resolved }) => {
@@ -390,9 +401,12 @@ export function createWorkbench(o: WorkbenchOptions) {
         fileMove: (request) => o.runner.fileMove(request),
       });
 
+      // Feature 015 contract Δ3 "Run input" rule 5: the precheck of a carried field refuses before any Git process.
+      const early = carried ? (handler.precheck?.(payload, w, sources) ?? null) : null;
+      if (early !== null) return refuse({ code: early.refused, ...(early.result === undefined ? {} : { result: early.result }) });
       // Contract Δ3 `runWorkbench` step 2: every bound value again, from an own trust listing.
       const again = await observeAll(ctx, payload, () => o.trust.listTrust({ operationId, signal, workspace: w }));
-      const stale = staleOf(e, payload.action, again, w.generation);
+      const stale = staleOf(e, payload.action, again, w.generation, carried);
       if (stale !== null) return refuse(stale);
       const later = accept(token, operationId);
       if (!later.ok) return refuse({ code: "code" in later ? later.code : "UNKNOWN_TARGET" });
@@ -458,12 +472,21 @@ export function createWorkbench(o: WorkbenchOptions) {
       if (!peek.ok && "consumed" in peek && tokens.get(token)!.repositoryId === request.repositoryId) {
         return void o.respond({ requestId: request.requestId, operationId: peek.consumed, state: "succeeded", result: registry.get(peek.consumed) });
       }
+      // Feature 015 contract Δ3 "Run input" rule 2: only an accepted token of this repository gets the field check. A refusal starts no operation, and the token stays unused.
+      const { message, name } = request.payload;
+      const field = message !== undefined ? "message" : name !== undefined ? "name" : null;
+      if (peek.ok && peek.entry.repositoryId === request.repositoryId) {
+        const reviewed = peek.entry.payload!;
+        const fits = field === null ? !(reviewed.action === "stash-branch" && reviewed.name === null) : RUN_INPUT[reviewed.action]?.field === field;
+        if (!fits) return void o.respond({ requestId: request.requestId, state: "rejected", code: "INVALID_REQUEST" });
+      }
       const { operationId, signal } = registry.start("runWorkbench", request.requestId);
       const accepted = accept(token);
       if (!accepted.ok) return void registry.apply(operationId, { type: "invalid-approval", code: "code" in accepted ? accepted.code : "UNKNOWN_TARGET" });
       const e = accepted.entry;
-      // An accepted token is neither consumed nor running, so it keeps its payload.
-      const payload = e.payload!;
+      // An accepted token is neither consumed nor running, so it keeps its payload. Rule 3: the run payload is a local value, and `e.payload` keeps the reviewed payload.
+      const reviewed = e.payload!;
+      const payload: WorkbenchPayload = reviewed.action === "stash-push" && message !== undefined ? { ...reviewed, message } : reviewed.action === "stash-branch" && name !== undefined ? { ...reviewed, name } : reviewed;
       if (e.repositoryId !== request.repositoryId) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
       // Contract Δ7 "Mutation trust": the reviewed listing decides before any process.
       const cls = classOf(payload.action);
@@ -471,7 +494,7 @@ export function createWorkbench(o: WorkbenchOptions) {
       if (gate !== null) return void registry.apply(operationId, { type: "invalid-approval", code: gate }, REPOSITORY_GATE);
       // Contract §2: the token is in use before the first await. A run that ends before the consumption leaves it to a later run (data-model §2).
       e.running = operationId;
-      void execute(w, installation, operationId, signal, token, e, payload).finally(() => {
+      void execute(w, installation, operationId, signal, token, e, payload, field !== null).finally(() => {
         if (e.consumed === null) e.running = null;
         else e.payload = null;
       });

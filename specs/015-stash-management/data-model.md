@@ -63,9 +63,19 @@ The stash views read with the global option `--no-replace-objects`, as `readStas
 | `stash-apply` | `stash`: ObjectId; `restoreIndex`: boolean | `restoreIndex` default true in the UI (FR-015). |
 | `stash-pop` | `stash`: ObjectId; `restoreIndex`: boolean | as Apply. |
 | `stash-drop` | `stash`: ObjectId | |
-| `stash-branch` | `stash`: ObjectId; `name`: BranchName | 004 name rules (FR-023). |
+| `stash-branch` | `stash`: ObjectId; `name`: BranchName or null | 004 name rules (FR-023). Null (0.1.8, T110): the open review of the Create branch popover checks no name. |
 
 The renderer never sends a position, a parent, or a path.
+
+Run input (0.1.8, T110, user decision 2026-12-11). The `runWorkbench` payload can carry one field beside the token (contract Δ3 `runWorkbench` "Run input"):
+
+| Token action | Field | Rules |
+|---|---|---|
+| `stash-push` | `message`: MergeMessage or null | Replaces the reviewed `message`. Null means no message. |
+| `stash-branch` | `name`: BranchName | Replaces the reviewed `name`. Required when the reviewed `name` is null. |
+| any other | none | A field gives `INVALID_REQUEST`. |
+
+The service never stores the carried field with the token. Step 2 observes the reviewed payload with the carried field in its place.
 
 ## 6. Review bounds and plans (service)
 
@@ -74,9 +84,11 @@ The renderer never sends a position, a parent, or a path.
 | `stash-push` | {stash: `refs/stash` value P, digest of the status bytes, ignoredReplaced} | {submodules, ignoredReplaced} |
 | `stash-apply`, `stash-pop` | {oid, restoreIndex, digest} | {selector, message, localChanges} |
 | `stash-drop` | {oid} | {selector, message} |
-| `stash-branch` | {oid, name, digest} | {selector, message, start} |
+| `stash-branch` | {oid, start, digest} | {selector, message, start} |
 
 A position is never part of a bound or a plan (plan D2). The run reads the list again before a removal (plan D8).
+
+0.1.8 (T110): the `stash-branch` bound holds no `name`. The name check runs again at the run on the run payload, and the run takes the name from the run payload. So a nameless review and a run with a carried name compare equal bounds. No bound holds the push message; the reviewed payload binds the three push options.
 
 A plan holds only the facts that a step or an approved text reads (plan "Texts"). The run compares the bound, not the plan (`workbench-review.ts:294`). So `submodules` and `localChanges` come from the bytes of the bound digest. The status digest does not cover ignored files, so the push bound holds `ignoredReplaced` itself (O-16). `start` comes from the reviewed commit. `selector` and `message` come from the fresh list of the review. A concurrent push can change them and does not stale the review (plan D2).
 
@@ -106,14 +118,14 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | `WORKBENCH_UNAVAILABLE` | `unborn` | HEAD has no commit (push). |
 | | `nothing-to-stash` | Scope count is 0 (plan D4 step 4). The refusal carries the push plan (§6, O-20). |
 | | `nothing-staged` | Staged only, with a scope count above 0 and no record whose X is not `.`. A staged gitlink counts (plan D4 step 4, research R4e P8). |
-| | `message-size` | The step exceeds `WINDOWS_COMMAND_LINE_UNITS`. |
+| | `message-size` | The step exceeds `WINDOWS_COMMAND_LINE_UNITS`. Also at the run, for a carried message (0.1.8). |
 | | `not-stash-like` | Fewer than 2 parents (Apply, Pop, Create branch, and Drop; U-7 option (a), 2026-12-04). |
 | | `stash-duplicate` | The OID shows more than once. |
 | | `local-changes` | Create branch with tracked changes (U-5, 2026-12-04). Apply and Pop do not use it (U-1, FR-036). |
 | | `staged-changes` | Apply and Pop with `restoreIndex` true: a staged change, an I tree other than the H tree, and an index tree other than the I tree (plan D6 step 8, FR-015, 2026-12-08). |
 | | `limit` | OID absent from an incomplete list (`complete` false, record 10,001 exists). Known limit: a copy of the same OID beyond the newest `REFLOG_SCAN_ENTRIES` entries is not detected (plan D6 step 1). A plan D6 step 3 listing (L1 to L5), the missing-object walk, the blob-check `cat-file` answers, or the step 5 `ls-files -v` read over its bound. |
 | | `path` | A parent-3 path that the channel cannot carry. |
-| | `invalid-name`, `reserved-name`, `name-exists` | Create branch name (004 rules). |
+| | `invalid-name`, `reserved-name`, `name-exists` | Create branch name (004 rules). Also at the run, for a carried name (0.1.8). |
 | `CONFLICTED` | | Unmerged index entries (FR-035, push too). |
 | `UNTRACKED_IN_WAY` | | Push in-the-way check (FR-013), with an untracked nested repository refused for every option (R4b); parent-3 restore check after the tracked step (FR-014, plan D6 step 5); Create branch checkout check. First 100 paths. |
 | `UNKNOWN_TARGET` | `absent` | Reviewed OID not in the list. |
@@ -122,6 +134,8 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 | `OPERATION_IN_PROGRESS` | | An operation marker exists (plan D2). |
 | `LOCKED` | | `refs/stash.lock` exists, at each stash review and run start (task T091). The result holds the `--git-path` path and the 001 lock remedy. A stale lock blocks every stash write of Git. |
 | `OUTPUT_LIMIT` | `STASH_LISTING_BYTES` | The list read or its result is above the bound (plan D3). The review or the run fails with no partial list (FR-040 known limit). It does not map to `WORKBENCH_UNAVAILABLE` `limit`. The review response carries no reason: `ReviewWorkbenchResult` has no form for a `limits.ts` name, as for `reviewSync` (001 contract §9 names the reason for a `limited` read and for a mutation only). |
+
+Run input refusals (0.1.8, T110). With a carried field, the run gives `WORKBENCH_UNAVAILABLE` with the result `WorkbenchInputRefused`: `{reason: "message-size" | "invalid-name" | "reserved-name" | "name-exists", ref?: FullRef}`. `ref` comes only with `name-exists`. The state is `failed`, no step starts, and the token stays unused. Every other run refusal keeps the rule of plan D2.
 
 ## 8. Run results
 

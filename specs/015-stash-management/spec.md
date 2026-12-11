@@ -63,6 +63,14 @@ The main session showed the T004 mockup (local scratch `stash-mockup`, `review.h
 - Q: `apply --index` with other staged changes loses their staged state (Git 2.56 and 2.55). Does the review refuse it, and only on some Git versions? → Confirmed by the user on 2026-12-08: Refusal option (a), with no Git version gate. The refusal and remedy texts are approved word for word (FR-015, plan.md "Texts").
 - Q: A HEAD or operation-state change between review and run gives `STALE_REVIEW` with no reason for a stash action. Which reason and text apply? → Confirmed by the user on 2026-12-08: option A. The reason `stash-changed` also covers a HEAD change, an operation-state change, and every other refusal of the run re-check. The text is "The repository or the stash list changed after the review. Nothing changed." (data-model.md, contract Δ8, plan.md D2 and "Texts").
 
+### Session 2026-12-11
+
+- Q: Which form does the 0.1.8 speed-up F6 take for Stash and Create branch (T110)? → A: Both actions change. Stash takes option A: `runWorkbench` carries `message`. Create branch takes option B: the popover reviews at open with no name, and the run carries `name` (contract Δ3 "Run input", data-model §5 to §7, plan.md D1, D2, D10).
+- Q: D-1, where does B3 of Create branch end? → A: (a) At the popover with the focused name field (plan.md "Budgets").
+- Q: D-2, what does Close do during a sent run? → A: (a) Close closes the panel, the sent run goes on, and no fallback starts (plan.md D10).
+- Q: Which run responses start the automatic fallback? → A: `APPROVAL_EXPIRED`, `UNKNOWN_TARGET`, and `STALE_REVIEW` (plan.md D10).
+- Q: Are the new text placements approved? → A: Yes. They reuse existing texts: T-1 for a changed fallback plan, and "Arbareto reads the Git facts." on the Create branch popover during the open review (plan.md "Texts").
+
 ## User Scenarios & Testing *(mandatory)*
 
 Today the user can stash only through two flows. The 004 switch offers "Stash and reapply", and the 004 rebase offers Autostash. No view lists the stash entries. The References sidebar hides the stash (001 FR-056, 004 Scope Boundaries). History shows only the newest entry through `refs/stash` (002 FR-047). That row also pulls in the index commit and the untracked-files commit of the entry. `docs/project-brief.md` puts stash create, inspect, apply, pop, and drop in the daily-use scope. Git Extensions offers stash all, stash staged, a stash list, apply, pop, and drop.

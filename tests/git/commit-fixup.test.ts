@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 020 T029: fixup and squash commits (FR-013 to FR-016, plan.md D2 and D3, research.md R12), and `readFixupTarget` (contract Δ7).
-// The oracle is Git's own `commit --fixup` and `--squash`, then `rebase --autosquash`, on a copy. Control mutation: skip the run-time ancestor check.
+// The oracle is Git's own `commit --fixup` and `--squash`, then `rebase --autosquash`, on a copy. The service side runs the 004 rebase with Autosquash. Control mutation: skip the run-time ancestor check.
 
 import { describe, expect } from "bun:test";
 import { join } from "node:path";
@@ -156,19 +156,36 @@ describe("fixup and squash commits (FR-013 to FR-016)", () => {
       expect({ ...outcome(ru.response), result: ru.response.result }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "unborn" } });
     }), TIMEOUT_MS);
 
-  caseTest(TASK, "rebase --autosquash on the service fixup and squash commits equals the same rebase on Git's own commits", SHELL, () =>
+  caseTest(TASK, "the 004 rebase with Autosquash on the service fixup and squash commits equals Git's own rebase --autosquash on Git's own commits", SHELL, () =>
     withService({ name: "t029-autosquash" }, async (service) => {
-      const repo = buildRepo("t029-autosquash");
-      const at = oid(repo, "HEAD");
-      const copy = copyRepo(repo, "t029-autosquash-oracle");
-      git(copy, ["commit", "-q", "--no-verify", "--no-edit", `--fixup=${at}`]);
-      const { repositoryId } = await service.register(repo);
-      const r = await reviewOk(service, repositoryId, target("fixup", at));
-      expect(outcome(await commit(service, repositoryId, r, "", target("fixup", at)))).toEqual(SUCCEEDED);
-      const env = { GIT_SEQUENCE_EDITOR: "true", GIT_EDITOR: "true" };
-      for (const dir of [repo, copy]) git(dir, ["rebase", "-q", "-i", "--autosquash", "--no-verify", "HEAD~2"], { env });
-      const shape = (dir: string) => ({ tree: oid(dir, "HEAD^{tree}"), messages: gitText(dir, ["log", "--format=%B%x00", "HEAD"]), count: count(dir) });
-      expect(shape(repo)).toEqual(shape(copy));
-      expect(count(repo)).toBe(2);
+      for (const [kind, message, own] of [
+        ["fixup", "", (at: string) => ["--no-edit", `--fixup=${at}`]],
+        ["squash", "extra text\n", (at: string) => [`--squash=${at}`, "--file=-"]],
+      ] as const) {
+        const repo = buildRepo(`t029-autosquash-${kind}`, false);
+        git(repo, ["switch", "-q", "-c", "up", "HEAD~1"]);
+        put(repo, "b.txt", "up\n");
+        git(repo, ["add", "--", "b.txt"]);
+        git(repo, ["commit", "-q", "--no-verify", "-m", "up"]);
+        git(repo, ["switch", "-q", "main"]);
+        put(repo, "a.txt", "three\n");
+        git(repo, ["add", "--", "a.txt"]);
+        const at = oid(repo, "HEAD");
+        const copy = copyRepo(repo, `t029-autosquash-${kind}-oracle`);
+        git(copy, ["commit", "-q", "--no-verify", ...own(at)], { input: Buffer.from(message) });
+        // GIT_EDITOR=":" is the integrate policy of the service (sync-harness INTEGRATE_ENV).
+        git(copy, ["rebase", "--no-autostash", "--autosquash", "up"], { env: { GIT_EDITOR: ":" } });
+        const { repositoryId } = await service.register(repo);
+        const r = await reviewOk(service, repositoryId, target(kind, at));
+        expect({ kind, ...outcome(await commit(service, repositoryId, r, message, target(kind, at))) }).toEqual({ kind, ...SUCCEEDED });
+        const ws = await readOk(service, repositoryId);
+        const plan = await service.request<{ workbenchToken: string }>("reviewWorkbench", { action: "rebase", ref: "refs/heads/up", autostash: false, autosquash: true }, { repositoryId, repositoryGeneration: ws.generation });
+        expect({ kind, ...outcome(plan) }).toEqual({ kind, ...SUCCEEDED });
+        const run = await service.request("runWorkbench", { workbenchToken: plan.result!.workbenchToken, start: true }, { repositoryId });
+        expect({ kind, ...outcome(run) }).toEqual({ kind, ...SUCCEEDED });
+        const shape = (dir: string) => ({ kind, log: gitText(dir, ["log", "--format=%T%x00%an%x00%B%x00", "HEAD"]), count: count(dir) });
+        expect(shape(repo)).toEqual(shape(copy));
+        expect({ kind, count: count(repo) }).toEqual({ kind, count: 3 });
+      }
     }), TIMEOUT_MS);
 });

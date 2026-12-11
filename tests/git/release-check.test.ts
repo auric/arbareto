@@ -17,8 +17,15 @@ useFixtureRoot();
 
 const TIMEOUT_MS = 60_000;
 const CARGO = Bun.which("cargo");
-const SIGNPATH = ["SIGNPATH_ORGANIZATION_ID", "SIGNPATH_PROJECT_SLUG", "SIGNPATH_POLICY_SLUG", "SIGNPATH_TOKEN_SET"];
-const SIGNPATH_SET = { SIGNPATH_ORGANIZATION_ID: "org", SIGNPATH_PROJECT_SLUG: "project", SIGNPATH_POLICY_SLUG: "policy", SIGNPATH_TOKEN_SET: "true" };
+const SIGNPATH_SET = {
+  SIGNPATH_ORGANIZATION_ID: "org",
+  SIGNPATH_PROJECT_SLUG: "project",
+  SIGNPATH_POLICY_SLUG: "policy",
+  SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES: "executables",
+  SIGNPATH_ARTIFACT_CONFIG_INSTALLER: "installer",
+  SIGNPATH_TOKEN_SET: "true",
+};
+const SIGNPATH = Object.keys(SIGNPATH_SET);
 
 interface Options {
   packageVersion?: string;
@@ -160,6 +167,14 @@ function suite(git: string): void {
     expectRefusal(check(git, build(git), args, extra), "RELEASE_CHECK signing-missing SIGNPATH_PROJECT_SLUG");
   }, TIMEOUT_MS);
 
+  for (const name of ["SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES", "SIGNPATH_ARTIFACT_CONFIG_INSTALLER"] as const) {
+    test(`--signing signpath without ${name} gives signing-missing ${name}`, () => {
+      const args = ["--mode", "release", "--tag", "v0.1.0", "--signing", "signpath"];
+      const { [name]: _, ...extra } = SIGNPATH_SET;
+      expectRefusal(check(git, build(git), args, extra), `RELEASE_CHECK signing-missing ${name}`);
+    }, TIMEOUT_MS);
+  }
+
   // The workflow sets SIGNPATH_TOKEN_SET from `secrets.SIGNPATH_API_TOKEN != ''`, which gives the text `true` or `false`.
   for (const value of [undefined, "false", "True"]) {
     test(`--signing signpath with SIGNPATH_TOKEN_SET ${value ?? "absent"} gives signing-missing SIGNPATH_API_TOKEN`, () => {
@@ -170,7 +185,7 @@ function suite(git: string): void {
     }, TIMEOUT_MS);
   }
 
-  test("--signing signpath with the three SignPath variables and SIGNPATH_TOKEN_SET true exits 0", () => {
+  test("--signing signpath with the five SignPath variables and SIGNPATH_TOKEN_SET true exits 0", () => {
     const args = ["--mode", "release", "--tag", "v0.1.0", "--signing", "signpath"];
     expect(check(git, build(git), args, SIGNPATH_SET)).toEqual({ code: 0, lines: [] });
   }, TIMEOUT_MS);

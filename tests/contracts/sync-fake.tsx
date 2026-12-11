@@ -117,7 +117,7 @@ export const settings = (defaultPullAction: World["defaultPullAction"]) => ({
 });
 
 // Feature 002 contract Δ3: a linear history of `world.oids` with the checkout at row 0.
-function history(world: World, operation: string, args: unknown[]): unknown {
+export function history(world: World, operation: string, args: unknown[]): unknown {
   const oids = world.oids;
   const person = { name: "A", email: "a@example.invalid" };
   const payload = (args[1] ?? {}) as { scope?: string; at?: Record<string, unknown>; count?: number; text?: string };

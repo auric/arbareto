@@ -82,7 +82,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 - The 005 sources and each path that `{blameId, line}` passes to Git take 005 Δ3 "Windows path names" (005 contracts/operations.md:26). This contract does not change that rule.
 - 005 `readCommitFile` takes 005 Δ3 "Windows path names" (005 contracts/operations.md:26, :53, and the Δ9 row at :305). This contract does not change it.
 - Steps 2 and 3 (binary and read) are one shared step for `readBlame` and `readTreeFile`, with the 005 numstat buffer of 64 KiB (`DIAGNOSTIC_RETAINED_BYTES_PER_STREAM`). An empty `--numstat` output for an existing entry gives `MALFORMED_GIT_OUTPUT`, never text.
-- The 005 sources, and `{blameId}` and `{blameId, line}` of a result, still run step 1 with `ls-tree -z -l` (`commands.ts:288`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it.
+- The 005 sources, and `{blameId}` and `{blameId, line}` of a result, still run step 1 with `ls-tree -z -l` (`commands.ts:288`). In a blobless clone it can meet the `BAD` size. This contract does not change 005. Contract gaps lists it. Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 
 ## Δ5 Finite bounds (001 §5)
 
@@ -136,5 +136,5 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - The `GIT_*_PATHSPECS` gap of the service host closed with T012 (Δ7). The WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables, these four included. The shell sets `WSLENV` empty, so the gap is open only if another product source passes a variable into the distro. Task T051 probes for such a source. Without one, T051 records that here and closes with no change. With one, T051 unsets the four variables in the wrapper.
 - Git documents no output order for a path-limited `rev-list` in default mode. The unordered merge does not depend on one.
-- 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` does not run step 1 (Δ3 `readBlame`). The 005 sources keep the gap. Feature 005 owns the follow-up (tasks.md T048).
+- 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` does not run step 1 (Δ3 `readBlame`). The 005 sources keep the gap. Feature 005 owns the follow-up (tasks.md T048). Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 - The 005 known limits of Windows path names (005 contracts/operations.md:371 to :373, 005 research.md R19) apply here too. The blame limits reach `BlameTreeFile`, because blame steps 2 to 6 run unchanged.

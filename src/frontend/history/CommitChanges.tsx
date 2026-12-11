@@ -22,7 +22,7 @@ import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
-import { changeRows, patchRows, pickLines, rowOf, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
+import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../changes/revert-text";
@@ -933,7 +933,6 @@ function RenameNotice({ old, reason, onAdd }: { old: string; reason: string | nu
 
 // ---- The diff ----
 
-const decodePatch = (base64: string): string | null => strictText(bytesOf(base64));
 type FileRead = ReturnType<Inspection["getState"]>["file"];
 type PierreHunk = NonNullable<Parameters<typeof import("../changes/PatchView").default>[0]["anchor"]>;
 
@@ -984,18 +983,19 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: {
   const patch = useMemo(() => (result?.patch == null ? null : decodePatch(result.patch)), [result]);
   const [pool, setPool] = useState(false);
   if (!pool && patch !== null) setPool(true);
-  // Pierre hunks give the anchor of Previous hunk and Next hunk. The module loads with PatchView.
+  // Pierre hunks give the anchor of Previous hunk and Next hunk. A patch that Pierre cannot parse gives no hunk steps.
   const [hunks, setHunks] = useState<{ patch: string; list: readonly PierreHunk[] } | null>(null);
   const [step, setStep] = useState<{ patch: string | null; index: number | null }>({ patch, index: null });
   const at = step.patch === patch ? step.index : null;
   useEffect(() => {
     if (patch === null) return;
-    let current = true;
-    void import("@pierre/diffs").then(
-      ({ getSingularPatch }) => current && setHunks({ patch, list: getSingularPatch(patch).hunks }),
-      () => {},
-    );
-    return () => void (current = false);
+    let list: readonly PierreHunk[];
+    try {
+      list = singularPatch(patch).hunks;
+    } catch {
+      return;
+    }
+    setHunks({ patch, list });
   }, [patch]);
   const total = patch === null || hunks?.patch !== patch ? 0 : hunks.list.length;
   const move = (direction: 1 | -1) => total > 0 && setStep({ patch, index: Math.min(total - 1, Math.max(0, (at ?? (direction === 1 ? -1 : total)) + direction)) });

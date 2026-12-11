@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
+import { getSingularPatch, parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { Comparison, ComparisonHunk } from "../../contracts/envelope";
 import type { LineActionReason } from "../../contracts/file-action";
 
@@ -12,16 +12,37 @@ export type HunkMapping = { ok: true; file: FileDiffMetadata; hunkIds: string[] 
 
 const FAILED = { ok: false, code: "DISPLAY_MAPPING_FAILED" } as const;
 
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+/** The canonical patch text of a service `patch` field, or null for invalid base64 or invalid UTF-8. */
+export function decodePatch(base64: string): string | null {
+  try {
+    return strictUtf8.decode(Uint8Array.fromBase64(base64));
+  } catch {
+    return null;
+  }
+}
+
+// The mapping, the hunk steps, and PatchView read the same shown patch. One entry holds its parse.
+let parsed: { patch: string; file: FileDiffMetadata } | null = null;
+/** `getSingularPatch` of the last patch, parsed once. */
+export function singularPatch(patch: string): FileDiffMetadata {
+  if (parsed?.patch !== patch) parsed = { patch, file: getSingularPatch(patch) };
+  return parsed.file;
+}
+
 /** Maps each Pierre hunk to the service hunk with the same ordinal and the same header ranges. Any disagreement fails. */
 export function mapHunks(patch: string, hunks: readonly ComparisonHunk[]): HunkMapping {
-  let files: FileDiffMetadata[];
+  let patches: ReturnType<typeof parsePatchFiles>;
   try {
-    files = parsePatchFiles(patch, undefined, true).flatMap((p) => p.files);
+    patches = parsePatchFiles(patch, undefined, true);
   } catch {
     return FAILED;
   }
+  const files = patches.flatMap((p) => p.files);
   if (files.length !== 1) return FAILED;
   const file = files[0]!;
+  // @pierre/diffs 1.5.1 parsePatchFiles.js: `throwOnError` only adds throws, so a strict parse without a throw equals the `getSingularPatch` parse.
+  if (patches.length === 1) parsed = { patch, file };
   if (file.hunks.length !== hunks.length) return FAILED;
   for (let i = 0; i < hunks.length; i++) {
     const shown = file.hunks[i]!;

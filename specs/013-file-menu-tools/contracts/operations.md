@@ -56,7 +56,7 @@ Every argument array starts with `--no-lazy-fetch --no-optional-locks --literal-
 - `stop-tracking`: review dm §7; run `update-index -z --index-info` on the candidate, publication, fresh read.
 - Both keep the 008 eligibility, including `index-change-hook`.
 - An `update-index` exit other than 0 gives `GIT_FAILED` with `outputTail`. Nothing is published. The exit is never classified as a reason.
-- 008 and 012 reviews (T097): for each `.D` snapshot entry without the flag, the native route reads the flag from the raw index bytes of the review. A WSL route runs one `ls-tree -z -l --full-tree <snapshot HEAD> -- <paths>` per path batch. An unborn HEAD flags each entry. A match refuses `index-flag`. A reached `MUTATION_RAW_INDEX_BYTES` bound refuses `OUTPUT_LIMIT`.
+- 008 and 012 reviews (T097): for each `.D` snapshot entry without the flag, the native route reads the flag from the raw index bytes of the review. A WSL route runs one `ls-tree -z --full-tree <snapshot HEAD> -- <paths>` per path batch. An unborn HEAD flags each entry. A match refuses `index-flag`. A reached `MUTATION_RAW_INDEX_BYTES` bound refuses `OUTPUT_LIMIT`.
 
 ## Δ4 Private native requests (001 §6)
 

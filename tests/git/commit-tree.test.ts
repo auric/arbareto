@@ -676,7 +676,7 @@ describe("BlameTreeFile (FR-027)", () => {
       const fromTree = (await readBlame(service, v, entryAt(tree, root(tree), "a.txt"))).result!;
       const from = service.runner.calls.length;
       expect((await readBlame(service, v, { blameId: fromTree.blameId })).state).toBe("succeeded");
-      expect(calls(service, from).some((c) => isLsTree(c) && c.arguments.includes("-l"))).toBe(true);
+      expect(calls(service, from).some((c) => isLsTree(c) && c.arguments.includes("--full-tree"))).toBe(true);
       expect(calls(service, from).some(isBlame)).toBe(true);
     }),
   TIMEOUT_MS);

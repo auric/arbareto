@@ -35,7 +35,7 @@ Use only the README "Development" commands:
 |---|---|---|---|---|
 | Q1 | Build the remote fixtures. | `tests/git/remote-fixtures.ts` | Self-check: refs, counts, markers. | SC-001 to SC-003 |
 | Q2 | Record the Git facts (a) to (l). | `tests/git/remote-facts.test.ts` | Each fact passes, or research.md records the failure. | FR-005, FR-015, FR-019 |
-| Q3 | Record the PuTTY facts (Sandbox). | `tests/windows/putty-facts.test.ts` | Unknown host fails within 5 s. The quoted plink path works. Pageant loads `--encrypted`. | SC-007 |
+| Q3 | Record the PuTTY facts (Sandbox). | `tests/windows/putty-facts.test.ts` | Unknown host fails within 5 s. The quoted plink path works. Pageant starts with the cleartext key, and a second start exits 0. | SC-007 |
 | Q4 | Fetch and Fetch all against bare remotes. | `tests/git/sync-fetch.test.ts` | Remote-tracking refs equal Git's fetch on a copy. Each remote has its outcome. "Nothing changed" when no line. | SC-001, FR-011, FR-012 |
 | Q5 | Cancel and the inactivity end during a slow fetch. | `tests/git/sync-fetch.test.ts` (serial) | Reconciled within 5 s. The observed changes list. No rollback text. | SC-004, FR-004 |
 | Q6 | Counts on every count fixture. | `tests/git/tracking.test.ts` | Each count equals `rev-list --left-right --count`. Gone, no upstream, equal, slashes, 10000+. | SC-003 |

@@ -11,13 +11,14 @@ import { ReadBlameResult } from "../../src/contracts/envelope";
 import { BLAME_PROGRESS_EVENTS_PER_SECOND, GIT_PROCESS_DEADLINE_MS, HISTORY_PROCESS_DEADLINE_MS } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { FIXTURE_HOME, FIXTURE_ROOT, fixturePath, serviceEnv, useFixtureRoot, WINDOWS_PATH_NAMES } from "./fixture-root";
-import { createBlameReader } from "../../src/git-service/blame";
-import { recheckArgs } from "../../src/git-service/commands";
+import { createBlameReader, treeRecord, treeRecords } from "../../src/git-service/blame";
+import { blameTreeArgs, recheckArgs } from "../../src/git-service/commands";
+import { OBJECT_MISSING_REMEDY } from "../../src/git-service/status";
 import type { GitRunner } from "../../src/git-service/git-runner";
 import type { Workspace } from "../../src/git-service/registration";
 import type { ReadInstallation } from "../../src/git-service/snapshot";
 import type { Trust } from "../../src/git-service/trust";
-import { blameLarge, buildBlame, buildHistory, buildPatchBounds, buildPathNames, buildShallowHistory, copyRepo, gitExit, runGit, type Built } from "./history-diff-fixtures";
+import { blameLarge, buildBlame, buildHistory, buildPartialClone, buildPatchBounds, buildPathNames, buildShallowHistory, copyRepo, gitExit, runGit, type Built } from "./history-diff-fixtures";
 import { fits, gitPath, load, waitFor } from "./history-view-harness";
 import { caseTest, openService, siblingDeadline, type Service, type ServiceResponse } from "./service-harness";
 import { canary } from "./workbench-fixtures";
@@ -25,6 +26,7 @@ import { canary } from "./workbench-fixtures";
 printOrigin("../../src/git-service/blame.ts", import.meta.dir);
 printOrigin("../../src/git-service/blame-parser.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
+printOrigin("../../src/git-service/commands.ts", import.meta.dir);
 
 useFixtureRoot();
 
@@ -651,4 +653,52 @@ describe("shallow, progress, the read gate, and Cancel", () => {
       }),
     LARGE_TIMEOUT_MS,
   );
+});
+
+// ---- Missing objects in a blobless clone (001 §7, 014 research.md R2 P4) ----
+
+describe("blobless clone: the step 1 tree read (005 T137)", () => {
+  const stillMissing = (repo: string, oid: string) => gitExit(gitPath(), FIXTURE_ROOT, repo, ["--no-lazy-fetch", "cat-file", "-e", oid]).exitCode !== 0;
+
+  caseTest("T137", "readBlame of a History row whose blob is missing gives OBJECT_MISSING with the 001 remedy, and fetches nothing", SHELL, () =>
+    withService("t137-blame", async (service) => {
+      const source = buildHistory(gitPath(), "t137-blame-source");
+      const repo = buildPartialClone(gitPath(), source, "t137-blame");
+      const blob = text(source.repo, ["rev-parse", `${source.oids.root}:a.txt`]).trim();
+      expect(stillMissing(repo, blob)).toBe(true);
+      const v = await viewOf(service, repo);
+      const at = await historySource(service, v, source.oids.root!, "a.txt");
+      const from = service.runner.calls.length;
+      const r = await readBlame(service, v, at);
+      expect({ state: r.state, code: r.code, result: r.result as unknown }).toEqual({ state: "failed", code: "OBJECT_MISSING", result: { remedy: { text: OBJECT_MISSING_REMEDY } } });
+      fits(ReadBlameResult, r.result);
+      const calls = service.runner.calls.slice(from);
+      expect(calls.some((c) => c.arguments.includes("--batch-check"))).toBe(true);
+      expect(calls.filter((c) => c.arguments.includes("cat-file") && c.arguments.includes("blob"))).toEqual([]);
+      expect(calls.filter(isBlame)).toEqual([]);
+      expect(service.runner.calls.filter((c) => c.arguments.includes("fetch"))).toEqual([]);
+      expect(stillMissing(repo, blob)).toBe(true);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // revert.ts `headFiles` and file-move.ts `intentToAddOf` run `blameTreeArgs` only without the raw index bytes (a WSL route).
+  // These cases run the same argv with the host Git and parse the output with the same function as each caller.
+  caseTest("T137", "revert headFiles: the blameTreeArgs records of a missing blob parse as blob records", SHELL, async () => {
+    const source = buildHistory(gitPath(), "t137-revert-source");
+    const repo = buildPartialClone(gitPath(), source, "t137-revert");
+    const blob = text(source.repo, ["rev-parse", `${source.oids.root}:a.txt`]).trim();
+    const out = git(repo, blameTreeArgs(source.oids.root!, "sha1", "a.txt", "del.txt"));
+    expect(treeRecords(out, "sha1")).toEqual(new Map([["a.txt", "blob"], ["del.txt", "blob"]]));
+    expect(stillMissing(repo, blob)).toBe(true);
+  }, TIMEOUT_MS);
+
+  caseTest("T137", "file-move intentToAddOf: the blameTreeArgs record of a missing blob parses as a blob record", SHELL, async () => {
+    const source = buildHistory(gitPath(), "t137-move-source");
+    const repo = buildPartialClone(gitPath(), source, "t137-move");
+    const blob = text(source.repo, ["rev-parse", `${source.oids.root}:a.txt`]).trim();
+    const out = git(repo, blameTreeArgs(source.oids.root!, "sha1", "a.txt"));
+    expect(treeRecord(out, new Uint8Array(Buffer.from("a.txt")), "sha1")).toEqual({ type: "blob", oid: blob });
+    expect(stillMissing(repo, blob)).toBe(true);
+  }, TIMEOUT_MS);
 });

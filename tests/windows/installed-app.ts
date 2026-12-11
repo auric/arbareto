@@ -21,7 +21,7 @@ export class InstalledAppRefusal extends Error {
   }
 }
 
-// The values that the Tauri NSIS template writes under `UNINSTKEY` (tauri-bundler 2.10.0 `installer.nsi`).
+// The values that the Tauri NSIS template writes under `UNINSTKEY` (tauri-bundler 2.11.0 `installer.nsi`:460 and 467).
 export interface UninstallEntry {
   installLocation: unknown;
   mainBinaryName: unknown;

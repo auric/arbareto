@@ -22,7 +22,7 @@ description: "Task list for the Remotes Management feature"
 - **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: package` needs the packaged Windows build on the reference host. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. Cloud sessions do not run these tasks. A skip never counts as a pass.
 - **Earlier specs**: The 001 to 015 texts stay unchanged until T040. No other task edits them.
 - **Portability**: Shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
-- **Code gate**: Every code task (T003 to T024) waits for the user approval of the mockup (T002). Features 016 to 024 run in parallel. Before T005 and T024, the agent rebases its plan on the `main` state of `envelope.ts`, `SettingsView.tsx`, and `ReferencesSidebar.tsx` and records the merge order in plan.md.
+- **Code gate**: Every code task (T003 to T024) waits for the user approval of the mockup (T002). Features 016 to 024 run in parallel. Before T005 and T024, the agent rebases its plan on the `main` state of `envelope.ts`, `SettingsView.tsx`, and `ReferencesSidebar.tsx` and records the merge order in plan.md. Note (2026-12-11): T002 is done, so the code gate is open. The seven texts of plan.md "Wording open" still gate the ticks of T019 to T022.
 
 ## Harness and tick rules
 
@@ -45,6 +45,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs the user review. The service code of T003 to T018 exists before this gate.
   - Decided (2026-12-11): the user approved Q1 to Q3 and the SC-008 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T001 mockup review is still open.
   - Done (2026-12-11): the user approved the T001 mockup as recommended, with each marked text exactly as drawn and the five review answers. spec.md Clarifications session 2026-12-11 and plan.md D10 to D13 and "Visible texts" record it. Seven marked texts have no drawn wording; plan.md "Wording open" lists them for T019 to T022. `/speckit-analyze` did not run after this edit.
+  - Note (2026-12-11): `/speckit-analyze` ran after this edit: 1 CRITICAL, 6 HIGH, 9 MEDIUM, 4 LOW. The document fixes are in spec.md, plan.md, tasks.md, and checklists/requirements.md. The CRITICAL finding and two HIGH findings need a user decision.
 
 ## Phase 2: Contracts (WP2)
 
@@ -62,6 +63,7 @@ description: "Task list for the Remotes Management feature"
 
 - [ ] T007 [US1] [WP3, implementer] Write failing tests in `tests/git/remotes.test.ts` for the list: scopes and origins, a global remote (read-only), a legacy `.git/remotes` file (read-only), a remote name with dots and one with a leading dash, several URLs, a helper URL, `insteadOf` count, `remote.pushDefault` in two scopes, the tracking count by refspec match without symbolic `HEAD` and with two remotes `a` and `a/b`, and the over-bound state. Assert that no result field holds `secret` from `https://user:secret@example.invalid/r.git` (SC-002). Control mutation: remove the `redactUrlUserInfo` call. FR-002 to FR-006, SC-002.
   - Open (2026-12-11): the legacy `.git/remotes` case checks that the list omits the name (research.md R8), not a read-only row. The other cases pass in run r1, and controls c2 (remove the `redactUrlUserInfo` call) and c14 turned red.
+  - Note (2026-12-11): on Git 2.56, `git remote` does not list a legacy remote (research.md R8, spec.md Edge Cases). So the legacy case asserts that the list omits the name. The read-only row of the task text applies only to a Git that lists such a remote.
 - [ ] T008 [US1] [WP3, implementer] Implement `listRemotes` in `src/git-service/remotes.ts` and `remotes-commands.ts` with the `trust.ts` parser, `redactUrlUserInfo`, `urlHelper`, and the snapshot token of data-model §3. Depends on T005, T007.
   - Open (2026-12-11): T007 is open.
 
@@ -98,16 +100,22 @@ description: "Task list for the Remotes Management feature"
 
 - [ ] T019 [P] [US1] [WP5, frontend-implementer] Write failing DOM tests for `RemotesPage`: every plan.md page and row state and text, one Tab stop with roving focus, non-color status, read-only reasons, and no raw URL in the DOM. Control mutation: render the unredacted value of a test bridge. FR-001 to FR-006, FR-026.
   - Open (2026-12-11): needs T002. No frontend test exists.
+  - Note (2026-12-11): T002 is done. The tests also cover plan.md D10 (toolbar and "More actions" menu), D12 (Prune… on a read-only remote), and D13 (unavailable "Clear push URL" with its reason). Open: the busy reason and the read error heading have no approved wording (plan.md "Wording open").
 - [ ] T020 [US1] [WP5, frontend-implementer] Implement `src/frontend/settings/RemotesPage.tsx` and its page entry in `SettingsView.tsx`. Depends on T008, T019.
   - Open (2026-12-11): needs T002.
+  - Note (2026-12-11): T002 is done. Open: T008 and T019, and the wording of the busy reason and the read error heading (plan.md "Wording open").
 - [ ] T021 [P] [US2] [US3] [US4] [US5] [WP5, frontend-implementer] Write failing DOM tests for the inline forms and the Remove and Prune confirmations: Cancel first focus, Enter does not confirm, the sign-in data field rule, refusal texts by code, the prune states, and the default push remote actions. Control mutation: focus the confirm button first. FR-011, FR-015, FR-020, FR-021, FR-023.
   - Open (2026-12-11): needs T002. No frontend test exists.
+  - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
 - [ ] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
   - Open (2026-12-11): needs T002.
+  - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
 - [ ] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
   - Open (2026-12-11): needs T002. No frontend test exists.
+  - Note (2026-12-11): T002 is done. The tests also cover plan.md D11 (no split of a remote name at "/") and D12 (Prune… on a read-only remote).
 - [ ] T024 [WP5, frontend-implementer] Implement the sidebar items in `src/frontend/refs/ReferencesSidebar.tsx`. Depends on T022, T023.
   - Open (2026-12-11): needs T002.
+  - Note (2026-12-11): T002 is done. Open: T022 and T023.
 
 ## Phase 8: Packaged Windows qualification (WP6)
 

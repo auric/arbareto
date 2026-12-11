@@ -16,12 +16,14 @@
 
 Each answer is a default chosen by the orchestrator, 2026-12-10, open for the user.
 
+Note (2026-12-11): the session 2026-12-11 records the user approval of Q1 to Q3, the SC-008 budgets, the mockup, and plan.md D10 to D13. No record shows an approval of the other answers of this session.
+
 - Q: Where does the Remotes manager live? → A: As the page "Remotes" in the 004 Settings view, in the repository part. The References sidebar "Remotes" group header and each remote row offer "Manage remotes…". Each remote row also offers Prune…, Rename…, and Remove…. Each action applies at once and does not wait for the Settings Save (plan.md D2). Approved by the user 2026-12-11 (plan.md Q3); the mockup review (T002) still decides the final layout.
 - Q: Does Add remote fetch the new remote? → A: No. Add writes configuration only. The user starts Fetch from the 003 controls. So Add uses no network and runs no remote program (FR-008).
 - Q: Can the user store a password in a URL? → A: No. Add and Change URL refuse a URL whose user information holds a password, with the reason `credentials-in-url`. A user name without a password stays allowed (FR-011). Approved by the user 2026-12-11 (plan.md Q1).
 - Q: How does the preview of Prune work? → A: Arbareto runs Git's own fetch with prune as a dry run, in Git's machine-readable output. It lists each remote-tracking branch that Git would prune. After the confirmation, Arbareto deletes exactly those references in one atomic Git transaction, bound to the shown values (FR-018 to FR-021). `git remote prune --dry-run` prints only human text, so Arbareto does not use it (research.md R4).
 - Q: Does Prune also prune tags? → A: No. Prune passes `--no-prune-tags`, and it refuses any pruned reference outside `refs/remotes/` (FR-019).
-- Q: Which remotes can the user edit? → A: Only a remote whose every `remote.<name>.*` entry comes from the repository configuration file itself. A remote from the global, system, worktree, or command scope, from an included file, or from the legacy `.git/remotes` or `.git/branches` folders is read-only with its reason (FR-004).
+- Q: Which remotes can the user edit? → A: Only a remote whose every `remote.<name>.*` entry comes from the repository configuration file itself. A remote from the global, system, worktree, or command scope, from an included file, or from the legacy `.git/remotes` or `.git/branches` folders is read-only with its reason (FR-004). Note (2026-12-11): on Git 2.56, `git remote` does not list a legacy remote, so the list omits it (research.md R8).
 - Q: How does Rename handle a custom fetch refspec? → A: Git rewrites a fetch refspec only when it holds `:refs/remotes/<old>/`. It reports any other refspec only in human text. So Rename refuses a remote with such another refspec with the reason `custom-fetch-refspec` and offers the terminal command (FR-014, research.md R3).
 - Q: Does the per-remote PuTTY key file need new work? → A: No new setting. Feature 003 FR-035 already stores one key file for each repository and remote. This feature shows it on the remote row and keeps it correct on Rename and Remove (FR-024).
 - Q: Does a merge, rebase, cherry-pick, or revert in progress block the actions? → A: Yes. The actions follow the 003 change of 001 FR-016 and refuse with `OPERATION_IN_PROGRESS`. The list stays available.
@@ -137,7 +139,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 - A remote name can start with a dash or hold a dot or a slash. Arbareto passes it after `--` and splits configuration keys by Git's own subsection rule.
 - A remote name can be invalid as a reference component. Add and Rename check it with Git's own name check before the start.
 - A remote has several URLs or several push URLs. Change URL, Set push URL, and Clear push URL are unavailable for that key with the reason `multiple-values`. The row lists all values.
-- A remote is listed by `git remote` but has no configuration section (legacy `.git/remotes` or `.git/branches`). Its row is read-only with `legacy-remote`.
+- A remote is listed by `git remote` but has no configuration section (legacy `.git/remotes` or `.git/branches`). Its row is read-only with `legacy-remote`. Note (2026-12-11): on Git 2.56, `git remote` lists no such remote, so the list omits it. `legacy-remote` stays for a Git that lists one (research.md R8).
 - `url.<base>.insteadOf` or `pushInsteadOf` entries exist. The row states that Git can rewrite the URL and shows the number of such entries. Arbareto does not compute the rewrite.
 - The repository has more remotes than the documented bound. The page shows the bound and the count and offers no edit.
 - The prune preview lists more references than the documented bound. Prune refuses and offers the terminal command `git remote prune <name>`.
@@ -238,3 +240,4 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - `git fetch --porcelain` (Git 2.41 or later) prints the flag `-` for a pruned reference also with `--dry-run`. research.md R4 records the check on Git 2.56.0.windows.2. The WSL task checks Git 2.55.
 - Git's `git remote rename` and `git remote remove` update `remote.pushDefault` only in the repository configuration (research.md R3, checked on Git 2.56.0.windows.2).
 - The mockup review (tasks.md T002) decides the final placement and texts. Code tasks wait for it.
+- Note (2026-12-11): T002 is done. The user approved the placement and the drawn texts. Seven texts have no drawn wording and stay open (plan.md "Wording open").

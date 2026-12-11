@@ -34,3 +34,4 @@
 ## Notes
 
 - Clarification answers are orchestrator defaults, open for the user (spec.md Clarifications, plan.md Q1 to Q3).
+- Note (2026-12-11): the user approved Q1 to Q3, the SC-008 budgets, the mockup, and plan.md D10 to D13 (spec.md Clarifications session 2026-12-11).

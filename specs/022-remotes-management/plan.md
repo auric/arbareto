@@ -10,7 +10,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 
 ## Technical Context
 
-**Language/Version**: TypeScript (Bun, version as `package.json` pins), Rust for the Tauri 2 shell (no change expected).
+**Language/Version**: TypeScript (Bun, version as `package.json` pins), Rust for the Tauri 2 shell (no change expected). Note (2026-12-11): commit 34162862 changed the shell (Decisions "Shell note").
 
 **Primary Dependencies**: Existing only. React, shadcn 4.21.0 components, Base UI, zod contracts. No new dependency.
 
@@ -33,7 +33,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 | Principle | Status | Evidence |
 |---|---|---|
 | I. Preserve User Data | Pass | Remove and Prune confirm their scope (FR-015, FR-020). Prune binds to old object IDs (FR-021). Re-read after every outcome (FR-010). No claim of rollback (FR-017). Configuration changes only on a named user selection (spec "Changes to earlier feature requirements"). |
-| II. TypeScript/Bun | Pass | Service and frontend only. No shell change. |
+| II. TypeScript/Bun | Pass | Service and frontend only. No shell change. Note (2026-12-11): commit 34162862 changed the shell. The shell forwards a renderer operation only when its allowlist and capability name it. So `src-tauri/src/ipc.rs` (`OPERATIONS`, `list_remotes`), `src-tauri/capabilities/main.json`, `src-tauri/build.rs`, and `src-tauri/src/lib.rs` add `listRemotes`. `src-tauri/src/close.rs` names the three new actions, and `src-tauri/src/schema.rs` lists the new schemas. No Git logic moved into Rust (tasks.md T006). |
 | III. Validated Boundaries | Pass | Typed operations (contracts Δ3). Argument arrays with `--`. Snapshot token stale check (FR-009). Bounds D6. |
 | IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
 | V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check, and workbench trust for Rename, Remove, and the Prune apply step (R6). Names and URLs render as plain text. |

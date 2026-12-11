@@ -23,6 +23,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  const fieldId = useId();
   const submit = async () => {
     if (to === "" || busy) return;
     setBusy(true);
@@ -32,12 +33,14 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
     setError(refusal);
   };
   return (
-    <Dialog open onOpenChange={(next) => void (next || onCancel())}>
+    // The review answer starts the run. Cancel and Esc wait for the answer, so a cancel never moves a file.
+    <Dialog open onOpenChange={(next) => void (next || busy || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={field} finalFocus={finalFocus} className="flex flex-col gap-2 sm:max-w-lg">
         <DialogTitle>{T.renameTitle}</DialogTitle>
+        <label htmlFor={fieldId}>{T.newPath}</label>
         <input
           ref={field}
-          aria-label={T.newPath}
+          id={fieldId}
           aria-invalid={error !== null}
           aria-describedby={error === null ? undefined : errorId}
           spellCheck={false}
@@ -61,7 +64,7 @@ export function RenameDialog({ from, onRename, onCancel, finalFocus }: RenameDia
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={onCancel}>
+          <Button variant="outline" disabled={busy} focusableWhenDisabled onClick={onCancel}>
             {T.cancel}
           </Button>
           <Button disabled={to === "" || busy} focusableWhenDisabled onClick={() => void submit()}>

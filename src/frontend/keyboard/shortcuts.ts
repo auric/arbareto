@@ -140,8 +140,8 @@ export function createShortcutHandler() {
 
 /** Feature 005 plan.md D15: the History regions where Ctrl+F focuses Filter files. */
 export const HISTORY_FILES_SCOPE = '[data-slot="changed-files"], [data-slot="history-diff"]';
-/** Feature 013 plan.md D11: the file lists and diff bodies where F3 opens the diff tool. */
-export const FILE_TOOL_SCOPE = '[data-slot="changed-files"] [role="tree"], [data-slot="diff-body"], [data-file-tree]';
+/** Feature 013 plan.md D11: the file lists and diff bodies where F3 opens the diff tool. `data-file-tools` marks only a region with a 013 handler (spec FR-021). */
+export const FILE_TOOL_SCOPE = '[data-file-tools] [role="tree"], [data-file-tools] [data-slot="diff-body"], [data-file-tree]';
 
 /** Feature 004 and 005 plan.md D15 keyboard map, Ctrl+F: the filter of the active view. History keeps the 002 history filter outside Changed files and the diff. Settings has "Find a setting". */
 export function filterTarget(view: "history" | "commit" | "settings", focused: { closest(selector: string): unknown } | null = null): "history" | "historyFiles" | "files" | "settings" {

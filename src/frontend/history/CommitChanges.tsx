@@ -105,7 +105,13 @@ export function commitRows(sorted: readonly Entry[], layout: "tree" | "flat", co
   const fileRow = (entry: Entry, depth: number, pos: number, size: number): ChangeRow => ({ kind: "file", key: entry.pathBytes, depth, entry, flat: layout === "flat", pos, size });
   const group = order === "path" ? null : groupOf[order];
   const groups = new Map<string, Entry[]>();
-  if (group !== null) for (const entry of sorted) groups.set(group(entry), [...(groups.get(group(entry)) ?? []), entry]);
+  if (group !== null)
+    for (const entry of sorted) {
+      const value = group(entry);
+      const files = groups.get(value);
+      if (files === undefined) groups.set(value, [entry]);
+      else files.push(entry);
+    }
   const values = [...groups.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (layout === "flat") {
     const shown = (group === null ? sorted : values.flatMap((v) => groups.get(v)!)).filter(kept);
@@ -530,7 +536,9 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
     ...(item.radio !== undefined || item.tool === "copy-paths" ? { clickOpens: true, onSelect: () => {} } : { onSelect: () => runTool(item.tool, row, anchor) }),
   });
   function menuGroups(row: ChangeRow, anchor: HTMLElement): ActionGroup[] {
-    const groups: ActionGroup[] = toolGroups(row).map((group) => group.map(toAction(row, anchor)));
+    // Spec FR-022a: without file tools (the status read still loads), the row keeps the 012 Copy path item.
+    const paths = row.kind === "file" ? targetSet(row.entry).map((e) => textOf(e.pathBytes)).join("\n") : row.path;
+    const groups: ActionGroup[] = tools === undefined && !(row.kind === "folder" && row.group) ? [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(paths) }]] : toolGroups(row).map((group) => group.map(toAction(row, anchor)));
     if (revert === undefined) return groups;
     const set = row.kind === "file" ? targetSet(row.entry) : [];
     const destructive: ActionItem[] = FILE_ACTIONS.map((action) => {
@@ -575,6 +583,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
         ref={listRef}
         aria-labelledby={headingId}
         data-slot="changed-files"
+        data-file-tools={onTool === undefined ? undefined : ""}
         data-section={section ? "changedFiles" : undefined}
         tabIndex={-1}
         className={`flex min-h-0 flex-col ${profile === "constrained" ? "max-h-[50%] shrink-0 border-b border-divider" : "shrink-0"}`}
@@ -1185,7 +1194,7 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
       </section>
     );
   return (
-    <section aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <section aria-label="Diff of the selected file" data-slot="history-diff" data-section="historyDiff" data-file-tools={onDifftool === undefined ? undefined : ""} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       {path === null ? null : (
         <div data-slot="diff-header" className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
           <TextTooltip text={path}>

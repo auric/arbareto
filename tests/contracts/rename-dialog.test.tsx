@@ -112,6 +112,32 @@ describe("Rename / move dialog (board 15)", () => {
     expect(document.activeElement).toBe(m.opener);
   });
 
+  test("while the review runs, Escape and Cancel do not close the dialog, so the run cannot start after a cancel (review 017 finding 1)", async () => {
+    let resolve: (refusal: string | null) => void = () => {};
+    const m = await mount(() => new Promise((r) => (resolve = r)));
+    await type("src/main.ts");
+    await press(field(), "Enter");
+    expect(m.asked).toEqual(["src/main.ts"]);
+    await press(field(), "Escape");
+    await act(async () => button("Cancel").click());
+    await settle();
+    expect(m.canceled).toEqual([]);
+    expect(dialog()).not.toBeNull();
+    await act(async () => resolve("src/main.ts exists already."));
+    await settle();
+    await press(field(), "Escape");
+    expect(m.canceled.length).toBeGreaterThan(0);
+    expect(dialog()).toBeNull();
+  });
+
+  test("the field has a visible label New path (review 017 finding 13)", async () => {
+    await mount();
+    const label = dialog()!.querySelector(`label[for="${CSS.escape(field().id)}"]`);
+    expect(field().id).not.toBe("");
+    expect(label?.textContent).toBe("New path");
+    expect(field().hasAttribute("aria-label")).toBe(false);
+  });
+
   test("an empty path sends nothing", async () => {
     const m = await mount();
     await type("");

@@ -94,8 +94,8 @@ describe("F3 in the page handler (plan D11)", () => {
     return { action: handler(event as never, { messageField: null, comparisonPane: null, modalOpen: false, menuOpen: false, commitEnabled: false }), prevented };
   };
 
-  test("FILE_TOOL_SCOPE names the changed-files tree, the diff bodies, and the Commit-view lists, not the whole Changed files region", () => {
-    expect(FILE_TOOL_SCOPE).toBe('[data-slot="changed-files"] [role="tree"], [data-slot="diff-body"], [data-file-tree]');
+  test("FILE_TOOL_SCOPE names the tree and the diff body of a region with a 013 handler, and the Commit-view lists, not the whole Changed files region", () => {
+    expect(FILE_TOOL_SCOPE).toBe('[data-file-tools] [role="tree"], [data-file-tools] [data-slot="diff-body"], [data-file-tree]');
   });
 
   test("F3 and Shift+F3 inside FILE_TOOL_SCOPE give null and leave the event to the region handler (control mutation 6)", () => {

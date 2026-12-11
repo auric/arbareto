@@ -74,6 +74,7 @@ const KIND_LIMIT = (e: Pick<Entry, "kind" | "status">): string | null =>
 const VERSION_LIMIT = (e: Entry): string | null => (e.status === "deleted" ? T.deleted : e.kind === "submodule" ? LIMITATION_TEXT.submodule : e.kind === "link" ? LIMITATION_TEXT.symlink : null);
 
 const strict = new TextDecoder("utf-8", { fatal: true });
+const count = new Intl.NumberFormat("en-US");
 /** The path as strict UTF-8, or null. */
 export function utf8Path(pathBytes: string): string | null {
   try {
@@ -108,7 +109,7 @@ function group1(input: HistoryMenuInput, variants: boolean, keys: boolean): Tool
   ];
   // A click on the item runs the first variant, so the item keeps its submenu while any variant is available.
   const top = children.every((c) => c.reason !== null) ? parentCommit : null;
-  const version = folder ?? setReason(set.slice(0, 1), VERSION_LIMIT);
+  const version = folder ?? (row.kind === "file" ? VERSION_LIMIT(row.entry) : null);
   const save = folder ?? (set.length > SAVE_FILES_PER_ACTION ? T.saveLimit : setReason(set, VERSION_LIMIT));
   return [
     { tool: "difftool", label: "Open with difftool", ...k("difftool"), reason: variants ? top : parentCommit, ...(variants ? { items: children } : {}) },
@@ -117,7 +118,7 @@ function group1(input: HistoryMenuInput, variants: boolean, keys: boolean): Tool
     { tool: "open-with", label: "Open working file with…", ...k("openFileWith"), reason: folder },
     { tool: "open-version", label: "Open this version", ...k("openVersion"), reason: version },
     { tool: "open-version-with", label: "Open this version with…", ...k("openVersionWith"), reason: version },
-    { tool: "save", label: set.length > 1 ? `Save ${set.length} files…` : "Save as…", ...k("saveAs"), reason: save },
+    { tool: "save", label: set.length > 1 ? `Save ${count.format(set.length)} files…` : "Save as…", ...k("saveAs"), reason: save },
   ];
 }
 

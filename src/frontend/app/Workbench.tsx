@@ -814,7 +814,7 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
   };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1" onKeyDown={onDiffKey}>
+      <div className="min-h-0 flex-1" data-file-tools={fileTools === undefined ? undefined : ""} onKeyDown={onDiffKey}>
         {view}
       </div>
       {revert === null ? null : (
@@ -2114,7 +2114,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             setNotice(null);
             const name = path === null ? undefined : path.slice(path.lastIndexOf("/") + 1);
             const response = await reviewWithTrust(() => bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }), FILE_TOOL_TRUST.saveFiles, askTrust);
-            const label = fileIds.length > 1 ? `Save ${fileIds.length} files…` : "Save as…";
+            const label = fileIds.length > 1 ? `Save ${fileIds.length.toLocaleString("en-US")} files…` : "Save as…";
             const shown = saveText(response, label, path);
             if (shown === null) return;
             if (shown.paths === undefined) return setPaneStatus(shown.text);

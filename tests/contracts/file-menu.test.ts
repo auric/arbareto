@@ -169,6 +169,18 @@ describe("availability by row kind (plan D3, D6, D7, D12; spec FR-012, FR-028, F
     expect(reasons(input(file("a.txt"), { base: "shallow" }))).toEqual({ ...none, "difftool-parent-commit": SHALLOW, "difftool-parent-working": SHALLOW });
   });
 
+  test("Open this version checks the clicked row, not the first row of the marked set (review 017 finding 4)", () => {
+    const a = file("a.txt");
+    const z = file("z.txt", { status: "deleted" });
+    expect(reason(historyFileMenu(input(z, { set: [a, z] })), "open-version")).toBe(DELETED);
+    expect(reason(historyFileMenu(input(a, { set: [z, a] })), "open-version")).toBeNull();
+  });
+
+  test("Save as names a set of 1,000 files with the grouped number (review 017 finding 14)", () => {
+    const set = Array.from({ length: 1000 }, (_, i) => file(`f${i}.txt`));
+    expect(find(historyFileMenu(input(set[0]!, { set })), "save").label).toBe("Save 1,000 files…");
+  });
+
   test("unfinished operation: Rename and Stop tracking carry the mutation reason", () => {
     const block = "A merge is in progress. Finish or abort it first.";
     expect(reasons(input(file("a.txt"), { block }))).toEqual({ ...none, rename: block, "stop-tracking": block });

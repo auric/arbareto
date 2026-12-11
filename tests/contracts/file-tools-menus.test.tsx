@@ -29,6 +29,15 @@ const { unmountAll, mountWorkbench, click: clickFake } = await import("./sync-fa
 const { menuWorld, A, B, C } = await import("./commit-menu-fake");
 const { fixtureId } = await import("./bridge-contract");
 
+const { createShortcutHandler } = await import("../../src/frontend/keyboard/shortcuts");
+/** The page handler answer for F3 with `target` as the event target. */
+const pageF3 = (target: Element) =>
+  createShortcutHandler()(
+    { key: "F3", code: "F3", keyCode: 114, type: "keydown", repeat: false, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, isComposing: false, getModifierState: () => false, preventDefault: () => {}, composedPath: () => [target] } as never,
+    { messageField: null, comparisonPane: null, modalOpen: false, menuOpen: false, commitEnabled: false },
+  );
+const MATCH_NEXT = { type: "match", direction: "next" } as const;
+
 const clipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
 const copied: string[] = [];
 let restoreLayout: () => void = () => {};
@@ -100,6 +109,20 @@ describe("History row menu (spec FR-049, FR-053)", () => {
     await key(menu()!, "Escape");
     await key(row("a.txt"), "ContextMenu");
     expect(groupLabels()).toEqual([...GROUPS_013, DESTRUCTIVE_ONE]);
+  });
+});
+
+describe("F3 owner (spec FR-021; review 017 finding 5)", () => {
+  test("with file tools, F3 in the History tree and diff body belongs to the region handler", async () => {
+    await mounted();
+    expect(pageF3(row("a.txt"))).toBeNull();
+    expect(pageF3(historyBody())).toBeNull();
+  });
+
+  test("while the status read loads, the History tree and diff body have no 013 handler, so F3 keeps the 002 match action", async () => {
+    await mounted({ workspace: "hold" });
+    expect(pageF3(row("a.txt"))).toEqual(MATCH_NEXT);
+    expect(pageF3(historyBody())).toEqual(MATCH_NEXT);
   });
 });
 
@@ -440,6 +463,23 @@ describe("Sort and group by (plan D10, spec FR-047)", () => {
     await select(label);
   };
 
+  test("grouping reads the group value of each file once (review 017 finding 2)", async () => {
+    const { commitRows, extensionOf } = await import("../../src/frontend/history/CommitChanges");
+    const entries = Array.from({ length: 200 }, (_, fileId) => ({ fileId, status: "modified", kind: "file", pathBytes: b64(`src/f${fileId}.${fileId % 3 === 0 ? "ts" : "md"}`) })) as never as Parameters<typeof commitRows>[0];
+    const real = globalThis.atob;
+    let calls = 0;
+    globalThis.atob = (data: string) => (calls++, real(data));
+    try {
+      extensionOf(entries[0]!.pathBytes);
+      const perFile = calls;
+      calls = 0;
+      commitRows(entries, "flat", new Set(), undefined, "extension");
+      expect(calls).toBe(entries.length * perFile);
+    } finally {
+      globalThis.atob = real;
+    }
+  });
+
   test("Extension, flat orders by the extension; Status, flat by the status; the radio item shows the choice", async () => {
     await mounted({ files: FILES });
     await choose("Extension, flat");
@@ -588,6 +628,16 @@ describe("stash part rows (spec FR-062; tasks.md T100)", () => {
       }
       await key(menu()!, "Escape");
     }
+  });
+
+  test("F3 on a stash part row and in the stash diff body keeps the 002 match action (spec FR-021; review 017 finding 5)", async () => {
+    const { lexer } = await openStash();
+    expect(pageF3(lexer)).toEqual(MATCH_NEXT);
+    await clickFake(lexer);
+    await settle();
+    const body = document.querySelector<HTMLElement>('[data-slot="stash-details"] [data-slot="diff-body"]');
+    if (body === null) throw new Error("no stash diff body");
+    expect(pageF3(body)).toEqual(MATCH_NEXT);
   });
 
   test("each available item sends the stash entry source; Rename and Stop tracking send nothing; F3 on the row sends nothing", async () => {

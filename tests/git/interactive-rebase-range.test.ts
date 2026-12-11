@@ -4,7 +4,7 @@
 // T014: `readRebaseRange` (feature 023 contract Δ3, data-model §2 and §6, plan.md D2 steps 1 to 9).
 
 import { describe, expect } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMIT_MESSAGE_BYTES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
@@ -126,13 +126,56 @@ describe("readRebaseRange facts (plan.md D2)", () => {
     TIMEOUT_MS,
   );
 
+  caseTest(TASK, "a merge in the range gives Git's merge count", SHELL, () =>
+    withService({ name: "t014-merges" }, async (service) => {
+      const f = build("merges", ["a\n"]);
+      git(f.repo, ["switch", "-q", "-c", "side", f.base]);
+      writeFileSync(join(f.repo, "side.txt"), "s\n");
+      git(f.repo, ["add", "side.txt"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "side"]);
+      git(f.repo, ["switch", "-q", "main"]);
+      git(f.repo, ["merge", "-q", "--no-ff", "--no-verify", "-m", "merge side", "side"]);
+      const own = Number(gitText(f.repo, ["rev-list", "--count", "--min-parents=2", `${f.base}..HEAD`]).trim());
+      expect(own).toBe(1);
+      const { response } = await read(service, f.repo, f.base);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      expect({ merges: response.result?.merges, commits: response.result?.commits.length }).toEqual({ merges: own, commits: 3 });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "untracked files and submodule changes keep clean true (FR-023)", SHELL, () =>
+    withService({ name: "t014-clean" }, async (service) => {
+      const f = build("clean", ["a\n"]);
+      const sub = join(f.repo, "sub");
+      mkdirSync(sub);
+      git(sub, ["init", "-q", "-b", "main"]);
+      git(sub, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "s1"]);
+      git(f.repo, ["add", "sub"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "sub"]);
+      const { target, response } = await read(service, f.repo, f.base);
+      expect(response.result?.clean).toBe(true);
+      writeFileSync(join(f.repo, "new.txt"), "untracked\n");
+      const untracked = await again(service, target.repositoryId, f.base);
+      git(sub, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "s2"]);
+      // Git's own records prove both changes: `?` for the file and a submodule record with a new commit (`S C..`).
+      const records = gitText(f.repo, ["status", "--porcelain=v2", "-z"]).split("\0").filter((r) => r !== "");
+      expect(records.map((r) => r.split(" ").slice(0, 3).join(" "))).toEqual(["1 .M SC..", "? new.txt"]);
+      const submodule = await again(service, target.repositoryId, f.base);
+      expect({ untracked: untracked.result?.clean, submodule: submodule.result?.clean }).toEqual({ untracked: true, submodule: true });
+    }),
+    TIMEOUT_MS,
+  );
+
   caseTest(TASK, "rebase.autoSquash gives the value and its scope, and fixup titles give Git's autosquash order", SHELL, () =>
     withService({ name: "t014-autosquash" }, async (service) => {
       const f = build("autosquash", ["A feature\n", "C other\n", "fixup! A feature\n", "amend! C other\n\nnew\n"]);
       git(f.repo, ["config", "rebase.autoSquash", "true"]);
       const { response } = await read(service, f.repo, f.base);
       expect(outcome(response)).toEqual(SUCCEEDED);
-      expect({ value: response.result?.autoSquash?.value, scope: response.result?.autoSquash?.scope }).toEqual({ value: true, scope: "local" });
+      // T031: the file is the origin field of Git's own `--show-origin` record.
+      const [file] = gitText(f.repo, ["config", "--show-origin", "-z", "--get", "rebase.autoSquash"]).split("\0");
+      expect(response.result?.autoSquash).toEqual({ value: true, scope: "local", file: file! });
       expect(response.result?.autosquashOrder).toEqual([
         { oid: f.ids[0], action: "pick" },
         { oid: f.ids[2], action: "fixup" },
@@ -234,6 +277,36 @@ describe("readRebaseRange refusals (data-model §6)", () => {
       service.runner.inject.stdout = undefined;
       expect({ ...outcome(response), result: response.result as unknown }).toEqual(unavailable("range-limit"));
       expect(service.runner.calls.slice(from).some((c) => c.arguments.includes("log"))).toBe(false);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a branch without commits gives unborn", SHELL, () =>
+    withService({ name: "t014-unborn" }, async (service) => {
+      const repo = join(fixtureDir(`t014-unborn-${++builds}`), "repo");
+      mkdirSync(repo, { recursive: true });
+      git(repo, ["init", "-q", "-b", "main"]);
+      const { response } = await read(service, repo, "1".repeat(40));
+      expect({ ...outcome(response), result: response.result as unknown }).toEqual(unavailable("unborn"));
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Feature 003 plan.md D7: a `git am` stop (`rebase-apply/applying`) is no known operation.
+  caseTest(TASK, "a git am stop gives unknown-operation", SHELL, () =>
+    withService({ name: "t014-am" }, async (service) => {
+      const f = build("am", ["a\n"]);
+      git(f.repo, ["switch", "-q", "-c", "side", f.base]);
+      writeFileSync(join(f.repo, "f0.txt"), "side\n");
+      git(f.repo, ["add", "f0.txt"]);
+      git(f.repo, ["commit", "-q", "--no-verify", "-m", "side"]);
+      const patch = gitText(f.repo, ["format-patch", "-1", "--stdout", "HEAD"]);
+      git(f.repo, ["switch", "-q", "main"]);
+      git(f.repo, ["am", "--3way"], { input: Buffer.from(patch), allowExit: [128] });
+      const applying = join(gitText(f.repo, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-apply"]).trim(), "applying");
+      expect(existsSync(applying)).toBe(true);
+      const { response } = await read(service, f.repo, f.base);
+      expect({ ...outcome(response), result: response.result as unknown }).toEqual(unavailable("unknown-operation"));
     }),
     TIMEOUT_MS,
   );

@@ -64,9 +64,9 @@ describeGit("rebase editor program", (git) => {
   };
   const rebaseDir = (dir: string) => out(dir, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]);
 
-  const plan = (r: ReturnType<typeof repo>, files: Record<string, string>) => {
+  const plan = (r: ReturnType<typeof repo>, files: Record<string, string>, parent = "plans") => {
     const id = crypto.randomUUID();
-    const path = join(FIXTURE_ROOT, "plans", id);
+    const path = join(FIXTURE_ROOT, parent, id);
     const all: Record<string, string> = { "editor.sh": PROGRAM, "wrap.sh": WRAP, "foreign.sh": FOREIGN, id: `${id}\n`, expect: `refs/heads/main\n${r.base}\n${r.head}\n`, "rebase-dir": `${rebaseDir(r.dir)}\n`, ...files };
     for (const [name, text] of Object.entries(all)) {
       if (text === "") continue;
@@ -196,6 +196,18 @@ describeGit("rebase editor program", (git) => {
     expect(rebase(r, p, { sequence: "other.sh", editor: "wrap.sh" }).code).toBe(0);
     expect(p.read("code")).toBe("0\n");
     expect(subjects(r.dir)).toEqual(["c1", "c2", "c3", "c4"]);
+  });
+
+  // NTFS refuses `"` in a name, so the quote is `'`.
+  test("a plan path with a space, a quote, and non-ASCII characters works in both modes", () => {
+    const r = repo("odd-path");
+    const p = plan(r, { todo: `pick ${r.c[2]}\nreword ${r.c[0]}\npick ${r.c[1]}\npick ${r.c[3]}\n`, [`messages/${r.c[0]}`]: "odd path reword\n" }, "plans it's é ж");
+    expect(p.path).toContain(" it's é ж");
+    expect(rebase(r, p).code).toBe(0);
+    expect(p.read("code")).toBe("0\n");
+    expect(p.read("result")).toBe("written\n");
+    expect(subjects(r.dir)).toEqual(["c3", "odd path reword", "c2", "c4"]);
+    expect(existsSync(rebaseDir(r.dir))).toBe(false);
   });
 
   test("Rebase merges mode changes the `p` lines of the backup by `commands`", () => {

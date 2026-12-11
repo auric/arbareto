@@ -2077,3 +2077,8 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Installer reruns that T041 requires: Sandbox T030 and T039 with the new installer: a clean install, an upgrade over the v0.1.6 release installer, and an uninstall.
 - Linux rerun that T041 requires, because wry 0.58 and tao 0.38 change Linux code: run README "Linux check (WSL)" in Ubuntu-26.04 and record the result.
 - Linux check, 2026-12-10: README "Linux check (WSL)" `cargo check --locked` in Ubuntu-26.04 exit 0, in 2 min 10 s. Source: a clone in the distro at dfad15f5 with the `beforeBundleCommand` key added to `tauri.conf.json`. Tools: rustc 1.99.0, cargo 1.99.0. The check built tao 0.38.0 and webkit2gtk 3.1.0.
+
+### v0.1.7 user decisions (2026-12-11)
+
+- Waiver: the user renewed the 001 T425 waiver for v0.1.7. It covers `s5-inspection-perf` and `s5-spelling-perf`, red since WebView2 158, as for v0.1.5 (User decisions of 2026-12-02). The cause stays open in 001 T425. No budget changes, and no retry is added.
+- Waiver: the user waived the 015 B4 miss on packaged app copy c2 for v0.1.7: Stash median 2283 ms and Create branch median 1944 ms against the 1500 ms median. The speed-ups are 0.1.8 work. Record: 015 plan.md "Budgets" Release 0.1.7 and 015 tasks.md T066.

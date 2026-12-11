@@ -113,6 +113,20 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-12-11: T042 review round
+
+- Scope (review note): the 014 code commits 753b28b9, 99ada997, 13e1335f, 96ed6e6d, 6801ac5e, 947932aa, 4014915e, 18158359, and 167386ad, at a18e372f. Read only, no test runs. Skills: `ponytail-review` (no lean finding) and `web-design-guidelines`.
+- FINDING 1 (must fix): T, F, and H broke on folder rows when the file list was grouped by extension or status (013 order). Cause: `folderBytes` read the path from `key.slice(2)`, but a grouped folder key is `g:<value>/d:<base64>`, so `atob` threw or gave wrong bytes. Fix: 2d1b3422 puts the path bytes on the folder row and makes a group row refuse; d0b1ed90 adds the text "This row is a group, not a path." Closed.
+- FINDING 2 (should fix): a path filter over the byte bounds (contract Δ3: 4,096 bytes per path, 16,384 in total) showed the message-text length error. Cause: the renderer checked only the count of 32. Fix: 2d1b3422 checks the UTF-8 byte limits before the send; d0b1ed90 adds tests for the per-path limit and the rename notice limit. Closed.
+- FINDING 3 (should fix): File tree notices were not in a live region, and the content view showed no text while it loaded (SC-008). Fix: 2d1b3422 puts the notices and the failure line in a `role="status"` region (`TreeBrowser.tsx`). Partly closed: `TreeFileView.tsx` still shows no loading text.
+- FINDING 4 (nice to have): the "reload once" guard read the notice text kind, so a replaced notice allowed a second reload (FR-030). Fix: 2d1b3422 gives the reload its own flag. Closed.
+- UNVERIFIED: `scheduleRead` for `readTree` and `readTreeFile` uses a fixed selection key; a supersede across repositories was not checked.
+- UNVERIFIED: `TreeFileView` splits content on LF only; the last row of a file with a final LF was not checked against `countLines`.
+- Checked with no finding: the argv (`--literal-pathspecs`, no `--follow`, no `--filters` in the content read), `GIT_*_PATHSPECS` removed from every policy (the WSL wrapper gap stays T051), path checks before any Git process, the unordered merge, the tree service bounds, the renderer recovery, and the keyboard model.
+- Later 014 fix, not reviewed: 4e8163be. The File tree takes the focus once per request. A pending tree read keeps the revealed path, so two fast commit steps still reveal it.
+- History fixes on the same trunk, outside this review: bf8e0461 (a load that ends during a row read starts the next read), 9a2dc2a3 (a row read that ends with a time limit or a short result serves the requested window), and 671780bf (End selects the last commit during a row read; a failed `OUTPUT_LIMIT` shows the stale notice with Refresh). bf8e0461 names 015 T060 and T066; the other two name 015. No review round is recorded for them.
+- Not covered: the WP7 and WP8 diff. T042 stays open.
+
 ### 2026-12-03: Ctrl+Shift+H delivery through CDP (T049)
 
 - Build (gated, with the full-run lock): HEAD 575514b5. `bun install --frozen-lockfile`, `bun run build:service`, and `bun run package` exit 0. The build changed no tracked file. No installer ran.

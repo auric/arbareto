@@ -197,16 +197,23 @@ export function continueArgs(state: IntegrationKind): string[] {
 }
 
 // Contract Δ3 read 8: status 2 of `--exists` means no REBASE_HEAD (git-show-ref(1)).
-export function rebaseHeadExistsArgs(): string[] {
-  return read("show-ref", "--exists", "REBASE_HEAD");
+// Feature 017 research.md D-4: a cherry-pick Skip reads CHERRY_PICK_HEAD the same way (gitrevisions(7)).
+export type StopHead = "REBASE_HEAD" | "CHERRY_PICK_HEAD";
+export function rebaseHeadExistsArgs(head: StopHead = "REBASE_HEAD"): string[] {
+  return read("show-ref", "--exists", head);
 }
 
-export function rebaseHeadArgs(): string[] {
-  return read("show-ref", "--verify", "REBASE_HEAD");
+export function rebaseHeadArgs(head: StopHead = "REBASE_HEAD"): string[] {
+  return read("show-ref", "--verify", head);
 }
 
-export function skipArgs(): string[] {
-  return [L, "rebase", "--skip"];
+export function skipArgs(state: "rebasing" | "cherry-picking"): string[] {
+  return [L, kind(state), "--skip"];
+}
+
+// Feature 017 research.md D-6: the paths whose working file differs from the index, unmerged paths too.
+export function worktreeChangesArgs(): string[] {
+  return read("diff-files", "--name-only", "-z", "--no-relative");
 }
 
 // Contract Δ6: the shell admits this fixed array with the bound destination as the last item.

@@ -124,3 +124,22 @@ Sources: Git v2.55.0 source and documentation (`builtin/revert.c`, `sequencer.c`
   - S2: `merge` in the global file alone. Set exited 0, and `%(upstream)` named the global value, not the chosen ref.
   - Decision: when the trust listing holds more of the two keys than the `config list --local --no-includes` listing, both actions refuse with `config-in-include`. The open review refuses too. Default, awaiting the user.
 - P8 (fix round 1): a held `.git/config.lock` makes `config --local --remove-section` exit 255, and `update-ref -d` still runs. T026 uses it for the failed section step.
+
+## US6 decisions (T034 to T037, delegated technical defaults, 2026-12-11)
+
+These defaults come from the main session. The user did not decide them.
+
+- D-1 Limit: the payload schema holds at most `PICK_COMMITS` + 1 commits as its transport bound. The review refuses more than `PICK_COMMITS` commits with `WORKBENCH_UNAVAILABLE` `limit`. This follows the `MERGED_BATCH_ROWS` rule, which reads one more record.
+- D-2 Review plan: `{ commits, parents, mainline, branch }`. `commits` is the resolved list in payload order. `parents` holds the parents of a single commit, and it is empty for two or more commits. `revert-commit` keeps its 010 plan.
+- D-3 `already-on-branch`: the refusal names the first commit that HEAD holds in the new `commit` field. The field is allowed only with that reason.
+- D-4 Skip: the review binds `skippedCommit` from `CHERRY_PICK_HEAD` (gitrevisions(7)), as a rebase Skip binds it from `REBASE_HEAD`. The step is `[L, "cherry-pick", "--skip"]`. A sync result of a Skip can hold a stopped cherry-pick.
+- D-5 Several commits: the review reads the commits in payload order. A run is confirmed when the state is normal, no tracked change exists, only the branch ref moved, `merge-base --is-ancestor <oldHead> HEAD` exits 0, and `rev-list --count` and `rev-list --first-parent --count` of `<oldHead>..HEAD` both equal the commit count (R6). A single commit keeps the 010 parent rule.
+- D-6 Skip and Abort safety (main session decision, constitution I and III): during `cherry-picking`, the Skip and Abort reviews bind the index fingerprint and the file facts with digest of each path that `git diff-files --name-only -z` lists. The sync run reads them again, and a difference gives `STALE_REVIEW`. Both steps reset files, so a resolution saved after the review stays.
+- Open item O-US6-2: Abort of `merging`, `rebasing`, and `reverting` (003 and 010) binds no working file facts. A file write after the review is lost. This feature does not change it.
+- Open item O-US6-3 (contract gap): the file facts channel cannot carry some changed paths. Then the Skip or Abort review refuses with `UNSUPPORTED_REPOSITORY`. This can occur in WSL only. A dedicated reason code needs a contract change.
+
+### Open question Q-US6-1 (FR-062 premise)
+
+- FR-062 says that `sequencer-active` without `CHERRY_PICK_HEAD` keeps the 010 `sequence` refusal. The 010 code never gave `sequence` for that state. `observeConflictAction` refuses every state outside the four stop states with `no-operation`.
+- Decision for now: keep `no-operation`. `tests/git/pick-sequence.test.ts` asserts it.
+- Open: should a sequence that stopped between two commits offer Continue? Git documents `cherry-pick --continue` for it, but only the undocumented `.git/sequencer/opts` names the kind (gap G3).

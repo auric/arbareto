@@ -64,12 +64,14 @@ A change of `upstream`, `rawRemote`, or `rawMerge` before the step gives `STALE_
 
 | Field | Type | Rule |
 |---|---|---|
-| commits | ObjectId[] 1..`PICK_COMMITS` | oldest first, no duplicates |
+| commits | ObjectId[] 1..`PICK_COMMITS` | oldest first, no duplicates; the schema admits `PICK_COMMITS` + 1, and the review refuses it with `limit` |
 | mainline | 1..64 \| null | only with one commit |
 | recordOrigin | boolean | adds `-x` |
 | oldHead | ObjectId | bound |
 
-Refusals: `merge-in-selection`, `already-on-branch` (with the commit ID), `limit`, and the 010 refusals.
+Refusals: `merge-in-selection`, `already-on-branch` (with the commit ID in `commit`), `limit`, and the 010 refusals.
+
+Plan: `{ commits, parents, mainline, branch }`. `parents` names the parents of a single commit. It is empty for two or more commits.
 
 ## 6. History selection (renderer only)
 

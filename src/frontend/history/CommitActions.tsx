@@ -230,7 +230,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   function reviewPick(action: PickAction, oid: string, mainline: number | null) {
     const update = (change: (o: Extract<Overlay, { kind: "pick" }>) => Overlay) => setOverlay((o) => (o?.kind === "pick" && o.oid === oid ? change(o) : o));
     update((o) => ({ ...o, mainline, token: null, pending: true, error: null }));
-    void reviewLatest({ action, commit: oid, mainline }, (response) => {
+    void reviewLatest(action === "cherry-pick" ? { action, commits: [oid], mainline, recordOrigin: false } : { action, commit: oid, mainline }, (response) => {
       const reviewed = reviewedOf(response);
       const reason = response.code === "WORKBENCH_UNAVAILABLE" ? reasonOf(response) : null;
       if (reviewed !== null && reviewed.token !== null) {

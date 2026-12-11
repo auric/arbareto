@@ -306,6 +306,8 @@
     "tests/git/merge-rebase.test.ts",
     "tests/git/merged-batch.test.ts",
     "tests/git/numstat.test.ts",
+    "tests/git/pick-sequence.test.ts",
+    "tests/git/pick-several.test.ts",
     "tests/git/portable-imports.test.ts",
     "tests/git/pre-push.test.ts",
     "tests/git/publish-index.test.ts",

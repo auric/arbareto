@@ -1965,9 +1965,14 @@
             "plan": {
               "type": "object",
               "properties": {
-                "commit": {
-                  "type": "string",
-                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                "commits": {
+                  "minItems": 1,
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                  }
                 },
                 "parents": {
                   "maxItems": 64,
@@ -2013,7 +2018,7 @@
                 }
               },
               "required": [
-                "commit",
+                "commits",
                 "parents",
                 "mainline",
                 "branch"
@@ -4188,6 +4193,10 @@
             "additionalProperties": false,
             "title": "CommitParent"
           }
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
         }
       },
       "additionalProperties": false,

@@ -3,7 +3,7 @@
 
 // Contract Δ3 and plan.md D2 to D11: the argument arrays of the workbench reads and steps.
 
-import { HISTORY_PARENTS_PER_COMMIT, MERGED_BATCH_ROWS, REFLOG_SCAN_ENTRIES, SYNC_LEASE_COMMITS } from "../contracts/limits";
+import { HISTORY_PARENTS_PER_COMMIT, MERGED_BATCH_ROWS, PICK_COMMITS, REFLOG_SCAN_ENTRIES, SYNC_LEASE_COMMITS } from "../contracts/limits";
 import { isObjectId, isOneLevelRefName, isRefName, isTagRef, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
@@ -540,9 +540,16 @@ function mainlineOf(mainline: number | null): string[] {
   return ["-m", String(mainline)];
 }
 
-// Research.md R4: no `--` after the object ID, because Git reads later items as paths.
-export function cherryPickArgs(commit: string, mainline: number | null, objectFormat: ObjectFormat): string[] {
-  return [L, "cherry-pick", ...mainlineOf(mainline), oid(commit, objectFormat)];
+// Research.md R4: no `--` after the object IDs, because Git reads later items as paths.
+// Feature 017 research.md R6: Git applies the commits in command-line order.
+export function cherryPickArgs(commits: readonly string[], mainline: number | null, recordOrigin: boolean, objectFormat: ObjectFormat): string[] {
+  if (commits.length === 0 || commits.length > PICK_COMMITS || (mainline !== null && commits.length !== 1)) throw new TypeError("commits refused");
+  return [L, "cherry-pick", ...(recordOrigin ? ["-x"] : []), ...mainlineOf(mainline), ...commits.map((c) => oid(c, objectFormat))];
+}
+
+// Feature 017 research.md R6: the first-parent commits that a pick of several commits adds.
+export function firstParentCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
+  return read("rev-list", "--first-parent", "--count", `${oid(onto, objectFormat)}..HEAD`);
 }
 
 // git-revert(1): `--edit` is the default from a terminal, so `--no-edit` keeps Git's own message.

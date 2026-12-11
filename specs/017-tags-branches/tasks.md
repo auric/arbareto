@@ -134,7 +134,8 @@ description: "Task list for feature 017 tags and branch commands"
 
 - [ ] T034 [P] [US6] Write failing tests in tests/git/pick-several.test.ts: three clean commits, order from reverse row order, `-x` on one and on three commits, merge commit in a selection (`merge-in-selection`), commit already on branch (`already-on-branch` with its ID), 101 commits (`limit`), dirty tree, hooks only after `workbench` approval, Cancel during a ten-commit pick (fresh reads report the actual state, no rollback claim).
   - Open 2026-12-11: `tests/git/pick-several.test.ts` does not exist.
-- [ ] T035 [P] [US6] Write failing tests in tests/git/pick-sequence.test.ts: conflict on commit 2, then Skip; then Abort returns HEAD to the old value; then Continue after Mark resolved; revert sequence keeps `sequence`; `sequencer-active` without `CHERRY_PICK_HEAD` keeps `sequence`.
+- [ ] T035 [P] [US6] Write failing tests in tests/git/pick-sequence.test.ts: conflict on commit 2, then Skip; a Skip that stops again; then Abort returns HEAD to the old value; then Continue after Mark resolved; a working file write after the Skip or Abort review gives `STALE_REVIEW`; revert sequence keeps `sequence`; `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation`.
+  - Open question Q-US6-1 (research.md): spec FR-062 names `sequence` for `sequencer-active`, but 010 gives `no-operation`. The code keeps `no-operation`. Should a sequence that stopped between two commits offer Continue?
   - Open 2026-12-11: `tests/git/pick-sequence.test.ts` does not exist.
 - [ ] T036 [US6] Widen the `cherry-pick` review, steps, and outcome of plan D7 in src/git-service/commit-actions.ts and src/git-service/workbench-commands.ts.
   - Open 2026-12-11: no test covers the widened `cherry-pick` (T034 does not exist).
@@ -150,6 +151,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: frontend work is not built. It needs T002.
 - [ ] T042 [P] [US6] Add renderer tests in tests/contracts/history-multiselect.test.tsx: selection keys, reset rules, menu availability, pick order sent to the service.
   - Open 2026-12-11: the renderer test file does not exist.
+  - Note 2026-12-11: the pick order test (oldest first, spec FR-053) needs the T039 multi-select. It covers review item 6 of the T034 to T037 batch.
 
 ## Phase 9: User Story 7 - WSL parity (Priority: P3)
 

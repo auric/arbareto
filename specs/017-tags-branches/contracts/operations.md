@@ -24,14 +24,17 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 
 ## Δ3 Widened `cherry-pick`
 
-- Payload: `{ action: "cherry-pick", commits: ObjectId[1..100], mainline: 1..64 | null, recordOrigin: boolean }`. `mainline` non-null requires `commits.length === 1`.
+- Payload: `{ action: "cherry-pick", commits: ObjectId[1..101], mainline: 1..64 | null, recordOrigin: boolean }`. `commits` holds no duplicates. `mainline` non-null requires `commits.length === 1`.
+- The schema bound is `PICK_COMMITS` + 1. The review refuses more than `PICK_COMMITS` commits with `WORKBENCH_UNAVAILABLE` `limit` (research.md D-1).
+- Plan: `{ commits, parents, mainline, branch }`. `parents` is empty for two or more commits (research.md D-2).
 - Step: `[L, "cherry-pick", ...(recordOrigin ? ["-x"] : []), ...(mainline ? ["-m", n] : []), ...commits]`.
 - `revert-commit` stays single-commit and gains no `-x`.
 
 ## Δ4 Conflict actions
 
-- `skip` accepts `cherry-picking` with the sequencer marker. Step `[L, "cherry-pick", "--skip"]`.
-- `abort` and `continue` accept `cherry-picking` with the sequencer marker. `reverting` with the marker and `sequencer-active` keep `sequence`.
+- `skip` accepts `cherry-picking` with the sequencer marker. Step `[L, "cherry-pick", "--skip"]`. The plan names `skippedCommit` from `CHERRY_PICK_HEAD` (research.md D-4).
+- `skip` and `abort` during `cherry-picking` bind the index fingerprint and the file facts of each path that `diff-files --name-only -z` lists. A change after the review gives `STALE_REVIEW` (research.md D-6).
+- `abort` and `continue` accept `cherry-picking` with the sequencer marker. `reverting` with the marker keeps `sequence`. `sequencer-active` keeps `no-operation` (research.md Q-US6-1).
 
 ## Δ5 Outcomes
 
@@ -42,6 +45,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 
 - Limits: `MERGED_BATCH_ROWS` 1,000; `PICK_COMMITS` 100.
 - `WORKBENCH_UNAVAILABLE` reasons: `merge-in-selection` (widened `cherry-pick`), `no-remote-branch` (spec FR-041), `no-upstream` (spec FR-043).
+- `WORKBENCH_UNAVAILABLE` `already-on-branch` names the first commit that HEAD holds in the field `commit`. Only that reason has the field (research.md D-3).
 - `WORKBENCH_UNAVAILABLE` `config-in-include` (004 reason) also refuses `set-upstream` and `unset-upstream`. It applies when a `branch.<name>.remote` or `branch.<name>.merge` key is outside the local file (research.md P7).
 - `STALE_REVIEW` reason: `tag-changed` (`delete-tag`).
 - `SYNC_UNAVAILABLE` reasons: `no-remote-choice` (the chosen remote is not in the `git remote` listing), `tag-fetch-refspec` (research.md G-1: a fetch refspec maps the remote tag to a local ref, spec FR-023).

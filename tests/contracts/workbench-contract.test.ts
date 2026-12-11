@@ -438,7 +438,7 @@ describe("contract Δ3 payloads", () => {
     // Feature 010 contract Δ3.
     { action: "reset", target: OID, mode: "mixed" },
     { action: "create-tag", name: "v1.0", target: OID, message: null },
-    { action: "cherry-pick", commit: OID, mainline: null },
+    { action: "cherry-pick", commits: [OID], mainline: null, recordOrigin: false },
     { action: "revert-commit", commit: OID, mainline: 1 },
     // Feature 012 contract Δ3.
     { action: "history-revert-files", snapshotId: id(), changesId: id(), fileIds: [0, 3] },

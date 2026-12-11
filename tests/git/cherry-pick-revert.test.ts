@@ -35,7 +35,8 @@ const unavailable = (reason: string, extra: object = {}) => ({ state: "failed", 
 
 type Action = "cherry-pick" | "revert-commit";
 interface PickPlan {
-  commit: string;
+  commit?: string;
+  commits?: string[];
   parents: { oid: string; subject: string | null }[];
   mainline: number | null;
   branch: string;
@@ -54,7 +55,9 @@ interface PickRun {
   outputTail?: string;
 }
 
-const PICK = (action: Action, commit: string, mainline: number | null = null) => ({ action, commit, mainline });
+// Feature 017 contract Δ3: a Cherry-pick sends a list of commits.
+const PICK = (action: Action, commit: string, mainline: number | null = null) => (action === "cherry-pick" ? { action, commits: [commit], mainline, recordOrigin: false } : { action, commit, mainline });
+const planOf = (action: Action, commit: string) => (action === "cherry-pick" ? { commits: [commit] } : { commit });
 const review = (service: Service, r: RegistrationResult, payload: object) => service.request<Reviewed>("reviewWorkbench", payload, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
 const sendRun = (service: Service, r: RegistrationResult, token: string) => service.send("runWorkbench", { workbenchToken: token, start: true }, { repositoryId: r.repositoryId });
 
@@ -193,10 +196,10 @@ describeGit("cherry-pick commit and revert commit (T009)", () => {
       const r = await approved(service, f.repo);
       const parents = [{ oid: f.c.s1, subject: "s1" }, { oid: f.c.x1, subject: "x1" }];
       for (const action of ["cherry-pick", "revert-commit"] as const) {
-        expect((await reviewed(service, r, PICK(action, f.c.merge, 2))).plan).toEqual({ commit: f.c.merge, parents, mainline: 2, branch: MAIN });
+        expect((await reviewed(service, r, PICK(action, f.c.merge, 2))).plan).toEqual({ ...planOf(action, f.c.merge), parents, mainline: 2, branch: MAIN });
         // A pick of m2 refuses `already-on-branch`, so the pick plan takes t2.
         const [one, parent]: [string, { oid: string; subject: string }] = action === "cherry-pick" ? [f.c.t2, { oid: f.c.t1, subject: "t1" }] : [f.c.m2, { oid: f.c.m1, subject: "m1" }];
-        expect((await reviewed(service, r, PICK(action, one))).plan).toEqual({ commit: one, parents: [parent], mainline: null, branch: MAIN });
+        expect((await reviewed(service, r, PICK(action, one))).plan).toEqual({ ...planOf(action, one), parents: [parent], mainline: null, branch: MAIN });
         expect((await reviewed(service, r, PICK(action, f.c.root))).plan.parents).toEqual([]);
         // Research.md R2 P7 and plan.md D5 read 5: Git refuses a merge without -m, so the review names the parents first.
         expect({ action, ...refusal(await review(service, r, PICK(action, f.c.merge))) }).toEqual({ action, ...unavailable("mainline-needed", { parents }) });
@@ -250,7 +253,7 @@ describeGit("cherry-pick commit and revert commit (T009)", () => {
         null,
         { state: "failed", code: "CONFLICTED", result: { unmerged: 1 } },
       ],
-      ["already on the branch", () => {}, ["cherry-pick"], (c) => c.m1, null, unavailable("already-on-branch")],
+      ["already on the branch", () => {}, ["cherry-pick"], (c) => c.m1, null, (f) => unavailable("already-on-branch", { commit: f.c.m1 })],
       ["more than 64 parents", () => {}, ["cherry-pick", "revert-commit"], (_, f) => gitOut(h, f.repo, ["rev-parse", "octopus"]).trim(), 1, unavailable("limit")],
       [
         "exactly 64 parents",
@@ -314,7 +317,7 @@ describeGit("cherry-pick commit and revert commit (T009)", () => {
       [conflicted, "conflicted, missing pick", PICK("cherry-pick", missing), CONFLICTED],
       [conflicted, "conflicted, missing revert", PICK("revert-commit", missing), CONFLICTED],
       [conflicted, "conflicted, dirty revert", PICK("revert-commit", conflicted.c.m2), CONFLICTED],
-      [dirty, "dirty, on the branch", PICK("cherry-pick", dirty.c.m1), unavailable("already-on-branch")],
+      [dirty, "dirty, on the branch", PICK("cherry-pick", dirty.c.m1), unavailable("already-on-branch", { commit: dirty.c.m1 })],
       [dirty, "dirty, on the branch with -m", PICK("cherry-pick", dirty.c.m1, 1), unavailable("not-merge")],
       [dirty, "dirty, revert with -m", PICK("revert-commit", dirty.c.t1, 1), unavailable("not-merge")],
       [dirty, "dirty, missing pick", PICK("cherry-pick", missing), UNKNOWN],
@@ -371,7 +374,7 @@ describeGit("cherry-pick commit and revert commit (T009)", () => {
       const from = service.runner.calls.length;
       const refused = await review(service, r, PICK("cherry-pick", f.c.m1));
       const own = ownOf(service, from, refused.operationId);
-      expect({ ...refusal(refused), parents: own.filter((c) => c.arguments.includes("--parents")).length, subjects: own.filter(isSubjects).length }).toEqual({ ...unavailable("already-on-branch"), parents: 1, subjects: 0 });
+      expect({ ...refusal(refused), parents: own.filter((c) => c.arguments.includes("--parents")).length, subjects: own.filter(isSubjects).length }).toEqual({ ...unavailable("already-on-branch", { commit: f.c.m1 }), parents: 1, subjects: 0 });
       expect(steps(service)).toEqual([]);
     });
   }, TIMEOUT_MS);

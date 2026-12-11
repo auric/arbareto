@@ -3081,9 +3081,14 @@
                   "type": "string",
                   "const": "cherry-pick"
                 },
-                "commit": {
-                  "type": "string",
-                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                "commits": {
+                  "minItems": 1,
+                  "maxItems": 101,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                  }
                 },
                 "mainline": {
                   "anyOf": [
@@ -3096,12 +3101,16 @@
                       "type": "null"
                     }
                   ]
+                },
+                "recordOrigin": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "action",
-                "commit",
-                "mainline"
+                "commits",
+                "mainline",
+                "recordOrigin"
               ],
               "additionalProperties": false,
               "title": "ReviewCherryPick"

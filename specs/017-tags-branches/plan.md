@@ -165,12 +165,14 @@ tests/
 - Review: 010 plan D5 reads for each commit, plus `merge-in-selection` (research R6). The bound plan holds the old HEAD.
 - Step: `[L, "cherry-pick", ...(recordOrigin ? ["-x"] : []), ...mainlineOf(mainline), ...commits]`.
 - Outcome: research R6. Texts G44 to G46.
+- Delegated technical defaults of 2026-12-11 (research.md "US6 decisions" D-1 to D-5): the schema bound is `PICK_COMMITS` + 1, and the review gives `limit` above `PICK_COMMITS`. The plan is `{ commits, parents, mainline, branch }`. `already-on-branch` names the commit in `commit`.
 
 ### D8 Sequence finish
 
 - `observeConflictAction` (`sync-review.ts`): with `cherry-picking` and the sequencer marker, accept Abort, Continue, and the new Skip. `reverting` with the marker keeps `sequence`.
 - `ConflictActions.tsx`: show Skip for a cherry-pick sequence. The Abort confirmation body uses G48.
 - Steps: `[L, "cherry-pick", "--skip"]`, `--abort`, `--continue`.
+- Delegated technical default of 2026-12-11 (research.md D-4): Skip binds `skippedCommit` from `CHERRY_PICK_HEAD`. `sequencer-active` keeps `no-operation` (open question Q-US6-1).
 
 ### D9 Trust, shell, and network
 

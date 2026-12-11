@@ -64,5 +64,6 @@ export async function keyMenu(oid: string) {
 export const reviewed = (action: string, plan: Record<string, unknown>, token: string | null = TOKEN) => succeeded({ action, plan, ...(token === null ? {} : { workbenchToken: token }) });
 export const refused = (code: string, result: Record<string, unknown> = {}) => ({ requestId: fixtureId(0x10ff), state: "rejected", code, result });
 export const resetPlan = (fields: Record<string, unknown> = {}) => ({ target: B, mode: "mixed", branch: "refs/heads/main", from: A, leave: 0, gain: 0, reflogOnly: 0, forceNote: null, trackedChanges: 0, ignoredReplaced: 0, ...fields });
-export const pickPlan = (fields: Record<string, unknown> = {}) => ({ commit: B, parents: [{ oid: C, subject: "Commit 2" }], mainline: null, branch: "refs/heads/main", ...fields });
+// Feature 017 research.md D-2: a Cherry-pick plan names `commits`, and a Revert plan keeps its one `commit`.
+export const pickPlan = (fields: Record<string, unknown> = {}, action: "cherry-pick" | "revert-commit" = "cherry-pick") => ({ ...(action === "cherry-pick" ? { commits: [B] } : { commit: B }), parents: [{ oid: C, subject: "Commit 2" }], mainline: null, branch: "refs/heads/main", ...fields });
 export const tagPlan = (fields: Record<string, unknown> = {}) => ({ name: null, target: B, annotated: false, signs: { light: false, annotated: false }, ...fields });

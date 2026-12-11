@@ -407,7 +407,11 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     // Data-model §3 `TagMessage` is the merge message rule.
     z.strictObject({ action: z.literal("reset"), target: ObjectId, mode: z.enum(RESET_MODES) }).meta({ title: "ReviewReset" }),
     z.strictObject({ action: z.literal("create-tag"), name: TagName.nullable(), target: ObjectId, message: MergeMessage.nullable() }).meta({ title: "ReviewCreateTag" }),
-    z.strictObject({ action: z.literal("cherry-pick"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewCherryPick" }),
+    // Feature 017 contract Δ3 and research.md D-1: the bound admits one more commit, so the review refuses it with `limit`.
+    z
+      .strictObject({ action: z.literal("cherry-pick"), commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS + 1), mainline: Mainline, recordOrigin: z.boolean() })
+      .refine((p) => uniqueIds(p.commits) && (p.mainline === null || p.commits.length === 1))
+      .meta({ title: "ReviewCherryPick" }),
     z.strictObject({ action: z.literal("revert-commit"), commit: ObjectId, mainline: Mainline }).meta({ title: "ReviewRevertCommit" }),
     // Feature 017 contract Δ1. Without `branches`, the merged review gives the rows and no token. `upstream: null` gives the upstream values and no token.
     z.strictObject({ action: z.literal("delete-tag"), ref: TagRef }).meta({ title: "ReviewDeleteTag" }),
@@ -1671,7 +1675,8 @@ export const SyncResult = z
       ((r.program !== undefined && r.path !== undefined) === (PUTTY_UNAVAILABLE_REASONS as readonly string[]).includes(r.reason ?? "")) &&
       ((r.program === undefined) === (r.path === undefined)) &&
       // Feature 010 plan.md D6: only Abort and Continue act on a cherry-pick or a revert. A pull stops only in a merge or a rebase.
-      (r.integration?.state !== "stopped" || !PICK_STOPS.includes(r.integration.operation) || r.action === "abort" || r.action === "continue"),
+      // Feature 017 research.md R7: a Skip of a cherry-pick sequence can stop again.
+      (r.integration?.state !== "stopped" || !PICK_STOPS.includes(r.integration.operation) || r.action === "abort" || r.action === "continue" || (r.action === "skip" && r.integration.operation === "cherry-picking")),
   )
   .meta({ title: "SyncResult" });
 
@@ -2003,6 +2008,11 @@ const pickPlan = (title: string) =>
     .strictObject({ commit: ObjectId, parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
     .refine((p) => Array.isArray(p.parents) && (p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
     .meta({ title });
+// Feature 017 data-model §5 and research.md D-2: only a single commit names its parents.
+const CherryPickPlan = z
+  .strictObject({ commits: z.array(ObjectId).min(1).max(limits.PICK_COMMITS), parents: z.array(CommitParent).max(HISTORY_PARENTS_PER_COMMIT), mainline: Mainline, branch: FullRef })
+  .refine((p) => Array.isArray(p.parents) && Array.isArray(p.commits) && (p.commits.length > 1 ? p.parents.length === 0 && p.mainline === null : p.parents.length < 2 ? p.mainline === null : p.mainline !== null && p.mainline <= p.parents.length))
+  .meta({ title: "CherryPickPlan" });
 // Feature 017 data-model §1: `onlyHere` counts the commits that only this tag holds, and `commits` holds the first of them.
 const DeleteTagPlan = z
   .strictObject({ tag: TagTarget, onlyHere: Count, commits: z.array(LeaseCommit).max(SYNC_LEASE_COMMITS) })
@@ -2075,7 +2085,7 @@ export const ReviewWorkbenchResult = z
         .strictObject({ action: z.literal("create-tag"), plan: CreateTagPlan, workbenchToken: Identifier.optional() })
         .refine((r) => (r.workbenchToken === undefined) === (r.plan?.name === null))
         .meta({ title: "CreateTagReviewed" }),
-      reviewed("cherry-pick", pickPlan("CherryPickPlan"), "CherryPickReviewed"),
+      reviewed("cherry-pick", CherryPickPlan, "CherryPickReviewed"),
       reviewed("revert-commit", pickPlan("RevertCommitPlan"), "RevertCommitReviewed"),
       // Feature 017 contract Δ1: the open merged review and the open upstream review give the plan with no token.
       reviewed("delete-tag", DeleteTagPlan, "DeleteTagReviewed"),
@@ -2122,6 +2132,8 @@ export const ReviewWorkbenchResult = z
         files: z.array(RevertRefusedFile).min(1).max(DELETE_CONFIRMATION_PATHS).optional(),
         // Feature 010 plan.md D5 read 5: a merge without a mainline names its parents, so the popover shows the choice.
         parents: z.array(CommitParent).min(2).max(HISTORY_PARENTS_PER_COMMIT).optional(),
+        // Feature 017 research.md D-3: the first selected commit that HEAD holds.
+        commit: ObjectId.optional(),
       })
       .refine(
         (r) =>
@@ -2137,7 +2149,8 @@ export const ReviewWorkbenchResult = z
           (r.path === undefined || r.reason === undefined) &&
           (r.trustGate === undefined || Object.keys(r).length === 1) &&
           (r.names === undefined || (r.reason !== undefined && SIDE_REFUSALS.includes(r.reason))) &&
-          (r.parents !== undefined) === (r.reason === "mainline-needed"),
+          (r.parents !== undefined) === (r.reason === "mainline-needed") &&
+          (r.commit !== undefined) === (r.reason === "already-on-branch"),
       )
       .meta({ title: "WorkbenchRefused" }),
   ])

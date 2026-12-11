@@ -8,12 +8,18 @@ pub const UNAVAILABLE: &str = "RELEASE_LINK_UNAVAILABLE";
 pub const OPEN_FAILED: &str = "RELEASE_LINK_OPEN_FAILED";
 const INVALID: &str = "INVALID_REQUEST";
 
-/// Feature 018 spec FR-034 and contract Δ3: the release page of the checked `version`, for target `tag`.
-pub fn tag_url(channel: &str, repository: &str, version: &str) -> Result<String, &'static str> {
+/// Feature 018 spec FR-034 and contract Δ3: the release page of target `tag`.
+/// `available` is the version that this start's update check found. Only that version opens.
+pub fn tag_url(
+    channel: &str,
+    repository: &str,
+    version: &str,
+    available: Option<&str>,
+) -> Result<String, &'static str> {
     if !crate::update_check::is_version(version) {
         return Err(INVALID);
     }
-    if channel != "preview" {
+    if channel != "preview" || available != Some(version) {
         return Err(UNAVAILABLE);
     }
     Ok(format!("{repository}/releases/tag/v{version}"))
@@ -76,17 +82,33 @@ mod tests {
     #[test]
     fn the_tag_target_opens_the_release_page_of_a_checked_version() {
         assert_eq!(
-            tag_url("preview", REPOSITORY, "0.1.8").as_deref(),
+            tag_url("preview", REPOSITORY, "0.1.8", Some("0.1.8")).as_deref(),
             Ok("https://github.com/auric/arbareto/releases/tag/v0.1.8")
         );
-        assert_eq!(tag_url("local", REPOSITORY, "0.1.8"), Err(UNAVAILABLE));
+        assert_eq!(
+            tag_url("local", REPOSITORY, "0.1.8", Some("0.1.8")),
+            Err(UNAVAILABLE)
+        );
         for version in ["", "0.1", "v0.1.8", "0.1.8/../x", "0.1.8?a=b", "01.1.8"] {
             assert_eq!(
-                tag_url("preview", REPOSITORY, version),
+                tag_url("preview", REPOSITORY, version, Some(version)),
                 Err(INVALID),
                 "{version:?}"
             );
         }
+    }
+
+    /// Spec FR-034: the link uses the checked tag. Another version, or a start without `available`, opens nothing.
+    #[test]
+    fn the_tag_target_refuses_a_version_that_the_check_did_not_find() {
+        assert_eq!(
+            tag_url("preview", REPOSITORY, "0.1.9", Some("0.1.8")),
+            Err(UNAVAILABLE)
+        );
+        assert_eq!(
+            tag_url("preview", REPOSITORY, "0.1.8", None),
+            Err(UNAVAILABLE)
+        );
     }
 
     #[test]

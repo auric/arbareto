@@ -56,6 +56,14 @@ impl Status {
         self.state().status.clone()
     }
 
+    /// Spec FR-034: the version of a kept `available` result. The `tag` release link opens only this version.
+    pub fn available(&self) -> Option<String> {
+        let state = self.state();
+        (state.status["result"] == "available")
+            .then(|| state.status["version"].as_str().map(str::to_string))
+            .flatten()
+    }
+
     /// Spec FR-031 and FR-032: the `checkForUpdate` step for a build of `channel`, `repository`, and `version`.
     /// Only the first call of an application start can forward. Later calls answer the kept value.
     pub fn begin(
@@ -76,7 +84,7 @@ impl Status {
         } else if !enabled {
             "off"
         } else {
-            return request(channel, repository, version).map(Step::Forward);
+            return request(repository, version).map(Step::Forward);
         };
         state.status = json!({ "result": "skipped", "reason": reason });
         Ok(Step::Answer(state.status.clone()))
@@ -96,7 +104,8 @@ impl Status {
 }
 
 /// Contract Δ4: the service payload from the build facts. The renderer payload never reaches it.
-fn request(channel: &str, repository: &str, version: &str) -> Result<Value, &'static str> {
+/// Only a `preview` build forwards, so `preview` is always true (spec FR-031 and FR-033).
+fn request(repository: &str, version: &str) -> Result<Value, &'static str> {
     let mut parts = repository.strip_prefix(GITHUB).ok_or(INVALID)?.split('/');
     let (Some(owner), Some(name), None) = (parts.next(), parts.next(), parts.next()) else {
         return Err(INVALID);
@@ -108,7 +117,7 @@ fn request(channel: &str, repository: &str, version: &str) -> Result<Value, &'st
         "owner": owner,
         "repository": name,
         "version": version,
-        "preview": channel == "preview",
+        "preview": true,
     }))
 }
 
@@ -226,6 +235,20 @@ mod tests {
     }
 
     #[test]
+    fn available_gives_only_the_version_of_a_kept_available_result() {
+        let status = Status::default();
+        assert_eq!(status.available(), None);
+        status.finish(&json!({ "state": "succeeded", "result": { "result": "upToDate" } }));
+        assert_eq!(status.available(), None);
+        let status = Status::default();
+        status.finish(&json!({ "state": "succeeded", "result": { "result": "available", "version": "0.1.8" } }));
+        assert_eq!(status.available().as_deref(), Some("0.1.8"));
+        let skipped = Status::default();
+        let _ = skipped.begin("preview", false, REPOSITORY, "0.1.7");
+        assert_eq!(skipped.available(), None);
+    }
+
+    #[test]
     fn only_a_succeeded_service_result_is_kept() {
         for response in [
             json!({ "state": "rejected", "code": "INVALID_REQUEST" }),
@@ -249,14 +272,7 @@ mod tests {
 
     #[test]
     fn the_build_repository_and_version_give_a_contract_payload() {
-        assert!(
-            request(
-                "preview",
-                env!("CARGO_PKG_REPOSITORY"),
-                env!("CARGO_PKG_VERSION")
-            )
-            .is_ok()
-        );
+        assert!(request(env!("CARGO_PKG_REPOSITORY"), env!("CARGO_PKG_VERSION")).is_ok());
     }
 
     #[test]

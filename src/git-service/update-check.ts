@@ -56,10 +56,18 @@ export function newestVersion(list: unknown[], preview: boolean): string | null 
   return best?.text ?? null;
 }
 
-// The caller validated `request` with `CheckUpdateRequest`.
-export async function checkUpdate(request: CheckUpdateRequest, fetchList: UpdateFetch = (url, init) => fetch(url, init), deadlineMs = UPDATE_CHECK_DEADLINE_MS): Promise<UpdateCheckResult> {
+// The caller validated `request` with `CheckUpdateRequest`. `cancel` stops the request. The caller decides the outcome of a cancel.
+export async function checkUpdate(
+  request: CheckUpdateRequest,
+  fetchList: UpdateFetch = (url, init) => fetch(url, init),
+  deadlineMs = UPDATE_CHECK_DEADLINE_MS,
+  cancel?: AbortSignal,
+): Promise<UpdateCheckResult> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), deadlineMs);
+  const stop = () => abort.abort();
+  if (cancel?.aborted) stop();
+  cancel?.addEventListener("abort", stop, { once: true });
   const url = `https://api.github.com/repos/${request.owner}/${request.repository}/releases`;
   try {
     let response: Response;
@@ -90,5 +98,6 @@ export async function checkUpdate(request: CheckUpdateRequest, fetchList: Update
     return newest !== null && above(parts(newest), parts(request.version)) ? { result: "available", version: newest } : { result: "upToDate" };
   } finally {
     clearTimeout(timer);
+    cancel?.removeEventListener("abort", stop);
   }
 }

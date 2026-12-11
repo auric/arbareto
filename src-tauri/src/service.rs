@@ -677,21 +677,8 @@ impl Host for Arc<Service> {
 impl NativeFirst for Service {
     fn prepare(&self, operation: &str, payload: &Value) -> Result<Option<Prepared>, Ended> {
         let stores = self.stores.get().ok_or(UNAVAILABLE)?;
-        // Feature 018 plan.md D8: the setting and the build channel decide before any service call.
         if operation == "checkForUpdate" {
-            let enabled = lock(&stores.settings).update_check;
-            return match self.update.begin(
-                env!("ARBARETO_RELEASE_CHANNEL"),
-                enabled,
-                env!("CARGO_PKG_REPOSITORY"),
-                env!("CARGO_PKG_VERSION"),
-            )? {
-                Step::Answer(status) => Err(Ended::Answered(status)),
-                Step::Forward(payload) => Ok(Some(Prepared {
-                    payload,
-                    path: None,
-                })),
-            };
+            return check_for_update(stores, &self.update, env!("ARBARETO_RELEASE_CHANNEL"));
         }
         prepare(
             stores,
@@ -716,7 +703,13 @@ impl NativeFirst for Service {
             return licence_link(&links::Shell, payload);
         }
         if operation == "openReleaseLink" {
-            return release_link(&links::Shell, env!("ARBARETO_RELEASE_CHANNEL"), payload);
+            let available = self.update.available();
+            return release_link(
+                &links::Shell,
+                env!("ARBARETO_RELEASE_CHANNEL"),
+                payload,
+                available.as_deref(),
+            );
         }
         // Feature 018 contract Δ3.
         if operation == "readUpdateStatus" {
@@ -919,16 +912,39 @@ fn licence_link(launcher: &dyn Launcher, payload: &Value) -> Result<Option<Value
     ))
 }
 
+/// Feature 018 plan.md D8: the setting and the build channel decide before any service call. `channel` is the build channel.
+fn check_for_update(
+    stores: &Stores,
+    update: &update_check::Status,
+    channel: &str,
+) -> Result<Option<Prepared>, Ended> {
+    let enabled = lock(&stores.settings).update_check;
+    match update.begin(
+        channel,
+        enabled,
+        env!("CARGO_PKG_REPOSITORY"),
+        env!("CARGO_PKG_VERSION"),
+    )? {
+        Step::Answer(status) => Err(Ended::Answered(status)),
+        Step::Forward(payload) => Ok(Some(Prepared {
+            payload,
+            path: None,
+        })),
+    }
+}
+
 /// Feature 007 contracts/release.md §5 `openReleaseLink`. `channel` is the build channel.
+/// Feature 018: `available` is the version of this start's `available` update result.
 fn release_link(
     launcher: &dyn Launcher,
     channel: &str,
     payload: &Value,
+    available: Option<&str>,
 ) -> Result<Option<Value>, Ended> {
     let target = payload["target"].as_str().ok_or(INVALID)?;
     let url = if target == "tag" {
         let version = payload["version"].as_str().ok_or(INVALID)?;
-        release_link::tag_url(channel, env!("CARGO_PKG_REPOSITORY"), version)?
+        release_link::tag_url(channel, env!("CARGO_PKG_REPOSITORY"), version, available)?
     } else {
         release_link::url(
             channel,
@@ -3240,7 +3256,7 @@ mod tests {
         ] {
             let launcher = Recorder::returning(42);
             assert_eq!(
-                release_link(&launcher, "preview", &json!({ "target": target })),
+                release_link(&launcher, "preview", &json!({ "target": target }), None),
                 Ok(Some(json!({}))),
                 "{target}"
             );
@@ -3259,10 +3275,26 @@ mod tests {
             release_link(
                 &launcher,
                 "preview",
-                &json!({ "target": "tag", "version": "0.1.8" })
+                &json!({ "target": "tag", "version": "0.1.8" }),
+                Some("0.1.8")
             ),
             Ok(Some(json!({})))
         );
+        // Spec FR-034: only the version that this start's check found opens.
+        for available in [None, Some("0.1.9")] {
+            let launcher = Recorder::returning(42);
+            assert_eq!(
+                release_link(
+                    &launcher,
+                    "preview",
+                    &json!({ "target": "tag", "version": "0.1.8" }),
+                    available
+                ),
+                Err(Ended::Rejected("RELEASE_LINK_UNAVAILABLE")),
+                "{available:?}"
+            );
+            assert!(launcher.steps().is_empty(), "{available:?}");
+        }
         assert_eq!(
             launcher.steps()[1],
             format!("ShellExecuteW {repository}/releases/tag/v0.1.8")
@@ -3270,7 +3302,12 @@ mod tests {
         for returned in [32, 2, 0] {
             let launcher = Recorder::returning(returned);
             assert_eq!(
-                release_link(&launcher, "preview", &json!({ "target": "tag-source" })),
+                release_link(
+                    &launcher,
+                    "preview",
+                    &json!({ "target": "tag-source" }),
+                    None
+                ),
                 Err(Ended::Failed(
                     "RELEASE_LINK_OPEN_FAILED",
                     json!({ "shellExecuteResult": returned })
@@ -3283,7 +3320,12 @@ mod tests {
             ..Recorder::returning(42)
         };
         assert_eq!(
-            release_link(&launcher, "preview", &json!({ "target": "tag-source" })),
+            release_link(
+                &launcher,
+                "preview",
+                &json!({ "target": "tag-source" }),
+                None
+            ),
             Err(Ended::Failed("RELEASE_LINK_OPEN_FAILED", json!({})))
         );
         for (channel, payload, code) in [
@@ -3314,12 +3356,50 @@ mod tests {
         ] {
             let launcher = Recorder::returning(42);
             assert_eq!(
-                release_link(&launcher, channel, &payload),
+                release_link(&launcher, channel, &payload, Some("0.1.8")),
                 Err(Ended::Rejected(code)),
                 "{channel} {payload}"
             );
             assert!(launcher.steps().is_empty(), "{channel} {payload}");
         }
+    }
+
+    /// Feature 018 plan.md D8 and T047: the stored setting off answers `skipped off` before any forward.
+    #[test]
+    fn check_for_update_with_the_stored_setting_off_answers_skipped_off() {
+        let shell = Shell::new();
+        let update = update_check::Status::default();
+        assert_eq!(
+            check_for_update(&shell.stores, &update, "preview"),
+            Err(Ended::Answered(
+                json!({ "result": "skipped", "reason": "off" })
+            ))
+        );
+    }
+
+    /// Feature 018 contract Δ4 and T047: the stored setting on forwards the build repository and version of a preview build.
+    #[test]
+    fn check_for_update_with_the_stored_setting_on_forwards_the_build_facts() {
+        let shell = Shell::new();
+        lock(&shell.stores.settings).update_check = true;
+        let update = update_check::Status::default();
+        let (owner, name) = env!("CARGO_PKG_REPOSITORY")
+            .strip_prefix("https://github.com/")
+            .and_then(|rest| rest.split_once('/'))
+            .expect("repository");
+        assert_eq!(
+            check_for_update(&shell.stores, &update, "preview"),
+            Ok(Some(Prepared {
+                payload: json!({ "owner": owner, "repository": name, "version": env!("CARGO_PKG_VERSION"), "preview": true }),
+                path: None,
+            }))
+        );
+        assert_eq!(
+            check_for_update(&shell.stores, &update_check::Status::default(), "local"),
+            Err(Ended::Answered(
+                json!({ "result": "skipped", "reason": "local" })
+            ))
+        );
     }
 
     #[test]

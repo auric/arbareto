@@ -39,6 +39,8 @@ A missing or invalid entry reads as its default (settings.rs rule, line 43).
 
 `notChecked`, `skipped { reason: off | local }`, `upToDate`, `available { version }`, or `failed { code, status? }` with `code` in `NETWORK`, `TIMEOUT`, `REDIRECT`, `HTTP_STATUS`, `TOO_LARGE`, `BAD_RESPONSE`.
 
+Open note 2026-12-11: a check can end without a service result. Examples are a failed forward, a service exit, and a canceled or unknown answer. About then shows `notChecked` for the rest of the start. This section has no value for that case. This is a contract gap. It needs a decision before T049.
+
 ## 5 Release list entry (parsed, FR-033)
 
 From each array element: `tag_name` string, `draft` boolean, `prerelease` boolean. Other fields are ignored. An element without these three typed fields is ignored. A response that is not a JSON array gives `BAD_RESPONSE`.

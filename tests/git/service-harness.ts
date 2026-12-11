@@ -38,6 +38,7 @@ import { printOrigin } from "../origin";
 import { createBunRunner, createTrustStore, type BunRunner, type CallMatch, type TrustStore } from "./bun-runner";
 import { FIXTURE_GLOBAL_CONFIG, FIXTURE_HOME, FIXTURE_ROOT, fixtureDir, fixtureEnv, serviceEnv } from "./fixture-root";
 import { fixtureGitPath, GIT } from "./git-binary";
+import { UpdateCheckResult } from "../../src/contracts/update-check";
 import { gitOpenssl } from "./http-401";
 import { sshTools } from "../support/ssh-server";
 
@@ -597,6 +598,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   removeDictionary: RemoveDictionaryResult,
   // Feature 015 contract Δ3 (T028).
   readStashes: ReadStashesResult,
+  // Feature 018 contract Δ4 (T046).
+  checkForUpdate: UpdateCheckResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {

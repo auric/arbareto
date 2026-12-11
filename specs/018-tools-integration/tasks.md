@@ -170,6 +170,7 @@ Each probe prints `OBSERVATION <task ID>: <probe> <result>` with the Windows, Gi
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T049 [P] [US6] Failing DOM tests: Settings > Updates with its note and the local-build reason, the status line notice with Release page and Dismiss, no notice on failure, the About row values (FR-035).
   - Open 2026-12-11: the DOM test file does not exist.
+  - Text requirement 2026-12-11: the Settings > Updates note must say that a change takes effect at the next start. The text needs user approval (plan.md "Texts").
 - [ ] T050 [US6] Implement the Updates page, the notice, and the About row. Depends on T005, T048, T049.
   - Open 2026-12-11: frontend work is not built.
 - [ ] T051 [US6] Change `tests/windows/no-network.test.ts`: the update check is the second service `fetch` call site, and the run with the setting off and the local-build run count zero update requests (SC-008). Depends on T046.

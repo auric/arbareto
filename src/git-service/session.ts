@@ -1383,12 +1383,14 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readStashes,
     // Feature 018 contract Δ4: only the shell sends this request, after its setting and build checks (plan.md D8).
     checkForUpdate: (request) => {
-      const { operationId } = registry.start("checkForUpdate", request.requestId);
+      const { operationId, signal } = registry.start("checkForUpdate", request.requestId);
       registry.apply(operationId, { type: "valid-read" });
-      void checkUpdate(request.payload, fetch).then((result) => {
-        if (registry.get(operationId)?.state === "cancel-requested") return void registry.apply(operationId, { type: "processes-stopped" });
-        registry.apply(operationId, { type: "read-complete", result: "succeeded" }, result);
-      });
+      const cancelled = () => registry.get(operationId)?.state === "cancel-requested";
+      checkUpdate(request.payload, fetch, undefined, signal).then(
+        (result) => (cancelled() ? registry.apply(operationId, { type: "processes-stopped" }) : registry.apply(operationId, { type: "read-complete", result: "succeeded" }, result)),
+        // Contract §9 gives no code for a check that throws. STATE_UNKNOWN keeps the operation from staying `running`.
+        () => (cancelled() ? registry.apply(operationId, { type: "processes-stopped" }) : registry.apply(operationId, { type: "read-complete", result: "failed", code: "STATE_UNKNOWN" })),
+      );
     },
   };
 

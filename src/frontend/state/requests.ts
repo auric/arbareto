@@ -3,6 +3,7 @@
 
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
+import { DEFAULT_VIEW, isDefaultView, type DiffView } from "../../contracts/diff-view";
 import type { ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { isObject } from "../lib/utils";
@@ -23,7 +24,7 @@ export type RequestBridge = {
   readEntries(target: Target, payload: { snapshotId: string; cursor: string }): Promise<BridgeResponse>;
   readRefs(target: Target): Promise<BridgeResponse>;
   readStashes(target: Target): Promise<BridgeResponse>;
-  readComparison(target: Target & { selectionId: string }, payload: { snapshotId: string; entryId: string }): Promise<BridgeResponse>;
+  readComparison(target: Target & { selectionId: string }, payload: { snapshotId: string; entryId: string; view?: DiffView }): Promise<BridgeResponse>;
   cancel(payload: { operationId: string }): Promise<BridgeResponse>;
 };
 export type Clock = {
@@ -170,6 +171,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   let fullDue = false;
   let paging: { snapshot: WorkspaceSnapshot; entries: ChangeEntry[] } | null = null;
   let latestSelectionId: string | null = null;
+  // Feature 016 data-model §1: an absent `view` is the default view, so the default sends none.
+  let view: DiffView = DEFAULT_VIEW;
   // The request facts of the shown comparison.
   type ComparisonRequest = { selectionId: string; generation: number; snapshotId: string; entryId: string };
   let shown: ComparisonRequest | null = null;
@@ -377,7 +380,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     userRead();
     comparisonsInFlight++;
     const target = { repositoryId: repository.repositoryId, repositoryGeneration: request.generation, selectionId };
-    void bridge.readComparison(target, { snapshotId: request.snapshotId, entryId }).then((response) => {
+    void bridge.readComparison(target, { snapshotId: request.snapshotId, entryId, ...(isDefaultView(view) ? {} : { view }) }).then((response) => {
       if (e !== epoch) return;
       comparisonsInFlight--;
       onComparison(response, request, entryId);
@@ -562,6 +565,15 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       shown = null;
       latestSelectionId = null;
       update({ selection: null, comparison: null, selectedHunk: null });
+    },
+
+    /** Feature 016 plan.md D4: a new view reads the selected entry again. The newer `readComparison` supersedes the older one (contract §5). */
+    setView(next: DiffView) {
+      view = next;
+      if (!state.selection) return;
+      // Mockup board M3: the old rows go away at once, so no stale rows show while the new read runs.
+      update({ comparison: null, selectedHunk: null });
+      requestComparison(state.selection.entryId);
     },
 
     selectHunk(hunkId: string | null) {

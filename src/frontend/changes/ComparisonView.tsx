@@ -11,6 +11,8 @@ import { IconButton } from "../components/icon-button";
 import { shrinkInOrder, type Part } from "../lib/fit";
 import { GIT_SEPARATORS, splitPath } from "../lib/path";
 import { isEditable, scopedAction } from "../keyboard/shortcuts";
+import { DiffToolbar, viewBlocks, WhitespaceOnly } from "./DiffToolbar";
+import { WordRows } from "./WordRows";
 import { mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
 
 // plan.md "Long text" (comparison heading), "Required visible states", and "Selection, scroll, and stored context".
@@ -153,7 +155,8 @@ type DiffProps = {
   onRefresh(): void;
   reset: boolean;
   lines: LineRange | null;
-  onLines(range: LineRange | null): void;
+  /** Absent: line selection does not start (feature 016 plan.md D5). */
+  onLines?(range: LineRange | null): void;
   hunkAction?(index: number): ReactNode;
   /** S, U, Shift+Up, and Shift+Down of the diff body. */
   onKeyDown(event: KeyboardEvent<HTMLDivElement>): void;
@@ -199,6 +202,14 @@ export const showsDiff = (result: ReadComparisonResult | null): boolean =>
 
 function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps) {
   if ("patch" in result) {
+    // Feature 016 contract Δ2: the `whitespace-only` state and the `words` form replace the line diff.
+    if (showsDiff(result) && result.whitespaceOnly === true) return <WhitespaceOnly />;
+    if (showsDiff(result) && result.words !== undefined)
+      return (
+        <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={diff.onKeyDown}>
+          <WordRows words={result.words} />
+        </div>
+      );
     if (showsDiff(result)) return <Diff {...diff} />;
     return (
       <>
@@ -222,10 +233,13 @@ function Body({ result, ...diff }: { result: ReadComparisonResult } & DiffProps)
 /** The comparison pane of the selected entry. */
 export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpLine, controls, hunkAction, anchor = null, notice }: ComparisonViewProps) {
   const result = resultOf(response);
-  // The category and the path bytes name the shown file. A new snapshot gives new entry IDs.
-  // Another patch of the same file is an external change, except the one that replaces the patch of an own hunk action.
-  const file = entry === null ? null : `${entry.category}:${entry.pathBytes}`;
-  const patch = showsDiff(result) ? (result as Comparison).patch : null;
+  const applied = result !== null && "patch" in result ? result.view : undefined;
+  const viewBlocked = viewBlocks(applied);
+  // The category, the path bytes, and the applied view name the shown file. A new snapshot gives new entry IDs.
+  // Another patch of the same file is an external change, except the one that replaces the patch of an own hunk action. A view change is no external change.
+  const file = entry === null ? null : `${entry.category}:${entry.pathBytes}:${applied === undefined ? "" : JSON.stringify(applied)}`;
+  // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so it maps to no line hunks.
+  const patch = showsDiff(result) && (result as Comparison).words === undefined ? (result as Comparison).patch : null;
   const [shown, setShown] = useState({ file, patch, reset: false, key: patch });
   if (shown.file !== file) setShown({ file, patch, reset: false, key: patch });
   else if (patch !== null && patch !== shown.patch) {
@@ -248,10 +262,11 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
   const revert = useRef<(() => void) | null>(null);
   const lineState: LineState = { range, patch: rows, clear: () => onLines(null), action, revert };
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (rows === null || isEditable(event.target as HTMLElement)) return;
+    if ((rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
     if (key === "stageLines" || key === "unstageLines") {
-      if (range === null) return;
+      // Plan.md D5: in a non-default view, S and U state the block (HunkControls `runLines`).
+      if (range === null && !viewBlocked) return;
       event.preventDefault();
       return action.current?.(key === "stageLines" ? "stage" : "unstage");
     }
@@ -261,7 +276,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
       if (!event.repeat) revert.current?.();
       return;
     }
-    if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    if (rows === null || viewBlocked || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
     const from = selectedHunk === null || mapped === null || !mapped.mapping.ok ? 0 : Math.max(0, mapped.mapping.hunkIds.indexOf(selectedHunk));
     onLines(stepRange(rows, range, event.key === "ArrowDown" ? "next" : "previous", from));
@@ -276,6 +291,10 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
         sides={scope}
         controls={result !== null && "comparisonId" in result ? controls?.(result, patch !== null && (mapped === null || !mapped.mapping.ok), lineState) : undefined}
       />
+      {/* Mockup board M3: the options do not apply to a conflict view or to a binary or submodule limitation. */}
+      {entry.category === "conflicted" || (result !== null && "support" in result && result.support !== null && result.support !== "supported") ? null : (
+        <DiffToolbar />
+      )}
       {notice}
       {response === null ? (
         <Loading hasContent={false} refreshing={false} />
@@ -290,7 +309,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
           onRefresh={onRefresh}
           reset={shown.reset}
           lines={range}
-          onLines={onLines}
+          onLines={viewBlocked ? undefined : onLines}
           onKeyDown={onKeyDown}
           hunkAction={hunkAction === undefined || !("comparisonId" in result) ? undefined : (index) => hunkAction(result as Comparison, false, index, lineState)}
         />

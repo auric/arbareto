@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { Blame, CommitChanges, CommitFile, CompareChanges, Head as HeadSchema, HistoryViewRow, LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../contracts/envelope";
 import type { BlameUnavailableReason } from "../../contracts/errors";
 import { filterText } from "../../contracts/filter-text";
+import { DEFAULT_VIEW, isDefaultView, type DiffView } from "../../contracts/diff-view";
 import { FILTER_TEXT_BYTES, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
 
@@ -860,6 +861,8 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
   const changesRead = latestRead((payload) => bridge.cancel(payload));
   const fileRead = latestRead((payload) => bridge.cancel(payload));
   const blameRead = latestRead((payload) => bridge.cancel(payload));
+  // Feature 016 data-model §1: an absent `view` is the default view, so the default sends none.
+  let view: DiffView = DEFAULT_VIEW;
 
   /** Plan.md D3 "Selection": a commit row and a parent index give one listing. The same key reads again only after a failure or with `again`. */
   async function readChanges(viewId: string, oid: string, parent: number, again = false) {
@@ -920,7 +923,7 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
   }
 
   /** Spec FR-007: a file of the listing shows its diff. Null clears the selection (004 FR-101). */
-  async function selectFile(fileId: number | null) {
+  async function selectFile(fileId: number | null, again = false) {
     const c = shownListing();
     if (fileId === null || c === null) {
       fileRead.drop();
@@ -928,13 +931,13 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     }
     const changesId = c.changesId;
     const f = state.file;
-    if (f !== null && f.changesId === changesId && f.fileId === fileId && f.state !== "failed") return;
+    if (!again && f !== null && f.changesId === changesId && f.fileId === fileId && f.state !== "failed") return;
     if (c.files[fileId]?.kind === "submodule") {
       fileRead.drop();
       return set({ file: { changesId, fileId, state: "submodule" } });
     }
     set({ file: { changesId, fileId, state: "loading" } });
-    const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId }, onProgress));
+    const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId, ...(isDefaultView(view) ? {} : { view }) }, onProgress));
     if (response === null) return;
     const result = response.result as CommitFile | undefined;
     if ((response.state === "succeeded" || response.state === "limited") && typeof result?.fileId === "number" && result.facts !== undefined) set({ file: { changesId, fileId, state: "loaded", result } });
@@ -995,7 +998,13 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       fileRead.drop();
       set({ compare: null, file: null });
     },
-    selectFile,
+    selectFile: (fileId: number | null) => selectFile(fileId),
+    /** Feature 016 plan.md D4: a new view reads the shown file again. The newer read cancels the older one (spec FR-018). */
+    setView(next: DiffView) {
+      view = next;
+      const f = state.file;
+      if (f !== null && f.state !== "submodule") void selectFile(f.fileId, true);
+    },
     previousOf,
     /** Plan.md D15 "Blame view": the blame view opens with the options of spec FR-057 and FR-059. */
     openBlame(request: BlameRequest) {

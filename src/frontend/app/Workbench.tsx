@@ -42,6 +42,7 @@ import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/Com
 import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { ComparisonPane } from "../history/ComparisonPane";
+import { DiffViewContext } from "../changes/DiffToolbar";
 import { HistoryList, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
 import { createShortcutHandler, filterTarget, isEditable, nextSection, type Panel, type Section } from "../keyboard/shortcuts";
@@ -67,7 +68,7 @@ import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/Referenc
 import { createHistoryView, createInspection, refsChanged, type CompareRequest, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
 import { createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
 import { metrics as densityMetrics } from "../layout/profiles";
-import { darkPaletteAttribute, DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
+import { appliedView, darkPaletteAttribute, DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
 import { createDrafts } from "../state/drafts";
 import { createSpellEngine, type Spelling } from "../spelling/engine";
 import { createSpellingStore } from "../spelling/store";
@@ -1432,6 +1433,16 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     setPreferences(next);
     if (typeof localStorage !== "undefined") writePreferences(localStorage, next);
   };
+  // Feature 016 data-model §2: one stored view for all diff views. Each change reads the shown diffs again (plan.md D4).
+  const latestPreferences = useRef(preferences);
+  latestPreferences.current = preferences;
+  const diffViewContext = useMemo(() => ({ value: preferences.diffView, set: (diffView: Preferences["diffView"]) => savePreferences({ ...latestPreferences.current, diffView }) }), [preferences.diffView]);
+  useEffect(() => {
+    const view = appliedView(preferences.diffView);
+    requests.setView(view);
+    inspection.setView(view);
+    for (const stashInspection of Object.values(stashInspections)) stashInspection.setView(view);
+  }, [preferences.diffView]);
   const resize = (key: keyof Panes) => (value: number) => setDragPanes((l) => ({ ...l, [key]: value }));
   const keepPane = (key: keyof Panes) => (value: number) => {
     setDragPanes({});
@@ -2468,6 +2479,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
 
   return (
     <CopyFailed value={() => setNotice(COPY_FAILED_TEXT)}>
+      <DiffViewContext value={diffViewContext}>
       <div ref={sections} data-profile={profile} className="flex h-dvh flex-col overflow-clip bg-canvas text-text" onFocus={onSectionFocus}>
         {markers ? (
           <div data-slot="recovery-markers" className="max-h-[40dvh] shrink-0 overflow-y-auto border-b border-divider p-2">
@@ -2819,6 +2831,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           </Suspense>
         ) : null}
       </div>
+      </DiffViewContext>
     </CopyFailed>
   );
 }

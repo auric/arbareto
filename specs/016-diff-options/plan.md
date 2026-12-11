@@ -144,6 +144,8 @@ tests/wsl/            diff-options-wsl.test.ts
 - Mockup answers (approved 2026-12-11): 1. No index-write refusal under C2; `CONFLICTED` stays. 3. "Swap sides" shows only for the two-commit comparison, not for a branch with HEAD. 4. The working-tree header uses CMP_HEADER_WT; spec FR-033 is aligned to it.
 - The renderer holds the mark per repository view. The History details pane shows the comparison header, the 005 changed-file region, and the diff region. Selecting a History row or "Close comparison" ends it.
 - Menu: 010 commit menu gains the "Compare" group before "Copy commit ID" (spec FR-030). 004 branch menu gains the item after "Add worktree for this branch…" (spec FR-031). No item has a key.
+- Decision 2026-12-11 (main session): the marked commit is the left side. "Compare with marked commit" reads `left` = the marked commit and `right` = the row commit.
+- Decision 2026-12-11 (main session): "Open submodule" stays in the comparison. It is navigation. Spec FR-036 bans only the 012, 013, blame, and difftool actions.
 
 ### D7 Rust shell
 

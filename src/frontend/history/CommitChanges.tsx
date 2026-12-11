@@ -20,6 +20,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { isEditable, KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
+import { DiffToolbar, viewBlocks, VIEW_TEXT, WhitespaceOnly } from "../changes/DiffToolbar";
+import { WordRows } from "../changes/WordRows";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
 import { changeRows, patchRows, pickLines, rowOf, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
@@ -829,7 +831,10 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
 export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
-  const patch = useMemo(() => (result?.patch == null ? null : decodePatch(result.patch)), [result]);
+  // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so the line view gets none.
+  const patch = useMemo(() => (result?.patch == null || result.words !== undefined ? null : decodePatch(result.patch)), [result]);
+  // Plan.md D5: the applied view of the shown result blocks the 012 hunk and line actions.
+  const viewBlocked = viewBlocks(result?.view);
   const [pool, setPool] = useState(false);
   if (!pool && patch !== null) setPool(true);
   // Pierre hunks give the anchor of Previous hunk and Next hunk. The module loads with PatchView.
@@ -864,6 +869,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
     if (lineActions === undefined || entry === null) return null;
+    if (viewBlocked) return VIEW_TEXT.block;
     if (lineActions.reason !== null) return lineActions.reason;
     const status = linesStatusReason(action, entry.status);
     if (status !== null) return status;
@@ -892,7 +898,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
     lineActions.start(action, { hunk: at, lines: null, opener, clear });
   }
   const onBodyKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (lineActions === undefined || rows === null || isEditable(event.target as HTMLElement)) return;
+    if (lineActions === undefined || (rows === null && !viewBlocked) || isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
     // Plan D10: S reuses `stageLines` and R reuses `revertLines` of scope diff.
     if (key === "revertLines" || key === "stageLines") {
@@ -900,7 +906,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
       if (!event.repeat) startKey(key === "revertLines" ? "history-revert-lines" : "history-cherry-pick-lines", event.currentTarget);
       return;
     }
-    if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    if (rows === null || viewBlocked || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
     onLines(stepRange(rows, range, event.key === "ArrowDown" ? "next" : "previous", at ?? 0));
   };
@@ -932,7 +938,13 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
         <Facts result={file.result} />
         {file.result.completeness.state === "limited" && file.result.completeness.code === "OUTPUT_LIMIT" ? <LimitedOutput completeness={file.result.completeness} /> : null}
         {file.result.remedy ? <p className="p-2">{file.result.remedy.text}</p> : null}
-        {file.result.patch === null ? null : patch === null ? (
+        {/* Feature 016 contract Δ2: the `whitespace-only` state and the `words` form replace the line diff. */}
+        {file.result.whitespaceOnly === true ? <WhitespaceOnly /> : null}
+        {file.result.patch === null ? null : file.result.words !== undefined ? (
+          <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
+            <WordRows words={file.result.words} />
+          </div>
+        ) : patch === null ? (
           <p className="p-2">{failureText("The diff", "DISPLAY_MAPPING_FAILED")}</p>
         ) : (
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
@@ -941,7 +953,7 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
                 <PatchView patch={patch} selected={null} anchor={anchor} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>
@@ -978,6 +990,10 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
             )}
           </span>
         </div>
+      )}
+      {/* Mockup board M3: the options do not apply to a binary file. A submodule row returns above. */}
+      {path === null || result?.binary === true ? null : (
+        <DiffToolbar />
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {pool ? (

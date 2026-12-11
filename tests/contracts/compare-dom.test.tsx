@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { CompareChanges } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
@@ -10,7 +10,7 @@ import { fixtureId } from "./bridge-contract";
 import { describedBy } from "./commit-fake";
 import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { answer, button, buttons, click, createWorld, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
+import { answer, button, buttons, click, createWorld, expectChromiumFocus, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
 
 // tasks.md T027 (feature 016, WP5). Stories US4 and US5. Spec FR-030 to FR-038, FR-036a. Plan D6, D9. Contract Δ3, Δ5.
 // Each `readCompareChanges` answer passes the `CompareChanges` schema before the test sends it.
@@ -584,5 +584,95 @@ describe("the branch menu item (FR-031)", () => {
     await press(document.body, "F5");
     await settle();
     expect(payloadOf(compareCalls(double).at(-1)!)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+  });
+});
+
+// ---- T027 cases added after WP5 review: badge tooltip, focus, submodule sides, constrained profile ----
+
+describe("the row mark tooltip and the focus rules (FR-032, FR-033)", () => {
+  test("the row mark shows the tooltip MARK_BADGE", async () => {
+    await mountWorkbench(workbench, menuWorld());
+    await commitItem(B, MARK);
+    const badge = option(B).querySelector<HTMLElement>('[data-slot="compare-mark"]')!;
+    expect(await hoverTooltip(badge)).toEqual([MARK_BADGE]);
+  });
+
+  test("Close comparison moves the focus to the History list, not to the page", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const close = button(CMP_CLOSE, pane()!);
+    await act(async () => close.focus());
+    await click(close);
+    expect(pane()).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("[data-history-list]"));
+    expectChromiumFocus(document.activeElement);
+  });
+
+  test("Cancel moves the focus to Close comparison, which stays after the read stops", async () => {
+    const { call } = await openTwoCommits();
+    const operationId = fixtureId(0x16a3);
+    await act(async () => (call.args[2] as (e: unknown) => void)({ requestId: fixtureId(0x16a2), operationId, state: "accepted", counters: {} }));
+    const cancel = button("Cancel", pane()!);
+    await act(async () => cancel.focus());
+    await click(cancel);
+    await answer(call, { requestId: fixtureId(0x16a2), operationId, state: "canceled" });
+    expect(text(pane()!)).toContain(CMP_CANCELED);
+    expect(document.activeElement).toBe(button(CMP_CLOSE, pane()!));
+    expectChromiumFocus(document.activeElement);
+  });
+});
+
+describe("a submodule row of a comparison (research.md R7 C2 rule 5; decision 2026-12-11: Open submodule stays)", () => {
+  const OLD = "a".repeat(40);
+  const NEW = "b".repeat(40);
+  const gitlink = (path: string) => ({ fileId: 0, status: "modified", pathBytes: b64(path), kind: "submodule" });
+  const change = (path: string) => ({ pathBytes: b64(path), path, kind: "submodule", old: OLD, new: NEW, state: { state: "commits", added: 0, removed: 0, addedCommits: [], removedCommits: [] }, limited: false });
+  const sourceOf = (double: { calls: Call[] }) => (double.calls.findLast((c) => c.operation === "readSubmoduleChange")!.args[1] as { source: unknown }).source;
+  const subWorld = () => {
+    const world = menuWorld();
+    world.answers.readSubmoduleChange = () => succeeded(change("lib"));
+    return world;
+  };
+
+  test("two commits: readSubmoduleChange names the right commit of the comparison listing; the preview offers Open submodule", async () => {
+    const { double, call } = await openTwoCommits(subWorld());
+    const listing = compared(SB, SC, [], { entries: [gitlink("lib")] });
+    await showListing(double, call, listing);
+    await settle();
+    expect(sourceOf(double)).toMatchObject({ kind: "commit", viewId: payloadOf(call).viewId, oid: C, parent: 0, record: 0 });
+    expect(buttons("Open submodule", pane()!)).toHaveLength(1);
+  });
+
+  test("the working tree: readSubmoduleChange names the left commit", async () => {
+    const double = await mountWorkbench(workbench, subWorld());
+    await commitItem(B, CMP_WORKTREE);
+    const call = double.pending("readCompareChanges")!;
+    await showListing(double, call, compared(SB, { workingTree: true }, [], { entries: [gitlink("lib")] }));
+    await settle();
+    expect(sourceOf(double)).toMatchObject({ kind: "commit", oid: B, parent: 0, record: 0 });
+  });
+});
+
+describe("the constrained window profile (FR-036a)", () => {
+  const happy = (window as unknown as { happyDOM: { setInnerWidth(n: number): void; setInnerHeight(n: number): void } }).happyDOM;
+  let size = { width: 0, height: 0 };
+  beforeEach(() => {
+    size = { width: window.innerWidth, height: window.innerHeight };
+    // Below NARROW_WIDTH (layout/profiles.ts), so `chooseProfile` gives "constrained".
+    happy.setInnerWidth(900);
+    happy.setInnerHeight(700);
+  });
+  afterEach(() => {
+    happy.setInnerWidth(size.width);
+    happy.setInnerHeight(size.height);
+  });
+
+  test("the comparison shows in one Changes tab with the file list and the diff; there is no File tree or Commit tab", async () => {
+    const { double, call } = await openTwoCommits();
+    await showListing(double, call, compared(SB, SC, ["src/a.txt"]));
+    const tabs = [...pane()!.querySelectorAll('[role="tab"]')].map((t) => text(t));
+    expect(tabs).toEqual(["Changes"]);
+    expect(treeRows()).toEqual(["src, 1", "a.txt, modified"]);
+    expect(pane()!.querySelector('[data-slot="patch-double"]')).not.toBeNull();
   });
 });

@@ -4,14 +4,16 @@
 import { describe, expect, test } from "bun:test";
 import { printOrigin } from "../origin";
 import * as preferencesModule from "../../src/frontend/state/preferences";
-import { DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type Panes, type Preferences } from "../../src/frontend/state/preferences";
+import { appliedView, DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type Panes, type Preferences } from "../../src/frontend/state/preferences";
 
 printOrigin("../../src/frontend/state/preferences.ts", import.meta.dir);
 
 // plan.md "Compact token system" and "Chosen layout, sizes, and DPI": the wide file lane is 240 to 400 DIPs, 280 by default.
 // plan.md "References sidebar": the sidebar is 180 to 420 DIPs, 240 by default. Null keeps the layout default of a height pane.
 const PANES: Panes = { fileLane: 280, sidebar: 240, fileBand: null, tray: null, commitDock: null, detailsDock: null };
-const DEFAULTS: Preferences = { theme: "system", darkPalette: "graphite", density: "compact", panes: PANES, keyHintsOpen: true };
+// Feature 016 data-model §2: Show all whitespace, 3 context lines, Show entire file off, Word diff off.
+const DIFF: Preferences["diffView"] = { whitespace: "all", context: 3, entireFile: false, words: false };
+const DEFAULTS: Preferences = { theme: "system", darkPalette: "graphite", density: "compact", panes: PANES, keyHintsOpen: true, diffView: DIFF };
 // The stored bounds over both densities and the contract text scales 1 to 2.25. Heights have no plan.md DIP maximum.
 const STORED: Panes = { fileLane: 333, sidebar: 300, fileBand: 150, tray: 200, commitDock: 500, detailsDock: 240 };
 const BELOW: Panes = { fileLane: 239, sidebar: 179, fileBand: 101, tray: 143, commitDock: 423, detailsDock: 57 };
@@ -64,7 +66,7 @@ describe("preferences", () => {
       for (const density of ["compact", "comfortable"] as const) {
         for (const fileLane of [240, 333, 400]) {
           for (const darkPalette of ["graphite", "ink", "warm"] as const) {
-            const value: Preferences = { theme, darkPalette, density, panes: { ...PANES, fileLane }, keyHintsOpen: fileLane !== 333 };
+            const value: Preferences = { theme, darkPalette, density, panes: { ...PANES, fileLane }, keyHintsOpen: fileLane !== 333, diffView: DIFF };
             expect(readPreferences(stored(value))).toEqual(value);
           }
         }
@@ -74,14 +76,14 @@ describe("preferences", () => {
 
   test("an invalid theme reads as System and keeps the other values", () => {
     for (const theme of ["purple", "", "System", "DARK", 1, null, undefined, {}]) {
-      expect(readPreferences(stored({ darkPalette: "graphite", theme: theme as never, density: "comfortable", panes: { ...PANES, fileLane: 300 } }))).toEqual({ darkPalette: "graphite", theme: "system", density: "comfortable", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: true });
+      expect(readPreferences(stored({ darkPalette: "graphite", theme: theme as never, density: "comfortable", panes: { ...PANES, fileLane: 300 } }))).toEqual({ darkPalette: "graphite", theme: "system", density: "comfortable", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: true, diffView: DIFF });
     }
   });
 
   // plan.md "Dark palettes": an unknown or missing palette reads as Graphite.
   test("an unknown or missing dark palette reads as Graphite and keeps the other values", () => {
     for (const darkPalette of ["purple", "", "Ink", "WARM", "warm dark", 1, null, undefined, {}]) {
-      expect(readPreferences(stored({ theme: "dark", darkPalette: darkPalette as never, density: "comfortable", panes: { ...PANES, fileLane: 300 } }))).toEqual({ theme: "dark", darkPalette: "graphite", density: "comfortable", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: true });
+      expect(readPreferences(stored({ theme: "dark", darkPalette: darkPalette as never, density: "comfortable", panes: { ...PANES, fileLane: 300 } }))).toEqual({ theme: "dark", darkPalette: "graphite", density: "comfortable", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: true, diffView: DIFF });
     }
     const storage = new MemoryStorage();
     storage.setItem("arbareto.preferences.v1", JSON.stringify({ theme: "dark", density: "compact", panes: PANES }));
@@ -90,13 +92,13 @@ describe("preferences", () => {
 
   test("an invalid density reads as Compact; Comfortable is the only other value", () => {
     for (const density of ["spacious", "cozy", "Comfortable", "", 0, null]) {
-      expect(readPreferences(stored({ darkPalette: "graphite", theme: "dark", density: density as never, panes: { ...PANES, fileLane: 300 } }))).toEqual({ darkPalette: "graphite", theme: "dark", density: "compact", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: true });
+      expect(readPreferences(stored({ darkPalette: "graphite", theme: "dark", density: density as never, panes: { ...PANES, fileLane: 300 } }))).toEqual({ darkPalette: "graphite", theme: "dark", density: "compact", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: true, diffView: DIFF });
     }
   });
 
   test("an out-of-range or non-numeric pane proportion reads as its default", () => {
     for (const fileLane of [239, 401, -1, 0, Number.NaN, Number.POSITIVE_INFINITY, 1e9, "300", null]) {
-      expect(readPreferences(stored({ darkPalette: "graphite", theme: "light", density: "comfortable", panes: { ...PANES, fileLane: fileLane as never } }))).toEqual({ darkPalette: "graphite", theme: "light", density: "comfortable", panes: PANES, keyHintsOpen: true });
+      expect(readPreferences(stored({ darkPalette: "graphite", theme: "light", density: "comfortable", panes: { ...PANES, fileLane: fileLane as never } }))).toEqual({ darkPalette: "graphite", theme: "light", density: "comfortable", panes: PANES, keyHintsOpen: true, diffView: DIFF });
     }
   });
 
@@ -153,7 +155,7 @@ describe("preferences", () => {
 
   test("a throwing storage read gives the defaults, and a throwing write throws nothing", () => {
     expect(readPreferences(throwing)).toEqual(DEFAULTS);
-    expect(() => writePreferences(throwing, { darkPalette: "graphite", theme: "dark", density: "comfortable", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: false })).not.toThrow();
+    expect(() => writePreferences(throwing, { darkPalette: "graphite", theme: "dark", density: "comfortable", panes: { ...PANES, fileLane: 300 }, keyHintsOpen: false, diffView: DIFF })).not.toThrow();
   });
 
   test("the module exports no mode, trust, approval, or operation field", () => {
@@ -187,5 +189,35 @@ describe("preferences", () => {
     const read = readPreferences(storage);
     expect(read).toEqual(DEFAULTS);
     expect([...storage.items.values()].join("\n")).not.toMatch(FORBIDDEN);
+  });
+});
+
+// tasks.md T024 (feature 016): the stored diff view. Data-model §2: each bad field reads as its default, as PANE_BOUNDS does.
+describe("the diff view preference (feature 016 data-model §2)", () => {
+  const raw = (diffView: unknown) => {
+    const storage = new MemoryStorage();
+    storage.setItem("arbareto.preferences.v1", JSON.stringify({ ...DEFAULTS, diffView }));
+    return storage;
+  };
+
+  test("valid values round-trip through storage", () => {
+    for (const whitespace of ["all", "eol", "change", "ignore-all"] as const)
+      for (const context of [0, 1, 3, 10, 20000])
+        for (const flag of [false, true]) {
+          const diffView = { whitespace, context, entireFile: flag, words: !flag };
+          expect(readPreferences(stored({ diffView })).diffView).toEqual(diffView);
+        }
+  });
+
+  test("an out-of-range or wrong-type field reads as its default and keeps the other fields", () => {
+    for (const whitespace of ["none", "", "ALL", 1, null, {}]) expect(readPreferences(raw({ ...DIFF, whitespace, context: 7 })).diffView).toEqual({ ...DIFF, context: 7 });
+    for (const context of [-1, 20001, 2.5, Number.NaN, "3", null, true]) expect(readPreferences(raw({ ...DIFF, whitespace: "eol", context })).diffView).toEqual({ ...DIFF, whitespace: "eol" });
+    for (const flag of ["true", 1, null, {}]) expect(readPreferences(raw({ ...DIFF, entireFile: flag, words: flag })).diffView).toEqual(DIFF);
+    for (const garbage of [null, "x", 3, []]) expect(readPreferences(raw(garbage)).diffView).toEqual(DIFF);
+  });
+
+  test("Show entire file sends 20,000 context lines and keeps the stored count", () => {
+    expect(appliedView({ ...DIFF, context: 7, entireFile: true })).toEqual({ whitespace: "all", context: 20000, words: false });
+    expect(appliedView({ ...DIFF, context: 7 })).toEqual({ whitespace: "all", context: 7, words: false });
   });
 });

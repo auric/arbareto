@@ -350,7 +350,7 @@ pub fn choose_dictionary_folder(
 
 /// Feature 018 contract Δ3 `saveTextFile`: the text bound in UTF-8 bytes, and the fixed preset name.
 pub const SAVE_TEXT_FILE_BYTES: usize = 8 * 1024 * 1024;
-const SAVE_TEXT_FILE_NAME: &str = "git-command-log.txt";
+pub const SAVE_TEXT_FILE_NAME: &str = "git-command-log.txt";
 
 /// Feature 018 contract Δ3 `saveTextFile` and plan.md D4: the Save dialog, then the UTF-8 text to the picked path only.
 /// The bound check comes before the dialog. `failed.code` is the Windows error of the write.

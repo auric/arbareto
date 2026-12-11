@@ -185,6 +185,11 @@ const LOCAL_HOST: &str = "tauri.localhost";
 
 const INVALID: &str = "INVALID_REQUEST";
 
+/// Feature 018 contract Δ3: the raw body bound of `saveTextFile` only, 52,428,800 bytes.
+/// A JSON string escape takes at most 6 bytes for each text byte. The shell never forwards this body.
+const SAVE_TEXT_REQUEST_BYTES: usize =
+    6 * crate::dialogs::SAVE_TEXT_FILE_BYTES + PUBLIC_REQUEST_BYTES;
+
 /// What the shell does with one renderer request.
 #[cfg_attr(
     not(test),
@@ -357,7 +362,12 @@ impl Ipc {
         let InvokeBody::Raw(bytes) = body else {
             return without_id(INVALID);
         };
-        if bytes.len() > PUBLIC_REQUEST_BYTES {
+        let bound = if command == "saveTextFile" {
+            SAVE_TEXT_REQUEST_BYTES
+        } else {
+            PUBLIC_REQUEST_BYTES
+        };
+        if bytes.len() > bound {
             return without_id("FRAME_LIMIT");
         }
         let Some((text, request)) = std::str::from_utf8(bytes)
@@ -1582,6 +1592,58 @@ mod tests {
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0], frame_of(&body));
         assert_eq!(frames[0].len(), PUBLIC_FRAME_BODY_BYTES);
+    }
+
+    /// Feature 018 T019, contract Δ3: `saveTextFile` alone gets `SAVE_TEXT_REQUEST_BYTES`.
+    #[test]
+    fn a_save_text_file_body_of_exactly_its_bound_reaches_the_dialog() {
+        assert_eq!(SAVE_TEXT_REQUEST_BYTES, 52_428_800);
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        let text = "a".repeat(crate::dialogs::SAVE_TEXT_FILE_BYTES);
+        let head = format!(
+            r#"{{"version":1,"sessionId":"{SESSION_ID}","requestId":"{REQUEST_ID}","operation":"saveTextFile","payload":{{"text":"{text}","suggestedName":"git-command-log.txt"}}"#
+        );
+        let body = format!(
+            "{head}{}}}",
+            " ".repeat(SAVE_TEXT_REQUEST_BYTES - head.len() - 1)
+        );
+        assert_eq!(body.len(), SAVE_TEXT_REQUEST_BYTES);
+        assert_eq!(
+            ipc.handle(MAIN_WINDOW, LOCAL, &raw(&body), "saveTextFile"),
+            Outcome::Answer(json!({
+                "requestId": REQUEST_ID,
+                "state": "succeeded",
+                "result": { "operation": "saveTextFile", "entries": [] }
+            }))
+        );
+        assert_eq!(
+            *native.prepares.lock().expect("prepares"),
+            1,
+            "the dialog step"
+        );
+        assert!(frames.lock().expect("frames").is_empty());
+    }
+
+    #[test]
+    fn a_body_above_the_save_text_bound_or_above_2_mib_elsewhere_gets_frame_limit() {
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        // Not JSON: a parse first would give INVALID_REQUEST.
+        let above = InvokeBody::Raw(vec![b'x'; SAVE_TEXT_REQUEST_BYTES + 1]);
+        assert_eq!(
+            ipc.handle(MAIN_WINDOW, LOCAL, &above, "saveTextFile"),
+            rejected_without_id("FRAME_LIMIT")
+        );
+        let above_2_mib = InvokeBody::Raw(vec![b'x'; PUBLIC_REQUEST_BYTES + 1]);
+        for operation in ["readCommandLog", "chooseGit", "launchPuttygen"] {
+            assert_eq!(
+                ipc.handle(MAIN_WINDOW, LOCAL, &above_2_mib, operation),
+                rejected_without_id("FRAME_LIMIT"),
+                "{operation}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 0, "no dialog");
+        assert!(frames.lock().expect("frames").is_empty());
+        assert_eq!(pending(&ipc), 0, "no request waits for a response");
     }
 
     #[test]

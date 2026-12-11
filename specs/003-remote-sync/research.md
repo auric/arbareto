@@ -422,6 +422,8 @@ Run of 2026-10-21 in `C:\Projects\arbareto-l3` at cc73e83, clean tree. Main c36f
 
 Ticks: T089, T090, and T091 cite this run. T027 and T030 stay open: cargo captures the `SKIP sandbox` and `SKIP putty` lines, so no record shows that their Sandbox and PuTTY cases ran.
 
+- 2026-12-11: Windows Sandbox run 4 (PuTTY 0.85) ran the T027 Sandbox and PuTTY cases with `--nocapture` and printed no `SKIP` line. The filters `putty::` 18/18, `pageant` 7/7, `terminal` 6/6, and `plink` 8/8 passed. T027 stays open, because T013 gates it.
+
 ## R23 SC-010 mapping review (T081)
 
 Review of 2026-10-21 at c36f81e. Read only. Scope: the Coverage rows of FR-005 and SC-010, the outcome assertions of `tests/git/sync-fetch.test.ts`, `sync-push.test.ts`, `sync-rejected.test.ts`, `sync-trust.test.ts`, `sync-pull.test.ts`, `tracking.test.ts`, and `clone.test.ts`, and the code that decides each outcome in `src/git-service/sync.ts`, `sync-review.ts`, `sync-parsers.ts`, `sync-integrate.ts`, `tracking.ts`, `clone.ts`, and `resolve.ts`.

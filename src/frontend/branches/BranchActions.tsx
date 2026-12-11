@@ -384,6 +384,18 @@ export function useBranchActions(options: BranchActionsOptions) {
       resetToParent: null,
       cherryPickChange: null,
       resetToCommit: null,
+      // Feature 013 plan.md D11: the file tool keys act only in file lists and diff bodies.
+      difftool: null,
+      difftoolParentWorking: null,
+      difftoolCommitWorking: null,
+      openVersion: null,
+      openVersionWith: null,
+      editFile: null,
+      openFile: null,
+      openFileWith: null,
+      saveAs: null,
+      renameFile: null,
+      blame: null,
     };
   }
 

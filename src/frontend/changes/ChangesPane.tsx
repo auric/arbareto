@@ -14,13 +14,16 @@ import { Button } from "../components/ui/button";
 import { RunningTooltip } from "../components/running-tooltip";
 import { matches } from "../components/switcher-popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { KEYS, scopedAction } from "../keyboard/shortcuts";
+import { KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
+import { DIFFTOOL_FILES_PER_ACTION } from "../../contracts/limits";
+import { commitDifftoolReason, commitViewTools, type FileTool } from "../history/file-menu";
+import { FILE_TOOL_TEXT } from "../history/file-tools-text";
 import { Splitter } from "../layout/Splitter";
 import { GIT_SEPARATORS, splitPath } from "../lib/path";
 import { DeleteConfirm, DeleteRefusal } from "./DeleteConfirm";
 import { CUT_REASON, deleteEntries, deleteReason, IGNORE_LABEL, IGNORE_LINE_REASON, LIMIT_TEXT, NO_HISTORY, type DeletePlan, type DeleteReview, type FileActions } from "./file-actions";
 import { RevertConfirm } from "./RevertConfirm";
-import { actionName, FOLDER_REASON, MORE_ACTIONS, REVERT_UNSTAGED_LABEL, revertFilesLabel, revertReason, revertSetReason, unstagedFiles, unstagedReason, type RevertUnstagedPlan } from "./revert-text";
+import { actionName, blockedBy, FOLDER_REASON, MORE_ACTIONS, REVERT_UNSTAGED_LABEL, revertFilesLabel, revertReason, revertSetReason, unstagedFiles, unstagedReason, type RevertUnstagedPlan } from "./revert-text";
 import type { IgnoreTarget } from "../state/workbench";
 import { KIND_TEXTS } from "../resolve/texts";
 import { changeText, EXTRA_ID, extraEntries, LOCAL_EDITS_TOOLTIP, marksOf, STAGE_UNCHANGED } from "./SubmodulePreview";
@@ -73,6 +76,10 @@ export type FilesProps = {
   submoduleReason?(pathBytes: string): string | null;
   /** Feature 008 plan.md D5 and D12: Revert file. `deleteBlock` also blocks it (spec FR-002). */
   revert?: RevertFiles;
+  /** Feature 013 plan.md D11 "Commit view rows": Open with difftool (F3) of the entries of one list. */
+  onDifftool?(entryIds: string[], list: "unstaged" | "staged"): void;
+  /** Feature 013 plan.md D11 "Commit view rows": Edit file (F4), Open file (Shift+F4), and Open file with… (Ctrl+Shift+F4). */
+  onOpenFile?(entryId: string, verb: "open" | "openWith" | "edit"): void;
   /** The snapshot of the shown read. A new one closes an open Revert confirmation (feature 008 data-model §10). */
   snapshotId?: string;
 };
@@ -540,6 +547,25 @@ export function ChangesPane(props: ChangesPaneProps) {
     else revertMove.current = null;
   }
 
+  // Feature 013 plan.md D11: the diff tool takes the marked rows of the list, else the row. Spec FR-014 refusals come from the status records.
+  const sideOf = (list: ListName) => (list === "staged" ? "staged" : "unstaged");
+  function difftoolReason(row: Extract<TreeRow, { kind: "file" }>, list: ListName): string | null {
+    const set = revertSet(row, list);
+    if (set.length > DIFFTOOL_FILES_PER_ACTION) return FILE_TOOL_TEXT.difftoolLimit;
+    for (const e of set) {
+      const why = commitDifftoolReason(e, sideOf(list));
+      if (why !== null) return set.length > 1 ? blockedBy(e.path, why) : why;
+    }
+    return null;
+  }
+  function runTool(tool: FileTool, row: TreeRow, list: ListName) {
+    if (row.kind !== "file" || isExtra(row.entry) || files === undefined) return;
+    if (tool !== "difftool") return files.onOpenFile?.(row.entry.entryId, tool === "edit" ? "edit" : tool === "open" ? "open" : "openWith");
+    const why = difftoolReason(row, list);
+    if (why !== null) return status(why);
+    files.onDifftool?.(revertSet(row, list).map((e) => e.entryId), sideOf(list));
+  }
+
   // Spec FR-053: an untracked row, an index addition (porcelain v2 X = `A`), and an unborn HEAD have no path at HEAD.
   const blameReason = (entry: ChangeEntry) => (entry.category === "untracked" || entry.xy?.[0] === "A" || files?.unborn === true ? NO_HISTORY : null);
   function menuGroups(row: TreeRow, list: ListName, anchor: HTMLElement): ActionGroup[] {
@@ -573,6 +599,9 @@ export function ChangesPane(props: ChangesPaneProps) {
       const below = row.kind === "file" ? undefined : folderEntries(entries, row.folder, list === "staged" ? "unstage" : "stage")[0];
       const reveal = () => (row.kind === "file" ? files.actions.reveal(row.entry.entryId, row.entry.path) : below !== undefined && files.actions.reveal(below.entryId, row.path, row.folder));
       if (row.kind === "file" || below !== undefined) first.push({ label: "Show in Explorer", icon: FolderSearchIcon, onSelect: reveal });
+      // Feature 013 plan.md D11 (board 11): the four items close group 1.
+      if (row.kind === "file" && files.onDifftool !== undefined)
+        for (const tool of commitViewTools(row.entry, sideOf(list))) first.push({ label: tool.label, keys: tool.keys, keyTip: true, reason: tool.tool === "difftool" ? difftoolReason(row, list) : null, onSelect: () => runTool(tool.tool, row, list) });
     }
     const groups: ActionGroup[] = [first];
     const untracked = row.kind === "file" ? row.entry.category === "untracked" : row.untracked;
@@ -645,6 +674,7 @@ export function ChangesPane(props: ChangesPaneProps) {
     },
     onDelete: (row: TreeRow, mode: DeletePlan["mode"], anchor: HTMLElement) => void startDelete(row, mode, anchor),
     onRevert: (row: TreeRow, anchor: HTMLElement) => void startRevert(row, list, anchor),
+    onTool: (row: TreeRow, tool: FileTool) => runTool(tool, row, list),
     onMenu: (row: TreeRow, anchor: HTMLElement, byKey = false) => {
       if (row.kind === "file") focused.current = row.entry;
       setMenu({ key: row.key, list, anchor, byKey });
@@ -945,11 +975,14 @@ type TreeListProps = {
   onMenu(row: TreeRow, anchor: HTMLElement, byKey?: boolean): void;
   onDelete(row: TreeRow, mode: DeletePlan["mode"], anchor: HTMLElement): void;
   onRevert(row: TreeRow, anchor: HTMLElement): void;
+  onTool(row: TreeRow, tool: FileTool): void;
   onRowAction(row: TreeRow): void;
 };
+// Feature 013 plan.md D11: the `changesList` and `stagedList` keys of the file tools.
+const TOOL_KEY: Partial<Record<ScopedAction, FileTool>> = { difftool: "difftool", editFile: "edit", openFile: "open", openFileWith: "open-with" };
 
 /** One list: a WAI-ARIA tree with one Tab stop, roving focus, and multi-select. TanStack Virtual renders only the rows near the view (spec FR-086). */
-function TreeList({ list, label, describedBy, rows, layout, rowHeight, selectedId, marks, files, cut, untrackedCount, section, folderReason, rowReason, subs, extraIds, extraFolders, fit = false, register, onSelect, onMark, onSpace, onToggle, onMenu, onDelete, onRevert, onRowAction }: TreeListProps) {
+function TreeList({ list, label, describedBy, rows, layout, rowHeight, selectedId, marks, files, cut, untrackedCount, section, folderReason, rowReason, subs, extraIds, extraFolders, fit = false, register, onSelect, onMark, onSpace, onToggle, onMenu, onDelete, onRevert, onTool, onRowAction }: TreeListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const toFocus = useRef<string | null>(null);
@@ -1014,6 +1047,12 @@ function TreeList({ list, label, describedBy, rows, layout, rowHeight, selectedI
     if (item !== null && event.target === item && scopedAction(event.nativeEvent, list === "staged" ? "stagedList" : "changesList") === "revertFiles") {
       event.preventDefault();
       if (!event.repeat) onRevert(row, item);
+      return;
+    }
+    const tool = item !== null && event.target === item && files?.onDifftool !== undefined ? TOOL_KEY[scopedAction(event.nativeEvent, list === "staged" ? "stagedList" : "changesList") ?? "primary"] : undefined;
+    if (tool !== undefined) {
+      event.preventDefault();
+      if (!event.repeat) onTool(row, tool);
       return;
     }
     // Space and Enter act only on the row itself, never on a button inside it.

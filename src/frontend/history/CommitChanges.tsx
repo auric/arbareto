@@ -30,6 +30,10 @@ import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, hi
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
 import { textOf } from "../state/history-view";
 import { READS_TRUST_TEXT } from "../trust/TrustChip";
+import { linuxPathOf } from "../../contracts/wsl-route";
+import { historyFileMenu, stashFileMenu, utf8Path, type FileTool, type HistoryMenuInput, type SortChoice, type ToolItem } from "./file-menu";
+import { FILE_TOOL_TEXT } from "./file-tools-text";
+import { RenameDialog } from "./RenameDialog";
 
 // Feature 005 plan.md D3 (layout, selection, parent picker, texts, diff header) and D15 "History view" and "Changed files keys".
 // Spec FR-005 to FR-014, FR-017, FR-068.
@@ -41,7 +45,7 @@ const PatchPool = lazy(() => import("../changes/PatchPool"));
 type Entry = Changes["files"][number];
 export type ChangeRow =
   | { kind: "file"; key: string; depth: number; entry: Entry; flat: boolean; pos: number; size: number }
-  | { kind: "folder"; key: string; depth: number; name: string; path: string; count: number; expanded: boolean; pos: number; size: number };
+  | { kind: "folder"; key: string; depth: number; name: string; path: string; count: number; expanded: boolean; pos: number; size: number; group?: true };
 
 export const FILTER_FILES = "Filter files";
 export const NO_FILE_MATCH = "No file matches the filter.";
@@ -81,16 +85,47 @@ type Folder = { name: string; children: Map<string, Folder | Entry>; count: numb
 const isFolder = (node: Folder | Entry): node is Folder => "children" in node;
 const display = (binary: string) => textOf(btoa(binary));
 
-/** The shown rows of `sorted` (tree order). A folder with one folder child joins it, as "docs/drafts". `keep` hides the rejected files and the folders without a kept file. */
-export function commitRows(sorted: readonly Entry[], layout: "tree" | "flat", collapsed: ReadonlySet<string>, keep?: (entry: Entry, path: string) => boolean): ChangeRow[] {
+export type OrderKey = "path" | "extension" | "status";
+/** Feature 013 data-model §10: the text after the last "." of the last component, when that "." is not its first character; else empty. */
+export function extensionOf(pathBytes: string): string {
+  const binary = atob(pathBytes);
+  const name = binary.slice(binary.lastIndexOf(SLASH) + 1);
+  const dot = name.lastIndexOf(".");
+  return dot <= 0 ? "" : display(name.slice(dot + 1));
+}
+const groupOf: Record<Exclude<OrderKey, "path">, (entry: Entry) => string> = { extension: (e) => extensionOf(e.pathBytes), status: (e) => STATUS_WORD[e.status] };
+
+/**
+ * The shown rows of `sorted` (tree order). A folder with one folder child joins it, as "docs/drafts". `keep` hides the rejected files and the folders without a kept file.
+ * Feature 013 plan.md D10: `order` extension or status sorts by the group value, then in tree order. The tree layout puts each group under a group row. Files with no extension stay above the groups.
+ */
+export function commitRows(sorted: readonly Entry[], layout: "tree" | "flat", collapsed: ReadonlySet<string>, keep?: (entry: Entry, path: string) => boolean, order: OrderKey = "path"): ChangeRow[] {
   const out: ChangeRow[] = [];
   const kept = (entry: Entry) => keep === undefined || keep(entry, textOf(entry.pathBytes));
   const fileRow = (entry: Entry, depth: number, pos: number, size: number): ChangeRow => ({ kind: "file", key: entry.pathBytes, depth, entry, flat: layout === "flat", pos, size });
+  const group = order === "path" ? null : groupOf[order];
+  const groups = new Map<string, Entry[]>();
+  if (group !== null) for (const entry of sorted) groups.set(group(entry), [...(groups.get(group(entry)) ?? []), entry]);
+  const values = [...groups.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (layout === "flat") {
-    const shown = sorted.filter(kept);
+    const shown = (group === null ? sorted : values.flatMap((v) => groups.get(v)!)).filter(kept);
     shown.forEach((entry, i) => out.push(fileRow(entry, 0, i + 1, shown.length)));
     return out;
   }
+  if (group === null) return treeRows(sorted, 0, "", out, kept, collapsed, fileRow);
+  const named = values.filter((v) => v !== "" && groups.get(v)!.some(kept));
+  if (groups.has("")) treeRows(groups.get("")!, 0, "", out, kept, collapsed, fileRow);
+  named.forEach((value, i) => {
+    const files = groups.get(value)!;
+    const key = `g:${value}`;
+    const expanded = !collapsed.has(key);
+    out.push({ kind: "folder", key, depth: 0, name: value, path: value, count: files.length, expanded, pos: i + 1, size: named.length, group: true });
+    if (expanded) treeRows(files, 1, `${key}/`, out, kept, collapsed, fileRow);
+  });
+  return out;
+}
+
+function treeRows(sorted: readonly Entry[], base: number, scope: string, out: ChangeRow[], kept: (entry: Entry) => boolean, collapsed: ReadonlySet<string>, fileRow: (entry: Entry, depth: number, pos: number, size: number) => ChangeRow): ChangeRow[] {
   const root: Folder = { name: "", children: new Map(), count: 0, shown: 0 };
   for (const entry of sorted) {
     const parts = atob(entry.pathBytes).split(SLASH);
@@ -121,13 +156,13 @@ export function commitRows(sorted: readonly Entry[], layout: "tree" | "flat", co
         name += SLASH + node.name;
       }
       const path = prefix + name;
-      const key = `d:${btoa(path)}`;
+      const key = `${scope}d:${btoa(path)}`;
       const expanded = !collapsed.has(key);
       out.push({ kind: "folder", key, depth, name: display(name), path: display(path), count: node.count, expanded, pos: i + 1, size: children.length });
       if (expanded) walk(node, path + SLASH, depth + 1);
     });
   };
-  walk(root, "", 0);
+  walk(root, "", base);
   return out;
 }
 
@@ -168,6 +203,29 @@ export type CommitChangesProps = {
   submodules?: SubmoduleReader;
   /** Feature 012 plan.md D10: the file, hunk, and line actions. Without it, the list has no marks and no row menu, and the diff has no hunk action. */
   revert?: HistoryRevert;
+  /** Feature 013 plan.md D11: the file tools of the row menu, the keys, and F3 in the diff body. */
+  tools?: FileTools;
+};
+/** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
+export type FileTools = {
+  /** Spec FR-062: a stash entry part. The menu has no variants, no keys, and read-only Rename and Stop tracking. */
+  stash?: boolean;
+  wsl: boolean;
+  /** The `identity.worktreeRoot` of the shown status read, for Copy full path(s). */
+  root: string;
+  /** The 001 reason that blocks Rename and Stop tracking, or null. */
+  block: string | null;
+  /** 004 plan.md D15 running rule: the block reason shows only in the tooltip, and a key shows no status. */
+  quiet: boolean;
+  difftool(source: { changesId: string; fileIds: number[] }, variant: "parent-commit" | "parent-working" | "commit-working"): void;
+  open(source: { changesId: string; fileId: number }, version: "working" | "revision", verb: "open" | "openWith" | "edit"): void;
+  save(changesId: string, fileIds: number[], path: string | null): void;
+  /** `path` names the row in the absent text. `folder`: the base64 path bytes of a folder row, a proper prefix of the file path (005 contract Δ3). */
+  reveal(source: { changesId: string; fileId: number }, path: string, folder?: string): void;
+  /** Runs the review, then the run. The answer is the refusal text for the dialog, or null. */
+  rename(source: { changesId: string; fileId: number }, from: string, to: string): Promise<string | null>;
+  stopTracking(source: { changesId: string; fileId: number }, path: string): void;
+  onStatus(text: string): void;
 };
 /** Feature 012 data-model §1 payloads without `snapshotId`. The Workbench adds the current snapshot. */
 export type HistoryReviewPayload = { action: FileAction; changesId: string; fileIds: number[] } | { action: LinesAction; changesId: string; fileId: number; patchId: string; hunk: number; lines?: number[] };
@@ -190,9 +248,10 @@ const ACTION_ICON = { "history-revert-files": Undo03Icon, "history-cherry-pick-f
 const ROW_MENU_WIDTH = 300;
 type Marks = { changesId: string; ids: ReadonlySet<number>; anchor: number | null };
 type Confirm = { action: HistoryAction; texts: ConfirmTexts; token: string; label: string; anchor: HTMLElement; changesId: string; outcome(response: BridgeResponse): { text: string; lines: string[] } | undefined; done?: () => void };
-export type HistoryPanes = { width: number; layout: "tree" | "flat" };
+/** Feature 013 data-model §10: `layout` and `order` form `HistoryPanes.order`. */
+export type HistoryPanes = { width: number; layout: "tree" | "flat"; order: OrderKey };
 // Plan.md D15 "History view": the Changed files region is 288 px wide.
-export const HISTORY_PANES: HistoryPanes = { width: 288, layout: "tree" };
+export const HISTORY_PANES: HistoryPanes = { width: 288, layout: "tree", order: "path" };
 
 /** Feature 015 plan.md D5: the view ID source of the parts. History passes its view, and a stash part passes a constant. */
 export type ViewSource = Pick<HistoryView, "subscribe" | "readView">;
@@ -239,7 +298,7 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert }: CommitChangesProps) {
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools }: CommitChangesProps) {
   const model = useCommitChanges(inspection, view, oid, submodules);
   const { confirm, setConfirm, listRef } = model;
   async function runConfirm(chosen: Confirm) {
@@ -248,8 +307,8 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     // Spec FR-042 and plan D10: History keeps the commit, the listing, the marks, and the diff. A success clears the line selection.
     if (response?.state === "succeeded") chosen.done?.();
   }
-  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} />;
-  const diff = <ChangesDiff model={model} onBlame={onBlame} revert={revert} />;
+  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} onBlame={onBlame} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} tools={tools} />;
+  const diff = <ChangesDiff model={model} onBlame={onBlame} revert={revert} tools={tools} />;
   // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
   const treeStop = () => {
     const tree = listRef.current?.querySelector<HTMLElement>('[role="tree"]') ?? null;
@@ -274,7 +333,9 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
   );
 }
 
-export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrust" | "filterRef" | "panes" | "onPanes" | "revert"> & {
+export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrust" | "filterRef" | "panes" | "onPanes" | "revert" | "tools"> & {
+  /** Feature 013 plan.md D10: Blame (B) of a row. */
+  onBlame?: CommitChangesProps["onBlame"];
   model: CommitChangesModel;
   /** Feature 015 board 03: a stash part heading, then the count as a muted number. Without it, the heading is "Changed files (n)". */
   heading?: string;
@@ -284,14 +345,17 @@ export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrus
   section?: boolean;
 };
 
-/** Feature 015 plan.md D5: the Changed files section with its 012 marks and row menu. Without `revert`, the list has no marks and no row menu. */
-export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, onPanes, revert, heading: part, controls = true, section = true }: ChangedFilesListProps) {
+/** Feature 015 plan.md D5: the Changed files section with its 012 marks and row menu. Without `revert`, the list has no marks. Without `revert` and `tools`, it has no row menu. */
+export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, panes, onPanes, revert, tools, heading: part, controls = true, section = true }: ChangedFilesListProps) {
   const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
-  const { width, layout } = panes;
+  const { width, layout, order } = panes;
   const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
   const keys = collapsed.id === result?.changesId ? collapsed.keys : EMPTY;
   const keep = query === "" ? undefined : (_: Entry, path: string) => matches(path, query);
-  const rows = useMemo(() => commitRows(sorted, layout, keys, keep), [sorted, layout, keys, query]);
+  const rows = useMemo(() => commitRows(sorted, layout, keys, keep, order), [sorted, layout, keys, query, order]);
+  const [renaming, setRenaming] = useState<{ entry: Entry; anchor: HTMLElement } | null>(null);
+  // The final focus of a closing row menu: an element, `false` for a dialog that takes the focus, or null for the anchor.
+  const focusAfter = useRef<HTMLElement | false | null>(null);
   const marks = marked !== null && marked.changesId === result?.changesId ? marked : null;
   const copy = useCopy();
 
@@ -357,31 +421,152 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
     };
     setConfirm({ action, texts: filesConfirm(action, plan, display), token: review.token, label, anchor, changesId, outcome: (response) => historyFilesOutcome(action, response, plan.commit, fileIds, listing) });
   }
+  /** Feature 013 plan.md D11 groups 1 to 4 from the typed listing facts. */
+  function toolGroups(row: ChangeRow): ToolItem[][] {
+    if (tools === undefined || result === null || (row.kind === "folder" && row.group)) return [];
+    const input: HistoryMenuInput = {
+      row: row.kind === "file" ? { kind: "file", entry: row.entry } : { kind: "folder" },
+      set: row.kind === "file" ? targetSet(row.entry) : [],
+      base: result.base.kind,
+      parents: result.parents.length,
+      parent: index,
+      wsl: tools.wsl,
+      block: tools.block,
+    };
+    return tools.stash ? stashFileMenu(input) : historyFileMenu(input);
+  }
+  /** Feature 013 plan.md D10 and D11: one tool of a row, from the menu or a key. An unavailable tool shows its reason. */
+  function runTool(tool: FileTool, row: ChangeRow, anchor: HTMLElement) {
+    if (tools === undefined || result === null) return;
+    const item = toolGroups(row)
+      .flat()
+      .flatMap((i) => [i, ...(i.items ?? [])])
+      .find((i) => i.tool === tool);
+    if (item === undefined) return;
+    if (item.reason !== null) return void (item.blocked === true && tools.quiet ? undefined : tools.onStatus(item.reason));
+    const changesId = result.changesId;
+    if (row.kind === "folder") {
+      // A folder row reveals the folder through a file below it (005 contract Δ3 `revealPath` `folder`), and copies its own path.
+      const folder = row.key.slice(row.key.lastIndexOf("d:") + 2);
+      const prefix = `${atob(folder)}${SLASH}`;
+      const below = sorted.find((e) => atob(e.pathBytes).startsWith(prefix));
+      if (tool === "reveal" && below !== undefined) tools.reveal({ changesId, fileId: below.fileId }, row.path, folder);
+      if (tool.startsWith("copy-")) copyPaths(tool, [row.path]);
+      if (tool === "find") focusAfter.current = filterRef?.current ?? null;
+      return;
+    }
+    const entry = row.entry;
+    const set = targetSet(entry);
+    const fileIds = set.map((e) => e.fileId);
+    const source = { changesId, fileId: entry.fileId };
+    switch (tool) {
+      case "difftool":
+      case "difftool-parent-commit":
+        return tools.difftool({ changesId, fileIds }, "parent-commit");
+      case "difftool-parent-working":
+        return tools.difftool({ changesId, fileIds }, "parent-working");
+      case "difftool-commit-working":
+        return tools.difftool({ changesId, fileIds }, "commit-working");
+      case "edit":
+        return tools.open(source, "working", "edit");
+      case "open":
+        return tools.open(source, "working", "open");
+      case "open-with":
+        return tools.open(source, "working", "openWith");
+      case "open-version":
+        return tools.open(source, "revision", "open");
+      case "open-version-with":
+        return tools.open(source, "revision", "openWith");
+      case "save":
+        return tools.save(changesId, fileIds, set.length === 1 ? textOf(entry.pathBytes) : null);
+      case "reveal":
+        return tools.reveal(source, textOf(entry.pathBytes));
+      case "copy-relative":
+      case "copy-full":
+      case "copy-wsl":
+        return copyPaths(tool, set.map((e) => utf8Path(e.pathBytes)!));
+      case "blame": {
+        // 005 plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
+        const at = entry.status === "deleted" && result.base.kind === "parent" ? result.base.oid : result.oid;
+        return onBlame?.({ source, path: textOf(entry.pathBytes), oid: at });
+      }
+      case "find":
+        focusAfter.current = filterRef?.current ?? null;
+        return;
+      case "rename":
+        focusAfter.current = false;
+        return setRenaming({ entry, anchor });
+      case "stop-tracking":
+        return tools.stopTracking(source, textOf(entry.pathBytes));
+    }
+  }
+  /** Plan D10: distinct paths joined with a line feed. */
+  function copyPaths(tool: FileTool, paths: string[]) {
+    const root = tools!.root;
+    const linux = tool === "copy-wsl" ? linuxPathOf(root) : null;
+    if (tool === "copy-wsl" && linux === null) return tools!.onStatus(FILE_TOOL_TEXT.path);
+    const shown = paths.map((path) => (tool === "copy-relative" ? path : tool === "copy-wsl" ? `${linux}/${path}` : `${root}\\${path.replaceAll("/", "\\")}`));
+    copy([...new Set(shown)].join("\n"));
+  }
+  const toAction = (row: ChangeRow, anchor: HTMLElement) => (item: ToolItem): ActionItem => ({
+    label: item.label,
+    keys: item.keys,
+    reason: item.reason,
+    running: item.blocked === true && tools?.quiet === true,
+    keyTip: true,
+    ...(item.items === undefined ? {} : { items: item.items.map(toAction(row, anchor)) }),
+    ...(item.radio === undefined
+      ? {}
+      : {
+          radio: {
+            value: `${order} ${layout}`,
+            options: item.radio,
+            onChange: (value: string) => {
+              const [key, next] = (value as SortChoice).split(" ") as [OrderKey, "tree" | "flat"];
+              onPanes({ order: key, layout: next });
+            },
+          },
+        }),
+    ...(item.radio !== undefined || item.tool === "copy-paths" ? { clickOpens: true, onSelect: () => {} } : { onSelect: () => runTool(item.tool, row, anchor) }),
+  });
   function menuGroups(row: ChangeRow, anchor: HTMLElement): ActionGroup[] {
+    const groups: ActionGroup[] = toolGroups(row).map((group) => group.map(toAction(row, anchor)));
+    if (revert === undefined) return groups;
     const set = row.kind === "file" ? targetSet(row.entry) : [];
-    // Spec FR-022a: one path per row of the target set in tree order, the new path of a rename; a folder row copies its own path.
-    const paths = row.kind === "file" ? set.map((e) => textOf(e.pathBytes)).join("\n") : row.path;
     const destructive: ActionItem[] = FILE_ACTIONS.map((action) => {
       const reason = fileReason(action, row);
       return { label: fileItem(action, Math.max(1, set.length)), icon: ACTION_ICON[action], danger: true, keys: KEYS[ACTION_KEY[action]], reason, running: reason !== null && revert?.quiet === true && reason === revert.reason, onSelect: () => void startFile(action, row, anchor) };
     });
-    return [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(paths) }], destructive];
+    return [...groups, destructive];
   }
   const menuRow = menu === null ? null : (rows.find((r) => r.key === menu.key) ?? null);
   const menuSet = menuRow?.kind === "file" ? targetSet(menuRow.entry).length : 0;
   const menuLabel = menuRow === null ? "" : menuRow.kind === "folder" ? menuRow.path : menuSet > 1 ? `${count.format(menuSet)} files` : textOf(menuRow.entry.pathBytes);
+  const onTool = tools === undefined || tools.stash ? undefined : (tool: FileTool, row: ChangeRow, element: HTMLElement) => runTool(tool, row, element);
   const treeActions: TreeActions | undefined =
     revert === undefined
-      ? undefined
+      ? tools === undefined
+        ? undefined
+        : {
+            marks: null,
+            onMenu: (row, anchor, byKey) => {
+              focusAfter.current = null;
+              setMenu({ key: row.key, anchor, byKey });
+            },
+          }
       : {
           marks: marks?.ids ?? null,
+          onTool,
           onMark: (entry, mode, visible) => {
             const next = markIds(marks, file?.fileId ?? null, entry.fileId, mode, visible);
             setMarked({ changesId: result!.changesId, ...next });
             if (next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
           },
           onAction: (action, row, element) => void startFile(action, row, element),
-          onMenu: (row, anchor, byKey) => setMenu({ key: row.key, anchor, byKey }),
+          onMenu: (row, anchor, byKey) => {
+            focusAfter.current = null;
+            setMenu({ key: row.key, anchor, byKey });
+          },
         };
 
   return (
@@ -466,17 +651,38 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
         )}
       </section>
       {menu === null || menuRow === null ? null : (
-        <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => menu.anchor} width={ROW_MENU_WIDTH} />
+        <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => focusAfter.current ?? menu.anchor} width={ROW_MENU_WIDTH} />
+      )}
+      {renaming === null || tools === undefined || result === null ? null : (
+        <RenameDialog
+          from={textOf(renaming.entry.pathBytes)}
+          finalFocus={() => (renaming.anchor.isConnected ? renaming.anchor : null)}
+          onCancel={() => setRenaming(null)}
+          onRename={async (to) => {
+            const refusal = await tools.rename({ changesId: result.changesId, fileId: renaming.entry.fileId }, textOf(renaming.entry.pathBytes), to);
+            if (refusal === null) setRenaming(null);
+            return refusal;
+          }}
+        />
       )}
     </>
   );
 }
 
-export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert"> & { model: CommitChangesModel };
+export type ChangesDiffProps = Pick<CommitChangesProps, "onBlame" | "revert" | "tools"> & { model: CommitChangesModel };
 
 /** Feature 015 plan.md D5: the diff region of the selected file. Without `revert`, the diff has no hunk action and no line selection. */
-export function ChangesDiff({ model, onBlame, revert }: ChangesDiffProps) {
-  const { result, file, selected, listing, reviewing, setConfirm, change, submodules } = model;
+export function ChangesDiff({ model, onBlame, revert, tools }: ChangesDiffProps) {
+  const { result, file, selected, listing, reviewing, setConfirm, change, submodules, index } = model;
+  // Feature 013 plan.md D11: F3 in the diff body opens Parent → this commit for the shown file. A stash part has no keys.
+  const onDifftool =
+    tools === undefined || tools.stash || result === null || selected === null
+      ? undefined
+      : () => {
+          const item = historyFileMenu({ row: { kind: "file", entry: selected }, set: [selected], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block })[0]![0]!;
+          if (item.reason !== null) return tools.onStatus(item.reason);
+          tools.difftool({ changesId: result.changesId, fileIds: [selected.fileId] }, "parent-commit");
+        };
   async function startLines(action: LinesAction, request: { hunk: number; lines: number[] | null; opener: HTMLElement; clear(): void }) {
     if (revert === undefined || result === null || selected === null || file?.state !== "loaded" || reviewing.current) return;
     const label = actionName(hunkItem(action, request.lines === null ? null : request.lines.length));
@@ -503,6 +709,7 @@ export function ChangesDiff({ model, onBlame, revert }: ChangesDiffProps) {
       change={change}
       submodules={submodules}
       lineActions={revert === undefined || selected === null ? undefined : { reason: revert.reason, quiet: revert.quiet, onStatus: revert.onStatus, start: (action, request) => void startLines(action, request) }}
+      onDifftool={onDifftool}
       onBlame={() => {
         if (selected === null || result === null) return;
         // Plan.md D12 "Sources": a deleted row blames its old path at the chosen parent.
@@ -577,12 +784,27 @@ function ListNotes({ read, result, root, onTrust }: { read: ReturnType<Inspectio
 
 // ---- The tree ----
 
-/** Feature 012 plan.md D10: the marks, the four keys, and the row menu of the list. */
+/** Feature 012 plan.md D10: the marks, the four keys, and the row menu of the list. Feature 013 plan.md D11 adds the file tool keys. A stash part has only the menu. */
 type TreeActions = {
   marks: ReadonlySet<number> | null;
-  onMark(entry: Entry, mode: "toggle" | "range", visible: readonly number[]): void;
-  onAction(action: FileAction, row: ChangeRow, element: HTMLElement): void;
+  onMark?(entry: Entry, mode: "toggle" | "range", visible: readonly number[]): void;
+  onAction?(action: FileAction, row: ChangeRow, element: HTMLElement): void;
+  onTool?(tool: FileTool, row: ChangeRow, element: HTMLElement): void;
   onMenu(row: ChangeRow, anchor: HTMLElement, byKey: boolean): void;
+};
+// Feature 013 plan.md D11: the `commitFileList` keys of the file tools.
+const TOOL_KEY: Partial<Record<ScopedAction, FileTool>> = {
+  difftool: "difftool-parent-commit",
+  difftoolParentWorking: "difftool-parent-working",
+  difftoolCommitWorking: "difftool-commit-working",
+  openVersion: "open-version",
+  openVersionWith: "open-version-with",
+  editFile: "edit",
+  openFile: "open",
+  openFileWith: "open-with",
+  saveAs: "save",
+  renameFile: "rename",
+  blame: "blame",
 };
 type FileTreeProps = { label: string; rows: readonly ChangeRow[]; selectedId: number | null; onSelect(entry: Entry): void; onToggle(key: string, open?: boolean): void; actions?: TreeActions };
 
@@ -637,10 +859,16 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
     const row = rows[at]!;
     // Feature 012 spec FR-045: the keys act on the row itself, before the Shift return. A held key opens at most one review.
     const key = actions !== undefined && item !== null && event.target === item ? scopedAction(event.nativeEvent, "commitFileList") : null;
-    const action = key === null ? undefined : KEY_ACTION.get(key);
+    const action = key === null || actions?.onAction === undefined ? undefined : KEY_ACTION.get(key);
     if (action !== undefined) {
       event.preventDefault();
-      if (!event.repeat) actions!.onAction(action, row, item!);
+      if (!event.repeat) actions!.onAction!(action, row, item!);
+      return;
+    }
+    const tool = key === null || actions?.onTool === undefined ? undefined : TOOL_KEY[key];
+    if (tool !== undefined) {
+      event.preventDefault();
+      if (!event.repeat) actions!.onTool!(tool, row, item!);
       return;
     }
     if (actions !== undefined && item !== null && ((event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey) || (event.key === "ContextMenu" && !event.shiftKey))) {
@@ -648,7 +876,7 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
       return actions.onMenu(row, item, true);
     }
     // Plan D10: Shift+Up and Shift+Down extend the marks.
-    const range = actions !== undefined && event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
+    const range = actions?.onMark !== undefined && event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
     if (event.ctrlKey || event.altKey || event.metaKey || (event.shiftKey && !range)) return;
     if (event.key === "Enter") {
       event.preventDefault();
@@ -678,7 +906,7 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
     focusKey(target.key);
     // Spec FR-007: the diff shows at once, without motion.
     if (target.kind !== "file") return;
-    if (range) actions!.onMark(target.entry, "range", visible);
+    if (range) actions!.onMark!(target.entry, "range", visible);
     else onSelect(target.entry);
   }
 
@@ -692,8 +920,8 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
       const { actions: a, visible: v } = latest.current;
       if (row.kind === "folder") return latest.current.onToggle(row.key);
       // Spec FR-046 and 004 FR-034: Ctrl+click toggles a mark, Shift+click marks a range.
-      if (a !== undefined && (event.ctrlKey || event.metaKey)) return a.onMark(row.entry, "toggle", v);
-      if (a !== undefined && event.shiftKey) return a.onMark(row.entry, "range", v);
+      if (a?.onMark !== undefined && (event.ctrlKey || event.metaKey)) return a.onMark(row.entry, "toggle", v);
+      if (a?.onMark !== undefined && event.shiftKey) return a.onMark(row.entry, "range", v);
       latest.current.onSelect(row.entry);
     },
     menu: (row, event) => {
@@ -706,7 +934,7 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions }: File
   }));
   const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
   return (
-    <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
+    <div ref={scroller} role="tree" aria-label={label} aria-multiselectable={actions?.onMark === undefined ? undefined : true} className="relative min-h-(--h-row) flex-1 overflow-y-auto px-1" onKeyDown={onKeyDown}>
       <div role="presentation" className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : rows.length * ROW_HEIGHT }}>
         {items.map((item) => {
           const row = rows[item.index]!;
@@ -821,7 +1049,7 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
 }
 
 /** The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030). */
-function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame(): void; lineActions?: LineActions }) {
+function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame(): void; lineActions?: LineActions; onDifftool?(): void }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
   const patch = useMemo(() => (result?.patch == null ? null : decodePatch(result.patch)), [result]);
@@ -887,8 +1115,14 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions }: {
     lineActions.start(action, { hunk: at, lines: null, opener, clear });
   }
   const onBodyKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (lineActions === undefined || rows === null || isEditable(event.target as HTMLElement)) return;
+    if (isEditable(event.target as HTMLElement)) return;
     const key = scopedAction(event.nativeEvent, "diff");
+    if (key === "difftool" && onDifftool !== undefined) {
+      event.preventDefault();
+      if (!event.repeat) onDifftool();
+      return;
+    }
+    if (lineActions === undefined || rows === null) return;
     // Plan D10: S reuses `stageLines` and R reuses `revertLines` of scope diff.
     if (key === "revertLines" || key === "stageLines") {
       event.preventDefault();

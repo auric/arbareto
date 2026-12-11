@@ -100,6 +100,16 @@ describe("no 005 key collides with a 001 to 004 page key (plan D15 conflict chec
     ["Shift+R", key("R", { shiftKey: true })],
     ["S", key("s")],
     ["Shift+S", key("S", { shiftKey: true })],
+    // Feature 013 T060: the file tool keys. F3 and Shift+F3 keep the 002 match keys outside the file tool scopes (shortcuts-013).
+    ["Alt+F3", key("F3", { altKey: true })],
+    ["Shift+Alt+F3", key("F3", { shiftKey: true, altKey: true })],
+    ["Ctrl+F3", key("F3", { ctrlKey: true })],
+    ["Ctrl+Shift+F3", key("F3", { ctrlKey: true, shiftKey: true })],
+    ["F4", key("F4")],
+    ["Shift+F4", key("F4", { shiftKey: true })],
+    ["Ctrl+Shift+F4", key("F4", { ctrlKey: true, shiftKey: true })],
+    ["F2", key("F2")],
+    ["B", key("b")],
   ] as const) {
     test(`${name} has no page action`, () => {
       const { action, prevented } = page(event);

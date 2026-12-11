@@ -185,7 +185,8 @@ describe("History keeps the composed regions (plan.md D5, 005 and 012 guards)", 
     expect(patch(m.host)?.getAttribute("data-hunk-action")).toBe("true");
     expect(patch(m.host)?.getAttribute("data-lines")).toBe("true");
     await rightClick(row(m.host, "a.txt"));
-    expect(menuLabels()).toEqual(["Copy path", "Revert this commit's change…", "Cherry-pick this commit's change…", "Reset file to the version before this commit…", "Reset file to the version in this commit…"]);
+    // Feature 013 T060: the 013 tool groups replace "Copy path". This mount gives no file tools, so the destructive group stays alone.
+    expect(menuLabels()).toEqual(["Revert this commit's change…", "Cherry-pick this commit's change…", "Reset file to the version before this commit…", "Reset file to the version in this commit…"]);
   });
 
   test("the filter text and the shown rows survive a profile change", async () => {

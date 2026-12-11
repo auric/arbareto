@@ -89,3 +89,27 @@ export function storePanes(storage: PreferenceStorage | null, preferences: Prefe
   if (storage !== null) writePreferences(storage, next);
   return next;
 }
+
+/** Feature 013 data-model §10 `HistoryPanes.order`: the History Changed files order and layout. */
+export type HistoryOrder = { key: "path" | "extension" | "status"; layout: "tree" | "flat" };
+const ORDER_KEY = "arbareto.history-order.v1";
+const ORDER_KEYS: readonly unknown[] = ["path", "extension", "status"];
+
+/** Any invalid value or a storage failure reads as path, tree. */
+export function readHistoryOrder(storage: PreferenceStorage): HistoryOrder {
+  try {
+    const text = storage.getItem(ORDER_KEY);
+    const value: unknown = text === null ? null : JSON.parse(text);
+    const key = field(value, "key");
+    return { key: ORDER_KEYS.includes(key) ? (key as HistoryOrder["key"]) : "path", layout: field(value, "layout") === "flat" ? "flat" : "tree" };
+  } catch {
+    return { key: "path", layout: "tree" };
+  }
+}
+
+/** A storage failure is ignored, so rendering never breaks. */
+export function writeHistoryOrder(storage: PreferenceStorage, order: HistoryOrder): void {
+  try {
+    storage.setItem(ORDER_KEY, JSON.stringify({ key: order.key, layout: order.layout }));
+  } catch {}
+}

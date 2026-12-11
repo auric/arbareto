@@ -330,10 +330,10 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
-            // Feature 025 plan.md "Texts": addButton, syncConfirm, initConfirm, removeConfirm, leftoversConfirm.
+            // Feature 025 plan.md "Texts" closeNames.
             Mutation::SubmoduleAdd => "Add submodule",
-            Mutation::SubmoduleSync => "Synchronize",
-            Mutation::SubmoduleInit => "Initialize",
+            Mutation::SubmoduleSync => "Synchronize submodule URLs",
+            Mutation::SubmoduleInit => "Initialize submodule",
             Mutation::SubmoduleRemove => "Remove submodule",
             Mutation::SubmoduleLeftovers => "Remove leftovers",
         }
@@ -912,8 +912,8 @@ mod tests {
             (A::StashBranch, "Create branch from stash"),
             // Feature 025 contract Δ1 and plan.md D8. The names are plan.md "Texts" rows.
             (A::SubmoduleAdd, "Add submodule"),
-            (A::SubmoduleSync, "Synchronize"),
-            (A::SubmoduleInit, "Initialize"),
+            (A::SubmoduleSync, "Synchronize submodule URLs"),
+            (A::SubmoduleInit, "Initialize submodule"),
             (A::SubmoduleRemove, "Remove submodule"),
             (A::SubmoduleLeftovers, "Remove leftovers"),
         ];

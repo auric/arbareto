@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { ArrowDown01Icon, ArrowRight01Icon, CubeIcon, Folder01Icon, FolderSyncIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, CubeIcon, Folder01Icon, FolderAddIcon, FolderSyncIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
@@ -10,7 +10,7 @@ import type { SubmoduleBranch, SubmoduleHost, SubmoduleHostLine, SubmodulePlanRo
 import { CopyButton, unknownReadText, useCopy } from "../app/RepositoryStates";
 import type { createBridge, ProgressEvent } from "../bridge";
 import { GoneMark, UPSTREAM_GONE_NAME } from "../branches/BranchCard";
-import { ActionMenu, type ActionItem } from "../components/action-menu";
+import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
@@ -20,7 +20,10 @@ import { shortRef } from "../refs/ReferencesSidebar";
 import { countLabel, COUNTS_TOOLTIP } from "../state/tracking";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { ReadsTrustNotice } from "../trust/TrustChip";
+import { ManageLineView, type ManageLine } from "./lines";
+import type { ManageRow } from "./manage";
 import { buildSubmoduleTree, VIRTUAL_MIN, type TreeRow } from "./submodule-tree";
+import { S } from "./texts";
 import { TreeKeyHints } from "./TreeKeyHints";
 
 // Feature 004 spec FR-076 to FR-082, plan D13 and D15 (Submodules group texts), contract Δ12. The 001 review dialog is gone.
@@ -393,6 +396,8 @@ export type SubmodulesGroupProps = {
   onHintsOpen?(open: boolean): void;
   /** `metrics(density, textScale).reducedPaneMin` for the D20 fit rule. Absent: no form fits. */
   hintsMin?: number;
+  /** Feature 025 plan.md D1: Add submodule, the row items Synchronize URL… and Remove submodule…, and the 025 lines. */
+  manage?: { onAdd(opener: Element | null): void; onSync(row: ManageRow): void; onRemove(row: ManageRow): void; lines: readonly ManageLine[] };
 };
 
 // The compact row height (plan.md density table). The measured height of each mounted row replaces it.
@@ -491,9 +496,11 @@ type SubmoduleItemProps = ItemProps & {
   result: SubmoduleRowResult | undefined;
   outputOpen: boolean;
   reason: string | null;
+  /** Feature 025 plan.md "UI states": the 025 lines of this row. */
+  notes?: readonly ManageLine[];
 };
 const SubmoduleItem = memo(function SubmoduleItem(props: SubmoduleItemProps) {
-  const { row, actions, state, running, result, outputOpen, reason } = props;
+  const { row, actions, state, running, result, outputOpen, reason, notes } = props;
   const line = running || result === undefined ? null : observed(result);
   const failed = !running && result?.state === "failed";
   const output = failed && (result.outputTail !== undefined || result.remedy !== undefined);
@@ -594,12 +601,13 @@ const SubmoduleItem = memo(function SubmoduleItem(props: SubmoduleItemProps) {
           {typeof result!.remedy?.command === "string" ? <code className="block break-all select-text">{result!.remedy.command}</code> : null}
         </>
       ) : null}
+      {notes?.map((line) => <ManageLineView key={line.key} line={line} />)}
     </div>
   );
 });
 
 /** The Submodules group of the references sidebar. One Tab stop for the rows, with roving focus (D16). */
-export function SubmodulesGroup({ update, repository, runningReason, blockedReason, onCancel, onTrustReads, onOpen, onRefused, chain = 0, scrollElement, hintsSlot = null, hintsOpen = true, onHintsOpen, hintsMin = Number.POSITIVE_INFINITY }: SubmodulesGroupProps) {
+export function SubmodulesGroup({ update, repository, runningReason, blockedReason, onCancel, onTrustReads, onOpen, onRefused, chain = 0, scrollElement, hintsSlot = null, hintsOpen = true, onHintsOpen, hintsMin = Number.POSITIVE_INFINITY, manage }: SubmodulesGroupProps) {
   const headingId = useId();
   const hintsButtonId = useId();
   const hintsListId = useId();
@@ -747,15 +755,19 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
     move();
   }
 
-  function menuGroups(path: string): ActionItem[][] {
+  function menuGroups(path: string): ActionGroup[] {
     const result = results.get(path);
     const failed = result?.state === "failed" && (run === null || !run.inScope.has(path));
     const actions: ActionItem[] = [{ label: "Update", icon: FolderSyncIcon, reason, onSelect: () => update.update(path) }];
     const row = shown.find((r): r is SubmoduleNode => r.kind === "submodule" && r.path === path);
     if (onOpen !== undefined && row !== undefined) actions.unshift({ label: "Open submodule", icon: CubeIcon, reason: openReason(row), onSelect: () => openRow(row) });
+    const target: ManageRow = { path, name: row?.row?.name ?? null };
+    if (manage !== undefined) actions.push({ label: S.rowSync, reason, onSelect: () => manage.onSync(target) });
     if (failed) actions.push({ label: "Retry", reason, onSelect: () => update.update(path) });
     if (failed && (result.outputTail !== undefined || result.remedy !== undefined)) actions.push({ label: "Show output", onSelect: () => setOpened((s) => toggle(s, path)) });
-    return [actions, [{ label: "Copy path", onSelect: () => copy(path) }]];
+    const groups: ActionGroup[] = [actions, [{ label: "Copy path", onSelect: () => copy(path) }]];
+    if (manage !== undefined) groups.push({ label: S.dangerGroup, items: [{ label: S.rowRemove, danger: true, reason, onSelect: () => manage.onRemove(target) }] });
+    return groups;
   }
 
   const live = useRef({ onKeyDown, setOpen, openRow, update, reason });
@@ -773,6 +785,13 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
     }),
     [],
   );
+  // A 025 line goes under the row of its path. A line with no shown row goes above the rows.
+  const manageLines = manage?.lines ?? [];
+  const rowPaths = new Set(shown.flatMap((r) => (r.kind === "submodule" ? [r.path] : [])));
+  const notesOf = (path: string) => {
+    const own = manageLines.filter((line) => line.path === path);
+    return own.length === 0 ? undefined : own;
+  };
   const treeItem = (row: TreeRow, index: number) =>
     row.kind === "folder" ? (
       <FolderItem key={row.key} row={row} index={index} selected={index === at} actions={actions} />
@@ -788,6 +807,7 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
         result={results.get(row.path)}
         outputOpen={opened.has(row.path)}
         reason={reason}
+        notes={notesOf(row.path)}
       />
     );
 
@@ -811,12 +831,25 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
         ) : summary === null ? null : (
           <HeaderStatus muted text={`${num(summary.updated)} updated, ${num(summary.failed)} failed`} />
         )}
+        {manage === undefined ? null : (
+          <IconButton
+            icon={FolderAddIcon}
+            data-submodules-add=""
+            label={S.addButton}
+            className="ml-auto"
+            disabled={reason !== null}
+            focusableWhenDisabled
+            aria-describedby={reason === null ? undefined : reasonId}
+            note={runningReason ?? undefined}
+            onClick={(event) => void (reason === null && manage.onAdd(event.currentTarget))}
+          />
+        )}
         <IconButton
           icon={FolderSyncIcon}
           ref={updateButton}
           data-submodules-update=""
           label="Update submodules"
-          className="ml-auto"
+          className={manage === undefined ? "ml-auto" : undefined}
           disabled={reason !== null}
           focusableWhenDisabled
           aria-describedby={reason === null ? undefined : reasonId}
@@ -892,6 +925,11 @@ export function SubmodulesGroup({ update, repository, runningReason, blockedReas
             </div>
           );
         })}
+        {manageLines
+          .filter((line) => line.path === null || !rowPaths.has(line.path))
+          .map((line) => (
+            <ManageLineView key={line.key} line={line} />
+          ))}
         {summary === null || summary.registered === 0 ? null : (
           <p data-slot="registration-line" className="px-2">{`Git changed the repository settings of ${plural(summary.registered, "submodule", "submodules")}.`}</p>
         )}

@@ -37,6 +37,8 @@ User decision 2026-12-11 (late batch): the user approved the T002 mockup boards 
 - Q: Does the Sync review refuse `remote-config` when a `branch.<name>.remote` setting makes Git die (FR-042)? → Yes (research.md R5).
 - Q: Does Arbareto use Git's own `is_submodule_active` rule, and refuse `active-value` for a value that is no boolean (FR-050)? → Yes (research.md R6).
 - Q: Does Add refuse an existing entry at the path, an empty folder included (FR-014)? → Yes, with `folder-exists`. Git 2.56 exits 128 there (research.md R9 item 4).
+- Q: Does the `programs` refusal name the Git LFS case (FR-025)? → Yes. User decision 2026-12-11: the text ends with "Git LFS settings also count." (plan.md "Texts" `programs`).
+- Q: Which trust sentence covers the submodule programs of the five actions (FR-007, FR-016)? → User decision 2026-12-11: "Git runs them when you add, update, synchronize, initialize, or remove submodules." It replaces the 001 and 004 sentence of the trust action `submodules` (plan.md "Texts" `trustSubmodules`, tasks.md T047).
 
 ## User Scenarios & Testing *(mandatory)*
 

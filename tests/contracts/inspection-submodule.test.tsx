@@ -105,10 +105,11 @@ describe("Submodules group open (FR-047, US6-1)", () => {
     expect(double.pending("openSubmodule")!.args[0]).toEqual({ repositoryId: fixtureId(1), path: "lib" });
   });
 
-  test("the row menu offers Open submodule first, before Update and Copy path", async () => {
+  test("the row menu offers Open submodule first, then Update, Synchronize URL…, Copy path, and Remove submodule…", async () => {
     const { double } = await setup([{ path: "lib" }]);
     await contextMenu(groupRow("lib"));
-    expect(menuLabels()).toEqual(["Open submodule", "Update", "Copy path"]);
+    // Feature 025 plan.md D1 adds Synchronize URL… and the danger group with Remove submodule….
+    expect(menuLabels()).toEqual(["Open submodule", "Update", "Synchronize URL…", "Copy path", "Remove submodule…"]);
     await click(menuItem("Open submodule"));
     await settle();
     expect(double.pending("openSubmodule")!.args[0]).toEqual({ repositoryId: fixtureId(1), path: "lib" });

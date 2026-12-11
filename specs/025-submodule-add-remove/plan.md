@@ -182,7 +182,7 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | checking | Arbareto reads the Git facts. (approved 2026-12-11) |
 | dangerGroup | Remove from the repository (approved 2026-12-11) |
 | folderExists | The path <path> exists. Use another path. (approved 2026-12-11) |
-| programs | The submodule settings name a program that a Git read can start. Use Git in a terminal. (approved 2026-12-11) |
+| programs | The submodule settings name a program that a Git read can start. Use Git in a terminal. Git LFS settings also count. (approved 2026-12-11) |
 | activeValue | The setting submodule.<name>.active is not true or false. Correct the setting first. (approved 2026-12-11) |
 | remoteConfig | The branch settings of the submodule <path> name no remote. Correct the setting branch.<name>.remote first. (approved 2026-12-11) |
 | updateMode | .gitmodules sets an update mode that Arbareto does not run. Use Git in a terminal. (approved 2026-12-11) |
@@ -192,8 +192,18 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | programsSync | Synchronize submodule URLs runs <n> programs from <path>. Run them only if you trust these submodules. (approved 2026-12-11) |
 | leftoversDone | Arbareto removed the leftovers. (approved 2026-12-11) |
 | closeNames | Add submodule / Synchronize submodule URLs / Initialize submodule / Remove submodule / Remove leftovers (approved 2026-12-11) |
+| trustSubmodules | Git runs them when you add, update, synchronize, initialize, or remove submodules. (approved 2026-12-11) |
 
 Notes 2026-12-11 (late batch): `folderNotEmpty` stays for the Remove reason `folder-not-empty`; Add uses `folderExists`. `programsRemove` and `programsSync` follow the 004 FR-080 sentence form and the 004 "Run the programs of these submodules?" instruction; `<n> programs` uses "program" for one, as 004 does. `syncChange` names a submodule remote value as "<path>, remote <name>: <old> → <new>" (board M6). `checking` also stays in "UI states".
+
+Notes 2026-12-11 (main-session decisions):
+- An inactive row gets no mark. The Initialize… menu item is the signal.
+- A long Sync URL uses the literal `syncRow` text, and the text wraps.
+- The Sync result row of a submodule remote has the form "<path>, remote <name>: <old> → <new>", as board M6 draws it.
+
+Notes 2026-12-11 (user decisions):
+- `programs` ends with "Git LFS settings also count."
+- `trustSubmodules` replaces the 001 and 004 trust sentence of the trust action `submodules` in `src-tauri/src/dialogs.rs`. tasks.md T047 changes it.
 
 ## Mockup boards (approved by the user 2026-12-11, late batch)
 

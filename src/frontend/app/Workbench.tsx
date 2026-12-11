@@ -73,6 +73,7 @@ import { createSpellingStore } from "../spelling/store";
 import { createDraftStore } from "../state/draft-store";
 import { OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice } from "../submodules/SubmoduleNotice";
+import { useSubmoduleManage } from "../submodules/manage";
 import { INITIALIZE_FIRST, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
 import { ParentButton } from "./ParentButton";
@@ -1100,6 +1101,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [integrate, setIntegrate] = useState<{ key: string; request: IntegrateRequest; opener: Element | null } | null>(null);
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
+    submoduleManage.closeAdd();
     setStash(null);
     setIntegrate({ key: viewKey, request, opener });
   };
@@ -1107,6 +1109,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
+    submoduleManage.closeAdd();
     setIntegrate(null);
     store.setView(viewKey, "history");
     setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
@@ -1933,8 +1936,27 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onDock: () => {
       setIntegrate(null);
       setStash(null);
+      submoduleManage.closeAdd();
       store.setView(viewKey, "history");
     },
+  });
+  // Feature 025 plan.md D1 to D5: Add submodule, Synchronize submodule URLs, and Remove submodule.
+  const submoduleManage = useSubmoduleManage({
+    bridge,
+    askTrust,
+    target: requests.target,
+    repositoryId,
+    blockedReason: mutationReason,
+    running,
+    onOperation: setOperation,
+    onEnded: (response) => store.ended("runWorkbench", response),
+    onDock: () => {
+      setIntegrate(null);
+      setStash(null);
+      worktrees.closeAdd();
+      store.setView(viewKey, "history");
+    },
+    onCancel: () => statusRegion.current?.requestCancel(),
   });
   const trackingCount =
     // Feature 004 plan "Top bar row": on a detached HEAD, the branch button and the sync reason line state it.
@@ -2168,7 +2190,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
-  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   const dock = (
@@ -2190,7 +2212,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onClose={() => setStash(null)}
           />
         ) : !integrateDocked ? (
-          worktrees.addPanel
+          (worktrees.addPanel ?? submoduleManage.addPanel)
         ) : (
           <IntegratePanel
             askTrust={askTrust}
@@ -2291,6 +2313,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           hintsOpen={preferences.keyHintsOpen}
           onHintsOpen={(open) => savePreferences({ ...preferences, keyHintsOpen: open })}
           hintsMin={m.reducedPaneMin}
+          manage={{
+            onAdd: (opener) => submoduleManage.startAdd(opener),
+            onSync: (row) => submoduleManage.startSync(row.path, row),
+            onRemove: submoduleManage.startRemove,
+            lines: submoduleManage.lines,
+          }}
         />
       </div>
     );
@@ -2489,6 +2517,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 onOpenSettings={openSettings}
                 onUpdateSubmodules={workspace === null ? undefined : () => updateSubmodules("menu")}
                 updateSubmodulesReason={blockedReason}
+                onAddSubmodule={workspace === null ? undefined : () => submoduleManage.startAdd(repositoryTrigger.current)}
+                onSyncSubmodules={workspace === null ? undefined : () => submoduleManage.startSync(null)}
                 onEditIgnore={
                   workspace === null
                     ? undefined
@@ -2761,6 +2791,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {commitMenu.overlays}
         {stashActions.overlays}
         {worktrees.overlays}
+        {submoduleManage.overlays}
         {ignoreState.discard === null ? null : <DiscardConfirm file={ignoreState.discard.file} onKeep={ignore.keepEditing} onDiscard={ignore.discard} />}
         {keepPool ? (
           <Suspense fallback={null}>

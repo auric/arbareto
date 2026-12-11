@@ -48,6 +48,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   dictionary: ["DICTIONARY_UNAVAILABLE"],
   // Feature 007 contracts/release.md §5. The contract gives these codes no 001 category.
   release: ["RELEASE_LINK_UNAVAILABLE", "RELEASE_LINK_OPEN_FAILED"],
+  // Feature 020 contract Δ8. The contract gives these codes no 001 category.
+  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED", "IDENTITY_MISSING"],
 } as const;
 
 export type ErrorCategory = keyof typeof ERROR_CODES_BY_CATEGORY;

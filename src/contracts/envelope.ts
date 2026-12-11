@@ -33,6 +33,7 @@ import {
   type WorkbenchUnavailableReason,
 } from "./errors";
 import { FILE_ACTION_REASONS, LINE_ACTION_REASONS, type FileActionReason, type LineActionReason } from "./file-action";
+import { CommitOptions } from "./commit-options";
 import * as limits from "./limits";
 import {
   BLAME_FILE_BYTES,
@@ -205,13 +206,34 @@ const ApplyHunk = op(
 );
 const ApplyFile = op("applyFile", snapshot, z.strictObject({ comparisonId: Identifier, snapshotId: Identifier, direction: FileDirection }));
 // Feature 004 contract Δ3: only an amend review can rewrite the upstream, so `confirmRewrite` comes only with `amend`.
-const ReviewCommit = op("reviewCommit", snapshot, z.strictObject({ snapshotId: Identifier, amend: z.literal(true).optional() }));
+// Feature 020 contract Δ2: `push` marks Commit and push. Amend and a fixup or squash target exclude each other.
+const ReviewCommit = op(
+  "reviewCommit",
+  snapshot,
+  z
+    .strictObject({ snapshotId: Identifier, amend: z.literal(true).optional(), options: CommitOptions.optional(), push: z.literal(true).optional() })
+    .refine((p) => p.amend === undefined || p.options?.fixup === undefined),
+);
+// Feature 020 contract Δ3: `CommitMessage` refuses a blank text, so the empty text is its own branch. It comes only with a fixup or squash target, and a fixup sends only it.
 const Commit = op(
   "commit",
   snapshot,
   z
-    .strictObject({ reviewToken: Identifier, message: CommitMessage, confirmFullScope: z.literal(true), amend: z.literal(true).optional(), confirmRewrite: z.literal(true).optional() })
-    .refine((p) => p.confirmRewrite === undefined || p.amend === true),
+    .strictObject({
+      reviewToken: Identifier,
+      message: CommitMessage.or(z.literal("")),
+      confirmFullScope: z.literal(true),
+      amend: z.literal(true).optional(),
+      confirmRewrite: z.literal(true).optional(),
+      options: CommitOptions.optional(),
+    })
+    .refine(
+      (p) =>
+        (p.confirmRewrite === undefined || p.amend === true) &&
+        (p.amend === undefined || p.options?.fixup === undefined) &&
+        (p.message !== "" || p.options?.fixup !== undefined) &&
+        (p.options?.fixup?.kind !== "fixup" || p.message === ""),
+    ),
 );
 // Feature 004 contract Δ12: `scope` names one row, and the review covers it and its nested rows.
 const ReviewSubmodules = op("reviewSubmodules", snapshot, z.strictObject({ snapshotId: Identifier, scope: z.strictObject({ path: Text.min(1) }).optional() }));
@@ -551,6 +573,11 @@ const OpenLicenceLink = op("openLicenceLink", {}, language());
 const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
+// Feature 020 contract Δ4 to Δ7. A registered workspace is one worktree, so the snapshot target names the worktree.
+const ReadCommitIdentity = op("readCommitIdentity", snapshot, empty());
+const ReadEarlierMessages = op("readEarlierMessages", snapshot, empty());
+const ReadCommitTemplate = op("readCommitTemplate", snapshot, z.strictObject({ load: z.literal(true).optional() }));
+const ReadFixupTarget = op("readFixupTarget", snapshot, z.strictObject({ oid: ObjectId }));
 
 // ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
 
@@ -679,6 +706,10 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  ReadCommitIdentity,
+  ReadEarlierMessages,
+  ReadCommitTemplate,
+  ReadFixupTarget,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -782,6 +813,10 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  ReadCommitIdentity,
+  ReadEarlierMessages,
+  ReadCommitTemplate,
+  ReadFixupTarget,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -2108,6 +2143,8 @@ export const ReviewCommitResult = z
       .meta({ title: "CommitReviewed" }),
     // Contract Δ3: an amend of an unborn HEAD gives WORKBENCH_UNAVAILABLE.
     z.strictObject({ reason: z.literal("unborn") }).meta({ title: "CommitReviewUnborn" }),
+    // Feature 020 contract Δ2: AMEND_PUSH_REFUSED names the upstream fact.
+    z.strictObject({ rewritesUpstream: z.union([z.literal(true), z.literal("unknown")]) }).meta({ title: "CommitReviewAmendPush" }),
     z
       .strictObject({ completeness: Completeness })
       .refine((r) => r.completeness.state === "limited")
@@ -2176,6 +2213,43 @@ export const ReadStashesResult = z
     z.strictObject({ reason: z.enum(["HISTORY_PARENTS_PER_COMMIT", "STASH_LISTING_BYTES", "UNEXPECTED_DIAGNOSTIC_BYTES_PER_OPERATION"]) }).meta({ title: "StashListLimited" }),
   ])
   .meta({ title: "ReadStashesResult" });
+
+// ---- Feature 020 results (contract Δ4 to Δ7) ----
+
+// Research.md R11: the sources Git reads for an identity. `keys` names the source that blocks Git.
+export const IDENTITY_KEYS = ["user.name", "user.email", "author.name", "author.email", "committer.name", "committer.email", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+
+// Git uses an empty email as-is.
+const IdentityValue = z
+  .union([
+    z.strictObject({ name: z.string().min(1), email: z.string(), nameKey: Text.min(1), emailKey: Text.min(1) }).meta({ title: "Ident" }),
+    z.strictObject({ missing: z.enum(["name", "email", "both"]), keys: z.array(z.enum(IDENTITY_KEYS)).min(1).max(2) }).meta({ title: "IdentMissing" }),
+  ])
+  .meta({ title: "IdentityValue" });
+export const ReadCommitIdentityResult = z.strictObject({ author: IdentityValue, committer: IdentityValue }).meta({ title: "ReadCommitIdentityResult" });
+export const ReadEarlierMessagesResult = z
+  .strictObject({
+    state: z.enum(["listed", "unborn", "noIdentity"]),
+    entries: z.array(z.strictObject({ oid: ObjectId, text: CommitMessage }).meta({ title: "EarlierMessage" })).max(limits.EARLIER_MESSAGES_ENTRIES),
+    scanned: z.int().min(0).max(limits.EARLIER_MESSAGES_COMMITS),
+    partial: z.boolean(),
+    excluded: Count,
+    keys: z.array(z.enum(IDENTITY_KEYS)).max(1).optional(),
+  })
+  .meta({ title: "ReadEarlierMessagesResult" });
+// Contract Δ6: no C0 or C1 control character. A template is blank-allowed message text.
+const ShownPath = z.string().max(4096).refine((p) => !/[\u0000-\u001f\u007f-\u009f]/.test(p));
+const TemplateText = z.string().refine((t) => t.isWellFormed() && !t.includes("\u0000") && new TextEncoder().encode(t).length <= COMMIT_MESSAGE_BYTES);
+export const TEMPLATE_REASONS = ["TEMPLATE_MISSING", "TEMPLATE_NOT_FILE", "TEMPLATE_TOO_LARGE", "TEMPLATE_NOT_TEXT", "TEMPLATE_READ_FAILED"] as const;
+export const ReadCommitTemplateResult = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("unset") }).meta({ title: "TemplateUnset" }),
+    z.strictObject({ state: z.literal("repositoryScoped"), path: ShownPath, scope: ConfigScope }).meta({ title: "TemplateRepositoryScoped" }),
+    z.strictObject({ state: z.literal("loaded"), path: ShownPath, scope: ConfigScope, origin: z.string().max(4096), text: TemplateText }).meta({ title: "TemplateLoaded" }),
+    z.strictObject({ state: z.literal("refused"), path: ShownPath, scope: ConfigScope, reason: z.enum(TEMPLATE_REASONS), errno: z.string().max(32).optional() }).meta({ title: "TemplateRefused" }),
+  ])
+  .meta({ title: "ReadCommitTemplateResult" });
+export const ReadFixupTargetResult = z.strictObject({ contained: z.boolean() }).meta({ title: "ReadFixupTargetResult" });
 
 // Data-model §8 `readWorktrees`. `invalidUtf8`: the path or the branch bytes are no valid UTF-8, so they are display text only. Reasons are Git's untrusted text.
 const WorktreeEntry = z

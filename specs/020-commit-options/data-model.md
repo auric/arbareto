@@ -54,4 +54,4 @@ Automatic template insert (FR-025) uses only the first row and never asks.
 
 ## 6. Commit review binding (service)
 
-The 004 review token binds `{ snapshot, amend, options, push }`, with `options.fixup` included. A commit request whose `options` differ refuses with `STALE_REVIEW`. A fixup or squash run checks `--is-ancestor` again before Git starts.
+The 004 review token binds `{ snapshot, amend, options }`, with `options.fixup` included. A commit request whose `options` differ refuses with `STALE_REVIEW`. A fixup or squash run checks `--is-ancestor` again before Git starts.

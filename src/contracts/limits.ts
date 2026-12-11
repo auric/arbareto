@@ -243,3 +243,9 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 020 contract Δ5 and research.md R5: the commits that Earlier messages reads, the texts that it lists, and its `git log` output.
+export const EARLIER_MESSAGES_COMMITS = 500;
+export const EARLIER_MESSAGES_ENTRIES = 30;
+export const EARLIER_MESSAGES_BYTES = 4 * MIB;
+// Feature 020 FR-008: the UTF-8 bytes of the author value `name <email>`.
+export const AUTHOR_BYTES = 1024;

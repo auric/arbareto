@@ -1,0 +1,160 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "author": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email": {
+              "type": "string"
+            },
+            "nameKey": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*$"
+            },
+            "emailKey": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*$"
+            }
+          },
+          "required": [
+            "name",
+            "email",
+            "nameKey",
+            "emailKey"
+          ],
+          "additionalProperties": false,
+          "title": "Ident"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "missing": {
+              "type": "string",
+              "enum": [
+                "name",
+                "email",
+                "both"
+              ]
+            },
+            "keys": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "user.name",
+                  "user.email",
+                  "author.name",
+                  "author.email",
+                  "committer.name",
+                  "committer.email",
+                  "GIT_AUTHOR_NAME",
+                  "GIT_AUTHOR_EMAIL",
+                  "GIT_COMMITTER_NAME",
+                  "GIT_COMMITTER_EMAIL"
+                ]
+              }
+            }
+          },
+          "required": [
+            "missing",
+            "keys"
+          ],
+          "additionalProperties": false,
+          "title": "IdentMissing"
+        }
+      ],
+      "title": "IdentityValue"
+    },
+    "committer": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "email": {
+              "type": "string"
+            },
+            "nameKey": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*$"
+            },
+            "emailKey": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]*$"
+            }
+          },
+          "required": [
+            "name",
+            "email",
+            "nameKey",
+            "emailKey"
+          ],
+          "additionalProperties": false,
+          "title": "Ident"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "missing": {
+              "type": "string",
+              "enum": [
+                "name",
+                "email",
+                "both"
+              ]
+            },
+            "keys": {
+              "minItems": 1,
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "user.name",
+                  "user.email",
+                  "author.name",
+                  "author.email",
+                  "committer.name",
+                  "committer.email",
+                  "GIT_AUTHOR_NAME",
+                  "GIT_AUTHOR_EMAIL",
+                  "GIT_COMMITTER_NAME",
+                  "GIT_COMMITTER_EMAIL"
+                ]
+              }
+            }
+          },
+          "required": [
+            "missing",
+            "keys"
+          ],
+          "additionalProperties": false,
+          "title": "IdentMissing"
+        }
+      ],
+      "title": "IdentityValue"
+    }
+  },
+  "required": [
+    "author",
+    "committer"
+  ],
+  "additionalProperties": false,
+  "title": "ReadCommitIdentityResult"
+}

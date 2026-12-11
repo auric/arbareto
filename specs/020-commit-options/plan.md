@@ -105,7 +105,7 @@ contracts/operations.md Δ1 to Δ8. `validAuthor` lives in `src/contracts/commit
 
 ### D3 Review binding, Commit and push refusal, fixup target (FR-016, FR-031, FR-032)
 
-`reviewCommit` takes `options` and `push`. The token binds both. For `amend && push`, the review computes `rewritesUpstream` as today and refuses with `AMEND_PUSH_REFUSED` for `true` and `"unknown"`. For `options.fixup`, the review runs `merge-base --is-ancestor <oid> HEAD` and refuses exit 1 with `FIXUP_NOT_CONTAINED`. `commit` compares the request options with the bound options field by field and runs the ancestor check again before Git starts.
+`reviewCommit` takes `options` and `push`. The token binds `options`. Only the review reads `push`. For `amend && push`, the review computes `rewritesUpstream` as today and refuses with `AMEND_PUSH_REFUSED` for `true` and `"unknown"`. For `options.fixup`, the review runs `merge-base --is-ancestor <oid> HEAD` and refuses exit 1 with `FIXUP_NOT_CONTAINED`. `commit` compares the request options with the bound options field by field and runs the ancestor check again before Git starts.
 
 ### D4 Reconcile checks (FR-006, FR-010)
 

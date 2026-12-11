@@ -28,23 +28,25 @@ const CommitOptions = z.strictObject({
 ## Δ2 `reviewCommit` payload and result
 
 - Payload: `{ snapshotId, amend?: true, options?: CommitOptions, push?: true }`. A refine refuses `amend` together with `options.fixup`.
+- `AMEND_PUSH_REFUSED` carries `{ rewritesUpstream: true | "unknown" }`.
 - `push: true` marks a Commit and push. With `amend: true` and a `rewritesUpstream` of `true` or `"unknown"`, the review refuses with `AMEND_PUSH_REFUSED` and returns no `reviewToken` (FR-031).
 - With `options.fixup`, the review runs `merge-base --is-ancestor <oid> HEAD`. Exit 1 refuses with `FIXUP_NOT_CONTAINED`. Another exit refuses with `GIT_FAILED`. An unborn HEAD or an operation in progress refuses with the existing codes.
-- The review token binds `options` and `push` as it binds `amend` (004 contract Δ3).
+- The review token binds `options` as it binds `amend` (004 contract Δ3). Only the review reads `push`. A later push of a rewritten commit is a non-force push, and Git rejects it.
 
 ## Δ3 `commit` payload
 
 - `{ reviewToken, message: CommitMessage.or(z.literal("")), confirmFullScope: true, amend?: true, confirmRewrite?: true, options?: CommitOptions }`. `CommitMessage` refuses a blank text (`envelope.ts` `message()`), so the empty literal is its own branch.
 - A refine allows the empty string only with `options.fixup`. With `kind === "fixup"`, `message` MUST be the empty string, and the service sends no standard input. With `"squash"`, `message` can be empty.
-- The service refuses with `STALE_REVIEW` when `options` differs from the reviewed options in any field, or when the run-time `--is-ancestor` check no longer gives exit 0 (FR-016, FR-032).
+- The service refuses with `STALE_REVIEW` when `options` differs from the reviewed options in any field, or when the run-time `--is-ancestor` check gives exit 1 (FR-016, FR-032). Another exit of that check fails with `GIT_FAILED`.
 - Arguments: research.md R1 and R12. `options` changes only the argument array.
-- Outcome: unchanged states. New `changedResult` reasons: `SIGNOFF_MISSING` (FR-006) and `AUTHOR_DIFFERS` (FR-010).
+- Outcome: unchanged states. New `changedResult` reasons: `SIGNOFF_MISSING` (FR-006) and `AUTHOR_DIFFERS` (FR-010). They go in `result.changed` with the `completed-with-effects` state. A failed check read leaves the outcome unknown (plan.md D4).
 
 ## Δ4 `readCommitIdentity` (new read)
 
-- Target: `{ repositoryId, repositoryGeneration, worktreeKey }`. Payload: `{}`. Gate: 001 `reads`.
-- Result: `{ author: Ident | Missing, committer: Ident | Missing }`, with `Ident = { name, email, nameKey, emailKey }` and `Missing = { missing: "name" | "email" | "both", keys: string[] }` (research.md R11).
-- Source: the 004 config list read. No `git var`.
+- Target: the workspace snapshot target of the other reads (`repositoryId`, `repositoryGeneration`). Payload: `{}`. Gate: 001 `reads`.
+- Result: `{ author: Ident | Missing, committer: Ident | Missing }`, with `Ident = { name, email, nameKey, emailKey }` and `Missing = { missing: "name" | "email" | "both", keys: IdentityKey[] }` (research.md R11). `email` can be empty, as in Git.
+- `IdentityKey` is one of `user.name`, `user.email`, `author.name`, `author.email`, `committer.name`, `committer.email`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`. It names the source that blocks Git.
+- Source: the 004 config list read and the service environment (FR-036). A WSL repository reads no environment. No `git var`.
 
 ## Δ5 `readEarlierMessages` (new read)
 
@@ -61,12 +63,13 @@ z.strictObject({
 });
 ```
 
-- Failures: `GIT_FAILED` with the output tail, `UNKNOWN_FORM` for a field count other than 3 per record (research.md R5), `CANCELLED`.
+- `noIdentity` carries `keys: [IdentityKey]` for the author email.
+- Failures: `GIT_FAILED` with the output tail, `MALFORMED_GIT_OUTPUT` for a field count other than 3 per record (research.md R5), `CANCELLED`.
 
 ## Δ6 `readCommitTemplate` (new read)
 
 - Target: as Δ4.
-- Payload: `{ load?: true }`. Gate: 001 `reads`. For scope `local` or `worktree` without `load`, the result is `repositoryScoped` and the file is not opened. `load: true` comes only from the Start from template action (FR-028).
+- Payload: `{ load?: true }`. Gate: 001 `reads`. For a scope other than `global` and `system` without `load`, the result is `repositoryScoped` and the file is not opened. This covers `local`, `worktree`, `command`, `submodule`, and `unknown`. `load: true` comes only from the Start from template action (FR-028).
 - Result:
 
 ```ts
@@ -79,7 +82,9 @@ z.discriminatedUnion("state", [
 ```
 
 - `ConfigScope` exists in `src/contracts/operations.ts`. `ShownPath` is new: `z.string().max(4096)` without C0 or C1 control characters. `TemplateText` is new: well-formed UTF-16, no NUL, at most `COMMIT_MESSAGE_BYTES` UTF-8 bytes, blank allowed. A blank template inserts nothing.
-- Failures: `GIT_FAILED` for a `config get` exit other than 0 and 1, `UNKNOWN_FORM` for an output other than three NUL-terminated fields.
+- A `\\.\` device path, or a `\\?\` path other than `\\?\<drive>:\` and `\\?\UNC\`, refuses with `TEMPLATE_NOT_FILE` before any open.
+- A path with a control character or over 4096 characters fails with `WORKBENCH_UNAVAILABLE`. A WSL repository fails a `load` with `WORKBENCH_UNAVAILABLE` (research.md gap, T039).
+- Failures: `GIT_FAILED` for a `config get` exit other than 0 and 1, `MALFORMED_GIT_OUTPUT` for an output other than three NUL-terminated fields.
 
 ## Δ7 `readFixupTarget` (new read)
 

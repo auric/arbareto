@@ -16,6 +16,8 @@ import { readRawIndex } from "./status";
 import { displayPath } from "./status-parser";
 import { rewriteHooks, type ConfigEntry, type Trust, type TrustState } from "./trust";
 import { commitObjectArgs, headIsAncestorArgs, upstreamOfArgs } from "./workbench-commands";
+import type { CommitOptions } from "../contracts/commit-options";
+import { isAncestor } from "./commit-options";
 
 // Plan.md "Commit review": the disclosure beside Commit staged changes.
 export const REVIEW_LIMITATION = "Git will run approved hooks. They or other Git tools can change the result during execution.";
@@ -57,7 +59,7 @@ export interface ReviewValue {
 export type ReviewOutcome =
   | { result: "succeeded"; value: ReviewValue }
   | { result: "limited"; code: "OUTPUT_LIMIT" | "OBJECT_MISSING" | "WORKTREE_CHANGING"; value: { completeness: Completeness } }
-  | { result: "failed"; code: ErrorCode; value?: { reason: "unborn" } }
+  | { result: "failed"; code: ErrorCode; value?: { reason: "unborn" } | { rewritesUpstream: true | "unknown" } }
   | { result: "canceled" }
   | { result: "deadline" };
 
@@ -233,7 +235,8 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
   }
 
   // `amend`: feature 004 contract Δ3 `reviewCommit` with `amend: true` and plan.md D8 "Amend last commit".
-  async function reviewCommit(t: ReviewTarget, amend = false): Promise<ReviewOutcome> {
+  // `options` and `push`: feature 020 contract Δ2. The token binds both.
+  async function reviewCommit(t: ReviewTarget, amend = false, { options = {}, push = false }: { options?: CommitOptions; push?: boolean } = {}): Promise<ReviewOutcome> {
     const { snapshot: s, workspace: w } = t;
     // Contract §5: a mutation needs a complete index snapshot.
     if (s.indexFingerprint === null || s.policyFingerprint === null) {
@@ -243,6 +246,10 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
     // Contract Δ3: the shown snapshot decides before any Git process. The states that the 001 commit acceptance refuses with OPERATION_IN_PROGRESS refuse here too.
     if (amend && s.head.state === "unborn") return { result: "failed", code: "WORKBENCH_UNAVAILABLE", value: { reason: "unborn" } };
     if (amend && s.operationState !== "normal" && s.operationState !== "conflicted" && s.operationState !== "unknown") return { result: "failed", code: "OPERATION_IN_PROGRESS" };
+    // Feature 020 FR-015: a fixup or squash target needs a commit on HEAD and no merge or rebase.
+    const fixup = options.fixup;
+    if (fixup !== undefined && s.head.state === "unborn") return { result: "failed", code: "WORKBENCH_UNAVAILABLE", value: { reason: "unborn" } };
+    if (fixup !== undefined && s.operationState !== "normal" && s.operationState !== "conflicted" && s.operationState !== "unknown") return { result: "failed", code: "OPERATION_IN_PROGRESS" };
 
     // Contract §7: `diff-index` loads the index, so the read gate decides first.
     const listed = await trust.listTrust({ operationId: t.operationId, signal: t.signal, workspace: w });
@@ -250,6 +257,12 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
     const listing = listed.listing;
     const gate = trust.gate(w, listing, t.installation, "reads");
     if (gate !== null) return { result: "failed", code: gate };
+    // Feature 020 contract Δ2: git-merge-base(1) exit 1 is "not contained". Another exit is an error.
+    if (fixup !== undefined) {
+      const contained = await isAncestor({ ...t, runner }, fixup.oid);
+      if (!("value" in contained)) return "stop" in contained ? { result: contained.stop === "deadline" ? "deadline" : "canceled" } : { result: "failed", code: contained.code };
+      if (!contained.value) return { result: "failed", code: "FIXUP_NOT_CONTAINED" };
+    }
 
     const tree = s.head.state === "unborn" ? await emptyTree(t) : s.head.oid;
     if (typeof tree !== "string") return tree;
@@ -282,6 +295,8 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
       const rewrite = await readRewrite(runner, t, s.head, listing.entries);
       if ("result" in rewrite) return rewrite;
       facts = { parents: commit.parents, value: { headOid: s.head.oid, message: commit.message, ...rewrite } };
+      // Feature 020 FR-031: Commit and push never pushes an amend that rewrites the upstream, or one that cannot tell.
+      if (push && rewrite.rewritesUpstream !== false) return { result: "failed", code: "AMEND_PUSH_REFUSED", value: { rewritesUpstream: rewrite.rewritesUpstream } };
     }
     const approvalRequired = listing.approvalRequired.commit || (facts !== null && rewriteHooks(listing));
 
@@ -313,6 +328,7 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
         operationState: s.operationState,
         approvalRequired,
         ...(facts === null ? {} : { amend: { parents: facts.parents, upstream: facts.value.upstream, rewritesUpstream: facts.value.rewritesUpstream } }),
+        options,
       },
     });
     prune();

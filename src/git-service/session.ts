@@ -52,6 +52,8 @@ import { createTrust, type ServiceEnvironment, type TrustOutcome } from "./trust
 import { watchWorkspace } from "./watch";
 import { createWorkbench, type WorkbenchOptions } from "./workbench-review";
 import type { Fact } from "./hunk-publish";
+import * as commitOptions from "./commit-options";
+import type { OptionsContext, TemplateOpener } from "./commit-options";
 import { readIgnoreFile } from "./ignore";
 import { createIgnorePreview } from "./ignore-preview";
 import { checkSubmodule, submoduleOutcome, type SubmoduleRefusal } from "./submodule-open";
@@ -108,6 +110,8 @@ export interface SessionOptions {
   revertCheckpoint?: WorkbenchOptions["revertCheckpoint"];
   // Test seam only. Production never sets it. Feature 015 plan.md D8: the service awaits it right before each stash removal step.
   stashCheckpoint?: WorkbenchOptions["stashCheckpoint"];
+  // Test seam only. Production never sets it. Feature 020 T032: the template file open, so a test counts the opens.
+  templateOpener?: TemplateOpener;
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`. Tests set a lower value.
   historyViewCommits?: number;
   // Feature 002 contract Δ3 "Matching probe": the probe commits that each run must list. Only tests set other sets.
@@ -148,7 +152,7 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
   return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -505,6 +509,10 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readBranches"
         | "readWorktrees"
         | "readStashes"
+        | "readCommitIdentity"
+        | "readEarlierMessages"
+        | "readCommitTemplate"
+        | "readFixupTarget"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -680,6 +688,30 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       "readStashes",
     );
   };
+
+  // Feature 020 contract Δ4 to Δ7: one read slot each, and the generation decides at acceptance as for `readStashes`.
+  type OptionsRequest = Extract<ServiceRequest, { operation: "readCommitIdentity" | "readEarlierMessages" | "readCommitTemplate" | "readFixupTarget" }>;
+  const commitOptionRead =
+    <R extends OptionsRequest>(read: (ctx: OptionsContext, request: R) => Promise<Fact<unknown>>) =>
+    (request: R): void => {
+      const workspace = workspaceOf(request.repositoryId);
+      const installation = installationOf(workspace);
+      if (installation === null) return reject(request.requestId, gitCode());
+      if (request.repositoryGeneration !== workspace.generation) {
+        const { operationId } = registry.start(request.operation, request.requestId);
+        return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+      }
+      scheduleRead(
+        request,
+        async (t) => factResult(await read({ runner, trust, reader, ...t, workspace, installation, environment }, request), (v) => v),
+        async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+        { result: "failed", code: "GIT_FAILED" },
+      );
+    };
+  const readCommitIdentity = commitOptionRead<Extract<OptionsRequest, { operation: "readCommitIdentity" }>>((ctx) => commitOptions.readCommitIdentity(ctx));
+  const readEarlierMessages = commitOptionRead<Extract<OptionsRequest, { operation: "readEarlierMessages" }>>((ctx) => commitOptions.readEarlierMessages(ctx));
+  const readCommitTemplate = commitOptionRead<Extract<OptionsRequest, { operation: "readCommitTemplate" }>>((ctx, r) => commitOptions.readCommitTemplate(ctx, r.payload.load === true, templateOpener));
+  const readFixupTarget = commitOptionRead<Extract<OptionsRequest, { operation: "readFixupTarget" }>>((ctx, r) => commitOptions.readFixupTarget(ctx, r.payload.oid));
 
   // Feature 004 contract Δ3 `readGitSettings`. The listing runs no program, so the 001 read gate does not apply. With `repositoryId`, it takes one read slot.
   // Without it, the listing runs in the `globalConfig` context of the selected Git (contract Δ6), and no workspace holds a read slot.
@@ -871,7 +903,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     scheduleRead(
       request,
-      (t) => reviews.reviewCommit({ ...t, installation, workspace, snapshot: found.snapshot }, request.payload.amend === true),
+      (t) => reviews.reviewCommit({ ...t, installation, workspace, snapshot: found.snapshot }, request.payload.amend === true, { ...(request.payload.options === undefined ? {} : { options: request.payload.options }), push: request.payload.push === true }),
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
     );
@@ -1365,6 +1397,10 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
+    readCommitIdentity,
+    readEarlierMessages,
+    readCommitTemplate,
+    readFixupTarget,
   };
 
   function receiveHandshake(frame: Fields) {

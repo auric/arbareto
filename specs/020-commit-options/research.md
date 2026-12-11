@@ -51,7 +51,7 @@ Each section gives the authoritative Git signal for one operation: the exact arg
 - Unborn branch: the workspace head state `unborn` from the status read. The picker runs no log then.
 - Read: `git --no-lazy-fetch log --no-show-signature --no-color --encoding=UTF-8 -z --max-count=500 --format=%H%x00%ae%x00%B HEAD --`.
   - `--no-show-signature` stops `log.showSignature` from starting a signing program. `--no-lazy-fetch` stops a partial-clone download (001 rule).
-  - Probe: each commit gives exactly three NUL-terminated fields: the object ID, the raw author email, and the raw message. Any other field count refuses the whole read with `UNKNOWN_FORM`.
+  - Probe: each commit gives exactly three NUL-terminated fields: the object ID, the raw author email, and the raw message. Any other field count refuses the whole read with `MALFORMED_GIT_OUTPUT`.
   - `--encoding=UTF-8` asks Git to convert each message. A message that still fails strict UTF-8 decoding or exceeds 64 KiB (`COMMIT_MESSAGE_BYTES`) is counted and left out (FR-021).
 - Probe: for a commit object whose message holds NUL (`ab`, NUL, `cd`), `%B` printed only `ab`, and the record still had exactly three fields. So the field count cannot detect a NUL. Git's log output is the authority for the picker: the picker shows the text that Git prints. Contract gap: `git log` has no machine-readable mark for a cut message. The full message stays readable through 002 History.
 - Selection: keep a record when its email bytes equal the identity email bytes. Keep the first record of each exact message text. Stop at 30 texts.
@@ -62,7 +62,7 @@ Each section gives the authoritative Git signal for one operation: the exact arg
 ## R6 Commit template value
 
 - `git --no-lazy-fetch config get --show-scope --show-origin --type=path -z commit.template`. Git 2.46 added `config get`; the code base already uses `config list` (`configListArgs`, `src/git-service/commands.ts`).
-- Probe: the output is `scope NUL origin NUL value NUL`, for example `local`, `file:.git/config`, `sub/rel.txt`. Any other form refuses with `UNKNOWN_FORM`.
+- Probe: the output is `scope NUL origin NUL value NUL`, for example `local`, `file:.git/config`, `sub/rel.txt`. Any other form refuses with `MALFORMED_GIT_OUTPUT`.
 - git-config(1) lists "The section or key is invalid (ret=1)" among its exit codes. Probe: an unset key gives exit 1 with no output. Arbareto maps exit 1 to "no template". Every other nonzero exit is a read failure with its code.
 - `--type=path` expands a leading `~` (probe: `~/t.txt` gave the home folder path). It leaves a relative path relative (probe: `sub/rel.txt` from a subfolder).
 - Base of a relative path: `git commit` runs with `RUN_SETUP`, so its working folder is the top of the worktree. Probe: an editor commit from a subfolder found `sub/rel.txt` and aborted only because the text was unchanged. Arbareto joins a relative value to the worktree root (FR-023).
@@ -111,3 +111,29 @@ Each section gives the authoritative Git signal for one operation: the exact arg
 - Every probe above on the selected Git for Windows and on Git 2.55 in `Ubuntu-26.04`.
 - `config get -z` with `--show-scope --show-origin` for a value from an `include.path` file: the origin names the included file. Arbareto shows the origin as text only.
 - `%(trailers)` with a sign-off in a message whose last paragraph is not a trailer block: Git starts a new trailer block. FR-006 only checks presence.
+
+## T010 observations (native part)
+
+Git for Windows 2.56.0.windows.2 (`C:\Program Files\Git\cmd\git.exe`, built from cc4dbf752a05efdc0e04e71fd3e8110d11bdd35c), 2026-12-10, disposable repositories in local scratch with an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`. The WSL part is task T011.
+
+- OBSERVATION T010: R11 environment policy. Every policy of `src/contracts/git-environment.json` passes `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_AUTHOR_DATE`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, `GIT_COMMITTER_DATE`, and `EMAIL` unchanged. The shell test `configuration_and_identity_variables_reach_every_child_unchanged` (`src-tauri/src/git_env.rs`) asserts it. A WSL Git gets none of them, because the shell sends an empty `WSLENV`.
+- OBSERVATION T010: R11 order (`git var GIT_AUTHOR_IDENT`). A set `GIT_AUTHOR_NAME` or `GIT_AUTHOR_EMAIL` wins over `author.*`. An empty `author.name` or `author.email` falls back to `user.*`. An empty `user.email` gives an empty email, exit 0. An empty `GIT_AUTHOR_NAME` exits 128. `EMAIL` applies only without `user.email`. Without `user.email` and with an empty `EMAIL`, `user.useConfigOnly=true` exits 128.
+- OBSERVATION T010 fix round, 2026-12-11: without `user.email`, `user.useConfigOnly=true` refuses even with `EMAIL` set. A present `author.email` or `committer.email`, also an empty one, gives the other role an empty email, and `EMAIL` is not read. Only then does a nonempty `EMAIL` apply. This equals `ident.c` `ident_default_email` and the `IDENT_MAIL_GIVEN` check. The service reads `user.useConfigOnly` with the Git boolean rules, and a value that is no boolean refuses.
+- OBSERVATION T010 fix round: `git commit` rewrites message bytes that are no UTF-8 as UTF-8 when the commit encoding is UTF-8 (`commit.c` `verify_utf8`; `0xFF` became `C3 BF`). A test fixture for a message that is no UTF-8 therefore writes the commit object directly.
+- Decision from these facts: `readCommitIdentity` reads the environment variables of the service environment for a Windows repository, in Git's order, and none for a WSL repository. Default, awaiting the user. An empty name gives `missing`, and an empty email is used, as in Git. A key without `=` or value bytes that are no valid UTF-8 give `missing`. `keys` names the variable or key that blocks Git. Arbareto never builds an identity from the system.
+- OBSERVATION T010: R3 crud. Each byte 0x01 to 0x20 (LF and CR excluded) at both edges of the name and the email was removed. 0x7F was kept. This equals `ident.c` `crud()`: `c <= 32`, and `,` `:` `;` `<` `>` `"` `\` `'`.
+- OBSERVATION T010: R3. `--author=Ada` matched an existing author, exit 0. `--author=Nobody` exited 128. `--author=Ada <>` committed an empty email, exit 0.
+- OBSERVATION T010: R2 and D4. `log -1 --no-show-signature --format=%an%x00%ae%x00%cn%x00%ce%x00%(trailers:key=Signed-off-by,valueonly,separator=%x00)` prints the four fields with NUL, then the trailer values joined by NUL, then one LF. Without a trailer, the LF follows the fourth NUL. Two trailers gave `A <a@x>`, NUL, `U <u@x>`.
+- OBSERVATION T010: R5. `log -z --format=%H%x00%ae%x00%B` ends each commit with NUL, so each commit gives exactly three NUL-terminated fields. For a message with NUL (`ab`, NUL, `cd`), `%B` printed `ab`.
+- OBSERVATION T010: R6. `config get --show-scope --show-origin --type=path -z commit.template` exited 1 with no output for an unset key. A local value gave `local`, `file:.git/config`, `sub/rel.txt`. A value from an `include.path` file gave scope `local` and the origin `file:` with the absolute path of the included file. `~/t.txt` expanded to the home folder.
+- OBSERVATION T010: R8. `commit --file=t.txt` with the unchanged template text exited 0 and kept the `# c` line.
+- OBSERVATION T010: R12. `--fixup` with `-F -` exited 128. `--no-edit --fixup=<oid> --signoff --author=…` exited 0 with `GIT_EDITOR=false`; the message was `fixup! <subject>`, a blank line, and the sign-off. `--squash=<oid> --file=-` with empty input exited 0 with `squash! <subject>`. An unknown object ID exited 128. `merge-base --is-ancestor` gave 0 for an ancestor and 128 for a blob ID.
+- OBSERVATION T010: R4. A commit with `--no-verify` exited 0; no product argument array holds it (T013).
+- Open: the probes of R2 to R12 on Git 2.55 in `Ubuntu-26.04` (T011).
+
+### Contract gaps found during implementation
+
+- R7 on WSL: the shell serves `fileFacts` only below the registered roots, and a template path can lie anywhere in the distro. `readCommitTemplate` returns `unset` and `repositoryScoped` for a WSL repository, and refuses a load with `WORKBENCH_UNAVAILABLE`. T039 needs a distro read route for one file with its bytes.
+- R7 on Windows: a template outside the registered roots has no no-follow shell fact either. The service opens the file once and takes the type and size from that handle (`fstat`), as Git follows a link too. A `\\.\` device path, or a `\\?\` path other than `\\?\<drive>:\` and `\\?\UNC\`, refuses with `TEMPLATE_NOT_FILE` before any open. Microsoft Learn "File path formats on Windows systems": those two `\\?\` forms name ordinary files.
+- Δ5 and Δ6 name `UNKNOWN_FORM`. No such code exists in `src/contracts/errors.ts`, so the reads use the existing `MALFORMED_GIT_OUTPUT`.
+- Δ5: a blank own message (only space, tab, CR, or LF) fails `CommitMessage`, so the picker leaves it out without a count. FR-021 counts only large and non-UTF-8 messages.

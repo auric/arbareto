@@ -158,6 +158,11 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   readTreeFile: { renderer: () => ({ treeId: id(), folderId: id(), record: 1 }), service: () => ({ treeId: id(), folderId: id(), record: 1 }) },
   // Feature 015 contract Δ1.
   readStashes: { renderer: () => ({}), service: () => ({}) },
+  // Feature 020 contract Δ4 to Δ7.
+  readCommitIdentity: { renderer: () => ({}), service: () => ({}) },
+  readEarlierMessages: { renderer: () => ({}), service: () => ({}) },
+  readCommitTemplate: { renderer: () => ({ load: true }), service: () => ({}) },
+  readFixupTarget: { renderer: () => ({ oid: "a".repeat(40) }), service: () => ({ oid: "b".repeat(64) }) },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -191,6 +196,11 @@ const GENERATION_REQUIRED = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 020 contract Δ4 to Δ7.
+  "readCommitIdentity",
+  "readEarlierMessages",
+  "readCommitTemplate",
+  "readFixupTarget",
 ];
 const GENERATION_ABSENT = NAMES.filter((n) => !GENERATION_REQUIRED.includes(n) && n !== "readWorkspace");
 
@@ -231,6 +241,11 @@ const REPOSITORY_BOUND = [
   "readTree",
   "readTreeFile",
   "readStashes",
+  // Feature 020 contract Δ4 to Δ7.
+  "readCommitIdentity",
+  "readEarlierMessages",
+  "readCommitTemplate",
+  "readFixupTarget",
 ];
 // Feature 003 data-model §11: a sync target names its repository, and a clone target without a workspace names none.
 // Feature 004 contract Δ3 `readGitSettings`: without `repositoryId`, the read runs in the `globalConfig` context.
@@ -270,9 +285,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, and the feature 015 readStashes", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, and the 4 feature 020 contract Δ4 to Δ7 reads", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(73);
+    expect(OPERATIONS.length).toBe(77);
   });
 
   for (const name of NAMES) {

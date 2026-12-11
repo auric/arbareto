@@ -96,7 +96,10 @@
         "SUBMODULE_UNAVAILABLE",
         "DICTIONARY_UNAVAILABLE",
         "RELEASE_LINK_UNAVAILABLE",
-        "RELEASE_LINK_OPEN_FAILED"
+        "RELEASE_LINK_OPEN_FAILED",
+        "AMEND_PUSH_REFUSED",
+        "FIXUP_NOT_CONTAINED",
+        "IDENTITY_MISSING"
       ]
     },
     "repositoryGeneration": {

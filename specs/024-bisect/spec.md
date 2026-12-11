@@ -19,17 +19,23 @@ The user decided on 2026-12-10 to add all missing Git Extensions features and to
 - Q: Does each mark ask for a confirmation? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Only the start asks (FR-010). The start confirmation states that Git checks out commits and that Stop returns. Later marks run at once, as `git bisect good` and `git bisect bad` do.
 - Q: Can a mark run with uncommitted changes to tracked files? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Git carries changes that do not conflict into each tested commit, so the test result would not belong to that commit. The start, each mark, Next, and Stop with "Return to the start" refuse with `dirty-tree` (FR-005).
 - Q: Where does Stop leave HEAD? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: The Stop dialog preselects "Return to the start" (`git bisect reset`). The second choice is "Stay at the current commit" (`git bisect reset HEAD`). The git-bisect(1) documentation defines both forms (FR-030).
-- Q: Does the History list filter to the remaining range automatically? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. The bisect labels always show. The toggle "Show bisect range only" in the bisect bar filters the list. It starts off, and the History scope of feature 002 does not change by itself (FR-020, FR-021).
+- Q: Does the History list filter to the remaining range automatically? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. The bisect labels always show. The toggle "Show bisect range only" in the bisect bar filters the list. It starts off, and the History scope of feature 002 does not change by itself (FR-020, FR-021). Superseded by user decision 2026-12-11: the toggle is dropped, and History never filters to the range.
 - Q: Does Arbareto continue a bisect that a terminal started with custom terms, a path filter, `--first-parent`, `--no-checkout`, or `--reset-when-found`? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Arbareto shows the bisect bar with the reason, and only Stop is available. The result rule of FR-024 holds only for a plain session (research R4).
 - Q: Can a good commit be a commit that is not an ancestor of the bad commit? → Settled from Git facts, no user decision needed: Yes, as Git allows. Merge histories make this normal (probe P2). Git then checks the merge bases once (bisect.c `check_good_are_ancestors_of_bad`) and records the pass in `BISECT_ANCESTORS_OK`. Arbareto follows the same rule to derive the state (FR-024, FR-026, research R3).
 - Q: Can Arbareto read the first bad commit from Git's output? → Settled from Git facts, no user decision needed: No. Git prints the result as text only, and git-bisect(1) defines no exit code for it. git-bisect(1) states that `refs/bisect/bad` points at the first bad commit when no revision is left to test. git-rev-list(1) defines that end as a commit chain of length one. So a fresh ref and range read decides the result (FR-024, research R3).
 
 ### Session 2026-12-11
 
-The user reviewed the batched decision pack (local scratch). The mockup boards B1 to B4 (plan.md U-6) are not part of this decision.
+The user reviewed the batched decision pack (local scratch). The mockup boards B1 to B4 (plan.md U-6) are not part of the first two decisions. The user approved them later on 2026-12-11.
 
 - User decision 2026-12-11: approved as stated: U-1 (only the start asks), U-2 (refuse marks with uncommitted tracked changes), U-3 (Stop preselects "Return to the start"), U-4 (no automatic History filter), U-5 (no continue of a terminal bisect with custom terms or options).
 - User decision 2026-12-11: approved as stated: SC-007 budgets (mark to bar median at most 1 s, `readBisect` median at most 150 ms).
+- User decision 2026-12-11: approved the mockup boards B1 to B4 (local scratch mockup) as recommended (plan.md U-6). The approval covers the boards, their texts as drawn, and the five answers below.
+- User decision 2026-12-11: drop "Show bisect range only". The 002 History page reader cannot filter to the range (research R8 O-1), so the toggle could only refuse. FR-021, US1 scenario 5 (last sentence), US2 scenario 2, and the 002 FR-049 change are dropped.
+- User decision 2026-12-11: the bisect bar can wrap to two rows at 225% text scale or in a narrow pane. At normal size, it stays one row (FR-041).
+- User decision 2026-12-11: the bisect labels get colors as an extra cue next to the text and the icon. Bad uses the removed red, good uses the added green, and skip uses a grey dashed border. Forced colors use the system text and canvas colors and keep the dashed border (FR-022).
+- User decision 2026-12-11: the skip outcome reads "Marked <short ID> as skipped." (plan.md D11 `OUTCOME_MARKED`).
+- User decision 2026-12-11: "Stop bisect" is not a danger (red) button. Stop only ends the bisect session (plan.md D8).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -49,7 +55,7 @@ A developer knows a commit with a bug and an older commit without it. In History
 2. **Given** a bisect with a bad mark only. **When** I select "Mark as good" on an ancestor of the bad commit. **Then** Git checks out the next commit to test. The bar shows the count of commits left and the commit to test.
 3. **Given** a bisect in the testing state. **When** I select Good, Bad, or Skip in the bar. **Then** Git marks HEAD and checks out the next commit. The bar and the History labels update from a fresh read.
 4. **Given** the last mark. **When** one commit is left in the range. **Then** the bar shows "First bad commit:" with its short ID and subject, and "Select commit" selects its row.
-5. **Given** a bisect where only skipped commits are left. **When** the bar updates. **Then** it states that Git cannot decide and names the count of possible commits. "Show bisect range only" lists them.
+5. **Given** a bisect where only skipped commits are left. **When** the bar updates. **Then** it states that Git cannot decide and names the count of possible commits. "Show bisect range only" lists them. (Last sentence dropped by user decision 2026-12-11.)
 6. **Given** a merge history where a good commit is not an ancestor of the bad commit. **When** Git must test a merge base first. **Then** the bar states that Git tests a merge base, and the marks work on that commit.
 7. **Given** a commit with a mark. **When** I open the commit menu on it. **Then** each mark item is unavailable with the reason.
 
@@ -57,16 +63,16 @@ A developer knows a commit with a bug and an older commit without it. In History
 
 ### User Story 2 - See the bisect state in History (Priority: P1)
 
-While a bisect runs, each marked commit shows a label in History. The bisect bar shows the state. The developer can show only the remaining range.
+While a bisect runs, each marked commit shows a label in History. The bisect bar shows the state. The developer can show only the remaining range. (Last sentence dropped by user decision 2026-12-11.)
 
 **Why this priority**: The developer must see which commits are marked and how many are left.
 
-**Independent Test**: With a bisect from a terminal and from Arbareto, the labels equal `for-each-ref refs/bisect/`. The range filter rows equal `git rev-list <bad> --not <good>...` on a copy.
+**Independent Test**: With a bisect from a terminal and from Arbareto, the labels equal `for-each-ref refs/bisect/`. The range filter rows equal `git rev-list <bad> --not <good>...` on a copy. (Last sentence dropped by user decision 2026-12-11.)
 
 **Acceptance Scenarios**:
 
 1. **Given** a bisect with marks. **When** History loads. **Then** each commit with a mark shows the label "bad", "good", or "skip". The label does not depend on color.
-2. **Given** the testing state. **When** I turn on "Show bisect range only". **Then** History shows only the commits of the range, with the 002 paging and graph.
+2. Dropped by user decision 2026-12-11. **Given** the testing state. **When** I turn on "Show bisect range only". **Then** History shows only the commits of the range, with the 002 paging and graph.
 3. **Given** a bisect that a terminal changes. **When** the next workspace read runs. **Then** the bar and the labels show the new state.
 4. **Given** a linked worktree without a bisect. **When** the main worktree bisects. **Then** the linked worktree shows no bisect bar and no bisect labels.
 
@@ -124,7 +130,7 @@ A mark writes its ref and then Git fails to check out the next commit. An untrac
 - A merge, rebase, cherry-pick, or revert stops during a bisect: the bisect actions refuse with `OPERATION_IN_PROGRESS`. The bar stays.
 - Unborn HEAD: the start items are unavailable.
 - A shallow repository: the range can end at the shallow boundary. Git's own bisect has the same limit. Arbareto adds no rule.
-- Another worktree bisects: each worktree has its own bisect refs and files (git-worktree(1)), so its state does not show here.
+- Another worktree bisects: each worktree has its own bisect refs (git-worktree(1) "Refs") and bisect files (`rev-parse --git-path`, probe P1), so its state does not show here.
 - The user checks out another commit during a bisect: Git allows it. The bar shows the new HEAD as the commit to test, with its mark if it has one.
 - Submodules: Git's checkout moves a submodule only when `submodule.recurse` is true. Arbareto passes no override.
 
@@ -132,8 +138,8 @@ A mark writes its ref and then Git fails to check out the next commit. An untrac
 
 ### Scope Boundaries
 
-- In scope: start, mark good, mark bad, skip, next, stop, the bisect bar, the History labels, the range filter, and the result.
-- Out of scope: `git bisect run` and any user script (no arbitrary shell). `git bisect replay`, `git bisect log` view, custom terms, path filters, `--first-parent`, `--no-checkout`, `--reset-when-found`, and skip of a range.
+- In scope: start, mark good, mark bad, skip, next, stop, the bisect bar, the History labels, and the result. The range filter is dropped by user decision 2026-12-11.
+- Out of scope: a History filter to the bisect range (FR-021). `git bisect run` and any user script (no arbitrary shell). `git bisect replay`, `git bisect log` view, custom terms, path filters, `--first-parent`, `--no-checkout`, `--reset-when-found`, and skip of a range.
 
 ### Dependencies
 
@@ -147,7 +153,7 @@ A mark writes its ref and then Git fails to check out the next commit. An untrac
 These changes apply when feature 024 ships. Task T003 adds a note to each earlier spec.
 
 - 002 FR-047: the ref capture also holds the refs under `refs/bisect/` of the current worktree. These refs give labels only. They add no start point to any scope.
-- 002 FR-049: a third scope "bisect range" exists only while a plain bisect has a bad mark and a good mark. The toggle of FR-021 selects it.
+- 002 FR-049: a third scope "bisect range" exists only while a plain bisect has a bad mark and a good mark. The toggle of FR-021 selects it. Dropped by user decision 2026-12-11: 002 FR-049 does not change.
 - 002 FR-050: the labels "bad", "good", and "skip" join the label kinds.
 - 004 workspace read: the read adds the bisect fact of FR-001. It is not an operation state, because Git checks bisect apart from merge, rebase, cherry-pick, and revert (wt-status.c `wt_status_get_state`).
 - 010 FR-011: a new group "Bisect" comes before the "Copy commit ID" group (FR-011 here).
@@ -179,8 +185,8 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 #### Bar, labels, and range
 
 - **FR-020**: While the bisect fact is not `none`, History MUST show the bisect bar above the list. The bar MUST show one state of plan.md D6: waiting, testing, result, only skipped, unsupported, inconsistent, or unknown.
-- **FR-021**: The toggle "Show bisect range only" MUST show only the range rows with the 002 pages and graph. It MUST be available in the testing and only-skipped states. It MUST start off. Stop MUST turn it off.
-- **FR-022**: Each commit with a bisect ref MUST show the label "bad", "good", or "skip" with an icon. The label MUST NOT depend on color.
+- **FR-021**: The toggle "Show bisect range only" MUST show only the range rows with the 002 pages and graph. It MUST be available in the testing and only-skipped states. It MUST start off. Stop MUST turn it off. Dropped by user decision 2026-12-11: History has no "Show bisect range only" toggle and no bisect scope. The 002 page reader cannot filter to the range (research R8 O-1).
+- **FR-022**: Each commit with a bisect ref MUST show the label "bad", "good", or "skip" with an icon. The label MUST NOT depend on color. User decision 2026-12-11: the label MUST also have a color cue: bad the removed red, good the added green, skip a grey dashed border. Forced colors MUST use the system text and canvas colors and keep the dashed border.
 - **FR-023**: The bar MUST show the count of commits left to test. The count MUST be the range size minus 1 (the bad commit).
 - **FR-024**: The result MUST be shown only when Git's ancestor check has passed (`BISECT_ANCESTORS_OK` exists) and the range is exactly the bad commit. The first bad commit MUST be the commit of `refs/bisect/bad`. The only-skipped state MUST need the same check, and every range commit except the bad commit MUST have a skip ref. Without the passed check, the state MUST be testing, with the merge base to test when one exists (research R3).
 - **FR-025**: A session with terms other than `bad` and `good`, a path filter, `--first-parent`, `--no-checkout`, or `--reset-when-found` MUST give the unsupported state with its reason. Only Stop MUST be available.
@@ -194,7 +200,7 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 #### WSL and accessibility
 
 - **FR-040**: A WSL repository MUST run the same Git commands in the distro, with the 006 routes.
-- **FR-041**: The bar MUST be a labelled region. A state change MUST be announced once. Each control MUST have a label, an icon, and an accessible name. The controls MUST work with the keyboard, in forced colors, both themes, both densities, and at 150% and 225% text scale.
+- **FR-041**: The bar MUST be a labelled region. A state change MUST be announced once. Each control MUST have a label, an icon, and an accessible name. The controls MUST work with the keyboard, in forced colors, both themes, both densities, and at 150% and 225% text scale. User decision 2026-12-11: the bar MAY wrap to two rows at 225% text scale or in a narrow pane. At 100% text scale in a normal pane, it MUST stay one row.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -207,7 +213,7 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 ### Measurable Outcomes
 
 - **SC-001**: On the linear and merge fixtures of plan.md D10, the result and each HEAD equal Git's own `git bisect` with the same marks on a copy.
-- **SC-002**: The labels equal `for-each-ref refs/bisect/`, and the range rows equal `rev-list <bad> --not <good>...` on a copy, for app and terminal sessions.
+- **SC-002**: The labels equal `for-each-ref refs/bisect/`, and the range rows equal `rev-list <bad> --not <good>...` on a copy, for app and terminal sessions. The range-rows part is dropped by user decision 2026-12-11 (FR-021).
 - **SC-003**: Each refusal of FR-005, FR-006, FR-013, FR-025, and FR-026 changes no ref, no HEAD, and no file. The test compares refs, HEAD, index bytes, and working-file bytes before and after.
 - **SC-004**: After a failed checkout or Cancel, the fresh read equals Git's own state on the same repository.
 - **SC-005**: Stop with each choice equals `git bisect reset` and `git bisect reset HEAD` on a copy. No bisect ref or bisect file remains.
@@ -219,7 +225,7 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 ## Assumptions
 
 - Git 2.55.0 is the minimum (README). Research R1 cites the Git 2.55.0 sources and documentation.
-- `refs/bisect/` refs and the bisect files are per worktree (git-worktree(1) "Refs").
+- `refs/bisect/` refs are per worktree (git-worktree(1) "Refs"). The bisect files are per worktree too (`rev-parse --git-path`, probe P1).
 - The commit menu items of features 017, 019, and 023 can change the menu groups. The group order of FR-011 stays relative to "Copy commit ID".
 
 ## Research inputs

@@ -6,7 +6,7 @@
 
 ## Summary
 
-Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks commits. A bisect bar above the History list shows the state, marks HEAD, and stops the bisect. Labels show the bisect refs, and a toggle filters History to the remaining range. Git gives the result only as text, so a fresh ref and range read decides it (research R3). The feature reuses the 004 review and run frame, the 002 page reader, and the 010 menu. It adds one read (`readBisect`), four workbench actions, one error code, and one History scope.
+Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks commits. A bisect bar above the History list shows the state, marks HEAD, and stops the bisect. Labels show the bisect refs. The range toggle is dropped by user decision 2026-12-11 (spec FR-021). Git gives the result only as text, so a fresh ref and range read decides it (research R3). The feature reuses the 004 review and run frame, the 002 page reader, and the 010 menu. It adds one read (`readBisect`), four workbench actions, and one error code. It adds no History scope (user decision 2026-12-11).
 
 ## Technical Context
 
@@ -102,8 +102,10 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 ### D5 History (spec FR-021, FR-022)
 
 - `history-view.ts`: the capture lists `refs/bisect/` with the other refs. Labels of the new kinds. They never enter `starts`.
+- Dropped by user decision 2026-12-11: scope `bisect` and the scope toggle. The 002 page reader cannot filter to the range (research R8 O-1). Tasks T021 and T051 remove the existing scope `bisect` code and its `range-unavailable` refusal. The next two bullets stay as the record.
 - Scope `bisect`: `starts = [bad]`, `excluded = good`. The page reader passes `^<oid>` lines. Probe T013 (research O-1) checks the 002 paging rule first.
 - The scope toggle lives in the bar, not in the View menu. Stop and every state other than `testing` and `only-skipped` set the scope back to the earlier scope.
+- Label colors (user decision 2026-12-11): `bisect-bad` uses the removed red, `bisect-good` the added green, and `bisect-skip` a grey dashed border. The color comes next to the text and the icon, never instead of them. Forced colors: `CanvasText` on `Canvas`, and the skip border stays dashed.
 
 ### D6 Bar states (spec FR-020)
 
@@ -114,15 +116,18 @@ The bar is one row above the History list, under the History heading. It is a re
 | `waiting-good` | `WAIT_GOOD` | Stop |
 | `waiting-bad` | `WAIT_BAD` | Stop |
 | `waiting-both` | `WAIT_BOTH` | Stop |
-| `testing` | `TESTING`; with `mergeBase`: `MERGE_BASE` after it | Good, Bad, Skip, Check out next commit, Show bisect range only, Stop. With `headMarked`: `HEAD_MARKED`, and Good, Bad, and Skip are unavailable with `already-marked`. |
+| `testing` | `TESTING`; with `mergeBase`: `MERGE_BASE` after it | Good, Bad, Skip, Check out next commit, Stop. With `headMarked`: `HEAD_MARKED`, and Good, Bad, and Skip are unavailable with `already-marked`. |
 | `result` | `RESULT` | Select commit, Stop |
-| `only-skipped` | `ONLY_SKIPPED` | Show bisect range only, Stop |
+| `only-skipped` | `ONLY_SKIPPED` | Stop |
 | `unsupported` | `UNSUPPORTED` with the reason text | Stop |
 | `inconsistent` | `INCONSISTENT` | Stop |
 | `unknown` | `UNKNOWN` | Refresh, Stop |
 
 - Loading: the bar keeps its last text and shows a busy mark. A running mutation makes every control unavailable except the 001 Cancel in the status bar.
+- User decision 2026-12-11: "Show bisect range only" is dropped from the `testing` and `only-skipped` rows.
+- User decision 2026-12-11: the bar can wrap to two rows at 225% text scale or in a narrow pane. At 100% text scale in a normal pane, it stays one row.
 - Mockup needed: board B1 (bar in each state, both themes, compact and comfortable), board B2 (commit menu with the Bisect group, both fact values), board B3 (start confirmation and Stop dialog), board B4 (History labels and the range filter).
+- Mockup approved by the user 2026-12-11 (local scratch mockup, B1 to B4, U-6). The B4 range-filter part is dropped.
 
 ### D7 Commit menu (spec FR-010, FR-011, FR-013, FR-015)
 
@@ -132,7 +137,7 @@ The bar is one row above the History list, under the History heading. It is a re
 ### D8 Dialogs
 
 - Start confirmation: a popover anchored to the menu row, as 010 Check out does. Cancel has the first focus.
-- Stop dialog: modal, because Stop removes Git state (constitution I). Radio group with the two choices, Cancel first focus, the action button "Stop bisect".
+- Stop dialog: modal, because Stop removes Git state (constitution I). Radio group with the two choices, Cancel first focus, the action button "Stop bisect". User decision 2026-12-11: "Stop bisect" is a normal button, not a danger (red) button.
 
 ### D9 Cancel and interruption (spec FR-007, US4)
 
@@ -156,28 +161,37 @@ ASD-STE100. Mockup review can change them.
 - Start confirmation: title "Start bisect?". Body "Git checks out commits to test. Your branches do not change. Use Stop bisect to return." Buttons "Start bisect", "Cancel".
 - Bar: `WAIT_GOOD` "Bisect: mark a good commit.", `WAIT_BAD` "Bisect: mark a bad commit.", `WAIT_BOTH` "Bisect: mark a bad commit and a good commit.", `TESTING` "Bisect: test the current commit <short ID>. <n> commits left." ("1 commit left"), `HEAD_MARKED` "Git did not check out the next commit.", `MERGE_BASE` "Git tests a merge base first: <short ID>.", `RESULT` "First bad commit: <short ID> <subject>", `ONLY_SKIPPED` "Bisect cannot find one commit. The first bad commit is one of <n> commits.", `UNSUPPORTED` "Continue this bisect in a terminal. Reason: <reason>.", `INCONSISTENT` "The bisect marks do not agree. A good commit can be newer than the bad commit. Stop the bisect.", `UNKNOWN` "Arbareto cannot read the bisect state."
 - Unsupported reasons: `too-many-marks` "it has too many good marks for Arbareto", `custom-terms` "it uses other terms than good and bad", `path-filter` "it uses a path filter", `first-parent` "it follows first parents only", `no-checkout` "it does not check out commits", `reset-when-found` "it stops by itself when it finds the commit".
-- Buttons: "Good", "Bad", "Skip", "Check out next commit", "Show bisect range only", "Select commit", "Refresh", "Stop bisect…". Tooltips: Good "Mark the current commit as good.", Bad "Mark the current commit as bad.", Skip "Skip the current commit. Git selects another commit."
+- Buttons: "Good", "Bad", "Skip", "Check out next commit", "Select commit", "Refresh", "Stop bisect…". Tooltips: Good "Mark the current commit as good.", Bad "Mark the current commit as bad.", Skip "Skip the current commit. Git selects another commit."
 - Stop dialog: title "Stop bisect?". Body "Git removes the bisect marks and the bisect log." Choices "Return to the start" with "Git checks out the branch or commit where the bisect started.", and "Stay at the current commit". Buttons "Stop bisect", "Cancel".
-- Labels: "bad", "good", "skip". Accessible names "Bisect mark: bad", "Bisect mark: good", "Bisect mark: skipped". Commit details list them as "bisect mark: bad", "bisect mark: good", and "bisect mark: skipped".
-- Outcomes: `OUTCOME_MARKED` "Marked <short ID> as <mark>.", `OUTCOME_STARTED` "Bisect started.", `OUTCOME_STOPPED` "Bisect stopped.", `OUTCOME_FAILED` "Git stopped. See the output.", `OUTCOME_CANCELED` "Canceled. The marks and HEAD show the current state."
+- Labels: "bad", "good", "skip". Accessible names "Bisect mark: bad", "Bisect mark: good", "Bisect mark: skipped". Commit details list them as "bisect mark: bad", "bisect mark: good", and "bisect mark: skipped". Colors: see D5 (user decision 2026-12-11).
+- Outcomes: `OUTCOME_MARKED` "Marked <short ID> as <mark>." with `<mark>` "bad", "good", or "skipped" (user decision 2026-12-11: "Marked <short ID> as skipped."), `OUTCOME_STARTED` "Bisect started.", `OUTCOME_STOPPED` "Bisect stopped.", `OUTCOME_FAILED` "Git stopped. See the output.", `OUTCOME_CANCELED` "Canceled. The marks and HEAD show the current state."
 - Announcements: the bar text of the new state, once per change.
+- Dropped by user decision 2026-12-11: the button "Show bisect range only" and the reason `range-unavailable`.
+- Texts with no wording (2026-12-11): the approved mockup marks six places "TEXT NEEDS APPROVAL" but draws no words for them. Each needs a wording and a user approval before T062: `BUSY` (accessible name of the busy mark, B1), `running` (reason for the unavailable controls during a running step, B1), `dirty-tree` (reason for the marks, Next, and the start items, B1 and B2; no single 004 text exists), `refreshing` (reason for the start items while the state is unknown or refreshing, FR-015, B2), `OPERATION_IN_PROGRESS` (reason for every bisect item, B2), `stop-dirty-tree` (reason for the unavailable "Return to the start", B3).
 
 ## Budgets
 
 - SC-007: mark to updated bar median at most 1 s; `readBisect` median at most 150 ms. Fixture M, packaged build, 10 warm runs and 1 warm-up run. A miss stays a failure. Approved by the user 2026-12-11.
 
-## User decisions (U-6 open)
+## User decisions
 
 - U-1 to U-5: spec Clarifications Q1 to Q5, defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11.
 - User decision 2026-12-11: approved as stated: U-1, U-2, U-3, U-4, U-5.
 - User decision 2026-12-11: approved as stated: SC-007 budgets.
 - U-6: the mockup boards B1 to B4 need one batched user review. Task T005 gates all UI tasks.
+- User decision 2026-12-11: U-6 approved as recommended: the mockup boards B1 to B4 (local scratch mockup) with their texts as drawn, and these answers:
+  1. Drop "Show bisect range only". The 002 History page reader cannot filter to the range (spec FR-021, D5, D6).
+  2. The bar can wrap to two rows at 225% text scale or in a narrow pane. It stays one row at normal size (D6, spec FR-041).
+  3. The bisect labels get colors next to the text and the icon: bad the removed red, good the added green, skip grey dashed. Forced colors have a fallback (D5, spec FR-022).
+  4. The skip outcome reads "Marked <short ID> as skipped." (D11).
+  5. "Stop bisect" is not a danger (red) button (D8).
+- Open after U-6: six texts have keys but no wording (D11 "Texts with no wording").
 
 ## Left out (smallest design)
 
 - No steps estimate ("roughly N steps"). Git prints it as text only.
 - No bisect log view, no replay, no skip of a range, no `bisect run`.
-- No View menu item for the range filter. The bar holds the toggle.
+- No History filter to the bisect range (dropped by user decision 2026-12-11).
 - No support for terminal sessions of other shapes. Stop only.
 
 ## Phases
@@ -195,7 +209,7 @@ ASD-STE100. Mockup review can change them.
 
 ### Risks
 
-- R-1: the 002 paging rule may not accept excluded start points (research O-1). Fallback is a typed refusal, not a guess. Result: the rule does not accept them, so scope `bisect` refuses with `range-unavailable`.
+- R-1: the 002 paging rule may not accept excluded start points (research O-1). Fallback is a typed refusal, not a guess. Result: the rule does not accept them, so scope `bisect` refuses with `range-unavailable`. Closed by user decision 2026-12-11: the scope is dropped.
 - R-2: features 017, 019, and 023 also add commit menu items. The group order can conflict. The merge of the later feature resolves it.
 - R-4: `BISECT_ANCESTORS_OK` and the session-shape files are Git source facts (research G3, G4). A Git change can move them. Probes T010 and T011 run on each supported Git version.
 - R-3: Git 2.56 `branch -d` reports a branch that a bisect uses. The 004 and 011 delete flows decide by exit code and fresh reads, so no change is expected. T012 checks it.

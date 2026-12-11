@@ -59,10 +59,10 @@ Bound of each review (spec FR-004): HEAD, operation state, bisect fact, the sort
 ## §5 History labels
 
 - Label kinds `bisect-bad`, `bisect-good`, `bisect-skip` join the 002 label kinds. A label adds no start point.
-- View scope `bisect` joins `all` and `current`: start points `[bad]`, excluded points `good`.
+- View scope `bisect` joins `all` and `current`: start points `[bad]`, excluded points `good`. Dropped by user decision 2026-12-11: no scope `bisect` (spec FR-021).
 
 ## §6 Errors
 
-- New code `UNSUPPORTED_BISECT` (category repositoryState). Reasons: the five shape reasons of §2, `inconsistent`, `unknown`, `range-unavailable`, `too-many-marks`.
+- New code `UNSUPPORTED_BISECT` (category repositoryState). Reasons: the five shape reasons of §2, `inconsistent`, `unknown`, `range-unavailable`, `too-many-marks`. Dropped by user decision 2026-12-11: `range-unavailable` (spec FR-021).
 - New `STALE_REVIEW` reason `bisect-changed`.
 - Review refusal reasons (Δ9 style): `already-marked`, `needs-both-marks`, `not-markable`, `not-testing`, `bisect-active`, `no-bisect`, `dirty-tree` (004), `unborn`.

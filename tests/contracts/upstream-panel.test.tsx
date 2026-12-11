@@ -136,6 +136,7 @@ describe("Upstream panel (T033, FR-040 to FR-046)", () => {
     expect(remove.hasAttribute("disabled") || remove.getAttribute("aria-disabled") === "true").toBe(true);
     expect(reasonOf(remove)).toBe(G50d);
     expect(button(SET).getAttribute("aria-describedby")).toBeNull();
+    expect(button("Close upstream panel")).toBeDefined();
   });
 
   test("an upstream set: the values show before a click, the row is marked, and Set upstream runs after an equal review (FR-043, FR-045)", async () => {
@@ -151,7 +152,7 @@ describe("Upstream panel (T033, FR-040 to FR-046)", () => {
     expect(double.of("runWorkbench")[0]!.args[1]).toEqual({ workbenchToken: TOKEN, start: true });
     await answer(double.pending("runWorkbench"), ran("set-upstream", "refs/remotes/origin/main"));
     expect(ops.at(-1)!.outcome).toBe(G52);
-    expect(ops.at(-1)!.texts).toEqual(["Set upstream", "Set upstream", "Set upstream details"]);
+    expect(ops.at(-1)!.texts).toEqual(["Set upstream", "Setting upstream", "Set upstream details"]);
     expect(closed).toEqual([1]);
   });
 
@@ -164,6 +165,7 @@ describe("Upstream panel (T033, FR-040 to FR-046)", () => {
     await answer(double.pending("reviewWorkbench"), reviewed("unset-upstream", { upstream: "", remote: "old-remote", merge: "refs/heads/feature/login", remoteMissing: true, chosen: null }, true));
     await answer(double.pending("runWorkbench"), ran("unset-upstream", ""));
     expect(ops.at(-1)!.outcome).toBe(G53);
+    expect(ops.at(-1)!.texts).toEqual(["Remove upstream", "Removing upstream", "Remove upstream details"]);
     expect(closed).toEqual([1]);
   });
 

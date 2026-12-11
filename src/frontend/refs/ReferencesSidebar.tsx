@@ -294,8 +294,8 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     const element = elements.current.get(row.node.key);
     if (element !== undefined) onBranchAction!(row.node.entry!, action, element, byKey);
   };
-  // Feature 017: a name that is not valid UTF-8 gives no exact `refs/tags/<name>`, so its row has no tag menu.
-  const tagRow = (row: Row) => onTagAction !== undefined && row.kind === "tag" && row.node.entry !== undefined && !row.node.entry.invalidUtf8;
+  // Feature 017 G4b: a tag name that is not valid UTF-8 opens the tag menu with every item unavailable.
+  const tagRow = (row: Row) => onTagAction !== undefined && row.kind === "tag" && row.node.entry !== undefined;
   const tagAction = (row: Row, action: "menu" | "delete", byKey = false) => {
     const element = elements.current.get(row.node.key);
     if (element !== undefined) onTagAction!(row.node.entry!, action, element, byKey);

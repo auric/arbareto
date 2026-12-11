@@ -11,7 +11,7 @@ import { RUNNING_REASON } from "../components/running-tooltip";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
-import { MERGED, OUTCOME, refusalText, T, UPSTREAM } from "./texts";
+import { OUTCOME, refusalText, T, UPSTREAM } from "./texts";
 
 // Feature 017 spec FR-040 to FR-046, plan.md D6 and D12 (G30, G50 to G55, G50a to G50e, G51a, G54a), data-model §4, board B2.
 
@@ -134,8 +134,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     }
     const token = again.token;
     const label = action === "set-upstream" ? UPSTREAM.set : UPSTREAM.remove;
-    // 003 plan.md D12 form of a name without its own running verb: the name is the running text.
-    const texts: [string, string, string] = [label, label, `${label} details`];
+    const texts: [string, string, string] = [label, action === "set-upstream" ? UPSTREAM.setting : UPSTREAM.removing, `${label} details`];
     // Spec FR-045: the fresh `%(upstream)` read of the result decides the outcome text.
     const outcomeOf = (response: BridgeResponse) => {
       const r = isObject(response.result) ? response.result : {};
@@ -168,7 +167,7 @@ export function UpstreamPanel(props: UpstreamPanelProps) {
     <DockedPanel
       title={UPSTREAM.title(name)}
       icon={CloudIcon}
-      closeLabel={MERGED.close}
+      closeLabel={UPSTREAM.close}
       primary={{ label: UPSTREAM.set, reason: setReason, quiet, onRun: () => void apply("set-upstream") }}
       secondary={{ label: UPSTREAM.remove, reason: removeReason, quiet, onRun: () => void apply("unset-upstream") }}
       opener={opener}

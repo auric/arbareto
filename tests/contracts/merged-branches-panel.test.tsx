@@ -144,7 +144,8 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     expect(reasonOf(boxes()[5]!)).toBe(WORKTREE);
     // Keyboard first: one Tab stop for the list.
     expect(boxes().map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
-    expect(buttons("Close")).toHaveLength(2);
+    expect(buttons("Close")).toHaveLength(1);
+    expect(buttons("Close merged branches panel")).toHaveLength(1);
   });
 
   test("no checked row: Delete is unavailable with G33a (FR-034)", async () => {
@@ -192,6 +193,7 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     expect(ops.at(-1)!.running).toBe("Deleting branches: 2 of 4");
     await answer(run, ran("succeeded", CHECKED, null, []));
     expect(ops.at(-1)!.outcome).toBe("Deleted 4 branches.");
+    expect(ops.at(-1)!.texts).toEqual(["Delete branches", "Deleting branches", "Delete branches details"]);
     expect(text(panel())).toContain("Deleted 4 branches.");
   });
 
@@ -215,7 +217,7 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
   test("a stop at a failed branch states G35 and lists Deleted, Failed, and Untouched (FR-036, G34b)", async () => {
     const { double } = await confirmRun(ROWS, CHECKED);
     await answer(double.pending("runWorkbench"), ran("failed-with-effects", [CHECKED[0]!], { ref: CHECKED[1]!, reason: "moved" }, CHECKED.slice(2)));
-    expect(text(panel())).toContain("Stopped at fix/typo-readme: moved. 2 branches stay.");
+    expect(text(panel())).toContain("Stopped at fix/typo-readme: it moved after the review. 2 branches stay.");
     const lists = [...panel().querySelectorAll("section")].map((s) => [text(s.querySelector("h3")!), ...[...s.querySelectorAll("li")].map((li) => text(li))]);
     expect(lists).toEqual([["Deleted", "feature/login-form"], ["Failed", "fix/typo-readme"], ["Untouched", "chore/deps", "feature/search"]]);
   });
@@ -223,7 +225,7 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
   test("a stop with one untouched branch takes the singular form", async () => {
     const { double } = await confirmRun(ROWS, CHECKED.slice(0, 3));
     await answer(double.pending("runWorkbench"), ran("failed-with-effects", [CHECKED[0]!], { ref: CHECKED[1]!, reason: "step-failed" }, [CHECKED[2]!]));
-    expect(text(panel())).toContain("Stopped at fix/typo-readme: step-failed. 1 branch stays.");
+    expect(text(panel())).toContain("Stopped at fix/typo-readme: Git could not delete it. 1 branch stays.");
   });
 
   test("Cancel in the status bar gives G35a from the fresh lists, with no rollback claim (FR-039)", async () => {

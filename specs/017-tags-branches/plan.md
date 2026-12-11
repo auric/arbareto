@@ -184,10 +184,11 @@ tests/
 ### D9 Trust, shell, and network
 
 - Classes: `delete-tag` and `delete-merged-branches` use `workbench`. `push-tag` and `delete-remote-tag` use `sync`. Set and remove upstream ask for no trust (research R4, probe P2).
-- `TRUST_ACTIONS` gains `tag-delete`, `tag-push`, and `branch-delete-merged`. The Rust `action_sentence` gains the matching sentences of D12.
+- ~~`TRUST_ACTIONS` gains `tag-delete`, `tag-push`, and `branch-delete-merged`. The Rust `action_sentence` gains the matching sentences of D12.~~ Struck 2026-12-12 (user decision): `TRUST_ACTIONS` gains no name. See the note below.
 - `close.rs` `Mutation` gains the six new action names. `schema.rs` gains the started actions and progress phases.
 - Technical default 2026-12-11 (main session, T009): D12 has no mutation names. The close prompt uses the approved D12 texts: "Delete tag" (G8a), "Push tag" (G1), "Delete tag on remote" (G3), "Delete branches" (G33d), "Set upstream" and "Remove upstream" (G51a). G1 and G3 lose the ellipsis, as 011 X1 did for "Delete remote branch".
 - Contract gap 2026-12-11 (T009): D12 has no trust sentence for `tag-delete`, `tag-push`, or `branch-delete-merged`. `TRUST_ACTIONS` does not hold these names. `action_sentence` gains no text until the user approves the sentences.
+- Closed 2026-12-12 (user decision, text pack 3 item 2.7): the actions reuse the existing trust actions. `push-tag` and `delete-remote-tag` ask with `push`: "Git runs them when you push." `delete-merged-branches` asks with `branch`: "Git runs them when you create, rename, or delete a branch." `delete-tag` asks with `tag`. The `tag` sentence becomes "Git runs them when you create or delete a tag." (approved 2026-12-12). The 010 Create tag prompt shows the same sentence.
 - Network use: only the push step of D3 and D4 and the follow-up check of D4 (003 FR-041).
 
 ### D10 Budgets (constitution VII)
@@ -217,6 +218,8 @@ All texts follow ASD-STE100. `<x>` is a value.
 
 Note 2026-12-11 (user decision, late batch): the user approved the mockup boards B1 to B4 with every proposed text. Rows tagged "(approved 2026-12-11)" come from that review. A text with a count of 1 uses the singular form, for example "1 branch stays." (approved 2026-12-11).
 
+Note 2026-12-12 (user decision): the user approved text pack 3 section 2 as drafted. Rows tagged "(approved 2026-12-12)" come from that review. A status bar run uses the house triple: name, "-ing" running text, and "<name> details".
+
 | ID | Text |
 |---|---|
 | G1 | Push tag… |
@@ -224,12 +227,18 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G3 | Delete tag on remote… |
 | G4 | Copy tag name |
 | G4a | Actions for tag <name> (tag menu accessible name) (approved 2026-12-11) |
+| G4b | The tag name is not valid UTF-8, so Arbareto cannot use it. (reason of every tag menu item and of Del for such a tag; the menu opens) (approved 2026-12-12) Note 2026-12-12: G4 is also unavailable for such a tag, because the name has no exact UTF-8 text to copy. |
 | G5 | Delete tag <name>? |
 | G6 | The tag points to <oid>, commit <short> "<subject>". |
 | G6a | The tag points to <oid>, a tree. It points to no commit. (approved 2026-12-11) |
-| G7 | <n> commits are only in this tag. Git cannot find them after the delete. / No commit is lost. |
+| G6b | The tag points to <oid>, a blob. It points to no commit. (approved 2026-12-12) |
+| G6c | The tag points to <oid>, a tag object. It points to no commit. (annotated tag with no commit) (approved 2026-12-12) |
+| G6d | The tag points to <oid>, commit <short>. (commit without a subject) (approved 2026-12-12) |
+| G7 | <n> commits are only in this tag. Git cannot find them after the delete. / No commit is lost. Count of 1: "1 commit is only in this tag. Git cannot find it after the delete." (approved 2026-12-12) |
 | G8 | The tag message is lost. The remote keeps its copy of the tag. / The remote keeps its copy of the tag. |
 | G8a | Delete tag (danger button) |
+| G8b | Delete tag / Deleting tag / Delete tag details (status bar name, running text, and details heading) (approved 2026-12-12) |
+| G8c | Deleting tag <name>… (running line) (approved 2026-12-12) |
 | G9 | Deleted tag <name>. |
 | G10 | The tag changed after the review. Git deleted nothing. |
 | G11 | Push tag <name> to |
@@ -237,23 +246,29 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G13 | Select a remote. |
 | G13a | Push (button) |
 | G13b | <remote> is a mirror remote. Arbareto does not push one tag to it. (approved 2026-12-11) |
-| G13c | <remote> has several push URLs. Arbareto does not push one tag to it. (approved 2026-12-11) Note 2026-12-11 (user decision): the user approved these exact words under the "same form" approval. |
+| G13c | <remote> does not have exactly one push URL. Arbareto does not push one tag to it. (approved 2026-12-12) Note 2026-12-12 (user decision): this text replaces "<remote> has several push URLs. …" (approved 2026-12-11). The 011 reason `push-urls` covers zero and several push URLs. |
 | G13d | <remote> uses a remote helper. Arbareto does not push one tag to it. (approved 2026-12-11) Note 2026-12-11 (user decision): the user approved these exact words under the "same form" approval. |
+| G13e | This repository has no remotes. Add a remote first. (`SYNC_UNAVAILABLE` `no-remotes`) (approved 2026-12-12) |
+| G13f | This remote no longer exists. Select a remote. (`SYNC_UNAVAILABLE` `no-remote-choice`) (approved 2026-12-12) |
 | G14 | Pushed tag <name> to <remote>. |
+| G14a | Pushing tag <name> to <remote>… (running line) (approved 2026-12-12) |
 | G15 | <remote> already has this tag. |
 | G16 | <remote> refused the tag. Git output: |
 | G17 | Stopped. The remote can hold the change. Fetch to check. |
 | G21 | Delete tag <name> on <remote>? |
 | G21a | Delete tag <name> on a remote? (title with no chosen remote) (approved 2026-12-11) |
+| G21b | Delete on remote is not available. The fetch settings of <remote> map this tag to a local ref. Use a terminal. (`SYNC_UNAVAILABLE` `tag-fetch-refspec`) (approved 2026-12-12) |
 | G22 | Git deletes the remote tag only when it points to <oid>. The local tag stays. |
 | G23 | Delete on remote (danger button) |
 | G24 | Deleted tag <name> on <remote>. |
+| G24a | Deleting tag <name> on <remote>… (running line) (approved 2026-12-12) |
 | G25 | <remote> has no tag <name>. |
 | G26 | The remote tag points to another object. Git deleted nothing. |
 | G27 | <remote> refused the delete. Git output: |
 | G20 | Delete branches merged into <branch>… |
 | G31 | Branches merged into <branch> |
 | G31a | Delete… (panel button) / Close (panel button) (approved 2026-12-11) |
+| G31c | Close merged branches panel (panel head close button) (approved 2026-12-12) |
 | G31b | Reading merged branches… (approved 2026-12-11) |
 | G32 | Default branch of <remote>. Not checked. |
 | G33 | Delete <n> branches? |
@@ -264,8 +279,9 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G33c | More than 1,000 branches are merged. Delete some in Git first. |
 | G34 | Deleted <n> branches. |
 | G34a | Deleting branches: <i> of <n> (approved 2026-12-11) |
+| G34c | Delete branches / Deleting branches / Delete branches details (status bar name, running text, and details heading; G34a replaces the running text when counters exist) (approved 2026-12-12) |
 | G34b | Deleted / Failed / Untouched (outcome headings) (approved 2026-12-11) |
-| G35 | Stopped at <branch>: <reason>. <m> branches stay. |
+| G35 | Stopped at <branch>: <reason>. <m> branches stay. `<reason>` for `moved`: "it moved after the review"; for `step-failed`: "Git could not delete it" (approved 2026-12-12) |
 | G36 | <branch> moved after the review. Git deleted nothing. |
 | G35a | Stopped. Git deleted <n> branches. <m> branches stay. (Cancel result, spec FR-039) (approved 2026-12-11) |
 | G30 | Set upstream… |
@@ -275,12 +291,15 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G50c | Filter remote-tracking branches (filter placeholder and name) (approved 2026-12-11) |
 | G50d | <branch> has no upstream. (approved 2026-12-11) |
 | G50e | Reading the upstream of <branch>… (approved 2026-12-11) |
+| G50f | Close upstream panel (panel head close button) (approved 2026-12-12) |
 | G51 | Git writes branch.<branch>.remote and branch.<branch>.merge. |
 | G51a | Set upstream (button) / Remove upstream (button) |
+| G51b | Set upstream / Setting upstream / Set upstream details; Remove upstream / Removing upstream / Remove upstream details (status bar triples) (approved 2026-12-12) |
 | G52 | <branch> now tracks <upstream>. |
 | G53 | <branch> has no upstream now. |
 | G54 | The upstream changed after the review. Nothing changed. |
 | G55 | No remote-tracking branch. Fetch first. |
+| G55a | Select a remote-tracking branch. (Set upstream reason: the list has rows and no row is selected) (approved 2026-12-12) Note 2026-12-12 (T009 follow-up): the panel always selects a row when the list has rows, so no state shows G55a. The code does not use it. |
 | G54a | A Git config file outside this repository sets the upstream of <branch>. Arbareto changes only the repository config file. Change the upstream in that file. (`config-in-include`) (approved 2026-12-11) |
 | G40 | Cherry-pick <n> commits… |
 | G41 | Copy commit IDs |
@@ -297,6 +316,9 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G47a | Skip leaves the current commit out. Git goes on with the next commit. (Skip tooltip) (approved 2026-12-11) |
 | G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
 | G49 | More than 100 commits are selected. |
+| G57 | The review expired. Arbareto changed nothing. Select <action> again. (`UNKNOWN_TARGET` of a run: the service does not hold the review token; `<action>` is Delete tag, Push tag, or Delete tag on remote) (approved 2026-12-12) Note 2026-12-12: an open review can also give `UNKNOWN_TARGET` for other causes, so a review refusal keeps the coded form. |
+| G58 | This action runs programs of this repository. Trust the repository first with the trust chip in the status bar. (declined trust ask of a tag action; reused from `integrate/texts.ts`) (approved 2026-12-12) |
+| G59 | Git printed more remote settings than Arbareto reads. Use Git in a terminal. (`OUTPUT_LIMIT`) (approved 2026-12-12) Contract gap 2026-12-12: the trust listing and `git remote` also give `OUTPUT_LIMIT` with no reason. The code cannot tell the remote-settings reads from them, so it keeps the coded form. |
 | G56 | A Git operation is running. Its progress and Cancel are in the status bar. (reason while another Git action runs) (approved 2026-12-11) Note 2026-12-11 (user decision): G56 is the existing app text `RUNNING_REASON` in src/frontend/components/running-tooltip.tsx. The review quoted "Another Git action runs. Wait until it ends.", a text the app does not have. The 2026-12-11 open choice is closed. |
 
 ### D13 Mockup boards (arbareto-ux skill §4, "mockup needed")
@@ -305,6 +327,7 @@ Static HTML, marked sample data only. One batched user review. Each board shows 
 
 Approved 2026-12-11 (user decision, late batch): the user approved boards B1 to B4 of the local scratch mockup as recommended, with every proposed text (D12) and every recommended answer (D4, D5, D8, D12). research.md "Mockup review (T002)" holds the record.
 
+- Note 2026-12-12 (user decision, text pack 3 item 2.8.7): tag action outcomes stay in the status bar with their details and output, as for every other run. The code does not follow the Notices band of board B1.
 - **B1 Tag menu and tag dialogs**: tag menu on a sidebar row and on a History label; Delete tag dialog for an annotated tag with lost commits, a lightweight tag, and a tag of a tree; Push tag popover with a preselected remote, with no preselection, refused, and already present; Delete tag on remote dialog and its three outcomes.
 - **B2 Upstream panel**: no upstream, an upstream set, a missing remote, the stale state, and an empty remote-tracking list.
 - **B3 Merged branches panel**: checked rows, a default-branch row unchecked with its note, a worktree row unavailable, no merged branch, the limit, the confirmation, and a partial outcome.

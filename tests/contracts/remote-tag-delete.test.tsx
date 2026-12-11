@@ -39,6 +39,8 @@ const G24 = "Deleted tag v1.0 on origin.";
 const G25 = "origin has no tag v1.0.";
 const G26 = "The remote tag points to another object. Git deleted nothing.";
 const G27 = "origin refused the delete. Git output:";
+const G21b = "Delete on remote is not available. The fetch settings of backup map this tag to a local ref. Use a terminal.";
+const G57 = "The review expired. Arbareto changed nothing. Select Delete tag on remote again.";
 
 const title = (dialog: HTMLElement) => text(document.getElementById(dialog.getAttribute("aria-labelledby")!)!);
 const radios = () => [...alertDialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
@@ -105,6 +107,14 @@ describe("017 T025 Delete tag on remote confirmation (FR-020, FR-024, plan D4)",
     expect(confirmButton().getAttribute("aria-disabled")).toBe("true");
   });
 
+  test("a fetch refspec that maps the remote tag refuses the picked remote with G21b (FR-023)", async () => {
+    const double = await opened(["origin", "backup"], null);
+    await click(radios()[1]!);
+    await answer(double.pending("reviewSync"), syncRefused("SYNC_UNAVAILABLE", { reason: "tag-fetch-refspec" }));
+    expect(reasonText()).toBe(G21b);
+    expect(confirmButton().getAttribute("aria-disabled")).toBe("true");
+  });
+
   test("a new pick after a reviewed remote makes G23 unavailable at once, and a click starts no delete", async () => {
     const double = await opened();
     await answer(double.pending("reviewSync"), remoteReviewed("delete-remote-tag", "origin"));
@@ -128,7 +138,7 @@ describe("017 T025 Delete tag on remote run and outcomes (FR-022, FR-025, G17, G
     const { run } = await confirmed();
     expect(run.args[1]).toEqual({ syncReviewToken: SYNC_TOKEN, start: true });
     expect(alertDialog()).toBeNull();
-    expect(text(footer())).toContain("Delete tag on remote");
+    expect(text(footer())).toContain("Deleting tag v1.0 on origin…");
   });
 
   test.each([
@@ -138,6 +148,7 @@ describe("017 T025 Delete tag on remote run and outcomes (FR-022, FR-025, G17, G
     ["a refusal without a checked cause gives G27", syncEnded("delete-remote-tag", "failed", { push: push("rejected", true, "! :refs/tags/v1.0 [rejected]"), reason: "rejected" }, "PUSH_REJECTED"), G27],
     ["a remote rejection gives G27", syncEnded("delete-remote-tag", "failed", { push: push("remote-rejected", true), reason: "remote-rejected" }, "PUSH_REJECTED"), G27],
     ["Cancel gives G17, never a rollback", syncEnded("delete-remote-tag", "canceled", { push: push("none", true) }), G17],
+    ["a token that the service does not hold gives G57", { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" }, G57],
   ])("%s", async (_, response, expected) => {
     const { run } = await confirmed();
     await answer(run, response);

@@ -68,7 +68,7 @@ const ref = (kind: RefEntry["kind"], name: string, fields: Partial<RefEntry> = {
 });
 const REFS: RefsResult = {
   generation: 1,
-  refs: [ref("branch", "main"), ref("tag", "v1.0", { objectId: B, objectType: "tag", peeledId: A, peeledType: "commit" }), ref("tag", "v2.0")],
+  refs: [ref("branch", "main"), ref("tag", "v1.0", { objectId: B, objectType: "tag", peeledId: A, peeledType: "commit" }), ref("tag", "v2.0"), ref("tag", "v3.0", { invalidUtf8: true })],
   current: { name: "main", objectId: A },
   refsDigest: "0".repeat(64),
   completeness: { state: "complete" },
@@ -196,6 +196,31 @@ describe("017 T010 tag menu", () => {
     await act(async () => tag.focus());
     await keyDown(tag, { key: "Delete" });
     expect(notices).toEqual([G56]);
+    expect(actions).toEqual([]);
+  });
+
+  test("a tag name that is not valid UTF-8 opens the menu with G1 to G4 unavailable with G4b in view, and Del gives G4b in the status bar", async () => {
+    const G4b = "The tag name is not valid UTF-8, so Arbareto cannot use it.";
+    const { host, actions, notices } = await mount();
+    const tag = row(host, "v3.0,");
+    expect(tag.getAttribute("aria-haspopup")).toBe("menu");
+    await act(async () => tag.focus());
+    await keyDown(tag, { key: "F10", shiftKey: true });
+    expect(items().map(label)).toEqual([G1, G2, G3, G4]);
+    for (const item of items()) {
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(describedText(item)).toBe(G4b);
+      expect(item.querySelector<HTMLElement>('[data-slot="menu-reason"]')!.hidden).toBe(false);
+    }
+    written.length = 0;
+    await act(async () => items()[3]!.click());
+    await settle();
+    expect(written).toEqual([]);
+    expect(actions).toEqual([]);
+    await keyDown(document.activeElement as HTMLElement, { key: "Escape" });
+    await act(async () => tag.focus());
+    await keyDown(tag, { key: "Delete" });
+    expect(notices).toEqual([G4b]);
     expect(actions).toEqual([]);
   });
 

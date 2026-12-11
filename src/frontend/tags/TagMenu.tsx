@@ -16,6 +16,7 @@ export const TAG_TEXTS = {
   deleteRemote: "Delete tag on remote…",
   copy: "Copy tag name",
   menu: (name: string) => `Actions for tag ${name}`,
+  invalidUtf8: "The tag name is not valid UTF-8, so Arbareto cannot use it.",
 } as const;
 
 /** G1, G2, and G3. */
@@ -36,25 +37,28 @@ export function useTagMenu({ running, onAction, onNotice }: TagMenuProps) {
   // Base UI returns the menu focus after the next dialog or popover took it, so G1 to G3 keep the focus where they put it.
   const handoff = useRef(false);
   const copy = useCopy();
-  const reason = running ? RUNNING_REASON : null;
+  // G4b: a name that is not valid UTF-8 gives no exact `refs/tags/<name>`, so every item is unavailable.
+  const reasonOf = (entry: RefEntry) => (entry.invalidUtf8 ? TAG_TEXTS.invalidUtf8 : running ? RUNNING_REASON : null);
 
   function onTag(entry: RefEntry, action: "menu" | "delete", anchor: HTMLElement, byKey = false) {
     if (action === "menu") {
       handoff.current = false;
       return setMenu({ entry, anchor, byKey });
     }
+    const reason = reasonOf(entry);
     if (reason !== null) return onNotice(reason);
     onAction(entry, "delete", anchor);
   }
 
   if (menu === null) return { onTag, menu: null };
   const { entry, anchor, byKey } = menu;
+  const reason = reasonOf(entry);
   const item = (label: string, action: TagAction, icon: ActionItem["icon"], danger = false): ActionItem => ({
     label,
     icon,
     keys: action === "delete" ? { aria: "Delete", text: "Del" } : undefined,
     reason,
-    running: reason !== null,
+    running: reason === RUNNING_REASON,
     danger,
     onSelect: () => {
       handoff.current = true;
@@ -62,10 +66,10 @@ export function useTagMenu({ running, onAction, onNotice }: TagMenuProps) {
       onAction(entry, action, anchor);
     },
   });
-  // Board B1: G1 to G3, a separator, then G4. Spec FR-002: G4 is always available.
+  // Board B1: G1 to G3, a separator, then G4. Spec FR-002: G4 is available for every tag name that is valid UTF-8.
   const groups: ActionItem[][] = [
     [item(TAG_TEXTS.push, "push", Upload04Icon), item(TAG_TEXTS.delete, "delete", Delete02Icon, true), item(TAG_TEXTS.deleteRemote, "deleteRemote", Delete02Icon, true)],
-    [{ label: TAG_TEXTS.copy, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(entry.name)) }],
+    [{ label: TAG_TEXTS.copy, icon: Copy01Icon, reason: entry.invalidUtf8 ? TAG_TEXTS.invalidUtf8 : null, onSelect: () => (setMenu(null), copy(entry.name)) }],
   ];
   return {
     onTag,

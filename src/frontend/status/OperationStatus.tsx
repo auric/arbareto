@@ -13,6 +13,7 @@ import { TextTooltip } from "../components/text-tooltip";
 import { folderName } from "../app/RepositorySwitcher";
 import type { BridgeResponse, createBridge, ProgressEvent } from "../bridge";
 import { Button } from "../components/ui/button";
+import { EXPIRED } from "../history/commit-texts";
 import { branchName } from "../history/HistoryView";
 import { isEditable, type Panel } from "../keyboard/shortcuts";
 import { cn, isObject } from "../lib/utils";
@@ -399,6 +400,9 @@ function syncStepText(op: StatusOperation): string | null {
   if (action === "push" || action === "force-push") return `Pushing to ${remote}…`;
   const names = op.sync?.names;
   if (action === "delete-remote-branch" && names !== undefined) return phase === "sync-delete-local" && names.branch !== null ? `Deleting ${names.branch}…` : `Deleting the remote branch on ${names.remote}…`;
+  const tag = op.sync?.tag;
+  if (action === "push-tag" && tag !== undefined) return TAG_PUSH.running(tag, remote);
+  if (action === "delete-remote-tag" && tag !== undefined) return TAG_REMOTE_DELETE.running(tag, remote);
   return null;
 }
 
@@ -435,6 +439,8 @@ const FLAG_REFUSALS: readonly string[] = ["rejected", "remote-rejected", "remote
 function tagOutcome(action: SyncAction, response: BridgeResponse, outcome: Outcome, tag: string, remote: string): Line | null {
   const line = (lead: string): Line => ({ lead, tail: "" });
   if (response.state === "canceled") return line(TAG_PUSH.stopped);
+  // Feature 017 G57: the service does not hold the review token, for example after a service restart.
+  if (response.code === "UNKNOWN_TARGET") return line(EXPIRED(SYNC_NAMES[action]));
   const status = outcome.push?.status;
   const refused = response.code === "PUSH_REJECTED" ? outcome.reason : undefined;
   if (action === "push-tag") {

@@ -35,8 +35,12 @@ const G12 = "Git pushes only this tag. Branches and other tags stay.";
 const G13 = "Select a remote.";
 const G13a = "Push";
 const G13b = "backup is a mirror remote. Arbareto does not push one tag to it.";
-const G13c = "backup has several push URLs. Arbareto does not push one tag to it.";
+const G13c = "backup does not have exactly one push URL. Arbareto does not push one tag to it.";
 const G13d = "backup uses a remote helper. Arbareto does not push one tag to it.";
+const G13e = "This repository has no remotes. Add a remote first.";
+const G13f = "This remote no longer exists. Select a remote.";
+const G57 = "The review expired. Arbareto changed nothing. Select Push tag again.";
+const G58 = "This action runs programs of this repository. Trust the repository first with the trust chip in the status bar.";
 const G14 = "Pushed tag v1.0 to origin.";
 const G15 = "origin already has this tag.";
 const G16 = "origin refused the tag. Git output:";
@@ -72,6 +76,9 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     expect(reviews(double, "reviewSync")).toEqual([{ action: "push-tag", ref: "refs/tags/v1.0" }]);
     await answer(double.pending("reviewSync"), { requestId: crypto.randomUUID(), state: "rejected", code: "TRUST_REQUIRED" });
     expect(double.pending("approveTrust")!.args[1]).toEqual({ action: "push" });
+    await answer(double.pending("approveTrust"), { requestId: crypto.randomUUID(), state: "canceled" });
+    expect(popover()).toBeNull();
+    expect(text(footer())).toContain(G58);
   });
 
   test("during a merge, G1 still starts the review (FR-017)", async () => {
@@ -80,12 +87,20 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     expect(reviews(double, "reviewSync")).toEqual([{ action: "push-tag", ref: "refs/tags/v1.0" }]);
   });
 
-  test("a refused open review shows no popover and states the code in the status bar", async () => {
+  test("no remote refuses the open review with G13e and shows no popover", async () => {
     const double = await mountWorkbench(workbench, tagWorld());
     await tagItem("v1.0", G1);
     await answer(double.pending("reviewSync"), syncRefused("SYNC_UNAVAILABLE", { reason: "no-remotes" }));
     expect(popover()).toBeNull();
-    expect(text(footer())).toContain("SYNC_UNAVAILABLE");
+    expect(text(footer())).toContain(G13e);
+  });
+
+  test("a refused open review without a plan text states the code in the status bar", async () => {
+    const double = await mountWorkbench(workbench, tagWorld());
+    await tagItem("v1.0", G1);
+    await answer(double.pending("reviewSync"), { requestId: crypto.randomUUID(), state: "failed", code: "OUTPUT_LIMIT" });
+    expect(popover()).toBeNull();
+    expect(text(footer())).toContain("OUTPUT_LIMIT");
   });
 
   test("the preselected remote is checked and reviewed at once; the popover states G11, G6, and G12, Cancel has the first focus, and Push runs after the token", async () => {
@@ -146,6 +161,7 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
     ["mirror", G13b],
     ["push-urls", G13c],
     ["remote-helper", G13d],
+    ["no-remote-choice", G13f],
   ])("refusal %s gives its plan text, and Push stays unavailable (FR-013)", async (reason, expected) => {
     const double = await opened(["origin", "backup"], null);
     await click(radios()[1]!);
@@ -163,11 +179,11 @@ describe("017 T021 Push tag review (FR-010, FR-012, FR-013, FR-017, plan D3)", (
 });
 
 describe("017 T021 Push tag run and outcomes (FR-014, FR-015, plan D3, G14 to G17)", () => {
-  test("Push starts the reviewed token and closes the popover; the status bar names Push tag", async () => {
+  test("Push starts the reviewed token and closes the popover; the status bar names the tag and the remote", async () => {
     const { run } = await pushed();
     expect(run.args[1]).toEqual({ syncReviewToken: SYNC_TOKEN, start: true });
     expect(popover()).toBeNull();
-    expect(text(footer())).toContain("Push tag");
+    expect(text(footer())).toContain("Pushing tag v1.0 to origin…");
   });
 
   test.each([
@@ -177,6 +193,7 @@ describe("017 T021 Push tag run and outcomes (FR-014, FR-015, plan D3, G14 to G1
     ["a remote rejection gives G16", syncEnded("push-tag", "failed", { push: push("remote-rejected", false), reason: "remote-rejected" }, "PUSH_REJECTED"), G16],
     ["Cancel gives G17", syncEnded("push-tag", "canceled", { push: push("none", false) }), G17],
     ["a failed push without a flag states the code", syncEnded("push-tag", "failed", { push: push("none", false) }, "GIT_FAILED"), "Push tag did not complete: GIT_FAILED"],
+    ["a token that the service does not hold gives G57", { requestId: crypto.randomUUID(), state: "rejected", code: "UNKNOWN_TARGET" }, G57],
   ])("%s", async (_, response, expected) => {
     const { run } = await pushed();
     await answer(run, response);

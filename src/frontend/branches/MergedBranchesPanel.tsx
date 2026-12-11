@@ -77,7 +77,6 @@ function outcomeOf(response: BridgeResponse): Outcome | null {
   const untouched = (r.untouched as string[]).map(short);
   const failed = isObject(r.failed) && typeof r.failed.ref === "string" && typeof r.failed.reason === "string" ? { ref: short(r.failed.ref), reason: r.failed.reason } : null;
   const lists = { deleted, failed: failed === null ? [] : [failed.ref], untouched };
-  // Contract `MergedFailed`: the reason has no D12 text, so the code shows.
   if (failed !== null) return { line: MERGED.stopped(failed.ref, failed.reason, untouched.length), lists };
   // merged-branches.ts `run`: `failed` is null after a Cancel stop or a full run. outcome.ts gives a Cancel stop `canceled` or `failed-with-effects`.
   if (response.state === "canceled" || response.state === "failed-with-effects") return { line: MERGED.canceled(deleted.length, untouched.length), lists };
@@ -167,7 +166,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
     setConfirm(null);
     setRunning(true);
     setOutcome(null);
-    const texts: [string, string, string] = [MERGED.confirm, MERGED.confirm, `${MERGED.confirm} details`];
+    const texts: [string, string, string] = [MERGED.confirm, MERGED.running, `${MERGED.confirm} details`];
     // Each Git step sends its own `branch` event without counters, so the last counted event stays.
     let step: { i: number; n: number } | null = null;
     const response = await trackOperation(
@@ -208,7 +207,7 @@ export function MergedBranchesPanel(props: MergedBranchesPanelProps) {
       <DockedPanel
         title={MERGED.title(name)}
         icon={Delete02Icon}
-        closeLabel={MERGED.close}
+        closeLabel={MERGED.closePanel}
         cancelLabel={MERGED.close}
         primary={{ label: MERGED.open, reason, quiet: running || operationRunning, onRun: () => void open() }}
         opener={opener}

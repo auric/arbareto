@@ -14,7 +14,8 @@ import { RemoteTagDeleteConfirm } from "./RemoteTagDeleteConfirm";
 import { TagDeleteConfirm, type DeleteTagPlan } from "./TagDeleteConfirm";
 import { useTagMenu, type TagAction } from "./TagMenu";
 import { TagPushPopover, type RemotePick } from "./TagPushPopover";
-import { remoteRefusal, TAG_DELETE, type TagTarget } from "./texts";
+import { EXPIRED } from "../history/commit-texts";
+import { remoteRefusal, TAG_DELETE, tagRefusal, type TagTarget } from "./texts";
 
 // Feature 017 spec FR-003 to FR-006, FR-010 to FR-025, plan.md D2 to D4, D9, and D12. The 011 remote branch delete is the pattern.
 
@@ -64,9 +65,10 @@ function deleteReviewedOf(response: BridgeResponse): { token: string; plan: Dele
   const r = response.result;
   return response.state === "succeeded" && isObject(r) && typeof r.workbenchToken === "string" && isObject(r.plan) && isObject(r.plan.tag) && typeof r.plan.onlyHere === "number" ? { token: r.workbenchToken, plan: r.plan as DeleteTagPlan } : null;
 }
-/** Plan.md D2: G9 for a confirmed delete, G10 for `STALE_REVIEW` `tag-changed`. Other results keep the 001 status line. */
+/** Plan.md D2: G9 for a confirmed delete, G10 for `STALE_REVIEW` `tag-changed`, G57 for a token that the service does not hold. Other results keep the 001 status line. */
 function deleteOutcome(response: BridgeResponse, name: string): string | undefined {
   if (response.state === "succeeded") return TAG_DELETE.deleted(name);
+  if (response.code === "UNKNOWN_TARGET") return EXPIRED(TAG_DELETE.button);
   const reason = isObject(response.result) ? response.result.reason : undefined;
   return response.code === "STALE_REVIEW" && reason === "tag-changed" ? TAG_DELETE.changed : undefined;
 }
@@ -111,14 +113,14 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
         const response = await reviewWithTrust(() => bridge.reviewWorkbench(target() ?? t, { action: "delete-tag", ref: tagRef(entry) }), WORKBENCH_TRUST["delete-tag"], askTrust);
         if (mine !== seq.current) return;
         const reviewed = deleteReviewedOf(response);
-        if (reviewed === null) return onNotice(refusalText(response, entry.name));
+        if (reviewed === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
         return setOverlay({ kind: "delete", entry, anchor, ...reviewed });
       }
       const kind = SYNC_ACTIONS[action];
       const response = await sync.review({ action: kind, ref: tagRef(entry) });
       if (response === null || mine !== seq.current) return;
       const choice = choiceOf(response);
-      if (choice === null) return onNotice(refusalText(response, entry.name));
+      if (choice === null) return onNotice(tagRefusal(response) ?? refusalText(response, entry.name));
       // Spec FR-012: a preselected remote is reviewed at once. Without one, no remote is chosen.
       setOverlay({ kind, entry, anchor, pick: { tag: choice.tag, remotes: choice.remotes, remote: null, ready: false, error: null }, plan: null, token: null });
       if (choice.preselected !== null) void pick(kind, entry, choice.preselected);
@@ -133,7 +135,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
     const response = await sync.review({ action: kind, ref: tagRef(entry), remote });
     if (response === null || mine !== seq.current) return;
     const reviewed = syncReviewedOf(response);
-    const error = reviewed === null ? (remoteRefusal(response, remote) ?? refusalText(response, entry.name)) : null;
+    const error = reviewed === null ? (remoteRefusal(response, remote) ?? tagRefusal(response) ?? refusalText(response, entry.name)) : null;
     setOverlay((o) => (chosen(o) && o.pick.remote === remote ? { ...o, pick: { ...o.pick, ready: reviewed !== null, error }, plan: reviewed?.plan ?? null, token: reviewed?.token ?? null } : o));
   }
 
@@ -142,14 +144,15 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
     const t = target();
     if (t === null) return;
     // Plan.md D9: the status bar name is G8a, as the close prompt.
-    const texts: [string, string, string] = [TAG_DELETE.button, TAG_DELETE.button, `${TAG_DELETE.button} details`];
+    const texts: [string, string, string] = [TAG_DELETE.button, TAG_DELETE.running, `${TAG_DELETE.button} details`];
+    const running = TAG_DELETE.runningLine(o.entry.name);
     const response = await trackOperation(
       "runWorkbench",
       undefined,
       (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: o.token, start: true }, onProgress),
       (op) => {
         const outcome = op.response === null ? undefined : deleteOutcome(op.response, o.entry.name);
-        onOperation({ ...op, texts, ...(outcome === undefined ? {} : { outcome }) });
+        onOperation({ ...op, texts, running, ...(outcome === undefined ? {} : { outcome }) });
       },
     );
     workbench.ended("runWorkbench", response, "delete-tag");

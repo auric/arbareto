@@ -10,9 +10,14 @@ import { TAG_DELETE, type TagTarget } from "./texts";
 /** Contract `DeleteTagPlan`: the fields that the confirmation reads. */
 export type DeleteTagPlan = { tag: TagTarget; onlyHere: number };
 
-/** G6 or G6a. Null: the tag points to no commit and is no tree, and D12 has no text for it. */
+/** G6, G6a, or G6b to G6d. `type` is the type of the object that the tag ref names, so an annotated tag without a commit gives G6c. */
 export function TagPoints({ tag }: { tag: TagTarget }) {
-  const tail = tag.commit !== null && tag.subject !== null ? TAG_DELETE.pointsCommit(shortId(tag.commit), tag.subject) : tag.type === "tree" ? TAG_DELETE.pointsTree : null;
+  const tail =
+    tag.commit !== null
+      ? tag.subject !== null
+        ? TAG_DELETE.pointsCommit(shortId(tag.commit), tag.subject)
+        : TAG_DELETE.pointsCommitOnly(shortId(tag.commit))
+      : { tree: TAG_DELETE.pointsTree, blob: TAG_DELETE.pointsBlob, tag: TAG_DELETE.pointsTag, commit: null }[tag.type];
   if (tail === null) return null;
   return (
     <span className="[overflow-wrap:anywhere]">

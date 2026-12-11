@@ -56,10 +56,10 @@ async function listed(service: Service, repo: string, c: string): Promise<{ v: V
   return { v, l: await listingOf(service, v, c) };
 }
 
-// One review that must refuse. The index digest and every working byte stay.
-async function refusedMove(service: Service, repo: string, c: string, payload: Payload) {
+// One review that must refuse. The index digest and every working byte stay. A refusal writes nothing, so `shown` can serve several reviews.
+async function refusedMove(service: Service, repo: string, c: string, payload: Payload, shown?: { v: Viewed; l: Listed }) {
   const before = state(repo);
-  const { v, l } = await listed(service, repo, c);
+  const { v, l } = shown ?? (await listed(service, repo, c));
   const response = await review(service, v, payload(l));
   expect(state(repo)).toEqual(before);
   return refusal(response);
@@ -160,7 +160,8 @@ describe("rename-file review refusals (plan.md D8, spec FR-037, FR-038)", () => 
         ["new.txt", "target-exists"],
         ["empty", "target-exists"],
       ];
-      for (const [to, reason] of cases) expect({ to, ...(await refusedMove(service, repo, c, rename("f.txt", to))) }).toEqual({ to, ...unavailableOf(reason) });
+      const shown = await listed(service, repo, c);
+      for (const [to, reason] of cases) expect({ to, ...(await refusedMove(service, repo, c, rename("f.txt", to), shown)) }).toEqual({ to, ...unavailableOf(reason) });
     }),
     TIMEOUT_MS,
   );
@@ -183,9 +184,10 @@ describe("rename-file review refusals (plan.md D8, spec FR-037, FR-038)", () => 
   caseTest("T030", "a reserved or invalid Windows name refuses target-name, and a letter-case variant of the source refuses case-only", WINDOWS, () =>
     withService({ name: "t030-names" }, async (service) => {
       const { repo, c } = fixture("names");
-      for (const to of ["CON.txt", "d/aux", String.raw`a\b.txt`, "c:x.txt", "trailing.", "d//x.txt"]) expect({ to, ...(await refusedMove(service, repo, c, rename("f.txt", to))) }).toEqual({ to, ...unavailableOf("target-name") });
-      expect(await refusedMove(service, repo, c, rename("f.txt", "F.TXT"))).toEqual(unavailableOf("case-only"));
-      expect(await refusedMove(service, repo, c, rename("f.txt", "F.txt"))).toEqual(unavailableOf("case-only"));
+      const shown = await listed(service, repo, c);
+      for (const to of ["CON.txt", "d/aux", String.raw`a\b.txt`, "c:x.txt", "trailing.", "d//x.txt"]) expect({ to, ...(await refusedMove(service, repo, c, rename("f.txt", to), shown)) }).toEqual({ to, ...unavailableOf("target-name") });
+      expect(await refusedMove(service, repo, c, rename("f.txt", "F.TXT"), shown)).toEqual(unavailableOf("case-only"));
+      expect(await refusedMove(service, repo, c, rename("f.txt", "F.txt"), shown)).toEqual(unavailableOf("case-only"));
     }),
     TIMEOUT_MS,
   );

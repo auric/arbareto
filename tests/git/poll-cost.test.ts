@@ -18,7 +18,8 @@ printOrigin("../../src/git-service/status.ts", import.meta.dir);
 const TASK = "T192";
 // The first run builds the cached L fixture (T164), then copies it.
 const TIMEOUT_MS: Record<string, number> = { [PERF_M.name]: 900_000, [PERF_L.name]: 2_700_000 };
-const RUNS = 20;
+// research.md R6 records come from 20 runs. A normal run checks one.
+const RUNS = process.env.ARBARETO_EVIDENCE_RUNS === "1" ? 20 : 1;
 
 useFixtureRoot();
 

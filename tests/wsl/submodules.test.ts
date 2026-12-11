@@ -137,10 +137,9 @@ const T155_WAIT_MS = 600_000;
 const T155_TIMEOUT_MS = 3_600_000;
 
 // T162: `built` rows in the fixture, and `rows` in each review. Spec SC-020 and SC-021 set no WSL budget at 1,024 rows. The T162 control sets the second `built` to 1,023.
-const T162_POINTS = [
-  { rows: 100, built: 100 },
-  { rows: 1_024, built: 1_024 },
-] as const;
+// The 1,024-row size is an evidence run only. `tests/git/submodule-review.test.ts` T159 case a holds the 1,024 and 1,025 bound.
+const T162_POINTS: readonly { rows: number; built: number }[] = [{ rows: 100, built: 100 }, ...(process.env.ARBARETO_EVIDENCE_RUNS === "1" ? [{ rows: 1_024, built: 1_024 }] : [])];
+const T162_SIZES = T162_POINTS.map((p) => `${p.rows.toLocaleString("en-US")}-row`).join(" and ");
 // tasks.md T162: a 1,024-row run takes about 8 and 16 minutes. Each wait gets 45 minutes, and the case gets 4 hours.
 const T162_WAIT_MS = 2_700_000;
 const T162_TIMEOUT_MS = 14_400_000;
@@ -552,7 +551,7 @@ describe("WSL submodule update with Git 2.55.0 (T232)", () => {
 
   // T162: spec SC-020, SC-021 (WSL record without a budget), FR-115. tasks.md T154: Cancel follows the first "Updating 1 of <n>", and each HEAD is then detached at `main` again.
   wslCase(
-    "1,024 rows: the list time of the 100-row and 1,024-row twins, and the Update all time to Updating 1 of <n> on their moved twins, are recorded after one warm-up",
+    `${T162_POINTS.at(-1)!.rows.toLocaleString("en-US")} rows: the list time of the ${T162_SIZES} twins, and the Update all time to Updating 1 of <n> on their moved twins, are recorded after one warm-up`,
     async (host) => {
       await underTest();
       const { runner, s } = setup(host);
@@ -584,13 +583,13 @@ describe("WSL submodule update with Git 2.55.0 (T232)", () => {
         await updated();
         records.push({ rows: point.rows, detached, branch, update: await updated() });
       }
-      const [small, big] = records as [(typeof records)[number], (typeof records)[number]];
-      const perRow = (key: "detached" | "branch" | "update") => ((big[key] - small[key]) / (big.rows - small.rows)).toFixed(2);
+      const [small, big] = records as [(typeof records)[number], (typeof records)[number] | undefined];
+      const perRow = (key: "detached" | "branch" | "update") => (big === undefined ? "not measured" : `${((big[key] - small[key]) / (big.rows - small.rows)).toFixed(2)} ms`);
       console.log(
-        `OBSERVATION T162: WSL ${host.distro} SC-020 list time, one counted run after one warm-up: ${records.map((r) => `${r.rows} rows detached ${r.detached.toFixed(1)} ms, branch ${r.branch.toFixed(1)} ms`).join("; ")}; per added row detached ${perRow("detached")} ms, branch ${perRow("branch")} ms`,
+        `OBSERVATION T162: WSL ${host.distro} SC-020 list time, one counted run after one warm-up: ${records.map((r) => `${r.rows} rows detached ${r.detached.toFixed(1)} ms, branch ${r.branch.toFixed(1)} ms`).join("; ")}; per added row detached ${perRow("detached")}, branch ${perRow("branch")}`,
       );
       console.log(
-        `OBSERVATION T162: WSL ${host.distro} SC-021 time to Updating 1 of <n>, one counted run after one warm-up: ${records.map((r) => `${r.rows} rows ${r.update.toFixed(1)} ms`).join("; ")}; per added row ${perRow("update")} ms`,
+        `OBSERVATION T162: WSL ${host.distro} SC-021 time to Updating 1 of <n>, one counted run after one warm-up: ${records.map((r) => `${r.rows} rows ${r.update.toFixed(1)} ms`).join("; ")}; per added row ${perRow("update")}`,
       );
     },
     T162_TIMEOUT_MS,

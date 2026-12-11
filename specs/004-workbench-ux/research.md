@@ -1202,7 +1202,7 @@ WSL record (T151, T155, T162), worktree l9 at 54ccc1cd (merge of the T165 fix 7c
 - Check before the runs: frozen install, `bun run typecheck`, and the schema check exit 0. `bun test ./tests/contracts`: 6,780 pass, 37 skip, 0 fail, 138 files, 634 s. `tests/git/portable-imports.test.ts`: 25 pass, 0 fail.
 - r-t151-1: exit 0, 1 pass, 0 fail, 156 s.
 - r-t155-1: exit 0, 1 pass, 0 fail, 636 s.
-- r-t162-1 (filter `-t "1,024 rows: the list time"`): exit 0, 1 pass, 0 fail, 6,298 s.
+- r-t162-1 (filter `-t "1,024 rows: the list time"`): exit 0, 1 pass, 0 fail, 6,298 s. Evidence runs: set `ARBARETO_EVIDENCE_RUNS=1`.
 - No budget applies. SC-018, SC-020, and SC-021 give WSL no budget at any row count (spec.md SC-018, SC-020, SC-021).
 
 | Record | Rows | Value |

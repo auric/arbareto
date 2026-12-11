@@ -48,7 +48,7 @@ The service resolves each side to a commit ID and a subject. The result names th
 
 - `changesId`, `left {oid, subject}`, `right {oid, subject} | {workingTree: true}`, the 005 entries, and the 005 completeness.
 - Two commits: the 005 retained listing with `base = left.oid` and `oid = right.oid`.
-- Working tree: the listing plus the path of its private index copy. Removing the listing removes the copy. A new comparison or a view close removes the old listing.
+- Working tree: the listing only. It holds no file (changed 2026-12-11, option C2: no private index). A new comparison or a view close removes the old listing.
 - At most one comparison listing per History view, beside the 005 commit listing.
 - State `same-commit`: no entries.
 
@@ -59,5 +59,7 @@ The service resolves each side to a commit ID and a subject. The result names th
 ## 8. Comparison view state (renderer)
 
 - `idle` → `reading` (Cancel) → `shown` | `same-commit` | `refused {code, reason}` | `failed`.
+- Cancel in `reading` gives `stopped`, with the text CMP_CANCELED (plan.md D9, approved 2026-12-11). Refresh leaves `stopped` for `reading`.
+- `shown` with no entries states CMP_EMPTY; a list at its bound states CMP_LIMIT (approved 2026-12-11).
 - `shown` → `reading` on Swap sides, on Refresh, and, for the working tree, on each status change.
 - Selecting a History row or Close comparison returns to the commit details.

@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: pending (task T004, batched user review). Every text of D9 and every default of spec.md Clarifications waits for that review.
+**Mockup**: approved by the user 2026-12-11, as recommended (local scratch mockup, boards M1 to M7; task T004). Every text of D9 and every default of spec.md Clarifications is approved.
 
 ## Summary
 
@@ -16,14 +16,14 @@ Five facts drive the design (research.md R2 to R4):
 - Plumbing reads take `--ignore-*`, `--unified=<n>`, and `--word-diff=porcelain` and ignore the UI keys. So no user configuration changes the view.
 - Under `--ignore-space-change` and `--ignore-all-space`, a whitespace-only file prints no record (P1). That absence is the "No changes remain" signal.
 - Non-default patches do not apply (P3, P8), and the actions apply the retained patch (R4). So actions need the default view, checked again in the service.
-- The plumbing working-tree listing holds false rows for stat-only changes. Porcelain `git diff` drops them but writes the index (P4). A private index copy with `update-index -q --refresh` gives the true listing and leaves the index alone.
+- The plumbing working-tree listing holds false rows for stat-only changes. Porcelain `git diff` drops them but writes the index (P4). Option C2 (user decision 2026-12-11) keeps the plumbing listing on the repository index and drops a candidate row only when Git's own content comparison (`diff-index --numstat`, then a patch for `-` `-` rows) finds no difference. No step writes an index.
 - `--unified=20000` gives the whole file or a stated limit under the 001 bound (R3).
 
 ## Technical Context
 
 **Language/Version**: TypeScript `^7.0.2`, Bun `1.4.5` (exact, `packageManager`), Rust 1.99.0 (`rust-toolchain.toml`).
 
-**Primary Dependencies**: No new package and no new crate. Git commands only: `diff-files`, `diff-index`, `diff-tree`, `diff --no-index`, `update-index -q --refresh` on a private index, and `for-each-ref`.
+**Primary Dependencies**: No new package and no new crate. Git commands only: `diff-files`, `diff-index`, `diff-tree`, `diff --no-index`, and `for-each-ref`. The working-tree listing uses `diff-index` on the repository index only (C2, 2026-12-11).
 
 **Storage**: The renderer profile preferences (`src/frontend/state/preferences.ts`) hold the view options. The comparison mark is renderer state only. The service retains one comparison listing per view, as 005 retains commit listings.
 
@@ -47,18 +47,18 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 
 | Principle | How the design meets it | Status |
 |---|---|---|
-| I. Preserve user data | Every 016 operation reads. The working-tree listing refreshes a private index copy, never the repository index (research.md P4). That refresh runs a `post-index-change` hook, so the comparison refuses where a hook or a monitor would run; it never bypasses a hook. Hunk and line actions refuse in a non-default view, in the renderer and the service (D5). | Pass |
+| I. Preserve user data | Every 016 operation reads. The working-tree listing reads the repository index with `diff-index` only; no step writes an index or runs a hook (research.md P4, C2 probes 2026-12-11). It refuses with `CONFLICTED` on unmerged entries. Hunk and line actions refuse in a non-default view, in the renderer and the service (D5). | Pass |
 | II. TypeScript/Bun | Argument builders, the word-diff parser, the comparison reads, and the UI are TypeScript. Rust adds one thin command wrapper for `readCompareChanges` (D7). | Pass |
 | III. Validated boundaries | The view options are a strict zod object with bounded values (contract Δ1). The new operation validates commit IDs and full ref names. Every read has a bound, a deadline, and Cancel. | Pass |
 | IV. Real Git verification | Every story test compares with Git's own patch, word diff, two-tree listing, or working-tree comparison on a copy, in real disposable repositories (D8). The block tests check the index digest and every working byte. | Pass |
-| V. Untrusted repositories | The explicit `--word-diff-regex` keeps repository attributes out (P5). `--no-textconv --no-ext-diff` stay. The working-tree refresh follows the status-read trust rule and the 001 read gate (R5). | Pass, note N-1 |
+| V. Untrusted repositories | The explicit `--word-diff-regex` keeps repository attributes out (P5). `--no-textconv --no-ext-diff` stay. The working-tree listing takes the 001 read gate, trust class `reads`, as the status read (R5). | Pass, note N-1 |
 | VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). The feature adds no keyboard shortcut, so no new IME record applies (spec FR-017). S, U, and R keep their earlier records; T031 checks that they still arrive and now show the reason. WSL tests on `Ubuntu-26.04` (WP7). | Pass, note N-2 |
-| VII. Accessible and measured | Each control has a label, a tooltip, an accessible name, a pressed or checked state, and visible focus. Word-diff marks do not depend on color (D4). Budgets B1 to B7 cover timings, CPU, complete process-tree memory, input latency, and UI stalls. They wait for the user (T003) before any measurement. | Pending T003 |
+| VII. Accessible and measured | Each control has a label, a tooltip, an accessible name, a pressed or checked state, and visible focus. Word-diff marks do not depend on color (D4). Budgets B1 to B7 cover timings, CPU, complete process-tree memory, input latency, and UI stalls. The user fixed them on 2026-12-11, B5 in the late batch. | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/016-diff-options`. The contract lists only deltas. Earlier specs get "Superseded in part by 016" notes (T002). | Pass |
 
 Notes from the second check:
-- **N-1 (V)**: `update-index --refresh` hashes stat-dirty files and can run a clean filter. The read takes the trust decision of the 001 status read. Task T009 checks that path and the WSL location of the private index (research.md G4) before WP3.
+- **N-1 (V)**: steps 2 and 3 of the working-tree listing run the clean conversion on candidate files. The read takes trust class `reads`, as the 001 status read. Task T009 records the code facts in research.md R7 before WP3. Changed 2026-12-11: gap G4 is retired; no private index exists.
 - **N-2 (VI)**: The packaged run checks S, U, and R in a non-default view show the reason. Their key delivery records from 004, 008, and 012 stay valid until the WebView2 major version changes.
 
 ## Project Structure
@@ -80,7 +80,7 @@ specs/016-diff-options/
 
 ```text
 src/contracts/        envelope.ts (DiffView, readComparison, readCommitFile, readCompareChanges), operations.ts, limits.ts, errors.ts, schemas/
-src/git-service/      commands.ts (view arguments, compare and private-index forms), diff-view.ts (new: argument builder), word-diff-parser.ts (new),
+src/git-service/      commands.ts (view arguments, compare and working-tree forms), diff-view.ts (new: argument builder), word-diff-parser.ts (new),
                       comparison.ts, commit-changes.ts, compare-changes.ts (new), hunk-publish.ts, revert.ts, history-revert.ts
 src-tauri/src/        ipc.rs (one command wrapper), schema.rs (generated schema read)
 src/frontend/         state/preferences.ts, changes/ (toolbar, PatchView, word rows, HunkControls), history/ (CommitChanges, CommitActions, comparison pane),
@@ -97,7 +97,7 @@ tests/wsl/            diff-options-wsl.test.ts
 
 ### Steps (riskiest proof first)
 
-1. Probes T006 to T009 repeat research.md P1 to P6 on Git 2.55 and 2.56 and check the private index on the WSL route.
+1. Probes T006 to T008 repeat research.md P1 to P6 on Git 2.55 and 2.56. The T008 C2 probes (2026-12-11) prove the working-tree steps. T009 records the trust code facts.
 2. Contracts (WP1), then the service view options and the block (WP2), then the comparisons (WP3).
 3. The mockup review (T004) gates the UI packages WP4 and WP5.
 
@@ -126,6 +126,8 @@ tests/wsl/            diff-options-wsl.test.ts
 - Word rows: removed words have a line-through and a "−" prefix mark in the removed color; added words have an underline and a "+" prefix mark in the added color. In forced colors, the marks and the text decorations stay; the colors map to `Mark` and `Highlight` system colors. Screen readers get "removed: <text>" and "added: <text>" through visually hidden text.
 - An option change sends a new read. The previous read is canceled (spec FR-018). The diff region keeps the scroll position at the first changed line of the selected hunk when the hunk still exists, else at the top.
 - Preferences: `diffView: {whitespace, context, entireFile, words}` joins `Preferences` with the same range checks as `PANE_BOUNDS`.
+- Mockup answer 2 (approved 2026-12-11): Fewer or More while Entire file is on turns Entire file off, and the stored count steps by 1.
+- Mockup answer 5 (approved 2026-12-11): "Default view" is unavailable with DEFAULT_VIEW_ON when the view is already the default.
 
 ### D5 Block of hunk and line actions (spec FR-020, FR-021)
 
@@ -137,8 +139,9 @@ tests/wsl/            diff-options-wsl.test.ts
 
 - `readCompareChanges` takes `left` and `right` sides (contract Δ3). The service resolves a branch through `for-each-ref` with the exact-name check (research.md P6), and HEAD from the status snapshot.
 - Two commits: the 005 two-tree listing and file read with `base = left` and `oid = right`. The retained listing gets a `changesId`, so `readCommitFile` reads its files with a view.
-- Working tree: the private index steps of research.md P4. The listing and each file read use the same copy, kept for the life of the listing and removed with it. The hunk-staging index-write refusals and the unmerged-entry refusal come first, because the refresh writes an index and runs the `post-index-change` hook (research.md P4). The view re-reads on each 001 status change event.
+- Working tree: the three C2-diff steps of contract Δ3 on the repository index (user decision 2026-12-11). No private index and no `GIT_INDEX_FILE`. The unmerged-entry refusal `CONFLICTED` comes first, from the status snapshot, before any Git process. The file read follows contract Δ4. The view re-reads on each 001 status change event.
 - Same commit: the service returns the state `same-commit` and no listing.
+- Mockup answers (approved 2026-12-11): 1. No index-write refusal under C2; `CONFLICTED` stays. 3. "Swap sides" shows only for the two-commit comparison, not for a branch with HEAD. 4. The working-tree header uses CMP_HEADER_WT; spec FR-033 is aligned to it.
 - The renderer holds the mark per repository view. The History details pane shows the comparison header, the 005 changed-file region, and the diff region. Selecting a History row or "Close comparison" ends it.
 - Menu: 010 commit menu gains the "Compare" group before "Copy commit ID" (spec FR-030). 004 branch menu gains the item after "Add worktree for this branch…" (spec FR-031). No item has a key.
 
@@ -148,56 +151,69 @@ tests/wsl/            diff-options-wsl.test.ts
 
 ### D8 Tests, oracles, and control mutations
 
-Oracles: Git's own commands with the same options, run by the test on the same fixture: `diff-files`, `diff-index --cached`, `diff-tree`, `diff --no-index` with each view; `--word-diff=porcelain` with the explicit regex; `diff-tree -r --raw -M -l1000` for two commits; porcelain `git diff --raw -M -l1000 <commit>` on a disposable copy for the working-tree listing (it may write the copy's index; the test never runs it on the fixture under test).
+Oracles: Git's own commands with the same options, run by the test on the same fixture: `diff-files`, `diff-index --cached`, `diff-tree`, `diff --no-index` with each view; `--word-diff=porcelain` with the explicit regex; `diff-tree -r --raw -M -l1000` for two commits; the FR-035 command (porcelain `git diff --raw -z -M -l1000 --no-abbrev --ignore-submodules=dirty <commit> --`) on a disposable copy made before the read, for the working-tree listing (it may write the copy's index; the test never runs it on the fixture under test).
 
 Control mutations (each turns the named test red, then is reverted):
 1. Drop the whitespace argument from `diffViewArgs`: `diff-view.test.ts` mode cases.
 2. Remove the service `view-options` refusal: `view-block.test.ts` direct-request cases.
-3. Replace the private-index listing with porcelain `git diff --raw`: the index-SHA case of `compare-changes.test.ts`.
+3. Replace the working-tree listing with porcelain `git diff --raw`: the index SHA-256, modification-time, and hook-marker cases of `compare-changes.test.ts` (changed 2026-12-11).
 4. Drop the explicit `--word-diff-regex`: the P5 attribute case of `word-diff.test.ts`.
 5. Change the entire-file count to 9000: the 20,000-line case of `diff-view.test.ts`.
 6. Drop the exact-refname check: the `refs/heads/x` versus `refs/heads/x/y` case of `compare-changes.test.ts`.
 7. Show a stale read result: the newest-read DOM case.
+8. Keep every candidate (skip step 2): the stat-only cases of `compare-changes.test.ts` (added 2026-12-11).
+9. Replace step 2 with `hash-object --stdin-paths`: the two CRLF-in-index cases (F1 cases A and B).
+10. Keep each `-` `-` record (skip step 3): the stat-only binary case.
+11. Remove the `reads` gate of `readCompareChanges`: the unapproved clean-filter case (the filter marker appears).
+12. Remove the unmerged check: the `CONFLICTED` case.
 
-### D9 Texts (proposals, pending T004)
+### D9 Texts (approved 2026-12-11)
 
 All texts follow ASD-STE100.
 
 | ID | Text |
 |---|---|
-| WS_BUTTON | "Whitespace" (tooltip "Whitespace: <mode>") |
-| WS_ALL | "Show all whitespace" |
-| WS_EOL | "Ignore whitespace at line end" |
-| WS_CHANGE | "Ignore whitespace changes" |
-| WS_ALL_IGNORE | "Ignore all whitespace" |
-| CTX_FEWER | "Fewer context lines" |
-| CTX_MORE | "More context lines" |
-| CTX_COUNT | "<n> context lines" / "1 context line" |
-| CTX_MIN | "0 context lines is the minimum." |
-| CTX_MAX | "20,000 context lines is the maximum." |
-| ENTIRE | "Show entire file" (count text while on: "Entire file") |
-| WORDS | "Word diff" (tooltip "Show changed words in the line. Rows show no line numbers.") |
-| DEFAULT_VIEW | "Default view" (tooltip "Show all whitespace, 3 context lines, and no word diff.") |
-| WS_EMPTY | "No changes remain when whitespace is ignored." |
-| VIEW_BLOCK | "Hunk and line actions need the default view." |
-| WORD_REMOVED / WORD_ADDED | "removed:" / "added:" (screen reader text) |
-| MARK | "Mark for comparison" |
-| UNMARK | "Clear comparison mark" |
-| MARK_BADGE | "Marked for comparison" (accessible name and tooltip of the row mark) |
-| CMP_MARKED | "Compare with marked commit (<short ID>)" |
-| CMP_NO_MARK | "Mark a commit for comparison first." |
-| CMP_SELF | "This commit is the marked commit." |
-| CMP_WORKTREE | "Compare with working tree" |
-| CMP_BRANCH | "Compare with current branch (<current>)" / "Compare with HEAD" |
-| CMP_BRANCH_CURRENT | "This branch is the current branch." |
-| CMP_BRANCH_UNBORN | "The current branch has no commit yet." |
-| CMP_HEADER | "Comparing <left ID> <left subject> with <right ID> <right subject>" |
-| CMP_HEADER_WT | "Comparing <ID> <subject> with the working tree" |
-| CMP_SWAP | "Swap sides" |
-| CMP_CLOSE | "Close comparison" |
-| CMP_UNTRACKED | "Untracked files are not shown." |
-| CMP_SAME | "Both sides are the same commit." |
-| CMP_READING | "Reading the comparison…" (with Cancel) |
+| WS_BUTTON | "Whitespace" (tooltip "Whitespace: <mode>") (approved 2026-12-11) |
+| WS_ALL | "Show all whitespace" (approved 2026-12-11) |
+| WS_EOL | "Ignore whitespace at line end" (approved 2026-12-11) |
+| WS_CHANGE | "Ignore whitespace changes" (approved 2026-12-11) |
+| WS_ALL_IGNORE | "Ignore all whitespace" (approved 2026-12-11) |
+| CTX_FEWER | "Fewer context lines" (approved 2026-12-11) |
+| CTX_MORE | "More context lines" (approved 2026-12-11) |
+| CTX_COUNT | "<n> context lines" / "1 context line" (approved 2026-12-11) |
+| CTX_MIN | "0 context lines is the minimum." (approved 2026-12-11) |
+| CTX_MAX | "20,000 context lines is the maximum." (approved 2026-12-11) |
+| ENTIRE | "Show entire file" (count text while on: "Entire file") (approved 2026-12-11) |
+| WORDS | "Word diff" (tooltip "Show changed words in the line. Rows show no line numbers.") (approved 2026-12-11) |
+| DEFAULT_VIEW | "Default view" (tooltip "Show all whitespace, 3 context lines, and no word diff.") (approved 2026-12-11) |
+| WS_EMPTY | "No changes remain when whitespace is ignored." (approved 2026-12-11) |
+| VIEW_BLOCK | "Hunk and line actions need the default view." (approved 2026-12-11) |
+| WORD_REMOVED / WORD_ADDED | "removed:" / "added:" (screen reader text) (approved 2026-12-11) |
+| MARK | "Mark for comparison" (approved 2026-12-11) |
+| UNMARK | "Clear comparison mark" (approved 2026-12-11) |
+| MARK_BADGE | "Marked for comparison" (accessible name and tooltip of the row mark) (approved 2026-12-11) |
+| CMP_MARKED | "Compare with marked commit (<short ID>)" (approved 2026-12-11) |
+| CMP_NO_MARK | "No commit is marked." (approved 2026-12-11; replaces "Mark a commit for comparison first.", mockup text 2) |
+| CMP_SELF | "This commit is the marked commit." (approved 2026-12-11) |
+| CMP_WORKTREE | "Compare with working tree" (approved 2026-12-11) |
+| CMP_BRANCH | "Compare with current branch (<current>)" / "Compare with HEAD" (approved 2026-12-11) |
+| CMP_BRANCH_CURRENT | "This branch is the current branch." (approved 2026-12-11) |
+| CMP_BRANCH_UNBORN | "The current branch has no commit yet." (approved 2026-12-11) |
+| CMP_HEADER | "Comparing <left ID> <left subject> with <right ID> <right subject>" (approved 2026-12-11) |
+| CMP_HEADER_WT | "Comparing <ID> <subject> with the working tree" (approved 2026-12-11) |
+| CMP_SWAP | "Swap sides" (approved 2026-12-11) |
+| CMP_CLOSE | "Close comparison" (approved 2026-12-11) |
+| CMP_UNTRACKED | "Untracked files are not shown." (approved 2026-12-11) |
+| CMP_SAME | "Both sides are the same commit." (approved 2026-12-11) |
+| CMP_READING | "Reading the comparison…" (with Cancel) (approved 2026-12-11) |
+| CMP_GROUP | "Compare" (commit-menu group label) (approved 2026-12-11) |
+| CMP_MARKED_NONE | "Compare with marked commit" (no short ID part while nothing is marked; unavailable with CMP_NO_MARK) (approved 2026-12-11) |
+| TOOLBAR_NAME | "Diff view options" (toolbar accessible name) (approved 2026-12-11) |
+| DEFAULT_VIEW_ON | "The default view is on." (reason when "Default view" is unavailable) (approved 2026-12-11) |
+| VIEW_BLOCK_S / VIEW_BLOCK_U | "Stage hunk is unavailable." / "Unstage hunk is unavailable." plus VIEW_BLOCK, after S or U in a non-default view (approved 2026-12-11) |
+| CMP_CANCELED | "The read stopped. Use Refresh to read the comparison again." (approved 2026-12-11) |
+| CMP_EMPTY | "The two sides have no changed file." (approved 2026-12-11) |
+| CMP_LIMIT | "This comparison holds more changed files than Arbareto shows. Arbareto shows the first <n>." (approved 2026-12-11) |
 
 ### D10 Earlier spec lines
 
@@ -206,7 +222,8 @@ T002 appends "Superseded in part by 016 (2026-12-10): …" to each rule of spec.
 ### Invariants
 
 - The default view gives byte-equal hunks to today's reads.
-- No 016 read writes `.git/index` (SHA-256 equal before and after).
+- No 016 read writes `.git/index` (SHA-256 and modification time equal before and after) or runs a hook.
+- Steps 2 and 3 use Git's conversion with the index loaded. A row is dropped only on Git's own "equal content" result; every unknown stays listed (research.md R7).
 - A non-default comparison never reaches `git apply`.
 
 ## Mockup boards (batched user review, task T004)
@@ -219,11 +236,13 @@ Mockup needed for each board. Light, dark, and forced-colors themes; compact and
 - **M4 Word rows**: unchanged, removed, and added segments; joined rows; forced colors.
 - **M5 Commit menu**: the "Compare" group in 010 order; the marked row badge; the unavailable items with reasons.
 - **M6 Branch menu**: the new item, on a local branch, a remote-tracking branch, the current branch, and a detached HEAD.
-- **M7 Comparison pane**: two commits, branch with HEAD, working tree with CMP_UNTRACKED, same commit, reading with Cancel, list at its bound, missing object, an index-write refusal, and the constrained window profile ("Changes" tab).
+- **M7 Comparison pane**: two commits, branch with HEAD, working tree with CMP_UNTRACKED, same commit, reading with Cancel, list at its bound, missing object, unmerged entries (`CONFLICTED`; changed 2026-12-11 from "an index-write refusal"), and the constrained window profile ("Changes" tab).
 
 ## Budgets (approved by the user 2026-12-11)
 
 User decision 2026-12-11: approved as stated: B1 to B7. The B5 fixture name is not fixed yet.
+
+User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the exact C2-diff method, re-measured on a quiet PC. Clean repositories keep the existing B5 budget. Reason: no C2 step refreshes the index, so each read checks every stat-dirty file again (C2 probes: about 2.0 s on the reference PC, 2.3 s to 5.9 s under other load).
 
 Measured on the packaged build on the reference PC, cold and warm. B1 to B5 record CPU and complete process-tree memory by the 002 rule. B6 records input latency and UI stalls (constitution VII).
 
@@ -233,7 +252,7 @@ Measured on the packaged build on the reference PC, cold and warm. B1 to B5 reco
 | B2 | Entire file of a 20,000-line file shown | ≤ 400 ms cold, ≤ 250 ms warm |
 | B3 | Word diff of a 5,000-line changed file shown | ≤ 300 ms |
 | B4 | Two-commit listing of 1,000 changed files shown | ≤ 300 ms (005 FR-007 list time) |
-| B5 | Working-tree listing in the largest existing status perf fixture (name fixed in T003; unverified) | ≤ Git's own `git diff --raw` time on a copy + 150 ms |
+| B5 | Working-tree listing. Clean: the largest existing status perf fixture (name fixed in T003). Stat-dirty: 2,000 stat-dirty files, C2-diff method, quiet PC | Clean: ≤ Git's own `git diff --raw` time on a copy + 150 ms. Stat-dirty: ≤ 2.5 s (user decision 2026-12-11) |
 | B6 | Input latency and UI stalls during every read of B1 to B5 | 001 SC-005: 95% of inputs acknowledged within 100 ms, each within 500 ms, no interface task above 500 ms |
 | B7 | Median time ratio to Git Extensions 7.2.1 under matched conditions, for a whitespace-mode change and a two-commit comparison | ≤ 1.0 (001 SC-015) |
 
@@ -247,6 +266,7 @@ Defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11
 - Q5: No keys for the options (recommended), or keys after a key and IME review.
 - Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
 - User decision 2026-12-11: approved as stated: Q1, Q2, Q3, Q4, Q5. Q6 stays open; a probe is pending.
+- User decision 2026-12-11 (late batch): Q6 closed with option C2, the read-only listing on the repository index. Technical refinement: the C2-diff step 2 (contract Δ3). G5 no longer blocks T022 or WP3.
 
 ## Phases
 
@@ -255,7 +275,7 @@ Defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11
 - **WP0** (T001 to T009): documents, supersede notes, budgets, mockup, analyze, probes.
 - **WP1** (T010 to T013): contracts, schema export, Rust wrapper, bridge.
 - **WP2** (T014 to T020): service view options, word-diff parser, empty state, the service block.
-- **WP3** (T021 to T023): comparison listings and file reads. Gated by the Q6 decision on gap G5.
+- **WP3** (T021 to T023): comparison listings and file reads. Gated by WP1 and T009 (Q6 closed 2026-12-11).
 - **WP4** (T024 to T026): toolbar, preferences, word rows, the renderer block. Gated by T004.
 - **WP5** (T027 to T029): menus, mark, comparison pane. Gated by T004.
 - **WP6** (T030 to T032): packaged tests and budgets.
@@ -268,4 +288,4 @@ No agent context file changes.
 
 ## Complexity Tracking
 
-No violation. Row VII waits for T003, which is a gate, not a violation.
+No violation. Row VII passed 2026-12-11, when the user fixed B1 to B7.

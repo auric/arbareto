@@ -35,19 +35,27 @@ DiffView = z.strictObject({
   - Branch: `for-each-ref --format=%(objectname)%00%(objecttype)%00%(refname) -- <ref>`. Keep the record whose refname equals `<ref>`. None, or a type other than `commit`: `UNKNOWN_TARGET`.
   - Subject: the 005 history read form for one commit.
   - Two commits: `diff-tree -r -z --raw -M -l1000 <left> <right>` (`commitChangesArgs`).
-  - Working tree: copy `index` to a private file; `GIT_INDEX_FILE=<copy> update-index -q --refresh`; `GIT_INDEX_FILE=<copy> diff-index -r -z --raw -M -l1000 --ignore-submodules=dirty <left> --`.
+  - Working tree (user decision 2026-12-11, option C2, read-only listing on the repository index; research.md R7):
+    - Step 1: `diff-index -r -z --raw -M -l1000 --ignore-submodules=dirty <left> --` on the repository index, as a `read` policy run. No run sets `GIT_INDEX_FILE`. The parse accepts the zero ID on the working side of each record.
+    - Step 2: a candidate has status `M`, equal modes, a mode of `100644`, `100755`, or `120000`, and the zero ID on the working side. Run `diff-index --numstat -z --no-textconv --no-ext-diff --no-relative --ignore-submodules=dirty <left> -- <candidate paths>`, in batches under the §6 command-line bound. No record for a candidate: drop it. A `-` `-` record: step 3. Any other record: keep it. A record present means keep, also `0` `0`: a candidate deleted after step 1 prints `0` `0` when the file was empty (research.md R7, C2 probes).
+    - Step 3: `diff-index` with the 001 patch options, `<left> -- <paths>`. No section for a path: drop it. A section: keep it. A binary candidate deleted after step 1 prints `-` `-` in step 2 and a `deleted file mode` section in step 3, so it stays. Every step exits 0 in that case.
+    - Every other record stays as Git lists it. A candidate whose path cannot be an argument stays too.
+    - Technical refinement 2026-12-11: steps 2 and 3 ("C2-diff") replace `hash-object --stdin-paths`. `hash-object` loads no index, so under `core.autocrlf` with CRLF blobs its ID differs from Git's own comparison (research.md R7, finding F1). The refinement keeps the user's read-only choice.
 - Exit codes: 0 means complete output. Any other exit is `GIT_FAILED`. Missing objects follow 005 FR-011. A shallow parent is not a case here: both sides are named commits; a missing commit gives the 005 FR-011 remedy.
-- Gate: the 001 read gate for the listing reads (research.md R5). The working-tree refresh also takes the 001 status-read trust decision.
-- Cancel: as `readCommitChanges`. The private copy is removed on cancel, failure, and listing release.
+- Gate: the 001 read gate (trust class `reads`) before the first Git process of the read. It covers `filter.<driver>.clean`, `filter.<driver>.process`, and a command-valued `core.fsmonitor`, as for `status` and `diff-files` (001 contract §7).
+- Cancel: as `readCommitChanges`. Cancel ends the running step, and no later step starts. A cut step 2 or step 3 output is `OUTPUT_LIMIT`; the read drops no row from a cut output.
 
 ## Δ4 Working-tree file read
 
-- `readCommitFile` with a working-tree `changesId`: `GIT_INDEX_FILE=<copy> diff-index` with the 001 patch options, `diffViewArgs(view)`, `-M -l1000 <left> -- <paths>`. The numstat form: `diff-index --numstat -z` with the same copy, `<left> -- <paths>`.
+- `readCommitFile` with a working-tree `changesId`: patch `diff-index` with the 001 patch options, `diffViewArgs(view)`, `-M -l1000 <left> -- <paths>`. Numstat: `diff-index` with the 001 numstat options, `-M -l1000 <left> -- <paths>`. Both run on the repository index as `read` policy runs, in parallel, as `readCommitFile` does today.
+- Git compares the content with the index loaded. A stat-only file prints no patch section and no numstat record.
+- A listed entry can change after the listing. Output that breaks the grammar is `MALFORMED_GIT_OUTPUT`. Well-formed output whose records do not match the retained entry (no numstat record, no section, or another form) is `REPOSITORY_CHANGED`.
+- The read never uses a working-side ID as an object. Missing left objects keep the 005 FR-011 remedy.
 
 ## Δ5 Refusals and reasons
 
 - `UNSUPPORTED_COMPARISON` gains reason `view-options` (spec FR-021). `applyHunk`, the 008 revert of hunks and lines, and the 012 revert and cherry-pick of hunks and lines return it for a comparison read with a non-default view. No approval is accepted. No Git process starts.
-- For the working-tree side, `readCompareChanges` returns the existing index-write refusals of `hunk-publish.ts` (split index, `sparse-index`, `index-change-hook`, `executable-monitor`, `unqualified-monitor`) before the copy, and `CONFLICTED` while the status snapshot holds unmerged entries. It never passes a hook override.
+- For the working-tree side, `readCompareChanges` returns `CONFLICTED` with the unmerged count while the status snapshot holds unmerged entries, before any Git process. It returns no index-mode reason, because the read writes no index (user decision 2026-12-11, option C2; mockup answer 1). It never passes a hook override.
 - `INVALID_REQUEST` for `head` on the right, `working-tree` on the left, or a malformed ref.
 
 ## Δ6 Rust shell
@@ -57,9 +65,9 @@ DiffView = z.strictObject({
 ## Δ7 Vectors
 
 - Valid: each `DiffView` value at its bounds; `readComparison` and `readCommitFile` with and without `view`; `readCompareChanges` with each side pair.
+- Failure (added 2026-12-11): `readCompareChanges` `CONFLICTED` with the unmerged count.
 - Invalid: `context` −1 and 20,001; an unknown whitespace value; an unknown field; `head` on the right; `working-tree` on the left; `ref` `refs/tags/v1`; `ref` with `..`.
 
 ## Contract gaps
 
-- G1 to G4 of research.md R6. G4 (WSL private index location) blocks WP3 until T009 closes it.
-- G5 (research.md R7, T009 code read): the channel sets `GIT_INDEX_FILE` only for a `mutation` policy run. A read cannot name the private index. G5 blocks T022 until a design decision.
+- G1 and G2 of research.md R6. G3 and G4 are retired 2026-12-11: no refresh and no private index exist. G5 is closed: user decision 2026-12-11, option C2 (research.md R7).

@@ -192,15 +192,21 @@ const ACTIVE_ROW = `document.getElementById((${LISTBOX})?.getAttribute('aria-act
 // Plan.md "Texts" row name: `{selector}, {message}, commit {commit ID}, {absolute date}`.
 const selectedIs = (k: number) => `((${ACTIVE_ROW})?.getAttribute('aria-selected') === 'true' && ((${ACTIVE_ROW})?.getAttribute('aria-label') ?? '').startsWith(${js(`stash@{${k}}, `)}))`;
 const rowPrefix = (r: StashRow) => `${r.selector}, ${r.message}, commit ${r.oid}, `;
+// StashesGroup.tsx `VIRTUAL_MIN`: a list with more rows mounts only a window of options in a `role=presentation` element. Each option then carries `aria-posinset` and `aria-setsize`.
+const VIRTUAL_MIN = 200;
+const virtualList = (rows: readonly StashRow[]) => rows.length > VIRTUAL_MIN;
 // R15: a check that runs in each frame reads the heading count, the first row, and the last row, never every row.
+// A virtual list keeps the active row mounted (row 0 without a selection), so its first option must be row 1 of the whole list. Its last row need not be mounted.
 function groupShows(rows: readonly StashRow[]): string {
   const head = `(${GROUP_HEADING}) === ${js(`${T.heading}, ${rows.length}`)}`;
   if (rows.length === 0) return head;
+  if (virtualList(rows))
+    return `${head} && (() => { const e = (${LISTBOX})?.querySelector('[role=option]') ?? null; return e?.getAttribute('aria-posinset') === '1' && e.getAttribute('aria-setsize') === ${js(String(rows.length))} && (e.getAttribute('aria-label') ?? '').startsWith(${js(rowPrefix(rows[0]!))}); })()`;
   const row = (child: string, r: StashRow) => `(() => { const e = (${LISTBOX})?.${child} ?? null; return e?.getAttribute('role') === 'option' && (e.getAttribute('aria-label') ?? '').startsWith(${js(rowPrefix(r))}); })()`;
   return `${head} && ${row("firstElementChild", rows[0]!)} && ${row("lastElementChild", rows.at(-1)!)}`;
 }
 // StashesGroup.tsx: the row children are the icon, then the selector and message spans (as stash-packaged.test.ts `GROUP_ROWS`).
-const GROUP_ROWS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')].map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.textContent ?? null, label: r.getAttribute('aria-label') }; })`;
+const GROUP_ROWS = `[...document.querySelectorAll('[data-slot=stashes-group] [role=option]')].map((r) => { const s = r.querySelectorAll(':scope > span'); return { selector: s[0]?.textContent ?? null, message: s[1]?.textContent ?? null, label: r.getAttribute('aria-label'), posinset: r.getAttribute('aria-posinset'), setsize: r.getAttribute('aria-setsize') }; })`;
 const PANEL = `(document.querySelector('[data-slot=stash-panel]')?.closest('section') ?? null)`;
 const PANEL_FIELD = `document.querySelector('[data-slot=stash-panel] textarea')`;
 const STASH_BUTTON = `((${PANEL})?.querySelector('[data-slot=panel-foot] button[aria-keyshortcuts="Control+Enter"]') ?? null)`;
@@ -509,7 +515,8 @@ const ACTS: Act[] = [
 // The static page expressions parse at module load, so a run that skips every case still checks them.
 const SAMPLE_ROWS: StashRow[] = [{ selector: "stash@{0}", message: "On main: a", oid: "0".repeat(40) }];
 const SAMPLE_ENTRY: DatedEntry = { h: "1".repeat(40), w: "2".repeat(40), message: "On main: t064", paths: [] };
-for (const check of [PAGE, FACTS, nothingOpen, FOCUSED_ITEM, statusTexts, NOTICE, ended, stopped, GROUP_ROWS, HISTORY_PAINTED, DETAILS_TITLE, PANEL_FIELD, TOOLBAR_STASH, selectedIs(0), groupShows(SAMPLE_ROWS), groupShows([]), outcomeMatches(STASHED)]) parses(check);
+const SAMPLE_VIRTUAL = Array.from({ length: VIRTUAL_MIN + 1 }, (_, k): StashRow => ({ ...SAMPLE_ROWS[0]!, selector: `stash@{${k}}` }));
+for (const check of [PAGE, FACTS, nothingOpen, FOCUSED_ITEM, statusTexts, NOTICE, ended, stopped, GROUP_ROWS, HISTORY_PAINTED, DETAILS_TITLE, PANEL_FIELD, TOOLBAR_STASH, selectedIs(0), groupShows(SAMPLE_ROWS), groupShows(SAMPLE_VIRTUAL), groupShows([]), outcomeMatches(STASHED)]) parses(check);
 for (const a of ACTS) for (const check of [a.busy, a.reviewed, a.ready, a.confirm, a.outcome(SAMPLE_ENTRY)]) parses(check);
 
 describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () => {
@@ -582,9 +589,9 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
 
   type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog; opened: Step | null };
   let starts = 0;
-  // `folder` is a fixture repository, or the UNC path of a distro repository with `wsl`. `ready` is the page condition after the open.
+  // `folder` is a fixture repository, or the UNC path of a distro repository with `wsl`. After the open, the History-painted mark and the `group` check must hold.
   // `paint` arms a watch before the folder opens: the page time of the first frame in which `paint` holds (R15).
-  async function session(label: string, folder: string, ready: string, o: { wsl?: boolean; paint?: string } = {}): Promise<Session> {
+  async function session(label: string, folder: string, group: string, o: { wsl?: boolean; paint?: string } = {}): Promise<Session> {
     const wsl = o.wsl === true;
     const top = wsl ? null : gitText(underRoot(folder), ["rev-parse", "--show-toplevel"]).trim();
     const shown = (v: string | null) => (top === null ? v !== null && v.startsWith(`${basename(folder)}, `) : v === `${basename(top)}, ${top}`);
@@ -621,7 +628,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     // The page timing needs animation frames, so the page must be visible.
     expect(await c.evaluate<string>("document.visibilityState")).toBe("visible");
     if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
-    await until<boolean>(c, "the open state", parses(ready), (v) => v, OPEN_WAIT_MS);
+    await until<{ painted: boolean; group: boolean }>(c, "the open state", `({ painted: ${HISTORY_PAINTED}, group: ${parses(group)} })`, (v) => v.painted && v.group, OPEN_WAIT_MS);
     await until<boolean>(c, "a complete status read", SETTLED, (v) => v, OPEN_WAIT_MS);
     // A focused window polls for outside changes (requests.ts), so a poll chain can run beside F5. The agent session cannot set the focus; this line records it.
     console.log(`OBSERVATION ${TASK}: ${label} document.hasFocus() ${await c.evaluate<boolean>("document.hasFocus()")}`);
@@ -752,10 +759,15 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     await uia(s.app.pid, TRUST, ControlType.Button, invoke);
     console.log(`OBSERVATION ${TASK}: the trust question was approved through UIA`);
   }
-  // The full group equals `rows`, once, outside every timed window.
+  // The full group equals `rows`, once, outside every timed window. A virtual list holds only its mounted options: each must equal the row at its `aria-posinset`, and the heading gives the count.
   async function fullList(s: Session, rows: readonly StashRow[]): Promise<void> {
-    const dom = await s.c.evaluate<{ selector: string | null; message: string | null; label: string | null }[]>(GROUP_ROWS);
-    expect(dom.map((r) => ({ selector: r.selector, message: r.message, oid: r.label?.startsWith(`${r.selector}, ${r.message}, commit `) ? r.label.slice(`${r.selector}, ${r.message}, commit `.length).split(", ")[0]! : null }))).toEqual([...rows]);
+    const dom = await s.c.evaluate<{ selector: string | null; message: string | null; label: string | null; posinset: string | null; setsize: string | null }[]>(GROUP_ROWS);
+    const shown = dom.map((r) => ({ selector: r.selector, message: r.message, oid: r.label?.startsWith(`${r.selector}, ${r.message}, commit `) ? r.label.slice(`${r.selector}, ${r.message}, commit `.length).split(", ")[0]! : null }));
+    if (!virtualList(rows)) return void expect(shown).toEqual([...rows]);
+    expect(await s.c.evaluate<string | null>(GROUP_HEADING)).toBe(`${T.heading}, ${rows.length}`);
+    expect(dom.length).toBeGreaterThan(0);
+    expect(dom.map((r) => r.setsize)).toEqual(dom.map(() => String(rows.length)));
+    expect(shown).toEqual(dom.map((r) => rows[Number(r.posinset) - 1] ?? null));
   }
 
   // ---- List and menu steps ----
@@ -901,7 +913,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     async () => {
       const { repo } = bulkRepo("p1", BULK);
       const rows = stashRows(repo);
-      const s = await session("p1", repo, `${HISTORY_PAINTED} && ${groupShows(rows)}`);
+      const s = await session("p1", repo, groupShows(rows));
       try {
         const recs = new Map<string, Rec>();
         const menuOf = (k: number) => `(${MENU})?.getAttribute('aria-label') === ${js(`stash@{${k}}`)}`;
@@ -981,7 +993,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     `B7: on ${BULK} entries, an outside git stash drop or store and F5 update the Stashes group within a median of ${B7_MEDIAN_MS} ms and ${B7_MAX_MS} ms in each run from the read_refs reply before the painted read_stashes send; the cold run at most ${COLD_FACTOR * B7_MEDIAN_MS} ms`,
     async () => {
       const { repo } = bulkRepo("p2", BULK);
-      const s = await session("p2", repo, `${HISTORY_PAINTED} && ${groupShows(stashRows(repo))}`);
+      const s = await session("p2", repo, groupShows(stashRows(repo)));
       try {
         const recs = new Map<string, Rec>();
         await groupSeries(s, windowsRun(repo), "B7 group update", recs);
@@ -1002,7 +1014,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       for (const count of [BULK, LARGE]) {
         const { repo } = bulkRepo(`r15-${count}`, count);
         const rows = stashRows(repo);
-        const s = await session(`r15-${count}`, repo, `${HISTORY_PAINTED} && ${groupShows(rows)}`, { paint: groupShows(rows) });
+        const s = await session(`r15-${count}`, repo, groupShows(rows), { paint: groupShows(rows) });
         try {
           const o = s.opened!;
           const paint = o.done[0]!;
@@ -1036,7 +1048,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
       async () => {
         const { repo, git, e } = mCopy(a.state);
         const want = stateOf(repo);
-        const s = await session(`p4-${a.key}`, repo, `${HISTORY_PAINTED} && ${groupShows(stashRows(repo))}`);
+        const s = await session(`p4-${a.key}`, repo, groupShows(stashRows(repo)));
         const recs = new Map<string, Rec>();
         const probes: { tag: string; probes: (number | null)[] }[] = [];
         try {
@@ -1071,7 +1083,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     async () => {
       const { repo, paths } = wideRepo("p5");
       const rows = stashRows(repo);
-      const s = await session("p5", repo, `${HISTORY_PAINTED} && ${groupShows(rows)}`);
+      const s = await session("p5", repo, groupShows(rows));
       try {
         const recs = new Map<string, Rec>();
         // StashDetails.tsx: the details title is the message. CommitChanges.tsx: the list heading ends with the count, and the first file shows its diff (FR-007).
@@ -1110,7 +1122,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
         const { repo, git, e } = mCopy(a.state);
         const hooks = sleepHooks(repo);
         const want = stateOf(repo);
-        const s = await session(`p6-${a.key}`, repo, `${HISTORY_PAINTED} && ${groupShows(stashRows(repo))}`);
+        const s = await session(`p6-${a.key}`, repo, groupShows(stashRows(repo)));
         const recs = new Map<string, Rec>();
         try {
           for (let run = -1; run <= RUNS; run++) {
@@ -1177,7 +1189,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
   }
   // The cold sample takes the CPU seconds of the owned Job since the app start.
   async function coldOpen(label: string, repo: string): Promise<{ ms: number; x: Sample }> {
-    const s = await session(label, repo, `${HISTORY_PAINTED} && ${groupShows(stashRows(repo))}`);
+    const s = await session(label, repo, groupShows(stashRows(repo)));
     try {
       const { open: at, painted } = await openToPaint(s, 0);
       const long = await s.c.evaluate<number[]>(`window.__t064Long.filter(([t, d]) => t < ${painted} && t + d > ${at}).map(([, d]) => d)`);
@@ -1210,7 +1222,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     const coldB = await coldOpen(`${label}-cold-b`, repo);
     console.log(`OBSERVATION ${TASK}: ${name} cold pair: A ${r1(coldA.ms)} ms, B ${r1(coldB.ms)} ms`);
     add(recs, name, -1, { ...coldB.x, ms: coldB.ms - coldA.ms });
-    const s = await session(`${label}-warm`, repo, `${HISTORY_PAINTED} && ${groupShows(stashRows(repo))}`);
+    const s = await session(`${label}-warm`, repo, groupShows(stashRows(repo)));
     try {
       for (let run = 0; run <= RUNS; run++) {
         git(["stash", "drop", "-q"]);
@@ -1258,7 +1270,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     async () => {
       const { repo } = bulkRepo("p8-s200", BULK);
       const d = distroRepo("p8-s200", repo);
-      const s = await session("p8-s200", d.folder, `${HISTORY_PAINTED} && ${groupShows(parseStashList(d.git(STASH_LIST)))}`, { wsl: true });
+      const s = await session("p8-s200", d.folder, groupShows(parseStashList(d.git(STASH_LIST))), { wsl: true });
       await end(s);
     },
     caseTimeout(30, OPEN_WAIT_MS),
@@ -1271,7 +1283,7 @@ describe.skipIf(process.platform !== "win32")("T064 packaged stash budgets", () 
     async () => {
       const { repo, e } = mCopy("entry");
       const d = distroRepo("p8-m", repo);
-      const s = await session("p8-m", d.folder, `${HISTORY_PAINTED} && ${groupShows(parseStashList(d.git(STASH_LIST)))}`, { wsl: true });
+      const s = await session("p8-m", d.folder, groupShows(parseStashList(d.git(STASH_LIST))), { wsl: true });
       try {
         for (const a of ACTS) {
           restorePerf(d.git, e, a.state);

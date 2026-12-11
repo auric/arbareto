@@ -123,15 +123,25 @@ Texts approved with the mockup (user decision 2026-12-11, exactly as drawn):
 - Prune refusal `prune-too-many` command: "git remote prune -- <remote>", with the icon button "Copy". The board shows it with the sample name `origin`.
 - Close-prompt names (`src-tauri/src/close.rs`, commit 34162862): `remote-change` "Change remote", `remote-prune` "Prune branches", `prune-check` "Prune".
 
-Wording open (2026-12-11): the mockup marks these texts but draws no wording. The approval cannot cover them. They need wording and approval before the frontend tasks that show them are ticked: the busy reason and the read error heading for T019 and T020, the other five for T021 and T022:
+Texts approved with the wording pack (user decision 2026-12-11, late batch, local scratch wording pack):
 
-- The busy reason while another Arbareto operation runs. The board asks whether the 001 busy text applies.
-- The read error heading above the bounded Git output.
-- The Rename progress text past the 001 stall bound (FR-017).
-- The cancelled Rename result text (FR-017).
-- The Prune applying state.
-- The Prune check failure. The board asks whether the 003 network failure texts apply.
-- The cancelled Prune check result ("nothing deleted").
+- Busy reason on the page action tooltips; the list stays (approved 2026-12-11): "A Git operation is running. Its progress and Cancel are in the status bar." It reuses `RUNNING_REASON` of `src/frontend/components/running-tooltip.tsx`.
+- Read error heading above the bounded Git output, with "Retry" (approved 2026-12-11): "Arbareto cannot read the remotes."
+- Rename progress past the 001 stall bound, in the status bar (approved 2026-12-11): "Git may be waiting for input." It reuses `STALL_SENTENCE` of `src/frontend/status/OperationStatus.tsx`.
+- Rename cancelled result, in the status bar (approved 2026-12-11): "Rename canceled. Use Refresh to see the remote names."
+- Prune applying state, in the Prune dialog (approved 2026-12-11): "Deleting remote-tracking branches of <remote>…"
+- Prune check failure, in the Prune dialog (approved 2026-12-11): "Arbareto cannot check <remote>. No branch is deleted. Select Details for the Git output." The user chose this own text, not the 003 code and reason line.
+- Prune check cancelled, in the Prune dialog (approved 2026-12-11): "The check stopped. No branch is deleted."
+
+Wording open (2026-12-11): the mockup marks these texts but draws no wording. The approval cannot cover them. They need wording and approval before the frontend tasks that show them are ticked: the busy reason and the read error heading for T019 and T020, the other five for T021 and T022. Approved (2026-12-11, late batch): the user approved the wording of all seven texts. "Texts approved with the wording pack" above holds each text. No text of this list stays open:
+
+- The busy reason while another Arbareto operation runs. The board asks whether the 001 busy text applies. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
+- The read error heading above the bounded Git output. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
+- The Rename progress text past the 001 stall bound (FR-017). → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
+- The cancelled Rename result text (FR-017). → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
+- The Prune applying state. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
+- The Prune check failure. The board asks whether the 003 network failure texts apply. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
+- The cancelled Prune check result ("nothing deleted"). → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".
 
 ## UI states
 
@@ -155,11 +165,13 @@ Packaged Windows build on the reference host. B5 to B10 apply during each SC-008
 | B5 | Input latency | 001 SC-005 and 001 row "Input acknowledgement": p95 at most 100 ms for each action class |
 | B6 | UI stalls | 001 SC-005 and 001 row "UI stalls": no input waits more than 500 ms for its first visible response; no renderer main-thread task runs longer than 500 ms |
 | B7 | Active memory | 001 row "Active memory": peak private bytes of the owned process set at most 1 GiB, short-lived process peaks included |
-| B8 | Idle memory | 001 row "Idle memory": p95 private bytes at most 500 MiB on M and 750 MiB on L |
+| B8 | Idle memory | 001 row "Idle memory": p95 private bytes at most 500 MiB on M and 750 MiB on L. Decision 2026-12-11: base fixture M, so at most 500 MiB |
 | B9 | Idle CPU | 001 row "Idle CPU": mean at most 1% of machine CPU over the 60-second idle interval |
 | B10 | Active CPU | 001 row "Active CPU and package size": CPU-seconds and peak usage are reported; the 001 row sets no threshold |
 
 Open (2026-12-11): SC-008 names no M or L base fixture, so B8 has no selected ceiling. The base fixture needs a decision before T025 runs.
+
+Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB. The Remotes page reads Git configuration only. This closes the open B8 item and unblocks T025.
 
 A missed budget stays a failure unless an explicit product trade-off approves a changed target (constitution VII).
 

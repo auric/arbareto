@@ -22,7 +22,7 @@ description: "Task list for the Remotes Management feature"
 - **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: package` needs the packaged Windows build on the reference host. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. Cloud sessions do not run these tasks. A skip never counts as a pass.
 - **Earlier specs**: The 001 to 015 texts stay unchanged until T040. No other task edits them.
 - **Portability**: Shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
-- **Code gate**: Every code task (T003 to T024) waits for the user approval of the mockup (T002). Features 016 to 024 run in parallel. Before T005 and T024, the agent rebases its plan on the `main` state of `envelope.ts`, `SettingsView.tsx`, and `ReferencesSidebar.tsx` and records the merge order in plan.md. Note (2026-12-11): T002 is done, so the code gate is open. The seven texts of plan.md "Wording open" still gate the ticks of T019 to T022.
+- **Code gate**: Every code task (T003 to T024) waits for the user approval of the mockup (T002). Features 016 to 024 run in parallel. Before T005 and T024, the agent rebases its plan on the `main` state of `envelope.ts`, `SettingsView.tsx`, and `ReferencesSidebar.tsx` and records the merge order in plan.md. Note (2026-12-11): T002 is done, so the code gate is open. The seven texts of plan.md "Wording open" still gate the ticks of T019 to T022. Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). They no longer gate T019 to T022.
 
 ## Harness and tick rules
 
@@ -47,6 +47,8 @@ description: "Task list for the Remotes Management feature"
   - Done (2026-12-11): the user approved the T001 mockup as recommended, with each marked text exactly as drawn and the five review answers. spec.md Clarifications session 2026-12-11 and plan.md D10 to D13 and "Visible texts" record it. Seven marked texts have no drawn wording; plan.md "Wording open" lists them for T019 to T022. `/speckit-analyze` did not run after this edit.
   - Note (2026-12-11): `/speckit-analyze` ran after this edit: 1 CRITICAL, 6 HIGH, 9 MEDIUM, 4 LOW. The document fixes are in spec.md, plan.md, tasks.md, and checklists/requirements.md. The CRITICAL finding and two HIGH findings need a user decision.
   - Note (2026-12-11): Decision 2026-12-11 (main session) closes the CRITICAL finding (plan.md "Budgets") and the FR-026 Tab stop finding (two Tab stops). The FR-006 finding still waits for the user.
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts and the eight leftover defaults, FR-006 included, so the FR-006 finding is closed (spec.md Clarifications session 2026-12-11, plan.md "Texts approved with the wording pack").
+  - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). This unblocks T025.
 
 ## Phase 2: Contracts (WP2)
 
@@ -105,15 +107,19 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover plan.md D10 (toolbar and "More actions" menu), D12 (Prune… on a read-only remote), and D13 (unavailable "Clear push URL" with its reason). Open: the busy reason and the read error heading have no approved wording (plan.md "Wording open").
   - Decision 2026-12-11 (main session): the tests assert two Tab stops: one for the remotes list and one for the page toolbar (FR-026, plan.md D10). This replaces "one Tab stop" in the task line.
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the approved busy reason and read error heading. No wording blocker stays.
 - [ ] T020 [US1] [WP5, frontend-implementer] Implement `src/frontend/settings/RemotesPage.tsx` and its page entry in `SettingsView.tsx`. Depends on T008, T019.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T008 and T019, and the wording of the busy reason and the read error heading (plan.md "Wording open").
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T008 and T019 only.
 - [ ] T021 [P] [US2] [US3] [US4] [US5] [WP5, frontend-implementer] Write failing DOM tests for the inline forms and the Remove and Prune confirmations: Cancel first focus, Enter does not confirm, the sign-in data field rule, refusal texts by code, the prune states, and the default push remote actions. Control mutation: focus the confirm button first. FR-011, FR-015, FR-020, FR-021, FR-023.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the five approved texts. No wording blocker stays.
 - [ ] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T011, T013, T018, T020, and T021 only.
 - [ ] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover plan.md D11 (no split of a remote name at "/") and D12 (Prune… on a read-only remote).
@@ -126,6 +132,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T025 [WP6, scout, Local: package] Measure the SC-008 baseline on the packaged reference host before the code review. Record the budget confirmation or the proposed change in plan.md. SC-008.
   - Open (2026-12-11): needs a packaged run.
   - Note (2026-12-11): T025 does not run before plan.md "Budgets" is fixed (Decision 2026-12-11). The base fixture of B8 is still open.
+  - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). The budgets are fixed. Open: T024 and a packaged run.
 - [ ] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
   - Open (2026-12-11): needs a packaged run.
 - [ ] T027 [WP6, scout, Local: package] Packaged redaction run: after list, Add refusal, Change URL, and a failed Prune check against `https://user:secret@example.invalid/r.git`, search the WebView2 accessible tree, the service log, and the diagnostics bundle for `secret`. Expect no hit. Control mutation: log the raw argument array. FR-003, SC-002.

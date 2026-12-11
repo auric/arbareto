@@ -9,7 +9,7 @@ import { printOrigin } from "../origin";
 import { describedBy, statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
-import { button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T061 (feature 024, WP5). Story US1. Spec FR-005, FR-006, FR-010, FR-011, FR-013, FR-015, FR-030. Plan.md D7, D8, D11 "Menu", "Reasons", "Start confirmation", "Stop dialog", "Approved texts (late batch)".
 // Not covered here: the `refreshing` reason of the start items and the `running` reason (no task defines the refresh signal of the menu yet).
@@ -265,6 +265,34 @@ describe("marks (spec FR-011)", () => {
     expect(runs(double)).toBe(1);
     expect(statusBar()).toContain("Checking out next commit in ");
   });
+
+  // Main-session decision 2026-12-12: the expiry text names the control the user selected, not the run name.
+  const EXPIRED = (control: string) => `The review expired. Arbareto changed nothing. Select ${control} again.`;
+  for (const label of [MARK_BAD, MARK_GOOD, SKIP]) {
+    test(`an expired review from the menu item ${label} names ${label}`, async () => {
+      const double = await mountWorkbench(workbench, bisectWorld("active", state()));
+      await rightClick(option(B));
+      await click(menuItem(label));
+      await answer(double.pending("runWorkbench"), { requestId: "r", state: "rejected", code: "APPROVAL_EXPIRED" });
+      expect(statusBar()).toContain(EXPIRED(label));
+      expect(statusBar()).not.toContain(EXPIRED("Mark commit"));
+    });
+  }
+
+  for (const [label, mark] of [
+    ["Bad", "bad"],
+    ["Good", "good"],
+    ["Skip", "skip"],
+  ] as const) {
+    test(`an expired review from the bar button ${label} names ${label}`, async () => {
+      const double = await mountWorkbench(workbench, bisectWorld("active", state()));
+      await click(button(label, document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
+      expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark });
+      await answer(double.pending("runWorkbench"), { requestId: "r", state: "rejected", code: "APPROVAL_EXPIRED" });
+      expect(statusBar()).toContain(EXPIRED(label));
+      expect(statusBar()).not.toContain(EXPIRED("Mark commit"));
+    });
+  }
 
   test("the keyboard reaches the marks: Shift+F10 opens the menu, and Enter on Mark as good runs it", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));

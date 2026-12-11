@@ -24,7 +24,7 @@ import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
-import { ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
+import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { branchName } from "./HistoryView";
 
 // Feature 010 spec FR-010 to FR-015, FR-020 to FR-022, FR-030, FR-040, FR-044, FR-050. Plan D1 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §1, §3, §4.
@@ -129,7 +129,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     setOverlay(null);
   };
 
-  async function run(token: string, [name, running]: readonly [string, string], done: (response: BridgeResponse) => Partial<StatusOperation>) {
+  /** `EXPIRED` names `control`, the label the user selected. The status bar and the close prompt use `name`. */
+  async function run(token: string, [name, running]: readonly [string, string], done: (response: BridgeResponse) => Partial<StatusOperation>, control: string = name) {
     const t = target();
     if (t === null || busy.current) return;
     busy.current = true;
@@ -140,7 +141,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
         "runWorkbench",
         undefined,
         (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
-        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(name) } : done(op.response)) }),
+        (op) => onOperation({ ...op, texts, ...(op.response === null ? {} : op.response.code === "APPROVAL_EXPIRED" ? { outcome: EXPIRED(control) } : done(op.response)) }),
       );
       workbench.ended("runWorkbench", response);
     } finally {
@@ -220,18 +221,18 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     // A mark opens no overlay, so the menu returns the focus to the list.
     const marked = (mark: Mark) => () => {
       handoff.current = false;
-      markCommit(m.oid, mark);
+      markCommit(m.oid, mark, MARK_ITEM[mark]);
     };
     return [...(["bad", "good", "skip"] as const).map((mark) => item(MARK_ITEM[mark], MARK_ICON[mark], markReason(mark), marked(mark))), stop];
   }
 
   /** Reviews `payload`, then runs it. A refusal goes to `refused`. */
-  function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, succeeded: string | null, refused: (text: string) => void) {
+  function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, control: string, succeeded: string | null, refused: (text: string) => void) {
     void reviewLatest(payload, (response) => {
       const reviewed = reviewedOf(response);
       if (reviewed === null || reviewed.token === null) return refused(bisectRefusal(response, payload.action === "bisect-stop", current ?? ""));
       if (payload.action === "bisect-start" || payload.action === "bisect-stop") close();
-      void run(reviewed.token, RUN[payload.action], (r) => bisectDone(r, succeeded));
+      void run(reviewed.token, RUN[payload.action], (r) => bisectDone(r, succeeded), control);
     });
   }
 
@@ -239,8 +240,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     setOverlay({ kind: "bisect-start", anchor, oid, mark, error: null });
   }
 
-  function markCommit(oid: string, mark: Mark) {
-    reviewRun({ action: "bisect-mark", commit: oid, mark }, OUTCOME.marked(oid, mark), onNotice);
+  function markCommit(oid: string, mark: Mark, control: string) {
+    reviewRun({ action: "bisect-mark", commit: oid, mark }, control, OUTCOME.marked(oid, mark), onNotice);
   }
 
   function openStop(anchor: Element | null) {
@@ -399,7 +400,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           title={START.title}
           confirmLabel={START.button}
           finalFocus={back(overlay.anchor)}
-          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
+          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, START.button, OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
           onCancel={close}
         >
           <p>{START.body}</p>
@@ -413,7 +414,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           trackedChanges={bisect?.trackedChanges ?? false}
           finalFocus={back(overlay.anchor)}
           onStay={(stay) => setOverlay({ ...overlay, stay, error: null })}
-          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
+          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, STOP.button, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
           onCancel={close}
         />
       ) : null}
@@ -440,8 +441,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     overlays,
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */
     bisect: {
-      mark: markCommit,
-      next: () => reviewRun({ action: "bisect-next" }, null, onNotice),
+      mark: (oid: string, mark: Mark) => markCommit(oid, mark, BUTTON[mark]),
+      next: () => reviewRun({ action: "bisect-next" }, BUTTON.next, null, onNotice),
       stop: openStop,
     },
   };

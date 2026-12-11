@@ -12,8 +12,8 @@ import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { pathStream, ORDER_BREAK } from "./history-path-facts";
 import { HEADER_COMMITS, type NavCommit } from "./history-nav-facts";
-import { buildRepo, filterAll, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
-import { git, gitText, isProbe } from "./history-view-harness";
+import { buildRepo, filterAll, loadAll, navRepo, openNav, repoBytes, revList, searchNav, withService } from "./history-nav-harness";
+import { filterRows, git, gitText, isProbe, waitFor } from "./history-view-harness";
 import type { Service } from "./service-harness";
 
 printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
@@ -22,6 +22,9 @@ printOrigin("../../src/git-service/commands.ts", import.meta.dir);
 useFixtureRoot();
 const TIMEOUT_MS = 300_000;
 const READ = ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs"];
+// 002 spec SC-010: a canceled search stops within one second, and no process of it remains five seconds later.
+const CANCEL_MS = 1_000;
+const END_MS = 5_000;
 
 // The headers fixture plus dated commits: "skew" is older than its parent and its child (research.md R4).
 const COMMITS: readonly NavCommit[] = [
@@ -250,18 +253,34 @@ describe("refusals start no Git process (contract Δ2, SC-009)", () => {
   );
 
   test(
-    "Cancel ends a field search as canceled",
+    `Cancel of a held field search ends it within ${CANCEL_MS} ms, no process remains after ${END_MS} ms, no count is final, and the view keeps its rows (002 SC-010)`,
     async () => {
       const r = navRepo("cancel", HEADER_COMMITS);
+      const before = repoBytes(r.repo);
       await withService("cancel", async (service) => {
         const { repositoryId, generation } = await service.register(r.repo);
-        const opened = await openNav(service, repositoryId, generation, { scope: "all" });
-        const request = service.send("searchHistory", { viewId: opened.result!.viewId, author: "євген" }, { repositoryId });
-        const operationId = await service.operationId(request);
-        await service.cancel(operationId);
-        const response = await service.response(request);
-        expect(["canceled", "succeeded"]).toContain(response.state);
+        const viewId = (await openNav(service, repositoryId, generation, { scope: "all" })).result!.viewId;
+        const rows = (await loadAll(service, repositoryId, viewId)).map((row) => row.oid);
+        // The header probe also carries `--author=`; `isProbe` excludes it.
+        const isFieldSearch = (c: { arguments: readonly string[]; script?: string }) => !isProbe(c) && c.arguments.some((a) => a.startsWith("--author="));
+        // The paused stdout holds the search until the cancel aborts it.
+        const release = service.runner.pauseStdout(isFieldSearch);
+        try {
+          const request = service.send("searchHistory", { viewId, author: "євген" }, { repositoryId });
+          const searchId = await service.operationId(request);
+          await waitFor("the field search process", () => service.runner.calls.some(isFieldSearch));
+          const start = performance.now();
+          await service.cancel(searchId);
+          const response = await service.response<{ matches?: number }>(request, CANCEL_MS);
+          expect({ state: response.state, fast: performance.now() - start <= CANCEL_MS, matches: response.result?.matches }).toEqual({ state: "canceled", fast: true, matches: undefined });
+          await waitFor("no search process", () => service.runner.liveRecorded() === 0, END_MS);
+          expect((await filterRows(service, repositoryId, viewId, searchId, { row: 0 }, 1)).code).toBe("UNKNOWN_TARGET");
+        } finally {
+          release();
+        }
+        expect((await loadAll(service, repositoryId, viewId)).map((row) => row.oid)).toEqual(rows);
       });
+      expect(repoBytes(r.repo)).toEqual(before);
     },
     TIMEOUT_MS,
   );

@@ -133,6 +133,67 @@ describe("the reasons are the reasons of the keys (spec FR-005, FR-024, FR-032)"
   });
 });
 
+describe("the filter byte bounds (contract Δ3 `searchHistory` reason `length`; review T042 finding 2)", () => {
+  test("5 marked rows with 3,997-byte paths (19,985 bytes in all): F states the byte limit and sends nothing", async () => {
+    const LIMIT = "A filter holds at most 16,384 bytes of paths and 4,096 bytes per path.";
+    const folder = "d".repeat(3990);
+    const m = await mounted({ files: Array.from({ length: 5 }, (_, i) => ({ path: `${folder}/f${i}.txt` })) });
+    await clickWith(row("f0.txt"));
+    await clickWith(row("f4.txt"), { shiftKey: true });
+    await rightClick(row("f4.txt"));
+    expect(reasonOf("Filter 5 files in grid")).toBe(LIMIT);
+    await key(menu()!, "Escape");
+    await act(async () => row("f4.txt").focus());
+    await key(row("f4.txt"), "f");
+    expect(statusBar()).toContain(LIMIT);
+    expect(m.sent("searchHistory")).toEqual([]);
+  });
+
+  test("one row with a 4,099-byte path: F states the byte limit and sends nothing", async () => {
+    const LIMIT = "A filter holds at most 16,384 bytes of paths and 4,096 bytes per path.";
+    const m = await mounted({ files: [{ path: "src/a.txt" }, { path: `${"d".repeat(4090)}/long.txt` }] });
+    await rightClick(row("long.txt"));
+    expect(reasonOf("Filter file in grid")).toBe(LIMIT);
+    await key(menu()!, "Escape");
+    await act(async () => row("long.txt").focus());
+    await key(row("long.txt"), "f");
+    expect(statusBar()).toContain(LIMIT);
+    expect(m.sent("searchHistory")).toEqual([]);
+  });
+});
+
+describe("folder and group rows in the extension order (spec FR-005, FR-032; review T042 finding 1)", () => {
+  test("a folder in a group: a right click and Shift+F10 open the menu; T, F, and H take the folder path; H on a group row states its reason and sends nothing", async () => {
+    localStorage.setItem("arbareto.history-order.v1", JSON.stringify({ key: "extension", layout: "tree" }));
+    try {
+      const m = await mounted({ files: [{ path: "src/a.ts" }, { path: "src/b.ts" }, { path: "docs/c.md" }] });
+      await rightClick(row("src"));
+      expect(reasons()).toEqual([null, null, null]);
+      await key(menu()!, "Escape");
+      await act(async () => row("src").focus());
+      await key(row("src"), "F10", { shiftKey: true });
+      expect(reasons()).toEqual([null, null, null]);
+      await key(menu()!, "Escape");
+      await act(async () => row("src").focus());
+      await key(row("src"), "f");
+      expect(searches(m).at(-1)).toEqual(["src"]);
+      const sent = m.sent("searchHistory").length;
+      await act(async () => row("ts").focus());
+      await key(row("ts"), "h");
+      expect(statusBar()).toContain("This row is a group, not a path.");
+      expect(m.sent("searchHistory").length).toBe(sent);
+      await act(async () => row("src").focus());
+      await key(row("src"), "h");
+      expect(searches(m).at(-1)).toEqual(["src"]);
+      await act(async () => row("src").focus());
+      await key(row("src"), "t");
+      expect(m.sent("readTree").map((c) => c.args[1])).toEqual([{ viewId: expect.any(String), oid: HEAD, reveal: "src" }]);
+    } finally {
+      localStorage.removeItem("arbareto.history-order.v1");
+    }
+  });
+});
+
 describe("the items act as the keys do (spec FR-006, FR-017, FR-024)", () => {
   test("File history sets the row path plus the old path of a rename and moves the focus to the History list", async () => {
     const m = await mounted({ files: [{ path: "src/a.txt" }, { path: "src/login.ts", status: "renamed", oldPath: "src/auth.ts" }] });

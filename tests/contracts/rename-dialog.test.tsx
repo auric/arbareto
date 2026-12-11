@@ -85,6 +85,14 @@ describe("Rename / move dialog (board 15)", () => {
     expect(m.asked).toEqual(["src/main.ts"]);
   });
 
+  test("Enter during an IME composition sends nothing (spec FR-052; review T074 finding 2)", async () => {
+    const m = await mount();
+    await type("src/main.ts");
+    await act(async () => void field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true })));
+    await settle();
+    expect(m.asked).toEqual([]);
+  });
+
   test("Rename runs the review", async () => {
     const m = await mount();
     await type("docs/app.ts");

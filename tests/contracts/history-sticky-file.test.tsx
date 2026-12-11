@@ -145,6 +145,17 @@ describe("the rename notice (spec FR-021)", () => {
     await act(async () => add.click());
     expect(m.paths).toEqual([]);
   });
+
+  test("a filter of 16,384 bytes plus the old path states the byte limit; the button adds nothing (review T042 finding 2)", async () => {
+    // 12 + 4 × 4,093 = 16,384 bytes, the bound itself. The old path adds 11 more.
+    const long = Array.from({ length: 4 }, (_, i) => `${i}${"x".repeat(4092)}`);
+    const m = await mount([{ path: "src/login.ts", status: "renamed", old: "src/auth.ts" }], ["src/login.ts", ...long]);
+    const add = [...m.host.querySelectorAll("button")].find((b) => text(b) === "Add src/auth.ts to the filter")!;
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(text(document.getElementById(add.getAttribute("aria-describedby")!))).toBe("A filter holds at most 16,384 bytes of paths and 4,096 bytes per path.");
+    await act(async () => add.click());
+    expect(m.paths).toEqual([]);
+  });
 });
 
 describe("the paths of F and H (spec FR-005, FR-006, FR-017)", () => {

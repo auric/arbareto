@@ -2888,6 +2888,7 @@ impl ProcessRequests {
         // Contract §12: `network` serves only the update processes of the `updateSubmodules` mutation.
         // Feature 003 contract Δ3: `remote` and `integrate` serve only the steps of the `sync` mutation.
         // Feature 004 contract Δ6: `integrate` and `mergetool` also serve the steps of `runWorkbench` and `applyFiles`.
+        // Feature 027 contract Δ4: `background` serves only the fetch step of a `sync` mutation.
         let changes = mutation
             || matches!(
                 policy,
@@ -2895,6 +2896,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Remote
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
+                    | EnvironmentPolicy::Background
             );
         let policy_fits = match kind {
             Kind::Bootstrap(_) => matches!(policy, EnvironmentPolicy::Probe),
@@ -2908,6 +2910,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
                     | EnvironmentPolicy::Difftool
+                    | EnvironmentPolicy::Background
             ),
             Kind::Clone => matches!(policy, EnvironmentPolicy::Remote),
             Kind::GlobalConfig => {
@@ -2979,6 +2982,7 @@ impl ProcessRequests {
         let started_kind = started.and_then(Mutation::kind);
         let started_fits = match policy {
             EnvironmentPolicy::Remote => clone || started_kind == Some(StartedKind::Sync),
+            EnvironmentPolicy::Background => started_kind == Some(StartedKind::Sync),
             EnvironmentPolicy::Integrate => matches!(
                 started_kind,
                 Some(StartedKind::Sync | StartedKind::Workbench | StartedKind::ApplyFiles)
@@ -4284,6 +4288,7 @@ impl ProcessRequests {
             EnvironmentPolicy::Integrate => wsl::Mode::Integrate,
             EnvironmentPolicy::Mergetool => wsl::Mode::Mergetool,
             EnvironmentPolicy::Difftool => wsl::Mode::Difftool,
+            EnvironmentPolicy::Background => wsl::Mode::Background,
         };
         let index = index_file
             .map(|file| wsl::linux_path(file, &installation.distro).ok_or(INVALID))
@@ -5397,7 +5402,10 @@ fn run_limits(
     };
     let network = matches!(
         policy,
-        EnvironmentPolicy::Network | EnvironmentPolicy::Remote | EnvironmentPolicy::Integrate
+        EnvironmentPolicy::Network
+            | EnvironmentPolicy::Remote
+            | EnvironmentPolicy::Integrate
+            | EnvironmentPolicy::Background
     );
     match limits {
         Limits::Network(inactivity, ceiling, stall_ms)
@@ -6687,13 +6695,14 @@ pub(crate) mod tests {
 
     /// Feature 003 contract Δ6: `remote` and `integrate` take the network limits and fit only a registered run.
     /// Each serves a step of the `sync` mutation, so each needs its `started` reply first.
+    /// Feature 027 contract Δ4 and Δ5: `background` is the `remote` policy of the background `sync` fetch step.
     #[test]
     fn remote_and_integrate_runs_take_the_network_limits_and_fit_only_a_registered_run() {
         let harness = Harness::child();
         let workspace = harness.child_workspace("repo");
         let operation = uuid();
         harness.started_as(&operation, Mutation::Fetch, &workspace);
-        for policy in ["remote", "integrate"] {
+        for policy in ["remote", "integrate", "background"] {
             let call = uuid();
             harness.send(run_body(
                 &call,
@@ -6754,6 +6763,7 @@ pub(crate) mod tests {
     }
 
     /// Feature 003 contract Δ6: `remote` and `integrate` fit only an operation whose `started` kind is `sync`.
+    /// Feature 027 contract Δ4: `background` too.
     #[test]
     fn remote_and_integrate_runs_need_a_sync_operation() {
         let harness = Harness::child();
@@ -6762,7 +6772,7 @@ pub(crate) mod tests {
         harness.started_as(&sync, Mutation::Fetch, &workspace);
         harness.started_as(&commit, Mutation::Commit, &workspace);
         harness.started_as(&submodules, Mutation::UpdateSubmodules, &workspace);
-        for policy in ["remote", "integrate"] {
+        for policy in ["remote", "integrate", "background"] {
             let base = |call: &str| {
                 run_body(
                     call,
@@ -10348,9 +10358,11 @@ pub(crate) mod tests {
         );
 
         // Feature 003 contract Δ11: a `sync` step starts the anchor too, and the wrapper runs in the mode of its policy.
+        // Feature 027 contract Δ6: `background` runs in wrapper mode `background`.
         for (policy, mode) in [
             ("remote", wsl::Mode::Remote),
             ("integrate", wsl::Mode::Integrate),
+            ("background", wsl::Mode::Background),
         ] {
             let sync = uuid();
             let common = wsl::WslIdentity {
@@ -13931,6 +13943,7 @@ pub(crate) mod tests {
             EnvironmentPolicy::Search,
             EnvironmentPolicy::Remote,
             EnvironmentPolicy::Integrate,
+            EnvironmentPolicy::Background,
         ] {
             assert!(
                 run_limits(Limits::Ceiling(1000), Kind::Registered, policy, false).is_err(),

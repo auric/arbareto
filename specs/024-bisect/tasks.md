@@ -66,22 +66,25 @@ description: "Task list for the Bisect feature"
 
 - [x] T030 [P] [US2] Write failing tests in `tests/git/bisect-fact.test.ts`: fact `none`, `active`, and `unknown` for each file combination of research R2; linked worktree isolation; marker path read through `rev-parse --git-path`. Control mutation: test `BISECT_LOG` only.
   - Done (2026-12-11, batch test queue): run r2 on the committed tree, 33 pass, 0 fail. `ORIGIN` lines name the checkout under test. Control c2 (test `BISECT_LOG` only) turned red.
-- [x] T031 [P] [US1] Write failing tests in `tests/git/bisect-read.test.ts`: each derived state of data-model §3 on fixtures L64 and MG, compared with the oracle; the only-skipped set; the merge-base `testing` state and `mergeBase` on fixture MG; the inconsistent cases (bad merge base, empty range); `waiting-both` after a bare start; each unsupported reason of T011; reftable and files ref formats; `OUTPUT_LIMIT` above the ref bound. Control mutation: result at `rangeCount === 2`. Depends on T010, T011.
-  - Done (2026-12-11, batch test queue): run r2, 33 pass, 0 fail. `ORIGIN` lines name the checkout under test. Control c3 (result at range count 2) turned red. Control c8 also turned red.
+- [ ] T031 [P] [US1] Write failing tests in `tests/git/bisect-read.test.ts`: each derived state of data-model §3 on fixtures L64 and MG, compared with the oracle; the only-skipped set; the merge-base `testing` state and `mergeBase` on fixture MG; the inconsistent cases (bad merge base, empty range); `waiting-both` after a bare start; each unsupported reason of T011; reftable and files ref formats; `OUTPUT_LIMIT` above the ref bound. Control mutation: result at `rangeCount === 2`. Depends on T010, T011.
+  - Open 2026-12-11: most states do not run on L64 and MG. Only `result` (`tests/git/bisect-read.test.ts:58`) and `testing` (:69, :91) do. Only-skipped, inconsistent, waiting, unsupported, unknown, and none run on `linear(h, "l8", 8, 5)` (:79, :129, :139, :167, :176, :212).
+  - Run 2026-12-11: r2 33 pass, 0 fail. Controls c3 (result at range count 2) and c8 turned red.
 
 ### Implementation
 
 - [x] T032 [US2] Implement the bisect fact in `src/git-service/commands.ts` and `src/git-service/status.ts` (plan.md D2). Depends on T021, T030.
   - Done (2026-12-11, batch test queue): the T030 tests pass in run r2 (33 pass, 0 fail). The regression runs r3 (139 pass, 0 fail) and r4 (14 pass, 3 skip, 0 fail) are green. `ORIGIN` lines name the checkout under test. Control c2 turned red.
-- [x] T033 [US1] Implement `readBisect` in `src/git-service/bisect.ts` (contract Δ2, plan.md D3). Depends on T021, T031, T032.
-  - Done (2026-12-11, batch test queue): the T031 tests pass in run r2 (33 pass, 0 fail). `ORIGIN` lines name the checkout under test. Controls c3 and c8 turned red.
+- [ ] T033 [US1] Implement `readBisect` in `src/git-service/bisect.ts` (contract Δ2, plan.md D3). Depends on T021, T031, T032.
+  - Open 2026-12-11: its test task T031 is open. Most derived states run on fixture l8, not on L64 and MG (`tests/git/bisect-read.test.ts:79-212`).
+  - Run 2026-12-11: r2 33 pass, 0 fail. Controls c3 and c8 turned red.
 
 ## Phase 5: WP3 — actions
 
 ### Tests (write first)
 
-- [x] T040 [P] [US1] Write failing tests in `tests/git/bisect-actions.test.ts`: start with each mark, marks, skip, next on L64 and MG against the oracle (SC-001); the FR-013 refusals (`already-marked`, `needs-both-marks`, `not-markable`); marks on a good commit that is not an ancestor of the bad commit on MG; `dirty-tree`, `OPERATION_IN_PROGRESS`, `CONFLICTED`, `unborn`; each refusal leaves refs, HEAD, index bytes, and working-file bytes unchanged (SC-003). Control mutation: drop the `already-marked` check. Depends on T010.
-  - Done (2026-12-11, batch test queue): run r2, 33 pass, 0 fail. `ORIGIN` lines name the checkout under test. Control c4 (drop the `already-marked` check) turned red.
+- [ ] T040 [P] [US1] Write failing tests in `tests/git/bisect-actions.test.ts`: start with each mark, marks, skip, next on L64 and MG against the oracle (SC-001); the FR-013 refusals (`already-marked`, `needs-both-marks`, `not-markable`); marks on a good commit that is not an ancestor of the bad commit on MG; `dirty-tree`, `OPERATION_IN_PROGRESS`, `CONFLICTED`, `unborn`; each refusal leaves refs, HEAD, index bytes, and working-file bytes unchanged (SC-003). Control mutation: drop the `already-marked` check. Depends on T010.
+  - Open 2026-12-11: no test compares an app `skip` mark with Git on a copy. The only `mark: "skip"` in `tests/git/bisect-actions.test.ts` is the refusal at :95, and `bisectTo` (`tests/git/bisect-harness.ts:138-159`) marks only bad and good. The `next` case runs on `linear(h, "l16", 16, 9)` (:69), not on L64 or MG.
+  - Run 2026-12-11: r2 33 pass, 0 fail. Control c4 (drop the `already-marked` check) turned red.
 - [ ] T041 [P] [US4] Write failing tests in `tests/git/bisect-interrupt.test.ts`: the half step of T012; Cancel during each step; a failed step between the two start steps; `STALE_REVIEW` `bisect-changed` after an external mark; the outcome never reports a rollback (SC-004). Control mutation: skip the fresh read after a failure. Depends on T012.
   - Open (2026-12-11): the case "a failed step between the two start steps" is a Cancel between them. Cancel is tested only during a mark and between the start steps. The other cases pass in run r2, and control c5 (skip the fresh read after a failure) turned red.
 - [ ] T042 [P] [US3] Write failing tests in `tests/git/bisect-stop.test.ts`: Stop with each choice against `git bisect reset` and `git bisect reset HEAD` (SC-005); `dirty-tree` only for "Return to the start"; Stop from the `unknown` and `unsupported` states; trust refusal before any step. Control mutation: pass `HEAD` for both choices.

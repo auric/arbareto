@@ -122,7 +122,7 @@ Sources: Git v2.55.0 source and documentation (`builtin/revert.c`, `sequencer.c`
   - U2 and U3: both keys in an included file, or both keys in the global file. Unset exited 128 and changed nothing.
   - S1: both keys in an included file. Set exited 0 and wrote the local keys, but `%(upstream)` kept the included value.
   - S2: `merge` in the global file alone. Set exited 0, and `%(upstream)` named the global value, not the chosen ref.
-  - Decision: when the trust listing holds more of the two keys than the `config list --local --no-includes` listing, both actions refuse with `config-in-include`. The open review refuses too. Default, awaiting the user.
+  - Decision: when the trust listing holds more of the two keys than the `config list --local --no-includes` listing, both actions refuse with `config-in-include`. The open review refuses too. Default, approved by the user 2026-12-11.
 - P8 (fix round 1): a held `.git/config.lock` makes `config --local --remove-section` exit 255, and `update-ref -d` still runs. T026 uses it for the failed section step.
 
 ## US6 decisions (T034 to T037, delegated technical defaults, 2026-12-11)

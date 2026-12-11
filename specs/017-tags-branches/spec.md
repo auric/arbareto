@@ -19,7 +19,7 @@ The user gave these decisions on 2026-12-10. Each decision is binding.
 - Q: How do tags reach a remote? → A: Only through an explicit action on one tag, from the tag's own menu, with a confirmation. A branch push never sends tags (FR-010, FR-016).
 - Q: Which Git Extensions gaps does this feature close? → A: All missing items of the input. The orchestrator picks defaults. Only real product choices go to the user.
 
-Each answer below is a default chosen by the orchestrator, 2026-12-10, open for the user.
+Each answer below is a default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11.
 
 - Q: Which items of the input are already shipped? → A: Merge options are shipped (004 FR-022, merge panel). Annotated tags are shipped (010 FR-030). Signed tags are shipped through the user's `tag.gpgSign` and `tag.forceSignAnnotated` configuration (010 FR-032). A cherry-pick of one merge commit with a parent choice is shipped (010 FR-050). This feature adds none of them again. An explicit Sign option and a key chooser stay out (product question PQ-1).
 - Q: Where do the tag actions start? → A: From a new tag menu on a tag row of the References sidebar and on a History tag label (FR-001).
@@ -38,6 +38,12 @@ Each answer below is a default chosen by the orchestrator, 2026-12-10, open for 
 - Q: Is the tag push confirmation a modal dialog? → A: No. It is a popover anchored to the tag row, as the 010 Create tag popover. A push replaces nothing, so constitution VII asks for no alert dialog. The two delete confirmations stay modal (FR-004, FR-010, FR-024).
 - Q: How does a multi-selection end? → A: A plain click or a plain arrow key selects one row. Escape keeps only the focused row. Ctrl+A selects nothing, because History can hold 100,000 rows and FR-054 caps a pick at 100 (FR-050).
 - Q: What does the batch panel do with no checked row? → A: Delete stays unavailable with the reason "Check at least one branch." (FR-034).
+
+### Session 2026-12-11
+
+- User decision 2026-12-11: approved as stated: PQ-1, PQ-2, PQ-3, PQ-4 (the answer to each is no).
+- User decision 2026-12-11: approved as stated: the research.md P7 `config-in-include` refusal, the orchestrator defaults of Session 2026-12-10, and PQ-5 (budgets SC-008a to SC-008f).
+- The mockup review of boards B1 to B4 (tasks.md T002) stays open.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -313,12 +319,12 @@ The same actions work with the WSL Git selection with the same results (006).
 - Git for Windows 2.55.0 and distro Git 2.55.0 are the minimum versions (001). They support the push porcelain output, the lease option with an explicit value, the merged filter, `--end-of-options`, and `cherry-pick --skip`.
 - A tag has no remote-tracking ref. The local tag is the only local fact about the remote tag.
 - The mockup boards B1 to B4 of plan D13 gate every UI task.
-- Budgets SC-008a to SC-008f are proposals until the user approves them (PQ-5).
+- Budgets SC-008a to SC-008f are proposals until the user approves them (PQ-5). The user approved them as stated on 2026-12-11.
 
 ## Product questions
 
-- **PQ-1**: Add an explicit "Sign tag" check box and a key chooser? Recommended: no. Configuration-driven signing is shipped (010 FR-032). Git gives no key list, and 010 FR-005 forbids a signing override.
-- **PQ-2**: Offer "Also delete the remote branches" in the merged batch? Recommended: no for 017. 011 deletes one remote branch with its lease. A batch of network deletes needs its own partial-failure design.
-- **PQ-3**: Offer a filter for branches whose upstream is gone? Recommended: no for 017. Git reports "gone" only through a bracketed track text, which needs a contract review.
-- **PQ-4**: Allow merge commits in a multi-commit pick with one parent number for all? Recommended: no. Git applies one `-m` to every commit, and a non-merge commit accepts only parent 1.
-- **PQ-5**: Approve budgets SC-008a to SC-008f? Recommended: yes, as proposed.
+- **PQ-1**: Add an explicit "Sign tag" check box and a key chooser? Recommended: no. Configuration-driven signing is shipped (010 FR-032). Git gives no key list, and 010 FR-005 forbids a signing override. Approved by the user 2026-12-11: no.
+- **PQ-2**: Offer "Also delete the remote branches" in the merged batch? Recommended: no for 017. 011 deletes one remote branch with its lease. A batch of network deletes needs its own partial-failure design. Approved by the user 2026-12-11: no for 017.
+- **PQ-3**: Offer a filter for branches whose upstream is gone? Recommended: no for 017. Git reports "gone" only through a bracketed track text, which needs a contract review. Approved by the user 2026-12-11: no for 017.
+- **PQ-4**: Allow merge commits in a multi-commit pick with one parent number for all? Recommended: no. Git applies one `-m` to every commit, and a non-merge commit accepts only parent 1. Approved by the user 2026-12-11: no.
+- **PQ-5**: Approve budgets SC-008a to SC-008f? Recommended: yes, as proposed. Approved by the user 2026-12-11: yes, as proposed.

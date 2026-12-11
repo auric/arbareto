@@ -34,7 +34,7 @@ Four facts drive the design:
 
 **Project Type**: Local-first desktop application: Tauri 2 shell, compiled Bun Git service, React renderer.
 
-**Performance Goals**: Spec SC-008a to SC-008f (D10). They are proposals until the user approves them (PQ-5).
+**Performance Goals**: Spec SC-008a to SC-008f (D10). They are proposals until the user approves them (PQ-5). The user approved them as stated on 2026-12-11.
 
 **Constraints**: Every argument array starts with `--no-lazy-fetch` (001 contract §7). Network steps run under policy `remote` with `PROCESS_LIMITS.network`, `GIT_TERMINAL_PROMPT=0`, and the 15 s stall notice (011). Every outcome comes from a porcelain flag, a documented exit code, or a fresh read (spec FR-070).
 
@@ -183,7 +183,7 @@ tests/
 
 ### D10 Budgets (constitution VII)
 
-Proposed on 2026-12-10, before any measured run. Packaged build, warm, agreed hardware. The warm-up run counts for the every-run bound, never for the median.
+Proposed on 2026-12-10, before any measured run. User decision 2026-12-11: approved as stated: PQ-5 (SC-008a to SC-008f). Packaged build, warm, agreed hardware. The warm-up run counts for the every-run bound, never for the median.
 
 | ID | Measure | Fixture | Samples | Budget |
 |---|---|---|---|---|

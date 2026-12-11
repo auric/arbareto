@@ -21,6 +21,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: needs the mockup boards.
 - [ ] T002 Gate: the user reviews boards B1 to B4 in one batch. Record the decisions in specs/017-tags-branches/research.md "Mockup review (T002)". In the same batch, present the product questions PQ-1 to PQ-5 of spec.md and the `config-in-include` default of research P7. Record the answers in spec.md Clarifications. Update plan.md D12 and D13 through /speckit-plan, then /speckit-tasks and /speckit-analyze for any change.
   - Open 2026-12-11: needs the user review.
+  - Decided 2026-12-11: the user approved PQ-1 to PQ-5, the research P7 `config-in-include` default, and the spec.md Clarifications defaults as stated (spec.md Clarifications, Session 2026-12-11). The mockup review of boards B1 to B4 stays open, so T002 stays open.
 
 ## Phase 2: Foundational
 
@@ -170,6 +171,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: needs a packaged build (`tests/windows`).
 - [ ] T046 Write tests/windows/tags-branches-perf.test.ts for SC-008a to SC-008f. Run alone on a packaged build. Run no measurement before the user approves the budgets (PQ-5, T002). Record results in specs/017-tags-branches/research.md.
   - Open 2026-12-11: needs a packaged build.
+  - Decided 2026-12-11: the user approved the budgets SC-008a to SC-008f as stated (PQ-5). The packaged build is still needed.
 - [ ] T047 Add the dated notes of plan D14 to specs/010-commit-menu/spec.md, specs/010-commit-menu/plan.md, specs/004-workbench-ux/spec.md, specs/001-desktop-qualification/spec.md, and specs/002-full-history/spec.md.
   - Open 2026-12-11: the notes in the earlier specs are not written.
 - [ ] T048 Add the user-visible items to README.md "Features" and to the changelog of the next version.

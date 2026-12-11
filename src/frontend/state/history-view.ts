@@ -297,8 +297,9 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
         if (response.state === "succeeded" && result !== undefined && "target" in result) {
           if (result.target === "found" && key === cacheKey) store(result);
           set({ ...rowsState(result), version: state.version + 1 });
-          // A read that fills its first page makes progress. Another read follows only then, so a short result cannot loop.
-          if (keyNow() !== key || pages.get(first)?.rows.length === Math.min(PAGE_ROWS, listRows() - first * PAGE_ROWS)) pump();
+          // A read that fills its first page up to its own `count` makes progress. Another read follows only then, so a short result cannot loop.
+          // A load can end during the read, so `listRows()` can be larger now than at the send.
+          if (keyNow() !== key || pages.get(first)?.rows.length === Math.min(PAGE_ROWS, count)) pump();
           return;
         }
         // A newer text read of the view cancels this one (contract Δ3).

@@ -522,3 +522,30 @@ describe("History open retry", () => {
     expect(view.getState().view?.viewId).toBe(viewIdOf(2));
   });
 });
+
+// Plan.md D6: a row read sized for the rows of a running load. The load ends during the read and a new window comes.
+describe("History row reads after a load end", () => {
+  const ticks = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  test("a read that returned every row it asked for starts the next read, so the window of a demand during the read loads", async () => {
+    const fake = createFake({ total: 400, loaded: 7, hold: { load: true } });
+    const view = createHistoryView(fake.bridge, TARGET);
+    await view.open("all", false);
+    await ticks();
+    const textReads = () => fake.of("readHistoryRows").filter((p) => p.text === "rows");
+    // The load reports 7 rows at once, so the first row read asks for 7.
+    view.demand(0, 9, false, 9);
+    expect(view.getState().viewRows).toBe(7);
+    fake.release();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(textReads().map((p) => p.count)).toEqual([7]);
+    // The load ended during the read. A demand comes before the read replies.
+    expect([view.getState().load, view.getState().viewRows]).toEqual([null, 400]);
+    view.demand(0, 20, false, 20);
+    await ticks();
+    expect(textReads().map((p) => (p.at as { row: number }).row)).toEqual([0, 0]);
+    expect(view.windowReady()).toBe(true);
+  });
+});

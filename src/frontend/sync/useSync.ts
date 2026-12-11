@@ -35,8 +35,10 @@ type Reviewed = { action: SyncAction; plan: Plan; syncReviewToken?: unknown };
 type Result = { push?: { status: string; lease: boolean }; reason?: string; integration?: { state: string } };
 
 /** Feature 011 plan.md D13: the names of the status texts of a remote branch delete. */
-function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames } {
+function namesOf(action: SyncAction, plan: Plan): { names?: SyncNames; tag?: string } {
   const d = plan.destination;
+  // Feature 017 plan.md D3 and D4: the tag name of the status texts G14 to G27.
+  if ((action === "push-tag" || action === "delete-remote-tag") && d !== undefined && d.ref.startsWith("refs/tags/")) return { tag: d.ref.slice("refs/tags/".length) };
   if (action !== "delete-remote-branch" || d === undefined || d.trackingRef === null) return {};
   return { names: { tracking: shortRef(d.trackingRef), remote: d.remote, name: branchName(d.ref), branch: plan.local === undefined ? null : branchName(plan.local.ref) } };
 }

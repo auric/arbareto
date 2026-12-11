@@ -4,7 +4,7 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { Alert02Icon, AlertCircleIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useRef, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { RevertFilesPlan } from "../../contracts/envelope";
@@ -57,11 +57,18 @@ export type AlertConfirmProps = {
   onConfirm(): void;
   onCancel(): void;
   finalFocus?: () => HTMLElement | boolean | null;
+  /**
+   * Feature 017 plan.md D4: the danger button stays focusable but runs nothing. A non-null reason shows above the buttons and describes the button.
+   * Null keeps the button available and the reason live region mounted, so a reason that appears later is announced.
+   */
+  unavailable?: { reason: string | null } | null;
 };
 
 /** The 008 alert dialog (FR-008, FR-047): Cancel has the first focus, the danger button is no default button and has no access key. Feature 010 plan.md D13 "Hard dialog" reuses it. */
-export function AlertConfirm({ title, body, children, paths, more, notices, button, cancel: cancelLabel = "Cancel", noUndo = true, onConfirm, onCancel, finalFocus }: AlertConfirmProps) {
+export function AlertConfirm({ title, body, children, paths, more, notices, button, cancel: cancelLabel = "Cancel", noUndo = true, onConfirm, onCancel, finalFocus, unavailable }: AlertConfirmProps) {
   const cancel = useRef<HTMLButtonElement>(null);
+  const reasonId = useId();
+  const reason = unavailable?.reason ?? null;
   return (
     <AlertDialog.Root open onOpenChange={(next) => void (next || onCancel())}>
       <DialogContent showCloseButton={false} initialFocus={cancel} finalFocus={finalFocus ?? true} className="flex flex-col gap-0 p-0 sm:max-w-lg">
@@ -95,11 +102,23 @@ export function AlertConfirm({ title, body, children, paths, more, notices, butt
             </p>
           ) : null}
         </div>
+        {unavailable === undefined ? null : (
+          <p id={reasonId} role="status" className={reason === null ? "sr-only" : "px-4 pb-2 text-xs text-muted-text"}>
+            {reason}
+          </p>
+        )}
         <div className="flex justify-end gap-2 border-t border-divider px-3 py-2">
           <Button ref={cancel} variant="outline" onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button data-danger="true" className="bg-removed text-surface hover:bg-removed/80" onClick={onConfirm}>
+          <Button
+            data-danger="true"
+            className="bg-removed text-surface hover:bg-removed/80"
+            disabled={unavailable != null}
+            focusableWhenDisabled={unavailable !== undefined}
+            aria-describedby={reason === null ? undefined : reasonId}
+            onClick={unavailable == null ? onConfirm : undefined}
+          >
             {button}
           </Button>
         </div>

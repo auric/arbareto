@@ -114,6 +114,7 @@ import { selectorOf, useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
+import { useTagActions } from "../tags/TagActions";
 import { useCommitActions } from "../history/CommitActions";
 import { CommitView } from "../views/CommitView";
 import { HistoryView as HistoryFrame, HistoryListSlot } from "../views/HistoryView";
@@ -1894,6 +1895,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       setIntegrate(null);
     },
   });
+  // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
+  const tagActions = useTagActions({ bridge, askTrust, target: requests.target, repositoryId, running, onOperation: setOperation, onNotice: setNotice, workbench: store, sync });
+  const onTagAction = useLatest(tagActions.onTag);
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
   const stashActions = useStashActions({
     bridge,
@@ -2341,6 +2345,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         onShowBranchHistory={showBranchHistory}
         tracking={labels}
         onBranchAction={onBranchAction}
+        onTagAction={onTagAction}
         branches={branches.entries}
         after={SIDEBAR_AFTER}
       />
@@ -2768,6 +2773,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           </AboutBoundary>
         ) : null}
         {branches.overlays}
+        {tagActions.overlays}
         {commitMenu.overlays}
         {stashActions.overlays}
         {worktrees.overlays}

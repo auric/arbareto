@@ -84,9 +84,10 @@ src/frontend/commit/CommitOptionsMenu.tsx, EarlierMessages.tsx (new)
 src/frontend/commit/texts.ts        # new texts module for the D8 texts
 src/frontend/history/CommitActions.tsx, commit-texts.ts  # two menu items
 src/frontend/state/workbench.ts     # fixup target and author per worktree
+src/frontend/bridge.ts              # four bridge methods
 src-tauri/build.rs                  # four command names
-src-tauri/src/ipc.rs                # four allow-list entries
-src-tauri/src/lib.rs                # four command handlers
+src-tauri/src/ipc.rs                # four allow-list entries and four handler functions
+src-tauri/src/lib.rs                # four handler registrations
 tests/contracts/commit-options*.test.ts(x)
 tests/git/commit-options*.test.ts
 tests/windows/commit-options-packaged.test.ts, commit-options-perf.test.ts

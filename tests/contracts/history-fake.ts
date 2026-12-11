@@ -233,15 +233,16 @@ export function createFake(options: FakeOptions) {
       const operationId = operationIdOf(++operations);
       liveSearch = null;
       // Contract Δ3 and Δ9: the service refuses the text before any Git process, so the request ends `rejected`.
-      // Feature 014: the service refuses a path search until T014, so the fake has no path case.
-      if (payload.text === undefined || payload.paths !== undefined) return later({ requestId: "r", operationId, state: "rejected", code: "SERVICE_UNAVAILABLE" });
-      const checked = filterText(payload.text, FILTER_TEXT_BYTES);
-      if (checked.kind !== "search") return later({ requestId: "r", operationId, state: "rejected", code: "UNSUPPORTED_FILTER_TEXT", result: checked.kind === "refused" ? { reason: checked.reason } : {} });
+      // Feature 014: a path search, with or without text, takes the same match rule `matches`.
+      if (payload.text !== undefined) {
+        const checked = filterText(payload.text, FILTER_TEXT_BYTES);
+        if (checked.kind !== "search") return later({ requestId: "r", operationId, state: "rejected", code: "UNSUPPORTED_FILTER_TEXT", result: checked.kind === "refused" ? { reason: checked.reason } : {} });
+      }
       liveSearch = operationId;
       const accept = () => onProgress?.({ requestId: "r", operationId, state: "accepted", counters: { matches: 0, settled: 0 } });
       if (options.hold?.accepted) accepted = accept;
       else accept();
-      const custom = options.searchResponse?.(payload.text);
+      const custom = options.searchResponse?.(payload.text ?? "");
       if (custom) {
         if (custom.state !== "succeeded") liveSearch = null;
         return later(custom);

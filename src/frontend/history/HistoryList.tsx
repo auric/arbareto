@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Archive01Icon, Cancel01Icon, CloudIcon, GitBranchIcon, Search01Icon, Tag01Icon } from "@hugeicons/core-free-icons";
+import { Archive01Icon, Cancel01Icon, CloudIcon, File01Icon, GitBranchIcon, Search01Icon, Tag01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { HISTORY_VIEW_COMMITS } from "../../contracts/limits";
@@ -63,6 +63,15 @@ const MORE_MATCHES = "More matches can follow.";
 const NO_COMMITS = "No commits yet";
 const FILTER_UNAVAILABLE = "The filter needs at least one commit.";
 const NO_MATCH = "No commit message contains the text";
+// Feature 014 plan.md D9 texts.
+const PATH_SEARCHING = "Searching the history of the selected files…";
+const NO_PATH_MATCH = "No commit changes the selected files.";
+const NO_PATH_TEXT_MATCH = "No commit changes the selected files with a message that contains the text.";
+export const SHOW_ALL_FILES = "Show all files";
+export const SHOW_ALL_FILES_KEYS = { aria: "Control+Shift+H", text: "Ctrl+Shift+H" } as const;
+const PATH_NOT_SUPPORTED = "This path name is not supported.";
+const movedText = (m: { oid: string; to: "next" | "last"; several: boolean }) =>
+  `${shortId(m.oid)} is not in the simplified history of ${m.several ? "these files" : "this file"}. Arbareto selected the ${m.to} commit that changes it.`;
 const SKIP_TEXT = "Skips commits that do not match";
 const NO_EARLIER = "No earlier matching commit";
 const TEXT_LIMIT = "Commit object larger than 256 KiB";
@@ -91,6 +100,8 @@ function limitText(reason: string): string {
 
 /** Contract Δ9 `UNSUPPORTED_FILTER_TEXT`: the reason names the found character. */
 function refusedText(search: SearchState): string {
+  // Feature 014 spec FR-005: the service refusal of a path filter.
+  if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "path") return PATH_NOT_SUPPORTED;
   if (search.code === "UNSUPPORTED_FILTER_TEXT") {
     // `filter-text.ts`: reason `length` with a found character is text that is not well-formed. Without one, it is the byte bound.
     const what =
@@ -309,7 +320,8 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   const spacing = LANE_SPACING[density];
   const filter = view.filterMode();
   const rows = view.listRows();
-  const more = state.view !== null && !view.listComplete() && state.stale === null;
+  const pathWalk = state.filterPaths.length > 0 && state.search?.state === "running";
+  const more = state.view !== null && !view.listComplete() && state.stale === null && !pathWalk;
   const total = SPECIAL_ROWS + rows + (more ? 1 : 0);
   const lastItem = SPECIAL_ROWS + rows - 1;
 
@@ -501,8 +513,12 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   const isSelected = (item: number) =>
     item < SPECIAL_ROWS ? selectedId === (item === 0 ? WORKING_ROW : INDEX_ROW) : state.selection?.index === item - SPECIAL_ROWS && state.selection.mode === listMode;
 
+  const paths = state.filterPaths;
+  // Feature 014 spec FR-012: until Git ends a path walk, the bar shows no count.
+  const noMatch = search?.state === "finished" && search.matches === 0 ? (paths.length === 0 ? NO_MATCH : search.text === "" ? NO_PATH_MATCH : NO_PATH_TEXT_MATCH) : null;
   const heading = () => {
     if (state.view === null) return state.openFailure === null ? LOADING : "";
+    if (pathWalk) return "";
     if (empty) return NO_COMMITS;
     if (filter) return commits(state.viewRows) + (state.complete ? "" : " loaded");
     if (!state.complete) return `${fmt.format(state.viewRows)} commits loaded.${state.limit === null ? ` ${MORE_TEXT}` : ""}`;
@@ -672,6 +688,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
 
   const progress =
     state.load !== null ? { text: state.load.kind === "end" ? "Loading all commits…" : state.load.kind === "oid" ? "Loading commits up to the selected commit…" : "Loading more commits…", count: `${fmt.format(state.load.rows)} loaded`, cancel: view.stopLoad }
+    : pathWalk ? { text: PATH_SEARCHING, count: null, cancel: view.cancelPaths }
     : search?.state === "running" ? { text: "Searching commit messages…", count: `${countText(search)!.replace(", more can follow", "")}, ${fmt.format(search.settled)} with final graph lines`, cancel: view.cancelSearch }
     : null;
 
@@ -742,19 +759,22 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
           )}
         </div>,
       );
-    if (search.mode === "filter" && (search.state === "running" || search.state === "finished"))
+    // Feature 014 plan.md D9: no line names the paths, and the chip tooltip lists them. Esc clears only the text.
+    if (search.mode === "filter" && (search.state === "finished" || (search.state === "running" && !pathWalk)))
       notes.push(
         <p key="filter" className="flex flex-wrap items-center gap-x-2">
-          <span>{`Only commits whose message contains "${search.text}" show.`}</span>
+          {search.text === "" ? null : <span>{`Only commits whose message contains "${search.text}" show.`}</span>}
           <span className="text-muted-text">A dashed line skips commits that do not match.</span>
-          <span className="text-muted-text">Press Esc to show all commits.</span>
+          {paths.length > 0 ? null : <span className="text-muted-text">Press Esc to show all commits.</span>}
         </p>,
       );
-    if (search.state === "finished" && search.matches === 0) notes.push(<p key="none">{NO_MATCH}</p>);
+    if (noMatch !== null) notes.push(<p key="none">{noMatch}</p>);
     if (search.state === "finished" && search.shallow) notes.push(<p key="shallow">The search covered only the commits that this shallow clone holds.</p>);
   }
   const matchEnd = state.matchEnd === null ? null : state.matchEnd === "first" ? "No earlier match. This is the first match." : "No later match. This is the last match.";
   if (matchEnd !== null) notes.push(<p key="end">{matchEnd}</p>);
+  const pathMoved = state.moved === null ? null : movedText(state.moved);
+  if (pathMoved !== null) notes.push(<p key="moved">{pathMoved}</p>);
   const waiting = state.waiting ? "Waiting for the search to reach the match…" : null;
   if (waiting !== null) notes.push(<p key="waiting">{waiting}</p>);
   // The live region holds short texts that change only with a state. Counts and buttons stay outside it.
@@ -763,15 +783,16 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     state.loadFailure === null ? null : `Loading more commits stopped: ${state.loadFailure.code}.`,
     progress?.text ?? null,
     search !== null && (search.state === "refused" || search.state === "failed") ? refusedText(search) : null,
-    search?.state === "finished" && search.matches === 0 ? NO_MATCH : null,
+    noMatch,
     waiting,
+    pathMoved,
     matchEnd,
     labelText,
   ]
     .filter((t) => t !== null)
     .join(" ");
 
-  const count = countText(search);
+  const count = pathWalk ? null : countText(search);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
@@ -785,6 +806,18 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
             <IconButton ref={bindLeaving} icon={Cancel01Icon} label="Show all branches" keys={{ aria: "Control+Shift+B", text: "Ctrl+Shift+B" }} onClick={() => onScope("all")} />
           </span>
         ) : null}
+        {paths.length === 0 ? null : (
+          <span data-slot="path-chip" className="flex min-w-0 shrink items-center gap-1 rounded-sm border border-control-border pl-1.5 whitespace-nowrap">
+            <HugeiconsIcon icon={File01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
+            {/* Plan.md D9 "Chip": the tooltip and the accessible name list every path of the filter. */}
+            <TextTooltip text={paths}>
+              <span role="note" tabIndex={0} aria-label={`${paths.length === 1 ? "File" : "Files"}: ${paths.join(", ")}`} className="min-w-0 truncate">
+                {paths.length === 1 ? `File: ${paths[0]}` : `Files: ${paths.length}`}
+              </span>
+            </TextTooltip>
+            <IconButton ref={bindLeaving} icon={Cancel01Icon} label={SHOW_ALL_FILES} keys={SHOW_ALL_FILES_KEYS} onClick={() => void view.clearPaths()} />
+          </span>
+        )}
         <span id={ids.count} className="min-w-0 truncate text-muted-text">
           {heading()}
         </span>
@@ -814,7 +847,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         {progress === null ? null : (
           <p className="flex items-center gap-2">
             <span>{progress.text}</span>
-            <span className="num text-muted-text">{progress.count}</span>
+            {progress.count === null ? null : <span className="num text-muted-text">{progress.count}</span>}
             <Button ref={bindLeaving} variant="outline" size="sm" onClick={progress.cancel}>
               Cancel
             </Button>

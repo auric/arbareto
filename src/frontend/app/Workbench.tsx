@@ -38,10 +38,10 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "../components/ui/menubar";
-import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/CommitChanges";
+import { CommitChanges, HISTORY_PANES, type FileTools, type HistoryRevert } from "../history/CommitChanges";
 import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
-import { HistoryList, type HistoryListProps } from "../history/HistoryList";
+import { HistoryList, SHOW_ALL_FILES, SHOW_ALL_FILES_KEYS, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
 import { createShortcutHandler, filterTarget, isEditable, nextSection, type Panel, type Section } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
@@ -64,6 +64,7 @@ import {
 import { Splitter } from "../layout/Splitter";
 import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
 import { createHistoryView, createInspection, refsChanged, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
+import { createCommitTree } from "../state/commit-tree";
 import { createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
 import { metrics as densityMetrics } from "../layout/profiles";
 import { darkPaletteAttribute, DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
@@ -174,6 +175,8 @@ export type WorkbenchBridge = RequestBridge &
     | "readCommitChanges"
     | "readCommitFile"
     | "readBlame"
+    | "readTree"
+    | "readTreeFile"
     | "readIgnoreFile"
     | "previewIgnore"
     | "openSubmodule"
@@ -903,7 +906,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (response.state === "canceled" && response.operationId !== undefined && response.operationId === canceledStart.current) setNotice(WSL_START_CANCELED_TEXT);
     return response;
   };
-  const [{ requests, historyView, store, inspection, stashInspections, ignore }] = useState(() => {
+  const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree }] = useState(() => {
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -974,7 +977,17 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       onOperation: (op) => reportOperation.current(op),
       ended: (response) => store.ended("runWorkbench", response),
     });
-    return { requests, historyView: view, store, inspection, stashInspections, ignore };
+    // Feature 014 plan.md D5: the File tree of the selected commit.
+    const commitTree = createCommitTree(
+      {
+        readTree: (target, payload, onProgress) => bridge.readTree(target, payload, onProgress),
+        readTreeFile: (target, payload, onProgress) => bridge.readTreeFile(target, payload, onProgress),
+        cancel: (payload) => bridge.cancel(payload),
+      },
+      () => requests.target()!,
+      requests.readsSettled,
+    );
+    return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -1003,6 +1016,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openedSeq = useSyncExternalStore(historyView.subscribe, () => historyView.getState().openedSeq, () => historyView.getState().openedSeq);
   const historyOpened = useSyncExternalStore(historyView.subscribe, () => historyView.getState().view, () => historyView.getState().view);
   const historyScope = useSyncExternalStore(historyView.subscribe, () => historyView.getState().scope, () => historyView.getState().scope);
+  // Feature 014: the array changes only when the path filter changes, so page arrivals skip this render.
+  const historyPaths = useSyncExternalStore(historyView.subscribe, () => historyView.getState().filterPaths, () => historyView.getState().filterPaths);
   const historyWindowReady = useSyncExternalStore(historyView.subscribe, historyView.windowReady, historyView.windowReady);
   const blameOpen = useSyncExternalStore(inspection.subscribe, () => inspection.getState().blame !== null, () => inspection.getState().blame !== null);
   const historyPatchShown = () => {
@@ -1327,6 +1342,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     // A service session also passes here: `requests.serviceSession` clears the repository first (requests.ts `serviceSession`).
     setDeclined(null);
     inspection.reset();
+    commitTree.reset();
     for (const stashInspection of Object.values(stashInspections)) stashInspection.reset();
     ignore.reset();
   }, [repositoryId]);
@@ -1626,7 +1642,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     const onKey = (event: KeyboardEvent) => {
       const { menuOpen, modalOpen, switcherOpen } = live.current;
       // The commit tray handles Ctrl+Enter.
-      const action = handle(event, { messageField: null, comparisonPane: comparisonPane.current, modalOpen, menuOpen: menuOpen !== null || switcherOpen, commitEnabled: false });
+      // Feature 014 spec FR-033: Ctrl+Shift+H acts only while the focus is in the History view.
+      const action = handle(event, { messageField: null, comparisonPane: comparisonPane.current, modalOpen, menuOpen: menuOpen !== null || switcherOpen, commitEnabled: false, historyFocused: live.current.view === "history" && live.current.repository !== null && document.activeElement?.closest('[data-view="history"]') != null });
       if (!action) return;
       if (action.type === "selectHunk") return void stepRef.current?.(action.direction);
       if (action.type === "focusMenuBar") menubar.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -1651,6 +1668,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       }
       else if (action.type === "sync") runSync.current(action.control);
       else if (action.type === "toggleScope" && live.current.repository !== null) void historyView.setScope(historyView.getState().scope === "current" ? "all" : "current");
+      else if (action.type === "clearPaths") void historyView.clearPaths();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
@@ -2002,6 +2020,21 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             historyRepository === null ? null : trackRevertRun(staging, (operation, response) => store.ended(operation, response, action), historyRepository.repositoryId, token, label, outcome, runningText(action)),
           onStatus: setPaneStatus,
         };
+  // Feature 014: the path filter, the File tree, and the T, F, and H keys of the History file list.
+  const historyTools: FileTools | undefined =
+    state.repository === null
+      ? undefined
+      : {
+          filterPaths: historyPaths,
+          tree: commitTree,
+          onStatus: setPaneStatus,
+          onPaths: (paths, tool) => {
+            setPaneStatus(null);
+            void historyView.setPaths(paths);
+            // Spec FR-017: H moves the focus to the History list. F keeps it (spec FR-006).
+            if (tool === "fileHistory") sections.current?.querySelector<HTMLElement>("[data-history-list]")?.focus();
+          },
+        };
   const pane: WorkbenchPaneProps = {
     state,
     requests,
@@ -2263,6 +2296,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 onTrust={() => approveTrust("read")}
                 submodules={view === "history" ? submoduleReader : undefined}
                 revert={historyRevert}
+                tools={historyTools}
                 onBlame={(request) => {
                   blameReturn.current = null;
                   inspection.openBlame(request);
@@ -2557,6 +2591,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                   >
                     Current branch only<MenuKey>Ctrl+Shift+B</MenuKey>
                   </MenubarCheckboxItem>
+                  {/* Feature 014 spec FR-008 and board 16: below "Current branch only". */}
+                  <MenubarItem aria-keyshortcuts={SHOW_ALL_FILES_KEYS.aria} disabled={historyPaths.length === 0} onClick={() => void historyView.clearPaths()}>
+                    {SHOW_ALL_FILES}
+                    <MenuKey>{SHOW_ALL_FILES_KEYS.text}</MenuKey>
+                  </MenubarItem>
                   <MenubarSeparator />
                   <MenubarItem
                     onClick={() => {

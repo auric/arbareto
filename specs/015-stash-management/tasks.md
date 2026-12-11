@@ -340,7 +340,7 @@ description: "Task list for the Stash Management feature"
   - Done (2026-12-10): README "Features" has the Stash bullet (commit 502ee09a). T065 and T069 are done.
 - [x] T071 Add one CHANGELOG section for the release that ships 015 (user-visible change only). Depends on T070.
   - Done (2026-12-10): CHANGELOG.md section [0.1.6] lists the stash changes (commit 502ee09a).
-- [ ] T072 Record the T065, T066, and T069 evidence in `specs/015-stash-management/quickstart.md` and the requirement tick map below. Each record names the build, OS version, architecture, prerequisites, scenarios, and results (constitution VI); untested behavior stays marked unverified. Depends on T065, T066, T069.
+- [ ] T072 Record the T065, T066, and T069 evidence in `specs/015-stash-management/quickstart.md` and the requirement tick map below. Each record names the build, OS version, architecture, prerequisites, scenarios, and results (constitution VI); untested behavior stays marked unverified. Depends on T065, T066, T069, T108, T109, T110, T111, T112, T113.
 - [ ] T073 Run `/speckit-analyze` for 015. Fix every CRITICAL and HIGH finding. Depends on T072.
 - [ ] T074 Run `/speckit-converge` for 015. Depends on T073.
 
@@ -359,7 +359,7 @@ description: "Task list for the Stash Management feature"
 - Phase 15: T093 after T057. T066 waits for T093, so the B1 run measures the Drop busy state.
 - Phase 17: T099 → T100. Both change `stash.ts` and `tests/git/stash-list.test.ts`. The B7 run of T066 waits for both.
 - Phase 19: T104 → T102 → T103; T105 and T106 after T102; T107 after T103 and T105. T102, T103, T104, and T107 change `stash.ts`, so they run in sequence. Phase 20: T108 needs no Phase 19 task. T060 waits for T108. T066 waits for T102 to T108 and a new app copy.
-- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8.
+- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 to T113, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 22 probes. Phase 22: T111 and T112 run alone on the host in WSL; T113 is a code read.
 - User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
 Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, and T019 are separate scratch probes and can run at once on the Windows host.
@@ -494,4 +494,12 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 - [ ] T109 [US1] Take the selector of the new entry from the push outcome (plan.md D4, data-model §8; replaces the decision of 2026-12-04). New `stashHeadsArgs()` reads `%H`, `%gD`, and `%gd` of the two newest `refs/stash` records. `stashOf` (`src/git-service/switch.ts`) uses it and returns {oid, selector} from the record that proves the new entry. `parseStashHeads` (`src/git-service/workbench-parsers.ts`) refuses another field count, a bad OID, a `%gD` outside the D3 grammar, or an empty `%gd` with `MALFORMED_GIT_OUTPUT`. The push result gains `selector` (null without a proven new entry). The renderer reads it, and the `stashesAfter` waiter goes (T106). The 004 drop step keeps `stashReflogArgs`. Tests in `tests/git/stash-parsers.test.ts`, `tests/git/stash-push.test.ts` (oracle `git stash list --format=%gd` with a branch and a tag named `stash` and `log.date=iso`; another writer after the push step, with and without an older entry, gives `completed-with-effects`, the current value, and no selector), `tests/contracts/stash-contract.test.ts`, `tests/contracts/workbench-commands.test.ts`, `tests/contracts/stash-outcome.test.ts`, and `tests/contracts/stash-trigger.test.tsx`. Controls: drop the second-record check of `stashOf` (race cases red); remove `selector` from the push result (push cases red); read the selector from the run facts in `outcome.ts` (renderer cases red). Traces: FR-011, SC-009c.
 - [ ] T110 [US1] [US3] F6: drop the review at the Stash press and at the Create branch confirm. The 004 contract Δ3 `runWorkbench` step 2 stays. Blocked: the Stash press review binds the message, and the Create branch review binds the name. `runWorkbench` takes only `{workbenchToken, start: true}` (`envelope.ts`, 004 contracts/operations.md `runWorkbench` "Payload"). So F6 needs a contract change. The user decides the option before any code change. Traces: FR-011, FR-023, SC-009c.
+
+## Phase 22: Open plan items
+
+**Agent**: scout in WSL, alone on the host (T111, T112); scout on Windows (T113). Each task records its facts in research.md and closes its plan.md item.
+
+- [ ] T111 Probe plan.md O-21 in `Ubuntu-26.04`: Stash staged changes only (`stash push --staged`) with an ignored file in the place of a tracked file. Record the Git exit code, whether `refs/stash` holds a new entry, and whether the ignored file bytes are unchanged. Compare with the T040 record of Git 2.56.0.windows.2. If the WSL effect differs, record the gap for the user, because T046 gives `ignoredReplaced` 0 from the Windows record. Local: WSL.
+- [ ] T112 Probe plan.md O-22 in `Ubuntu-26.04`: for a stash without `-u`, run `rev-list --ignore-missing --topo-order -n 1 --stdin` with stdin `W^3`, then the same read without `--ignore-missing`. Repeat with a replace ref on W (replacement parent H only). Record each exit code and the exact stdout. Compare with the T077 probe on Git 2.56.0.windows.2. Local: WSL.
+- [ ] T113 Check plan.md O-23 by a code read: does the runner that History uses reuse a stdout frame buffer after it delivers a frame (`src/git-service/git-runner.ts` and the native runner it calls)? Record the file and line facts. If the runner reuses the buffer, the D9 step 3 frame copy stays required. If not, record that the copy is not necessary and change no code. Local: Windows.
 

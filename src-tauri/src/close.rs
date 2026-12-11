@@ -138,6 +138,10 @@ pub enum Mutation {
     StashPop,
     StashDrop,
     StashBranch,
+    // Feature 022 contract Δ1.
+    PruneCheck,
+    ChangeRemote,
+    PruneBranches,
 }
 
 impl Mutation {
@@ -172,6 +176,7 @@ impl Mutation {
                 A::Continue => Mutation::Continue,
                 A::Skip => Mutation::Skip,
                 A::DeleteRemoteBranch => Mutation::DeleteRemoteBranch,
+                A::PruneCheck => Mutation::PruneCheck,
                 _ => return None,
             },
             (StartedKind::Workbench, None, Some(action)) => match action {
@@ -205,6 +210,8 @@ impl Mutation {
                 A::StashPop => Mutation::StashPop,
                 A::StashDrop => Mutation::StashDrop,
                 A::StashBranch => Mutation::StashBranch,
+                A::RemoteChange => Mutation::ChangeRemote,
+                A::RemotePrune => Mutation::PruneBranches,
                 _ => return None,
             },
             _ => return None,
@@ -227,7 +234,8 @@ impl Mutation {
             | M::Abort
             | M::Continue
             | M::Skip
-            | M::DeleteRemoteBranch => StartedKind::Sync,
+            | M::DeleteRemoteBranch
+            | M::PruneCheck => StartedKind::Sync,
             M::Switch
             | M::CreateBranch
             | M::RenameBranch
@@ -257,7 +265,9 @@ impl Mutation {
             | M::StashApply
             | M::StashPop
             | M::StashDrop
-            | M::StashBranch => StartedKind::Workbench,
+            | M::StashBranch
+            | M::ChangeRemote
+            | M::PruneBranches => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -314,6 +324,9 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
+            Mutation::PruneCheck => "Prune",
+            Mutation::ChangeRemote => "Change remote",
+            Mutation::PruneBranches => "Prune branches",
         }
     }
 }
@@ -814,6 +827,8 @@ mod tests {
                 Some(A::DeleteRemoteBranch),
                 "Delete remote branch",
             ),
+            // Feature 022 contract Δ1.
+            (StartedKind::Sync, None, Some(A::PruneCheck), "Prune"),
         ] {
             let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
@@ -888,6 +903,9 @@ mod tests {
             (A::StashPop, "Pop stash"),
             (A::StashDrop, "Drop stash"),
             (A::StashBranch, "Create branch from stash"),
+            // Feature 022 contract Δ1.
+            (A::RemoteChange, "Change remote"),
+            (A::RemotePrune, "Prune branches"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))
@@ -940,6 +958,10 @@ mod tests {
             (StartedKind::Sync, None, Some(A::Mergetool)),
             // Feature 011 plan.md D9.
             (StartedKind::Workbench, None, Some(A::DeleteRemoteBranch)),
+            // Feature 022 contract Δ1.
+            (StartedKind::Workbench, None, Some(A::PruneCheck)),
+            (StartedKind::Sync, None, Some(A::RemoteChange)),
+            (StartedKind::Sync, None, Some(A::RemotePrune)),
             (StartedKind::ApplyFiles, None, None),
             (StartedKind::ApplyFiles, Some(Resolve), None),
             (StartedKind::ApplyFiles, Some(Stage), Some(A::Switch)),

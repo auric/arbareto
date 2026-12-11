@@ -33,22 +33,34 @@
 - [x] T001 Write `specs/020-commit-options/spec.md`, `plan.md`, `research.md`, `data-model.md`, `contracts/operations.md`, `quickstart.md`, and `checklists/requirements.md`.
 - [x] T002 Write `specs/020-commit-options/tasks.md` and run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/020-commit-options` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001.
 - [ ] T003 Add the notes "Changed by 020 (date): …" at the end of each cited requirement, and change no test file: `specs/003-remote-sync/spec.md` FR-038 (FR-031), `specs/004-workbench-ux/spec.md` FR-098 and FR-099 (options apply to an amend; amend, fixup, and squash exclude each other), `specs/010-commit-menu/spec.md` scope (two History items, FR-013). Depends on T005.
+  - Open (2026-12-11): the 003, 004, and 010 notes are not written. T005 comes first.
 - [ ] T004 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, as a static HTML file in local scratch with sample data marked as sample. Use only plan.md texts. Depends on T001.
+  - Open (2026-12-11): the mockup does not exist. The batch test queue checks no mockup.
 - [ ] T005 Present the T004 mockup and plan.md "User decisions needed" (U-2 to U-8) to the user in the batched review. Record each answer in spec.md Clarifications (a new session) and in plan.md. Update the texts and FRs that an answer changes, then run `/speckit-analyze` again. **Gate: no UI implementation task (T031, T037) starts before T005.** Depends on T004.
+  - Open (2026-12-11): needs the user review.
 
 ---
 
 ## Phase 2: Foundational — Git probes, contracts, argument builders
 
 - [ ] T010 Run every probe of research.md R2, R3, R5, R6, R8, R11, and R12, and the "Open probes", on the selected Git for Windows. Record which identity environment variables the 001 environment policy passes to Git (R11). Update research.md with the `OBSERVATION` results. Local: Windows. Depends on T001.
+  - Open (2026-12-11): probe task. research.md holds T010 `OBSERVATION` records. The batch test queue runs no probe, so a review of these records closes the task.
 - [ ] T011 Run the T010 probes on Git 2.55 in `Ubuntu-26.04`. Update research.md. Local: WSL. Depends on T010.
-- [ ] T012 [P] Write failing contract tests in `tests/contracts/commit-options-schema.test.ts`: `validAuthor` accepts and refuses each form of research.md R3 (empty name, empty email, `<`, `>`, LF, CR, NUL, each crud byte at each edge, 1,025 bytes); `CommitOptions` refuses unknown keys; `reviewCommit` refuses `amend` with `options.fixup`; `commit` with `fixup.kind = "fixup"` refuses a non-empty message. Control mutation: drop the edge check from `validAuthor`. Depends on T001.
-- [ ] T013 [P] Write failing contract tests in `tests/contracts/commit-args.test.ts` for `commitArgs(options)` (`commands.ts`) and `amendArgs(options)` (`workbench-commands.ts`): the exact arrays of plan.md D2 for each option set; a fixup has `--no-edit --fixup=<oid>` and no `--file=-`; a squash has `--squash=<oid>` before `--file=-`; no array for any option set holds `--no-verify` or `-n` (constitution I). Control mutation: append `--no-verify` for a squash. Depends on T001.
-- [ ] T014 Implement `src/contracts/commit-options.ts` (`validAuthor`, `CommitOptions`, `FixupTarget`) and the Δ2 to Δ8 schemas in `src/contracts/envelope.ts` and `src/contracts/operations.ts`. Add the limits (500 commits, 30 entries, 4 MiB, 1,024 bytes) to `src/contracts/limits.ts`. Regenerate `src/contracts/schemas/`. T012 turns green. Depends on T012.
-- [ ] T015 Implement the D2 argument builders in `src/git-service/commands.ts` and `amendArgs` in `src/git-service/workbench-commands.ts`, plus `earlierMessagesArgs`, `commitTemplateArgs`, and `isAncestorArgs`. T013 turns green. Depends on T013, T014.
-- [ ] T016 Add the four allow-list entries for `readCommitIdentity`, `readEarlierMessages`, `readCommitTemplate`, and `readFixupTarget` in `src-tauri/src/ipc.rs` with their shell tests. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Local: Rust. Depends on T014.
-- [ ] T017 [P] Write failing Git tests in `tests/git/commit-identity.test.ts` for `readCommitIdentity`: each key order case of research.md R11 (`author.*` over `user.*`, `committer.*` over `user.*`, last value wins, each missing key gives `IDENTITY_MISSING` with the key). Control mutation: read `user.email` before `author.email`. Depends on T014.
-- [ ] T018 Implement `readCommitIdentity` in `src/git-service/commit-options.ts` on the 004 config list parse. T017 turns green. Depends on T017.
+  - Open (2026-12-11): needs a WSL run.
+- [x] T012 [P] Write failing contract tests in `tests/contracts/commit-options-schema.test.ts`: `validAuthor` accepts and refuses each form of research.md R3 (empty name, empty email, `<`, `>`, LF, CR, NUL, each crud byte at each edge, 1,025 bytes); `CommitOptions` refuses unknown keys; `reviewCommit` refuses `amend` with `options.fixup`; `commit` with `fixup.kind = "fixup"` refuses a non-empty message. Control mutation: drop the edge check from `validAuthor`. Depends on T001.
+  - Done (2026-12-11, batch test queue): run r1 on the committed tree, 1,318 pass, 0 fail. `ORIGIN` lines name the checkout under test. Control c1 (drop the edge check from `validAuthor`) turned red.
+- [x] T013 [P] Write failing contract tests in `tests/contracts/commit-args.test.ts` for `commitArgs(options)` (`commands.ts`) and `amendArgs(options)` (`workbench-commands.ts`): the exact arrays of plan.md D2 for each option set; a fixup has `--no-edit --fixup=<oid>` and no `--file=-`; a squash has `--squash=<oid>` before `--file=-`; no array for any option set holds `--no-verify` or `-n` (constitution I). Control mutation: append `--no-verify` for a squash. Depends on T001.
+  - Done (2026-12-11, batch test queue): run r1, 1,318 pass, 0 fail. `ORIGIN` lines name the checkout under test. Control c2 (append `--no-verify` for a squash) turned red.
+- [x] T014 Implement `src/contracts/commit-options.ts` (`validAuthor`, `CommitOptions`, `FixupTarget`) and the Δ2 to Δ8 schemas in `src/contracts/envelope.ts` and `src/contracts/operations.ts`. Add the limits (500 commits, 30 entries, 4 MiB, 1,024 bytes) to `src/contracts/limits.ts`. Regenerate `src/contracts/schemas/`. T012 turns green. Depends on T012.
+  - Done (2026-12-11, batch test queue): the T012 tests pass in run r1 (1,318 pass, 0 fail). `ORIGIN` lines name the checkout under test. Control c1 turned red.
+- [x] T015 Implement the D2 argument builders in `src/git-service/commands.ts` and `amendArgs` in `src/git-service/workbench-commands.ts`, plus `earlierMessagesArgs`, `commitTemplateArgs`, and `isAncestorArgs`. T013 turns green. Depends on T013, T014.
+  - Done (2026-12-11, batch test queue): the T013 tests and the read-array test pass in run r1 (1,318 pass, 0 fail). `ORIGIN` lines name the checkout under test. Controls c2 and c10 (drop `--encoding=UTF-8` from the D4 check read) turned red.
+- [ ] T016 Add the four allow-list entries for `readCommitIdentity`, `readEarlierMessages`, `readCommitTemplate`, and `readFixupTarget` in `src-tauri/src/ipc.rs` with their shell tests. Add the four command names to `src-tauri/build.rs` and the four handlers to `src-tauri/src/lib.rs`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Local: Rust. Depends on T014.
+  - Open (2026-12-11): needs the Rust shell. The commit has no `build.rs`, `ipc.rs`, or `lib.rs` change. Without the `build.rs` names, `tests/contracts/bridge.test.ts` (not in the queue) cannot pass.
+- [x] T017 [P] Write failing Git tests in `tests/git/commit-identity.test.ts` for `readCommitIdentity`: each key order case of research.md R11 (`author.*` over `user.*`, `committer.*` over `user.*`, last value wins, each missing key gives `IDENTITY_MISSING` with the key). Control mutation: read `user.email` before `author.email`. Depends on T014.
+  - Done (2026-12-11, batch test queue): run r2, 41 pass, 1 skip (T032), 0 fail. `ORIGIN` lines name the checkout under test. Control c3 (read `user.email` before `author.email`) turned red.
+- [x] T018 Implement `readCommitIdentity` in `src/git-service/commit-options.ts` on the 004 config list parse. T017 turns green. Depends on T017.
+  - Done (2026-12-11, batch test queue): the T017 tests pass in run r2 (41 pass, 1 skip, 0 fail). `ORIGIN` lines name the checkout under test. Controls c3, c11, c12, c14, and c15 turned red.
 
 **Checkpoint**: contracts, arguments, and identity are ready. Stories can start.
 
@@ -57,69 +69,93 @@
 ## Phase 3: User Story 1 — Earlier messages (P1)
 
 - [ ] T020 [P] [US1] Write failing Git tests in `tests/git/commit-earlier-messages.test.ts`: two authors; case-only email difference; duplicate texts; 31 own messages; 501 commits; a NUL message (built with `hash-object -w --literally`) shows the text that `git log` prints; a 64 KiB + 1 message and a message that does not convert to UTF-8 are counted in `excluded`; the 4 MiB bound with `partial`; unborn; missing identity; a broken field count gives `UNKNOWN_FORM`; Cancel ends the process. Oracle: an independent `git log` read and the FR-017 rules in the test. Control mutation: compare emails case-insensitively. Depends on T018.
+  - Open (2026-12-11): no test covers the broken field count (`UNKNOWN_FORM`). The other cases pass in run r2, and control c4 turned red.
 - [ ] T021 [US1] Implement `readEarlierMessages` (plan.md D6) in `src/git-service/commit-options.ts`. T020 turns green. Depends on T020.
+  - Open (2026-12-11): T020 is open. The `UNKNOWN_FORM` case has no test.
 - [ ] T022 [P] [US1] Write failing renderer tests in `tests/contracts/commit-earlier-messages.test.tsx`: each picker state; the data-model §5 insert rule with the confirmation and Cancel focused; amend text replace; unavailable during a fixup; focus back to the editor; the row font class is `font-mono`; the 006 spell check marks a misspelled word in inserted text (FR-034). Control mutation: insert without the confirmation. Depends on T014, T005.
+  - Open (2026-12-11): needs T005. The renderer test file does not exist.
 
 ---
 
 ## Phase 4: User Story 2 — Sign-off (P1)
 
-- [ ] T023 [P] [US2] Write failing Git tests in `tests/git/commit-signoff.test.ts`: the commit bytes equal Git's own `commit --signoff` on a copy; an existing identical last trailer gives one copy; amend with sign-off; the D4 reconcile check gives `SIGNOFF_MISSING` when a `commit-msg` hook (approved) removes the trailer. Control mutation: drop `--signoff` from the arguments. Depends on T015.
-- [ ] T024 [US2] Implement sign-off in `src/git-service/commit.ts` and `commit-review.ts` (option binding, D4 check). T023 turns green. Depends on T023.
+- [x] T023 [P] [US2] Write failing Git tests in `tests/git/commit-signoff.test.ts`: the commit bytes equal Git's own `commit --signoff` on a copy; an existing identical last trailer gives one copy; amend with sign-off; the D4 reconcile check gives `SIGNOFF_MISSING` when a `commit-msg` hook (approved) removes the trailer. Control mutation: drop `--signoff` from the arguments. Depends on T015.
+  - Done (2026-12-11, batch test queue): run r2, 41 pass, 1 skip (T032), 0 fail. `ORIGIN` lines name the checkout under test. Control c5 (drop `--signoff` from the arguments) turned red.
+- [x] T024 [US2] Implement sign-off in `src/git-service/commit.ts` and `commit-review.ts` (option binding, D4 check). T023 turns green. Depends on T023.
+  - Done (2026-12-11, batch test queue): the T023 tests pass in run r2 (41 pass, 1 skip, 0 fail). `ORIGIN` lines name the checkout under test. Control c5 turned red.
 - [ ] T025 [P] [US2] Write failing renderer tests in `tests/contracts/commit-signoff.test.tsx`: the trailer line from `readCommitIdentity`; `T-signoff-noident` when the committer email is missing; persistence in `arbareto.signoff.v1` per `worktreeKey`; malformed storage reads as empty; the list holds at most 1,000 entries. Control mutation: store the state window-wide. Depends on T014, T005.
+  - Open (2026-12-11): needs T005. The renderer test file does not exist.
 
 ---
 
 ## Phase 5: User Story 3 — Author override (P2)
 
 - [ ] T026 [P] [US3] Write failing Git tests in `tests/git/commit-author.test.ts`: author bytes equal the value, committer unchanged; amend with and without an override (FR-012); a refused form starts no Git process; a request whose options differ from the review gives `STALE_REVIEW`; `AUTHOR_DIFFERS` when an approved hook amends the author. Control mutation: pass the value without `<email>`. Depends on T015.
+  - Open (2026-12-11): the `AUTHOR_DIFFERS` case uses a test seam (the check reads the parent commit), not an approved hook that amends the author. The other cases pass in run r2, and control c6 turned red.
 - [ ] T027 [US3] Implement the author option in `src/git-service/commit.ts` and `commit-review.ts`. T026 turns green. Depends on T026, T024.
+  - Open (2026-12-11): T026 is open.
 - [ ] T028 [P] [US3] Write failing renderer tests in `tests/contracts/commit-author.test.tsx`: prefill from identity; each reason text of plan.md; Commit and Commit and push unavailable while invalid; reset after a started commit in each terminal state; kept after a refusal before the start (FR-002); the committer identity stays shown with an override (FR-011). Control mutation: keep the override after a commit. Depends on T014, T005.
+  - Open (2026-12-11): needs T005. The renderer test file does not exist.
 
 ---
 
 ## Phase 6: User Story 4 — Fixup and squash (P2)
 
-- [ ] T029 [P] [US4] Write failing Git tests in `tests/git/commit-fixup.test.ts`: fixup and squash commit bytes and tree equal Git's own on a copy, with and without sign-off and author; empty and non-empty squash text; a merge target and a root target; a non-contained target gives `FIXUP_NOT_CONTAINED` at the review; HEAD moved between review and run (test seam) gives `STALE_REVIEW` and zero new commits; Cancel during a fixup run (no standard input) ends the process tree and the 001 reconcile reports the actual result; unborn and operation in progress refuse; an empty Staged list refuses; then the 004 rebase with Autosquash equals Git's own `rebase --autosquash` on a copy. Control mutation: skip the run-time ancestor check. Depends on T015.
-- [ ] T030 [US4] Implement `readFixupTarget` and the fixup and squash run in `src/git-service/commit-options.ts`, `commit.ts`, and `commit-review.ts` (no standard input for a fixup). T029 turns green. Depends on T029, T027.
+- [x] T029 [P] [US4] Write failing Git tests in `tests/git/commit-fixup.test.ts`: fixup and squash commit bytes and tree equal Git's own on a copy, with and without sign-off and author; empty and non-empty squash text; a merge target and a root target; a non-contained target gives `FIXUP_NOT_CONTAINED` at the review; HEAD moved between review and run (test seam) gives `STALE_REVIEW` and zero new commits; Cancel during a fixup run (no standard input) ends the process tree and the 001 reconcile reports the actual result; unborn and operation in progress refuse; an empty Staged list refuses; then the 004 rebase with Autosquash equals Git's own `rebase --autosquash` on a copy. Control mutation: skip the run-time ancestor check. Depends on T015.
+  - Done (2026-12-11, batch test queue): run r2, 41 pass, 1 skip (T032), 0 fail. `ORIGIN` lines name the checkout under test. Control c7 (skip the run-time ancestor check) turned red.
+- [x] T030 [US4] Implement `readFixupTarget` and the fixup and squash run in `src/git-service/commit-options.ts`, `commit.ts`, and `commit-review.ts` (no standard input for a fixup). T029 turns green. Depends on T029, T027.
+  - Done (2026-12-11, batch test queue): the T029 tests pass in run r2 (41 pass, 1 skip, 0 fail). `ORIGIN` lines name the checkout under test. Control c7 turned red.
 - [ ] T031 [US4] Write failing renderer tests, then implement the two History items in `src/frontend/history/CommitActions.tsx` and `commit-texts.ts`, the target chip, the fixup editor state, and the mode rules of data-model §1 and §2 in `src/frontend/commit/CommitTray.tsx` and `src/frontend/state/workbench.ts`. Tests in `tests/contracts/commit-fixup.test.tsx`: availability by `contained`; Amend clears the target and the reverse; the blank-message reason does not apply; focus moves per plan.md D8. Control mutation: leave the target after Amend is checked. Agent: `frontend-implementer`. Depends on T005, T030.
+  - Open (2026-12-11): needs T005. No frontend work exists.
 
 ---
 
 ## Phase 7: User Story 5 — Commit template (P2)
 
 - [ ] T032 [P] [US5] Write failing Git tests in `tests/git/commit-template.test.ts`: each scope (`local`, `worktree`, `global`, `system` through an owned file); relative path from the worktree top; `~` path; unset (exit 1); missing file; a folder; a named pipe where the platform has one; 64 KiB and 64 KiB + 1; invalid UTF-8; NUL; local and worktree scope without `load` give `repositoryScoped` and zero file opens (test seam counter), and `load: true` reads the file; an `include.path` origin. Control mutation: resolve a relative path against the process folder. Depends on T015.
+  - Open (2026-12-11): the named-pipe case skipped in run r2 (missing capability `fifo`), and a skip never counts as a pass. The other cases pass, and controls c8 and c13 turned red.
 - [ ] T033 [US5] Implement `readCommitTemplate` (plan.md D7) in `src/git-service/commit-options.ts` on the 005 bounded read and the WSL fact. T032 turns green. Depends on T032.
+  - Open (2026-12-11): T032 is open.
 - [ ] T034 [P] [US5] Write failing renderer tests in `tests/contracts/commit-template.test.tsx`: auto-insert only under FR-025, at open and after a commit empties the box, never for a local or worktree template; Start from template with the confirmation; the note with path and scope; the unchanged-template reason (FR-027) and its return after an edit back; CRLF to LF; no auto-insert during a merge, a rebase, amend, fixup, or squash. Control mutation: auto-insert into a non-empty box. Depends on T014, T005.
+  - Open (2026-12-11): needs T005. The renderer test file does not exist.
 
 ---
 
 ## Phase 8: User Story 6 — Commit and push rules (P2)
 
 - [ ] T035 [P] [US6] Write failing Git tests in `tests/git/commit-push-options.test.ts` with a local bare remote: sign-off and author reach the pushed commit; amend of a pushed commit with `push: true` gives `AMEND_PUSH_REFUSED`, zero new commits, and zero push processes (process record); `rewritesUpstream: "unknown"` refuses the same way; amend of an unpushed commit with `push: true` commits and pushes. Control mutation: refuse only for `true`. Depends on T024.
+  - Open (2026-12-11): no test checks that sign-off and author reach the pushed commit. The unpushed-amend case runs no push and checks only the sign-off. The refusal cases pass in run r2, and control c9 turned red.
 - [ ] T036 [US6] Implement the D3 Commit and push refusal in `src/git-service/commit-review.ts` and the `push` flag in `CommitTray.tsx` `activate(true)`. T035 turns green. Depends on T035, T005.
+  - Open (2026-12-11): the `push` flag in `CommitTray.tsx` is not built. Needs T005 and T035.
 
 ---
 
 ## Phase 9: UI integration (after the T005 gate)
 
 - [ ] T037 Implement `src/frontend/commit/CommitOptionsMenu.tsx`, `EarlierMessages.tsx`, `texts.ts`, and the option line of plan.md D8 in `CommitTray.tsx` with the approved texts. T022, T025, T028, and T034 turn green. Keep `font-mono` on the message editor. Agent: `frontend-implementer`. Depends on T005, T021, T024, T027, T033, T036.
+  - Open (2026-12-11): needs T005.
 - [ ] T038 Add the new test files to `tests/groups.json` and run `bun run test:contracts` and `bun run test:git`. Depends on T037, T031.
+  - Open (2026-12-11): the new test files are not in `tests/groups.json`. The batch test queue ran single files, not `test:contracts` and `test:git`.
 
 ---
 
 ## Phase 10: User Story 7 and platform evidence
 
 - [ ] T039 [US7] Write and run `tests/wsl/commit-options-wsl.test.ts`: the cases of T020, T023, T026, T029, T032, and T035 in an `Ubuntu-26.04` repository, with a Linux template path read through the distro. Control mutation: read the template through the Windows path. Local: WSL. Depends on T038, T011.
+  - Open (2026-12-11): needs a WSL run.
 - [ ] T040 Write and run `tests/windows/commit-options-packaged.test.ts` on the packaged app copy: keyboard-only flows for the menu, picker, author field, History items, and confirmation; one Tab stop per list; focus returns (SC-009); announcements of each refusal; the full IME evidence for the author field and the squash text (editable targets); the 4.1.0 VI CDP record for menu and picker keys; the message editor font record stays Cascadia Mono. Control mutation: remove the focus return after the picker. Local: package. Depends on T038.
+  - Open (2026-12-11): needs a packaged run.
 - [ ] T041 Write and run `tests/windows/commit-options-perf.test.ts` for B1 to B3 on the moderate fixture, packaged, p95 over 20 runs, with CPU seconds and private bytes. A missed budget stays a failure unless the user approves a trade-off. Local: package. Depends on T040.
+  - Open (2026-12-11): needs a packaged run.
 
 ---
 
 ## Phase 11: Polish
 
 - [ ] T042 Run quickstart.md by hand on the packaged app copy and record the result in plan.md. Local: package. Depends on T041.
+  - Open (2026-12-11): needs a packaged run.
 - [ ] T043 Run `/speckit-converge` and `bun run test:all` once on the branch head. Depends on T039, T042.
+  - Open (2026-12-11): needs the converge run and a `test:all` run.
 
 ## Dependencies and order
 

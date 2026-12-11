@@ -2595,7 +2595,16 @@ export const RunWorkbenchResult = z
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
     // Feature 022 contract Δ3: the view comes from the reconciliation read (spec FR-010). `reason` maps the documented exit codes.
-    z.strictObject({ action: z.literal("remote-change"), view: RemotesView, reason: z.enum(["remote-missing", "remote-exists", "stale-remote"]).optional(), outputTail: OutputTail.optional() }).meta({ title: "RemoteChangeRun" }),
+    // Spec FR-024: `keyFiles` is the typed cause when Git renamed or removed the remote but the key file entries stayed. The outcome is then completed-with-effects.
+    z
+      .strictObject({
+        action: z.literal("remote-change"),
+        view: RemotesView,
+        reason: z.enum(["remote-missing", "remote-exists", "stale-remote"]).optional(),
+        outputTail: OutputTail.optional(),
+        keyFiles: z.union([z.literal("save-failed"), ErrorCodeSchema]).optional(),
+      })
+      .meta({ title: "RemoteChangeRun" }),
     // Contract Δ3: `prune-stale` comes from the re-read object IDs, and Git then deleted nothing.
     z.strictObject({ action: z.literal("remote-prune"), deleted: Count, view: RemotesView, reason: z.literal("prune-stale").optional(), outputTail: OutputTail.optional() }).meta({ title: "RemotePruneRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.

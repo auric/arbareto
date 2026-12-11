@@ -6,14 +6,18 @@
 
 import { createHash } from "node:crypto";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MAX_REMOTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, TRUST_INPUT_BYTES } from "../contracts/limits";
+import { isWindows } from "../contracts/native-path";
 import { redactUrlUserInfo } from "../contracts/submodules";
+import type { ErrorCode } from "../contracts/errors";
 import { isRefName } from "./commands";
-import { createCollector } from "./git-runner";
+import { createCollector, RunnerRefusal } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
-import { unavailable, type Refused } from "./ref-facts";
+import { readWorktrees, unavailable, type Refused } from "./ref-facts";
+import { worktreeKey } from "./registration";
 import { plans, pruneApplyArgs, pruneInput } from "./remotes-prune";
 import { keyParts, parseConfigListing, urlHelper, type ConfigEntry } from "./trust";
 import { conclude, killed, registerWorkbenchAction, type StepEnd, type WorkbenchRun } from "./workbench-review";
+import { locate } from "./worktrees";
 
 const L = "--no-lazy-fetch";
 const read = (...args: string[]): string[] => [L, "--no-optional-locks", ...args];
@@ -441,6 +445,24 @@ function intended(s: RemotesState, remote: string, c: RemoteChange): boolean {
   }
 }
 
+// Research.md R7: the 003 `remoteKeyFiles` entries of every listed worktree follow the remote. A missing worktree folder has no key, so its entries stay.
+// Null: the shell saved the entries. Else the typed cause, and the shell kept the old entries.
+async function moveKeyFiles(r: WorkbenchRun, remote: string, to: string | null): Promise<"save-failed" | ErrorCode | null> {
+  const list = await readWorktrees(r.q);
+  if (!("value" in list)) return "code" in list ? list.code : list.stop === "canceled" ? "CANCELED" : "DEADLINE";
+  const ids = await locate(r.q, list.value.records.filter((w) => !w.bare));
+  if (!("value" in ids)) return "code" in ids ? ids.code : ids.stop === "canceled" ? "CANCELED" : "DEADLINE";
+  const worktreeKeys = [...new Set(ids.value.flatMap((id) => (id === "absent" ? [] : [worktreeKey(id)])))];
+  if (worktreeKeys.length === 0) return null;
+  try {
+    const reply = await r.keyFiles({ operationId: r.ctx.operationId, repositoryId: r.ctx.workspace.repositoryId, worktreeKeys, remote, to });
+    return reply.result === "saved" ? null : "save-failed";
+  } catch (error) {
+    if (!(error instanceof RunnerRefusal)) throw error;
+    return error.code;
+  }
+}
+
 async function settleChange(r: WorkbenchRun, p: ChangePayload, b: ChangeBound, end: StepEnd): Promise<void> {
   const action = "remote-change";
   const settled = await r.reconcile([end]);
@@ -459,7 +481,10 @@ async function settleChange(r: WorkbenchRun, p: ChangePayload, b: ChangeBound, e
   if (reason !== null && !killed([end])) {
     return r.finish({ type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, { action, view, reason, ...(safe.outputTail === "" ? {} : { outputTail: safe.outputTail }) });
   }
-  conclude(r, { done: code === 0, intended: intended(s, p.remote ?? "", c), changed, canceled: settled.canceled, failed: code === 0 ? null : safe }, { action, view });
+  const meant = intended(s, p.remote ?? "", c);
+  // Data-model §6: only after Git exit 0 and a re-read that shows the new state. Spec FR-024: a WSL or non-Windows repository has no key file.
+  const keyFiles = code === 0 && meant && (c.kind === "rename" || c.kind === "remove") && isWindows && r.ctx.workspace.wsl === undefined ? await moveKeyFiles(r, p.remote!, c.kind === "rename" ? c.name : null) : null;
+  conclude(r, { done: code === 0, intended: meant && keyFiles === null, changed, canceled: settled.canceled, failed: code === 0 ? null : safe }, { action, view, ...(keyFiles === null ? {} : { keyFiles }) });
 }
 
 registerWorkbenchAction<"remote-change", ChangeBound>("remote-change", {

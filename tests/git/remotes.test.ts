@@ -6,7 +6,7 @@
 // Control mutations: T007 removes the `redactUrlUserInfo` call of `shownUrl`; T009 adds `-f` to `remote add`; T010 skips the token compare; T012 drops the refspec check. Fix round 1: no trust class for Rename and Remove; the raw tail to `conclude`; the stall command with a user name; the `!changed` condition on exit codes; `inLocalFile` by scope alone; no pushurl count for Clear.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync } from "node:fs";
+import { chmodSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
 import { exitReason, matchesDestination, overlaps, refspecDestination, urlRefusal } from "../../src/git-service/remotes";
 import { useFixtureRoot } from "./fixture-root";
@@ -426,6 +426,120 @@ describeGit("remote-change: Rename and Remove (T012)", () => {
       const before = state(f);
       expect(refusal(await run(service, r, reviewed.result!.workbenchToken))).toEqual({ state: "failed", code: "STALE_REVIEW", reason: "stale-remote" });
       expect(state(f)).toEqual(before);
+    });
+  }, TIMEOUT_MS);
+});
+
+describeGit("remote-change: key file entries (T012, T013)", () => {
+  // Spec FR-024: key files exist only for a Windows repository. The T012 SC-001 case on Linux proves that a non-Windows service sends no `keyFiles`.
+  const WINDOWS_SHELL = ["shell-double", "windows-path-rules"] as const;
+  const UNKNOWN_KEY = "c".repeat(64);
+  type Entry = { worktreeKey: string; remote: string; path: string };
+  const entry = (worktreeKey: string, remote: string): Entry => ({ worktreeKey, remote, path: `C:\\keys\\${remote}-${worktreeKey.slice(0, 8)}.ppk` });
+  const sorted = (entries: readonly Entry[]) => entries.map((e) => JSON.stringify(e)).sort();
+  const keyFrames = (service: Service) => service.runner.frames.filter((frame) => frame.type === "keyFiles") as { remote: string; to: string | null; worktreeKeys: string[] }[];
+
+  // A repository with remotes `fork` and `keep` and a linked worktree `side`.
+  function linked(name: string): { f: Fixture; side: string } {
+    const f = fixture(name);
+    git(f, ["remote", "add", "--", "fork", "https://example.invalid/fork.git"]);
+    git(f, ["remote", "add", "--", "keep", "https://example.invalid/keep.git"]);
+    const side = `${f.h.root}/side`;
+    git(f, ["worktree", "add", "-q", "-b", "side", "--", side]);
+    return { f, side };
+  }
+  // The worktree key from a registration in its own service, so a later folder removal meets no open workspace.
+  async function keyOf(name: string, path: string): Promise<string> {
+    let key = "";
+    await withSync(name, async (service) => void (key = (await register(service, path)).worktreeKey));
+    return key;
+  }
+
+  caseTest("T013", "spec FR-024: Rename moves and Remove deletes the entries of every listed worktree; entries of other remotes and unknown worktrees stay", WINDOWS_SHELL, async () => {
+    for (const kind of ["rename", "remove"] as const) {
+      const { f, side } = linked(`t013-${kind}`);
+      const sideKey = await keyOf(`t013-${kind}-side`, side);
+      await withSync(`t013-${kind}`, async (service) => {
+        const r = await register(service, f.repo);
+        expect(sideKey).not.toBe(r.worktreeKey);
+        // `side`/`upstream` is an old entry of the new name. The moved entry replaces it.
+        service.runner.inject.keyFiles = [entry(r.worktreeKey, "fork"), entry(sideKey, "fork"), entry(UNKNOWN_KEY, "fork"), entry(r.worktreeKey, "keep"), entry(sideKey, "upstream")];
+        const { response } = await changed(service, r, "fork", kind === "rename" ? { kind, name: "upstream" } : { kind });
+        expect({ state: response.state, code: response.code }).toEqual({ state: "succeeded", code: undefined });
+        expect(gitOut(f.h, f.repo, ["remote"]).split("\n").filter((n) => n !== "")).toEqual(kind === "rename" ? ["keep", "upstream"] : ["keep"]);
+        const frames = keyFrames(service);
+        expect(frames.map((frame) => ({ remote: frame.remote, to: frame.to, keys: [...frame.worktreeKeys].sort() }))).toEqual([{ remote: "fork", to: kind === "rename" ? "upstream" : null, keys: [r.worktreeKey, sideKey].sort() }]);
+        const moved = (e: Entry) => ({ ...e, remote: "upstream" });
+        const expected =
+          kind === "rename"
+            ? [moved(entry(r.worktreeKey, "fork")), moved(entry(sideKey, "fork")), entry(UNKNOWN_KEY, "fork"), entry(r.worktreeKey, "keep")]
+            : [entry(UNKNOWN_KEY, "fork"), entry(r.worktreeKey, "keep"), entry(sideKey, "upstream")];
+        expect(sorted(service.runner.inject.keyFiles)).toEqual(sorted(expected));
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest("T013", "research.md R7: a listed worktree whose folder is missing has no key, so its entries stay", WINDOWS_SHELL, async () => {
+    const { f, side } = linked("t013-missing");
+    const sideKey = await keyOf("t013-missing-side", side);
+    rmSync(side, { recursive: true, force: true });
+    expect(gitOut(f.h, f.repo, ["worktree", "list", "--porcelain"])).toContain("\nprunable ");
+    await withSync("t013-missing", async (service) => {
+      const r = await register(service, f.repo);
+      service.runner.inject.keyFiles = [entry(r.worktreeKey, "fork"), entry(sideKey, "fork")];
+      const { response } = await changed(service, r, "fork", { kind: "rename", name: "upstream" });
+      expect(response.state).toBe("succeeded");
+      expect(keyFrames(service).map((frame) => frame.worktreeKeys)).toEqual([[r.worktreeKey]]);
+      expect(sorted(service.runner.inject.keyFiles)).toEqual(sorted([{ ...entry(r.worktreeKey, "fork"), remote: "upstream" }, entry(sideKey, "fork")]));
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T013", "spec FR-024: a failed Rename or Remove sends no keyFiles request and keeps the entries", WINDOWS_SHELL, async () => {
+    for (const kind of ["rename", "remove"] as const) {
+      const { f } = linked(`t013-failed-${kind}`);
+      const before = state(f);
+      await withSync(`t013-failed-${kind}`, async (service) => {
+        const r = await register(service, f.repo);
+        const seeded = [entry(r.worktreeKey, "fork"), entry(r.worktreeKey, "keep")];
+        service.runner.inject.keyFiles = structuredClone(seeded);
+        service.runner.inject.exit = (call) => (isRemote(kind)(call) ? 1 : undefined);
+        const { response } = await changed(service, r, "fork", kind === "rename" ? { kind, name: "upstream" } : { kind });
+        service.runner.inject.exit = undefined;
+        expect({ state: response.state, code: response.code }).toEqual({ state: "failed", code: "GIT_FAILED" });
+        expect(state(f)).toEqual(before);
+        expect(keyFrames(service)).toEqual([]);
+        expect(service.runner.inject.keyFiles).toEqual(seeded);
+      });
+    }
+  }, TIMEOUT_MS);
+
+  caseTest("T013", "spec FR-024: Git renamed the remote but the settings write failed: completed-with-effects with keyFiles save-failed, and the entries stay", WINDOWS_SHELL, async () => {
+    const { f } = linked("t013-write");
+    const c = copyOf(f);
+    await withSync("t013-write", async (service) => {
+      const r = await register(service, f.repo);
+      const seeded = [entry(r.worktreeKey, "fork")];
+      service.runner.inject.keyFiles = structuredClone(seeded);
+      service.runner.inject.keyFilesFail = true;
+      const { response } = await changed(service, r, "fork", { kind: "rename", name: "upstream" });
+      git(c, ["remote", "rename", "--", "fork", "upstream"]);
+      expect({ state: response.state, code: response.code, keyFiles: (response.result as { keyFiles?: string } | undefined)?.keyFiles }).toEqual({
+        state: "completed-with-effects",
+        code: "COMPLETED_WITH_EFFECTS",
+        keyFiles: "save-failed",
+      });
+      expect(config(f)).toEqual(config(c));
+      expect(keyFrames(service)).toHaveLength(1);
+      expect(service.runner.inject.keyFiles).toEqual(seeded);
+    });
+  }, TIMEOUT_MS);
+
+  caseTest("T013", "spec FR-024: a URL change sends no keyFiles request", WINDOWS_SHELL, async () => {
+    const { f } = linked("t013-url");
+    await withSync("t013-url", async (service) => {
+      const r = await register(service, f.repo);
+      expect((await changed(service, r, "fork", { kind: "set-url", url: "https://example.invalid/moved.git" })).response.state).toBe("succeeded");
+      expect(keyFrames(service)).toEqual([]);
     });
   }, TIMEOUT_MS);
 });

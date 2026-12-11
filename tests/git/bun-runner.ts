@@ -50,6 +50,7 @@ import {
   type IndexPublishRequest,
   type FileToolsRunner,
   type FileMoveRequest,
+  type KeyFilesRequest,
   type FileMoveResult,
   type SaveCloseRequest,
   type SaveOpenRequest,
@@ -758,6 +759,9 @@ export function createBunRunner(options: BunRunnerOptions) {
     save: null as ((frame: { type: "saveOpen" | "saveWrite" | "saveClose" } & Record<string, unknown>) => unknown | Promise<unknown>) | null,
     // Feature 013 contract Δ4: a synthetic `fileMove` reply in place of the rename, after the request checks. Undefined renames.
     fileMove: null as ((request: FileMoveRequest) => FileMoveResult | undefined) | null,
+    // Feature 022 contract Δ5: the shell setting `remoteKeyFiles` (feature 003 data-model §10). `keyFilesFail` makes the settings write fail.
+    keyFiles: [] as { worktreeKey: string; remote: string; path: string }[],
+    keyFilesFail: false,
   };
   // Each WSL identity reply with its UNC path, in order.
   const wslIdentityLog: { path: string; reply: WslIdentityReply }[] = [];
@@ -2482,6 +2486,28 @@ export function createBunRunner(options: BunRunnerOptions) {
       const tokens = [request.identity.inode, String(request.size), String(from!.length), ...from!, String(to!.length), ...to!];
       const command = wslFilesCommand(wsl, request.operationId, "move", linux, tokens);
       return wslMoveReply(await wslRun(request.operationId, command, null, walkBoundMs()));
+    },
+
+    // Feature 022 contract Δ5 `keyFiles`, as the shell side must run it: only under a `started` `remote-change` marker, only for a Windows repository outside WSL.
+    // A move replaces the entry of the same worktree key and new name, as `settings.rs` `set_key_file` does, so the count never grows. A failed write keeps every entry.
+    async keyFiles(request: KeyFilesRequest) {
+      checkSyncRequest("keyFiles", request);
+      frames.push({ type: "keyFiles", ...structuredClone(request) });
+      if (inactive.has(request.operationId)) throw unknownTarget();
+      if (!workbenchMarked(request.operationId, ["remote-change"])) throw new RunnerRefusal("INVALID_REQUEST", "keyFiles action");
+      const repository = repositories.get(request.repositoryId);
+      if (repository === undefined) throw unknownTarget();
+      if (wslGits.has(repository.gitInstallationId) || process.platform !== "win32") throw new RunnerRefusal("INVALID_REQUEST", "keyFiles outside a Windows repository");
+      if (inject.keyFilesFail) return { result: "failed" as const };
+      const keys = new Set(request.worktreeKeys);
+      const hit = (k: { worktreeKey: string; remote: string }, remote: string) => keys.has(k.worktreeKey) && k.remote === remote;
+      const moved = new Set(inject.keyFiles.filter((k) => hit(k, request.remote)).map((k) => k.worktreeKey));
+      const to = request.to;
+      inject.keyFiles = inject.keyFiles.flatMap((k) => {
+        if (hit(k, request.remote)) return to === null ? [] : [{ ...k, remote: to }];
+        return to !== null && k.remote === to && moved.has(k.worktreeKey) ? [] : [k];
+      });
+      return { result: "saved" as const, count: moved.size };
     },
 
     // Feature 013 contract Δ4 Save as frames, after the request checks. T038 tests the shell writes.

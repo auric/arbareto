@@ -31,6 +31,7 @@ import {
   WEBVIEW2_VERSION_BYTES,
   WHOLE_FILE_STAGE_INPUT_BYTES,
   WSL_DISTRO_START_MS,
+  WORKTREE_RECORDS,
 } from "./limits";
 import { PUTTY_PROGRAMS, PUTTY_UNAVAILABLE_REASONS } from "./errors";
 import { NATIVE } from "./native-path";
@@ -573,6 +574,20 @@ export const ProcessRequest = z.xor([
       .strictObject({ type: z.literal("fileMove"), ...call, operationId: Identifier, repositoryId: Identifier, from: ChannelPath, to: ChannelPath, identity: PhysicalIdentity, size: Count.optional() })
       .refine((r) => typeof r.identity !== "object" || r.identity === null || ("distroGuid" in r.identity) === (r.size !== undefined)),
   ),
+  // Feature 022 contract Δ5 and research.md R7: only under a `started` `remote-change` marker, and only for a Windows repository outside WSL.
+  // The shell moves (`to` set) or deletes (`to` null) the `remoteKeyFiles` entries of `remote` for each listed worktree key. A moved entry replaces the entry of `to`.
+  named(
+    "KeyFiles",
+    z.strictObject({
+      type: z.literal("keyFiles"),
+      ...call,
+      operationId: Identifier,
+      repositoryId: Identifier,
+      worktreeKeys: z.array(Fingerprint).min(1).max(WORKTREE_RECORDS),
+      remote: Text.min(1),
+      to: Text.min(1).nullable(),
+    }),
+  ),
   // Feature 013 contract Δ4 Save as frames. `target` for one file, or `folder` with 2 to SAVE_FILES_PER_ACTION items below it.
   named(
     "SaveOpen",
@@ -912,6 +927,11 @@ export const FileMoveReply = z.union([
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("both-names") }).meta({ title: "FileMoveBothNames" }),
   z.strictObject({ type: z.literal("fileMove"), ...call, result: z.literal("error"), code: z.enum(WSL_FILE_ERRORS) }).meta({ title: "FileMoveError" }),
 ]);
+// Feature 022 contract Δ5: `saved` wrote the settings file, and `count` is the number of changed entries. `failed`: the write failed, and the shell keeps the old entries.
+export const KeyFilesReply = z.union([
+  z.strictObject({ type: z.literal("keyFiles"), ...call, result: z.literal("saved"), count: Count }).meta({ title: "KeyFilesSaved" }),
+  z.strictObject({ type: z.literal("keyFiles"), ...call, result: z.literal("failed") }).meta({ title: "KeyFilesFailed" }),
+]);
 // Feature 005 contract Δ5 "Delete confirmation paths": 20 paths, plus a count. It is no output bound, so `limits.ts` does not list it.
 // Feature 008 data-model §9 and contract Δ3 "Refusal value" use the same count. The revert service cuts its file lists to it. 013 `exists` uses it too.
 export const DELETE_CONFIRMATION_PATHS = 20;
@@ -965,6 +985,8 @@ export const ProcessReply = z.xor([
   // Feature 013 contract Δ4.
   ShellOpenReply.meta({ title: "ShellOpenGroup" }),
   FileMoveReply.meta({ title: "FileMoveGroup" }),
+  // Feature 022 contract Δ5.
+  KeyFilesReply.meta({ title: "KeyFilesGroup" }),
   SaveOpenReply.meta({ title: "SaveOpenGroup" }),
   SaveWriteReply.meta({ title: "SaveWriteGroup" }),
   SaveCloseReply,

@@ -25,6 +25,7 @@ import {
   type SaveWriteReply as SaveWriteReplySchema,
   type ShellOpenReply as ShellOpenReplySchema,
   type FileMoveReply as FileMoveReplySchema,
+  type KeyFilesReply as KeyFilesReplySchema,
   type FILE_FACT_ERRORS,
   type REPLACE_ERRORS,
   type REPLACE_REFUSALS,
@@ -222,6 +223,9 @@ export type SaveCloseRequest = FrameOf<"saveClose">;
 export type SaveCloseResult = ReplyOf<typeof SaveCloseReplySchema>;
 export type FileMoveRequest = FrameOf<"fileMove">;
 export type FileMoveResult = ReplyOf<typeof FileMoveReplySchema>;
+// Feature 022 contract Δ5 `keyFiles`.
+export type KeyFilesRequest = FrameOf<"keyFiles">;
+export type KeyFilesResult = ReplyOf<typeof KeyFilesReplySchema>;
 // 001 contract §6 "Index publication" (T424). Only `published` renamed the lock over the index.
 export type IndexPublishRequest = FrameOf<"indexPublish">;
 export type IndexPublishReply = { result: "published" | "notOwned" } | { result: "error"; code: ReplaceError };
@@ -325,6 +329,8 @@ export interface SyncRunner {
   // Only the reply to the `worktreeAdd` form carries `path`.
   destinationFacts(request: DestinationFactsRequest): Promise<DestinationFactsReply | WorktreeAddFactsReply>;
   terminal(request: TerminalRequest): Promise<TerminalReply>;
+  // Feature 022 contract Δ5: only a Windows service sends `keyFiles`, and never for a WSL repository.
+  keyFiles(request: KeyFilesRequest): Promise<KeyFilesResult>;
 }
 
 export { REFUSED_CODES } from "../contracts/channel";
@@ -663,7 +669,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

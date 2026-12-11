@@ -14,7 +14,7 @@ import type { StallRemedy } from "../contracts/submodules";
 import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
 import type { Exclusion } from "./exclusion";
-import { createCollector, PROCESS_LIMITS, RunnerRefusal, type FileMoveRequest, type FileMoveResult, type FileToolsRunner, type GitExit } from "./git-runner";
+import { createCollector, PROCESS_LIMITS, RunnerRefusal, type FileMoveRequest, type FileMoveResult, type FileToolsRunner, type GitExit, type KeyFilesRequest, type KeyFilesResult, type SyncRunner } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { enterReconciling, isStop, settled, type Failure, type PublishContext, type Stop } from "./hunk-publish";
 import { reviewIgnoreSave, runIgnoreSave, type IgnoreSaveBound } from "./ignore";
@@ -103,6 +103,8 @@ export interface WorkbenchRun {
   remedy(template: string, values: Record<string, RemedyValue>): string | null;
   // Feature 013 contract Δ4: the shell passes `fileMove` only under a `started` `rename-file` marker.
   fileMove(request: FileMoveRequest): Promise<FileMoveResult>;
+  // Feature 022 contract Δ5: the shell passes `keyFiles` only under a `started` `remote-change` marker.
+  keyFiles(request: KeyFilesRequest): Promise<KeyFilesResult>;
 }
 
 export interface WorkbenchHandler<A extends WorkbenchAction, B> {
@@ -241,7 +243,7 @@ type Accepted = { ok: true; entry: Issued } | { ok: false; code: "UNKNOWN_TARGET
 type Full = { common: Common; bound: unknown; plan: Record<string, unknown>; token?: false };
 
 export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTuple"> {
-  runner: PublishContext["runner"] & Pick<FileToolsRunner, "fileMove">;
+  runner: PublishContext["runner"] & Pick<FileToolsRunner, "fileMove"> & Pick<SyncRunner, "keyFiles">;
   trust: Trust;
   reader: WorkbenchContext["reader"];
   comparisons: WorkbenchContext["comparisons"];
@@ -400,6 +402,7 @@ export function createWorkbench(o: WorkbenchOptions) {
         },
         remedy,
         fileMove: (request) => o.runner.fileMove(request),
+        keyFiles: (request) => o.runner.keyFiles(request),
       });
 
       // Contract Δ3 `runWorkbench` step 2: every bound value again, from an own trust listing.

@@ -405,6 +405,8 @@ pub fn progress(value: &Value) -> bool {
             Some(P::Dictionary) => Some(&["received", "total"]),
             // Feature 013 contract Δ2.
             Some(P::Difftool) => Some(&["open"]),
+            // Feature 019 contract Δ5.
+            Some(P::HistoryFind) => Some(&["searched"]),
             Some(
                 P::SwitchStash
                 | P::SwitchCheckout
@@ -1621,7 +1623,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 52] = [
+    const NOT_READ: [&str; 54] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1681,6 +1683,9 @@ mod tests {
         "read-tree-file-result",
         // Feature 015 contract Δ1.
         "read-stashes-result",
+        // Feature 019 contract Δ3 and Δ5.
+        "resolve-revision-result",
+        "find-history-row-result",
     ];
 
     /// The result of the shell code path for one vector. `None`: the shell reads no value of that schema.

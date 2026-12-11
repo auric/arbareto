@@ -45,6 +45,8 @@ export type FakeOptions = {
   details?: (i: number) => Partial<ViewRow>;
   /** The `lanes` value of each row read. */
   lanes?: () => number;
+  /** Feature 019: the `resolveRevision` response of a text. The default resolves a hexadecimal text to its fake commit. */
+  resolve?: (text: string) => BridgeResponse;
 };
 
 export function createFake(options: FakeOptions) {
@@ -258,6 +260,12 @@ export function createFake(options: FakeOptions) {
         return new Promise((resolve) => held.push({ resolve, operationId, result: finish }));
       }
       return later(finish());
+    },
+    resolveRevision: (_target, payload) => {
+      calls.push({ operation: "resolveRevision", payload });
+      const custom = options.resolve?.(payload.text);
+      if (custom) return later(custom);
+      return later(/^[0-9a-f]{1,40}$/.test(payload.text) ? ok({ oid: oid(parseInt(payload.text, 16)) }) : { requestId: "r", state: "rejected", code: "REVISION_NOT_RESOLVED", result: {} });
     },
     closeHistory: (_target, payload) => {
       calls.push({ operation: "closeHistory", payload });

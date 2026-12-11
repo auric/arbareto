@@ -932,6 +932,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         readHistoryRows: (target, payload, onProgress) => bridge.readHistoryRows(target, payload, onProgress),
         searchHistory: (target, payload, onProgress) => bridge.searchHistory(target, payload, onProgress),
         closeHistory: (target, payload, onProgress) => bridge.closeHistory(target, payload, onProgress),
+        resolveRevision: (target, payload, onProgress) => bridge.resolveRevision(target, payload, onProgress),
         cancel: (payload) => bridge.cancel(payload),
       },
       // The view opens only while a repository is open (`createRequests` `history.open`).

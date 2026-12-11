@@ -477,6 +477,7 @@ describe("history view opens", () => {
         readHistoryRows: () => ok({ target: "unknown", rowCount: 0, lanes: 1, complete: false, bytes: 0 }),
         searchHistory: () => ok({ matches: 0, shallow: false }),
         closeHistory: () => ok({}),
+        resolveRevision: () => ok({ oid: HEAD_A }),
         cancel: () => ok({}),
       }),
       () => ({ repositoryId: REPOSITORY, repositoryGeneration: generation }),

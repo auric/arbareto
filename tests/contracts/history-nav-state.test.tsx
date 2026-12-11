@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 019 T028: the `history-view.ts` store rules of plan.md D3, D4, D8, and D9, data-model §1, §3, and §6, spec FR-013, FR-014, FR-020 to FR-026, FR-043, FR-050 to FR-054.
+// The rows come from the T038 fake bridge. Row i is commit `oid(i)`. An OID at or above `total` is in no list.
+
+import { describe, expect, test } from "bun:test";
+import { printOrigin } from "../origin";
+import type { BridgeResponse } from "../../src/frontend/bridge";
+import { createHistoryView, dateBounds, localDayEnd, localDayStart, type HistoryView } from "../../src/frontend/state/history-view";
+import { createFake, oid, TARGET, type FakeOptions } from "./history-fake";
+
+printOrigin("../../src/frontend/state/history-view.ts", import.meta.dir);
+printOrigin("../../src/frontend/state/navigation.ts", import.meta.dir);
+
+const settle = async () => {
+  for (let i = 0; i < 40; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+const MAIN = "refs/heads/main";
+const TOPIC = "refs/heads/topic";
+
+async function opened(options: Partial<FakeOptions> = {}) {
+  const fake = createFake({ total: 10, loaded: 10, ...options });
+  const view = createHistoryView(fake.bridge, TARGET);
+  await view.open("all", false);
+  await settle();
+  return { fake, view };
+}
+const entries = (view: HistoryView) => view.getState().navigation.entries.map((e) => [e.oid, e.step] as const);
+const position = (view: HistoryView) => view.getState().navigation.position;
+const selected = (view: HistoryView) => view.getState().selection?.id ?? null;
+const hex = (n: number) => n.toString(16);
+
+describe("selection source (FR-021, plan.md D4)", () => {
+  test("a repository open selects nothing and adds no entry", async () => {
+    const { view } = await opened();
+    expect(selected(view)).toBeNull();
+    expect(entries(view)).toEqual([]);
+    expect(position(view)).toBe(-1);
+  });
+
+  test("a user selection adds an entry, and a step selection replaces only a step entry", async () => {
+    const { view } = await opened();
+    view.select(oid(2), 2);
+    view.select(oid(3), 3, undefined, false, "step");
+    view.select(oid(4), 4, undefined, false, "step");
+    expect(entries(view)).toEqual([
+      [oid(2), false],
+      [oid(4), true],
+    ]);
+    view.select(oid(4), 4);
+    expect(entries(view)).toHaveLength(2);
+  });
+
+  test("the Working directory and Index rows add no entry (FR-020)", async () => {
+    const { view } = await opened();
+    view.select("working-directory", null);
+    view.select("index", null);
+    expect(entries(view)).toEqual([]);
+  });
+
+  test("the Refresh keep and the kept selection of a scope switch add no entry", async () => {
+    const { view } = await opened();
+    view.select(oid(5), 5);
+    await view.refresh();
+    await settle();
+    expect(selected(view)).toBe(oid(5));
+    await view.setScope("current");
+    await settle();
+    expect(selected(view)).toBe(oid(5));
+    expect(entries(view)).toEqual([[oid(5), false]]);
+  });
+
+  test("the Refresh fallback adds no entry", async () => {
+    const { view } = await opened({ total: 1000, loaded: 10, loadResponse: (need) => ("oid" in need ? { requestId: "r", state: "succeeded", result: { rows: 10, complete: true } } : null) });
+    view.select(oid(500), 500);
+    await view.refresh();
+    await settle();
+    expect(selected(view)).toBe(oid(0));
+    expect(entries(view)).toEqual([[oid(500), false]]);
+  });
+
+  test("the FR-042 mode-switch move adds no entry", async () => {
+    const { view } = await opened({ matches: (i) => i % 2 === 0 });
+    view.select(oid(3), 3);
+    await view.search("Commit", "highlight");
+    await settle();
+    await view.setMode("filter");
+    await settle();
+    expect(selected(view)).toBe(oid(4));
+    expect(entries(view)).toEqual([[oid(3), false]]);
+  });
+
+  test("Back and Forward move the position and add no entry", async () => {
+    const { view } = await opened();
+    view.select(oid(1), 1);
+    view.select(oid(2), 2);
+    expect(await view.back()).toBe("found");
+    expect(selected(view)).toBe(oid(1));
+    expect(position(view)).toBe(0);
+    expect(await view.forward()).toBe("found");
+    expect(selected(view)).toBe(oid(2));
+    expect(entries(view)).toHaveLength(2);
+    expect(await view.forward()).toBeNull();
+  });
+});
+
+describe("Go to commit (FR-013, FR-014, plan.md D3)", () => {
+  test("a resolved commit in the list is selected and adds an entry", async () => {
+    const { fake, view } = await opened();
+    expect(await view.resolve(hex(7))).toEqual({ state: "resolved", oid: oid(7) });
+    expect(fake.of("resolveRevision")).toEqual([{ text: hex(7) }]);
+    expect(await view.goToOid(oid(7))).toBe("found");
+    expect(selected(view)).toBe(oid(7));
+    expect(entries(view)).toEqual([[oid(7), false]]);
+    expect(view.getState().notice).toBeNull();
+  });
+
+  test("the text goes to Git unchanged, and a refusal keeps its code (FR-012)", async () => {
+    const { fake, view } = await opened();
+    expect(await view.resolve(" main ")).toEqual({ state: "refused", code: "REVISION_NOT_RESOLVED", reason: undefined });
+    expect(fake.of("resolveRevision")).toEqual([{ text: " main " }]);
+    expect(selected(view)).toBeNull();
+  });
+
+  test("a commit that the full list has not loaded is loaded and selected", async () => {
+    const { fake, view } = await opened({ total: 1000, loaded: 10 });
+    expect(await view.goToOid(oid(500))).toBe("found");
+    expect(fake.of("loadHistory").at(-1)).toEqual({ viewId: view.getState().view!.viewId, need: { oid: oid(500) } });
+    expect(selected(view)).toBe(oid(500));
+  });
+
+  test("a commit that the shown list does not hold keeps the selection and shows the notice without causes in all branches", async () => {
+    const { view } = await opened();
+    view.select(oid(2), 2);
+    expect(await view.goToOid(oid(50))).toBe("none");
+    expect(selected(view)).toBe(oid(2));
+    expect(view.getState().notice).toEqual({ kind: "missing", oid: oid(50), causes: [], limit: false });
+    expect(entries(view)).toEqual([[oid(2), false]]);
+    view.select(oid(3), 3);
+    expect(view.getState().notice).toBeNull();
+  });
+
+  test("a view that stopped at its commit bound gives the limit notice", async () => {
+    const limited: BridgeResponse = { requestId: "r", state: "rejected", code: "OUTPUT_LIMIT", result: { rows: 10, complete: false, reason: "HISTORY_VIEW_COMMITS" } };
+    const { view } = await opened({ total: 1000, loaded: 10, loadResponse: (need) => ("oid" in need ? limited : null) });
+    view.select(oid(2), 2);
+    expect(await view.goToOid(oid(500))).toBe("unknown");
+    expect(view.getState().notice).toEqual({ kind: "missing", oid: oid(500), causes: [], limit: true });
+    expect(selected(view)).toBe(oid(2));
+  });
+
+  test("the causes follow the view options: scope, first parent, and filter (FR-014)", async () => {
+    const { view } = await opened({ matches: (i) => i % 2 === 0 });
+    await view.setScope("current");
+    await settle();
+    expect(await view.goToOid(oid(50))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ causes: ["scope"] });
+    await view.setFirstParent(true);
+    await settle();
+    expect(await view.goToOid(oid(50))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ causes: ["scope", "firstParent"] });
+    await view.search("Commit", "filter");
+    await settle();
+    expect(await view.goToOid(oid(3))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ oid: oid(3), causes: ["scope", "firstParent", "filter"] });
+  });
+
+  test("the selected scope is a scope cause", async () => {
+    const { view } = await opened();
+    await view.setRefs([TOPIC]);
+    expect(await view.goToOid(oid(50))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ causes: ["scope"] });
+  });
+
+  test("Show all branches and Show all parents reopen the view, then run Go to again", async () => {
+    const { fake, view } = await opened({ total: 1000, loaded: 10 });
+    await view.setRefs([TOPIC]);
+    await view.setFirstParent(true);
+    await settle();
+    expect(await view.goToOid(oid(5000))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ oid: oid(5000), causes: ["scope", "firstParent"] });
+    fake.setTotal(6000);
+    expect(await view.applyNotice("firstParent")).toBe("found");
+    expect(fake.of("openHistory").at(-1)).toEqual({ scope: "selected", refs: [TOPIC] });
+    expect(selected(view)).toBe(oid(5000));
+    expect(await view.goToOid(oid(9000))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ oid: oid(9000), causes: ["scope"] });
+    fake.setTotal(10000);
+    expect(await view.applyNotice("scope")).toBe("found");
+    expect(fake.of("openHistory").at(-1)).toEqual({ scope: "all" });
+    expect(selected(view)).toBe(oid(9000));
+    expect(entries(view)).toEqual([
+      [oid(5000), false],
+      [oid(9000), false],
+    ]);
+  });
+
+  test("highlight mode is no filter cause", async () => {
+    const { view } = await opened({ matches: (i) => i % 2 === 0 });
+    await view.search("Commit", "highlight");
+    await settle();
+    expect(await view.goToOid(oid(50))).toBe("none");
+    expect(view.getState().notice).toMatchObject({ causes: [] });
+  });
+
+  test("filter mode with a running search that has not reached the commit gives the running notice", async () => {
+    const { view } = await opened({ total: 100, loaded: 10, matches: (i) => i % 2 === 0, hold: { search: true } });
+    void view.search("Commit", "filter");
+    await settle();
+    expect(view.getState().search?.state).toBe("running");
+    expect(await view.goToOid(oid(50))).toBe("unknown");
+    expect(view.getState().notice).toEqual({ kind: "running" });
+  });
+
+  test("Clear filter applies the change and runs Go to again with the same commit", async () => {
+    const { fake, view } = await opened({ matches: (i) => i % 2 === 0 });
+    await view.search("Commit", "filter");
+    await settle();
+    expect(await view.goToOid(oid(3))).toBe("none");
+    const searches = fake.of("searchHistory").length;
+    expect(await view.applyNotice("filter")).toBe("found");
+    expect(view.getState().search).toBeNull();
+    expect(selected(view)).toBe(oid(3));
+    expect(fake.of("searchHistory")).toHaveLength(searches);
+    expect(await view.applyNotice("scope")).toBeNull();
+  });
+
+  test("a stale view refuses Go to with its code and sends no request", async () => {
+    const { fake, view } = await opened();
+    view.select(oid(2), 2);
+    view.markStale("HISTORY_CHANGED");
+    expect(await view.resolve(hex(7))).toEqual({ state: "refused", code: "HISTORY_CHANGED", reason: undefined });
+    expect(await view.goToOid(oid(7))).toBeNull();
+    expect(fake.of("resolveRevision")).toEqual([]);
+    expect(selected(view)).toBe(oid(2));
+  });
+});
+
+describe("Back and Forward targets (FR-024, FR-025)", () => {
+  test("a target that the shown list does not hold moves the position, keeps the selection, and shows the notice", async () => {
+    const { view } = await opened({ matches: (i) => i % 2 === 0 });
+    view.select(oid(1), 1);
+    view.select(oid(2), 2);
+    await view.search("Commit", "filter");
+    await settle();
+    expect(selected(view)).toBe(oid(2));
+    expect(await view.back()).toBe("none");
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(2));
+    expect(view.getState().notice).toEqual({ kind: "missing", oid: oid(1), causes: ["filter"], limit: false });
+  });
+
+  test("a target that the full list has not loaded is loaded", async () => {
+    const { fake, view } = await opened({ total: 1000, loaded: 10 });
+    await view.goToOid(oid(500));
+    view.select(oid(1), 1);
+    await view.refresh();
+    await settle();
+    fake.setLoaded(10);
+    expect(await view.back()).toBe("found");
+    expect(selected(view)).toBe(oid(500));
+    expect(fake.of("loadHistory").at(-1)).toEqual({ viewId: view.getState().view!.viewId, need: { oid: oid(500) } });
+  });
+
+  test("a target beyond the view limit gives the limit notice", async () => {
+    let limit = false;
+    const limited: BridgeResponse = { requestId: "r", state: "rejected", code: "OUTPUT_LIMIT", result: { rows: 10, complete: false, reason: "HISTORY_VIEW_COMMITS" } };
+    const { view } = await opened({ total: 1000, loaded: 10, loadResponse: (need) => (limit && "oid" in need ? limited : null) });
+    await view.goToOid(oid(500));
+    view.select(oid(1), 1);
+    limit = true;
+    await view.refresh();
+    await settle();
+    expect(await view.back()).toBe("unknown");
+    expect(position(view)).toBe(0);
+    expect(selected(view)).toBe(oid(1));
+    expect(view.getState().notice).toEqual({ kind: "missing", oid: oid(500), causes: [], limit: true });
+  });
+
+  test("a stale view selects nothing and keeps the position", async () => {
+    const { view } = await opened();
+    view.select(oid(1), 1);
+    view.select(oid(2), 2);
+    view.markStale();
+    expect(await view.back()).toBeNull();
+    expect(position(view)).toBe(1);
+    expect(selected(view)).toBe(oid(2));
+  });
+});
+
+describe("date fields (FR-033, plan.md D7, data-model §2)", () => {
+  test("the bounds are local whole days, and a start before the epoch becomes 0", () => {
+    expect(dateBounds("2026-11-01", "2026-11-02")).toEqual({ since: new Date(2026, 10, 1).getTime() / 1000, until: new Date(2026, 10, 2, 23, 59, 59).getTime() / 1000 });
+    expect(dateBounds("1970-01-01")).toEqual({ since: Math.max(0, localDayStart(1970, 1, 1)) });
+    expect(dateBounds(undefined, "2026-11-02")).toEqual({ until: localDayEnd(2026, 11, 2) });
+  });
+
+  test("a start after the end, an invalid day, and a day outside the range refuse", () => {
+    expect(dateBounds("2026-11-03", "2026-11-02")).toEqual({ refused: "order" });
+    expect(dateBounds("2026-02-30")).toEqual({ refused: "range" });
+    expect(dateBounds("1969-12-31")).toEqual({ refused: "range" });
+    expect(dateBounds(undefined, "10000-01-01")).toEqual({ refused: "range" });
+  });
+
+  test("a refused date starts no search", async () => {
+    const { fake, view } = await opened();
+    await view.search("", "filter", { from: "2026-11-03", to: "2026-11-02" });
+    expect(view.getState().search).toMatchObject({ state: "refused", code: "UNSUPPORTED_FILTER_TEXT", reason: "date-range" });
+    expect(fake.of("searchHistory")).toEqual([]);
+  });
+});
+
+describe("view options (FR-026, FR-043, FR-050 to FR-054, data-model §1)", () => {
+  test("the selected scope transitions send the refs in the order of the user", async () => {
+    const { fake, view } = await opened();
+    await view.setRefs([TOPIC]);
+    await view.setRefs([TOPIC, MAIN]);
+    await view.setRefs([TOPIC, MAIN]);
+    await view.setRefs([MAIN]);
+    await view.setRefs([]);
+    await view.setRefs([]);
+    expect(fake.of("openHistory")).toEqual([{ scope: "all" }, { scope: "selected", refs: [TOPIC] }, { scope: "selected", refs: [TOPIC, MAIN] }, { scope: "selected", refs: [MAIN] }, { scope: "all" }]);
+    expect(view.getState()).toMatchObject({ scope: "all", refs: [] });
+  });
+
+  test("Current branch only stays unchecked in the selected scope, and checking it selects the current scope (FR-054)", async () => {
+    const { fake, view } = await opened();
+    await view.setRefs([TOPIC]);
+    expect(view.getState().scope === "current").toBe(false);
+    await view.setScope("current");
+    expect(fake.of("openHistory").at(-1)).toEqual({ scope: "current" });
+    expect(view.getState()).toMatchObject({ scope: "current", refs: [] });
+  });
+
+  test("a first-parent switch keeps the selection and runs the search again", async () => {
+    const { fake, view } = await opened({ matches: () => true });
+    view.select(oid(4), 4);
+    await view.search("Commit", "highlight");
+    await settle();
+    const searches = fake.of("searchHistory").length;
+    await view.setFirstParent(true);
+    await settle();
+    expect(fake.of("openHistory").at(-1)).toEqual({ scope: "all", firstParent: true });
+    expect(fake.of("searchHistory")).toHaveLength(searches + 1);
+    expect(selected(view)).toBe(oid(4));
+    await view.setRefs([MAIN]);
+    expect(fake.of("openHistory").at(-1)).toEqual({ scope: "selected", refs: [MAIN], firstParent: true });
+  });
+
+  test("the filter fields stay through Refresh, a scope switch, and a first-parent switch", async () => {
+    const { fake, view } = await opened({ matches: () => true });
+    await view.search("Commit", "filter", { author: "Ada", committer: "" });
+    await settle();
+    await view.refresh();
+    await settle();
+    await view.setScope("current");
+    await settle();
+    await view.setFirstParent(true);
+    await settle();
+    const viewIds = fake.of("openHistory").length;
+    expect(viewIds).toBe(4);
+    expect(fake.of("searchHistory").map((p) => [p.text, p.author, "committer" in p])).toEqual([
+      ["Commit", "Ada", false],
+      ["Commit", "Ada", false],
+      ["Commit", "Ada", false],
+      ["Commit", "Ada", false],
+    ]);
+    expect(view.getState().search?.fields).toEqual({ author: "Ada" });
+  });
+
+  test("the navigation list stays through view switches and clears on a repository open and close (FR-026)", async () => {
+    const { view } = await opened({ matches: () => true });
+    view.select(oid(1), 1);
+    view.select(oid(2), 2);
+    await view.refresh();
+    await view.setScope("current");
+    await view.setFirstParent(true);
+    await view.setRefs([MAIN]);
+    await view.search("Commit", "filter");
+    await view.clearSearch();
+    await settle();
+    expect(entries(view)).toEqual([
+      [oid(1), false],
+      [oid(2), false],
+    ]);
+    await view.open("all", false);
+    await settle();
+    expect(entries(view)).toEqual([]);
+    view.select(oid(3), 3);
+    view.close();
+    expect(view.getState().navigation).toEqual({ entries: [], position: -1 });
+  });
+});

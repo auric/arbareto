@@ -375,6 +375,7 @@
     "tests/wsl/trust.test.ts",
     "tests/contracts/history-nav-contract.test.ts",
     "tests/contracts/history-navigation-model.test.ts",
+    "tests/contracts/history-nav-state.test.tsx",
     "tests/git/history-nav-facts.test.ts",
     "tests/git/history-goto.test.ts",
     "tests/git/history-first-parent.test.ts",

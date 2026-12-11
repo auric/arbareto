@@ -109,6 +109,7 @@
     "tests/contracts/history-notices.test.tsx",
     "tests/contracts/history-path-contract.test.ts",
     "tests/contracts/history-path-filter.test.tsx",
+    "tests/contracts/history-path-menu.test.tsx",
     "tests/contracts/history-pick-contract.test.ts",
     "tests/contracts/history-revert-confirm.test.tsx",
     "tests/contracts/history-revert-contract.test.ts",

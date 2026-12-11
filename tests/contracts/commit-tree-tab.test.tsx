@@ -104,7 +104,7 @@ const fileText = (oid: string) => {
   return value;
 };
 
-async function mount(oid = fakeOid(2)) {
+async function mount(oid = fakeOid(2), profile: "wide" | "constrained" = "wide") {
   const fake = createFake({ total: 10, loaded: 10 });
   const view: HistoryView = createHistoryView(fake.bridge, TARGET);
   await act(async () => void (await view.open("all", false)));
@@ -118,7 +118,7 @@ async function mount(oid = fakeOid(2)) {
   function Host({ o }: { o: string }) {
     const [panes, setPanes] = useState(HISTORY_PANES);
     const pathTools: Props["paths"] = { filterPaths: [], tree, onStatus: (t) => void statuses.push(t), onPaths: (p, tool) => void paths.push([p, tool]) };
-    return <CommitChanges inspection={inspection} view={view} oid={o} profile="wide" panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} />;
+    return <CommitChanges inspection={inspection} view={view} oid={o} profile={profile} panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} />;
   }
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -220,6 +220,19 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     await key(tabs(m.host)[1]!, "Home");
     expect(panel().dataset.slot).toBe("changed-files");
     expect(document.activeElement).toBe(tabs(m.host)[0]!);
+  });
+});
+
+describe("the constrained window profile (spec Assumptions, 005 FR-005)", () => {
+  test("the tab strip, T, and the File tree stay usable", async () => {
+    const m = await mount(fakeOid(2), "constrained");
+    await listed(m);
+    expect(tabs(m.host).map(text)).toEqual(["Changed files (2)", "File tree"]);
+    await key(fileRow(m.host, "app.ts"), "t");
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(2), reveal: "src/app.ts" });
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    expect(treeItems(m.host)).toEqual(["src", "app.ts", "README.md"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("app.ts");
   });
 });
 

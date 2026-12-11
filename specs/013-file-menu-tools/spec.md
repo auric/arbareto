@@ -245,7 +245,7 @@ A developer uses the same items in a repository inside a WSL distro.
 
 Include these items in the History commit file list: Open with difftool with three variants (F3, Alt+F3, Shift+Alt+F3), Edit working file (F4), Open working file (Shift+F4), Open working file with… (Ctrl+Shift+F4), Open this version (Ctrl+F3), Open this version with… (Ctrl+Shift+F3), Save as… (Ctrl+S), Rename / move… (F2), Stop tracking, Copy path(s), Show in Explorer, Blame (B), Find file…, and Sort and group by. Include F3 in the History diff. Include Open with difftool (F3), Edit (F4), Open (Shift+F4), and Open with… (Ctrl+Shift+F4) in the Commit view lists. Include WSL parity.
 
-Exclude File history (H), Filter file in grid (F), and Show in File tree (T): feature 014 adds them. Their keys stay reserved and do nothing in 013. Exclude Find in commit files with git-grep (Ctrl+Shift+F), which comes later. Exclude Run script and Open in Visual Studio. Exclude Cherry pick changes and Reset file to, which 012 covers. Exclude Git Extensions' "Diff the selected files", "Remember for diff", the per-tool dropdowns, and a folder diff. Exclude an internal editor: Edit uses the Windows edit action. Exclude a rename of a folder, a symbolic link, or a submodule. Exclude Rename, Stop tracking, and Copy path(s) in the Commit view. Exclude the Linux qualification (feature 009).
+Exclude File history (H), Filter file in grid (F), and Show in File tree (T): feature 014 adds them. Their keys stay reserved and do nothing in 013. Exclude Find in commit files with git-grep (Ctrl+Shift+F), which comes later. Exclude Run script and Open in Visual Studio. Exclude Cherry pick changes and Reset file to, which 012 covers. Exclude Git Extensions' "Diff the selected files", "Remember for diff", the per-tool dropdowns, and a folder diff. Exclude an internal editor: Edit uses the Windows edit action. Exclude a rename of a folder, a symbolic link, or a submodule. Exclude Rename, Stop tracking, and Copy path(s) in the Commit view. Exclude the Linux qualification (feature 009). Superseded in part by 014 (2026-11-25): H, F, and T are rendered items with their keys; Ctrl+Shift+F stays reserved.
 
 The no-heuristics rule applies to every requirement. Every decision comes from an exact parse of machine-readable Git output, a Git exit code that the Git documentation defines for that command, an OS fact, or a contract-defined value. Git message text, timing, retry counts, and name patterns never decide an outcome.
 
@@ -352,7 +352,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 #### Menus and keys
 
 - **FR-049**: The History row menu MUST hold these groups, in this order: (1) Open with difftool ▸, Edit working file, Open working file, Open working file with…, Open this version, Open this version with…, Save as…; (2) Show in Explorer, Copy path(s) ▸, Blame, Find file…; (3) Rename / move…, Stop tracking; (4) Sort and group by ▸; (5) the 012 destructive group, unchanged.
-- **FR-050**: The History file list MUST map these keys: F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, and B. The History diff MUST map F3. The keys H, F, T, and Ctrl+Shift+F MUST stay reserved and do nothing in 013.
+- **FR-050**: The History file list MUST map these keys: F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, and B. The History diff MUST map F3. The keys H, F, T, and Ctrl+Shift+F MUST stay reserved and do nothing in 013. Superseded in part by 014 (2026-11-25): H, F, and T are rendered items with their keys; Ctrl+Shift+F stays reserved.
 - **FR-051**: Every new item MUST follow 004 FR-085 and FR-087. It MUST have a label, a tooltip with its key, an accessible name, and visible focus. An unavailable item MUST state its reason. Submenus MUST open and close with the keyboard.
 - **FR-052**: The keys MUST NOT act during an IME composition or in an editable field. In an editable field, F3 keeps its 002 meaning (FR-021). A held key MUST start at most one action: the region handlers MUST ignore a key event that the browser marks as a repeat.
 - **FR-053**: The row menu MUST open with a right click, Shift+F10, and the context menu key.
@@ -456,6 +456,6 @@ These defaults close gaps that the user decisions do not cover. The user has not
 - Copy path(s) offers three forms and joins them with a line feed. Git Extensions offers five forms and uses CRLF (FR-045).
 - Find file… focuses the Filter files field. It opens no search window (FR-046).
 - The sort and group choice stays like the pane layout (FR-047).
-- The 014 items are not shown in 013. Their keys do nothing (FR-050).
+- The 014 items are not shown in 013. Their keys do nothing (FR-050). Superseded in part by 014 (2026-11-25): H, F, and T are rendered items with their keys; Ctrl+Shift+F stays reserved.
 - The trust prompt for diff tools also covers filters, `diff.<driver>.command`, and `core.fsmonitor`, with the text "Git runs them when you open a diff tool." (FR-016).
 - A Git error shows the last lines of Git's error output as plain text (FR-020).

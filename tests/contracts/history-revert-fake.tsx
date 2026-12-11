@@ -29,7 +29,8 @@ const HISTORY_CALLS = new Set(["openHistory", "loadHistory", "readHistoryRows", 
 // Two hunks: line ordinals 1 to 5 in hunk 0 (" a", "-b", "+B", "+C", " d"), and 1 to 3 in hunk 1.
 export const PATCH = ["diff --git a/src/a.txt b/src/a.txt", "index 1..2 100644", "--- a/src/a.txt", "+++ b/src/a.txt", "@@ -1,4 +1,5 @@", " a", "-b", "+B", "+C", " d", " e", "@@ -10,2 +11,3 @@", " x", "+y", " z", ""].join("\n");
 
-export type FileSpec = { path: string; status?: "added" | "deleted" | "modified" | "renamed" | "type-changed"; kind?: "file" | "link" | "submodule"; oldPath?: string };
+/** `bytes`: raw path bytes that replace the UTF-8 form of `path`, for a name that is no valid UTF-8. */
+export type FileSpec = { path: string; status?: "added" | "deleted" | "modified" | "renamed" | "type-changed"; kind?: "file" | "link" | "submodule"; oldPath?: string; bytes?: number[] };
 // Tree order: docs/c.txt, src/a.txt, src/b.txt.
 export const FILES: FileSpec[] = [{ path: "src/a.txt" }, { path: "src/b.txt" }, { path: "docs/c.txt" }];
 
@@ -106,8 +107,9 @@ export async function mountHistory(options: MountOptions = {}) {
             viewId: payload.viewId,
             oid: payload.oid,
             parents,
-            base: { kind: "parent", index: payload.parent, oid: parents[payload.parent as number] },
-            files: files.map((f, fileId) => ({ fileId, status: f.status ?? "modified", pathBytes: b64(f.path), kind: f.kind ?? "file", ...(f.oldPath === undefined ? {} : { oldPathBytes: b64(f.oldPath) }) })),
+            // A root commit compares with the empty tree (contract `EmptyTreeBase`).
+            base: parents.length === 0 ? { kind: "empty-tree", oid: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" } : { kind: "parent", index: payload.parent, oid: parents[payload.parent as number] },
+            files: files.map((f, fileId) => ({ fileId, status: f.status ?? "modified", pathBytes: f.bytes === undefined ? b64(f.path) : Buffer.from(f.bytes).toString("base64"), kind: f.kind ?? "file", ...(f.oldPath === undefined ? {} : { oldPathBytes: b64(f.oldPath) }) })),
             completeness: { state: "complete" },
           };
         } else if (call.operation === "readCommitFile") {

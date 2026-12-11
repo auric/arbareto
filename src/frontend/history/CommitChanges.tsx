@@ -258,6 +258,7 @@ export type FileTools = {
   onStatus(text: string): void;
 };
 export type PathTool = "showInTree" | "filterFiles" | "fileHistory";
+const PATH_TOOL = { "show-in-tree": "showInTree", "filter-files": "filterFiles", "file-history": "fileHistory" } as const satisfies Record<string, PathTool>;
 export type PathTools = {
   filterPaths: readonly string[];
   /** F and H, and "Add <old> to the filter": the new path filter. `history` moves the focus to the History list (spec FR-017). */
@@ -265,6 +266,8 @@ export type PathTools = {
   tree: CommitTree;
   /** A refusal that sends nothing. */
   onStatus(text: string): void;
+  /** The History list. A closing row menu returns the focus there after "File history" (spec FR-017). */
+  historyList?(): HTMLElement | null;
 };
 /** Feature 012 data-model §1 payloads without `snapshotId`. The Workbench adds the current snapshot. */
 export type HistoryReviewPayload = { action: FileAction; changesId: string; fileIds: number[] } | { action: LinesAction; changesId: string; fileId: number; patchId: string; hunk: number; lines?: number[] };
@@ -481,7 +484,13 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       wsl: tools.wsl,
       block: tools.block,
     };
-    return tools.stash ? stashFileMenu(input) : historyFileMenu(input);
+    if (tools.stash) return stashFileMenu(input);
+    // Feature 014 spec FR-031: the T, F, and H items take the same reasons as their keys.
+    const reason = (tool: PathTool) => {
+      const plan = pathPlan(tool, row);
+      return "reason" in plan ? plan.reason : null;
+    };
+    return historyFileMenu(paths === undefined ? input : { ...input, paths: { showInTree: reason("showInTree"), filterFiles: reason("filterFiles"), fileHistory: reason("fileHistory") } });
   }
   /** Feature 013 plan.md D10 and D11: one tool of a row, from the menu or a key. An unavailable tool shows its reason. */
   function runTool(tool: FileTool, row: ChangeRow, anchor: HTMLElement) {
@@ -492,6 +501,12 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       .find((i) => i.tool === tool);
     if (item === undefined) return;
     if (item.reason !== null) return void (item.blocked === true && tools.quiet ? undefined : tools.onStatus(item.reason));
+    if (tool === "show-in-tree" || tool === "filter-files" || tool === "file-history") {
+      // The closing menu sets the final focus: H gives it to the History list (spec FR-017). T focuses the tree when the reveal ends (spec FR-024). F keeps it on the row (spec FR-006).
+      if (tool === "file-history") focusAfter.current = paths?.historyList?.() ?? false;
+      else if (tool === "show-in-tree") focusAfter.current = false;
+      return onPathTool(PATH_TOOL[tool], row);
+    }
     const changesId = result.changesId;
     if (row.kind === "folder") {
       // A folder row reveals the folder through a file below it (005 contract Δ3 `revealPath` `folder`), and copies its own path.
@@ -621,23 +636,30 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
 
   // Feature 014 spec FR-005, FR-006, FR-017, FR-024: T, F, and H on a row. A refusal sends nothing.
   const tab = useSyncExternalStore(paths?.tree.subscribe ?? noSubscribe, () => paths?.tree.getState().tab ?? "changed", () => paths?.tree.getState().tab ?? "changed");
-  function onPathTool(tool: PathTool, row: ChangeRow) {
-    if (paths === undefined || result === null) return;
+  /** One plan for the key and the menu item, so both refuse alike (spec FR-032: an unavailable item states its reason). */
+  function pathPlan(tool: PathTool, row: ChangeRow): { reason: string } | { reveal: Uint8Array } | { paths: string[] } {
     if (tool === "showInTree") {
-      if (row.kind === "file" && row.entry.status === "deleted") return paths.onStatus(NOT_IN_COMMIT);
+      if (row.kind === "file" && row.entry.status === "deleted") return { reason: NOT_IN_COMMIT };
       const bytes = row.kind === "file" ? bytesOf(row.entry.pathBytes) : folderBytes(row.key);
-      if (strictText(bytes) === null) return paths.onStatus(PATH_TEXT);
-      paths.tree.setTab("tree");
-      return void paths.tree.open(result.viewId, result.oid, bytes, { focus: true });
+      return strictText(bytes) === null ? { reason: PATH_TEXT } : { reveal: bytes };
     }
     // Spec FR-006: F takes the marked rows, H only the focused row. A renamed row adds its old path.
     const entries = row.kind === "folder" ? [] : tool === "filterFiles" ? targetSet(row.entry) : [row.entry];
     const raw = row.kind === "folder" ? [folderBytes(row.key)] : entries.flatMap((e) => [bytesOf(e.pathBytes), ...(e.oldPathBytes === undefined ? [] : [bytesOf(e.oldPathBytes)])]);
     const wanted = raw.map(strictText);
-    if (wanted.some((p) => p === null)) return paths.onStatus(PATH_TEXT);
+    if (wanted.some((p) => p === null)) return { reason: PATH_TEXT };
     const distinct = [...new Set(wanted as string[])];
-    if (distinct.length > HISTORY_FILTER_PATHS) return paths.onStatus(PATH_LIMIT);
-    paths.onPaths(distinct, tool);
+    return distinct.length > HISTORY_FILTER_PATHS ? { reason: PATH_LIMIT } : { paths: distinct };
+  }
+  function onPathTool(tool: PathTool, row: ChangeRow) {
+    if (paths === undefined || result === null) return;
+    const plan = pathPlan(tool, row);
+    if ("reason" in plan) return paths.onStatus(plan.reason);
+    if ("reveal" in plan) {
+      paths.tree.setTab("tree");
+      return void paths.tree.open(result.viewId, result.oid, plan.reveal, { focus: true });
+    }
+    if (tool !== "showInTree") paths.onPaths(plan.paths, tool);
   }
   // Spec FR-021: the first rename whose new path is in the filter and whose old path is not.
   const renamed = useMemo(() => {

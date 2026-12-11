@@ -302,7 +302,7 @@ WSL (T072): the shell runs the `wslFiles` Perl mode `move` with the bound inode 
 
 History commit file list. Separators divide the groups.
 1. Open with difftool ▸ (a click on the item runs F3): "Parent → this commit" (F3; for a merge, "Parent <i> → this commit"), "Parent → working file" (Alt+F3), "This commit → working file" (Shift+Alt+F3). Then Edit working file (F4), Open working file (Shift+F4), Open working file with… (Ctrl+Shift+F4), Open this version (Ctrl+F3), Open this version with… (Ctrl+Shift+F3), and Save as… / Save <n> files… (Ctrl+S).
-2. Show in Explorer · Copy path(s) ▸ · Blame (B) · Find file… (Ctrl+F). Reserved for 014, not rendered: Show in File tree (T), Filter file in grid (F), File history (H), in this order after Find file… (boards 10 and 12, approved 2026-12-10; 014 plan.md D9).
+2. Show in Explorer · Copy path(s) ▸ · Blame (B) · Find file… (Ctrl+F). Reserved for 014, not rendered: Show in File tree (T), Filter file in grid (F), File history (H), in this order after Find file… (boards 10 and 12, approved 2026-12-10; 014 plan.md D9). Superseded in part by 014 (2026-11-25): H, F, and T are rendered items with their keys; Ctrl+Shift+F stays reserved.
 3. Rename / move… (F2) · Stop tracking.
 4. Sort and group by ▸.
 5. The 012 destructive group, unchanged. The 012 "Copy path" group (after the 012 scope update) gives way to group 2.
@@ -312,7 +312,7 @@ Commit view rows (`ChangesPane.tsx:545-604`): group 1 gains "Open with difftool"
 Stash entry rows (spec FR-062, board 15 e): the row menu of a file of a stash entry part holds group 1 as for History rows (Open with difftool ▸ to Save as…), then Show in Explorer, then Rename / move… (F2) and Stop tracking. Rename / move… and Stop tracking are unavailable with the reason "Files of a stash entry are read-only." The board does not draw Copy path(s) ▸, Blame, Find file…, T, F, H, Sort and group by ▸, the Open with difftool variants, or the keys in a stash part ("Open items").
 
 Scopes:
-- `commitFileList` (created by 012 T037): F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, B. Reserved: T, F, H (014) and Ctrl+Shift+F (git-grep later).
+- `commitFileList` (created by 012 T037): F3, Alt+F3, Shift+Alt+F3, Ctrl+F3, Ctrl+Shift+F3, F4, Shift+F4, Ctrl+Shift+F4, Ctrl+S, F2, B. Reserved: T, F, H (014) and Ctrl+Shift+F (git-grep later). Superseded in part by 014 (2026-11-25): H, F, and T are rendered items with their keys; Ctrl+Shift+F stays reserved.
 - `diff`: F3.
 - `changesList` and `stagedList`: F3, F4, Shift+F4, Ctrl+Shift+F4.
 

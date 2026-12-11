@@ -33,7 +33,10 @@ export type FileTool =
   | "find"
   | "rename"
   | "stop-tracking"
-  | "sort";
+  | "sort"
+  | "show-in-tree"
+  | "filter-files"
+  | "file-history";
 export type SortChoice = `${"path" | "extension" | "status"} ${"tree" | "flat"}`;
 export type ToolItem = {
   tool: FileTool;
@@ -59,6 +62,8 @@ export type HistoryMenuInput = {
   wsl: boolean;
   /** The 001 reason that blocks a mutation: a running operation, an unfinished operation, or unmerged entries. */
   block: string | null;
+  /** Feature 014 spec FR-031: the reasons of T, F, and H, the same as their keys give. Absent without the 014 path tools. */
+  paths?: { showInTree: string | null; filterFiles: string | null; fileHistory: string | null };
 };
 
 const SORT: { value: SortChoice; label: string }[] = [
@@ -143,6 +148,14 @@ export function historyFileMenu(input: HistoryMenuInput): ToolItem[][] {
       { tool: "copy-paths", label: "Copy path(s)", reason: null, items: copies },
       { tool: "blame", label: "Blame", keys: KEYS.blame, reason: folder ?? own },
       { tool: "find", label: "Find file…", keys: { aria: "Control+F", text: "Ctrl+F" }, reason: null },
+      // Feature 014 spec FR-031 and plan.md D9 "Menu items": T, F, H after "Find file…", the Git Extensions order.
+      ...(input.paths === undefined
+        ? []
+        : [
+            { tool: "show-in-tree" as const, label: "Show in File tree", keys: KEYS.showInTree, reason: input.paths.showInTree },
+            { tool: "filter-files" as const, label: set.length > 1 ? `Filter ${count.format(set.length)} files in grid` : "Filter file in grid", keys: KEYS.filterFiles, reason: input.paths.filterFiles },
+            { tool: "file-history" as const, label: "File history", keys: KEYS.fileHistory, reason: input.paths.fileHistory },
+          ]),
     ],
     [
       { tool: "rename", label: "Rename / move…", keys: KEYS.renameFile, reason: folder ?? renameLimit ?? block, ...(folder === null && renameLimit === null && block !== null ? { blocked: true as const } : {}) },

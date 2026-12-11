@@ -97,9 +97,27 @@ describe("History row menu groups and order (plan D11, spec FR-049)", () => {
     ]);
   });
 
-  test("no 014 item renders (Show in File tree, Filter file in grid, File history)", () => {
+  // Feature 014 T031 flips the 013 T052 assert: with the 014 path tools, T, F, and H close group 2 (014 spec FR-031).
+  test("without the 014 path tools, no 014 item renders", () => {
     const all = historyFileMenu(input(file("src/a.txt"))).flat().map((i) => i.label);
     for (const label of ["Show in File tree", "Filter file in grid", "File history"]) expect(all).not.toContain(label);
+  });
+
+  test("with the 014 path tools, T, F, and H close group 2 after Find file…, with their keys and the given reasons", () => {
+    const paths = { showInTree: "This file is not in this commit.", filterFiles: null, fileHistory: null };
+    const groups = historyFileMenu(input(file("src/a.txt"), { paths }));
+    expect(groups[1]!.map((i) => [i.label, i.keys?.aria ?? null, i.reason])).toEqual([
+      ["Show in Explorer", null, null],
+      ["Copy path(s)", null, null],
+      ["Blame", "B", null],
+      ["Find file…", "Control+F", null],
+      ["Show in File tree", "T", "This file is not in this commit."],
+      ["Filter file in grid", "F", null],
+      ["File history", "H", null],
+    ]);
+    const two = [file("a.txt"), file("b.txt")];
+    expect(find(historyFileMenu(input(two[0]!, { set: two, paths })), "filter-files").label).toBe("Filter 2 files in grid");
+    expect(labels(stashFileMenu(input(file("src/a.txt"), { paths }))).flat()).not.toContain("File history");
   });
 
   test("a WSL repository adds Copy WSL path(s)", () => {

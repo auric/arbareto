@@ -58,8 +58,9 @@ const closeMenu = async () => key(menu()!, "Escape");
 
 const DESTRUCTIVE_ONE = ["Revert this commit's change…", "Cherry-pick this commit's change…", "Reset file to the version before this commit…", "Reset file to the version in this commit…"];
 // Feature 013 T060: the 013 groups 1 to 4 (plan.md D11) replace the 012 "Copy path" group. The destructive group stays last.
-const TOOLS_013 = ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Rename / move…", "Stop tracking", "Sort and group by"];
-const TOOL_KEYS_013 = ["F3", "F4", "Shift+F4", "Control+Shift+F4", "Control+F3", "Control+Shift+F3", "Control+S", "", "", "B", "Control+F", "F2", "", ""];
+// Feature 014 spec FR-031: T, F, and H close group 2.
+const TOOLS_013 = ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Show in File tree", "Filter file in grid", "File history", "Rename / move…", "Stop tracking", "Sort and group by"];
+const TOOL_KEYS_013 = ["F3", "F4", "Shift+F4", "Control+Shift+F4", "Control+F3", "Control+Shift+F3", "Control+S", "", "", "B", "Control+F", "T", "F", "H", "F2", "", ""];
 /** Copy path(s) ▸ Copy relative path(s). */
 async function copyRelative() {
   const parent = menuItems().find((i) => i.textContent?.startsWith("Copy path(s)"))!;
@@ -97,7 +98,7 @@ describe("the row menu (spec FR-022, FR-046)", () => {
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("b.txt"));
-    expect(labels()).toEqual([...TOOLS_013.map((l) => (l === "Save as…" ? "Save 2 files…" : l)), "Revert this commit's change in 2 files…", "Cherry-pick this commit's change to 2 files…", "Reset 2 files to the version before this commit…", "Reset 2 files to the version in this commit…"]);
+    expect(labels()).toEqual([...TOOLS_013.map((l) => (l === "Save as…" ? "Save 2 files…" : l === "Filter file in grid" ? "Filter 2 files in grid" : l)), "Revert this commit's change in 2 files…", "Cherry-pick this commit's change to 2 files…", "Reset 2 files to the version before this commit…", "Reset 2 files to the version in this commit…"]);
     await copyRelative();
     expect(copied).toEqual(["docs/c.txt\nsrc/b.txt"]);
   });

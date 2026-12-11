@@ -8,9 +8,9 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { git, gitText, until, withService } from "./hunk-harness";
-import { startRebase, twin, type Row } from "./rebase-oracle";
-import { caseTest } from "./service-harness";
+import { barrier, git, gitText, putHook, readOk, repoState, until, withService } from "./hunk-harness";
+import { reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
+import { caseTest, type Service } from "./service-harness";
 
 for (const module of ["interactive-rebase", "rebase-state", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 
@@ -29,6 +29,22 @@ describe("interactive-rebase stale facts", () => {
       const rows: Row[] = [{ oid: b, action: "pick" }, { oid: a, action: "pick" }, { oid: c, action: "pick" }];
       const { review } = await startRebase(service, t.app, t.base, rows, [], { digest: "0".repeat(64) });
       expect({ state: review.state, code: review.code, result: review.result }).toEqual({ state: "failed", code: "STALE_REVIEW", result: { reason: "range-changed" } });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D4: the run observes D2 again and compares it with the bound facts before any Git process.
+  caseTest(TASK, "a HEAD change between the review and the run gives range-changed before any rebase process", SHELL, () =>
+    withService({ name: "f023-run-observe" }, async (service) => {
+      const t = twin("run-observe", THREE);
+      const { repositoryId, review } = await reviewRebase(service, t.app, t.base, REORDER(t.ids));
+      expect(review.state).toBe("succeeded");
+      git(t.app, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "outside"]);
+      const from = service.runner.calls.length;
+      const run = await service.response(sendRun(service, repositoryId, review));
+      expect({ state: run.state, code: run.code, result: run.result }).toEqual({ state: "failed", code: "STALE_REVIEW", result: { action: "interactive-rebase", reason: "range-changed" } });
+      expect(service.runner.calls.slice(from).some((call) => call.arguments.includes("rebase"))).toBe(false);
+      expect(gitText(t.app, ["log", "--format=%s", "-2"]).trim().split("\n")).toEqual(["outside", "c"]);
     }),
     TIMEOUT_MS,
   );
@@ -60,4 +76,114 @@ describe("interactive-rebase stale facts", () => {
       expect(readdirSync(service.runner.rebasePlans)).toEqual(["keep-me"]);
     });
   }, TIMEOUT_MS);
+});
+
+// SC-005 and FR-046: the facts that Git's own commands give, and the same facts from a fresh `readWorkspace`.
+function gitFacts(repo: string) {
+  const branch = gitText(repo, ["symbolic-ref", "-q", "HEAD"], { allowExit: [0, 1] }).trim();
+  const oid = gitText(repo, ["rev-parse", "HEAD"]).trim();
+  const rebasing = existsSync(gitText(repo, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim());
+  return { head: (branch === "" ? { state: "detached", oid } : { state: "branch", target: branch, oid }) as unknown, operationState: rebasing ? "rebasing" : "normal" };
+}
+async function freshFacts(service: Service, repositoryId: string) {
+  const read = await readOk(service, repositoryId);
+  return { head: read.head as unknown, operationState: read.operationState };
+}
+// SC-005: index entries, working files, and markers. Git's own Abort writes a new index file, so the raw index bytes are no fact here.
+const content = (state: string | ReturnType<typeof repoState>) => {
+  const { entries, files, markers } = typeof state === "string" ? repoState(state) : state;
+  return { entries, files, markers };
+};
+const REORDER = (ids: string[]): Row[] => [{ oid: ids[1]!, action: "pick" }, { oid: ids[0]!, action: "pick" }, { oid: ids[2]!, action: "pick" }];
+
+describe("interactive-rebase Cancel (FR-037, FR-046, SC-005)", () => {
+  // The `before-git` checkpoint holds the run after the plan write and before Git starts.
+  let planHold: { reached: () => void; go: Promise<void> } | null = null;
+  caseTest(TASK, "Cancel in the plan step starts no Git rebase, removes the plan, and changes nothing", SHELL, () =>
+    withService({ name: "f023-cancel-plan", rebaseCheckpoint: () => (planHold === null ? undefined : (planHold.reached(), planHold.go)) }, async (service) => {
+      const t = twin("cancel-plan", THREE);
+      const before = repoState(t.app);
+      const tip = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+      const { repositoryId, review } = await reviewRebase(service, t.app, t.base, REORDER(t.ids));
+      expect(review.state).toBe("succeeded");
+      let reached = () => {};
+      const at = new Promise<void>((resolve) => (reached = resolve));
+      let go = () => {};
+      planHold = { reached, go: new Promise<void>((resolve) => (go = resolve)) };
+      const requestId = sendRun(service, repositoryId, review);
+      try {
+        await at;
+        expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
+        await service.cancel(await service.operationId(requestId));
+      } finally {
+        go();
+        planHold = null;
+      }
+      const response = await service.response<{ outcome?: string }>(requestId);
+      expect({ state: response.state, outcome: response.result?.outcome }).toEqual({ state: "canceled", outcome: "not-started" });
+      expect(service.runner.calls.some((call) => call.arguments.includes("rebase"))).toBe(false);
+      expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
+      expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).toBe(tip);
+      expect(repoState(t.app)).toEqual(before);
+      expect(await freshFacts(service, repositoryId)).toEqual(gitFacts(t.app));
+    }),
+    TIMEOUT_MS,
+  );
+
+  // sequencer.c `checkout_onto` runs `post-checkout` after it writes rebase-merge/ and detaches HEAD at the onto commit.
+  caseTest(TASK, "Cancel in the Git step ends the process tree, fresh reads equal Git's state, and Abort restores the branch, index, and files", SHELL, () =>
+    withService({ name: "f023-cancel-git" }, async (service) => {
+      const t = twin("cancel-git", THREE);
+      const b = barrier(join(t.app, ".."), "post-checkout");
+      putHook(t.app, "post-checkout", `${b.body}exit 0\n`);
+      const before = repoState(t.app);
+      const tip = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+      try {
+        const { repositoryId, review } = await reviewRebase(service, t.app, t.base, REORDER(t.ids));
+        expect(review.state).toBe("succeeded");
+        const requestId = sendRun(service, repositoryId, review);
+        await b.reached();
+        await service.cancel(await service.operationId(requestId));
+        const response = await service.response<{ outcome?: string }>(requestId);
+        expect(service.runner.calls.filter((call) => call.arguments.includes("rebase")).map((call) => (call.exit === undefined ? "running" : call.exit.exitCode)) as unknown[]).toEqual([null]);
+        const facts = gitFacts(t.app);
+        expect(facts.operationState).toBe("rebasing");
+        expect({ state: response.state, outcome: response.result?.outcome }).toEqual({ state: "failed-with-effects", outcome: "stopped" });
+        expect(await freshFacts(service, repositoryId)).toEqual(facts);
+        git(t.app, ["rebase", "--abort"]);
+        expect({ tip: gitText(t.app, ["rev-parse", "HEAD"]).trim(), branch: gitText(t.app, ["symbolic-ref", "HEAD"]).trim(), ...content(t.app) }).toEqual({ tip, branch: "refs/heads/main", ...content(before) });
+      } finally {
+        b.release();
+      }
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "Cancel in the conclude step keeps Git's result, removes the plan, and fresh reads equal Git's state", SHELL, () =>
+    withService({ name: "f023-cancel-conclude" }, async (service) => {
+      const t = twin("cancel-conclude", THREE);
+      const { repositoryId, review } = await reviewRebase(service, t.app, t.base, REORDER(t.ids));
+      expect(review.state).toBe("succeeded");
+      let operationId = "";
+      let held = false;
+      const rebaseEnded = () => service.runner.calls.some((call) => call.arguments.includes("rebase") && call.exit !== undefined);
+      // The first process of the run after the `rebase` process exits is the first conclude read (plan.md D8).
+      const release = service.runner.holdStart((call) => operationId !== "" && call.operationId === operationId && !call.arguments.includes("rebase") && rebaseEnded() && (held = true));
+      let requestId = "";
+      try {
+        requestId = sendRun(service, repositoryId, review);
+        operationId = await service.operationId(requestId);
+        await until(() => held, "the first conclude read", 60_000);
+        await service.cancel(operationId);
+      } finally {
+        release();
+      }
+      const response = await service.response<{ outcome?: string }>(requestId);
+      console.log(`OBSERVATION T017 conclude cancel: state=${response.state} code=${response.code} outcome=${response.result?.outcome}`);
+      expect(gitText(t.app, ["log", "--format=%s", "-3"]).trim().split("\n")).toEqual(["c", "a", "b"]);
+      expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
+      expect(await freshFacts(service, repositoryId)).toEqual(gitFacts(t.app));
+    }),
+    TIMEOUT_MS,
+  );
 });

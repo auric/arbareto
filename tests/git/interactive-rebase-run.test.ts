@@ -4,13 +4,13 @@
 // T016: the `interactive-rebase` run against Git's own `git rebase -i` (plan.md D4, D5, D7, D8 Start table, D15).
 
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
-import { git, gitText, withService } from "./hunk-harness";
+import { git, gitText, putHook, withService } from "./hunk-harness";
 import { commitsAfter, ownRebase, startRebase, twin, type Row } from "./rebase-oracle";
-import { caseTest } from "./service-harness";
+import { caseTest, keepConfigs } from "./service-harness";
 
 for (const module of ["interactive-rebase", "rebase-state", "workbench-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 
@@ -83,6 +83,66 @@ describe("interactive-rebase run (plan.md D8 Start table)", () => {
       expect({ state: started.run?.state, outcome: (started.run?.result as { outcome?: string }).outcome }).toEqual({ state: "failed", outcome: "not-started" });
       expect(gitText(t.app, ["rev-parse", "HEAD"]).trim()).toBe(b);
       expect(readdirSync(service.runner.rebasePlans)).toEqual([]);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+describe("interactive-rebase run oracle cases (SC-001, SC-008)", () => {
+  caseTest(TASK, "all rows dropped and a Drop inside a fold run equal Git's own run, and the configuration files keep their bytes", SHELL, () =>
+    withService({ name: "f023-drops" }, (service) =>
+      keepConfigs(service, async () => {
+        const all = twin("all-drop", FIVE.slice(0, 2));
+        const rows: Row[] = all.ids.map((oid) => ({ oid, action: "drop" }));
+        const started = await startRebase(service, all.app, all.base, rows);
+        ownRebase(all.own, all.base, rows);
+        expect(started.run).toEqual({ state: "succeeded", result: { action: "interactive-rebase", outcome: "done", oldTip: all.ids[1], newTip: all.base } });
+        expect(gitText(all.own, ["rev-parse", "HEAD"]).trim()).toBe(all.base);
+
+        // Research.md R4: Git skips a Drop line, so the Fixup after it folds into the same group.
+        const t = twin("drop-in-group", FIVE);
+        const [a, b, c, d, e] = t.ids as [string, string, string, string, string];
+        const group: Row[] = [{ oid: a, action: "pick" }, { oid: b, action: "fixup" }, { oid: c, action: "drop" }, { oid: d, action: "fixup" }, { oid: e, action: "pick" }];
+        expect((await startRebase(service, t.app, t.base, group)).run?.state).toBe("succeeded");
+        ownRebase(t.own, t.base, group);
+        expect(commitsAfter(t.app, t.base)).toEqual(commitsAfter(t.own, t.base));
+        expect(commitsAfter(t.app, t.base).length).toBe(2);
+      }),
+    ),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "an empty commit moves as Git moves it", SHELL, () =>
+    withService({ name: "f023-empty" }, async (service) => {
+      const t = twin("empty", FIVE.slice(0, 2));
+      for (const repo of [t.app, t.own]) git(repo, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "empty"]);
+      const empty = gitText(t.app, ["rev-parse", "HEAD"]).trim();
+      expect(gitText(t.own, ["rev-parse", "HEAD"]).trim()).toBe(empty);
+      const [a, b] = t.ids as [string, string];
+      const rows: Row[] = [{ oid: empty, action: "pick" }, { oid: b, action: "pick" }, { oid: a, action: "pick" }];
+      expect((await startRebase(service, t.app, t.base, rows)).run?.state).toBe("succeeded");
+      ownRebase(t.own, t.base, rows);
+      expect(commitsAfter(t.app, t.base)).toEqual(commitsAfter(t.own, t.base));
+      expect(commitsAfter(t.app, t.base).length).toBe(3);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // FR-035: hooks run as Git runs them. Each hook logs its name and its arguments. `post-rewrite` logs the original IDs of a `rebase` input. Other IDs hold the committer time of the run.
+  caseTest(TASK, "repository hooks log the same calls as in Git's own run", SHELL, () =>
+    withService({ name: "f023-hooks" }, async (service) => {
+      const t = twin("hooks", FIVE.slice(0, 3));
+      const events = ["pre-rebase", "post-checkout", "prepare-commit-msg", "commit-msg", "post-commit", "post-rewrite"];
+      for (const repo of [t.app, t.own]) for (const event of events) putHook(repo, event, `printf '%s %s\\n' ${event} "$*" >> .git/hooks.log\n${event === "post-rewrite" ? "while read -r old new rest; do if [ \"$1\" = rebase ]; then printf '%s\\n' \"$old\"; else printf 'pair\\n'; fi >> .git/hooks.log; done\n" : ""}exit 0\n`);
+      const [a, b, c] = t.ids as [string, string, string];
+      const rows: Row[] = [{ oid: b, action: "reword" }, { oid: a, action: "pick" }, { oid: c, action: "pick" }];
+      const started = await startRebase(service, t.app, t.base, rows, [{ oid: b, text: "B again\n" }]);
+      expect(started.run?.state).toBe("succeeded");
+      ownRebase(t.own, t.base, rows, { [b]: "B again\n" });
+      const log = (repo: string) => readFileSync(join(repo, ".git", "hooks.log"), "utf8");
+      expect(log(t.app)).toBe(log(t.own));
+      expect(log(t.app)).toContain("commit-msg");
+      expect(commitsAfter(t.app, t.base)).toEqual(commitsAfter(t.own, t.base));
     }),
     TIMEOUT_MS,
   );

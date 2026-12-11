@@ -311,6 +311,7 @@
     "tests/git/interactive-rebase-run.test.ts",
     "tests/git/interactive-rebase-stale.test.ts",
     "tests/git/interactive-rebase-stops.test.ts",
+    "tests/git/interactive-rebase-continue.test.ts",
     "tests/git/line-stage.test.ts",
     "tests/git/mark-resolved.test.ts",
     "tests/git/merge-rebase.test.ts",

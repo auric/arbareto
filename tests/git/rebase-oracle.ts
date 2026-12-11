@@ -77,8 +77,8 @@ export interface Started {
   run?: Record<string, unknown>;
 }
 
-// The editor flow of plan.md D4: read the range, review, and run at once.
-export async function startRebase(service: Service, repo: string, base: string, rows: readonly Row[], messages: { oid: string; text: string }[] = [], options: { rebaseMerges?: boolean; confirmPublished?: boolean; digest?: string } = {}): Promise<Started> {
+// The editor flow of plan.md D4 up to the review: read the range and review.
+export async function reviewRebase(service: Service, repo: string, base: string, rows: readonly Row[], messages: { oid: string; text: string }[] = [], options: { rebaseMerges?: boolean; confirmPublished?: boolean; digest?: string } = {}): Promise<{ repositoryId: string; review: Started["review"] }> {
   const { repositoryId } = await service.register(repo);
   // Repository hooks need approval before a review (plan.md D4, class `workbench`).
   const trust = await service.readTrust(repositoryId);
@@ -88,8 +88,16 @@ export async function startRebase(service: Service, repo: string, base: string, 
   expect(outcome(range)).toEqual(SUCCEEDED);
   const payload = { action: "interactive-rebase", base, digest: options.digest ?? range.result!.digest, rows, messages, rebaseMerges: options.rebaseMerges ?? false, confirmPublished: options.confirmPublished ?? false };
   const again = { repositoryId, repositoryGeneration: (await readOk(service, repositoryId)).generation };
-  const review = await service.request<{ workbenchToken?: string }>("reviewWorkbench", payload, again);
+  return { repositoryId, review: await service.request<{ workbenchToken?: string }>("reviewWorkbench", payload, again) };
+}
+
+// The run request of a succeeded review. Returns the request ID.
+export const sendRun = (service: Service, repositoryId: string, review: Started["review"]): string => service.send("runWorkbench", { workbenchToken: (review.result as { workbenchToken: string }).workbenchToken, start: true }, { repositoryId });
+
+// The editor flow of plan.md D4: read the range, review, and run at once.
+export async function startRebase(service: Service, repo: string, base: string, rows: readonly Row[], messages: { oid: string; text: string }[] = [], options: { rebaseMerges?: boolean; confirmPublished?: boolean; digest?: string } = {}): Promise<Started> {
+  const { repositoryId, review } = await reviewRebase(service, repo, base, rows, messages, options);
   if (review.state !== "succeeded") return { review };
-  const run = await service.response<Record<string, unknown>>(service.send("runWorkbench", { workbenchToken: review.result!.workbenchToken, start: true }, { repositoryId }));
+  const run = await service.response<Record<string, unknown>>(sendRun(service, repositoryId, review));
   return { review, run: { ...outcome(run), result: run.result } };
 }

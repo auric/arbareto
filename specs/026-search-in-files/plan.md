@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: needed (task T004). Every text of D7 and the defaults of spec.md wait for the user's batched mockup review.
+**Mockup**: needed (task T004). Every text of D7 waits for the user's batched mockup review. The user approved the defaults of spec.md on 2026-12-11.
 
 ## Summary
 
@@ -52,7 +52,7 @@ Checked against principles I to IX of `.specify/memory/constitution.md`, footer 
 | IV. Real Git verification | Every story test compares with Git's own `git grep -z -n --column -I` in real disposable repositories (D8). | Pass |
 | V. Untrusted repositories | Fixed flags override color, submodule recursion, textconv, and pattern type (research R2). The commit search reads raw blobs. The working-tree search ran a `core.fsmonitor` canary (research R2), so it needs the trust approval of the `reads` class first (`src/git-service/trust.ts`). Paths and lines show as plain text. Stderr shows as plain text without classification. | Pass |
 | VI. Platform evidence | Packaged Windows tests through an app-folder copy (WP6). WSL tests on `Ubuntu-26.04` (WP7). Ctrl+Shift+F acts only on a non-editable focus: T035 records the CDP evidence of constitution 4.1.0 VI, and T037 checks it. The text field is editable: T036 keeps the full IME evidence for Enter. | Open until T035 to T037 |
-| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 wait for the user (T005) before any measurement. | Open until T005 |
+| VII. Accessible and measured | Every control has a label, a tooltip with its key, an accessible name, and visible focus. The results list is one Tab stop with roving focus. Budgets B1 to B7 are approved by the user 2026-12-11 (T005), before any measurement. | Pass |
 | VIII. Locked dependencies | No new package and no new crate. | Pass |
 | IX. One planning process | All artifacts stay in `specs/026-search-in-files`. The contract lists only deltas. Earlier specs get "Superseded in part by 026" notes (T002). | Pass |
 
@@ -222,7 +222,7 @@ Task T002 appends the Supersedes notes of spec.md to 002, 005, 013, 014, and the
 
 ## Budgets
 
-Proposed values. The user approves or changes them in T005, before any measurement (constitution VII). CPU and memory follow the 002 rule (014 plan "Budgets").
+Proposed values. The user approves or changes them in T005, before any measurement (constitution VII). Approved by the user 2026-12-11 as proposed (T005). CPU and memory follow the 002 rule (014 plan "Budgets").
 
 | ID | Budget | Proposed value |
 | --- | --- | --- |
@@ -236,8 +236,8 @@ Proposed values. The user approves or changes them in T005, before any measureme
 
 ## Open items and orchestrator defaults
 
-- The defaults of spec.md "Defaults chosen" wait for the user.
-- Product questions: the exit-status gap (research R4), the regex flavor (research R3), and working-tree Blame (research R6).
+- The defaults of spec.md "Defaults chosen" are approved by the user 2026-12-11.
+- Product questions: the exit-status gap (research R4), the regex flavor (research R3), and working-tree Blame (research R6). Approved by the user 2026-12-11 as research R4, R3, and R6 state them.
 
 ## Phases
 

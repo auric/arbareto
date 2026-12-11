@@ -49,8 +49,10 @@ description: "Task list for the Search in Files feature"
   - Open 2026-12-11: no record of a `/speckit-analyze` run is cited. T002 is open.
 - [ ] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
   - Open 2026-12-11: needs the mockup and the user review.
-- [ ] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005. Record the approval with its date in research.md. Depends on T001. Blocks every measurement.
+  - Decided 2026-12-11: the user approved the product questions and defaults of spec.md Clarifications and "Defaults chosen" as stated (C1 to C6, R4). The mockup review and the D7 texts stay open.
+- [x] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005. Record the approval with its date in research.md. Depends on T001. Blocks every measurement.
   - Open 2026-12-11: needs the user decision on the budgets.
+  - Done 2026-12-11: the user approved B1 to B7 as proposed. Records: plan.md "Budgets", spec.md SC-005, research.md "Approvals".
 
 ---
 

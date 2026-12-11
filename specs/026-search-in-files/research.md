@@ -74,7 +74,7 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - **Rationale**:
   - `git-grep.adoc` has no EXIT STATUS section. It defines status only for `-q` ("exit with status 0 when there is a match and with non-zero status when there isn't") and for `--max-count 0`. **documented** (the gap)
   - `builtin/grep.c:1411` at v2.56.0 sets `ret = !hit`. Fatal errors use `die()`, which exits 128. **documented (code)** An unknown option exited 129. **experiment**
-  - The project already rests exit codes on Git source where the documentation is silent (001 research, `git var` from `builtin/var.c`). The rule is recorded as a contract gap and a product question.
+  - The project already rests exit codes on Git source where the documentation is silent (001 research, `git var` from `builtin/var.c`). The rule is recorded as a contract gap and a product question. The user approved the rule on 2026-12-11.
   - An unreadable blob gives `error("'%s': unable to read %s")` (`grep.c:1940`) and the search continues. A stat failure other than `ENOENT` gives `error_errno`, and `ENOENT` is silent (`grep.c:1954-1957`). Only stderr text shows these cases. So a non-empty stderr is the only sign, and the view shows it without classification. **documented (code)**
   - The blobless partial clone: a missing blob behaves as an unreadable blob, with `--no-lazy-fetch`. **unverified** (task T011)
 - **Alternatives considered**: `-q` first, then a full run. It doubles the work and still has no error signal. Rejected.
@@ -97,7 +97,7 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - The read bytes must equal the no-follow file facts in size and, up to 1 MiB, in SHA-256 digest. The later `lstat` and open do not prove "no link" in parent components. A changed parent between the facts and the read fails this compare. **source** (`history-revert.ts` uses the same compare)
 - **Alternatives considered**:
   - Blame at HEAD with the working line number. Line numbers differ after an edit. Rejected.
-  - A `git blame` of the working file (uncommitted lines as the zero OID). It extends 005 for one target. Left as a product question.
+  - A `git blame` of the working file (uncommitted lines as the zero OID). It extends 005 for one target. Left as a product question. The user approved "no working-tree Blame" on 2026-12-11.
 
 ## R7 Keys
 
@@ -113,3 +113,8 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
 - Git does not promise the per-file output order (R2). The view keeps the received order.
 - The file facts give no digest above 1 MiB. A working file from 1 MiB to 4 MiB gets the size check only (R6).
 - FR-028 check: the shell drains the service stderr and keeps no byte (`src-tauri/src/service.rs`). The service writes no log. Git stderr goes only to the result as `stderrText`, and Git can echo the search text there after a bad `-P` expression. **source**
+
+## Approvals
+
+- 2026-12-11: the user approved budgets B1 to B7 of plan.md "Budgets" as proposed (tasks.md T005).
+- 2026-12-11: the user approved the R4 exit-status rule, the R3 regex flavor, and no working-tree Blame (R6) as stated.

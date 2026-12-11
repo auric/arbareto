@@ -20,7 +20,7 @@
 
 The user decided on 2026-12-10 to implement all missing Git Extensions features. This feature is the later step of the 2026-11-25 answer.
 
-Each answer below is a default chosen by the orchestrator, 2026-12-10, open for the user. The user sees them in the mockup review (tasks.md T004).
+Each answer below is a default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11. The user sees them in the mockup review (tasks.md T004).
 
 - Q: Where does the search show? → A: In place of the History list, as Blame does (005 FR-054). The heading reads "Find in files: <short ID>" or "Find in files: working tree". Escape and Back return to the History list with the same row selected. The right region keeps its role (FR-020).
 - Q: Which regular-expression flavor does the regex option use? → A: Perl-compatible regular expressions (`git grep -P`). POSIX extended expressions (`-E`) match bytes, not characters: on Git 2.56.0.windows.2, `Випр.вл` with `-E` does not match "Виправлення" (research R3). A probe checks `-P` once per Git installation per service session. When the probe fails, the regex option is unavailable with a typed reason. No fallback to `-E` exists (FR-008).
@@ -28,6 +28,8 @@ Each answer below is a default chosen by the orchestrator, 2026-12-10, open for 
 - Q: Which targets does a working-tree match offer? → A: The file view reads the current working file. The diff opens when the file is a changed row of the Commit view. Blame is unavailable, because 005 blames committed content only and a working line number does not map to a committed line (FR-023).
 - Q: How large can a result be? → A: At most 10,000 matches, 64 MiB of Git output, and an 8 MiB encoded result. Each kept line holds at most 1,024 bytes. A larger result stops Git and shows the kept matches with "Search stopped at 10,000 matches." (FR-014).
 - Q: Does the working-tree search include ignored files or submodules? → A: No. "Include untracked files" adds untracked files that `.gitignore` does not exclude. Submodule content is never searched (FR-005, FR-006).
+- User decision 2026-12-11: approved as stated: C1 (the search replaces the History list), C2 (`git grep -P` with the probe, no `-E` fallback), C3 (ignore case by default), C4 (working-tree matches open the file view and the diff, no Blame), C6 (no ignored files, no submodule content).
+- User decision 2026-12-11: approved as stated: C5 (the result bounds), R4 (the `git grep` exit-status rule, research.md R4), the "Defaults chosen" list, budgets B1 to B7 (plan.md "Budgets"). The mockup review of T004 stays open.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -247,7 +249,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **SC-002**: The case fixture agrees with FR-007 on Windows and on `Ubuntu-26.04`: "Виправлення" in lower and upper case, the pairs є/Є, і/І, ї/Ї, ґ/Ґ, and ß against ẞ and "SS". Characters outside the probe stay unverified.
 - **SC-003**: Every refused text of FR-010 refuses before any Git process starts. A fixed search for `a\Eb` never runs.
 - **SC-004**: In the 10,001-match fixture, the result keeps exactly 10,000 matches, states the limit, and no Git process remains 5 s later.
-- **SC-005**: The user approves the plan.md budgets B1 to B7 before any measurement (tasks.md T005). The packaged runs meet the approved values.
+- **SC-005**: The user approves the plan.md budgets B1 to B7 before any measurement (tasks.md T005). The packaged runs meet the approved values. Approved by the user 2026-12-11: B1 to B7 as plan.md "Budgets" states them.
 - **SC-006**: Keyboard-only users complete User Stories 1 to 4. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1.
 - **SC-007**: Every match target of FR-021 to FR-024 opens the content, blame line, or diff line that the Git oracle gives for that match.
 - **SC-008**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own `git grep` inside the distro.
@@ -260,7 +262,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - Git gave grep output in path order with 1 and 8 threads (research R2, experiment). Git does not promise it.
 - The 002 locale rule (`LC_ALL=C.UTF-8`) applies to the grep runs.
 
-## Defaults chosen (not yet seen by the user)
+## Defaults chosen (approved by the user 2026-12-11)
 
 - The search view replaces the History list, as Blame does (Clarifications).
 - "Match case" starts off. "Regular expression" starts off. "Include untracked files" starts off. The options keep their state for the window session.

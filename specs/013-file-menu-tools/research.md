@@ -756,7 +756,7 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 ### 2026-12-11: M7 and D8 defaults, U1 and D11 keys
 
 - DECISION (main session, 2026-12-11, delegated-decision rule): the proposed defaults are accepted. M7: a `.git` or protectNTFS target gives `GIT_FAILED` with the cause `verification` and no `outputTail` (DECISION F1). D8: an absent target below a parent folder whose disk name differs in letter case is not refused (OPEN T003 above, plan.md D8). This is the built behavior; the 2026-11-29 records name no other proposal.
-- OPEN: U1 (the window check, T071) and the real-key check of the D11 keys (T068). Both need the user's packaged session on app copy c3 (0.1.7 release item U4, not the U4 row above).
+- OPEN: U1 (the window check, T071) and the real-key check of the D11 keys (T068). Both need the user's packaged session on app copy c3 (0.1.7 release item U4, not the U4 row above). T071: Deferred to 0.1.8 by the user on 2026-12-11.
 
 ### 2026-12-11: T074 review round
 

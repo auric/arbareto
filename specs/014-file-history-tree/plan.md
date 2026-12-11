@@ -123,7 +123,7 @@ tests/wsl/            history-path-wsl.test.ts, file-tree-wsl.test.ts (WP8)
   - Service (T014, zero Git processes): an empty path, a string that is not well-formed UTF-8, a NUL, a leading or trailing `/`, and an empty, `.`, or `..` component give reason `path`. On a native Windows route, a path that `windowsPathspecRefusal` refuses also gives reason `path` (contract Δ3 "Path names"; research R7: `rev-list --literal-pathspecs -- 'x\..\other'` returned the history of `other`). The WSL route checks only `repoPathRefusal`. A repeated path gives `path-repeat`. A path above 4,096 bytes or a total above 16,384 bytes (`HISTORY_FILTER_PATH_BYTES`) gives `length`.
 - The total keeps the argv below `WINDOWS_COMMAND_LINE_UNITS` 32,767 (`limits.ts:111`).
 - A folder row gives a folder pathspec, which matches its subtree. Matching is byte-exact.
-- Environment: N-1 above. T012 closed it for the service host. For the WSL wrapper, T051 first probes for a variable source that the product passes into the distro, because the shell sets `WSLENV` empty.
+- Environment: N-1 above. T012 closed it for the service host. For the WSL wrapper, T051 first probes for a variable source that the product passes into the distro, because the shell sets `WSLENV` empty. Closed 2026-12-11 by T051 (research.md R7): no gap, no code change.
 
 ### D3 Unordered merge (spec FR-011, FR-012, FR-015)
 

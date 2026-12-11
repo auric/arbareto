@@ -101,7 +101,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - No 014 command runs a repository program. No trust class changes.
 - Closed 2026-11-26: `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make a `--literal-pathspecs` read exit 128 (research.md R7, T011). Task T012 added `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS` to the remove list of every policy in `src/contracts/git-environment.json`.
-- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`), so no Windows variable reaches the distro. Task T051 first probes for a variable source that the product passes into the distro. Only when one exists does it unset the four `GIT_*_PATHSPECS` variables in the wrapper.
+- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`), so no Windows variable reaches the distro. Task T051 first probes for a variable source that the product passes into the distro. Only when one exists does it unset the four `GIT_*_PATHSPECS` variables in the wrapper. Closed 2026-12-11 by T051 (research.md R7): no product source passes a variable into the distro, so no gap and no code change.
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 
@@ -134,7 +134,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ## Contract gaps
 
-- The `GIT_*_PATHSPECS` gap of the service host closed with T012 (Δ7). The WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables, these four included. The shell sets `WSLENV` empty, so the gap is open only if another product source passes a variable into the distro. Task T051 probes for such a source. Without one, T051 records that here and closes with no change. With one, T051 unsets the four variables in the wrapper.
+- The `GIT_*_PATHSPECS` gap of the service host closed with T012 (Δ7). The WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables, these four included. The shell sets `WSLENV` empty, so the gap is open only if another product source passes a variable into the distro. Task T051 probes for such a source. Without one, T051 records that here and closes with no change. With one, T051 unsets the four variables in the wrapper. Closed 2026-12-11 by T051 with no code change: no product source passes a variable into the distro, and the wrapper child sees the four variables unset (research.md R7 "2026-12-11: WSL `GIT_*_PATHSPECS` probe (T051)").
 - Git documents no output order for a path-limited `rev-list` in default mode. The unordered merge does not depend on one.
 - 005 `readBlame` step 1 parses the `ls-tree -l` size, which can be `BAD` in a blobless clone (research R2 P4). `BlameTreeFile` does not run step 1 (Δ3 `readBlame`). The 005 sources keep the gap. Feature 005 owns the follow-up (tasks.md T048). Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 - The 005 known limits of Windows path names (005 contracts/operations.md:371 to :373, 005 research.md R19) apply here too. The blame limits reach `BlameTreeFile`, because blame steps 2 to 6 run unchanged.

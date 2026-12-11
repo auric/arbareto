@@ -30,6 +30,7 @@ A preview release for Windows 11 x64.
 - With Pageant, Arbareto now continues only when Pageant holds the key. Else it tells you that the key is not loaded.
 - Blame in a partial clone without file contents now tells you to download the missing objects. Before, it failed with no remedy.
 - History rows no longer stay at "Loading…" when the commit list finishes loading during a row read.
+- History End selects the last commit while rows load.
 
 ## [0.1.6] - 2026-12-10
 

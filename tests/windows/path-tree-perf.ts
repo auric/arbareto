@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 014 T040: the shared steps of history-path-perf.test.ts and file-tree-perf.test.ts (plan.md "Budgets" B1 to B6, B8 to B10). `Local: Windows`, `Local: package`.
+// The method is the 012 T046 method (history-revert-perf.test.ts): one warm-up run, the median of RUNS counted runs, then one probe run for the 001 SC-005 input targets.
+// Page timing: the `timeStamp` of the key event to the first animation frame whose page holds the result.
+// The cases send no OS input. They drive the page through CDP and the native dialogs through UI Automation.
+// CPU: Get-Process `TotalProcessorTime` of each process of the app tree before and after each run (commit-menu-perf.test.ts). It is not the WPR trace of plan.md "Budgets", and it misses each Git process that ended before the read.
+// Memory: tests/windows/measure-ram-split.ps1 every 100 ms (plan.md "Budgets"). The budgets sum shell, service, and WebView2. Git stays apart.
+
+import { afterAll, afterEach, expect } from "bun:test";
+import { basename, isAbsolute, join, relative } from "node:path";
+import { fixtureDir, FIXTURE_ROOT, FIXED_TIMESTAMPS, fixtureEnv, ownedPath, useFixtureRoot } from "../git/fixture-root";
+import { fixtureGitPath, GIT } from "../git/git-binary";
+import { printOrigin } from "../origin";
+import { connectPage, freePort, keyEvents, MOD, watchIpc, type Cdp, type IpcLog, type KeyEvent } from "./cdp";
+import { EVENT_THRESHOLD_MS, eventTimingPage, keyDurations } from "./event-timing";
+import { appEnv, descendants, findInstalledApp, HISTORY_VIEW, PROBE_TIMEOUT_MS, powershellJson, processRecords, readAppFolder, startInstalledApp, WAIT_MS, waitExit, type OwnedProcess } from "./installed-app";
+import { KINDS, median, mib, type Sample } from "./perf-memory";
+import { close, ControlType, find, invoke, MAX_CALL_MS, MAX_WAIT_MS, setValue, type Element } from "./uia";
+
+for (const helper of ["./cdp.ts", "./event-timing.ts", "./installed-app.ts", "./uia.ts", "./perf-memory.ts"]) printOrigin(helper, import.meta.dir);
+const SAMPLER = printOrigin("./measure-ram-split.ps1", import.meta.dir);
+
+export const TASK = "T040";
+export const RUNS = 10;
+export const MIB = 1024 * 1024;
+export const STEP_LIMIT_MS = 60_000;
+export const OPEN_WAIT_MS = 120_000;
+export const caseTimeout = (minutes: number) => minutes * 60_000 + 2 * PROBE_TIMEOUT_MS + 2 * WAIT_MS + 20 * (MAX_WAIT_MS + MAX_CALL_MS);
+// 001 SC-005, through 002 FR-052 (plan.md B9).
+const INPUT_P95_MS = 100;
+const INPUT_MAX_MS = 500;
+const PROBE_INTERVAL_MS = 100;
+// Plan.md "Budgets": the private bytes every 100 ms.
+const SAMPLE_MS = 100;
+// SC-007 memory windows of perf-memory.ts `WINDOW_MS`.
+export const WINDOW_MS = 5_000;
+const SAMPLE_WAIT_MS = 60_000;
+
+export const js = (value: unknown) => JSON.stringify(value);
+export const r1 = (x: number) => Math.round(x * 10) / 10;
+export const step = (name: string) => console.log(`STEP ${TASK} ${name} ${new Date().toISOString()}`);
+
+// ---- Keys (cdp.ts has no H, T, or x key; winuser.h VK_H 0x48, VK_T 0x54, VK_X 0x58) ----
+
+const LOCAL_KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = { h: { key: "h", code: "KeyH", vk: 0x48 }, t: { key: "t", code: "KeyT", vk: 0x54 }, x: { key: "x", code: "KeyX", vk: 0x58, text: "x" } };
+const HELD = [
+  { bit: MOD.Ctrl, key: "Control", code: "ControlLeft", vk: 0x11 },
+  { bit: MOD.Shift, key: "Shift", code: "ShiftLeft", vk: 0x10 },
+];
+export async function press(c: Cdp, name: string, modifiers = 0): Promise<void> {
+  const k = LOCAL_KEYS[name];
+  let events: KeyEvent[];
+  if (k === undefined) events = keyEvents(name, modifiers, { typed: true });
+  else {
+    const held = HELD.filter((m) => modifiers & m.bit);
+    const typed = k.text !== undefined && modifiers === 0;
+    const event = (type: KeyEvent["type"], m: { key: string; code: string; vk: number }, bits: number): KeyEvent => ({ type, key: m.key, code: m.code, windowsVirtualKeyCode: m.vk, modifiers: bits });
+    events = [...held.map((m) => event("rawKeyDown", m, modifiers)), { ...event(typed ? "keyDown" : "rawKeyDown", k, modifiers), ...(typed ? { text: k.text, unmodifiedText: k.text } : {}) }, event("keyUp", k, modifiers), ...held.toReversed().map((m) => event("keyUp", m, 0))];
+  }
+  for (const params of events) await c.send("Input.dispatchKeyEvent", params);
+}
+
+// ---- Page expressions ----
+
+export const historyList = `document.querySelector('[data-history-list]')`;
+export const selectedRow = `(document.querySelector('[data-history-list] [role=option][aria-selected=true]')?.dataset.rowId ?? null)`;
+export const filterField = `document.querySelector('input[aria-label="Filter commit messages"]')`;
+const FACTS = `(() => {
+  const text = (e) => (e?.textContent ?? '').trim().slice(0, 300);
+  const a = document.activeElement;
+  return { active: a === null ? null : (a.getAttribute('aria-label') ?? a.tagName + ' ' + text(a).slice(0, 60)), status: text(document.querySelector('[data-slot=status-region] footer')), selected: ${selectedRow}, tree: text(document.querySelector('[data-slot=file-tree]')).slice(0, 200) };
+})()`;
+export async function until<T>(c: Cdp, what: string, expression: string, done: (value: T) => boolean, ms = STEP_LIMIT_MS): Promise<T> {
+  const value = await c.poll<T>(expression, done, ms);
+  if (!done(value)) throw new Error(`${what} did not happen within ${ms} ms: ${js(value)} ${js(await c.evaluate<unknown>(FACTS).catch((e) => String(e)))}`);
+  return value;
+}
+export async function focusOn(c: Cdp, expression: string, what: string): Promise<void> {
+  await until<boolean>(c, `${what} shows`, `!!(${expression})`, (v) => v);
+  await c.evaluate(`(${expression}).focus(); true`);
+  await until<boolean>(c, `${what} has focus`, `document.activeElement === (${expression})`, (v) => v);
+}
+
+// ---- Page timing (history-revert-perf.test.ts `PAGE` and `timed`) ----
+
+const PAGE = `(() => {
+  if (window.__t040 !== undefined) return true;
+  ${eventTimingPage("__t040")}
+  window.__t040Keys = [];
+  addEventListener('keydown', (e) => window.__t040Keys.push(e.timeStamp), { capture: true });
+  window.__t040 = {
+    arm(checks, limit) {
+      const armed = performance.now();
+      let start = null;
+      const onInput = (e) => { if (start === null) start = e.timeStamp; };
+      addEventListener('keydown', onInput, { capture: true });
+      const done = checks.map(() => null);
+      this.value = null;
+      const end = (ok, why) => {
+        removeEventListener('keydown', onInput, { capture: true });
+        const times = done.map((t) => (t === null || start === null ? null : t - start));
+        const valid = ok && start >= armed && times.every((t) => t !== null && t >= 0);
+        this.value = { ok: valid, why: valid ? null : why ?? 'the event time lies before arm or after a check', start, times };
+      };
+      const held = checks.findIndex((check) => check());
+      if (held >= 0) { end(false, 'check ' + held + ' held before the event'); return true; }
+      const step = () => {
+        const now = performance.now();
+        if (start !== null) checks.forEach((check, i) => { if (done[i] === null && check()) done[i] = now; });
+        if (start !== null && done.every((t) => t !== null)) return end(true);
+        if (start !== null && now - start > limit) return end(false, 'a check did not hold within the limit');
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+      return true;
+    },
+  };
+  return true;
+})()`;
+export async function timed(c: Cdp, name: string, checks: string[], act: () => Promise<void>, limit = STEP_LIMIT_MS): Promise<number[]> {
+  step(name);
+  await c.evaluate(`window.__t040.arm([${checks.map((check) => `() => (${check})`).join(", ")}], ${limit})`);
+  await act();
+  const r = (await until<{ ok: boolean; why: string | null; times: (number | null)[] } | null>(c, "the timed step", "window.__t040.value", (v) => v !== null, limit + 5_000))!;
+  if (!r.ok) throw new Error(`a timed step is not valid: ${js(r)} ${js(await c.evaluate<unknown>(FACTS))}`);
+  return r.times as number[];
+}
+export function record(what: string, runs: number[], budget?: number): number {
+  if (runs.length === 0) throw new Error(`${what}: no counted run`);
+  const m = median(runs);
+  console.log(`OBSERVATION ${TASK}: ${what}: ${runs.length} counted runs ${js(runs.map(r1))} ms, median ${m.toFixed(1)} ms${budget === undefined ? "" : `, budget ${budget.toFixed(1)} ms`}`);
+  return m;
+}
+
+// ---- B9: the 001 SC-005 inputs (W3C Event Timing, event-timing.ts) ----
+
+const p95 = (xs: number[]) => xs.toSorted((a, b) => a - b)[Math.max(0, Math.ceil(0.95 * xs.length) - 1)]!;
+// `trigger` starts the search or the tree read. Then a probe key goes to the History filter field every 100 ms until `finish` resolves. The field searches on Enter only.
+export async function probing(c: Cdp, label: string, trigger: () => Promise<void>, finish: () => Promise<unknown>): Promise<{ label: string; pass: boolean }> {
+  await c.evaluate("(window.__t040Keys = [], window.__t040Events = [], true)");
+  await trigger();
+  let finished = false;
+  const running = finish().finally(() => void (finished = true));
+  running.catch(() => {});
+  while (!finished) {
+    if (!(await c.evaluate<boolean>(`document.activeElement === ${filterField}`))) await c.evaluate(`${filterField}?.focus(); true`);
+    await press(c, "x");
+    await Bun.sleep(PROBE_INTERVAL_MS);
+  }
+  await running;
+  const { durations: measured, late } = await keyDurations(c, "__t040");
+  if (measured.length === 0) throw new Error(`${label}: no probe input`);
+  const durations = measured.map((d) => d ?? EVENT_THRESHOLD_MS);
+  const r = { p95: p95(durations), max: Math.max(...durations) };
+  console.log(`OBSERVATION ${TASK}: B9 SC-005 ${label}: ${durations.length} inputs, ${measured.filter((d) => d === null).length} below ${EVENT_THRESHOLD_MS} ms (null), ${late} late, p95 at most ${r.p95} ms, max at most ${r.max} ms, budgets p95 ${INPUT_P95_MS} ms, max ${INPUT_MAX_MS} ms`);
+  // The probe keys stay in the filter field. Escape clears only its text (HistoryFilter.tsx).
+  if ((await c.evaluate<number>(`${filterField}?.value.length ?? 0`)) > 0) {
+    await focusOn(c, filterField, "the History filter");
+    await press(c, "Escape");
+    await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
+  }
+  return { label, pass: r.p95 <= INPUT_P95_MS && r.max <= INPUT_MAX_MS };
+}
+
+// ---- Memory: private bytes every 100 ms ----
+
+export interface Sampler {
+  samples: Sample[];
+  stop(): Promise<void>;
+}
+export function startSampler(rootPid: number): Sampler {
+  const ps = join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const proc = Bun.spawn([ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SAMPLER, "-RootPid", String(rootPid), "-IntervalMs", String(SAMPLE_MS)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const samples: Sample[] = [];
+  const reading = (async () => {
+    const decoder = new TextDecoder();
+    let rest = "";
+    for await (const chunk of proc.stdout) {
+      rest += decoder.decode(chunk, { stream: true });
+      for (let i = rest.indexOf("\n"); i >= 0; i = rest.indexOf("\n")) {
+        const line = rest.slice(0, i).trim();
+        rest = rest.slice(i + 1);
+        if (line !== "") samples.push(JSON.parse(line) as Sample);
+      }
+    }
+  })();
+  return {
+    samples,
+    async stop() {
+      proc.kill();
+      await proc.exited;
+      await reading;
+    },
+  };
+}
+// Plan.md "Budgets": the Arbareto processes are the shell, the service, and the WebView2 processes.
+export const arbareto = (s: Sample) => s.shell + s.service + s.wvBrowser + s.wvRenderer + s.wvGpu + s.wvOther;
+async function sampleAfter(s: Sampler, timeMs: number): Promise<void> {
+  for (const end = performance.now() + SAMPLE_WAIT_MS; performance.now() < end; await Bun.sleep(SAMPLE_MS)) if (s.samples.some((x) => x.timeMs > timeMs)) return;
+  throw new Error(`no memory sample after ${timeMs} within ${SAMPLE_WAIT_MS} ms`);
+}
+// The median Arbareto bytes of the WINDOW_MS window that ends at `endMs`. It waits for the first sample after `endMs`.
+export async function windowMedian(s: Sampler, endMs: number): Promise<number> {
+  await sampleAfter(s, endMs);
+  if (!s.samples.some((x) => x.timeMs <= endMs - WINDOW_MS)) throw new Error(`less than ${WINDOW_MS} ms of memory samples before ${endMs}`);
+  return median(s.samples.filter((x) => x.timeMs > endMs - WINDOW_MS && x.timeMs <= endMs).map(arbareto));
+}
+// A base: the median of a full WINDOW_MS window that ends at least WINDOW_MS from now. The sampler can start late.
+export async function baseWindow(s: Sampler): Promise<number> {
+  await sampleAfter(s, 0);
+  await sampleAfter(s, Math.max(s.samples[0]!.timeMs, Date.now()) + WINDOW_MS);
+  return windowMedian(s, s.samples.at(-1)!.timeMs);
+}
+// The peak Arbareto sample from `fromMs` to the first sample after `toMs`, with its Git bytes apart.
+export async function peak(s: Sampler, fromMs: number, toMs: number): Promise<{ bytes: number; git: number; split: string }> {
+  await sampleAfter(s, toMs);
+  const last = s.samples.find((x) => x.timeMs > toMs)!.timeMs;
+  const inside = s.samples.filter((x) => x.timeMs >= fromMs && x.timeMs <= last);
+  const top = inside.reduce((a, b) => (arbareto(b) > arbareto(a) ? b : a));
+  return { bytes: arbareto(top), git: Math.max(...inside.map((x) => x.git)), split: KINDS.map((k) => `${k} ${mib(top[k])}`).join(", ") };
+}
+
+// ---- CPU: TotalProcessorTime of each process of the app tree ----
+
+type Cpu = Record<string, { name: string; cpu: number }>;
+function cpuTree(rootPid: number): Cpu {
+  const list = powershellJson(`$all = Get-CimInstance Win32_Process
+$tree = [System.Collections.Generic.List[object]]::new(); $root = $all | Where-Object ProcessId -eq ${rootPid}
+if ($root) { $tree.Add($root) }
+for ($i = 0; $i -lt $tree.Count; $i++) { $p = $tree[$i]; $all | Where-Object { $_.ParentProcessId -eq $p.ProcessId -and $_.ProcessId -ne $p.ProcessId -and $_.CreationDate -ge $p.CreationDate } | ForEach-Object { $tree.Add($_) } }
+$list = [System.Collections.Generic.List[object]]::new()
+foreach ($p in $tree) { $gp = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue; if ($gp) { $list.Add([ordered]@{ pid = [int]$p.ProcessId; name = $p.Name; cpu = $gp.TotalProcessorTime.TotalSeconds }) } }
+ConvertTo-Json -Compress -Depth 3 -InputObject @($list)`) as { pid: number; name: string; cpu: number }[];
+  return Object.fromEntries(list.map((p) => [`${p.pid}`, { name: p.name, cpu: p.cpu }]));
+}
+// Starts a CPU record. The result prints the CPU seconds of each process in the run, Git apart.
+export function cpuRecord(rootPid: number): (what: string) => void {
+  const before = cpuTree(rootPid);
+  return (what) => {
+    const after = cpuTree(rootPid);
+    const rows = Object.entries(after).map(([pid, p]) => ({ pid, name: p.name, s: p.cpu - (before[pid]?.cpu ?? 0) }));
+    const git = rows.filter((p) => /^git/i.test(p.name));
+    const app = rows.filter((p) => !/^git/i.test(p.name));
+    console.log(`OBSERVATION ${TASK}: CPU ${what}: Arbareto ${app.reduce((a, p) => a + p.s, 0).toFixed(3)} s (${app.map((p) => `${p.pid} ${p.name} ${p.s.toFixed(3)}`).join("; ")}); Git apart: ${git.length === 0 ? "no Git process alive at the read (unverified)" : git.map((p) => `${p.pid} ${p.name} ${p.s.toFixed(3)}`).join("; ")}`);
+  };
+}
+
+// ---- Git's own time ----
+
+// The wall time of one Git process with `fixtureEnv`, from spawn to exit, and its stdout.
+export function gitRun(repo: string, args: string[], input?: Uint8Array): { ms: number; out: Buffer } {
+  const started = performance.now();
+  const proc = Bun.spawnSync([fixtureGitPath(GIT!), ...args], { cwd: ownedPath(FIXTURE_ROOT, relative(FIXTURE_ROOT, repo)), env: fixtureEnv(FIXED_TIMESTAMPS), stdin: input ?? "ignore", stdout: "pipe", stderr: "pipe", maxBuffer: 256 * MIB });
+  const ms = performance.now() - started;
+  if (proc.exitCode !== 0) throw new Error(`git ${args.join(" ")} exited ${proc.exitCode}: ${proc.stderr.toString()}`);
+  return { ms, out: proc.stdout };
+}
+
+// ---- The packaged app ----
+
+export type Session = { app: OwnedProcess; c: Cdp; ipc: IpcLog };
+// CDP `Network` keeps reply bodies in the browser process. Small buffers keep the tree and content replies out of the memory record. The cases read only small bodies.
+const NETWORK_BUFFERS = { maxTotalBufferSize: 16 * MIB, maxResourceBufferSize: 2 * MIB };
+
+// The describe-level hooks, the skip reason, and the session steps (history-revert-perf.test.ts).
+export function packaged() {
+  const owned = new Set<OwnedProcess>();
+  const sockets = new Set<Cdp>();
+  const stopOwned = async () => {
+    for (const c of sockets) c.close();
+    sockets.clear();
+    for (const app of owned) {
+      owned.delete(app);
+      app.stop();
+      if ((await waitExit(app)) === null) throw new Error(`the app PID ${app.pid} did not exit within ${WAIT_MS} ms of the end`);
+      console.log(`STOPPED ${TASK}: ${app.pid}`);
+    }
+  };
+  afterEach(stopOwned, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  afterAll(async () => {
+    await stopOwned();
+    close();
+  }, 2 * WAIT_MS + PROBE_TIMEOUT_MS);
+  useFixtureRoot();
+
+  // The installed 0.1.5 package does not hold feature 014, so the cases run only on an app-folder copy.
+  const discovery = process.env.ARBARETO_APP_DIR ? findInstalledApp(readAppFolder) : { skip: "missing capability app-folder: set ARBARETO_APP_DIR to the copied app folder (012 research.md R7 T041)" };
+  const installed = "app" in discovery ? discovery.app : null;
+  const others = installed === null ? [] : processRecords().filter((r) => r.name.toLowerCase() === installed.mainBinaryName.toLowerCase());
+  const reason =
+    installed === null ? (discovery as { skip: string }).skip
+    : GIT === null ? "Git executable absent"
+    : process.env.ARBARETO_LIVE_INPUT !== undefined ? "ARBARETO_LIVE_INPUT is set; T040 sends CDP input only"
+    : others.length > 0 ? `another-instance: ${installed.mainBinaryName} runs as PID ${others.map((r) => r.pid).join(", ")}`
+    : null;
+  if (reason !== null) console.log(`SKIP ${TASK} app: ${reason}`);
+
+  const uia = async <T>(pid: number, name: string, type: number | undefined, body: (element: Element) => T): Promise<T> => {
+    const found = await find(pid, name, MAX_WAIT_MS, type);
+    try {
+      return body(found);
+    } finally {
+      found.release();
+    }
+  };
+  let starts = 0;
+  // Opens `repo` in History and waits for the row of `first`, the newest commit.
+  async function session(label: string, repo: string, top: string, first: string): Promise<Session> {
+    if (!isAbsolute(repo) || relative(FIXTURE_ROOT, repo).startsWith("..")) throw new Error(`the repository is outside the fixture root: ${repo}`);
+    const left = processRecords().filter((r) => r.name.toLowerCase() === installed!.mainBinaryName.toLowerCase());
+    if (left.length > 0) throw new Error(`another-instance: ${installed!.mainBinaryName} runs as PID ${left.map((r) => r.pid).join(", ")}`);
+    const env = appEnv(fixtureDir(`${label}-${++starts}-app`), false);
+    const port = freePort();
+    env.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `--remote-debugging-port=${port}`;
+    const app = startInstalledApp(installed!, env);
+    owned.add(app);
+    console.log(`STARTED ${TASK}: ${app.pid} ${label} port=${port} profile=${env.set.ARBARETO_PROFILE_ROOT}`);
+    await uia(app.pid, "Select Git", ControlType.Button, invoke);
+    const c = await connectPage(port, MAX_WAIT_MS);
+    sockets.add(c);
+    const ipc = await watchIpc(c);
+    await c.send("Network.enable", NETWORK_BUFFERS);
+    await uia(app.pid, "Use this Git", undefined, invoke);
+    await uia(app.pid, "Open folder… (Ctrl+O)", undefined, invoke);
+    await uia(app.pid, "Folder:", ControlType.Edit, (field) => setValue(field, repo));
+    await uia(app.pid, "Select Folder", ControlType.Button, invoke);
+    try {
+      await until<string | null>(c, "the open repository", `document.querySelector('button[aria-keyshortcuts="Control+R"]')?.getAttribute('aria-label') ?? null`, (v) => v === `${basename(top)}, ${top}`, OPEN_WAIT_MS);
+    } catch (e) {
+      throw new Error(`${(e as Error).message} tree=${js(descendants(app.pid).map((r) => `${r.pid} ${r.name}`))}`);
+    }
+    expect(await c.evaluate<boolean>(PAGE)).toBe(true);
+    if (await c.evaluate<boolean>(`document.querySelector('[data-view="history"]')?.hidden !== false`)) await uia(app.pid, HISTORY_VIEW, ControlType.Button, invoke);
+    await until<boolean>(c, "the History rows", `document.querySelector('[data-view="history"]')?.hidden === false && !!document.querySelector('[data-history-list] [role=option][data-row-id="${first}"]')`, (v) => v, OPEN_WAIT_MS);
+    // The first non-empty filter text costs one style and layout pass per session (012 research.md R7 "T046 harness faults"). It must not fall into an SC-005 window.
+    await focusOn(c, filterField, "the History filter");
+    await press(c, "x");
+    await until<string>(c, "the x in the History filter", `${filterField}.value`, (v) => v === "x");
+    await press(c, "Escape");
+    await until<string>(c, "the empty History filter", `${filterField}.value`, (v) => v === "");
+    return { app, c, ipc };
+  }
+  async function end(s: Session): Promise<void> {
+    s.c.close();
+    sockets.delete(s.c);
+    s.app.stop();
+    owned.delete(s.app);
+    expect(await waitExit(s.app)).not.toBeNull();
+  }
+  // Selects the commit `oid` by keyboard: Home, then Down until the row. Each step waits for its selection.
+  async function toCommit(s: Session, oid: string): Promise<void> {
+    await focusOn(s.c, historyList, "the History list");
+    await press(s.c, "Home");
+    for (let i = 0, at = await s.c.evaluate<string | null>(selectedRow); i < 40 && at !== oid; i++) {
+      await press(s.c, "ArrowDown");
+      const before = at;
+      at = await s.c.poll<string | null>(selectedRow, (v) => v !== before, 10_000);
+    }
+    await until<string | null>(s.c, `the selected commit ${oid}`, selectedRow, (v) => v === oid);
+  }
+  return { reason, session, end, toCommit };
+}

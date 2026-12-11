@@ -101,7 +101,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 - No 014 command runs a repository program. No trust class changes.
 - Closed 2026-11-26: `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1` make a `--literal-pathspecs` read exit 128 (research.md R7, T011). Task T012 added `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, `GIT_ICASE_PATHSPECS`, and `GIT_LITERAL_PATHSPECS` to the remove list of every policy in `src/contracts/git-environment.json`.
-- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`), so no Windows variable reaches the distro. Task T051 first probes for a variable source that the product passes into the distro. Only when one exists does it unset the four `GIT_*_PATHSPECS` variables in the wrapper.
+- Gap: the WSL wrapper (`src/contracts/wsl-process.json`) clears none of the remove-list variables. The shell sets `WSLENV` empty (`src-tauri/src/wsl.rs:132-142`), so no Windows variable reaches the distro. Task T051 first probes for a variable source that the product passes into the distro. Only when one exists does it unset the four `GIT_*_PATHSPECS` variables in the wrapper. Closed 2026-12-11 by T051 (research.md R7): no product source passes a variable into the distro, so no gap and no code change.
 
 ## Δ8 Freshness, cancellation, and outcome (001 §8)
 

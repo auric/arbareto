@@ -45,6 +45,26 @@ Each answer below is a default chosen by the orchestrator, 2026-12-10, approved 
 - User decision 2026-12-11: approved as stated: the research.md P7 `config-in-include` refusal, the orchestrator defaults of Session 2026-12-10, and PQ-5 (budgets SC-008a to SC-008f).
 - The mockup review of boards B1 to B4 (tasks.md T002) stays open.
 
+### User decision 2026-12-11 (late batch)
+
+The user approved these items on 2026-12-11, about 23:30, as recommended. Each decision is binding.
+
+- Q: Are the mockup boards B1 to B4 approved? → A: Yes, as recommended, with every proposed text and every recommended answer of the review (local scratch mockup). plan.md D12 holds the texts, D13 the approval (tasks.md T001, T002).
+- Q: Which accessible names do the new menus get? → A: "Actions for tag <name>" and "Actions for <n> commits" (plan D12 G4a, G41a).
+- Q: Which reason shows on an item while another Git action runs? → A: The existing app text, quoted in the review as "Another Git action runs. Wait until it ends." (plan D12 G56).
+- Q: What does the Delete tag dialog state for a tag of a tree? → A: "The tag points to <oid>, a tree. It points to no commit." (plan D12 G6a).
+- Q: How do push and remote delete state the FR-013 refusals? → A: "<remote> is a mirror remote. Arbareto does not push one tag to it." Several push URLs and a remote helper use the same form (plan D12 G13b to G13d).
+- Q: What is the Delete on remote title with no preselected remote? → A: "Delete tag <name> on a remote?" (plan D12 G21a).
+- Q: How does the user choose the remote for Delete on remote? → A: Radio buttons inside the dialog. The title names the chosen remote (FR-020, plan D4).
+- Q: Which texts does the upstream panel use? → A: "Current upstream", badge "missing", filter "Filter remote-tracking branches", "<branch> has no upstream.", "Reading the upstream of <branch>…", and the `config-in-include` sentence of plan D12 G54a.
+- Q: Which texts does the merged branches panel use? → A: "Delete…", "Close", "Delete branches", "Reading merged branches…", "Deleting branches: <i> of <n>", headings Deleted, Failed, Untouched, and the Cancel result "Stopped. Git deleted <n> branches. <m> branches stay." (plan D12 G31a to G35a).
+- Q: Does the batch delete confirmation mention remote branches? → A: Yes. It adds "The remote branches stay." (FR-034, plan D12 G33e).
+- Q: Which texts does the multi-commit pick use? → A: Title "Cherry-pick <n> commits to <branch>?", announcement "<n> commits selected.", and the Skip tooltip "Skip leaves the current commit out. Git goes on with the next commit." (plan D12 G40b, G40c, G47a).
+- Q: In which order does the sequence band show its buttons? → A: The current order: Resolve conflicts or Continue, Abort, Skip, as for a rebase (FR-060, plan D8).
+- Q: Does Skip commit ask for a confirmation? → A: No. Skip runs at once (FR-061, plan D8).
+- Q: How do texts with a count of 1 read? → A: In the singular form, for example "1 branch stays." (FR-074, plan D12).
+- Q: Does a cherry-pick sequence that stopped between two commits offer Continue (research.md Q-US6-1)? → A: No. A `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the `no-operation` refusal. Only the undocumented `.git/sequencer/opts` names the sequence kind (FR-062, research.md Q-US6-1).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Feature 010 creates tags but cannot delete or push them. 010 FR-034 forbids a tag push. Feature 004 deletes one branch at a time and sets an upstream only through the 003 first push. Feature 010 cherry-picks one commit. Git Extensions offers each of these actions. Today the user must leave Arbareto for them.
@@ -173,7 +193,7 @@ The same actions work with the WSL Git selection with the same results (006).
 - The batch target is a remote-tracking branch that a fetch moved after the review: the run refuses with `STALE_REVIEW` before any delete.
 - A branch merged by squash or rebase: Git does not count it as merged. The panel does not list it. No heuristic adds it.
 - An upstream that names a remote that no longer exists: the panel shows the configured value as "missing" and offers Remove upstream.
-- An upstream key in an included file or in the global file: Git cannot change it, so Set upstream and Remove upstream refuse with `config-in-include` (research P7). Default, awaiting the user.
+- An upstream key in an included file or in the global file: Git cannot change it, so Set upstream and Remove upstream refuse with `config-in-include` (research P7). Default, awaiting the user. Note 2026-12-11: the user approved this default (Session 2026-12-11). The refusal text is plan D12 G54a (late batch).
 - A cherry-pick selection across a History filter: only the selected rows count. Hidden rows never join.
 - A cherry-pick selection above 100 commits: the menu item is unavailable with the limit.
 - A cherry-pick sequence started outside Arbareto: Abort, Skip, and Continue work as for an app sequence, because Git's documented sequence rules apply to both.
@@ -231,7 +251,7 @@ The same actions work with the WSL Git selection with the same results (006).
 
 #### Delete tag on remote
 
-- **FR-020**: "Delete tag on remote…" MUST be available only for a local tag. The confirmation MUST name the remote choice (FR-012), the tag, and the local object ID. It MUST state that Git deletes the remote tag only when it equals that object ID.
+- **FR-020**: "Delete tag on remote…" MUST be available only for a local tag. The confirmation MUST name the remote choice (FR-012), the tag, and the local object ID. It MUST state that Git deletes the remote tag only when it equals that object ID. Note 2026-12-11 (user decision, late batch): the remote choice is a radio group inside the dialog. The title names the chosen remote (plan D12 G21). With no choice, the title is G21a.
 - **FR-021**: The step MUST delete `refs/tags/<name>` on the remote with a lease on the local object ID. The review MUST NOT use the network.
 - **FR-022**: The outcome MUST come from the push porcelain flag and the exit code. Flag `-` gives deleted. After flag `!`, the application MUST check the remote ref with Git's exit-code listing, as 011 FR-012 does. No ref gives "the remote has no such tag". Another value gives "the remote tag differs". A failed check gives the refusal without a reason.
 - **FR-023**: The remote tag delete MUST NOT change any local ref.
@@ -244,7 +264,7 @@ The same actions work with the WSL Git selection with the same results (006).
 - **FR-031**: The panel MUST list the local branches whose tips the target holds, from one Git ref listing with a merged filter on the target object ID. The current branch and the target MUST NOT be listed. A branch that another worktree holds MUST show unavailable with the 004 FR-017 reason.
 - **FR-032**: Every available row MUST start checked. A row whose upstream is the branch that `refs/remotes/<remote>/HEAD` names MUST start unchecked and show the note from plan D12.
 - **FR-033**: The panel MUST list at most 1,000 branches. More MUST refuse with the limit.
-- **FR-034**: Delete MUST open one modal alert dialog that states the count and names each checked branch. Cancel MUST have the first focus. With no checked row, Delete MUST stay unavailable with its reason.
+- **FR-034**: Delete MUST open one modal alert dialog that states the count and names each checked branch. Cancel MUST have the first focus. With no checked row, Delete MUST stay unavailable with its reason. Note 2026-12-11 (user decision, late batch): the dialog also states "The remote branches stay." (plan D12 G33e).
 - **FR-035**: Each delete MUST be the 004 FR-019 delete, bound to the reviewed object ID, with the removal of its `branch.<name>` section. Just before Git starts, the target MUST still hold the reviewed object ID. Otherwise the run MUST refuse with `STALE_REVIEW` before any delete.
 - **FR-036**: The run MUST delete in list order and stop at the first failure. The outcome MUST list the deleted, failed, and untouched branches.
 - **FR-037**: The panel MUST NOT list a branch that is merged by squash or by rebase. Only Git's merged filter decides.
@@ -274,9 +294,9 @@ The same actions work with the WSL Git selection with the same results (006).
 
 #### Cherry-pick sequence
 
-- **FR-060**: During `cherry-picking` with a `.git/sequencer` folder, the notices band MUST show Resolve conflicts, Skip, Abort, and Continue. The 004 FR-102 order rule applies.
-- **FR-061**: Skip, Abort, and Continue MUST run Git's own sequence commands. The Abort confirmation MUST state that Git returns the branch to the state before the sequence started.
-- **FR-062**: A revert sequence and a `sequencer-active` state without `CHERRY_PICK_HEAD` MUST keep the 010 `sequence` refusal.
+- **FR-060**: During `cherry-picking` with a `.git/sequencer` folder, the notices band MUST show Resolve conflicts, Skip, Abort, and Continue. The 004 FR-102 order rule applies. Note 2026-12-11 (user decision, late batch): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase.
+- **FR-061**: Skip, Abort, and Continue MUST run Git's own sequence commands. The Abort confirmation MUST state that Git returns the branch to the state before the sequence started. Note 2026-12-11 (user decision, late batch): Skip runs at once, with no confirmation. Its tooltip is plan D12 G47a.
+- **FR-062**: A revert sequence and a `sequencer-active` state without `CHERRY_PICK_HEAD` MUST keep the 010 `sequence` refusal. Note 2026-12-11 (user decision, late batch, research.md Q-US6-1): a `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the 010 `no-operation` refusal, not `sequence`. It offers no Continue. A revert sequence keeps `sequence`.
 
 #### Common rules
 
@@ -284,7 +304,7 @@ The same actions work with the WSL Git selection with the same results (006).
 - **FR-071**: Each action MUST have a review step and a run step. Each MUST count as a mutation for 001 FR-015 and FR-016. A review MUST expire after 60 s.
 - **FR-072**: Each action MUST respect hooks and signing. It MUST pass no hook bypass and no signing override.
 - **FR-073**: A failed step MUST show its bounded output tail as plain text (64 KiB).
-- **FR-074**: Every visible text MUST come from plan D12. Every new control MUST have keyboard access, visible focus, and an accessible name. It MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale.
+- **FR-074**: Every visible text MUST come from plan D12. Every new control MUST have keyboard access, visible focus, and an accessible name. It MUST work in forced colors, both themes, both densities, and at 150% and 225% text scale. Note 2026-12-11 (user decision, late batch): plan D12 holds the approved mockup texts. A text with a count of 1 uses the singular form.
 - **FR-075**: Every action MUST work with the WSL Git selection with the same argument arrays and outcome rules (006).
 - **FR-076**: A credential MUST NOT show in any display, diagnostic, log, or command (003 SC-005).
 
@@ -318,7 +338,7 @@ The same actions work with the WSL Git selection with the same results (006).
 
 - Git for Windows 2.55.0 and distro Git 2.55.0 are the minimum versions (001). They support the push porcelain output, the lease option with an explicit value, the merged filter, `--end-of-options`, and `cherry-pick --skip`.
 - A tag has no remote-tracking ref. The local tag is the only local fact about the remote tag.
-- The mockup boards B1 to B4 of plan D13 gate every UI task.
+- The mockup boards B1 to B4 of plan D13 gate every UI task. Note 2026-12-11: the user approved the boards (late batch), so the gate is open.
 - Budgets SC-008a to SC-008f are proposals until the user approves them (PQ-5). The user approved them as stated on 2026-12-11.
 
 ## Product questions

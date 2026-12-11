@@ -140,6 +140,7 @@ tests/
 - Review: as D3. The lease value is the local tag object ID.
 - Step: research R3 delete form.
 - Outcome: `-` gives G24. `!` runs the 011 FR-012 check (research R3): exit 2 gives G25. Another value gives G26. A check that cannot run gives G27. Cancel gives G17.
+- Layout (approved 2026-12-11): the remote choice is a radio group inside the dialog. The title is G21 with the chosen remote, or G21a with no choice. The FR-013 refusals use G13b to G13d.
 
 ### D5 Delete merged branches (`workbench` action `delete-merged-branches`)
 
@@ -149,15 +150,17 @@ tests/
 - Run: target check, then per branch the ancestry check and `deleteSteps`. Stop at the first non-zero exit or failed check.
 - Outcome: `{ deleted[], failed: { ref, reason } | null, untouched[] }`. Texts G34 to G36.
 - Cancel (spec FR-039): the run checks the cancel signal between branch steps. A fresh `for-each-ref refs/heads/` read builds the lists.
+- Layout (approved 2026-12-11): the panel has the buttons G31a. The confirmation is G33 with G33e and the danger button G33d. Progress is G34a. The outcome uses the headings G34b. The Cancel result is G35a.
 
 ### D6 Set and remove upstream (`workbench` actions `set-upstream`, `unset-upstream`)
 
 - Payloads `{ action: "set-upstream", branch, upstream }` and `{ action: "unset-upstream", branch }`.
 - Reads (research R4): `%(upstream)`, raw `branch.<name>.remote` and `branch.<name>.merge`, the remote-tracking list, and the 011 refspec mapping for the chosen ref.
 - Steps: research R4. No trust class (probe P2). If P2 fails, the class becomes `workbench`, and the plan changes before code.
-- Refusal (research P7): a `branch.<name>.remote` or `branch.<name>.merge` key outside the local file refuses both actions and the open review with `config-in-include`. Default, awaiting the user.
+- Refusal (research P7): a `branch.<name>.remote` or `branch.<name>.merge` key outside the local file refuses both actions and the open review with `config-in-include`. Default, awaiting the user. Note 2026-12-11: the user approved this default (spec.md Session 2026-12-11). The refusal text is G54a (approved 2026-12-11).
 - Outcome: fresh `%(upstream)` read (research R4). Texts G52 to G54.
 - Panel: docked, as the 004 merge panel. Filter field first focus. List of remote-tracking branches with the current upstream marked. Buttons Set upstream and Remove upstream. A line names the keys (G51).
+- Layout (approved 2026-12-11): the panel shows G50a with the badge G50b for a missing upstream, the filter G50c, G50d without an upstream, and G50e while it reads.
 
 ### D7 Cherry-pick of several commits (widened `cherry-pick`)
 
@@ -173,6 +176,8 @@ tests/
 - `ConflictActions.tsx`: show Skip for a cherry-pick sequence. The Abort confirmation body uses G48.
 - Steps: `[L, "cherry-pick", "--skip"]`, `--abort`, `--continue`.
 - Delegated technical default of 2026-12-11 (research.md D-4): Skip binds `skippedCommit` from `CHERRY_PICK_HEAD`. `sequencer-active` keeps `no-operation` (open question Q-US6-1).
+- User decision 2026-12-11 (late batch): Q-US6-1 is closed. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` and offers no Continue.
+- Layout (approved 2026-12-11): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase. Skip commit (G47) runs at once with no confirmation. Its tooltip is G47a.
 
 ### D9 Trust, shell, and network
 
@@ -206,14 +211,18 @@ Fixture M-T: 1,000 local branches (600 merged into `main`), 200 tags (100 annota
 
 All texts follow ASD-STE100. `<x>` is a value.
 
+Note 2026-12-11 (user decision, late batch): the user approved the mockup boards B1 to B4 with every proposed text. Rows tagged "(approved 2026-12-11)" come from that review. A text with a count of 1 uses the singular form, for example "1 branch stays." (approved 2026-12-11).
+
 | ID | Text |
 |---|---|
 | G1 | Push tag… |
 | G2 | Delete tag… |
 | G3 | Delete tag on remote… |
 | G4 | Copy tag name |
+| G4a | Actions for tag <name> (tag menu accessible name) (approved 2026-12-11) |
 | G5 | Delete tag <name>? |
 | G6 | The tag points to <oid>, commit <short> "<subject>". |
+| G6a | The tag points to <oid>, a tree. It points to no commit. (approved 2026-12-11) |
 | G7 | <n> commits are only in this tag. Git cannot find them after the delete. / No commit is lost. |
 | G8 | The tag message is lost. The remote keeps its copy of the tag. / The remote keeps its copy of the tag. |
 | G8a | Delete tag (danger button) |
@@ -223,11 +232,15 @@ All texts follow ASD-STE100. `<x>` is a value.
 | G12 | Git pushes only this tag. Branches and other tags stay. |
 | G13 | Select a remote. |
 | G13a | Push (button) |
+| G13b | <remote> is a mirror remote. Arbareto does not push one tag to it. (approved 2026-12-11) |
+| G13c | <remote> has several push URLs. Arbareto does not push one tag to it. (approved 2026-12-11 as "the same form" as G13b; the exact words are derived) |
+| G13d | <remote> uses a remote helper. Arbareto does not push one tag to it. (approved 2026-12-11 as "the same form" as G13b; the exact words are derived) |
 | G14 | Pushed tag <name> to <remote>. |
 | G15 | <remote> already has this tag. |
 | G16 | <remote> refused the tag. Git output: |
 | G17 | Stopped. The remote can hold the change. Fetch to check. |
 | G21 | Delete tag <name> on <remote>? |
+| G21a | Delete tag <name> on a remote? (title with no chosen remote) (approved 2026-12-11) |
 | G22 | Git deletes the remote tag only when it points to <oid>. The local tag stays. |
 | G23 | Delete on remote (danger button) |
 | G24 | Deleted tag <name> on <remote>. |
@@ -236,24 +249,40 @@ All texts follow ASD-STE100. `<x>` is a value.
 | G27 | <remote> refused the delete. Git output: |
 | G20 | Delete branches merged into <branch>… |
 | G31 | Branches merged into <branch> |
+| G31a | Delete… (panel button) / Close (panel button) (approved 2026-12-11) |
+| G31b | Reading merged branches… (approved 2026-12-11) |
 | G32 | Default branch of <remote>. Not checked. |
 | G33 | Delete <n> branches? |
+| G33d | Delete branches (danger button) (approved 2026-12-11) |
+| G33e | The remote branches stay. (approved 2026-12-11) |
 | G33a | Check at least one branch. |
 | G33b | No branch is merged into <branch>. |
 | G33c | More than 1,000 branches are merged. Delete some in Git first. |
 | G34 | Deleted <n> branches. |
+| G34a | Deleting branches: <i> of <n> (approved 2026-12-11) |
+| G34b | Deleted / Failed / Untouched (outcome headings) (approved 2026-12-11) |
 | G35 | Stopped at <branch>: <reason>. <m> branches stay. |
 | G36 | <branch> moved after the review. Git deleted nothing. |
+| G35a | Stopped. Git deleted <n> branches. <m> branches stay. (Cancel result, spec FR-039) (approved 2026-12-11) |
 | G30 | Set upstream… |
 | G50 | Upstream of <branch> |
+| G50a | Current upstream (approved 2026-12-11) |
+| G50b | missing (badge of the current upstream) (approved 2026-12-11) |
+| G50c | Filter remote-tracking branches (filter placeholder and name) (approved 2026-12-11) |
+| G50d | <branch> has no upstream. (approved 2026-12-11) |
+| G50e | Reading the upstream of <branch>… (approved 2026-12-11) |
 | G51 | Git writes branch.<branch>.remote and branch.<branch>.merge. |
 | G51a | Set upstream (button) / Remove upstream (button) |
 | G52 | <branch> now tracks <upstream>. |
 | G53 | <branch> has no upstream now. |
 | G54 | The upstream changed after the review. Nothing changed. |
 | G55 | No remote-tracking branch. Fetch first. |
+| G54a | A Git config file outside this repository sets the upstream of <branch>. Arbareto changes only the repository config file. Change the upstream in that file. (`config-in-include`) (approved 2026-12-11) |
 | G40 | Cherry-pick <n> commits… |
 | G41 | Copy commit IDs |
+| G41a | Actions for <n> commits (multi-commit menu accessible name) (approved 2026-12-11) |
+| G40b | Cherry-pick <n> commits to <branch>? (pick popover title) (approved 2026-12-11) |
+| G40c | <n> commits selected. (live announcement) (approved 2026-12-11) |
 | G42 | Select one commit. |
 | G43 | Add a "cherry picked from" line |
 | G43a | Git applies the commits oldest first: <list>. |
@@ -261,12 +290,16 @@ All texts follow ASD-STE100. `<x>` is a value.
 | G45 | A merge commit cannot be in a selection of several commits. Cherry-pick it alone. |
 | G46 | <short> is already on this branch. |
 | G47 | Skip commit |
+| G47a | Skip leaves the current commit out. Git goes on with the next commit. (Skip tooltip) (approved 2026-12-11) |
 | G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
 | G49 | More than 100 commits are selected. |
+| G56 | Another Git action runs. Wait until it ends. (reason while another Git action runs; the review calls it the existing app text) (approved 2026-12-11) Open 2026-12-11: the app has no such text. The app text is `RUNNING_REASON` in src/frontend/components/running-tooltip.tsx: "A Git operation is running. Its progress and Cancel are in the status bar." The user must confirm which text applies. |
 
 ### D13 Mockup boards (arbareto-ux skill §4, "mockup needed")
 
 Static HTML, marked sample data only. One batched user review. Each board shows the dark and light theme, compact density, and one forced-colors frame.
+
+Approved 2026-12-11 (user decision, late batch): the user approved boards B1 to B4 of the local scratch mockup as recommended, with every proposed text (D12) and every recommended answer (D4, D5, D8, D12). research.md "Mockup review (T002)" holds the record.
 
 - **B1 Tag menu and tag dialogs**: tag menu on a sidebar row and on a History label; Delete tag dialog for an annotated tag with lost commits, a lightweight tag, and a tag of a tree; Push tag popover with a preselected remote, with no preselection, refused, and already present; Delete tag on remote dialog and its three outcomes.
 - **B2 Upstream panel**: no upstream, an upstream set, a missing remote, the stale state, and an empty remote-tracking list.

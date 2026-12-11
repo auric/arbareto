@@ -143,3 +143,17 @@ These defaults come from the main session. The user did not decide them.
 - FR-062 says that `sequencer-active` without `CHERRY_PICK_HEAD` keeps the 010 `sequence` refusal. The 010 code never gave `sequence` for that state. `observeConflictAction` refuses every state outside the four stop states with `no-operation`.
 - Decision for now: keep `no-operation`. `tests/git/pick-sequence.test.ts` asserts it.
 - Open: should a sequence that stopped between two commits offer Continue? Git documents `cherry-pick --continue` for it, but only the undocumented `.git/sequencer/opts` names the kind (gap G3).
+- User decision 2026-12-11 (late batch): no Continue. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation`, as recommended. The no-heuristics rule refuses a state that only an undocumented file names. spec.md FR-062 carries the dated note.
+
+## Mockup review (T002)
+
+- User decision 2026-12-11 (late batch): the user approved boards B1 to B4 of the local scratch mockup as recommended. The approval covers every proposed text and every recommended answer of the review.
+- Boards: B1 tag menu, Delete tag, Push tag, and Delete tag on remote; B2 upstream panel; B3 merged branches panel with the batch delete; B4 History multi-select and the multi-commit pick with the sequence band.
+- Texts: plan.md D12 rows tagged "(approved 2026-12-11)": G4a, G6a, G13b to G13d, G21a, G31a, G31b, G33d, G33e, G34a, G34b, G35a, G40b, G40c, G41a, G47a, G50a to G50e, G54a, G56.
+- Answer 1: the sequence band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase (plan D8).
+- Answer 2: Skip commit runs at once, with no confirmation (plan D8).
+- Answer 3: Delete on remote shows the remote choice as radio buttons inside the dialog. The title names the chosen remote (plan D4).
+- Answer 4: the batch delete confirmation adds "The remote branches stay." (plan D5, G33e).
+- Answer 5: a text with a count of 1 uses the singular form, for example "1 branch stays." (plan D12).
+- Open 2026-12-11: the review calls the busy reason "Another Git action runs. Wait until it ends." the existing app text. The app has no such text. Its busy reason is `RUNNING_REASON` (plan D12 G56). The user must confirm which text applies.
+- Open 2026-12-11: the review gives only "the same form" for the several-push-URLs and remote-helper refusals. plan D12 G13c and G13d hold derived words.

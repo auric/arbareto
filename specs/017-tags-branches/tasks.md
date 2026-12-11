@@ -11,17 +11,19 @@ description: "Task list for feature 017 tags and branch commands"
 
 **Tests**: Required. Constitution IV asks for real-repository tests of every risky Git operation. Each story writes its tests first and sees them fail. Each test file gets one control mutation that turns it red (plan D11).
 
-**Gates**: Every UI task waits for T002 (mockup approval). WSL runs and packaged runs run alone (no other full run at the same time).
+**Gates**: Every UI task waits for T002 (mockup approval). Note 2026-12-11: T002 is done (late batch). WSL runs and packaged runs run alone (no other full run at the same time).
 
 ## Format: `[ID] [P?] [Story] Description`
 
 ## Phase 1: Setup
 
-- [ ] T001 Build the static HTML mockup boards B1 to B4 of plan D13 with sample data marked as sample, in local scratch. Use the arbareto-ux skill and the plan D12 texts. Change no plan.md and no code.
+- [x] T001 Build the static HTML mockup boards B1 to B4 of plan D13 with sample data marked as sample, in local scratch. Use the arbareto-ux skill and the plan D12 texts. Change no plan.md and no code.
   - Open 2026-12-11: needs the mockup boards.
-- [ ] T002 Gate: the user reviews boards B1 to B4 in one batch. Record the decisions in specs/017-tags-branches/research.md "Mockup review (T002)". In the same batch, present the product questions PQ-1 to PQ-5 of spec.md and the `config-in-include` default of research P7. Record the answers in spec.md Clarifications. Update plan.md D12 and D13 through /speckit-plan, then /speckit-tasks and /speckit-analyze for any change.
+  - Done 2026-12-11: boards B1 to B4 exist in the local scratch mockup. The user approved them in the late batch (T002).
+- [x] T002 Gate: the user reviews boards B1 to B4 in one batch. Record the decisions in specs/017-tags-branches/research.md "Mockup review (T002)". In the same batch, present the product questions PQ-1 to PQ-5 of spec.md and the `config-in-include` default of research P7. Record the answers in spec.md Clarifications. Update plan.md D12 and D13 through /speckit-plan, then /speckit-tasks and /speckit-analyze for any change.
   - Open 2026-12-11: needs the user review.
   - Decided 2026-12-11: the user approved PQ-1 to PQ-5, the research P7 `config-in-include` default, and the spec.md Clarifications defaults as stated (spec.md Clarifications, Session 2026-12-11). The mockup review of boards B1 to B4 stays open, so T002 stays open.
+  - Done 2026-12-11 (late batch): the user approved boards B1 to B4 as recommended, with every proposed text and answer. Records: research.md "Mockup review (T002)", spec.md Clarifications "User decision 2026-12-11 (late batch)", plan.md D12 (approved texts) and D13. The plan.md edits are direct dated notes, not a /speckit-plan run. One text stays open: research.md "Mockup review (T002)" (G56 busy reason).
 
 ## Phase 2: Foundational
 
@@ -43,6 +45,8 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T010 Add the tag menu shell in src/frontend/tags/TagMenu.tsx with G1 to G4 and the Del key on a focused tag row in src/frontend/refs/ReferencesSidebar.tsx and on a History tag label. Depends on T002.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
+  - Note 2026-12-11 (late batch): the menu also uses G4a as its accessible name and G56 as the reason while another Git action runs (plan.md D12). G56 waits for the open text choice (research.md "Mockup review (T002)").
 
 **Checkpoint**: contracts compile, vectors pass, probes run.
 
@@ -60,6 +64,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Evidence 2026-12-11: control c1 drops the object ID from the `update-ref -d` step. The T011 test "a tag that moved after the review is never deleted" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T014 [US1] Implement src/frontend/tags/TagDeleteConfirm.tsx: modal alert, Cancel first focus, no default button, texts G5 to G10. Depends on T002, T010.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
 - [ ] T015 [P] [US1] Add renderer tests in tests/contracts/tag-delete.test.tsx for focus order, texts, and the danger style.
   - Open 2026-12-11: the renderer test file does not exist.
 
@@ -79,6 +84,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Evidence 2026-12-11: control c2 drops `--no-follow-tags` from `tagPushArgs`. The T016 test "Push sends only refs/tags/vA" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T020 [US2] Implement src/frontend/tags/TagPushPopover.tsx: anchored popover, remote choice, texts G11 to G17. Push stays unavailable with G13 until a remote is chosen. Depends on T002, T010.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
 - [ ] T021 [P] [US2] Add renderer tests in tests/contracts/tag-push.test.tsx for preselection, focus, and outcome texts.
   - Open 2026-12-11: the renderer test file does not exist.
 
@@ -96,6 +102,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Evidence 2026-12-11: control c3 drops the lease from the delete step. The T022 test "a remote tag that differs gives remote-tag-differs" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T025 [US3] Implement src/frontend/tags/RemoteTagDeleteConfirm.tsx: modal alert, Cancel first, remote choice, texts G21 to G27. Depends on T002, T010.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
 
 ## Phase 6: User Story 4 - Delete merged branches (Priority: P2)
 
@@ -111,6 +118,8 @@ description: "Task list for feature 017 tags and branch commands"
   - Evidence 2026-12-11: control c4 removes the bound target object ID. The T026 test "a target that is not HEAD and moved forward one commit after the review gives STALE_REVIEW" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T029 [US4] Implement src/frontend/branches/MergedBranchesPanel.tsx and the G20 menu item in src/frontend/branches/BranchActions.tsx, with texts G31 to G36 and G33a to G33c. Depends on T002.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
+  - Note 2026-12-11 (late batch): the panel also uses the approved texts G31a, G31b, G33d, G33e, G34a, G34b, and G35a (plan.md D12, D5).
 
 ## Phase 7: User Story 5 - Set or remove upstream (Priority: P2)
 
@@ -126,6 +135,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Evidence 2026-12-11: control c5 removes the bound upstream facts that the stale read compares. The T030 test "a change of branch.<name>.merge after the review gives STALE_REVIEW" turned red (exit 1, 0 pass, 1 fail). Run r2 on tree 638dad07 is green: exit 0, 38 pass, 0 fail. Batch test queue (local scratch); ORIGIN lines name files in the worktree under test.
 - [ ] T033 [US5] Implement src/frontend/branches/UpstreamPanel.tsx and the G30 menu item in src/frontend/branches/BranchActions.tsx, with texts G50 to G55. Depends on T002.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
 
 ## Phase 8: User Story 6 - Cherry-pick several commits (Priority: P2)
 
@@ -137,6 +147,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: `tests/git/pick-several.test.ts` does not exist.
 - [ ] T035 [P] [US6] Write failing tests in tests/git/pick-sequence.test.ts: conflict on commit 2, then Skip; a Skip that stops again; then Abort returns HEAD to the old value; then Continue after Mark resolved; a working file write after the Skip or Abort review gives `STALE_REVIEW`; revert sequence keeps `sequence`; `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation`.
   - Open question Q-US6-1 (research.md): spec FR-062 names `sequence` for `sequencer-active`, but 010 gives `no-operation`. The code keeps `no-operation`. Should a sequence that stopped between two commits offer Continue?
+  - Decided 2026-12-11 (late batch): no Continue. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` (spec.md FR-062 note, research.md Q-US6-1).
   - Open 2026-12-11: `tests/git/pick-sequence.test.ts` does not exist.
 - [ ] T036 [US6] Widen the `cherry-pick` review, steps, and outcome of plan D7 in src/git-service/commit-actions.ts and src/git-service/workbench-commands.ts.
   - Open 2026-12-11: no test covers the widened `cherry-pick` (T034 does not exist).
@@ -146,10 +157,14 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: T034 and T035 do not exist.
 - [ ] T039 [US6] Implement History multi-select in src/frontend/history/HistoryList.tsx: Ctrl+click, Shift+click, Shift+Up, Shift+Down, Escape, `aria-multiselectable`, one Tab stop, details dock on the focus row (spec FR-050). Depends on T002.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
 - [ ] T040 [US6] Implement G40 to G49 in src/frontend/history/CommitActions.tsx and src/frontend/history/commit-texts.ts: the multi-commit menu, the pick popover with G43 and G43a, and Copy commit IDs. Depends on T039.
   - Open 2026-12-11: frontend work is not built.
+  - Note 2026-12-11 (late batch): T002 is done. The task waits only for T039. The approved texts G40b, G40c, and G41a are in plan.md D12.
 - [ ] T041 [US6] Show Skip and the G48 Abort body for a cherry-pick sequence in src/frontend/sync/ConflictActions.tsx. Depends on T002.
   - Open 2026-12-11: frontend work is not built. It needs T002.
+  - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
+  - Note 2026-12-11 (late batch): the band keeps the order Resolve conflicts or Continue, Abort, Skip. Skip runs at once with no confirmation and has the tooltip G47a (plan.md D8, D12).
 - [ ] T042 [P] [US6] Add renderer tests in tests/contracts/history-multiselect.test.tsx: selection keys, reset rules, menu availability, pick order sent to the service.
   - Open 2026-12-11: the renderer test file does not exist.
   - Note 2026-12-11: the pick order test (oldest first, spec FR-053) needs the T039 multi-select. It covers review item 6 of the T034 to T037 batch.

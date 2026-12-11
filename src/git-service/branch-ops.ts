@@ -23,7 +23,8 @@ const short = (ref: string) => ref.slice(HEADS.length);
 // Plan.md D4: the `branch-name.ts` rule. It runs before any Git process.
 export function nameRefusal(name: string): Refused | null {
   const refusal = branchNameRefusal(name);
-  if (refusal === null) return null;
+  // refs.c `check_branch_ref`: Git refuses every branch name that starts with `-`.
+  if (refusal === null) return name.startsWith("-") ? unavailable("invalid-name") : null;
   return refusal.code === "INVALID_REQUEST" ? { refused: "INVALID_REQUEST" } : unavailable(refusal.reason);
 }
 

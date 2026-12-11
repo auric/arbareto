@@ -54,14 +54,18 @@ describe("T005 research.md R3: deinit refusals and deletions", () => {
     g(w, subDir(w), ["config", "--local", "core.fsmonitor", `printf x >> '${slash(marker)}'`]);
     const r = probeGit(w, w.sup.dir, ["submodule", "deinit", "--", CORE]);
     observe("deinit: exit, submodule core.fsmonitor ran", [r.code, size(marker) > 0]);
-    expect(size(marker) > 0).toBe(true);
+    expect([r.code, size(marker) > 0]).toEqual([0, true]);
   }, TIMEOUT_MS);
 
   caseTest(TASK, "deinit of a submodule with a .git directory", NONE, () => {
     const w = world("f025-r3-gitdir", { checkout: false });
     g(w, w.sup.dir, ["clone", "-q", w.solo.url, CORE]);
+    const absent = !existsSync(stored(w));
     const r = probeGit(w, w.sup.dir, ["submodule", "deinit", "--", CORE]);
-    observe("deinit with a .git directory: exit, stored repository created, folder entries", [r.code, existsSync(stored(w)), existsSync(subDir(w)) ? readdirSync(subDir(w)).length : null]);
+    const fact = [r.code, existsSync(stored(w)), existsSync(subDir(w)) ? readdirSync(subDir(w)).length : null];
+    observe("deinit with a .git directory: exit, stored repository created, folder entries", fact);
+    // Research.md R3 "Git directory inside": deinit absorbs the directory into the stored repository and exits 0.
+    expect([absent, ...fact]).toEqual([true, 0, true, 0]);
   }, TIMEOUT_MS);
 
   caseTest(TASK, "deinit of a submodule that is not checked out exits 0 with an error line", NONE, () => {
@@ -69,7 +73,7 @@ describe("T005 research.md R3: deinit refusals and deletions", () => {
     g(w, w.sup.dir, ["submodule", "init", "--", CORE]);
     const r = probeGit(w, w.sup.dir, ["submodule", "deinit", "--", CORE], { LC_ALL: "C" });
     observe("deinit of a row that is not checked out: exit, stderr has an error line", [r.code, r.err.split("\n").some((l) => l.startsWith("error:"))]);
-    expect(r.code).toBe(0);
+    expect([r.code, r.err.split("\n").some((l) => l.startsWith("error:"))]).toEqual([0, true]);
   }, TIMEOUT_MS);
 
   caseTest(TASK, "rev-list --count HEAD --not --remotes counts the local commits", NONE, () => {
@@ -95,6 +99,8 @@ describe("T005 research.md R4: the remove steps", () => {
     observe("stored repository files changed by deinit", Object.keys(before).filter((k) => afterDeinit[k] !== before[k]));
     observe("stored repository files changed by rm", Object.keys(afterDeinit).filter((k) => after[k] !== afterDeinit[k]));
     observe("parent records after rm", records);
+    expect([deinit, rm]).toEqual([0, 0]);
+    expect(after).toEqual(afterDeinit);
     expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
     expect(records.sort()).toEqual(["1 D. libs/core", "1 M. .gitmodules"]);
   }, TIMEOUT_MS);
@@ -129,6 +135,8 @@ describe("T005 research.md R4: the remove steps", () => {
     step("deinit", ["submodule", "deinit", "--", CORE]);
     step("rm", ["rm", "-q", "--", CORE]);
     observe("step: [exit, parent clean filter ran, parent core.fsmonitor ran]", ran);
+    // Research.md "Probes (T005, T006)": init runs the parent core.fsmonitor only; deinit and rm run both parent programs.
+    expect(ran).toEqual({ init: [0, false, true], deinit: [0, true, true], rm: [0, true, true] });
   }, TIMEOUT_MS);
 });
 

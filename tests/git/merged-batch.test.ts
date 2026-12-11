@@ -6,7 +6,7 @@
 // Progress control: emit the G34a frame before the steps of each branch; the moved and Cancel cases must fail.
 
 import { expect } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
@@ -263,4 +263,32 @@ caseTest(TASK, "FR-033: more than 1,000 merged branches refuse with limit", SHEL
     const response = await review(service, r, payload());
     expect({ ...outcome(response), result: response.result }).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "limit" } });
   });
+}, TIMEOUT_MS);
+
+// Spec FR-038 and research.md R5: each delete runs `update-ref`, which runs the `reference-transaction` hook (githooks(5)). No step contacts a remote.
+caseTest(TASK, "FR-038: the reference-transaction hook of a batch delete runs only after workbench approval and gets the delete line; before it the review refuses with TRUST_REQUIRED, runs no step, and the hook log stays empty", SHELL, async () => {
+  const f = build();
+  const ref = "refs/heads/m2";
+  const tip = oid(f, ref);
+  const log = join(f.root, "reference-transaction.log").replaceAll("\\", "/");
+  const hooks = git(f, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).trim();
+  writeFileSync(join(hooks, "reference-transaction"), `#!/bin/sh\ncat >> '${log}'\necho "$1" >> '${log}'\n`, { mode: 0o755 });
+  const before = stateOf(f);
+  await withSync("t026-hook", async (service) => {
+    const r = await service.register(native(f.repo));
+    expect((await service.readTrust(r.repositoryId)).result!.approvalRequired.workbench).toBe(true);
+    const from = service.runner.calls.length;
+    for (const p of [payload(), payload([ref])]) {
+      const refused = await review(service, r, p);
+      expect({ ...outcome(refused), result: refused.result }).toEqual({ state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } });
+    }
+    expect(steps(service, from)).toEqual([]);
+    expect(existsSync(log)).toBe(false);
+    expect(stateOf(f)).toEqual(before);
+    expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+    const rv = await reviewed(service, r, payload([ref]));
+    const response = await service.response<BatchRun>(sendRun(service, r, rv.workbenchToken!));
+    expect({ ...outcome(response), deleted: response.result!.deleted }).toEqual({ ...SUCCEEDED, deleted: [ref] });
+  });
+  expect(readFileSync(log, "utf8")).toContain(`${tip} ${"0".repeat(tip.length)} ${ref}\ncommitted\n`);
 }, TIMEOUT_MS);

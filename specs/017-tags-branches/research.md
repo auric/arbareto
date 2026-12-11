@@ -159,3 +159,16 @@ These defaults come from the main session. The user did not decide them.
   - Closed 2026-12-11 (user decision): G56 is `RUNNING_REASON`, "A Git operation is running. Its progress and Cancel are in the status bar." (plan D12 G56). The G56 row now holds the `RUNNING_REASON` text with this approval.
 - Open 2026-12-11: the review gives only "the same form" for the several-push-URLs and remote-helper refusals. plan D12 G13c and G13d hold derived words.
   - Closed 2026-12-11 (user decision): the user approved the G13c and G13d words under the "same form" approval (plan D12).
+
+## Hook facts and the trust gate (2026-12-11)
+
+Sources: Git 2.56.0 documentation, githooks(5) and git-push(1). Service code at 8f8d11f8.
+
+- `push-tag` and `delete-remote-tag` run `git push`. githooks(5) "pre-push": "This hook is called by git-push(1)". For a delete, "the `<local-ref>` will be supplied as `(delete)`". git-push(1): "With `--no-verify`, the hook is bypassed completely." Arbareto passes no bypass (spec FR-072).
+- `delete-tag` runs `update-ref -d` (R2). `delete-merged-branches` runs `update-ref -d` and `config --remove-section` for each branch (R5). githooks(5) "reference-transaction": "This hook is invoked by any Git command that performs reference updates." githooks(5) lists no hook for a configuration write (R4).
+- `delete-merged-branches` deletes no remote branch. It runs no `git push`, so no pre-push hook runs (spec FR-034: "The remote branches stay.").
+- The service gate uses the trust class, not the `TRUST_ACTIONS` name. `workbench-review.ts` `classOf` gives `delete-tag` and `delete-merged-branches` the class `workbench`. `observeSync` calls the `sync` gate before the tag reads. `trust.ts` `WORKBENCH_EVENTS` holds `reference-transaction`. `SYNC_EVENTS` holds `pre-push` and `reference-transaction`.
+- `TRUST_ACTIONS` selects only the dialog sentence. `ask.ts` maps `push-tag` and `delete-remote-tag` to `push`, as 011 maps `delete-remote-branch`. It maps `delete-tag` to `tag` and `delete-merged-branches` to `branch`.
+- Conflict: plan D9 says that `TRUST_ACTIONS` gains `tag-delete`, `tag-push`, and `branch-delete-merged`. The D9 contract gap says that no sentence for them is approved. The code keeps the existing names. A new name without an approved `action_sentence` arm would show no action sentence.
+- Text gap: `delete-tag` uses the `tag` sentence "Git runs them when you create a tag." The sentence does not name a delete. The user must approve a sentence before it changes.
+- Tests: tag-push.test.ts, remote-tag-delete.test.ts, tag-delete.test.ts, and merged-batch.test.ts each get one hook case. A marker hook logs its standard input. Before approval, the review refuses with `TRUST_REQUIRED` and the log stays empty. After approval, the log holds the githooks(5) line.

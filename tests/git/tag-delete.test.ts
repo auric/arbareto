@@ -5,7 +5,8 @@
 // The oracle is a second build of the same fixture with Git's own `update-ref -d`.
 
 import { expect } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { sha256, workingFileDigests } from "./git-oracle";
@@ -187,4 +188,29 @@ caseTest(TASK, "plan.md D2: Cancel before update-ref starts deletes nothing", SH
     expect(service.runner.calls.find(isDelete)!.exit?.exitCode ?? null).toBeNull();
     expect(stateOf(f)).toEqual(before);
   });
+}, TIMEOUT_MS);
+
+// Spec FR-006 and research.md R2: `update-ref` runs the `reference-transaction` hook (githooks(5)), so the delete waits for the `workbench` approval.
+caseTest(TASK, "FR-006: the reference-transaction hook of a tag delete runs only after workbench approval and gets the delete line; before it the review refuses with TRUST_REQUIRED, runs no step, and the hook log stays empty", SHELL, async () => {
+  const f = build();
+  const ref = "refs/tags/v1";
+  const tip = oid(f, ref);
+  const log = join(f.root, "reference-transaction.log").replaceAll("\\", "/");
+  const hooks = git(f, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"]).trim();
+  writeFileSync(join(hooks, "reference-transaction"), `#!/bin/sh\ncat >> '${log}'\necho "$1" >> '${log}'\n`, { mode: 0o755 });
+  const before = stateOf(f);
+  await withSync("t011-hook", async (service) => {
+    const r = await service.register(native(f.repo));
+    expect((await service.readTrust(r.repositoryId)).result!.approvalRequired.workbench).toBe(true);
+    const from = service.runner.calls.length;
+    const refused = await review(service, r, { action: "delete-tag", ref });
+    expect({ ...outcome(refused), result: refused.result }).toEqual({ state: "failed", code: "TRUST_REQUIRED", result: { trustGate: "repository" } });
+    expect(steps(service, from)).toEqual([]);
+    expect(existsSync(log)).toBe(false);
+    expect(stateOf(f)).toEqual(before);
+    expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+    const rv = await reviewed(service, r, ref);
+    expect(outcome(await service.response<TagRun>(sendRun(service, r, rv.workbenchToken)))).toEqual(SUCCEEDED);
+  });
+  expect(readFileSync(log, "utf8")).toContain(`${tip} ${"0".repeat(tip.length)} ${ref}\ncommitted\n`);
 }, TIMEOUT_MS);

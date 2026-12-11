@@ -8,7 +8,7 @@ import { expect } from "bun:test";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { buildBase, copyOf, DELETE_ARGS, fileUrl, gitDelete, isLsRemote, LS_REMOTE_ARGS, NETWORK_LIMITS, outcome, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
+import { buildBase, copyOf, DELETE_ARGS, fileUrl, gitDelete, isLsRemote, logHook, LS_REMOTE_ARGS, NETWORK_LIMITS, outcome, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
 import { gitRun, revParse } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sync, TIMEOUT_MS, withSync } from "./sync-harness";
@@ -116,5 +116,27 @@ describeGit("remote tag delete (017 T022)", () => {
     // The oracle: transport.c updates the mapped local ref, so the local tag goes with the remote tag.
     expect(gitDelete(b, "refs/tags/v1", revParse(b.h, b.repo, "refs/tags/v1"))).toBe(0);
     expect(stateOf(b).refs["refs/tags/v1"]).toBeUndefined();
+  }, TIMEOUT_MS);
+
+  // Spec FR-024: git-push(1) runs the pre-push hook for a delete too, with `(delete)` as the local ref (githooks(5)). So the delete waits for the `sync` approval.
+  caseTest(TASK, "FR-024: the pre-push hook of a remote tag delete runs only after sync approval and gets the (delete) line; before it the review refuses with TRUST_REQUIRED, contacts no remote, and the hook log stays empty", SHELL, async () => {
+    const a = own();
+    const log = `${a.h.root}/t022-pre-push.log`;
+    logHook(a, "pre-push", log);
+    const ref = "refs/tags/v1";
+    const tip = revParse(a.h, a.repo, ref);
+    const before = stateOf(a);
+    await withSync("t022-hook", async (service) => {
+      const r = await register(service, a.repo);
+      const from = service.runner.calls.length;
+      expect(outcome(await reviewSync(service, r, payloadOf("v1")))).toEqual({ state: "failed", code: "TRUST_REQUIRED" });
+      expect(remoteCalls(service, from)).toEqual([]);
+      expect(a.h.read(log)).toBeNull();
+      expect(stateOf(a)).toEqual(before);
+      expect((await service.readTrust(r.repositoryId)).result!.approvalRequired.sync).toBe(true);
+      expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+      expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("v1"))).syncReviewToken))).toEqual(SUCCEEDED);
+    });
+    expect(a.h.read(log)!.toString("utf8")).toBe(`(delete) ${"0".repeat(tip.length)} ${ref} ${tip}\nrun\n`);
   }, TIMEOUT_MS);
 });

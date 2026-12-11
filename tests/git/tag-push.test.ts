@@ -9,7 +9,7 @@ import { CANCELED_PUSH_TEXT } from "../../src/git-service/sync";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
-import { buildBase, copyOf, isPush, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
+import { buildBase, copyOf, isPush, logHook, NETWORK_LIMITS, outcome, phasesOf, stateOf, SUCCEEDED, type Base, type Copy } from "./remote-delete-harness";
 import { gitRun, refMap, revParse } from "./remote-fixtures";
 import { caseTest } from "./service-harness";
 import { callsFrom, refusalOf, register, remoteCalls, reviewed, reviewSync, sendSync, sync, TIMEOUT_MS, until, withSync, type SyncResult } from "./sync-harness";
@@ -158,5 +158,27 @@ describeGit("one-tag push (017 T016)", () => {
       expect(callsFrom(service).find(isPush)!.exit?.exitCode ?? null).toBeNull();
     });
     expect(stateOf(a)).toEqual(before);
+  }, TIMEOUT_MS);
+
+  // Spec FR-015: git-push(1) runs the pre-push hook (githooks(5)), so the tag push waits for the `sync` approval.
+  caseTest(TASK, "FR-015: the pre-push hook of a tag push runs only after sync approval and gets the tag line; before it the review refuses with TRUST_REQUIRED, contacts no remote, and the hook log stays empty", SHELL, async () => {
+    const a = own();
+    const log = `${a.h.root}/t016-pre-push.log`;
+    logHook(a, "pre-push", log);
+    const ref = "refs/tags/vA";
+    const before = stateOf(a);
+    await withSync("t016-hook", async (service) => {
+      const r = await register(service, a.repo);
+      const from = service.runner.calls.length;
+      expect(outcome(await reviewSync(service, r, payloadOf("vA", "origin")))).toEqual({ state: "failed", code: "TRUST_REQUIRED" });
+      expect(remoteCalls(service, from)).toEqual([]);
+      expect(a.h.read(log)).toBeNull();
+      expect(stateOf(a)).toEqual(before);
+      expect((await service.readTrust(r.repositoryId)).result!.approvalRequired.sync).toBe(true);
+      expect((await service.approveTrust(r.repositoryId)).state).toBe("succeeded");
+      expect(outcome(await sync(service, r, (await reviewed(service, r, payloadOf("vA", "origin"))).syncReviewToken))).toEqual(SUCCEEDED);
+    });
+    const tip = revParse(a.h, a.repo, ref);
+    expect(a.h.read(log)!.toString("utf8")).toBe(`${ref} ${tip} ${ref} ${"0".repeat(tip.length)}\nrun\n`);
   }, TIMEOUT_MS);
 });

@@ -12,17 +12,36 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{
+    ERROR_IO_PENDING, ERROR_SUCCESS, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree,
+    WAIT_OBJECT_0,
+};
+use windows::Win32::Security::Authentication::Identity::{GetUserNameExA, NameUserPrincipal};
+use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+use windows::Win32::Security::Cryptography::{
+    CRYPTPROTECTMEMORY_BLOCK_SIZE, CRYPTPROTECTMEMORY_CROSS_PROCESS, CryptProtectMemory,
+};
+use windows::Win32::Security::{
+    EqualSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
 use windows::Win32::Storage::FileSystem::{
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+    CreateFileA, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, GetDriveTypeW, GetFileVersionInfoSizeW,
+    GetFileVersionInfoW, OPEN_EXISTING, ReadFile, VS_FIXEDFILEINFO, VerQueryValueW, WriteFile,
+};
+use windows::Win32::System::IO::{
+    CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED,
 };
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::{
-    CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-    PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW, WaitForInputIdle,
-    WaitForSingleObject,
+    CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessW,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, PROCESS_CREATION_FLAGS,
+    PROCESS_INFORMATION, STARTUPINFOW, WaitForSingleObject,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR, w};
+use windows::Win32::System::WindowsProgramming::{
+    DRIVE_NO_ROOT_DIR, DRIVE_REMOTE, DRIVE_UNKNOWN, GetUserNameA,
+};
+use windows::core::{HSTRING, PCSTR, PCWSTR, PSTR, PWSTR, w};
 
 use crate::bootstrap::Identity;
 use crate::dialogs::{FileKind, Native};
@@ -80,6 +99,9 @@ pub enum Reason {
     Version,
     Exit,
     NotReady,
+    KeyUnreadable,
+    KeyFormat,
+    KeyNotLoaded,
 }
 
 impl Reason {
@@ -90,6 +112,9 @@ impl Reason {
             Reason::Version => "version",
             Reason::Exit => "exit",
             Reason::NotReady => "not-ready",
+            Reason::KeyUnreadable => "key-unreadable",
+            Reason::KeyFormat => "key-format",
+            Reason::KeyNotLoaded => "key-not-loaded",
         }
     }
 }
@@ -271,71 +296,470 @@ pub fn start_free(
     Ok(process)
 }
 
-/// The end of the readiness wait (contract Δ6 `pageant`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wait {
-    Ready,
-    Exit,
-    NotReady,
+/// PuTTY 0.85 sshpubk.c `MAX_KEY_FILE_SIZE`. `lf_load` refuses a larger key file.
+const KEY_FILE_BYTES: usize = 262_144 * 4 / 3 + 4096;
+
+/// PuTTY 0.85 sshpubk.c `MAX_KEY_BLOB_LINES`.
+const KEY_BLOB_LINES: usize = 262_144 / 48;
+
+/// PuTTY 0.85 pageant.h `AGENT_MAX_MSGLEN`. The named-pipe client refuses a longer length field (windows/agent-client.c).
+const AGENT_MESSAGE_BYTES: usize = 262_144;
+
+/// PuTTY 0.85 ssh.h.
+const SSH2_AGENTC_REQUEST_IDENTITIES: u8 = 11;
+const SSH2_AGENT_IDENTITIES_ANSWER: u8 = 12;
+
+/// One PPK line as PuTTY 0.85 sshpubk.c `read_body` reads it: the value ends at CR or LF.
+/// A second CR or LF directly after it belongs to the same line end. Returns the value and the rest.
+fn ppk_body(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let end = bytes.iter().position(|&b| b == b'\r' || b == b'\n')?;
+    let (value, rest) = bytes.split_at(end);
+    let rest = &rest[1..];
+    let rest = match rest.first() {
+        Some(b'\r' | b'\n') => &rest[1..],
+        _ => rest,
+    };
+    Some((value, rest))
 }
 
-/// `Ready` when the process exits with status 0, or when `WaitForInputIdle` returns 0 while the process runs.
-/// Another exit status, or an unreadable one, gives `Exit`. `limit` without either gives `NotReady`. The process keeps running.
-pub fn wait_ready(process: HANDLE, limit: Duration) -> Wait {
+/// One PPK header line as PuTTY 0.85 sshpubk.c `read_header` reads it: `<name>: `, then the `read_body` value.
+/// Returns the name, the value, and the rest.
+fn ppk_line(bytes: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
+    let colon = bytes.iter().position(|&b| b == b':')?;
+    let (name, rest) = bytes.split_at(colon);
+    // `read_header` takes at most 39 name bytes and no CR or LF.
+    if name.len() > 39 || name.iter().any(|&b| b == b'\r' || b == b'\n') {
+        return None;
+    }
+    let (value, rest) = ppk_body(rest.strip_prefix(b": ")?)?;
+    Some((name, value, rest))
+}
+
+/// The value of the header line `name`.
+fn ppk_field<'a>(bytes: &'a [u8], name: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
+    let (found, value, rest) = ppk_line(bytes)?;
+    (found == name).then_some((value, rest))
+}
+
+/// The key of a PPK file for Pageant (contract Δ6 `pageant`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PpkKey {
+    /// `[<key>]` for `Encryption: none`, `["--encrypted", <key>]` for `aes256-cbc`.
+    pub arguments: Vec<String>,
+    /// The `Public-Lines` blob, the form of each key in the agent identity list.
+    pub public_blob: Vec<u8>,
+}
+
+/// A drive-letter path on a drive that is not a network drive (`GetDriveTypeW`). Each other form can block an open.
+fn local_path(key: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = key.components().next() else {
+        return false;
+    };
+    let letter = match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter,
+        _ => return false,
+    };
+    let root = HSTRING::from(format!("{}:\\", letter as char));
+    // SAFETY: `root` lives for the call.
+    let kind = unsafe { GetDriveTypeW(&root) };
+    kind != DRIVE_REMOTE && kind != DRIVE_UNKNOWN && kind != DRIVE_NO_ROOT_DIR
+}
+
+/// Contract Δ6 `pageant`: the Pageant arguments and the public blob of `key`, from the PPK outer layer as PuTTY 0.85
+/// sshpubk.c `ppk_load_s` reads it (doc/pubkeyfmt.but). A path that is not a local regular file gives `key-unreadable`.
+/// Another file, or a form that PuTTY 0.85 refuses, gives `key-format`. Each other form of the same bytes also gives `key-format`.
+pub fn read_ppk(key: &Path) -> Result<PpkKey, Unavailable> {
+    use std::io::Read;
+    let refused = |reason| Unavailable::new(reason, Program::Pageant, key);
+    if !local_path(key) {
+        return Err(refused(Reason::KeyUnreadable));
+    }
+    let file = std::fs::File::open(key).map_err(|_| refused(Reason::KeyUnreadable))?;
+    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+        return Err(refused(Reason::KeyUnreadable));
+    }
+    let mut bytes = Vec::new();
+    file.take(KEY_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| refused(Reason::KeyUnreadable))?;
+    parse_ppk(&bytes, key).ok_or_else(|| refused(Reason::KeyFormat))
+}
+
+fn parse_ppk(bytes: &[u8], key: &Path) -> Option<PpkKey> {
+    use base64::Engine;
+    use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
+    if bytes.len() > KEY_FILE_BYTES {
+        return None;
+    }
+    let (name, _, rest) = ppk_line(bytes)?;
+    // `ppk_load_s` reads only the format versions 1, 2, and 3.
+    if !matches!(
+        name,
+        b"PuTTY-User-Key-File-1" | b"PuTTY-User-Key-File-2" | b"PuTTY-User-Key-File-3"
+    ) {
+        return None;
+    }
+    let (encryption, rest) = ppk_field(rest, b"Encryption")?;
+    let encrypted = match encryption {
+        b"none" => false,
+        b"aes256-cbc" => true,
+        _ => return None,
+    };
+    let (_, rest) = ppk_field(rest, b"Comment")?;
+    let (count, mut rest) = ppk_field(rest, b"Public-Lines")?;
+    // `userkey_parse_line_counter`: decimal digits only, below `MAX_KEY_BLOB_LINES`.
+    if count.is_empty() || !count.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let lines: usize = std::str::from_utf8(count).ok()?.parse().ok()?;
+    if lines >= KEY_BLOB_LINES {
+        return None;
+    }
+    // `read_blob`: each line holds at most 64 base64 characters, a multiple of 4, decoded one atom at a time.
+    let atoms = GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
+    );
+    let mut public_blob = Vec::new();
+    for _ in 0..lines {
+        let (line, next) = ppk_body(rest)?;
+        if line.len() % 4 != 0 || line.len() > 64 {
+            return None;
+        }
+        for atom in line.chunks(4) {
+            public_blob.extend(atoms.decode(atom).ok()?);
+        }
+        rest = next;
+    }
+    let path = key.to_string_lossy().into_owned();
+    Some(PpkKey {
+        arguments: if encrypted {
+            vec!["--encrypted".to_string(), path]
+        } else {
+            vec![path]
+        },
+        public_blob,
+    })
+}
+
+/// The name of the Pageant named pipe in the ANSI code page, without NUL (PuTTY 0.85 windows/utils/agent_named_pipe_name.c):
+/// `\\.\pipe\pageant.<user>.<hex SHA-256 of the SSH string of CryptProtectMemory("Pageant")>`.
+pub fn agent_pipe_name() -> Option<Vec<u8>> {
+    let mut name = b"\\\\.\\pipe\\pageant.".to_vec();
+    name.extend(user_name()?);
+    name.push(b'.');
+    // `capi_obfuscate_string`: "Pageant" and its NUL, padded with NULs to the protect block size.
+    let mut data = [0u8; CRYPTPROTECTMEMORY_BLOCK_SIZE as usize];
+    data[..7].copy_from_slice(b"Pageant");
+    // SAFETY: `data` holds the passed size. PuTTY ignores a failure of this call, so this code ignores it too.
+    let _ = unsafe {
+        CryptProtectMemory(
+            data.as_mut_ptr().cast(),
+            data.len() as u32,
+            CRYPTPROTECTMEMORY_CROSS_PROCESS,
+        )
+    };
+    let mut string = (data.len() as u32).to_be_bytes().to_vec();
+    string.extend_from_slice(&data);
+    name.extend(hex(&sha256(&string)).into_bytes());
+    Some(name)
+}
+
+/// PuTTY 0.85 windows/utils/get_username.c: the user principal name up to `@`, else the local user name, in the ANSI code page.
+fn user_name() -> Option<Vec<u8>> {
+    let text =
+        |buffer: &[u8]| -> Vec<u8> { buffer.iter().take_while(|&&b| b != 0).copied().collect() };
+    let mut size = 0u32;
+    // SAFETY: a null buffer with size 0 asks for the size.
+    let _ = unsafe { GetUserNameExA(NameUserPrincipal, None, &mut size) };
+    if size > 0 {
+        let mut buffer = vec![0u8; size as usize + 1];
+        // SAFETY: `buffer` holds `size` bytes and one more.
+        if unsafe {
+            GetUserNameExA(
+                NameUserPrincipal,
+                Some(PSTR(buffer.as_mut_ptr())),
+                &mut size,
+            )
+        } {
+            let name = text(&buffer);
+            return Some(
+                name.split(|&b| b == b'@')
+                    .next()
+                    .unwrap_or_default()
+                    .to_vec(),
+            );
+        }
+    }
+    // UNLEN + 1 (lmcons.h).
+    let mut buffer = vec![0u8; 257];
+    let mut size = buffer.len() as u32;
+    // SAFETY: `buffer` holds `size` bytes.
+    unsafe { GetUserNameA(Some(PSTR(buffer.as_mut_ptr())), &mut size) }.ok()?;
+    Some(text(&buffer))
+}
+
+/// The SID of the token user of this process, in its `TOKEN_USER` buffer.
+fn token_user() -> Option<Vec<u64>> {
+    let mut token = HANDLE::default();
+    // SAFETY: the pseudo handle needs no close. `token` receives an owned handle.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+    // SAFETY: `token` is a fresh handle that this function owns.
+    let token = unsafe { OwnedHandle::from_raw_handle(token.0) };
+    let mut size = 0u32;
+    // SAFETY: a null buffer with size 0 asks for the size.
+    let _ = unsafe {
+        GetTokenInformation(HANDLE(token.as_raw_handle()), TokenUser, None, 0, &mut size)
+    };
+    let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+    // SAFETY: `buffer` holds at least `size` bytes, aligned for `TOKEN_USER`.
+    unsafe {
+        GetTokenInformation(
+            HANDLE(token.as_raw_handle()),
+            TokenUser,
+            Some(buffer.as_mut_ptr().cast()),
+            size,
+            &mut size,
+        )
+    }
+    .ok()?;
+    Some(buffer)
+}
+
+/// PuTTY 0.85 windows/named-pipe-client.c `connect_to_named_pipe`: the pipe owner is the user of this process.
+fn owned_by_user(pipe: HANDLE) -> bool {
+    let Some(user) = token_user() else {
+        return false;
+    };
+    let mut owner = PSID::default();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `pipe` is open. On success, `descriptor` owns the memory that `owner` points into.
+    let status = unsafe {
+        GetSecurityInfo(
+            pipe,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            Some(&mut descriptor),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return false;
+    }
+    // SAFETY: `user` holds a `TOKEN_USER`, and `owner` points into `descriptor`, which lives until the free below.
+    let equal = unsafe { EqualSid((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid, owner) }.is_ok();
+    // SAFETY: GetSecurityInfo allocated `descriptor` with LocalAlloc.
+    unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+    equal
+}
+
+/// One overlapped transfer on `pipe` that ends by `deadline`. On a late end, the transfer is canceled before its buffer goes.
+fn transfer(
+    pipe: HANDLE,
+    deadline: Instant,
+    start: impl FnOnce(*mut OVERLAPPED) -> windows::core::Result<()>,
+) -> Option<u32> {
+    // SAFETY: the event is new and owned below.
+    let event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }.ok()?;
+    // SAFETY: CreateEventW returned a fresh handle.
+    let event = unsafe { OwnedHandle::from_raw_handle(event.0) };
+    let mut overlapped = OVERLAPPED {
+        hEvent: HANDLE(event.as_raw_handle()),
+        ..Default::default()
+    };
+    match start(&mut overlapped) {
+        Ok(()) => {}
+        Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {}
+        Err(_) => return None,
+    }
+    let left = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis();
+    let mut count = 0u32;
+    // SAFETY: `overlapped` and the caller's buffer live until the transfer ends here.
+    let done = unsafe {
+        GetOverlappedResultEx(
+            pipe,
+            &overlapped,
+            &mut count,
+            left.min(u32::MAX as u128 - 1) as u32,
+            false,
+        )
+    };
+    if done.is_ok() {
+        return Some(count);
+    }
+    // SAFETY: as above. The wait returns after the cancel, so the buffer is free again.
+    unsafe {
+        let _ = CancelIoEx(pipe, Some(&overlapped));
+        let _ = GetOverlappedResult(pipe, &overlapped, &mut count, true);
+    }
+    None
+}
+
+fn read_exact(pipe: HANDLE, deadline: Instant, buffer: &mut [u8]) -> Option<()> {
+    let mut done = 0;
+    while done < buffer.len() {
+        let part = &mut buffer[done..];
+        // SAFETY: `transfer` keeps `part` borrowed until the read ends.
+        let count = transfer(pipe, deadline, |overlapped| unsafe {
+            ReadFile(pipe, Some(part), None, Some(overlapped))
+        })?;
+        if count == 0 {
+            return None;
+        }
+        done += count as usize;
+    }
+    Some(())
+}
+
+/// The SSH agent identity list on the named pipe `pipe` (PuTTY 0.85 pageant.c `list_keys`), by `deadline`.
+/// `None`: no pipe owned by this user, no answer in time, or no well-formed `SSH2_AGENT_IDENTITIES_ANSWER`.
+pub fn agent_identities(pipe: &[u8], deadline: Instant) -> Option<Vec<Vec<u8>>> {
+    let mut name = pipe.to_vec();
+    name.push(0);
+    // SAFETY: `name` ends with NUL and lives for the call.
+    let handle = unsafe {
+        CreateFileA(
+            PCSTR(name.as_ptr()),
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED,
+            None,
+        )
+    }
+    .ok()?;
+    // SAFETY: CreateFileA returned a fresh handle.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle.0) };
+    let pipe = HANDLE(handle.as_raw_handle());
+    if !owned_by_user(pipe) {
+        return None;
+    }
+    let request = [0, 0, 0, 1, SSH2_AGENTC_REQUEST_IDENTITIES];
+    // SAFETY: `request` lives until the write ends.
+    let written = transfer(pipe, deadline, |overlapped| unsafe {
+        WriteFile(pipe, Some(&request), None, Some(overlapped))
+    })?;
+    if written as usize != request.len() {
+        return None;
+    }
+    let mut length = [0u8; 4];
+    read_exact(pipe, deadline, &mut length)?;
+    let length = u32::from_be_bytes(length) as usize;
+    if length > AGENT_MESSAGE_BYTES {
+        return None;
+    }
+    let mut message = vec![0u8; length];
+    read_exact(pipe, deadline, &mut message)?;
+    parse_identities(&message)
+}
+
+/// `SSH2_AGENT_IDENTITIES_ANSWER`: a count, then each key blob and comment as SSH strings, with nothing after them.
+fn parse_identities(message: &[u8]) -> Option<Vec<Vec<u8>>> {
+    fn take<'a>(bytes: &mut &'a [u8], count: usize) -> Option<&'a [u8]> {
+        let (head, rest) = bytes.split_at_checked(count)?;
+        *bytes = rest;
+        Some(head)
+    }
+    fn string<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
+        let length = u32::from_be_bytes(take(bytes, 4)?.try_into().ok()?) as usize;
+        take(bytes, length)
+    }
+    let mut rest = message;
+    if take(&mut rest, 1)? != [SSH2_AGENT_IDENTITIES_ANSWER] {
+        return None;
+    }
+    let count = u32::from_be_bytes(take(&mut rest, 4)?.try_into().ok()?);
+    let mut keys = Vec::new();
+    for _ in 0..count {
+        keys.push(string(&mut rest)?.to_vec());
+        string(&mut rest)?;
+    }
+    rest.is_empty().then_some(keys)
+}
+
+/// Contract Δ6 `pageant`: the wait for the key in the agent identity list, polled until `limit`.
+/// A non-zero or unreadable exit status gives `exit`. The blob in the list gives `Ok`. Exit status 0 and then a list
+/// without the blob gives `key-not-loaded`. Each other state at `limit` gives `not-ready`. The process keeps running.
+pub fn await_key(process: HANDLE, pipe: &[u8], blob: &[u8], limit: Duration) -> Result<(), Reason> {
     let deadline = Instant::now() + limit;
-    // SAFETY: the caller keeps `process` open for the call.
-    let running = || unsafe { WaitForSingleObject(process, 0) } == WAIT_TIMEOUT;
     loop {
-        // SAFETY: as above.
-        if unsafe { WaitForSingleObject(process, 0) } == WAIT_OBJECT_0 {
+        // SAFETY: the caller keeps `process` open for the call.
+        let exited = unsafe { WaitForSingleObject(process, 0) } == WAIT_OBJECT_0;
+        if exited {
             let mut code = 1u32;
             // SAFETY: as above, and `code` is a live local.
             let read = unsafe { GetExitCodeProcess(process, &mut code) }.is_ok();
-            return if read && code == 0 {
-                Wait::Ready
-            } else {
-                Wait::Exit
-            };
+            if !read || code != 0 {
+                return Err(Reason::Exit);
+            }
+        }
+        match agent_identities(pipe, deadline) {
+            Some(keys) if keys.iter().any(|key| key == blob) => return Ok(()),
+            Some(_) if exited => return Err(Reason::KeyNotLoaded),
+            _ => {}
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Wait::NotReady;
+            return Err(Reason::NotReady);
         }
-        let slice = left.min(SLICE).as_millis() as u32;
-        // SAFETY: as above. A process without a message queue gives `WAIT_FAILED` at once.
-        match unsafe { WaitForInputIdle(process, slice) } {
-            0 if running() => return Wait::Ready,
-            0 => {}
-            idle if idle == WAIT_TIMEOUT.0 => {}
+        if exited {
+            // The handle of an ended process stays signaled, so a wait on it returns at once.
+            std::thread::sleep(left.min(SLICE));
+        } else {
             // SAFETY: as above.
-            _ => {
-                let _ = unsafe { WaitForSingleObject(process, slice) };
-            }
+            let _ = unsafe { WaitForSingleObject(process, left.min(SLICE).as_millis() as u32) };
         }
     }
 }
 
-/// Contract Δ6 `pageant`: `pageant.exe --encrypted <key>` outside every Job, then the readiness wait.
+/// Starts `pageant.exe` with the arguments of `key` outside every Job. The caller owns the process handle.
+pub fn spawn_pageant(
+    path: &Path,
+    key: &PpkKey,
+    base: &[(OsString, OsString)],
+) -> Result<OwnedHandle, Unavailable> {
+    let folder = path.parent().unwrap_or(path);
+    start_free(
+        path,
+        &key.arguments,
+        base,
+        folder,
+        PROCESS_CREATION_FLAGS(0),
+    )
+    .map_err(|_| Unavailable::new(Reason::Unreadable, Program::Pageant, path))
+}
+
+/// Contract Δ6 `pageant`: the key read, the start, then the wait for the key in the agent identity list.
+/// The process keeps running when the handle closes, also after a refusal.
 pub fn start_pageant(
     plink: &Path,
     key: &Path,
     base: &[(OsString, OsString)],
     limit: Duration,
-) -> Result<(), Unavailable> {
+) -> Result<OwnedHandle, Unavailable> {
     let path = check_pageant(plink)?;
+    let ppk = read_ppk(key)?;
     let failed = |reason| Unavailable::new(reason, Program::Pageant, &path);
-    let arguments = [
-        "--encrypted".to_string(),
-        key.to_string_lossy().into_owned(),
-    ];
-    let folder = path.parent().unwrap_or(&path);
-    let process = start_free(&path, &arguments, base, folder, PROCESS_CREATION_FLAGS(0))
-        .map_err(|_| failed(Reason::Unreadable))?;
-    match wait_ready(HANDLE(process.as_raw_handle()), limit) {
-        Wait::Ready => Ok(()),
-        Wait::Exit => Err(failed(Reason::Exit)),
-        Wait::NotReady => Err(failed(Reason::NotReady)),
-    }
+    let pipe = agent_pipe_name().ok_or_else(|| failed(Reason::NotReady))?;
+    let process = spawn_pageant(&path, &ppk, base)?;
+    await_key(
+        HANDLE(process.as_raw_handle()),
+        &pipe,
+        &ppk.public_blob,
+        limit,
+    )
+    .map_err(|reason| match reason {
+        Reason::KeyNotLoaded => Unavailable::new(reason, Program::Pageant, key),
+        _ => failed(reason),
+    })?;
+    Ok(process)
 }
 
 /// The program, the arguments, and the environment of the connect terminal (contract Δ6 `terminal`).
@@ -544,16 +968,20 @@ pub(crate) mod tests {
 
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    /// The PuTTY folder of the host. Without it, the check prints the skip line of the capability `putty`.
+    /// Feature 003 tasks.md capability `putty`: `ARBARETO_TEST_PUTTY_DIR` holds `plink.exe`, `pageant.exe`, and `puttygen.exe`.
     pub(crate) fn installed() -> Option<PathBuf> {
-        let folder = PathBuf::from(std::env::var_os("ProgramFiles")?).join("PuTTY");
-        let found = ["plink.exe", "pageant.exe", "puttygen.exe"]
-            .iter()
-            .all(|name| folder.join(name).is_file());
-        if !found {
-            println!("\nSKIP putty: no PuTTY in %ProgramFiles%\\PuTTY (unverified)");
+        let folder = std::env::var_os("ARBARETO_TEST_PUTTY_DIR").map(PathBuf::from);
+        let found = folder.filter(|folder| {
+            ["plink.exe", "pageant.exe", "puttygen.exe"]
+                .iter()
+                .all(|name| folder.join(name).is_file())
+        });
+        if found.is_none() {
+            println!(
+                "\nSKIP putty: ARBARETO_TEST_PUTTY_DIR does not hold plink.exe, pageant.exe, and puttygen.exe (unverified)"
+            );
         }
-        found.then_some(folder)
+        found
     }
 
     /// Feature 003 plan.md P0.3: a case that starts plink, Pageant, or PuTTYgen runs only in Windows Sandbox.
@@ -723,24 +1151,6 @@ pub(crate) mod tests {
         .expect("start outside every Job")
     }
 
-    /// A copy of the test binary with the GUI subsystem. `WaitForInputIdle` fails for each console-subsystem process,
-    /// also with a message loop (observed with Windows PowerShell 5.1). PE format: `Subsystem` is at offset 68 of the optional header.
-    fn gui_test_exe(fixture: &Fixture) -> PathBuf {
-        let mut image = std::fs::read(test_exe()).expect("test binary");
-        let pe = u32::from_le_bytes(image[0x3c..0x40].try_into().expect("e_lfanew")) as usize;
-        assert_eq!(&image[pe..pe + 4], b"PE\0\0", "PE signature");
-        let subsystem = pe + 24 + 68;
-        assert_eq!(
-            u16::from_le_bytes([image[subsystem], image[subsystem + 1]]),
-            3,
-            "IMAGE_SUBSYSTEM_WINDOWS_CUI"
-        );
-        image[subsystem..subsystem + 2].copy_from_slice(&2u16.to_le_bytes());
-        let path = fixture.path("gui-probe.exe");
-        std::fs::write(&path, image).expect("GUI copy");
-        path
-    }
-
     fn raw(process: &OwnedHandle) -> HANDLE {
         HANDLE(process.as_raw_handle())
     }
@@ -755,49 +1165,390 @@ pub(crate) mod tests {
         let _ = unsafe { TerminateProcess(raw(process), 1) };
     }
 
-    /// The probe GUI child stands in for a new Pageant agent. The case with real Pageant runs only in Windows Sandbox.
+    /// An SSH string (RFC 4251 section 5).
+    fn ssh_string(data: &[u8]) -> Vec<u8> {
+        let mut out = (data.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(data);
+        out
+    }
+
+    /// An `SSH2_AGENT_IDENTITIES_ANSWER` message with its length.
+    fn identities(keys: &[&[u8]]) -> Vec<u8> {
+        let mut body = vec![12];
+        body.extend((keys.len() as u32).to_be_bytes());
+        for key in keys {
+            body.extend(ssh_string(key));
+            body.extend(ssh_string(b"comment"));
+        }
+        let mut message = (body.len() as u32).to_be_bytes().to_vec();
+        message.extend(body);
+        message
+    }
+
+    /// A fake SSH agent on a named pipe of this test user. Each connection gets `answer` after the 5 request bytes.
+    /// `None` keeps the connection open with no answer. Drop ends the server thread.
+    struct FakeAgent {
+        name: Vec<u8>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        connections: std::sync::Arc<std::sync::atomic::AtomicU32>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl FakeAgent {
+        fn start(answer: Option<Vec<u8>>) -> FakeAgent {
+            use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+            use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+            use windows::Win32::System::Pipes::{
+                ConnectNamedPipe, CreateNamedPipeA, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
+                PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+            };
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let name = format!(
+                r"\\.\pipe\arbareto-test-agent-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::SeqCst)
+            )
+            .into_bytes();
+            let stop = std::sync::Arc::new(AtomicBool::new(false));
+            let connections = std::sync::Arc::new(AtomicU32::new(0));
+            let (server_name, server_stop, server_connections) =
+                (name.clone(), stop.clone(), connections.clone());
+            let (ready_send, ready) = std::sync::mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                use windows::Win32::Security::{
+                    InitializeSecurityDescriptor, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
+                    SetSecurityDescriptorOwner,
+                };
+                use windows::Win32::System::SystemServices::SECURITY_DESCRIPTOR_REVISION;
+                let mut text = server_name;
+                text.push(0);
+                // An elevated token owns new objects through BUILTIN\Administrators. Pageant sets the user SID as owner (PuTTY 0.85 windows/utils/security.c).
+                let user = token_user().expect("token user");
+                let mut descriptor = SECURITY_DESCRIPTOR::default();
+                let pointer =
+                    PSECURITY_DESCRIPTOR((&mut descriptor as *mut SECURITY_DESCRIPTOR).cast());
+                // SAFETY: `descriptor` and `user` live until the thread ends. `user` holds a `TOKEN_USER`.
+                unsafe {
+                    InitializeSecurityDescriptor(pointer, SECURITY_DESCRIPTOR_REVISION)
+                        .expect("descriptor");
+                    SetSecurityDescriptorOwner(
+                        pointer,
+                        Some((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid),
+                        false,
+                    )
+                    .expect("owner");
+                }
+                let attributes = SECURITY_ATTRIBUTES {
+                    nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+                    lpSecurityDescriptor: pointer.0,
+                    bInheritHandle: false.into(),
+                };
+                loop {
+                    let pipe = unsafe {
+                        CreateNamedPipeA(
+                            PCSTR(text.as_ptr()),
+                            PIPE_ACCESS_DUPLEX,
+                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                            PIPE_UNLIMITED_INSTANCES,
+                            4096,
+                            4096,
+                            0,
+                            Some(&attributes),
+                        )
+                    }
+                    .expect("CreateNamedPipeA");
+                    let pipe = unsafe { OwnedHandle::from_raw_handle(pipe.0) };
+                    let _ = ready_send.send(());
+                    let _ = unsafe { ConnectNamedPipe(raw(&pipe), None) };
+                    if server_stop.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    server_connections.fetch_add(1, Ordering::SeqCst);
+                    let mut request = [0u8; 5];
+                    let mut count = 0u32;
+                    let _ =
+                        unsafe { ReadFile(raw(&pipe), Some(&mut request), Some(&mut count), None) };
+                    if let Some(answer) = &answer {
+                        let _ = unsafe { WriteFile(raw(&pipe), Some(answer), None, None) };
+                    }
+                    // The read ends when the client closes its handle.
+                    let mut rest = [0u8; 1];
+                    let _ = unsafe { ReadFile(raw(&pipe), Some(&mut rest), None, None) };
+                }
+            });
+            ready.recv().expect("pipe instance");
+            FakeAgent {
+                name,
+                stop,
+                connections,
+                thread: Some(thread),
+            }
+        }
+    }
+
+    impl Drop for FakeAgent {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            let mut text = self.name.clone();
+            text.push(0);
+            let _ = unsafe {
+                CreateFileA(
+                    PCSTR(text.as_ptr()),
+                    (GENERIC_READ | GENERIC_WRITE).0,
+                    FILE_SHARE_NONE,
+                    None,
+                    OPEN_EXISTING,
+                    Default::default(),
+                    None,
+                )
+            }
+            .map(|handle| unsafe { OwnedHandle::from_raw_handle(handle.0) });
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    const BLOB: &[u8] = b"\0\0\0\x0bssh-ed25519\0\0\0\x20abcdefghijklmnopqrstuvwxyz012345";
+
     #[test]
-    fn the_wait_gives_ready_at_exit_status_0_or_at_input_idle_and_exit_or_not_ready_otherwise() {
-        let fixture = Fixture::new();
+    fn the_key_wait_needs_the_blob_in_the_agent_list_and_bounds_each_other_state() {
         let jobs = Supervisor::start().expect("supervisor");
         jobs.open("op-free").expect("open");
         let job = jobs.job_handle("op-free").expect("Job");
-        let gui = free_child(&gui_test_exe(&fixture), &["gui", "20000"]);
-        assert!(!in_job(&gui, job), "outside the operation Job");
+        let running = free_child(&test_exe(), &["sleep", "20000"]);
+        assert!(!in_job(&running, job), "outside the operation Job");
+        let short = Duration::from_millis(700);
+        let listed = FakeAgent::start(Some(identities(&[b"other", BLOB])));
         assert_eq!(
-            wait_ready(raw(&gui), Duration::from_secs(10)),
-            Wait::Ready,
-            "idle"
+            await_key(raw(&running), &listed.name, BLOB, PAGEANT_READY),
+            Ok(())
         );
+        let exited = free_child(&test_exe(), &["emit", "", "0"]);
+        let absent = FakeAgent::start(Some(identities(&[b"other"])));
         assert_eq!(
-            unsafe { WaitForSingleObject(raw(&gui), 0) },
-            WAIT_TIMEOUT,
-            "the agent keeps running"
+            await_key(raw(&exited), &absent.name, BLOB, PAGEANT_READY),
+            Err(Reason::KeyNotLoaded),
+            "exit status 0 and a list without the key"
         );
-        end(&gui);
-        for (code, ready) in [("0", Wait::Ready), ("3", Wait::Exit)] {
-            let child = free_child(&test_exe(), &["emit", "", code]);
-            assert_eq!(
-                wait_ready(raw(&child), Duration::from_secs(10)),
-                ready,
-                "exit {code}"
-            );
-        }
-        // A console child has no message queue, so only the limit ends the wait.
-        let console = free_child(&test_exe(), &["sleep", "20000"]);
+        // A running Pageant can still add the key, so a list without it waits for the limit.
         let start = Instant::now();
         assert_eq!(
-            wait_ready(raw(&console), Duration::from_millis(700)),
-            Wait::NotReady
+            await_key(raw(&running), &absent.name, BLOB, short),
+            Err(Reason::NotReady)
         );
-        assert!(start.elapsed() >= Duration::from_millis(700));
-        end(&console);
+        assert!(start.elapsed() >= short);
+        let silent = FakeAgent::start(None);
+        let start = Instant::now();
+        assert_eq!(
+            await_key(raw(&running), &silent.name, BLOB, short),
+            Err(Reason::NotReady)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the read ends at the limit"
+        );
+        // After an exit, each attempt waits one SLICE: at most limit / SLICE full waits, one partial wait, and one attempt more.
+        let malformed = FakeAgent::start(Some(vec![0, 0, 0, 1, 99]));
+        assert_eq!(
+            await_key(raw(&exited), &malformed.name, BLOB, short),
+            Err(Reason::NotReady)
+        );
+        let bound = (short.as_millis() / SLICE.as_millis()) as u32 + 2;
+        let seen = malformed
+            .connections
+            .load(std::sync::atomic::Ordering::SeqCst);
+        assert!(seen <= bound, "{seen} connections, bound {bound}");
+        // windows/agent-client.c: a length field up to `AGENT_MAX_MSGLEN` is read, and a longer one is refused.
+        let fixed = 1 + 4 + (4 + BLOB.len() + 4 + 7) + (4 + 4 + 7);
+        let padding = vec![0u8; AGENT_MESSAGE_BYTES - fixed];
+        let largest = FakeAgent::start(Some(identities(&[BLOB, &padding])));
+        assert_eq!(
+            u32::from_be_bytes(identities(&[BLOB, &padding])[..4].try_into().unwrap()) as usize,
+            AGENT_MESSAGE_BYTES
+        );
+        assert_eq!(
+            await_key(raw(&running), &largest.name, BLOB, PAGEANT_READY),
+            Ok(())
+        );
+        let padding = vec![0u8; AGENT_MESSAGE_BYTES - fixed + 1];
+        let large = FakeAgent::start(Some(identities(&[BLOB, &padding])));
+        assert_eq!(
+            await_key(raw(&exited), &large.name, BLOB, short),
+            Err(Reason::NotReady)
+        );
+        let missing = b"\\\\.\\pipe\\arbareto-test-agent-none".to_vec();
+        assert_eq!(
+            await_key(raw(&running), &missing, BLOB, short),
+            Err(Reason::NotReady)
+        );
+        let failed = free_child(&test_exe(), &["emit", "", "3"]);
+        assert_eq!(
+            unsafe { WaitForSingleObject(raw(&failed), 10_000) },
+            WAIT_OBJECT_0
+        );
+        assert_eq!(
+            await_key(raw(&failed), &listed.name, BLOB, short),
+            Err(Reason::Exit)
+        );
+        end(&running);
         jobs.close_all();
         jobs.shutdown();
     }
 
     #[test]
-    fn a_real_pageant_starts_outside_every_job_and_an_unreadable_key_gives_exit() {
+    fn the_agent_pipe_name_follows_putty_agent_named_pipe_name() {
+        let name = agent_pipe_name().expect("pipe name");
+        let text = String::from_utf8(name).expect("ASCII user name on the test host");
+        let rest = text.strip_prefix(r"\\.\pipe\pageant.").expect("prefix");
+        let (user, digest) = rest.rsplit_once('.').expect("two parts");
+        assert!(!user.is_empty() && !user.contains('@'), "{user}");
+        assert_eq!(digest.len(), 64);
+        assert!(
+            digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+        assert_eq!(
+            agent_pipe_name().map(String::from_utf8),
+            Some(Ok(text)),
+            "stable"
+        );
+    }
+
+    /// RFC 8032 section 7.1 test 1 public key: a valid Ed25519 point.
+    const ED25519_PUBLIC: [u8; 32] = [
+        0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07,
+        0x3a, 0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07,
+        0x51, 0x1a,
+    ];
+
+    /// A PPK version 2 file of the RFC 8032 public key with `encryption` and a MAC of zeros, which never matches.
+    fn ppk_text(encryption: &str) -> (String, Vec<u8>) {
+        use base64::Engine;
+        let mut blob = ssh_string(b"ssh-ed25519");
+        blob.extend(ssh_string(&ED25519_PUBLIC));
+        let text = base64::engine::general_purpose::STANDARD.encode(&blob);
+        let private = base64::engine::general_purpose::STANDARD.encode(ssh_string(&[7u8; 32]));
+        let (first, second) = text.split_at(64);
+        let file = format!(
+            "PuTTY-User-Key-File-2: ssh-ed25519\nEncryption: {encryption}\nComment: c\nPublic-Lines: 2\n{first}\n{second}\nPrivate-Lines: 1\n{private}\nPrivate-MAC: {}\n",
+            "0".repeat(40)
+        );
+        (file, blob)
+    }
+
+    #[test]
+    fn the_ppk_header_decides_encrypted_and_another_file_is_refused_with_the_key_path() {
+        let fixture = Fixture::new();
+        let refusal = |reason: &str, key: &Path| {
+            Err(json!({ "reason": reason, "program": "pageant", "path": key }))
+        };
+        let read = |key: &Path| read_ppk(key).map_err(|refusal| refusal.result());
+        let missing = fixture.path("missing.ppk");
+        assert_eq!(read(&missing), refusal("key-unreadable", &missing));
+        let folder = fixture.path("folder.ppk");
+        std::fs::create_dir(&folder).expect("folder");
+        assert_eq!(read(&folder), refusal("key-unreadable", &folder));
+        let device = fixture.path("NUL");
+        assert_eq!(
+            read(&device),
+            refusal("key-unreadable", &device),
+            "a device, not a file"
+        );
+        let key = |name: &str, text: &str| {
+            let path = fixture.path(name);
+            std::fs::write(&path, text).expect("key file");
+            path
+        };
+        let (plain_text, blob) = ppk_text("none");
+        let plain = key("plain.ppk", &plain_text);
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        assert_eq!(
+            read_ppk(&plain),
+            Ok(PpkKey {
+                arguments: vec![text(&plain)],
+                public_blob: blob.clone()
+            })
+        );
+        let unc = PathBuf::from(format!(r"\\.\{}", text(&plain).replace('/', r"\")));
+        assert_eq!(
+            read(&unc),
+            refusal("key-unreadable", &unc),
+            "a device namespace path"
+        );
+        let crlf = key("crlf.ppk", &plain_text.replace('\n', "\r\n"));
+        assert_eq!(read_ppk(&crlf).map(|k| k.public_blob), Ok(blob.clone()));
+        let cr = key("cr.ppk", &plain_text.replace('\n', "\r"));
+        assert_eq!(read_ppk(&cr).map(|k| k.public_blob), Ok(blob.clone()));
+        let sealed = key("sealed.ppk", &ppk_text("aes256-cbc").0);
+        assert_eq!(
+            read_ppk(&sealed).map(|k| k.arguments),
+            Ok(vec!["--encrypted".to_string(), text(&sealed)])
+        );
+        let v3 = key("v3.ppk", &plain_text.replace("File-2:", "File-3:"));
+        assert!(read_ppk(&v3).is_ok());
+        let long_name = format!("{}: x\n", "N".repeat(39));
+        for (name, content) in [
+            (
+                "openssh",
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n".to_string(),
+            ),
+            ("empty", String::new()),
+            ("bom", format!("\u{feff}{plain_text}")),
+            ("version-4", plain_text.replace("File-2:", "File-4:")),
+            ("version-0", plain_text.replace("File-2:", "File-0:")),
+            (
+                "aes128",
+                plain_text.replace("Encryption: none", "Encryption: aes128-ctr"),
+            ),
+            ("no-space", plain_text.replace("File-2: ", "File-2:")),
+            (
+                "no-encryption",
+                plain_text.replace("Encryption: none", "Cipher: none"),
+            ),
+            ("no-comment", plain_text.replace("Comment: c\n", "")),
+            (
+                "short-blob",
+                plain_text.replace("Public-Lines: 2", "Public-Lines: 3"),
+            ),
+            (
+                "bad-count",
+                plain_text.replace("Public-Lines: 2", "Public-Lines: +2"),
+            ),
+            (
+                "bad-base64",
+                plain_text.replace("Public-Lines: 2\n", "Public-Lines: 2\n!"),
+            ),
+            ("40-byte-name", format!("{}0: x\n", "N".repeat(39))),
+            ("39-byte-name", long_name),
+            (
+                "too-large",
+                format!("{plain_text}{}", "x".repeat(KEY_FILE_BYTES)),
+            ),
+        ] {
+            let path = key(name, &content);
+            assert_eq!(read(&path), refusal("key-format", &path), "{name}");
+        }
+        // `read_body`: a blank line after a value belongs to the same line end.
+        let blank = key(
+            "blank.ppk",
+            &plain_text.replace("Encryption: none\n", "Encryption: none\n\n"),
+        );
+        assert_eq!(read_ppk(&blank).map(|k| k.public_blob), Ok(blob));
+        // The 39-byte name passes the name rule and fails only at the version.
+        assert_eq!(
+            ppk_line(format!("{}: x\n", "N".repeat(39)).as_bytes()).map(|l| l.0.len()),
+            Some(39)
+        );
+        assert_eq!(
+            ppk_line(format!("{}: x\n", "N".repeat(40)).as_bytes()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_real_pageant_lists_an_encrypted_key_and_a_key_with_a_bad_mac_never_gives_ready() {
         if !sandbox() {
             return;
         }
@@ -806,13 +1557,41 @@ pub(crate) mod tests {
         };
         let fixture = Fixture::new();
         let environment: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-        let started = start_pageant(
-            &folder.join("plink.exe"),
-            &fixture.path("missing.ppk"),
-            &environment,
-            PAGEANT_READY,
+        let plink = folder.join("plink.exe");
+        let pageant = folder.join("pageant.exe");
+        let missing = fixture.path("missing.ppk");
+        assert_eq!(
+            start_pageant(&plink, &missing, &environment, PAGEANT_READY)
+                .err()
+                .map(|refusal| refusal.result()),
+            Some(json!({ "reason": "key-unreadable", "program": "pageant", "path": missing }))
         );
-        assert_eq!(started.map_err(|refusal| refusal.reason), Err(Reason::Exit));
+        let pipe = agent_pipe_name().expect("pipe name");
+        // PuTTY 0.85 sshpubk.c `ppk_load_s` checks the MAC of a cleartext key. Pageant shows a box and adds nothing.
+        let broken = fixture.path("bad-mac.ppk");
+        std::fs::write(&broken, ppk_text("none").0).expect("key file");
+        let ppk = read_ppk(&broken).expect("PPK form");
+        let agent = spawn_pageant(&pageant, &ppk, &environment).expect("start");
+        let start = Instant::now();
+        let waited = await_key(raw(&agent), &pipe, &ppk.public_blob, PAGEANT_READY);
+        println!(
+            "OBSERVATION bad MAC: {waited:?} after {:?}",
+            start.elapsed()
+        );
+        assert_eq!(waited, Err(Reason::NotReady));
+        end(&agent);
+        let _ = unsafe { WaitForSingleObject(raw(&agent), 10_000) };
+        // pageant.c `EXT_ADD_PPK` reads only the public part of an encrypted key, and `list_keys` lists it.
+        let sealed = fixture.path("sealed.ppk");
+        std::fs::write(&sealed, ppk_text("aes256-cbc").0).expect("key file");
+        let agent = start_pageant(&plink, &sealed, &environment, PAGEANT_READY)
+            .expect("the encrypted key is in the agent list");
+        assert_eq!(
+            unsafe { WaitForSingleObject(raw(&agent), 0) },
+            WAIT_TIMEOUT,
+            "Pageant keeps running"
+        );
+        end(&agent);
     }
 
     // ---- Connect in a terminal (contract Δ6 `terminal`) ----

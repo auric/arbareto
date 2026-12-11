@@ -9,6 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, wr
 import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../../src/contracts/limits";
+import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { sha256, workingFileDigests } from "./git-oracle";
@@ -240,6 +241,77 @@ async function injected(service: Service, match: (call: { arguments: readonly st
   }
   return hits;
 }
+
+// ---- T102: the plan.md D4 read wave keeps the refusal order ----
+
+type Call = { arguments: readonly string[] };
+const argv = (c: Call) => c.arguments.join("\0");
+// Plan.md D4 step 6 listing (`resetCandidatesArgs`) and step 7 value read (`stashValueArgs`).
+const isListing = (c: Call) => argv(c).includes("diff-index\0-R\0-z");
+const isValueRead = (c: Call) => argv(c) === ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs", "rev-parse", "--verify", "-q", "refs/stash"].join("\0");
+const lockPath = (repo: string) => gitText(repo, ["rev-parse", "--path-format=absolute", "--git-path", "refs/stash.lock"]).trimEnd();
+const locked = (repo: string) => ({ state: "failed", code: "LOCKED", result: { path: lockPath(repo), remedy: { text: LOCKED_REMEDY } } });
+
+// The review refuses with `expected` while each call that `failing` accepts exits 128. Each such call starts no process.
+async function refusesWith(service: Service, r: RegistrationResult, repo: string, name: string, payload: object, expected: object, failing: (c: Call) => boolean): Promise<(number | null | undefined)[]> {
+  const from = service.runner.calls.length;
+  service.runner.inject.exit = (c) => (failing(c) ? 128 : undefined);
+  try {
+    await refusesAll(service, r, repo, name, [[payload, expected]]);
+  } finally {
+    service.runner.inject.exit = undefined;
+  }
+  return service.runner.calls.slice(from).filter(failing).map((c) => c.exit?.exitCode);
+}
+
+describe("the stash-push read wave (T102, plan.md D4)", () => {
+  caseTest("T102", "plan.md D4 and D12: refs/stash.lock plus an unmerged entry gives LOCKED; every byte stays", SHELL, () =>
+    withService({ name: "t102-lock-conflicted" }, async (service) => {
+      const repo = stashed("t102-lock-conflicted", ["older"]);
+      unmerge(repo);
+      writeFileSync(lockPath(repo), "");
+      await refusesAll(service, await approved(service, repo), repo, "lock-conflicted", [[PUSH(), locked(repo)]]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T102", "plan.md D4: refs/stash.lock on an unborn HEAD gives LOCKED and starts no step 6 listing; every byte stays", SHELL, () =>
+    withService({ name: "t102-lock-unborn" }, async (service) => {
+      const repo = join(fixtureDir(`t102-lock-unborn-${++builds}`), "repo");
+      mkdirSync(repo, { recursive: true });
+      git(repo, ["init", "-q", "-b", "main"]);
+      write(repo, "u.txt", "u\n");
+      writeFileSync(lockPath(repo), "");
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      await refusesAll(service, r, repo, "lock-unborn", [[PUSH({ includeUntracked: true }), locked(repo)]]);
+      expect(service.runner.calls.slice(from).filter(isListing).length).toBe(0);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D15 control mutation 59 (check the step 7 result before step 3) turns this case red.
+  caseTest("T102", "plan.md D4: an unmerged entry plus exit 128 of rev-parse --verify -q refs/stash gives CONFLICTED; the value read was requested; every byte stays", SHELL, () =>
+    withService({ name: "t102-conflicted-value" }, async (service) => {
+      const repo = stashed("t102-conflicted-value", ["older"]);
+      unmerge(repo);
+      const r = await approved(service, repo);
+      expect(await refusesWith(service, r, repo, "conflicted-value", PUSH(), conflictedIndex, isValueRead)).toEqual([128]);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Research.md R9: on Windows the 8 KiB `MergeMessage` bound refuses before `message-size`, so `nothing-staged` stands for a refusal before step 6.
+  caseTest("T102", "plan.md D4: nothing-staged plus exit 128 of the step 6 listing gives nothing-staged; the listing was requested; every byte stays", SHELL, () =>
+    withService({ name: "t102-staged-listing" }, async (service) => {
+      const repo = stashed("t102-staged-listing", ["older"]);
+      write(repo, "f.txt", "local\n");
+      const r = await approved(service, repo);
+      expect(await refusesWith(service, r, repo, "staged-listing", PUSH({ staged: true }), unavailable("nothing-staged"), isListing)).toEqual([128]);
+    }),
+    TIMEOUT_MS,
+  );
+});
 
 describe("read bounds of the plan.md D6 review (T044, WP5 gap 2)", () => {
   // Plan.md D6 step 3: each listing is bounded by STATUS_LISTING_BYTES and STATUS_LISTING_RECORDS, else `limit`. The record bound counts NUL-ended fields.

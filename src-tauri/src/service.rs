@@ -20,7 +20,7 @@ use crate::env_sanitize::sanitize;
 use crate::file_facts::{is_component, is_wsl_path};
 use crate::framing::{FrameError, read_frame, write_frame};
 use crate::ipc::{
-    Ended, FrameSink, Ipc, MAIN_WINDOW, NativeFirst, Prepared, ToRenderer, renderer_message,
+    Ended, FrameSink, Ipc, MAIN_WINDOW, NativeFirst, Prepared, ToRenderer, renderer_frame,
 };
 use crate::jobs::{Job, Supervisor};
 use crate::lifecycle::{self, Action, Event, Host};
@@ -368,25 +368,18 @@ impl Service {
 
     /// Multiplexes the frame kinds of contract §1. No `process`, `mutation`, `trust`, or `handshake` frame reaches the renderer.
     fn route(self: &Arc<Self>, body: &str, handshake: &mpsc::Sender<Option<String>>) {
-        match renderer_message(body) {
-            Some(ToRenderer::Response(response)) => return self.ipc.deliver(response),
-            Some(ToRenderer::Progress(progress)) => {
+        match routed(body) {
+            Some(Routed::Renderer(ToRenderer::Response(response))) => self.ipc.deliver(response),
+            Some(Routed::Renderer(ToRenderer::Progress(progress))) => {
                 let _ = self.app.emit_to(MAIN_WINDOW, PROGRESS_EVENT, progress);
-                return;
             }
-            None => {}
-        }
-        let Some(frame) = decode_strict(body) else {
-            return;
-        };
-        match frame.get("kind").and_then(Value::as_str) {
-            Some("process") => self.requests.handle(body),
-            Some("handshake") => {
+            Some(Routed::Process(frame)) => self.requests.handle_frame(&frame),
+            Some(Routed::Handshake(frame)) => {
                 let _ = handshake.send(session_id(&frame));
             }
-            Some("mutation") => self.mutation(&frame),
-            Some("trust") => self.trust(&frame),
-            _ => {}
+            Some(Routed::Mutation(frame)) => self.mutation(&frame),
+            Some(Routed::Trust(frame)) => self.trust(&frame),
+            None => {}
         }
     }
 
@@ -1408,6 +1401,28 @@ fn write(stdin: &Mutex<Option<File>>, body: &str) -> bool {
         *stdin = None;
     }
     written
+}
+
+/// A service frame body after one strict decode, by its contract §1 kind.
+#[derive(Debug, PartialEq)]
+enum Routed {
+    Renderer(ToRenderer),
+    Process(Value),
+    Handshake(Value),
+    Mutation(Value),
+    Trust(Value),
+}
+
+fn routed(body: &str) -> Option<Routed> {
+    let frame = decode_strict(body)?;
+    match frame.get("kind").and_then(Value::as_str) {
+        Some("public") => renderer_frame(frame).map(Routed::Renderer),
+        Some("process") => Some(Routed::Process(frame)),
+        Some("handshake") => Some(Routed::Handshake(frame)),
+        Some("mutation") => Some(Routed::Mutation(frame)),
+        Some("trust") => Some(Routed::Trust(frame)),
+        _ => None,
+    }
 }
 
 /// The reply `{"kind":"handshake","handshake":{"sessionId":"<ID>"}}`. A failure reply gives `None`.
@@ -3333,5 +3348,64 @@ mod tests {
             Err(Ended::Rejected("INVALID_REQUEST"))
         );
         assert!(native.calls().is_empty());
+    }
+
+    /// The routing before the single decode: the renderer check, the kind match, and `handle` each decoded the body.
+    fn routed_by_three_decodes(body: &str) -> Option<Routed> {
+        if let Some(message) = crate::ipc::renderer_message(body) {
+            return Some(Routed::Renderer(message));
+        }
+        let frame = decode_strict(body)?;
+        match frame.get("kind").and_then(Value::as_str) {
+            Some("process") => decode_strict(body).map(Routed::Process),
+            Some("handshake") => Some(Routed::Handshake(frame)),
+            Some("mutation") => Some(Routed::Mutation(frame)),
+            Some("trust") => Some(Routed::Trust(frame)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn one_strict_decode_routes_each_frame_like_three_decodes() {
+        let response = json!({ "requestId": CALL, "state": "succeeded", "result": {} });
+        let progress = json!({ "requestId": CALL, "operationId": CALL, "state": "running", "counters": {}, "stalled": false });
+        let output = json!({ "kind": "process", "process": { "type": "output", "callId": CALL, "stream": "stdout", "data": "YQ==" } });
+        let mut frames = vec![
+            json!({ "kind": "public", "response": response }).to_string(),
+            json!({ "kind": "public", "progress": progress }).to_string(),
+            json!({ "kind": "public", "progress": { "requestId": CALL } }).to_string(),
+            json!({ "kind": "public", "response": response, "extra": 1 }).to_string(),
+            json!({ "kind": "public", "response": [] }).to_string(),
+            output.to_string(),
+            json!({ "kind": "handshake", "handshake": { "sessionId": CALL } }).to_string(),
+            json!({ "kind": "mutation", "mutation": { "type": "started", "callId": CALL, "markerId": CALL } }).to_string(),
+            json!({ "kind": "trust", "trust": { "type": "revoke", "callId": CALL, "endedProcesses": 0 } }).to_string(),
+            json!({ "kind": "other" }).to_string(),
+            "[1,2]".to_string(),
+            "not JSON".to_string(),
+            r#"{"kind":"process","kind":"process"}"#.to_string(),
+            format!("{output} x"),
+            format!("{}{}", "[".repeat(17), "]".repeat(17)),
+            r#"{"kind":"process","process":{"type":"run","callId":"\ud800"}}"#.to_string(),
+            r#"{"kind":"\udc00x","process":{}}"#.to_string(),
+            r#"{"kind":"public","progress":{"requestId":"\ud800A"}}"#.to_string(),
+            r#"{"\ud800":"process"}"#.to_string(),
+        ];
+        frames.push(format!(r#"{{"kind":"public","response":{{"text":"\ud800","requestId":"{CALL}"}}}}"#));
+        for frame in &frames {
+            assert_eq!(routed(frame), routed_by_three_decodes(frame), "{frame}");
+        }
+        assert_eq!(
+            routed(r#"{"kind":"process","process":{"type":"run","callId":"\ud800"}}"#),
+            Some(Routed::Process(json!({ "kind": "process", "process": { "type": "run", "callId": null } }))),
+            "a lone surrogate decodes to null"
+        );
+        assert_eq!(
+            routed(&frames[19]),
+            Some(Routed::Renderer(ToRenderer::Response(json!({ "text": null, "requestId": CALL }))))
+        );
+        for refused in [2, 3, 4, 9, 10, 11, 12, 13, 14, 16, 17, 18] {
+            assert_eq!(routed(&frames[refused]), None, "{}", frames[refused]);
+        }
     }
 }

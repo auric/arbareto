@@ -22,9 +22,9 @@
     "test:all": "bun tests/run.ts full",
     "test:fast": "bun tests/run.ts fast",
     "dev": "bun run build:frontend && bun run build:service && cargo tauri dev --no-dev-server",
-    "package": "cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked && rustc --version && cargo --version && cargo tauri --version && bun --version && \"$LOCALAPPDATA/tauri/NSIS/makensis.exe\" -VERSION",
+    "package": "cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked && rustc --version && cargo --version && cargo tauri --version && bun --version && \"$LOCALAPPDATA/tauri/NSIS-3.13/makensis.exe\" -VERSION",
     "package:preview:exes": "ARBARETO_RELEASE_CHANNEL=preview cargo tauri build --no-bundle --target x86_64-pc-windows-msvc --config src-tauri/tauri.preview.conf.json -- --locked && rustc --version && cargo --version && cargo tauri --version && bun --version",
-    "package:preview:bundle": "ARBARETO_RELEASE_CHANNEL=preview cargo tauri bundle --bundles nsis --no-binary-patching --target x86_64-pc-windows-msvc --config src-tauri/tauri.preview.conf.json && rustc --version && cargo --version && cargo tauri --version && bun --version && \"$LOCALAPPDATA/tauri/NSIS/makensis.exe\" -VERSION"
+    "package:preview:bundle": "ARBARETO_RELEASE_CHANNEL=preview cargo tauri bundle --bundles nsis --no-binary-patching --target x86_64-pc-windows-msvc --config src-tauri/tauri.preview.conf.json && rustc --version && cargo --version && cargo tauri --version && bun --version && \"$LOCALAPPDATA/tauri/NSIS-3.13/makensis.exe\" -VERSION"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -33,7 +33,7 @@
     "@pierre/diffs": "^1.5.1",
     "@shikijs/transformers": "^4.6.1",
     "@tanstack/react-virtual": "^3.14.33",
-    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/api": "^2.13.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "dictionary-en": "^4.0.0",

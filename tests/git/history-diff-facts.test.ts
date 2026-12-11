@@ -267,7 +267,7 @@ describe("T018 Git facts F1 to F9 and F17 (research.md R16)", () => {
     expect(holds).toBe(true);
   });
 
-  gitCase("F4: diff-tree and ls-files run a command-valued core.fsmonitor; git diff of trees and blobs, ls-tree, cat-file, blame <commit>, and check-ignore --no-index do not", () => {
+  gitCase("F4: diff-tree and ls-files run a command-valued core.fsmonitor; git diff of trees and blobs, ls-tree, cat-file, cat-file --batch-check, blame <commit>, and check-ignore --no-index do not", () => {
     const b = buildHistory(gitPath(), "t018-f4");
     const c = canary(fixturePath("t018-f4"), "fsmonitor");
     g(b.repo, ["config", "core.fsmonitor", c.command]);
@@ -287,8 +287,9 @@ describe("T018 Git facts F1 to F9 and F17 (research.md R16)", () => {
     const quiet = {
       "diff trees": ran([...L, "diff", "--numstat", "-z", "--no-textconv", "--no-ext-diff", "--no-relative", "--no-renames", EMPTY_TREE.sha1, b.oids.normal!, "--", "a.txt"]),
       "diff blobs": ran([...R, "diff", "-U0", "--inter-hunk-context=0", "--no-textconv", "--no-ext-diff", "--no-color", blobA, blobB]),
-      "ls-tree": ran([...L, "ls-tree", "-z", "-l", "--full-tree", b.oids.normal!, "--", "a.txt"]),
+      "ls-tree": ran([...L, "ls-tree", "-z", "--full-tree", b.oids.normal!, "--", "a.txt"]),
       "cat-file": ran([...R, "cat-file", "blob", blobB]),
+      "cat-file --batch-check": ran([...R, "cat-file", "--batch-check"], Buffer.from(`${blobB}\n`)),
       blame: ran([...L, "blame", "--incremental", "--no-textconv", "--encoding=none", b.oids.normal!, "--", "a.txt"]),
       "check-ignore": ran(["--no-lazy-fetch", "check-ignore", "--no-index", "-z", "--stdin", "-v", "-n"], Buffer.from("a.txt\0")),
       config: ran([...R, "config", "get", "--all", "--type=path", "-z", "blame.ignoreRevsFile"]),
@@ -298,37 +299,34 @@ describe("T018 Git facts F1 to F9 and F17 (research.md R16)", () => {
     expect({ runs, quiet }).toEqual({ runs: { "diff-tree": true, "ls-files": true }, quiet: Object.fromEntries(Object.keys(quiet).map((k) => [k, false])) as typeof quiet });
   });
 
-  gitCase("F5: the ls-tree -z -l --full-tree record for a blob, a link, and a gitlink; a missing tree in a partial clone exits non-zero with --no-lazy-fetch", () => {
+  gitCase("F5: the ls-tree -z --full-tree record for a blob, a link, and a gitlink, the cat-file --batch-check size of a blob; a missing tree in a partial clone exits non-zero with --no-lazy-fetch", () => {
     const b = buildHistory(gitPath(), "t018-f5");
-    const record = (path: string) => g(b.repo, ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs", "ls-tree", "-z", "-l", "--full-tree", b.oids.normal!, "--", path]).toString("utf8");
-    // builtin/ls-tree.c `show_tree_long`: `"%06o %s %s %7s\t"`, so the padding follows the separator space.
-    const form = /^([0-7]{6}) (blob|commit) ([0-9a-f]{40}) ( *)(-|0|[1-9][0-9]*)\t([^\0]+)\0$/;
-    const width = (m: RegExpExecArray) => m[4]!.length === Math.max(0, 7 - m[5]!.length);
+    const record = (path: string) => g(b.repo, ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs", "ls-tree", "-z", "--full-tree", b.oids.normal!, "--", path]).toString("utf8");
+    // git-ls-tree(1) default format: `<mode> SP <type> SP <object> TAB <file>`.
+    const form = /^([0-7]{6}) (blob|commit) ([0-9a-f]{40})\t([^\0]+)\0$/;
     const blob = form.exec(record("a.txt"));
     const link = form.exec(record("lnk"));
     const gitlink = form.exec(record("lib"));
     const size = (oid: string) => text(b.repo, ["cat-file", "-s", oid]).trim();
+    // git-cat-file(1) "BATCH OUTPUT": `<oid> SP <type> SP <size> LF`.
+    const sized = (oid: string) => g(b.repo, ["--no-lazy-fetch", "--no-optional-locks", "cat-file", "--batch-check"], { input: Buffer.from(`${oid}\n`) }).toString("utf8") === `${oid} blob ${size(oid)}\n`;
     const partial = buildPartialClone(gitPath(), buildHistory(gitPath(), "t018-f5-source"), "t018-f5-partial", "tree:0");
     const tip = text(partial, ["rev-parse", "HEAD"]).trim();
-    const missing = run(partial, ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs", "ls-tree", "-z", "-l", "--full-tree", tip, "--", "a.txt"]);
+    const missing = run(partial, ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs", "ls-tree", "-z", "--full-tree", tip, "--", "a.txt"]);
     const holds =
       blob !== null &&
       blob[1] === "100644" &&
-      blob[5] === size(blob[3]!) &&
-      width(blob) &&
+      sized(blob[3]!) &&
       link !== null &&
       link[1] === "120000" &&
       link[2] === "blob" &&
-      link[5] === size(link[3]!) &&
-      width(link) &&
+      sized(link[3]!) &&
       gitlink !== null &&
       gitlink[1] === "160000" &&
       gitlink[2] === "commit" &&
-      gitlink[5] === "-" &&
-      width(gitlink) &&
       missing.exitCode !== 0 &&
       missing.stdout.length === 0;
-    observe("T018", `F5 ls-tree blob, link, and gitlink records ${JSON.stringify([blob?.slice(1), link?.slice(1), gitlink?.slice(1)])} with a %7s size field, and a missing tree exit ${missing.exitCode}:`, holds);
+    observe("T018", `F5 ls-tree blob, link, and gitlink records ${JSON.stringify([blob?.slice(1), link?.slice(1), gitlink?.slice(1)])}, the batch-check sizes, and a missing tree exit ${missing.exitCode}:`, holds);
     expect(holds).toBe(true);
   });
 

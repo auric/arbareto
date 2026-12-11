@@ -15,7 +15,7 @@ printOrigin("../../src/frontend/changes/theme-type.ts", import.meta.dir);
 registerDom();
 const { createRoot } = await import("react-dom/client");
 const { ComparisonView } = await import("../../src/frontend/changes/ComparisonView");
-const { mapHunks } = await import("../../src/frontend/changes/hunk-mapping");
+const { decodePatch, mapHunks, singularPatch } = await import("../../src/frontend/changes/hunk-mapping");
 
 // plan.md "Required visible states" and contract §4: the comparison pane of T134. The diff body (Pierre and its worker) needs the Vite build (T160).
 
@@ -150,6 +150,43 @@ describe("hunk mapping", () => {
       expect(mapHunks(patch, hunks)).toEqual({ ok: false, code: "DISPLAY_MAPPING_FAILED" });
     });
   }
+
+  // tasks.md T136 (feature 005): one decode and one Pierre parse per shown patch.
+  test("decodePatch gives the bytes and the text of the per-byte decode, and null for invalid UTF-8", () => {
+    const old = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const strict = new TextDecoder("utf-8", { fatal: true });
+    const oldText = (b64: string) => {
+      try {
+        return strict.decode(old(b64));
+      } catch {
+        return null;
+      }
+    };
+    const every = Uint8Array.from({ length: 256 }, (_, i) => i);
+    const utf8 = new TextEncoder().encode("+ä ö ü — ✓ 𝄞 Привіт\n");
+    const invalid = Uint8Array.of(0x2b, 0x61, 0xc3, 0x28, 0xff, 0xfe, 0xed, 0xa0, 0x80, 0x0a);
+    for (const bytes of [every, utf8, invalid, new TextEncoder().encode(PATCH), new Uint8Array(0)]) {
+      const b64 = bytes.toBase64();
+      expect(Uint8Array.fromBase64(b64)).toEqual(old(b64));
+      expect(old(b64)).toEqual(bytes);
+      expect(decodePatch(b64)).toBe(oldText(b64));
+    }
+    expect(decodePatch(utf8.toBase64())).toBe("+ä ö ü — ✓ 𝄞 Привіт\n");
+    expect(decodePatch(invalid.toBase64())).toBeNull();
+    expect(decodePatch("not base64!")).toBeNull();
+  });
+
+  test("a mapped patch parses once: the shown file is the mapped file and equals the getSingularPatch parse", async () => {
+    const { getSingularPatch } = await import("@pierre/diffs");
+    const text = decodePatch(base64(PATCH))!;
+    const mapping = mapHunks(text, HUNKS);
+    if (!mapping.ok) throw new Error("mapping failed");
+    expect(singularPatch(text)).toBe(mapping.file);
+    expect(mapping.file).toEqual(getSingularPatch(text));
+    const other = PATCH.replaceAll(" a/x", " a/y").replaceAll(" b/x", " b/y");
+    expect(singularPatch(other)).toEqual(getSingularPatch(other));
+    expect(singularPatch(other)).toBe(singularPatch(other));
+  });
 });
 
 describe("selected lines (feature 004 plan.md D16)", () => {

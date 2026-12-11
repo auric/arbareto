@@ -4,7 +4,8 @@
   "identifier": "io.github.auric.arbareto",
   "build": {
     "frontendDist": "../dist",
-    "beforeBuildCommand": "bun run build"
+    "beforeBuildCommand": "bun run build",
+    "beforeBundleCommand": "bun src/frontend/build/nsis-guard.ts"
   },
   "app": {
     "windows": [],

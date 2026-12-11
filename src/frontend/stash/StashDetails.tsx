@@ -24,6 +24,8 @@ export type StashDetailsProps = {
   onPanes(next: Partial<HistoryPanes>): void;
   onTrust(): Promise<boolean>;
   onBlame: CommitChangesProps["onBlame"];
+  /** Feature 013 spec FR-062: the row menu of a stash part. Its `stash` flag makes Rename and Stop tracking read-only. */
+  tools?: CommitChangesProps["tools"];
   /** Parent 1 is a 005 commit link: it selects the commit in History. */
   onCommit(oid: string): void;
 };
@@ -50,7 +52,7 @@ function EmptyPart({ heading, text }: { heading: string; text: string }) {
   );
 }
 
-export function StashDetails({ entry, views, inspections, profile, panes, onPanes, onTrust, onBlame, onCommit }: StashDetailsProps) {
+export function StashDetails({ entry, views, inspections, profile, panes, onPanes, onTrust, onBlame, onCommit, tools }: StashDetailsProps) {
   const titleId = useId();
   // Data-model §3: only an entry with 2 or more parents has parts. Parent 3 is optional.
   const stashLike = entry.parents.length >= 2;
@@ -68,7 +70,7 @@ export function StashDetails({ entry, views, inspections, profile, panes, onPane
   const list = (part: StashPart, heading: string) => (
     // A section shrinks below its content, so its tree scrolls by itself.
     <div key={part} className="flex min-h-0 shrink flex-col [&>section]:min-h-0 [&>section]:shrink" onFocusCapture={(event) => (event.target as Element).closest('[role="tree"]') !== null && setPicked(part)}>
-      <ChangedFilesList model={part === active ? models[part] : { ...models[part], file: null }} heading={heading} profile={profile} onTrust={onTrust} panes={panes} onPanes={onPanes} controls={false} section={part === active} />
+      <ChangedFilesList model={part === active ? models[part] : { ...models[part], file: null }} heading={heading} profile={profile} onTrust={onTrust} panes={panes} onPanes={onPanes} controls={false} section={part === active} tools={tools} />
     </div>
   );
   const stagedEmpty = empty(staged);

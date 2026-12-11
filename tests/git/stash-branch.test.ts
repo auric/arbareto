@@ -11,7 +11,7 @@ import { RunWorkbenchResult } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { git, gitText, until, withService } from "./hunk-harness";
-import { caseTest, type Capability, type RegistrationResult, type Service } from "./service-harness";
+import { caseTest, once, type Capability, type RegistrationResult, type Service } from "./service-harness";
 import { workingFileDigests } from "./git-oracle";
 import { approved, blob, committed, copyOf, dropArgs, expectMissing, NON_ZERO, outcome, partialClones, push, refusal, removedItem, review, reviewed, run, stashed, stashOids, stateOf, steps, storeEntry, SUCCEEDED, treeWith, unavailable, WITH_EFFECTS } from "./stash-harness";
 
@@ -697,4 +697,75 @@ describe("create branch from stash fix pass (T083)", () => {
       },
     );
   }, TIMEOUT_MS);
+});
+
+// ---- T103: the plan.md D6 and D7 read waves keep the refusal order ----
+
+describe("create branch read waves (T103)", () => {
+  // `refExists` argv of the plan.md D3 step 1 ref check.
+  const isStashCheck = (c: { arguments: readonly string[] }) => c.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+
+  caseTest("T103", "plan.md D7: name-exists plus exit 128 of show-ref --exists refs/stash gives name-exists; the ref check was requested; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-name" }, async (service) => {
+      const repo = stashed("t103-name", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      git(repo, ["branch", "taken"]);
+      const before = full(repo);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      service.runner.inject.exit = (c) => (isStashCheck(c) ? 128 : undefined);
+      const response = await review(service, r, BRANCH(w, "taken")).finally(() => void (service.runner.inject.exit = undefined));
+      expect(refusal(response)).toEqual({ state: "failed", code: "WORKBENCH_UNAVAILABLE", result: { reason: "name-exists", ref: "refs/heads/taken" } });
+      expect({ checks: service.runner.calls.slice(from).filter(isStashCheck).map((c) => c.exit?.exitCode), steps: steps(service, from) }).toEqual({ checks: [128], steps: [] });
+      expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // The barriers hold the start of the newName ref read and the exit of the `log -g` read. In wave A, neither read waits for the other. An `until` timeout throws, so the case fails as a harness error.
+  caseTest("T103", "plan.md D7 wave A: the log -g read and the newName show-ref --exists refs/heads/nb read are both requested while the log -g exit and the refs/heads/nb start wait; the plan equals today's plan", SHELL, () =>
+    withService({ name: "t103-name-wave" }, async (service) => {
+      const repo = stashed("t103-name-wave", ["entry"]);
+      const [w] = stashOids(repo) as [string];
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      const own = () => service.runner.calls.slice(from);
+      const isListRead = (c: { arguments: readonly string[] }) => c.arguments.join("\0").includes("log\0-g");
+      const isNameRead = (c: { arguments: readonly string[] }) => c.arguments.join("\0").endsWith(`show-ref\0--exists\0${REF}`);
+      const releaseName = service.runner.holdStart(once(isNameRead));
+      const releaseList = service.runner.holdExit(once(isListRead));
+      const pending = review(service, r, BRANCH(w));
+      // After an `until` timeout, the service dispose rejects `pending`. The handler keeps the `until` error as the reported failure.
+      pending.catch(() => {});
+      try {
+        await until(() => own().some(isNameRead) && own().some(isListRead), "log -g and refs/heads/nb read requests");
+      } finally {
+        releaseName();
+        releaseList();
+      }
+      const response = await pending;
+      expect({ ...outcome(response), plan: response.result?.plan }).toEqual({ ...SUCCEEDED, plan: { selector: "stash@{0}", message: "On main: entry", start: head(repo) } });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T103", "plan.md D7 and FR-025: a tracked edit gives local-changes and runs the L4 listing once, because the checkout in-the-way check does not start; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-local" }, async (service) => {
+      const repo = base("t103-local");
+      write(repo, "t.txt", "t stash\n");
+      git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+      const [w] = stashOids(repo) as [string];
+      const h = head(repo);
+      write(repo, "t.txt", "t local\n");
+      const before = full(repo);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      expect(refusal(await review(service, r, BRANCH(w)))).toEqual(unavailable("local-changes"));
+      // HEAD is H, so L4 is `diff-tree H H`.
+      const l4 = service.runner.calls.slice(from).filter((c) => c.arguments.includes("diff-tree") && c.arguments.at(-2) === h && c.arguments.at(-1) === h);
+      expect({ l4: l4.length, steps: steps(service, from) }).toEqual({ l4: 1, steps: [] });
+      expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
 });

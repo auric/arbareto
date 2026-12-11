@@ -436,7 +436,8 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   }
 
   // Feature 015 contract Δ3 and Δ8 `readStashes`. It takes no workspace read slot of this store, so the poll rules do not count it.
-  function requestStashes() {
+  /** Plan.md D3: a failed `early` read resolves no waiter, so the next read decides. */
+  function requestStashes(early = false) {
     if (!repository) return;
     const e = epoch;
     const token = {};
@@ -445,15 +446,15 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     void bridge.readStashes({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
       // Contract §5 "Pending reads": a newer `readStashes` supersedes this one.
       if (e !== epoch || latestStashes !== token) return;
-      onStashes(response, sent);
+      onStashes(response, sent, early);
     });
   }
 
-  function onStashes(response: BridgeResponse, sent: number) {
+  function onStashes(response: BridgeResponse, sent: number, early: boolean) {
     const result = response.result;
     const list = response.state === "succeeded" && isStashList(result) ? result : null;
-    const due = stashWaiters.filter((w) => w.after < sent);
-    stashWaiters = stashWaiters.filter((w) => w.after >= sent);
+    const due = list === null && early ? [] : stashWaiters.filter((w) => w.after < sent);
+    stashWaiters = stashWaiters.filter((w) => !due.includes(w));
     for (const waiter of due) waiter.resolve(list);
     if (list !== null) return void set({ stashes: list, stashesFailure: null });
     // Decisions gap 6: a canceled read shows nothing, and every other failure keeps the last list.
@@ -595,10 +596,13 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
 
     /**
      * Feature 015 plan.md D4: the list of the first `readStashes` sent after this call that is not superseded, or null when that read fails or another repository opens.
-     * Call it before the reads of a run outcome start.
+     * Call it after a push outcome with a new entry, before the reads of the outcome start.
+     * Plan.md D3 (T106): it sends `readStashes` at once when no workspace read is pending. A pending read can move the generation, and the service refuses another generation.
      */
     stashesAfter(): Promise<StashListResult | null> {
-      return new Promise((resolve) => void stashWaiters.push({ after: stashesSent, resolve }));
+      const waiter = new Promise<StashListResult | null>((resolve) => void stashWaiters.push({ after: stashesSent, resolve }));
+      if (pendingReads === 0) requestStashes(true);
+      return waiter;
     },
 
     /** The read after a trust approval is a full read (contract §3). */

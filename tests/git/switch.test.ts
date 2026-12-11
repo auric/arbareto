@@ -12,10 +12,9 @@ import { syncRefsArgs } from "../../src/git-service/sync-commands";
 import { trackedStatusArgs } from "../../src/git-service/workbench-commands";
 import { localNameOf } from "../../src/git-service/workbench-parsers";
 import { printOrigin } from "../origin";
-import type { RecordedCall } from "./bun-runner";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { dstMode, sha256, workingFileDigests } from "./git-oracle";
-import { caseTest, siblingDeadline, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, deadlineAfterExit, endOf, siblingDeadline, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { gitExe, native, TIMEOUT_MS, until, withSync } from "./sync-harness";
 import { buildWorkbench, hookEvents, logHooks, repoOf, wb, type WbFixture, type WbFixtureName } from "./workbench-fixtures";
 
@@ -673,6 +672,82 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
   expect(stateOf(f).head).toBe(TARGET);
 }, TIMEOUT_MS);
 
+// 015 T105: `stashOf` starts the `refs/stash` value read and the reflog read together (015 plan.md D4).
+const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("log\0-g\0-z\0--no-show-signature\0--format=%H\0refs/stash\0--");
+const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+
+caseTest("T105", "015 plan.md D4: the log -g -z --format=%H refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+  const f = build("switch-dirty");
+  await withSync("t105-parallel", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const atExit: boolean[] = [];
+    // This exit barrier holds no call. It records at the first ref check exit after the push step.
+    const release = service.runner.holdExit((call) => {
+      const own = service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId);
+      const push = own.findIndex((c) => isStep(c, "stash", "push"));
+      if (isStashCheck(call) && push > -1 && atExit.length === 0) atExit.push(own.slice(push).some(isReflogRead));
+      return false;
+    });
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+    expect({ ...outcome(response), state: response.result!.stash?.state, atExit }).toEqual({ ...SUCCEEDED, state: "dropped", atExit: [true] });
+  });
+}, TIMEOUT_MS);
+
+// 015 plan.md D15 control mutation 63 (check the reflog before "value equals P") turns this case red.
+caseTest("T105", "015 plan.md D4: with no refs/stash before and after the push, a reflog read that exits 128 decides nothing; the switch runs as Keep changes and creates no stash", SHELL, async () => {
+  const f = build("switch-clean");
+  await withSync("t105-no-ref", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    service.runner.inject.exit = (c) => (isReflogRead(c) ? 128 : undefined);
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(() => void (service.runner.inject.exit = undefined));
+    expect({ ...outcome(response), stash: response.result!.stash, steps: subcommands(service, from), reflog: service.runner.calls.slice(from).filter(isReflogRead).map((c) => c.exit?.exitCode) }).toEqual({ ...SUCCEEDED, stash: null, steps: ["stash push", "checkout"], reflog: [128] });
+  });
+  expect(git(f, ["stash", "list", "--format=%H"])).toBe("");
+  expect(stateOf(f).head).toBe(TARGET);
+}, TIMEOUT_MS);
+
+// 001 contract §5 "Deadline outcomes": the reflog read starts after the ref check exit, so only the deadline-first rule of `stashOf` stops the switch.
+caseTest("T105", "015 plan.md D4 and 001 contract §5: with no refs/stash before and after the push, the stashOf reflog read at its deadline after the ref check exited stops the switch before the checkout; HEAD, the index bytes, and every working byte stay", SHELL, async () => {
+  const f = build("switch-clean");
+  const indexBytes = () => sha256(readFileSync(git(f, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).trimEnd()));
+  const before = { ...stateOf(f), indexBytes: indexBytes() };
+  await withSync("t105-deadline", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const pushed = (operationId: string) => service.runner.calls.some((c) => c.operationId === operationId && isStep(c, "stash", "push"));
+    const afterPush = (match: (call: { arguments: readonly string[] }) => boolean) => (call: { operationId: string; arguments: readonly string[] }) => match(call) && pushed(call.operationId);
+    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashCheck));
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+    const own = service.runner.calls.slice(from).filter((c) => c.operationId === response.operationId);
+    const afterStep = own.slice(own.findIndex((c) => isStep(c, "stash", "push")));
+    const exits = [afterStep.find(isStashCheck), afterStep.find(isReflogRead)].map(endOf);
+    console.log(`OBSERVATION T105: stashOf deadline exits=${exits.join(",")} state=${response.state} code=${response.code} result=${JSON.stringify(response.result)}`);
+    const view = (await service.getOperation(response.operationId!)).result as { reason?: string };
+    expect({ exits, ...outcome(response), reason: view.reason, stash: response.result?.stash, steps: subcommands(service, from) }).toEqual({ exits: ["2", "deadline"], state: "failed", code: "DEADLINE", reason: "deadline", stash: null, steps: ["stash push"] });
+  });
+  expect({ ...stateOf(f), indexBytes: indexBytes() }).toEqual(before);
+}, TIMEOUT_MS);
+
+caseTest("T105", "015 plan.md D4 and 001 contract §5: after a push that stashed, the stashOf reflog read at its deadline gives failed-with-effects with reason deadline; no checkout starts", SHELL, async () => {
+  const f = build("switch-dirty");
+  await withSync("t105-deadline-dirty", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("stash"));
+    const from = service.runner.calls.length;
+    const pushed = (operationId: string) => service.runner.calls.some((c) => c.operationId === operationId && isStep(c, "stash", "push"));
+    const afterPush = (match: (call: { arguments: readonly string[] }) => boolean) => (call: { operationId: string; arguments: readonly string[] }) => match(call) && pushed(call.operationId);
+    const release = deadlineAfterExit(service, afterPush(isReflogRead), afterPush(isStashCheck));
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
+    const view = (await service.getOperation(response.operationId!)).result as { reason?: string };
+    expect({ ...outcome(response), reason: view.reason, steps: subcommands(service, from) }).toEqual({ state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", reason: "deadline", steps: ["stash push"] });
+  });
+}, TIMEOUT_MS);
+
 caseTest(TASK, "plan.md D3 stash protocol: another stash after the push stops the switch before the checkout, and the result names refs/stash", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t021-stash-changed", async (service) => {
@@ -1162,7 +1237,6 @@ caseTest("T399", "T399: a switch reconciliation gives unknown with the cause DEA
     const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken)).finally(release);
     const own = service.runner.calls.slice(from).filter((c) => c.operationId === response.operationId);
     const reconciliation = own.slice(own.findIndex((c) => c.environmentPolicy === "integrate") + 1);
-    const endOf = (call: RecordedCall | undefined) => call?.exit?.deadline ?? (call?.exit?.exitCode === null ? "closed" : String(call?.exit?.exitCode));
     const exits = [reconciliation.find(status), reconciliation.find(refs)].map(endOf);
     const entry = service.log().find((e) => (e as { operationId?: string }).operationId === response.operationId) as { cause?: string } | undefined;
     console.log(`OBSERVATION T399: switch exits=${exits.join(",")} state=${response.state} code=${response.code} cause=${entry?.cause}`);

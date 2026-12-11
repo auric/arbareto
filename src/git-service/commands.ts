@@ -291,9 +291,10 @@ export function commitNumstatArgs(base: string, oid: string, objectFormat: Objec
   return read("diff-tree", ...NUMSTAT_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
-// Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, the object ID, and the size (git-ls-tree(1) `--long`).
+// Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, and the object ID.
+// No `-l`: with `--no-lazy-fetch`, Git prints the size `BAD` for a missing blob and exits 0 (014 research.md R2 P4).
 export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, ...paths: string[]): string[] {
-  return read("ls-tree", "-z", "-l", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));
+  return read("ls-tree", "-z", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
 // Step 2: the binary fact (spec FR-061). `git diff` of two trees loads no index (builtin/diff.c `builtin_diff_tree`).

@@ -97,6 +97,26 @@ describe("stash drop (T042)", () => {
     TIMEOUT_MS,
   );
 
+  caseTest("T104", "plan.md D2: no for-each-ref process runs between the run observation and the drop step; the run observation and the step 1 read each read the list; the outcome equals Git's own stash drop on a copy", SHELL, () =>
+    withService({ name: "t104-drop" }, async (service) => {
+      const repo = stashed("t104-drop", ["first", "second"]);
+      const first = stashOids(repo)[1]!;
+      const c = copyOf(repo);
+      git(c, ["stash", "drop", "--quiet", "refs/stash@{1}"]);
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, DROP(first));
+      const from = service.runner.calls.length;
+      const response = await run(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-drop", removed: [removedItem(r, first)], reviewedRemoved: true } });
+      const calls = service.runner.calls.slice(from);
+      const at = calls.findIndex((c) => c.environmentPolicy === "integrate");
+      const before = calls.slice(0, at).filter((c) => c.operationId === calls[at]!.operationId);
+      expect({ at: at > -1, lists: before.filter((c) => c.arguments.join("\0").includes("log\0-g")).length, refs: before.filter((c) => c.arguments.includes("for-each-ref")).length }).toEqual({ at: true, lists: 2, refs: 0 });
+      expect(stateOf(repo)).toEqual(stateOf(c));
+    }),
+    TIMEOUT_MS,
+  );
+
   // Plan.md D15 control mutation 10 (the record ordinal as the position) turns this case red.
   caseTest(TASK, "research.md R2: with the W object of the middle entry missing, the drop takes the position from %gD and removes exactly the reviewed entry, as Git's own stash drop on a copy", SHELL, () =>
     withService({ name: "t042-skipped-record" }, async (service) => {

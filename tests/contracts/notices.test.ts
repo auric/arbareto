@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cargoShipped, cssPackages, inventory, licenseFileNames, makensisProblem, missingRuntimeFiles, needsCliPin, npmClosure, npmShipped, NSIS_VERSION, nsisShipped, PACKAGE_NOTES, TAURI_CLI_VERSION, tauriCliProblem, vendoredKey, type BunLock, type CargoMetadata } from "../../src/frontend/build/notices";
+import { cargoShipped, cssPackages, inventory, licenseFileNames, makensisProblem, missingRuntimeFiles, needsCliPin, npmClosure, npmShipped, NSIS_VERSION, nsisShipped, PACKAGE_NOTES, systemNsisProblem, TAURI_CLI_VERSION, tauriCliProblem, vendoredKey, type BunLock, type CargoMetadata } from "../../src/frontend/build/notices";
 import { TM_GRAMMARS_VERSION, TM_THEMES_VERSION } from "../../src/frontend/highlight/set";
 import { printOrigin } from "../origin";
 
@@ -178,15 +178,15 @@ describe("vendored licence texts (T338)", () => {
     });
 
     test("a bundler NSIS licence that differs from the vendored copy is a refusal", async () => {
-      mkdirSync(join(localAppData, "tauri", "NSIS"), { recursive: true });
-      writeFileSync(join(localAppData, "tauri", "NSIS", "COPYING"), "another NSIS release");
+      mkdirSync(join(localAppData, "tauri", `NSIS-${NSIS_VERSION}`), { recursive: true });
+      writeFileSync(join(localAppData, "tauri", `NSIS-${NSIS_VERSION}`, "COPYING"), "another NSIS release");
       const { problems } = await nsisShipped(vendored, keys, localAppData);
-      expect(problems).toEqual([`NSIS ${NSIS_VERSION}: %LOCALAPPDATA%\\tauri\\NSIS\\COPYING differs from third-party-licenses/tools/nsis@${NSIS_VERSION}/COPYING`]);
+      expect(problems).toEqual([`NSIS ${NSIS_VERSION}: %LOCALAPPDATA%\\tauri\\NSIS-${NSIS_VERSION}\\COPYING differs from third-party-licenses/tools/nsis@${NSIS_VERSION}/COPYING`]);
     });
 
     test("only the pinned tauri-cli stdout passes, because the CLI pins the bundler NSIS", () => {
       expect(tauriCliProblem(TAURI_CLI_VERSION)).toEqual([]);
-      expect(tauriCliProblem("tauri-cli 2.12.2\n")).toHaveLength(1);
+      expect(tauriCliProblem("tauri-cli 2.12.0\n")).toHaveLength(1);
     });
 
     test("only a Tauri Windows target build needs the CLI pin", () => {
@@ -198,7 +198,15 @@ describe("vendored licence texts (T338)", () => {
 
     test("a reused makensis that prints another version is a refusal", () => {
       expect(makensisProblem(`v${NSIS_VERSION}`)).toEqual([]);
-      expect(makensisProblem("v3.10")).toHaveLength(1);
+      expect(makensisProblem("v3.11")).toHaveLength(1);
+    });
+
+    test("NSIS_PATH or a makensis.exe on PATH is a refusal, because the bundler uses it before the pinned NSIS", () => {
+      expect(systemNsisProblem(undefined, null)).toEqual([]);
+      expect(systemNsisProblem("", null)).toHaveLength(1);
+      expect(systemNsisProblem("nsis", null)).toHaveLength(1);
+      expect(systemNsisProblem(undefined, "makensis.exe")).toHaveLength(1);
+      expect(systemNsisProblem("nsis", "makensis.exe")).toHaveLength(2);
     });
   });
 });

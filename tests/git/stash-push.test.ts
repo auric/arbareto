@@ -8,6 +8,7 @@ import { expect } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { MERGE_MESSAGE_BYTES } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
+import type { RecordedCall } from "./bun-runner";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { fc, fiModes, gitOut, gitRun, importStream, markers, stageEntries, type GitHost } from "./remote-fixtures";
@@ -602,6 +603,99 @@ describeGit("stash push with gitlink paths (T082)", () => {
 
   // Plan.md D4 step 2: without `--no-show-stash`, the `# stash <n>` header of `status.showStash` changes with the push, so the status digest differs.
   caseTest(T083, "plan.md D4 step 2 and git-status(1) --no-show-stash: with status.showStash=true in the repository, Keep staged changes on the research.md R4e QD fixture gives workingUnchanged true; the run equals Git's own stash push on a copy", SHELL, () => qdPush(hostFor("t083-qd-show"), "t083-qd-show", "keep", OPTION_SETS.keep, true), TIMEOUT_MS);
+});
+
+// The calls of the run operation before its first step. The step names the run operation.
+function beforeStep(service: Service, from: number) {
+  const calls = service.runner.calls.slice(from);
+  const at = calls.findIndex((c) => c.environmentPolicy === "integrate");
+  expect(at).toBeGreaterThan(-1);
+  return calls.slice(0, at).filter((c) => c.operationId === calls[at]!.operationId);
+}
+
+describeGit("stash push run frame (T104)", () => {
+  // Plan.md D15 control mutation 62 (remove `observeBefore: false` from `stash-push`) turns this case red.
+  caseTest("T104", "plan.md D2: no for-each-ref process runs between the run observation and the push step; the run observation reads the status again; the outcome equals Git's own stash push on a copy", SHELL, async () => {
+    const h = hostFor("t104-push");
+    const repo = build(h, "t104-push");
+    dirty(h, repo);
+    const c = copyOf(h, repo);
+    oraclePush(h, c, DEFAULT);
+    await withSync("t104-push", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH());
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+      const before = beforeStep(service, from);
+      expect({ status: before.some((c) => c.arguments.includes("status")), refs: before.filter((c) => c.arguments.includes("for-each-ref")).length }).toEqual({ status: true, refs: 0 });
+    });
+    expect(stateOf(h, repo)).toEqual(stateOf(h, c));
+  }, TIMEOUT_MS);
+});
+
+// Plan.md D4 wave reads: the step 2 status read, the step 6 listing (`resetCandidatesArgs`), and the step 7 value read (`show-ref --exists refs/stash` first).
+const WAVE = {
+  status: (args: string) => args.includes("status\0--porcelain=v2"),
+  listing: (args: string) => args.includes("diff-index\0-R\0-z"),
+  value: (args: string) => args.endsWith("show-ref\0--exists\0refs/stash"),
+};
+
+describeGit("stash push read wave (T102)", () => {
+  caseTest("T102", "plan.md D4: the status read, the step 6 listing, and the step 7 value read exist at the exit of the refs/stash.lock read; the plan equals today's plan", SHELL, async () => {
+    const h = hostFor("t102-wave");
+    const repo = build(h, "t102-wave");
+    dirty(h, repo);
+    await withSync("t102-wave", async (service) => {
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      // This exit barrier holds no call. At the lock read exit, it records which wave reads the review requested.
+      const atExit: Record<keyof typeof WAVE, boolean>[] = [];
+      const release = service.runner.holdExit((call) => {
+        if (call.arguments.at(-1) === "refs/stash.lock" && call.arguments.includes("--git-path")) {
+          const requested = service.runner.calls.slice(from).filter((c) => c.operationId === call.operationId).map((c) => c.arguments.join("\0"));
+          atExit.push({ status: requested.some(WAVE.status), listing: requested.some(WAVE.listing), value: requested.some(WAVE.value) });
+        }
+        return false;
+      });
+      const rv = await reviewed(service, r, PUSH()).finally(release);
+      expect({ atExit, plan: rv.plan }).toEqual({ atExit: [{ status: true, listing: true, value: true }], plan: { submodules: false, ignoredReplaced: 0 } });
+    });
+  }, TIMEOUT_MS);
+});
+
+// T107: the trust listings (`config list --show-scope`) and the reads of each `--git-path` name of one observation.
+function factsOf(calls: readonly RecordedCall[]): { listings: number; gitPaths: Record<string, number> } {
+  const gitPaths: Record<string, number> = {};
+  for (const c of calls) for (const [k, a] of c.arguments.entries()) if (a === "--git-path") gitPaths[c.arguments[k + 1]!] = (gitPaths[c.arguments[k + 1]!] ?? 0) + 1;
+  return { listings: calls.filter((c) => c.arguments.join("\0").includes("config\0list\0--show-scope")).length, gitPaths };
+}
+
+describeGit("stash push trust and --git-path reads per observation (T107)", () => {
+  caseTest("T107", "SC-009b and SC-009c: one stash-push review and one run, grouped by operation ID; the review, the run observation, and the outcome reads each run at most one trust listing and read each --git-path name once", SHELL, async () => {
+    const h = hostFor("t107-push");
+    const repo = build(h, "t107-push");
+    dirty(h, repo);
+    await withSync("t107-push", async (service) => {
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      const rv = await reviewed(service, r, PUSH());
+      const response = await runToken(service, r, rv.workbenchToken);
+      expect(outcome(response)).toEqual(SUCCEEDED);
+      const groups = new Map<string, RecordedCall[]>();
+      for (const c of service.runner.calls.slice(from)) groups.set(c.operationId, [...(groups.get(c.operationId) ?? []), c]);
+      // The run operation holds the step. Its calls before the step are the run observation, and the calls after it are the outcome reads.
+      const observations: Record<string, ReturnType<typeof factsOf>> = {};
+      for (const [operationId, calls] of groups) {
+        const at = calls.findIndex((c) => c.environmentPolicy === "integrate");
+        if (at === -1) observations[`review ${operationId}`] = factsOf(calls);
+        else Object.assign(observations, { [`run ${operationId}`]: factsOf(calls.slice(0, at)), [`outcome ${operationId}`]: factsOf(calls.slice(at + 1)) });
+      }
+      for (const [name, o] of Object.entries(observations)) console.log(`OBSERVATION T107: ${name.split(" ")[0]} listings=${o.listings} gitPaths=${JSON.stringify(o.gitPaths)}`);
+      expect(Object.keys(observations).map((k) => k.split(" ")[0]).toSorted()).toEqual(["outcome", "review", "run"]);
+      for (const [name, o] of Object.entries(observations)) expect({ name, listings: o.listings <= 1, repeats: Object.entries(o.gitPaths).filter(([, n]) => n > 1) }).toEqual({ name, listings: true, repeats: [] });
+    });
+  }, TIMEOUT_MS);
 });
 
 // Research.md R4e QD: the submodule at its recorded commit with a modified tracked file, plus one staged file change.

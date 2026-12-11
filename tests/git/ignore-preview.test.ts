@@ -397,9 +397,9 @@ describe("typed limits (spec FR-039, contract Δ5)", () => {
 
   // T081, 001 contract §5: the deadline closes the operation Job, so the sibling check ends with `exitCode` null and no `deadline`.
   // T399 `siblingDeadline`: the sibling check starts first, and only the Job close of the deadline check ends it. Each shadow is the sibling once.
-  // T087: each check runs in batches. The double reads its 1 ms deadline at each start until a microtask resets it, so batches that start
-  // beside the target can also get it. Every other batch ends at its own exit (0 or 1) or at the Job close.
-  const ends = (exits: readonly string[]) => ({ deadline: exits.includes("deadline"), closed: exits.includes("closed"), other: exits.filter((e) => !["deadline", "closed", "0", "1"].includes(e)) });
+  // T087: each check runs in batches. The start check of the next other batch resets the 1 ms deadline, so only the target gets it.
+  // Every other batch ends at its own exit (0 or 1) or at the Job close.
+  const ends = (exits: readonly string[]) => ({ deadline: exits.filter((e) => e === "deadline").length, closed: exits.includes("closed"), other: exits.filter((e) => !["deadline", "closed", "0", "1"].includes(e)) });
   caseTest("T081", "a deadline in one of two parallel check-ignore steps gives deadline, also when the Job close ends the sibling first", SHELL, () =>
     withService({ name: "t081-sibling" }, async (service) => {
       const f = report();
@@ -416,7 +416,7 @@ describe("typed limits (spec FR-039, contract Δ5)", () => {
         // Contract §6 "Process replies": the deadline check carries `deadline`. The closed sibling has `exitCode` null and no `deadline`.
         const exits = service.runner.calls.slice(before).filter(isCheck).map(({ exit }) => exit?.deadline ?? (exit?.exitCode === null ? "closed" : String(exit?.exitCode)));
         console.log(`OBSERVATION T081: sibling=${repo} checks=${exits.join(",")} ${JSON.stringify(unavailable(response))}`);
-        expect({ repo, ends: ends(exits), ...unavailable(response) }).toEqual({ repo, ends: { deadline: true, closed: true, other: [] }, state: "succeeded", code: undefined, result: { unavailable: { reason: "deadline" } } });
+        expect({ repo, ends: ends(exits), ...unavailable(response) }).toEqual({ repo, ends: { deadline: 1, closed: true, other: [] }, state: "succeeded", code: undefined, result: { unavailable: { reason: "deadline" } } });
       }
     }),
     TIMEOUT_MS,
@@ -506,7 +506,7 @@ describe("typed limits (spec FR-039, contract Δ5)", () => {
       const exits = service.runner.calls.slice(before).filter(isCheck).map(({ exit }) => exit?.deadline ?? (exit?.exitCode === null ? "closed" : String(exit?.exitCode)));
       console.log(`OBSERVATION T087: checks=${exits.join(",")} ${JSON.stringify(unavailable(response))}`);
       expect({ ends: ends(exits), ...unavailable(response) }).toEqual({
-        ends: { deadline: true, closed: true, other: [] },
+        ends: { deadline: 1, closed: true, other: [] },
         state: "succeeded",
         code: undefined,
         result: { unavailable: { reason: "deadline" } },

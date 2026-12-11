@@ -215,26 +215,46 @@ export function once(match: CallMatch): CallMatch {
   };
 }
 
-// T399, contract §5 "Deadline outcomes": the first `target` call starts after the first `sibling` call starts, with a 1 ms deadline.
-// The sibling gets one stdout byte that its paused stdout holds. Only the Job close then ends it, with `exitCode` null and no `deadline`.
-// The target waits for the sibling start, so both calls must run in parallel. Call the returned function in `finally`.
-export function siblingDeadline(service: Service, target: CallMatch, sibling: CallMatch): () => void {
-  const { runner } = service;
-  const isTarget = once(target);
-  const isSibling = once(sibling);
-  const prior = runner.inject.stdout;
-  let siblingArgs: readonly string[] | null = null;
+// The first `target` call waits until `open` runs. Then it starts with a 1 ms deadline. Barriers that a test sets before this one run first.
+// The microtask reset does not run between two starts of one task. So the start check of the next other call also resets the deadline.
+function deadlineGate(runner: BunRunner, isTarget: CallMatch): { open(): void; release(): void } {
+  let opened = false;
   let armed = true;
   const releaseTarget = runner.holdStart(isTarget);
   const releaseHook = runner.holdStart((call) => {
-    if (siblingArgs === null && isSibling(call)) {
-      siblingArgs = call.arguments;
-      releaseTarget();
-    } else if (siblingArgs !== null && armed && isTarget(call)) {
+    if (opened && armed && isTarget(call)) {
       armed = false;
       // `spawn` reads the deadline synchronously after this check. The reset keeps every later process at its request deadline.
       runner.inject.deadlineMs = 1;
       queueMicrotask(() => void (runner.inject.deadlineMs = null));
+    } else if (!armed && !isTarget(call)) runner.inject.deadlineMs = null;
+    return false;
+  });
+  return {
+    open: () => {
+      opened = true;
+      releaseTarget();
+    },
+    release: () => {
+      releaseTarget();
+      releaseHook();
+    },
+  };
+}
+
+// T399, contract §5 "Deadline outcomes": the first `target` call starts after the first `sibling` call starts, with a 1 ms deadline (`deadlineGate`).
+// The sibling gets one stdout byte that its paused stdout holds. Only the Job close then ends it, with `exitCode` null and no `deadline`.
+// The target waits for the sibling start, so both calls must run in parallel. Call the returned function in `finally`.
+export function siblingDeadline(service: Service, target: CallMatch, sibling: CallMatch): () => void {
+  const { runner } = service;
+  const isSibling = once(sibling);
+  const prior = runner.inject.stdout;
+  let siblingArgs: readonly string[] | null = null;
+  const gate = deadlineGate(runner, once(target));
+  const releaseSibling = runner.holdStart((call) => {
+    if (siblingArgs === null && isSibling(call)) {
+      siblingArgs = call.arguments;
+      gate.open();
     }
     return false;
   });
@@ -247,12 +267,31 @@ export function siblingDeadline(service: Service, target: CallMatch, sibling: Ca
     return new Uint8Array([0]);
   };
   return () => {
-    releaseTarget();
-    releaseHook();
+    gate.release();
+    releaseSibling();
     resumeStdout();
     runner.inject.stdout = prior;
   };
 }
+
+// Contract §5 "Deadline outcomes": the first `target` call starts after the exit of the first `first` call, with a 1 ms deadline (`deadlineGate`).
+// So the `first` result exists before the deadline closes the Job. Call the returned function in `finally`.
+export function deadlineAfterExit(service: Service, target: CallMatch, first: CallMatch): () => void {
+  const { runner } = service;
+  const isFirst = once(first);
+  const gate = deadlineGate(runner, once(target));
+  const releaseExit = runner.holdExit((call) => {
+    if (isFirst(call)) gate.open();
+    return false;
+  });
+  return () => {
+    gate.release();
+    releaseExit();
+  };
+}
+
+// Contract §5 "Deadline outcomes" reply facts of one recorded call: `absent`, `deadline`, `closed` (exit code null without a deadline), or the exit code.
+export const endOf = (c: { exit?: { deadline?: unknown; exitCode: number | null } } | undefined) => (c === undefined ? "absent" : c.exit?.deadline !== undefined ? "deadline" : c.exit?.exitCode === null ? "closed" : String(c.exit?.exitCode));
 
 // The `node:fs/promises` file calls of the in-process service while `body` runs, in call order. `onCall` runs before each call.
 function bounded<T>(promise: Promise<T>, timeoutMs: number, what: string): Promise<T> {

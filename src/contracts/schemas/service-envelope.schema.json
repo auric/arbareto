@@ -845,6 +845,35 @@
               "type": "string",
               "maxLength": 64,
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "view": {
+              "type": "object",
+              "properties": {
+                "whitespace": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "eol",
+                    "change",
+                    "ignore-all"
+                  ]
+                },
+                "context": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 20000
+                },
+                "words": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "whitespace",
+                "context",
+                "words"
+              ],
+              "additionalProperties": false,
+              "title": "DiffView"
             }
           },
           "required": [
@@ -3985,6 +4014,35 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 99999
+            },
+            "view": {
+              "type": "object",
+              "properties": {
+                "whitespace": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "eol",
+                    "change",
+                    "ignore-all"
+                  ]
+                },
+                "context": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 20000
+                },
+                "words": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "whitespace",
+                "context",
+                "words"
+              ],
+              "additionalProperties": false,
+              "title": "DiffView"
             }
           },
           "required": [

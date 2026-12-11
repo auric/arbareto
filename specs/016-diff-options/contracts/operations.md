@@ -21,7 +21,10 @@ DiffView = z.strictObject({
 
 - `readComparison` payload: `{ ...current, view: DiffView.optional() }`.
 - `readCommitFile` payload: `{ ...changesFile, view: DiffView.optional() }`. It also accepts a `changesId` of a comparison listing (Δ3).
-- Each result gains `view` (the applied view) and the content form `lines`, `words`, or the state `whitespace-only` (data-model §4).
+- Each result gains the optional `view`: the applied view. An absent `view` means the default view (data-model §1).
+- The content form uses two optional result fields. `words: WordHunk[]` holds the word rows. `whitespaceOnly: true` marks the whitespace-only state. A result with neither field has the `lines` form.
+- The schema keeps the forms exclusive. `words` needs `view.words`. `whitespaceOnly` needs a whitespace mode other than `all`, no `words`, and no hunk (`readComparison`) or a null `patch` (`readCommitFile`).
+- A `words` view with a hunk (`readComparison`) or a non-null `patch` (`readCommitFile`) needs `words`. The `words` form sends its porcelain word-diff section as `patch`.
 - Git forms (research.md R2): the existing patch form, then `diffViewArgs(view)`, then `--` and the paths. The numstat form stays without view arguments.
 
 ## Δ3 New read `readCompareChanges`
@@ -59,3 +62,4 @@ DiffView = z.strictObject({
 ## Contract gaps
 
 - G1 to G4 of research.md R6. G4 (WSL private index location) blocks WP3 until T009 closes it.
+- G5 (research.md R7, T009 code read): the channel sets `GIT_INDEX_FILE` only for a `mutation` policy run. A read cannot name the private index. G5 blocks T022 until a design decision.

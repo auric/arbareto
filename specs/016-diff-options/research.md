@@ -122,6 +122,11 @@ Decisions that differ from Git Extensions: line and hunk actions stop in every n
 - **G2 Word-diff line numbers**: porcelain word diff joins words across line ends (P2). No rule maps a row to one line number per side. Rows show no line numbers.
 - **G3 `update-index --refresh` failure detail**: git-update-index(1) defines no exit code beyond success. Any non-zero exit is `GIT_FAILED`, with no further classification.
 - **G4 WSL private index**: the location of the private index copy for a WSL repository is not yet verified. Task T009 probes it before WP3.
+- **G5 Read with a private index**: the channel sets `GIT_INDEX_FILE` only for a `mutation` policy run with a `transactionId` and an `indexFile` (`git-environment.json` `indexFileVariable`). A `read` policy run cannot name a private index, so the P4 working-tree comparison cannot run as planned. G5 blocks T022 and WP3. Options for the user:
+  - A: run the private-index refresh and listing as a `mutation` policy run. No channel change. The read then waits for the repository write slot, and the refresh runs the `post-index-change` hook (P4).
+  - B: add an index file to the `read` policy in `git-environment.json` and in the Rust shell channel. This changes the shell contract and needs shell work and packaged tests.
+  - C: use no private index. Porcelain `git diff --raw -z -M -l1000 <commit>` gave the same four records as the private listing on a copy (T008 observation). git(1) `--no-optional-locks` stops its optional index write. No run yet checks the real index bytes for this form. It reads more user configuration than the plumbing forms, so each output option must be explicit.
+  - Default, awaiting the user: none. The decision changes the read model, so the service builds no WP3 code until the user picks an option.
 
 ## R7 Records
 
@@ -134,3 +139,26 @@ Tasks append `OBSERVATION` lines, user decisions, budget approvals, and review f
   - HIGH (review before report): the "Show entire file" boundary counted file lines, not printed lines (R3 corrected); the private-index refresh runs a `post-index-change` hook and fails on unmerged entries (P4; spec FR-035 refusals added); a whitespace-only rename or mode change prints a record with no hunk (P1; FR-012 signal corrected); the 014 interplay was undecided (FR-036a added).
   - MEDIUM fixed: FR-006 log checks in T014 and T021; FR-031 placement before the destructive items; Refresh re-resolves branches (FR-033, T027).
   - Second pass: no CRITICAL or HIGH finding. Open MEDIUM: the B5 fixture name waits for T003; the budget values wait for the user.
+- 2026-12-10, T006 to T008, Git 2.56.0.windows.2 only, disposable repositories in local scratch, owned `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`. The Git 2.55 (`Ubuntu-26.04`) part of T006 and T007 stays open.
+  - OBSERVATION T006 P1: a whitespace-only modification prints 0 bytes, exit 0, under `--ignore-space-change` and `--ignore-all-space` for `diff-files`, `diff-index --cached`, `diff-tree`, and `diff --no-index` of two files. `--ignore-space-at-eol` and no mode print one hunk.
+  - OBSERVATION T006 P1: a whitespace-only rename prints `similarity index 97%`, `rename from`, `rename to`, and no hunk. A whitespace-only mode change prints `old mode 100644`, `new mode 100755`, and no hunk. Exit 0 in both modes.
+  - OBSERVATION T006 P1: the numstat read without view arguments prints `1 1 w.txt` for the whitespace-only file.
+  - OBSERVATION T006 P1: `diff --no-index -- /dev/null <file>` under `--ignore-all-space` exits 1 with one hunk. `diff --no-index` of two whitespace-equal files exits 0 with no output.
+  - OBSERVATION T006 P3: `--unified=0` prints 2 hunks for 2 changes in 40 lines. `--unified=20000` prints one hunk `@@ -1,40 +1,40 @@`.
+  - OBSERVATION T006 P8: `git apply --cached --check` exits 1 for the `-U0` patch, 0 with `--unidiff-zero`, 1 for the `--ignore-space-change` patch, and 0 for the default patch.
+  - OBSERVATION T006: `diff-files -p` and `diff-files -p --unified=3 --inter-hunk-context=0` print equal bytes (SHA-256).
+  - OBSERVATION T007 P2: `diff-files --word-diff=porcelain --word-diff-regex=[^[:space:]]+` prints `@@ -1,3 +1,3 @@`, ` one `, `-two`, `+TWO`, `  three`, `~`, ` four five `, `-removed`, `+six`, `~`, `+added`, `  line`, `~`. First bytes after the `@@` line: ` `, `+`, `-`, `~` only.
+  - OBSERVATION T007 P2: `diff-index --cached` and `diff-tree` print the same form (1 hunk, 3 `~` lines). `diff --no-index -- /dev/null` prints `@@ -0,0 +1 @@`, `+a b`, `~`, exit 1. `diff-tree` with `-w` and the word options prints 1 hunk.
+  - OBSERVATION T007 P2 CRLF: `alpha beta` CR LF to `alpha BETA` CR LF prints ` alpha `, `-beta`, `+BETA`, ` ` CR, `~`, ` gamma` CR, `~`. The CR stays in the segment text.
+  - OBSERVATION T007 P5: with the attribute `diff=chars` and `diff.chars.wordRegex .`, the read without `--word-diff-regex` prints ` tw`, `-X`, `+Y`. With the explicit regex it prints `-twX`, `+twY`, `  here`.
+  - OBSERVATION T008 P4: the private copy refresh exits 0. `.git/index` SHA-256 is equal before and after. The private listing holds `D del.txt`, `A ita.txt` (intent-to-add, blob ID on the working side), `R100 old.txt new.txt`, and `M x.txt`. The real-index listing also holds the stat-only `M w.txt`. Porcelain `git diff --raw -z -M -l1000 <commit>` on a copy holds the same four records as the private listing, with abbreviated IDs.
+  - OBSERVATION T008 P4: a registered `post-index-change` hook runs once on the private copy refresh.
+  - OBSERVATION T008 P4: with unmerged entries, the refresh exits 1, and the private listing holds the conflicted path as `M` with the zero object ID.
+  - OBSERVATION T008 P6: `refs/heads/x` and `refs/heads/x/y` cannot exist together (exit 128). With only `refs/heads/x/y`, `for-each-ref -- refs/heads/x` prints the `refs/heads/x/y` record. So the exact refname check is necessary. An annotated tag ref prints object type `tag`.
+- 2026-12-10, T009 code read (the WSL probe stays open, so T009 and WP3 stay open):
+  - Hunk staging keeps its private index in the Git directory, named with the `arbareto-candidate-` prefix (`hunk-candidate.ts` `ownedCandidate`). On WSL, the `candidate` walk of `wsl-files.ts` copies the index inside the distro, and the wrapper sets `GIT_INDEX_FILE` to `<directory>/.git/<index>` (`wsl-process.json`). So a WSL location exists in the code. No WSL run confirmed it for 016.
+  - New gap G5: the channel sets `GIT_INDEX_FILE` only for the `mutation` environment policy with a `transactionId` and an `indexFile` (`git-environment.json` `indexFileVariable`, `git-runner.ts`). A `read` policy run cannot name a private index. The working-tree comparison needs either a `mutation` policy run for a read or a shell change (Rust, out of the service scope). This needs a design decision before T022.
+- 2026-12-10, fix round 1 (static review, no gated run):
+  - OBSERVATION word diff, Git 2.56.0.windows.2, local scratch: a last line without LF prints its row and then `~` LF, both as a changed line and as context, in `diff-files` and `diff-tree`. Git prints no `\ No newline` line in the porcelain form. `parseWordDiff` parses both outputs. Test T016 "a last line without LF" covers `diff-files`, `diff-index --cached`, and `diff-tree`.
+  - The numstat "counts lines" rule now has one helper, `countsLines`. `parseNumstat` and `numstatRecords` both use it.
+  - The `CommitFile` schema now needs `words` for a `words` view with a non-null `patch`.

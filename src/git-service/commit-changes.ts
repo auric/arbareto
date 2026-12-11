@@ -3,12 +3,14 @@
 
 // Feature 005 contract Δ3 `readCommitChanges` and `readCommitFile`, Δ5 bounds, Δ8 retained listings, data-model §1 and §2, plan.md D2 and D3.
 
+import type { DiffView } from "../contracts/diff-view";
 import type { ErrorCode } from "../contracts/errors";
 import { isWindows } from "../contracts/native-path";
 import { windowsPathspecRefusal } from "../contracts/pathspec-name";
 import { CANONICAL_DIFF_BYTES, COMMIT_CHANGES_RESULT_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
 import { commitChangesArgs, commitNumstatArgs, commitPatchArgs, emptyTreeArgs, isObjectId, OID_HEX as OID, type ObjectFormat } from "./commands";
-import { parsePatch, unquote } from "./diff-parser";
+import { countsLines, parsePatch, unquote } from "./diff-parser";
+import { parseWordDiff, type WordHunk } from "./word-diff-parser";
 import { createCollector, exitKind, settleSteps, type Collector, type GitExit, type GitRunner } from "./git-runner";
 import { contextOf, encodedBytes, latin1, runRead, strictUtf8 } from "./read-steps";
 import type { Workspace } from "./registration";
@@ -246,6 +248,8 @@ function sectionNames(section: Uint8Array): [Uint8Array, Uint8Array] | null {
 // One `--numstat -z` record: the counts, then `<path> NUL`, or `NUL <old> NUL <new> NUL` for a rename (git-diff(1) "Other diff formats").
 export interface NumstatRecord {
   binary: boolean;
+  // Feature 016 research.md P1: the record counts added or removed text lines.
+  lines: boolean;
   names: [Uint8Array, Uint8Array];
 }
 const COUNTS = /^(?:(-)\t-|(?:0|[1-9][0-9]*)\t(?:0|[1-9][0-9]*))\t/;
@@ -273,7 +277,7 @@ export function numstatRecords(raw: Uint8Array): NumstatRecord[] | null {
       names = one === null ? null : [one, one];
     }
     if (names === null) return null;
-    records.push({ binary: counts[1] === "-", names });
+    records.push({ binary: counts[1] === "-", lines: countsLines(counts[0]), names });
   }
   return records;
 }
@@ -332,6 +336,8 @@ export interface Listing {
 export interface Shown {
   patchId: string;
   section: Uint8Array | null;
+  // Feature 016 data-model §3: the view of the read. The 012 line admits refuse any other view than the default.
+  view: DiffView;
 }
 
 export interface CommitTarget {
@@ -504,7 +510,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     };
   }
 
-  async function readCommitFile(t: InspectionTarget, changesId: string, fileId: number): Promise<InspectionOutcome> {
+  async function readCommitFile(t: InspectionTarget, changesId: string, fileId: number, view: DiffView): Promise<InspectionOutcome> {
     const found = entryOf(changesId, fileId);
     if ("refused" in found) return { result: "failed", code: found.refused };
     const { listing, entry } = found;
@@ -513,10 +519,11 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
     // Feature 012 contract Δ3 and Δ5: each read gives a new `patchId` and drops every retained patch of the listing first. A read without a result value leaves none.
     listing.shown.clear();
     const patchId = crypto.randomUUID();
-    const value = (binary: boolean, patch: Uint8Array | null, completeness: object, remedy?: object) => {
+    // Feature 016 contract Δ2: `form` holds the `words` rows or the `whitespace-only` state.
+    const value = (binary: boolean, patch: Uint8Array | null, completeness: object, remedy?: object, form: object = {}) => {
       // Contract Δ8: the patch stays only with a listing that the service still retains. A copy, so it does not keep the output buffer.
-      if (byId.get(changesId) === listing) listing.shown.set(fileId, { patchId, section: patch === null ? null : patch.slice() });
-      return { changesId, fileId, patchId, facts, binary, patch: patch === null ? null : b64(patch), completeness, ...(remedy === undefined ? {} : { remedy }) };
+      if (byId.get(changesId) === listing) listing.shown.set(fileId, { patchId, section: patch === null ? null : patch.slice(), view });
+      return { changesId, fileId, patchId, facts, binary, patch: patch === null ? null : b64(patch), completeness, ...(remedy === undefined ? {} : { remedy }), view, ...form };
     };
     // Contract Δ3: an argv item is text, so a path that is no valid UTF-8 gets the 001 reason `path`.
     const names = (entry.kind === "submodule" ? [] : entry.oldPath === undefined ? [entry.path] : [entry.path, entry.oldPath]).map((p) => {
@@ -538,7 +545,7 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
       const patchOut = createCollector({ maxBytes: CANONICAL_DIFF_BYTES + 1 });
       const numstatOut = createCollector({ maxBytes: STATUS_LISTING_BYTES });
       const [patchExit, numstatExit] = await both(
-        step(t, commitPatchArgs(listing.base!, listing.oid, listing.objectFormat, paths), patchOut),
+        step(t, commitPatchArgs(listing.base!, listing.oid, listing.objectFormat, paths, view), patchOut),
         step(t, commitNumstatArgs(listing.base!, listing.oid, listing.objectFormat, paths), numstatOut),
       );
       if ((!patchOut.limited && patchExit.exitCode !== 0) || (!numstatOut.limited && numstatExit.exitCode !== 0)) {
@@ -550,22 +557,30 @@ export function createCommitChanges({ runner, trust }: CommitChangesOptions) {
       const ownRecords = records === null ? null : ownOf(records, (r) => r.names, entry);
       if (ownRecords === null || ownRecords.length !== 1) return { result: "failed", code: "MALFORMED_GIT_OUTPUT" };
       const binary = ownRecords[0]!.binary;
+      const ignoresSpace = view.whitespace !== "all";
+      // Research.md P1: a counted change without a hunk under a whitespace mode. A rename or a mode record keeps its facts.
+      const whitespaceOnly = { whitespaceOnly: true };
       // Contract §5: a cut output cannot show its sections. The 001 limited result names the reached bound.
       if (patchOut.limited) return { result: "limited", code: "OUTPUT_LIMIT", value: value(binary, null, { state: "limited", code: "OUTPUT_LIMIT", reason: "CANONICAL_DIFF_BYTES" }) };
       const sections = splitPatch(patchOut.take());
       const own = sections === null ? null : ownOf(sections, sectionNames, entry);
+      // Research.md P1: a whitespace mode prints no section for a whitespace-only modification.
+      if (own !== null && own.length === 0 && ignoresSpace && entry.status === "M" && !binary && ownRecords[0]!.lines) return { result: "succeeded", value: value(false, null, { state: "complete" }, undefined, whitespaceOnly) };
       if (own === null || !formsMatch(own, entry)) return { result: "failed", code: "MALFORMED_GIT_OUTPUT" };
       // Plan.md D3 step 4: a type change sends its fact line only. A binary file sends no patch (FR-010).
       if (entry.status === "T" || binary) return { result: "succeeded", value: value(binary, null, { state: "complete" }) };
       const section = own[0]!;
-      const parsed = parsePatch(section, entry.path, entry.oldPath ?? null);
+      const parsed = view.words ? parseWordDiff(section, entry.path, entry.oldPath ?? null, ignoresSpace) : parsePatch(section, entry.path, entry.oldPath ?? null, ignoresSpace);
       if (!parsed.ok) {
         const c = parsed.completeness;
         if (c.state === "limited" && c.code === "OUTPUT_LIMIT") return { result: "limited", code: "OUTPUT_LIMIT", value: value(false, null, { state: "limited", code: "OUTPUT_LIMIT", reason: c.reason }) };
         return { result: "failed", code: "MALFORMED_GIT_OUTPUT" };
       }
       // Data-model §2: a pure rename or mode change without a hunk sends no patch.
-      return { result: "succeeded", value: value(false, parsed.patch.hunks.length === 0 ? null : section, { state: "complete" }) };
+      const hunks = parsed.patch.hunks;
+      if (hunks.length === 0) return { result: "succeeded", value: value(false, null, { state: "complete" }, undefined, ignoresSpace && ownRecords[0]!.lines ? whitespaceOnly : {}) };
+      const words = "rows" in hunks[0]! ? { words: (hunks as WordHunk[]).map(({ oldStart, oldCount, newStart, newCount, rows }) => ({ oldStart, oldCount, newStart, newCount, rows })) } : {};
+      return { result: "succeeded", value: value(false, section, { state: "complete" }, undefined, words) };
     } catch (error) {
       if (error instanceof Stop) return error.outcome;
       throw error;

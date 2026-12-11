@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import type { DiffView } from "../contracts/diff-view";
+import { diffViewArgs } from "./diff-view";
+
+export { WORD_DIFF_REGEX } from "./diff-view";
+
 // Contract §7 "Missing objects": every app Git command starts with this option. Only the `gitProbe` arrays of `git-installation.ts` omit it.
 const NO_LAZY_FETCH = "--no-lazy-fetch";
 // Contract §7 "Missing objects" and T067: the global options of every read.
@@ -283,8 +288,9 @@ export function commitChangesArgs(base: string, oid: string, objectFormat: Objec
 }
 
 // Feature 005 contract Δ3 `readCommitFile`: `paths` is the path, or the new path and the old path of a rename.
-export function commitPatchArgs(base: string, oid: string, objectFormat: ObjectFormat, paths: readonly string[]): string[] {
-  return read("diff-tree", ...PATCH_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
+// Feature 016 contract Δ2: the view arguments follow the patch options. The numstat forms take none.
+export function commitPatchArgs(base: string, oid: string, objectFormat: ObjectFormat, paths: readonly string[], view: DiffView): string[] {
+  return read("diff-tree", ...PATCH_OPTIONS, ...diffViewArgs(view), "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
 export function commitNumstatArgs(base: string, oid: string, objectFormat: ObjectFormat, paths: readonly string[]): string[] {
@@ -343,8 +349,8 @@ export function blobDiffArgs(oldBlob: string, newBlob: string, objectFormat: Obj
 }
 
 // Contract §4: the unstage hunks. The tree is the captured HEAD OID or the empty tree of `emptyTreeArgs`.
-export function stagedPatchArgs(tree: string, objectFormat: ObjectFormat, path: string): string[] {
-  return read("diff-index", "--cached", ...PATCH_OPTIONS, treeItem(tree, objectFormat), "--", pathItem(path));
+export function stagedPatchArgs(tree: string, objectFormat: ObjectFormat, path: string, view: DiffView): string[] {
+  return read("diff-index", "--cached", ...PATCH_OPTIONS, ...diffViewArgs(view), treeItem(tree, objectFormat), "--", pathItem(path));
 }
 
 // T111: the complete staged scope of `reviewCommit`.
@@ -353,14 +359,14 @@ export function stagedNameStatusArgs(tree: string, objectFormat: ObjectFormat): 
 }
 
 // Contract §4: the stage hunks.
-export function unstagedPatchArgs(path: string): string[] {
-  return read("diff-files", ...PATCH_OPTIONS, "--", pathItem(path));
+export function unstagedPatchArgs(path: string, view: DiffView): string[] {
+  return read("diff-files", ...PATCH_OPTIONS, ...diffViewArgs(view), "--", pathItem(path));
 }
 
 // Contract §4 and research R3 "Untracked hunk content": the T092 form. `--no-relative` has no effect with `--no-index`, so the form omits it.
 // The clean filter still runs, so `check-attr` refuses a `filter` attribute first.
-export function untrackedPatchArgs(path: string): string[] {
-  return read("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null", pathItem(path));
+export function untrackedPatchArgs(path: string, view: DiffView): string[] {
+  return read("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", ...diffViewArgs(view), "--", "/dev/null", pathItem(path));
 }
 
 // T103: the binary signal of each comparison scope. git-diff(1) `--numstat`: "For binary files, outputs two `-` instead of saying `0 0`."

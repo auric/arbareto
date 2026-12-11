@@ -253,6 +253,8 @@ export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
 // Feature 015 contract Δ9 adds `missing-object`.
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;
+// Feature 016 contract Δ5: the UNSUPPORTED_COMPARISON reason of a hunk or line action on a comparison read with a non-default view.
+export const VIEW_REFUSAL_REASONS = ["view-options"] as const;
 
 // Feature 014 contract Δ9: the new `OUTPUT_LIMIT` reasons, each the export name of its `limits.ts` bound, and the `readTreeFile` reasons.
 export const FILE_TREE_OUTPUT_LIMIT_REASONS = ["FILE_TREE_RETAINED_RECORDS", "FILE_TREE_REVEAL_DEPTH"] as const;

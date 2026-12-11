@@ -3167,7 +3167,8 @@
             "index-change-hook",
             "executable-monitor",
             "unqualified-monitor",
-            "shared-repository"
+            "shared-repository",
+            "view-options"
           ]
         },
         "worktree": {

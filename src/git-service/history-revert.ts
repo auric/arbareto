@@ -5,7 +5,9 @@
 // The run observes again with the same steps, so it writes each blob that the new index names again before the index part (plan.md invariant 6).
 // Research.md R5: the review writes loose blobs only through `merge-file --object-id` and `hash-object -w`.
 
+import { isDefaultView } from "../contracts/diff-view";
 import type { ChangeEntry } from "../contracts/envelope";
+import { VIEW_REFUSAL_REASONS } from "../contracts/errors";
 import { filterReason } from "../contracts/file-action";
 import { COMPARED_RAW_VERSION_BYTES, MULTI_FILE_ACTION_FILES, MUTATION_RAW_INDEX_BYTES, REVERT_FILE_BYTES, STATUS_LISTING_BYTES, TRUST_DIGEST_FILE_BYTES } from "../contracts/limits";
 import { blobArgs, blobFilterProofArgs, blobWriteArgs, commitNumstatArgs, indexEntryArgs, indexEntryPathArgs, mergeFileArgs, OID_HEX, rawBlobWriteArgs, renormalizeArgs } from "./commands";
@@ -521,6 +523,8 @@ export async function observeHistory(ctx: WorkbenchContext, p: Payload, common: 
   if (lines) {
     const shown = ctx.commits.shown(p.changesId, p.fileId);
     if (shown === undefined || shown.patchId !== p.patchId) return STALE;
+    // Feature 016 spec FR-021.
+    if (!isDefaultView(shown.view)) return unsupported(VIEW_REFUSAL_REASONS[0]);
     const made = lineInput(shown.section, rows[0]!, p, forward);
     if (!("sub" in made)) return made;
     input = made;

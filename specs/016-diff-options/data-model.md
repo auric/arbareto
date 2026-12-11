@@ -30,6 +30,7 @@
 
 - `lines` (existing): hunks of lines with old and new numbers.
 - `words` (new): hunks with `oldStart`, `oldCount`, `newStart`, `newCount`, and rows. A row is a list of segments `{kind: "same" | "removed" | "added", text}`. Rows have no line numbers.
+- Segment `text` is a lossy UTF-8 decode: an invalid byte becomes U+FFFD. The base64 `patch` keeps the exact bytes.
 - `whitespace-only` (new state): no hunk. Shown with the WS_EMPTY text.
 
 ## 5. Comparison side

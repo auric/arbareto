@@ -5,6 +5,7 @@ import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
 import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
+import { DiffView } from "./diff-view";
 import {
   BLAME_UNAVAILABLE_REASONS,
   DESTINATION_NOT_EMPTY_REASONS,
@@ -27,6 +28,7 @@ import {
   UNKNOWN_TARGET_REASONS,
   UNSUPPORTED_FILTER_TEXT_REASONS,
   UNTRACKED_IN_WAY_REASONS,
+  VIEW_REFUSAL_REASONS,
   WORKBENCH_UNAVAILABLE_REASONS,
   WSL_UNAVAILABLE_REASONS,
   type ErrorCode,
@@ -98,6 +100,8 @@ import { ATTRIBUTION_REASONS, OPERATION_STATES } from "./outcome";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "./strict-json";
 import { StallRemedy, SubmoduleRowResult } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
+
+export { DEFAULT_VIEW, DiffView, isDefaultView } from "./diff-view";
 
 const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 
@@ -185,7 +189,8 @@ const SearchHistory = op(
     .refine((p) => p.text !== undefined || p.paths !== undefined),
 );
 const CloseHistory = op("closeHistory", repository, z.strictObject({ viewId: Identifier }));
-const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier }));
+// Feature 016 contract Δ2: an absent `view` means the default view.
+const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier, view: DiffView.optional() }));
 const ReadTrust = op("readTrust", repository, empty());
 // Feature 004 contract Δ7: the payload names the action of the dialog. No fingerprint binds the approval (data-model §10).
 const ApproveTrust = op("approveTrust", repository, z.strictObject({ action: z.enum(TRUST_ACTIONS) }));
@@ -493,7 +498,7 @@ const ChooseWorktreeFolder = op("chooseWorktreeFolder", {}, z.strictObject({ rep
 // `fileId` is the 0-based record ordinal of the retained listing (data-model §1).
 const changesFile = { changesId: Identifier, fileId: ListingFileId };
 const ReadCommitChanges = op("readCommitChanges", snapshot, z.strictObject({ viewId: Identifier, oid: ObjectId, parent: z.int().min(0).max(HISTORY_PARENTS_PER_COMMIT - 1) }));
-const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject(changesFile));
+const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject({ ...changesFile, view: DiffView.optional() }));
 // Feature 014 data-model §4.2: `record` is the index in the folder listing. Data-model §5: the service checks the reveal depth and gives OUTPUT_LIMIT.
 const treeEntry = { treeId: Identifier, folderId: Identifier, record: ListingFileId };
 const ReadTree = op(
@@ -1360,6 +1365,18 @@ export const ComparisonHunk = z
   .strictObject({ hunkId: Identifier, ordinal: Count, oldStart: Count, oldCount: Count, newStart: Count, newCount: Count, digest: Fingerprint })
   .meta({ title: "ComparisonHunk" });
 
+// Feature 016 data-model §4: the `words` form. Rows carry no line numbers (research.md G2). A row ends at each `~` line of Git's porcelain word diff.
+const WordSegment = z.strictObject({ kind: z.enum(["same", "removed", "added"]), text: z.string() }).meta({ title: "WordSegment" });
+const WordHunk = z
+  .strictObject({ oldStart: Count, oldCount: Count, newStart: Count, newCount: Count, rows: z.array(z.array(WordSegment)).max(CANONICAL_DIFF_LINES) })
+  .meta({ title: "WordHunk" });
+type Ranges = { oldStart: number; oldCount: number; newStart: number; newCount: number };
+const sameRanges = (a: Ranges, b: Ranges) => a.oldStart === b.oldStart && a.oldCount === b.oldCount && a.newStart === b.newStart && a.newCount === b.newCount;
+// Contract Δ2: the `words` form needs a word view. The `whitespace-only` state needs a whitespace mode and holds no hunk.
+const viewForms = { view: DiffView.optional(), words: z.array(WordHunk).optional(), whitespaceOnly: z.literal(true).optional() };
+const formsAgree = (r: { view?: DiffView; words?: unknown[]; whitespaceOnly?: true }) =>
+  (r.words === undefined || r.view?.words === true) && (r.whitespaceOnly === undefined || (r.view !== undefined && r.view.whitespace !== "all" && r.words === undefined));
+
 // Contract §3 `readComparison` with a retained comparison: `succeeded`, or `limited` with `OUTPUT_LIMIT`. `patch` holds the canonical patch in base64.
 // Hunks exist only for a supported comparison. A line-ending listing limit gives `support: null` (contract §4 "Comparison limits").
 export const Comparison = z
@@ -1378,13 +1395,18 @@ export const Comparison = z
     fileChange: z.enum(["added", "deleted", "modified"]).nullable(),
     // Feature 005 contract Δ4 and data-model §17: the submodule HEAD that Stage file of a moved gitlink records.
     gitlink: z.strictObject({ oid: ObjectId }).optional(),
+    // Feature 016 contract Δ2: the applied view and the content form. Absent `view`: the default view.
+    ...viewForms,
   })
   .refine(
     (c) =>
       (c.completeness.state === "complete" || (c.completeness.state === "limited" && c.completeness.code === "OUTPUT_LIMIT")) &&
       (c.hunks.length === 0 || c.support === "supported") &&
       c.hunks.every((h, i) => h.ordinal === i) &&
-      (c.gitlink === undefined || c.fileAction === "stage"),
+      (c.gitlink === undefined || c.fileAction === "stage") &&
+      formsAgree(c) &&
+      (c.whitespaceOnly === undefined || c.hunks.length === 0) &&
+      (c.words === undefined ? c.view?.words !== true || c.hunks.length === 0 : c.words.length === c.hunks.length && c.words.every((w, i) => sameRanges(w, c.hunks[i]!))),
   )
   .meta({ title: "Comparison" });
 
@@ -2040,7 +2062,7 @@ export const ReviewWorkbenchResult = z
       .strictObject({
         // Feature 005 contract Δ3: an `ignore-save` review gives STALE_REVIEW with reason `ignore-changed`.
         // Feature 015 contract Δ9: a stash review gives UNKNOWN_TARGET with reason `absent` or `missing-object`.
-        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS]).optional(),
+        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS, ...VIEW_REFUSAL_REASONS]).optional(),
         worktree: Text.min(1).optional(),
         ref: FullRef.optional(),
         remotes: z.array(RemoteName).min(2).max(SYNC_REMOTES).optional(),
@@ -2585,11 +2607,17 @@ export const CommitFile = z
       ])
       .meta({ title: "PatchCompleteness" }),
     remedy: Remedy.optional(),
+    // Feature 016 contract Δ2: the applied view and the content form. The `words` form sends its word-diff section as `patch`.
+    ...viewForms,
   })
   .refine(
     (f) =>
       (f.remedy !== undefined) === (f.completeness?.state === "limited" && f.completeness.code === "OBJECT_MISSING") &&
-      (f.patch === null || (!f.binary && f.facts?.submodule === undefined && f.facts?.typeChange === undefined)),
+      (f.patch === null || (!f.binary && f.facts?.submodule === undefined && f.facts?.typeChange === undefined)) &&
+      formsAgree(f) &&
+      (f.whitespaceOnly === undefined || f.patch === null) &&
+      (f.words === undefined || f.patch !== null) &&
+      (f.view?.words !== true || f.patch === null || f.words !== undefined),
   )
   .meta({ title: "CommitFile" });
 // Contract Δ3: UNSUPPORTED_COMPARISON with the 001 reason `path` for a path that is no valid UTF-8.

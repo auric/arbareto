@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Handshake } from "../contracts/channel";
+import { DEFAULT_VIEW, isDefaultView } from "../contracts/diff-view";
 import { validateRequest, type ChangeEntry, type Response, type ServiceRequest } from "../contracts/envelope";
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
@@ -842,7 +843,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const bound =
         c.scope === "head-to-index" ||
         (workspace.wsl !== undefined ? c.fileAction.direction === "stage" : v !== null && reader.bind(request.repositoryId, c.generation, v, Buffer.compare(v.path, path) === 0 ? fact : null));
-      if (bound) for (const approval of hunkApprovals(c, found.snapshot, workspace)) approvals.issue(approval);
+      // Feature 016 spec FR-021: a comparison read with a non-default view gets no hunk approval.
+      if (bound && isDefaultView(c.view)) for (const approval of hunkApprovals(c, found.snapshot, workspace)) approvals.issue(approval);
       const file = bound || c.workingVersion === null ? fileApproval(c, found.snapshot, workspace) : null;
       if (file !== null) approvals.issue(file);
       return o;
@@ -851,7 +853,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       request,
       async (t) => {
         const fact = workspace.wsl === undefined ? await reader.workingFact(workspace, path) : null;
-        return issue(await comparisons.readComparison({ ...t, installation, workspace, snapshot: found.snapshot, entry: found.entry }), fact);
+        return issue(await comparisons.readComparison({ ...t, installation, workspace, snapshot: found.snapshot, entry: found.entry, ...(request.payload.view === undefined ? {} : { view: request.payload.view }) }), fact);
       },
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
@@ -999,12 +1001,12 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     const workspace = workspaceOf(request.repositoryId);
     const installation = installationOf(workspace);
     if (installation === null) return reject(request.requestId, gitCode());
-    const { changesId, fileId } = request.payload;
+    const { changesId, fileId, view } = request.payload;
     const found = commitChanges.entry(changesId, fileId);
     if ("refused" in found || found.listing.repositoryId !== request.repositoryId) return reject(request.requestId, "refused" in found ? found.refused : "UNKNOWN_TARGET");
     scheduleRead(
       request,
-      (t) => commitChanges.readCommitFile({ ...t, workspace, installation }, changesId, fileId),
+      (t) => commitChanges.readCommitFile({ ...t, workspace, installation }, changesId, fileId, view ?? DEFAULT_VIEW),
       inspectionReread(workspace),
       { result: "failed", code: "GIT_FAILED" },
       `readCommitFile ${found.listing.viewId}`,

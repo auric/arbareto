@@ -46,7 +46,7 @@ description: "Task list for the Search in Files feature"
 - [ ] T002 After 014 task T004 lands (it appends "Ctrl+Shift+F stays reserved" to 013), append "Superseded in part by 026 (2026-12-10): …" at the end of each line of spec.md "Supersedes", after any other note: 002 Scope Boundaries (content filters) and FR-040; 004 FR-118; 005 FR-053, FR-054, and FR-056; 010 FR-011; 012 FR-022 and FR-045; 013 Scope Boundaries, FR-050, plan D11 `commitFileList` reserved keys, and tasks T050; 014 Scope Boundaries, FR-024, and FR-026; `docs/project-brief.md` "File archaeology" row. Find each line by its FR, section, or task ID first. Each cite is a rule line, never a heading. Depends on T001.
   - Open 2026-12-11: no test covers this task. It waits for 014 task T004.
 - [ ] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
-  - Open 2026-12-11: `/speckit-analyze` ran on 2026-12-11. T002 is open.
+  - Open 2026-12-11: no record of a `/speckit-analyze` run is cited. T002 is open.
 - [ ] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
   - Open 2026-12-11: needs the mockup and the user review.
 - [ ] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005. Record the approval with its date in research.md. Depends on T001. Blocks every measurement.
@@ -70,7 +70,7 @@ description: "Task list for the Search in Files feature"
 ### Tests (write first)
 
 - [x] T006 [P] Write failing tests in `tests/contracts/file-search.test.ts` for the `searchFiles` and `readWorkingFile` schemas of data-model §1, §3, and §6: the text bounds and refusal reasons (empty, 1,025 bytes, LF, CR, NUL, backslash-E in fixed mode, backslash-E allowed in regex mode), `includeUntracked` with a commit scope, the `probeOnly` form, and unknown fields.
-  - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: 1072 pass, 2 fail (the known-red bridge tests of T024); ORIGIN in the feature worktree. Control c5 (no backslash-E refusal) red.
+  - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: 1072 pass, 2 fail (the known-red bridge tests of T024); ORIGIN in the feature worktree. Control c5 does not cover this task. It mutates `src/git-service/session.ts`, and the backslash-E contract tests stay green under it.
 - [x] T008 [P] Write failing parser vectors in `tests/git/grep-parser.test.ts` (plan.md D2): paths with `:`, LF, leading `-`, and spaces; CRLF; NUL inside a line; a 70,000-byte line cut at 1,024 with `shortened`; each field split across frames; a wrong `<oid>:` prefix, a zero line, a non-decimal column, and a stream that ends inside a record give `MALFORMED_GIT_OUTPUT`.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: 1072 pass, 2 fail (the known-red bridge tests of T024); ORIGIN in the feature worktree. Control c4 (split the name at the last colon) red.
 - [x] T012 [P] Write failing tests in `tests/git/grep-probe.test.ts`: the probe stream imports into an empty bare repository; each fixed case and the regex case gives its contract record; a doctored expected record turns the probe to `fail`; the probe folder is gone afterwards.
@@ -81,13 +81,14 @@ description: "Task list for the Search in Files feature"
 ### Implementation
 
 - [x] T007 Add the schemas and error codes to `src/contracts/operations.ts` and `src/contracts/errors.ts`. Depends on T006.
-  - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T006 tests pass (1072 pass, 2 fail: the known-red bridge tests of T024); ORIGIN in the feature worktree. Control c5 red.
+  - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T006 tests pass (1072 pass, 2 fail: the known-red bridge tests of T024); ORIGIN in the feature worktree. Control c5 does not cover this task. It turns only a T019 test red (`tests/git/file-search-outcome.test.ts`).
 - [x] T009 Implement `src/git-service/grep-parser.ts`. Depends on T008.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T008 vectors pass; ORIGIN in the feature worktree. Control c4 (split the name at the last colon) red.
 - [x] T013 Implement `src/contracts/grep-probe.ts` and the probe run in `src/git-service/file-search.ts`, on the `matching-probe.ts` pattern. Depends on T012, T010.
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the T010 and T012 tests pass; ORIGIN in the feature worktree. The task names no control.
-- [x] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
-  - Evidence 2026-12-11: queue run r1 on committed tree 4538571e: the `grepArgs` argv test passes; ORIGIN in the feature worktree. Controls c1 (drop `-I`), c2 (drop `--no-color`), and c3 (drop `--no-recurse-submodules`) red. The `LC_ALL` gap of T015 is in the environment policy, not in `grepArgs`.
+- [ ] T016 Implement `grepArgs` in `src/git-service/commands.ts`. Depends on T015, T010.
+  - Open 2026-12-11: its test task T015 is open. No queued test asserts `LC_ALL=C.UTF-8` for the search process (T015 names it as a `tests/git/grep-args.test.ts` case).
+  - Run 2026-12-11, tree 4538571e: r1, the `grepArgs` argv test passes. Controls c1 (drop `-I`), c2 (drop `--no-color`), and c3 (drop `--no-recurse-submodules`) turned red.
 
 ---
 
@@ -108,8 +109,9 @@ description: "Task list for the Search in Files feature"
 
 ### Implementation
 
-- [x] T020 Implement `searchFiles` in `src/git-service/file-search.ts` and register it in `src/git-service/operations.ts`. Depends on T017, T018, T019.
-  - Evidence 2026-12-11: queue runs r1 (1072 pass, 2 fail: the known-red bridge tests of T024) and r2 (4 pass, 0 fail) on committed tree 4538571e; ORIGIN in the feature worktree. Controls c6, c8, and c9 red. The open T017 part is the T100K budget fixture only.
+- [ ] T020 Implement `searchFiles` in `src/git-service/file-search.ts` and register it in `src/git-service/operations.ts`. Depends on T017, T018, T019.
+  - Open 2026-12-11: its dependency T017 is open. Fixture T100K is not built (`tests/git/file-search.test.ts` header).
+  - Run 2026-12-11, tree 4538571e: r1 1072 pass, 2 fail (known-red bridge tests of T024); r2 4 pass, 0 fail. Controls c6, c8, and c9 turned red; they cover T015 and T018 cases, not T017.
 - [ ] T022 Implement `readWorkingFile` in `src/git-service/working-file.ts`, with the WSL route of `wsl-files.ts`. Depends on T021.
   - Open 2026-12-11: queue run r1 on committed tree 4538571e: the T021 tests pass; controls c7, c10, and c11 red. Gap: the WSL route needs a WSL run (T040).
 - [ ] T023 Control mutations (plan.md D9 item 8), one at a time, each with a red run and a restore: drop `-I`, drop `--no-color`, drop `--no-recurse-submodules`, split the name at `:`, remove the `\E` refusal, skip the trust gate, and skip the `changed` compare. Record each red test name in research.md. Depends on T020, T022.

@@ -13,7 +13,7 @@ import { isObject } from "../lib/utils";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { stashOutcome, withLock } from "./outcome";
-import { inTheWayOf, PathList, type InTheWay } from "./StashActions";
+import { fallbackOf, inTheWayOf, inputRefusalOf, PathList, REFUSED_STATES, runRefusalOf, type InTheWay } from "./StashActions";
 import { OUTCOME, PANEL, RUN_TEXTS as RUNS } from "./texts";
 
 // Feature 015 spec FR-003, FR-011 to FR-013, FR-037, plan.md D4, D10 "Stash panel", D11, M4; data-model §5, §6, §7.
@@ -66,6 +66,8 @@ function reviewOf(response: BridgeResponse): Review {
 
 /** Plan.md D10 (T088): the plan facts that the panel notes show. In-the-way paths come only with a refusal, which gives no token. */
 const samePlan = (a: Plan | null, b: Plan | null) => a === b || (a !== null && b !== null && a.submodules === b.submodules && a.ignoredReplaced === b.ignoredReplaced);
+/** The panel and status bar text of a refused run: the expired and stale texts, else the review mapping. */
+const refusalOf = (response: BridgeResponse) => runRefusalOf(response, NAME) ?? reviewOf(response).refusal;
 
 function Option({ label, note, ...input }: { label: string; note: string | null } & InputHTMLAttributes<HTMLInputElement>) {
   const id = useId();
@@ -84,7 +86,7 @@ function Option({ label, note, ...input }: { label: string; note: string | null 
   );
 }
 
-/** The docked Stash panel. The panel confirms the shown plan: Stash reviews again and runs at once only when the fresh plan is the same (plan.md D10). */
+/** The docked Stash panel. Stash runs the token of the shown review with the message (plan.md D10, 0.1.8 flow). */
 export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust }: StashPanelProps) {
   // FR-011: every open mounts a new panel, so the field and the check boxes start cleared.
   const [message, setMessage] = useState("");
@@ -96,10 +98,15 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const [failure, setFailure] = useState<{ key: string; value: Review } | null>(null);
   // T-1 shows after a Stash press that did not run. Only the next Stash press or option change clears it, not a new repository generation.
   const [checkChanged, setCheckChanged] = useState(false);
+  // Plan.md D10 0.1.8 flow: a pending run locks the options. A `message-size` refusal of the run shows at the field.
+  const [pending, setPending] = useState(false);
+  const [fieldRefusal, setFieldRefusal] = useState<string | null>(null);
+  // A refused run sends a new open review.
+  const [round, setRound] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
-  const ids = { message: useId(), hint: useId() };
+  const ids = { message: useId(), hint: useId(), refusal: useId() };
   useLayoutEffect(() => field.current?.focus(), []);
-  // Close and Esc unmount the panel. They cancel a pending Stash (constitution I).
+  // Close and Esc unmount the panel. A sent run goes on, and no fallback starts (D-2 (a)).
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -109,8 +116,6 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   // The open review sends no message, so typing sends no review. Stash sends the message.
   const payload: Push = { action: "stash-push", message: null, includeUntracked, keepIndex, staged };
   const key = JSON.stringify(payload);
-  const currentKey = useRef(key);
-  currentKey.current = key;
   const send = (p: Push) => (target === null ? null : reviewWithTrust(() => bridge.reviewWorkbench(target, p), WORKBENCH_TRUST["stash-push"], askTrust));
   // Latest wins: each option change sends one review, and an older response is dropped.
   const seq = useRef(0);
@@ -123,7 +128,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
     void latest.current(JSON.parse(key) as Push)?.then((response) => {
       if (mine === seq.current) setReview({ key, value: reviewOf(response) });
     });
-  }, [key, repositoryId, generation]);
+  }, [key, repositoryId, generation, round]);
 
   const shown = review?.key === key ? review.value : null;
   const messageReason = new TextEncoder().encode(message).length > MERGE_MESSAGE_BYTES ? PANEL["message-size"] : null;
@@ -131,40 +136,71 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   // T-1 asks for another press, so it shows only while Stash can run.
   const changedNote = checkChanged && reason === null;
 
-  // One Stash at a time: a second Ctrl+Enter during the review sends nothing.
+  // One Stash at a time: a second press during the run sends nothing.
   const busy = useRef(false);
   async function run() {
-    if (busy.current) return;
+    const token = shown?.token ?? null;
+    if (busy.current || token === null || target === null) return;
     busy.current = true;
+    setPending(true);
     setFailure(null);
     setCheckChanged(false);
-    const response = await send({ ...payload, message: BLANK.test(message) ? null : message });
-    busy.current = false;
-    // An option change during the review owns the panel. The run is for the old options, so it does not start.
-    if (response === null || !alive.current) return;
-    if (currentKey.current !== key) return setCheckChanged(true);
-    const again = reviewOf(response);
-    if (again.token === null) return setFailure({ key, value: again });
-    if (!samePlan(again.plan, shown?.plan ?? null)) {
-      setCheckChanged(true);
-      return setReview({ key, value: again });
-    }
-    const token = again.token;
-    onClose();
-    const t = target!;
+    setFieldRefusal(null);
+    const t = target;
+    const input = BLANK.test(message) ? null : message;
+    const runWith = (workbenchToken: string, onProgress: Parameters<typeof bridge.runWorkbench>[2]) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken, start: true, message: input }, onProgress);
+    let closed = false;
+    const close = () => {
+      if (closed || !alive.current) return;
+      closed = true;
+      onClose();
+    };
+    // Set when the one fallback stops before its run.
+    let stopped: (() => void) | null = null;
     const ended = await trackOperation(
       "runWorkbench",
       undefined,
-      (onProgress) => bridge.runWorkbench({ repositoryId: t.repositoryId }, { workbenchToken: token, start: true }, onProgress),
+      async (onProgress) => {
+        const first = await runWith(token, onProgress);
+        if (!fallbackOf(first) || !alive.current) return first;
+        // The fallback review owns the panel, so a pending open review shows nothing.
+        seq.current++;
+        const fresh = await send(payload);
+        if (fresh === null || !alive.current) return first;
+        const again = reviewOf(fresh);
+        if (again.token === null) {
+          stopped = () => setFailure({ key, value: again });
+          return first;
+        }
+        setReview({ key, value: again });
+        if (!samePlan(again.plan, shown?.plan ?? null)) {
+          stopped = () => setCheckChanged(true);
+          return first;
+        }
+        return runWith(again.token, onProgress);
+      },
       (op) => {
+        // Close rule: the first `stash-push` progress event, or a terminal state other than a refusal.
+        if (op.progress?.phase === "stash-push") close();
         const response = op.response;
         if (response === null) return onOperation({ ...op, texts: RUN_TEXTS, ...(op.progress?.state === "reconciling" ? { running: OUTCOME.reconciling } : {}) });
-        if (response.code === "APPROVAL_EXPIRED") return onOperation({ ...op, texts: RUN_TEXTS, outcome: EXPIRED(NAME) });
+        if (!REFUSED_STATES.includes(response.state)) close();
         const { outcome } = stashOutcome("stash-push", response, { oid: "", selector: "" });
-        onOperation({ ...op, texts: RUN_TEXTS, ...(outcome === undefined ? {} : { outcome }) });
+        const told = outcome ?? (REFUSED_STATES.includes(response.state) ? (refusalOf(response) ?? undefined) : undefined);
+        onOperation({ ...op, texts: RUN_TEXTS, ...(told === undefined ? {} : { outcome: told }) });
       },
     );
+    busy.current = false;
     onEnded(ended);
+    if (!alive.current) return;
+    setPending(false);
+    if (!REFUSED_STATES.includes(ended.state)) return;
+    const end = stopped as (() => void) | null;
+    if (end !== null) return end();
+    // Contract Δ3 "Run input" rule 6: the token stays unused, so the shown review stays.
+    if (inputRefusalOf(ended) === "message-size") return setFieldRefusal(PANEL["message-size"]);
+    setFailure({ key, value: { token: null, plan: null, refusal: refusalOf(ended), inTheWay: inTheWayOf(ended) } });
+    setRound((r) => r + 1);
   }
 
   const plan = shown?.plan ?? null;
@@ -175,6 +211,7 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
   const notWithStaged = staged ? PANEL.notWithStaged : null;
   const option = (set: (checked: boolean) => void) => (event: ChangeEvent<HTMLInputElement>) => {
     setCheckChanged(false);
+    setFieldRefusal(null);
     set(event.target.checked);
   };
   return (
@@ -188,21 +225,30 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
             value={message}
             rows={3}
             spellCheck={false}
-            aria-describedby={ids.hint}
-            aria-invalid={messageReason !== null}
+            aria-describedby={fieldRefusal === null ? ids.hint : `${ids.hint} ${ids.refusal}`}
+            aria-invalid={messageReason !== null || fieldRefusal !== null}
             className="min-h-16 resize-y rounded-sm border border-control-border bg-surface p-2 font-mono"
-            onChange={(event) => setMessage(event.target.value)}
+            onChange={(event) => {
+              setFieldRefusal(null);
+              setMessage(event.target.value);
+            }}
           />
           <span id={ids.hint} className="text-muted-text">
             {PANEL.messageHint}
           </span>
+          {fieldRefusal === null ? null : (
+            <span id={ids.refusal} role="alert" className="text-removed">
+              {fieldRefusal}
+            </span>
+          )}
         </div>
         <div role="group" aria-label={PANEL.options} className="flex flex-col gap-1">
-          <Option label={PANEL.includeUntracked} note={notWithStaged} disabled={staged} checked={includeUntracked} onChange={option(setIncludeUntracked)} />
-          <Option label={PANEL.keepIndex} note={notWithStaged} disabled={staged} checked={keepIndex} onChange={option(setKeepIndex)} />
+          <Option label={PANEL.includeUntracked} note={notWithStaged} disabled={staged || pending} checked={includeUntracked} onChange={option(setIncludeUntracked)} />
+          <Option label={PANEL.keepIndex} note={notWithStaged} disabled={staged || pending} checked={keepIndex} onChange={option(setKeepIndex)} />
           <Option
             label={PANEL.staged}
             note={staged ? PANEL.stagedNote : null}
+            disabled={pending}
             checked={staged}
             onChange={option((checked) => {
               // FR-012: the staged option clears the two others.

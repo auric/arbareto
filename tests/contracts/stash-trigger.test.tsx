@@ -184,8 +184,8 @@ async function pushed(world: World, shown: { oids: string[] }) {
   await click(button("Stash changes"));
   const review = (action = "stash-push") => succeeded({ action, plan: { submodules: false, ignoredReplaced: 0 }, workbenchToken: TOKEN });
   await answer(double.pending("reviewWorkbench"), review());
+  // Plan.md D10 0.1.8 flow (T117): the press sends the run with the shown token and no review.
   await click(button("Stash (Ctrl+Enter)"));
-  await answer(double.pending("reviewWorkbench"), review());
   if (double.pending("runWorkbench") === undefined) throw new Error("no runWorkbench call");
   return double;
 }

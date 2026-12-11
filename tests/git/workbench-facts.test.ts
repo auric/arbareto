@@ -5,11 +5,11 @@
 // T003: the Git facts F1 to F24 and F29 to F31 of research.md R21. A fact prints `OBSERVATION T003:` lines. A `match=false` line is a finding for research.md "Results", not a failure.
 
 import { expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, utimesSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, utimesSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
 import { printOrigin } from "../origin";
 import { factTests, obs, READ, same, STEP, type Observation } from "./fact-runner";
-import { useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { put } from "./fixtures";
 import { describeGit } from "./git-binary";
 import { indexEntries, operationMarkers, rawIndexDigest, sha256, workingFileDigests } from "./git-oracle";
@@ -407,8 +407,35 @@ const stdout = (res: GitResult) => res.stdout.toString("utf8");
 const at = (r: WbRepo, dir: string): WbRepo => ({ ...r, dir });
 
 let copies = 0;
-// A second build is the copy (T001 proves that two builds are equal).
-const copy = (git: string, name: WbFixtureName) => buildWorkbench(git, name, `${name}-copy-${++copies}`);
+// A byte copy of one template build is the copy (T001 proves that two builds are equal).
+// A template with a fixture env, an extra config file, or its own path in a file outside `.git/objects` gets a second build per copy.
+const templates = new Map<WbFixtureName, WbFixture | null>();
+function holdsRoot(root: string): boolean {
+  const forms = [root, root.replaceAll("\\", "/")].map((p) => Buffer.from(p).toString("latin1").toLowerCase());
+  return readdirSync(root, { recursive: true, withFileTypes: true }).some((e) => {
+    const path = join(e.parentPath, e.name);
+    if (!e.isFile() || relative(root, path).replaceAll("\\", "/").includes(".git/objects/")) return false;
+    const text = readFileSync(path, "latin1").toLowerCase();
+    return forms.some((form) => text.includes(form));
+  });
+}
+function copy(git: string, name: WbFixtureName): WbFixture {
+  if (!templates.has(name)) {
+    const t = buildWorkbench(git, name, `${name}-template`);
+    const plain = Object.keys(t.env).length === 0 && Object.keys(t.configs).every((label) => label === "local" || label === "global") && !holdsRoot(t.root);
+    templates.set(name, plain ? t : null);
+  }
+  const t = templates.get(name);
+  const folder = `${name}-copy-${++copies}`;
+  if (!t) return buildWorkbench(git, name, folder);
+  const root = fixtureDir(folder);
+  cpSync(t.root, root, { recursive: true });
+  const repo = join(root, relative(t.root, t.repo));
+  const f: WbFixture = { ...t, root, repo, configs: { ...t.configs, local: join(repo, ".git", "config") } };
+  // A copy gets new file times. The refresh restores the index stat cache, as `tests/git/stash-apply.test.ts` `copy` does.
+  wb(repoOf(f), ["update-index", "-q", "--refresh"], { allowExit: [0, 1] });
+  return f;
+}
 const builds = new Map<WbFixtureName, WbFixture>();
 // One build per fixture for reads only.
 function shared(git: string, name: WbFixtureName): WbFixture {

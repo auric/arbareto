@@ -757,7 +757,7 @@ This pass changed: the `PreDeleteItem` compare of `psiItem` (D7, N9); the WSL fo
 
 - The marks cost one `config list` and one `status` per initialized submodule and refresh. The 001 T192 record gives a `config list` median wall of 48 ms to 62 ms on Windows. The status of a clean submodule depends on its size. The read runs after `readWorkspace` and does not delay the list (plan D19).
 - Bound: at most 256 submodules per read (`SUBMODULE_WORK_TARGETS`) and 8 at the same time (orchestrator decision 2026-10-31, below). The 256 was equal to the 001 §5 submodule review bound. Since feature 004 (2026-11-04), it is an own value, and the review bound is 1,024. Each status ends once it shows one tracked record and one untracked record. T108 measures the cost on fixtures with 100 and 256 initialized submodules. SC-012 holds the budget of 55 ms per submodule on Windows ("Packaged cost" below).
-- T108 record of 2026-10-31, in-process service with the shell test double, warm, median of 10 (`tests/git/submodule-change.test.ts`, `tests/wsl/inspection-wsl.test.ts`). Each target runs three Git processes: `rev-parse --show-toplevel`, `config list`, and `status`.
+- T108 record of 2026-10-31, in-process service with the shell test double, warm, median of 10 (`tests/git/submodule-change.test.ts`, `tests/wsl/inspection-wsl.test.ts`). Evidence runs: set `ARBARETO_EVIDENCE_RUNS=1`. Each target runs three Git processes: `rev-parse --show-toplevel`, `config list`, and `status`.
   - Windows, Git 2.56.0.windows.2: 100 clean submodules 4,540 ms (min 4,388, max 4,570). 256 clean submodules 11,317 ms (min 11,192, max 11,588). Each process takes 60 ms to 63 ms on average.
   - Windows after the review fixes of 2026-10-31 (the location check and `config list` run side by side, and only the status program keys go to the trust check): 100 clean submodules 3,905 ms (min 3,683, max 4,032), 256 clean submodules 9,651 ms (min 9,605, max 11,542). An earlier run of the same code gave 3,575 ms and 9,702 ms. Each process takes 65 ms to 73 ms on average.
   - WSL Ubuntu-26.04, Git 2.55: 100 clean submodules reach the 30 s read deadline (median 30,174 ms). 84 to 88 of 102 targets give a state, and the rest give `failed` with DEADLINE.
@@ -797,7 +797,7 @@ This pass changed: the `PreDeleteItem` compare of `psiItem` (D7, N9); the WSL fo
   - 256 submodules: first mark 533.4 ms (recorded only), last mark 8,488.1 ms (bound 14,080 ms).
 - T124 (ticked): the green record and the three controls ran on code `2d109fff`. The tick commit changes only `specs/`. So `git diff --quiet 2d109fff <tick commit> -- src src-tauri tests scripts package.json bun.lock` exits 0 (tasks.md:43). Control 1 and `T124_WAIT_POLL` ran on the f014 installer. The f014 `tests/windows` steps cover every file of `tests/windows`, and each step exited 0.
 - T115 WSL record, 2026-11-17 (local scratch `v013-session/logs/S4a.log`). Code `9fef4a7c` with the T115 script route, `Ubuntu-26.04`, Git 2.55.0.
-  - `tests/wsl/inspection-wsl.test.ts -t "T115|T108 SC-012|T111"` ran alone: 5 pass, 42 filtered out, 0 fail.
+  - `tests/wsl/inspection-wsl.test.ts -t "T115|T108 SC-012|T111"` ran alone: 5 pass, 42 filtered out, 0 fail. Evidence runs: set `ARBARETO_EVIDENCE_RUNS=1`.
   - T108 SC-012, 20 submodules: median 2,825 ms (min 2,776 ms, max 2,893 ms). 100 submodules: median 11,261 ms (min 11,174 ms, max 11,349 ms).
   - `DEADLINE` states: 0 in 10 runs at each size.
   - The case runs the service in process with the shell test double, not the package.

@@ -5,15 +5,15 @@
 // The oracle is a second build of the same fixture with Git's own commands. Fresh Git reads decide every expectation, never message text.
 
 import { expect, spyOn } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { STATUS_LISTING_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { syncRefsArgs } from "../../src/git-service/sync-commands";
 import { trackedStatusArgs } from "../../src/git-service/workbench-commands";
 import { localNameOf } from "../../src/git-service/workbench-parsers";
 import { printOrigin } from "../origin";
 import type { RecordedCall } from "./bun-runner";
-import { useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { dstMode, sha256, workingFileDigests } from "./git-oracle";
 import { caseTest, siblingDeadline, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { gitExe, native, TIMEOUT_MS, until, withSync } from "./sync-harness";
@@ -50,7 +50,35 @@ interface SwitchResult {
 }
 
 let builds = 0;
-const build = (fixture: WbFixtureName): WbFixture => buildWorkbench(gitExe(), fixture, `t021-${fixture}-${++builds}`);
+// A byte copy of one template build per fixture. Two builds of a fixture are equal (T001).
+// A template with a fixture env, an extra config file, or its own path in a file outside `.git/objects` gets a new build per call.
+const templates = new Map<WbFixtureName, WbFixture | null>();
+function holdsRoot(root: string): boolean {
+  const forms = [root, root.replaceAll("\\", "/")].map((p) => Buffer.from(p).toString("latin1").toLowerCase());
+  return readdirSync(root, { recursive: true, withFileTypes: true }).some((e) => {
+    const path = join(e.parentPath, e.name);
+    if (!e.isFile() || relative(root, path).replaceAll("\\", "/").includes(".git/objects/")) return false;
+    const text = readFileSync(path, "latin1").toLowerCase();
+    return forms.some((form) => text.includes(form));
+  });
+}
+function build(fixture: WbFixtureName): WbFixture {
+  if (!templates.has(fixture)) {
+    const t = buildWorkbench(gitExe(), fixture, `t021-${fixture}-template`);
+    const plain = Object.keys(t.env).length === 0 && Object.keys(t.configs).every((label) => label === "local" || label === "global") && !holdsRoot(t.root);
+    templates.set(fixture, plain ? t : null);
+  }
+  const t = templates.get(fixture);
+  const folder = `t021-${fixture}-${++builds}`;
+  if (!t) return buildWorkbench(gitExe(), fixture, folder);
+  const root = fixtureDir(folder);
+  cpSync(t.root, root, { recursive: true });
+  const repo = join(root, relative(t.root, t.repo));
+  const f: WbFixture = { ...t, root, repo, configs: { ...t.configs, local: join(repo, ".git", "config") } };
+  // A copy gets new file times. The refresh restores the index stat cache, as `tests/git/stash-apply.test.ts` `copy` does.
+  wb(repoOf(f), ["update-index", "-q", "--refresh"], { allowExit: [0, 1] });
+  return f;
+}
 const git = (f: WbFixture, args: string[], allowExit: number[] = [0], dir = f.repo) => wb(repoOf(f, dir), args, { allowExit }).stdout.toString("utf8");
 const oid = (f: WbFixture, rev: string, dir = f.repo) => git(f, ["rev-parse", "--verify", "-q", rev], [0], dir).trim();
 

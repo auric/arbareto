@@ -7,7 +7,7 @@
 // `several-hunks` (the renderer only, contract Δ4), `encrypted` (needs an EFS key of the account), and `xattr` and `shared-repository` (WSL, `tests/wsl`).
 
 import { describe, expect } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { RunWorkbenchResult } from "../../src/contracts/envelope";
@@ -48,15 +48,28 @@ const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(byte
 const add = (repo: string, ...paths: string[]) => g(repo, ["--literal-pathspecs", "add", "--", ...paths]);
 const blob = (repo: string, content: string) => g(repo, ["hash-object", "-w", "--stdin"], content).toString("utf8").trim();
 
-// `files` is the committed content. `after` runs after the commit, and the case config comes last, so no fixture step writes under it.
-function build(name: string, files: Files, after?: (repo: string) => void, config: [string, string][] = []): string {
-  const repo = join(fixtureDir(`t043-${name}-${++builds}`), "repo");
+function committed(repo: string, files: Files): void {
   mkdirSync(repo, { recursive: true });
   g(repo, ["init", "-q", "-b", "main"]);
   for (const [key, value] of LINE_ENDINGS) g(repo, ["config", key, value]);
   for (const [path, content] of Object.entries(files)) write(repo, path, content);
   g(repo, ["add", "-A"]);
   g(repo, ["commit", "-q", "--no-verify", "-m", "base"]);
+}
+
+// The `AB` commit is built once. Each case gets a byte copy of it.
+let ab: string | undefined;
+
+// `files` is the committed content. `after` runs after the commit, and the case config comes last, so no fixture step writes under it.
+function build(name: string, files: Files, after?: (repo: string) => void, config: [string, string][] = []): string {
+  const repo = join(fixtureDir(`t043-${name}-${++builds}`), "repo");
+  if (files !== AB) committed(repo, files);
+  else {
+    if (ab === undefined) committed((ab = join(fixtureDir("t043-ab-template"), "repo")), AB);
+    cpSync(ab, repo, { recursive: true });
+    // A copy gets new file times. The refresh restores the index stat cache, as `tests/git/stash-apply.test.ts` `copy` does.
+    faGit(gitPath(), repo, ["update-index", "-q", "--refresh"], { allowExit: [0, 1] });
+  }
   after?.(repo);
   for (const [key, value] of config) g(repo, ["config", key, value]);
   return repo;
@@ -135,9 +148,9 @@ function expectedOf(k: RefusalCase, act: Act, read: WorkspaceResult): Expected {
   return { code: k.code, result: { reason: k.reason, files: [{ path: b64(k.paths[act]!), reason: k.reason }], more: 0 } };
 }
 
-async function expectRefusal(service: Service, r: RegistrationResult, repo: string, k: RefusalCase, act: Act): Promise<void> {
+async function expectRefusal(service: Service, r: RegistrationResult, repo: string, k: RefusalCase, act: Act, shown?: WorkspaceResult): Promise<void> {
   const path = k.paths[act]!;
-  const read = await readOk(service, r.repositoryId);
+  const read = shown ?? (await readOk(service, r.repositoryId));
   const payload = await payloadOf(service, r, read, act, path, k.categories?.[act] ?? categoryOf(act), k.lines);
   const before = state(repo);
   const frames = writeFrames(service);
@@ -164,7 +177,9 @@ function refusalCase(k: RefusalCase): void {
         const r = await service.register(repo);
         if (k.trust) await approve(service, r.repositoryId);
         if (k.warm) await readOk(service, r.repositoryId);
-        for (const act of acts) await expectRefusal(service, r, repo, k, act);
+        // A refusal writes nothing, so one read serves every act. An armed case changes the repository and reads per act.
+        const shown = k.arm === undefined ? await readOk(service, r.repositoryId) : undefined;
+        for (const act of acts) await expectRefusal(service, r, repo, k, act, shown);
       } finally {
         k.cleanup?.(repo);
       }

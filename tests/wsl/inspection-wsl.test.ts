@@ -1353,8 +1353,10 @@ describe("T059 service rows through the shell test double and the distro Git (qu
   type WorkEntry = { pathBytes: string; path: string; state: string; modified?: boolean; untracked?: boolean; reason?: string; code?: string };
   type WorkPage = { entries: WorkEntry[]; extraRows: unknown[]; limited: number; next: number | null };
   let cleanBuilds = 0;
+  // research.md T108 records come from 10 warm runs. A normal run checks one.
+  const WARM_RUNS = process.env.ARBARETO_EVIDENCE_RUNS === "1" ? 10 : 1;
   for (const count of [20, 100]) {
-    W(`T108 SC-012: readSubmoduleWork time of ${count} initialized clean submodules through the current route, median of 10 warm runs, with the DEADLINE count and no bound`, async (w) => {
+    W(`T108 SC-012: readSubmoduleWork time of ${count} initialized clean submodules through the current route, median of ${WARM_RUNS} warm runs, with the DEADLINE count and no bound`, async (w) => {
       const h = hostOf(w);
       const root = `${h.root}/t108-${count}-${++cleanBuilds}`;
       sh(w, CLEAN_BUILD, [w.probe.paths.git!, `${w.folder}/home`, h.globalConfig, root, String(count)]);
@@ -1365,7 +1367,7 @@ describe("T059 service rows through the shell test double and the distro Git (qu
         const r = await s.register(uncPath(w, sup));
         const times: number[] = [];
         let deadlines = 0;
-        for (let run = 0; run <= 10; run++) {
+        for (let run = 0; run <= WARM_RUNS; run++) {
           const read = await readOk(s, r.repositoryId);
           const started = performance.now();
           const { work } = await workPages<WorkPage>(s, r.repositoryId, read, RESPONSE_MS);
@@ -1380,7 +1382,9 @@ describe("T059 service rows through the shell test double and the distro Git (qu
           deadlines += late;
         }
         times.sort((a, b) => a - b);
-        console.log(`OBSERVATION T108: SC-012 WSL ${count} submodules: median ${((times[4]! + times[5]!) / 2).toFixed(0)} ms, min ${times[0]!.toFixed(0)} ms, max ${times.at(-1)!.toFixed(0)} ms, DEADLINE states ${deadlines} in 10 runs, no bound (${w.distro})`);
+        const mid = times.length >> 1;
+        const median = times.length % 2 === 1 ? times[mid]! : (times[mid - 1]! + times[mid]!) / 2;
+        console.log(`OBSERVATION T108: SC-012 WSL ${count} submodules: median ${median.toFixed(0)} ms, min ${times[0]!.toFixed(0)} ms, max ${times.at(-1)!.toFixed(0)} ms, DEADLINE states ${deadlines} in ${WARM_RUNS} runs, no bound (${w.distro})`);
       });
     });
   }

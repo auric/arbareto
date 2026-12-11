@@ -27,30 +27,45 @@
 ## Phase 1: Setup — plan notes, mockup, and user review
 
 - [ ] T001 Append the plan.md D9 notes "Changed by 025 (2026-12-10): …" at the end of the cited requirement lines in `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/spec.md` (FR-041), `specs/004-workbench-ux/spec.md` (FR-081), and `specs/005-inspection-file-actions/spec.md` (FR-021, FR-048, FR-073). Change no other line.
+  - Open 2026-12-11: no test covers this task. The four specs hold no "Changed by 025" note.
 - [ ] T002 Build the static HTML mockup for boards M1 to M7 of `specs/025-submodule-add-remove/plan.md` "Mockup boards" through the `arbareto-ux` skill, in local scratch `f025-mockup`. Use only marked sample data and only the plan.md texts. Cover light, dark, forced colors, compact and comfortable density.
+  - Open 2026-12-11: needs the mockup work. The test queue does not cover it.
 - [ ] T003 Batched user review of the T002 mockup and of the product questions in spec.md Clarifications. Record the answers in `specs/025-submodule-add-remove/spec.md` Clarifications and the changed texts in plan.md "Texts". **Gate**: T021, T028, T032, T036, T040, and T047 wait for this task.
+  - Open 2026-12-11: needs the user review.
 
 ---
 
 ## Phase 2: Probes (research.md R1 to R8)
 
 - [ ] T004 [P] Write probe tests in `tests/git/submodule-manage-facts.test.ts` for R1 and R2: add without file transport (exit 128); add with an unstaged `.gitmodules` edit stages it; add with an existing stored repository (exit 128); `rev-parse --path-format=absolute --git-path modules/<name>` equals the stored repository in the main and in a linked worktree; parent-local `url.<base>.insteadOf` does not apply to the clone, and which other parent-local settings the clone reads (`core.sshCommand`, `http.*`, `credential.*`); a parent-local clean filter of `.gitmodules` runs; `check-ignore --stdin -z` exits 0, 1, 128; `check-ref-format --branch` exit codes. Register the file in `tests/groups.json`.
-- [ ] T005 [P] Write probe tests in `tests/git/submodule-manage-facts-remove.test.ts` for R3, R4, R6, and R7: deinit deletes an ignored file and exits 0; deinit refuses an untracked and a modified file (non-zero; the folder, the settings, and the index stay byte for byte); deinit runs the submodule `core.fsmonitor`; for each of `deinit`, `rm`, and `init`, whether the parent clean filter of `.gitmodules` and the parent `core.fsmonitor` run (one marker file per program and step); deinit absorbs a `.git` directory; deinit of a submodule that is not checked out exits 0 with an error line; `git rm` after deinit gives `1 D.` and `1 M.` and keeps the stored repository; `git rm` exits non-zero for an added gitlink and for an unstaged `.gitmodules` edit; `rev-list --count HEAD --not --remotes`; init sets `active=true` over `false`; `update --init` initializes a deinitialized row again. Register the file in `tests/groups.json`.
-- [ ] T006 [P] Write probe tests in `tests/git/submodule-manage-facts-sync.test.ts` for R5: sync writes the settings URL and the submodule remote URL; sync skips an inactive row; which programs sync starts (the parent clean filter of `.gitmodules`, a command-valued `core.fsmonitor` in a submodule and in the parent; one marker file per program); record the result in research.md R5 and close contract gap 3 or keep it. Register the file in `tests/groups.json`.
+  - Open 2026-12-11: queue run r2 on committed tree 693e335e: 24 pass, 0 fail; ORIGIN in the feature worktree. Gap: the probe does not read the parent-local `http.*` settings (research.md R9 item 10).
+- [x] T005 [P] Write probe tests in `tests/git/submodule-manage-facts-remove.test.ts` for R3, R4, R6, and R7: deinit deletes an ignored file and exits 0; deinit refuses an untracked and a modified file (non-zero; the folder, the settings, and the index stay byte for byte); deinit runs the submodule `core.fsmonitor`; for each of `deinit`, `rm`, and `init`, whether the parent clean filter of `.gitmodules` and the parent `core.fsmonitor` run (one marker file per program and step); deinit absorbs a `.git` directory; deinit of a submodule that is not checked out exits 0 with an error line; `git rm` after deinit gives `1 D.` and `1 M.` and keeps the stored repository; `git rm` exits non-zero for an added gitlink and for an unstaged `.gitmodules` edit; `rev-list --count HEAD --not --remotes`; init sets `active=true` over `false`; `update --init` initializes a deinitialized row again. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r2 on committed tree 693e335e: 24 pass, 0 fail; ORIGIN in the feature worktree. Probe task: no control.
+- [x] T006 [P] Write probe tests in `tests/git/submodule-manage-facts-sync.test.ts` for R5: sync writes the settings URL and the submodule remote URL; sync skips an inactive row; which programs sync starts (the parent clean filter of `.gitmodules`, a command-valued `core.fsmonitor` in a submodule and in the parent; one marker file per program); record the result in research.md R5 and close contract gap 3 or keep it. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r2 on committed tree 693e335e: 24 pass, 0 fail; ORIGIN in the feature worktree. research.md R5 holds the result; R9 item 3 keeps contract gap 3. Probe task: no control.
 - [ ] T007 Run T004 to T006 with `bun test` for the three files and record each `OBSERVATION` in research.md. Depends on T004 to T006.
+  - Open 2026-12-11: queue run r2 ran T004 to T006 green (24 pass, 0 fail). Needs a review: compare the 30 `OBSERVATION` lines of r2 with research.md. research.md R1 still says that the clone settings are not probed. T004 is open.
 
 ---
 
 ## Phase 3: Foundational — contracts, shell lists, shared reads
 
-- [ ] T008 Write failing contract tests in `tests/contracts/submodule-manage-contract.test.ts`: the 5 action names of contract Δ1 in `WORKBENCH_ACTIONS` and `WORKBENCH_STARTED_ACTIONS`; the payload shapes of Δ2 (URL "1 to 2,048 bytes", `branch: string | null`, `path: string | null` for sync); the refusal reasons of contracts/operations.md; the result shapes of Δ5. Register the file in `tests/groups.json`.
+- [x] T008 Write failing contract tests in `tests/contracts/submodule-manage-contract.test.ts`: the 5 action names of contract Δ1 in `WORKBENCH_ACTIONS` and `WORKBENCH_STARTED_ACTIONS`; the payload shapes of Δ2 (URL "1 to 2,048 bytes", `branch: string | null`, `path: string | null` for sync); the refusal reasons of contracts/operations.md; the result shapes of Δ5. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r1 on committed tree 693e335e: 163 pass, 0 fail; ORIGIN in the feature worktree. Control c1 (the T009 control) red.
 - [ ] T009 Add the names, payloads, reasons, and result shapes to `src/contracts/channel.ts` and `src/contracts/submodules.ts`. Run `bun run export:schemas`, `bun run export:schemas --check`, `bun run typecheck`, and `bun run test:contracts`. Control mutation: drop `submodule-remove` from `WORKBENCH_STARTED_ACTIONS`; T008 turns red. Depends on T008.
+  - Open 2026-12-11: control c1 (drop `submodule-remove` from `WORKBENCH_STARTED_ACTIONS`) red in queue run r1. The queue did not run `typecheck`, `export:schemas --check`, or the full `test:contracts`.
 - [ ] T010 Read 005 contract Δ6 and 005 plan.md D7, then write the tree-mode design into `specs/025-submodule-add-remove/contracts/operations.md` Δ6 and plan.md D7. Write failing tests in `src-tauri/src/schema.rs` (phase and started-action lists), `src-tauri/src/close.rs` (the 5 names), and `src-tauri/src/file_delete.rs` (the tree mode accepts only a folder that the request names below the worktree or below the repository Git folder, with the reviewed identity; it refuses a junction, a path outside, and a changed identity). Depends on T009.
+  - Open 2026-12-11: needs the Rust shell. The test queue does not run `cargo test`.
 - [ ] T011 Implement T010 in `schema.rs`, `close.rs`, and `file_delete.rs`. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: accept any folder in the tree mode; the outside-path test turns red. Depends on T010.
+  - Open 2026-12-11: needs the Rust shell. The test queue does not run `cargo test`.
 - [ ] T047 Write a failing test in `src-tauri/src/dialogs.rs` for the trust sentences of the four actions (FR-007, FR-016) and the program dialog sentence for Remove, Sync, and Initialize (004 FR-080), then add the sentences from plan.md "Texts". Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: drop the `submodule-remove` arm; the test turns red. Depends on T003, T011.
-- [ ] T012 Write failing tests in `tests/git/submodule-manage-rows.test.ts` for `SubmoduleRowFacts` (data-model.md §1): path, name, gitlink, active, checkedOut, storedRepository (`null` when absent), urlModules, urlSettings, in a main and a linked worktree. Register the file in `tests/groups.json`.
-- [ ] T013 Add the argument builders to `src/git-service/commands.ts` (add, sync, init, deinit, rm, `config --local --remove-section`, `check-ignore --stdin -z`, `check-ref-format --branch`, `rev-list --count HEAD --not --remotes`, `ls-files -z --others --ignored --exclude-standard`) and the row-facts read in the new `src/git-service/submodule-manage.ts`. Reuse the `.gitmodules` parse and the active fact of `src/git-service/submodule-review.ts`. Make T012 green. Control mutation: take `storedRepository` from `.git/modules/<name>` by string join; the linked-worktree case turns red. Depends on T009, T012.
-- [ ] T014 Add tests to `tests/contracts/git-commands.test.ts` that each T013 builder puts user values after `--` and never holds `-f`, `--force`, or a `-c protocol.` value. Depends on T013.
+  - Open 2026-12-11: needs the Rust shell and the T003 review.
+- [x] T012 Write failing tests in `tests/git/submodule-manage-rows.test.ts` for `SubmoduleRowFacts` (data-model.md §1): path, name, gitlink, active, checkedOut, storedRepository (`null` when absent), urlModules, urlSettings, in a main and a linked worktree. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c5 (the T013 control) red.
+- [x] T013 Add the argument builders to `src/git-service/commands.ts` (add, sync, init, deinit, rm, `config --local --remove-section`, `check-ignore --stdin -z`, `check-ref-format --branch`, `rev-list --count HEAD --not --remotes`, `ls-files -z --others --ignored --exclude-standard`) and the row-facts read in the new `src/git-service/submodule-manage.ts`. Reuse the `.gitmodules` parse and the active fact of `src/git-service/submodule-review.ts`. Make T012 green. Control mutation: take `storedRepository` from `.git/modules/<name>` by string join; the linked-worktree case turns red. Depends on T009, T012.
+  - Evidence 2026-12-11: queue runs r1 (163 pass, 0 fail) and r4 (37 pass, 0 fail) on committed tree 693e335e; ORIGIN in the feature worktree. Control c5 (stored repository by string join) red: the linked-worktree case failed.
+- [x] T014 Add tests to `tests/contracts/git-commands.test.ts` that each T013 builder puts user values after `--` and never holds `-f`, `--force`, or a `-c protocol.` value. Depends on T013.
+  - Evidence 2026-12-11: queue run r1 on committed tree 693e335e: 163 pass, 0 fail; ORIGIN in the feature worktree. Controls c12 (`-f` in `rm`), c24, and c25 red. c25 is counted red by hand: the driver cut the test name at " -- " (queue result correction line).
 
 ---
 
@@ -60,20 +75,28 @@
 
 ### Tests (write first)
 
-- [ ] T015 [P] [US1] Write failing tests in `tests/git/submodule-add.test.ts`: success facts (mode 160000 index entry, `.gitmodules` bytes staged, settings URL, checked-out files); each refusal of FR-011 to FR-014 with its reason (`gitmodules-changed`, `tracked`, `inside-submodule`, `ignored`, `folder-not-empty`, `kept-git-folder`, `name-taken`, `gitdir-config`, URL password, `http` user information, leading `-`, path rules, branch rule); relative URL note; an empty existing folder accepts; Add initializes no nested submodule of the new submodule and the 001 FR-053 notice shows (FR-017); the spawned argument list holds no force option and no `-c protocol.` value. Register the file in `tests/groups.json`.
-- [ ] T016 [P] [US1] Write failing tests in `tests/git/submodule-add-interrupt.test.ts`: Cancel during the clone; a time limit; a non-zero exit (unreachable URL). Each result lists exactly the parts that a fresh read finds and claims no rollback. External change between observe and run (a file appears in the folder, `.gitmodules` changes) refuses `STALE_SELECTION` with no Git process. Register the file in `tests/groups.json`.
+- [x] T015 [P] [US1] Write failing tests in `tests/git/submodule-add.test.ts`: success facts (mode 160000 index entry, `.gitmodules` bytes staged, settings URL, checked-out files); each refusal of FR-011 to FR-014 with its reason (`gitmodules-changed`, `tracked`, `inside-submodule`, `ignored`, `folder-exists`, `kept-git-folder`, `name-taken`, `gitdir-config`, URL password, `http` user information, leading `-`, path rules, branch rule); relative URL note; an empty existing folder refuses `folder-exists` and starts no Git process (research.md R9 item 4); Add initializes no nested submodule of the new submodule and the 001 FR-053 notice shows (FR-017); the spawned argument list holds no force option and no `-c protocol.` value. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r3 on committed tree 693e335e: 29 pass, 0 fail; ORIGIN in the feature worktree. Controls c8 (the T019 control), c11, and c19 red.
+- [x] T016 [P] [US1] Write failing tests in `tests/git/submodule-add-interrupt.test.ts`: Cancel during the clone; a time limit; a non-zero exit (unreachable URL). Each result lists exactly the parts that a fresh read finds and claims no rollback. External change between observe and run (a file appears in the folder, `.gitmodules` changes) refuses `STALE_SELECTION` with no Git process. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r3 on committed tree 693e335e: 29 pass, 0 fail; ORIGIN in the feature worktree. Control c27 (stall remedy) red.
 - [ ] T017 [P] [US1] Write failing tests in `tests/git/submodule-leftovers.test.ts`: Remove leftovers offers only folders that the Add review recorded absent; a folder that existed before Add never qualifies; a changed identity refuses; the index entry, `.gitmodules` section, and settings section stay and are named; Windows uses the Recycle Bin mode. Register the file in `tests/groups.json`.
-- [ ] T018 [P] [US1] Write failing tests in `tests/git/submodule-add-trust.test.ts`: a parent-local clean filter of `.gitmodules` or a command-valued `core.fsmonitor` without trust refuses with the 001 trust refusal and starts no Git process; with trust, Add runs. Register the file in `tests/groups.json`.
+  - Open 2026-12-11: `tests/git/submodule-leftovers.test.ts` does not exist.
+- [x] T018 [P] [US1] Write failing tests in `tests/git/submodule-add-trust.test.ts`: a parent-local clean filter of `.gitmodules` or a command-valued `core.fsmonitor` without trust refuses with the 001 trust refusal and starts no Git process; with trust, Add runs. Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r3 on committed tree 693e335e: 29 pass, 0 fail; ORIGIN in the feature worktree. Control c13 (no trust class for `submodule-add`) red.
 
 ### Implementation
 
-- [ ] T019 [US1] Implement the `submodule-add` handler in `src/git-service/submodule-manage.ts` (plan.md D3): `observe` input checks and state refusals, bound facts, `recordedAbsent`; `run` one step under the 003 time limits with the progress percent from `parseSubmoduleProgress`; the fresh read of the five parts. Make T015, T016, and T018 green. Control mutation: skip the `gitmodules-changed` check; T015 turns red.
+- [x] T019 [US1] Implement the `submodule-add` handler in `src/git-service/submodule-manage.ts` (plan.md D3): `observe` input checks and state refusals, bound facts, `recordedAbsent`; `run` one step under the 003 time limits with the progress percent from `parseSubmoduleProgress`; the fresh read of the five parts. Make T015, T016, and T018 green. Control mutation: skip the `gitmodules-changed` check; T015 turns red.
+  - Evidence 2026-12-11: queue run r3 on committed tree 693e335e: 29 pass, 0 fail; ORIGIN in the feature worktree. Control c8 (skip the `gitmodules-changed` check) red.
 - [ ] T020 [US1] Implement the `submodule-leftovers` handler in `src/git-service/submodule-manage.ts` and the tree-mode use in `src/git-service/file-delete.ts` (plan.md D7). Make T017 green. Control mutation: drop the `recordedAbsent` filter; T017 turns red. Depends on T011, T019.
+  - Open 2026-12-11: no test exists (T017), and the tree mode needs the Rust shell (T011).
 
 ### Frontend (after the T003 gate)
 
 - [ ] T021 [P] [US1] Write failing DOM tests in `tests/contracts/submodule-add-panel.test.tsx`: the header button and the repository menu item (FR-001); the panel fields, the first reason, Add unavailable; inline refusals; running state with Cancel; result line; "Remove leftovers…" and its modal with Cancel as the first focus; keyboard order and Esc; every text from plan.md "Texts". Register the file in `tests/groups.json`. Depends on T003.
+  - Open 2026-12-11: waits for the T003 review. No DOM test exists.
 - [ ] T022 [US1] Implement `src/frontend/submodules/AddSubmodulePanel.tsx`, `src/frontend/submodules/texts.ts`, the header button in `src/frontend/submodules/SubmodulesGroup.tsx`, and the item in `src/frontend/app/RepositoryMenu.tsx` with the `frontend-implementer` agent (skills `arbareto-ux`, `vercel-react-best-practices`, `web-design-guidelines`; shadcn 4.21.0 only). Make T021 green. Control mutation: focus Add first in the leftovers modal; T021 turns red. Depends on T019, T020, T021.
+  - Open 2026-12-11: waits for T021.
 
 **Checkpoint**: US1 works alone.
 
@@ -85,19 +108,26 @@
 
 ### Tests (write first)
 
-- [ ] T023 [P] [US2] Write failing tests in `tests/git/submodule-remove.test.ts`: success facts (`1 D.` gitlink, `1 M.` `.gitmodules`, no section, no settings section, folder gone, stored repository SHA-256 unchanged); a row that is not checked out skips step 1; each refusal (`local-changes` for a modified and for an untracked file, `unpushed` with its count, `moved`, `staged` for a modified and for an added gitlink, `gitmodules-changed`, `no-entry`, `nested`, `git-directory`, `gitdir-config`); the ignored list (count, first 20 in tree order); a status or ignored-file read above the 001 output bound refuses `limit`; a second mutation during the run refuses as busy (FR-003); no step argument holds a force option. Register the file in `tests/groups.json`.
+- [ ] T023 [P] [US2] Write failing tests in `tests/git/submodule-remove.test.ts`: success facts (`1 D.` gitlink, `1 M.` `.gitmodules`, no section, no settings section, folder gone, stored repository SHA-256 unchanged); a row that is not checked out skips step 1; each refusal (`local-changes` for a modified file, for an untracked file, and for a submodule index entry with the assume-unchanged bit and with the skip-worktree bit (FR-023), `unpushed` with its count, `moved`, `staged` for a modified and for an added gitlink, `gitmodules-changed`, `no-entry`, `nested`, `git-directory`, `gitdir-config`); the ignored list (count, first 20 in tree order); a status or ignored-file read above the 001 output bound refuses `limit`; a second mutation during the run refuses as busy (FR-003); no step argument holds a force option. Register the file in `tests/groups.json`.
+  - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Controls c2, c3, c15, c16, and c26 red. Gap: no case for a status or ignored-file read above the output bound (`limit`), no busy case (FR-003), and no `folder-not-empty` case for a row that is not checked out (FR-025).
 - [ ] T024 [P] [US2] Write failing tests in `tests/git/submodule-remove-interrupt.test.ts`: kill Git in step 1, in step 2, and in step 3; Cancel between steps; each result lists the step states from fresh reads and the commands for the open steps; no rollback claim; mutations stay blocked until reconciliation succeeds (001 FR-023). Register the file in `tests/groups.json`.
+  - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c14 (step 3 state) red. Gap: no case shows that mutations stay blocked until reconciliation succeeds (001 FR-023).
 - [ ] T025 [P] [US2] Write failing tests in `tests/git/submodule-remove-stale.test.ts`: between the confirmation and each step, create an untracked file in the submodule, commit in the submodule, move its HEAD, edit `.gitmodules`, stage the gitlink, or add an ignored file. Each refuses `STALE_SELECTION` before that step, deletes no file, and the result names the finished steps (SC-003). Register the file in `tests/groups.json`.
-- [ ] T026 [P] [US2] Write failing tests in `tests/git/submodule-remove-programs.test.ts`: a submodule `core.fsmonitor` program appears in the plan; a declined confirmation starts nothing; a program that changes after the confirmation stops the run before step 1 (001 FR-050); a parent clean filter of `.gitmodules` without trust refuses before step 1 (FR-007). Register the file in `tests/groups.json`.
+  - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c4 (the T027 control b) red. Gap: the cases cover a change before step 1 and before step 2, not before step 3.
+- [x] T026 [P] [US2] Write failing tests in `tests/git/submodule-remove-programs.test.ts`: a submodule `core.fsmonitor` command refuses `programs` before any read inside the submodule (FR-025); a submodule program that the deinit step can start (for example `filter.<x>.smudge`) appears in the plan; a declined confirmation starts nothing; a program that changes after the confirmation stops the run before step 1 (001 FR-050); a parent clean filter of `.gitmodules` without trust refuses before step 1 (FR-007). Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Controls c9 (`programs` refusal), c10 (declined confirmation), and c20 red.
 
 ### Implementation
 
 - [ ] T027 [US2] Implement the `submodule-remove` handler in `src/git-service/submodule-manage.ts` (plan.md D4, research.md R3 and R4). Make T023 to T026 green. Control mutations: (a) drop the `?` record from the local-changes check; T023 turns red; (b) skip the re-check before step 2; T025 turns red.
+  - Open 2026-12-11: controls c3 (control a) and c4 (control b) red in queue run r4. T023, T024, and T025 have gaps.
 
 ### Frontend (after the T003 gate)
 
 - [ ] T028 [P] [US2] Write failing DOM tests in `tests/contracts/submodule-remove-confirm.test.tsx`: the danger group item; refusal lines with remedy; the modal with Cancel as the first focus and Enter acting on Cancel; the change list; "The stored repository <folder> stays. Arbareto does not delete it."; the ignored line with 20 paths and "and <m> more files."; the programs line; step text; incomplete result with step states and copy buttons. Register the file in `tests/groups.json`. Depends on T003.
+  - Open 2026-12-11: waits for the T003 review. No DOM test exists.
 - [ ] T029 [US2] Implement `src/frontend/submodules/SubmoduleConfirm.tsx` (Remove variant) and the row menu items and result lines in `src/frontend/submodules/SubmodulesGroup.tsx` with the `frontend-implementer` agent. Make T028 green. Control mutation: render the confirm button before Cancel in tab order; T028 turns red. Depends on T027, T028.
+  - Open 2026-12-11: waits for T028.
 
 **Checkpoint**: US1 and US2 work.
 
@@ -106,42 +136,59 @@
 ## Phase 6: User Story 3 — Synchronize submodule URLs (P2)
 
 - [ ] T030 [P] [US3] Write failing tests in `tests/git/submodule-sync.test.ts`: all and one-row scope; changed, same, inactive, and relative rows; a row whose settings URL equals `.gitmodules` but whose submodule remote URL differs is not "same"; missing parent trust refuses (FR-007); nested rows of checked-out parents; the result lists old and new values from fresh reads, redacted; the 1,024 row bound refuses `limit`; stale refusal when `.gitmodules` changes after the confirmation; the 004 host line compares with the new settings URL after a sync (FR-044). Register the file in `tests/groups.json`.
+  - Open 2026-12-11: queue run r5 on committed tree 693e335e: 19 pass, 0 fail; ORIGIN in the feature worktree. Controls c7, c21, c22, c23, c28, and c30 red. Gap: no case for nested rows of checked-out parents, for the 1,024-row `limit`, or for the 004 host line (FR-044).
 - [ ] T031 [US3] Implement the `submodule-sync` handler in `src/git-service/submodule-manage.ts` (plan.md D5), with the remote URL of each checked-out row and the FR-007 trust check. Make T030 green. Control mutation: report the `.gitmodules` value as the new value without the fresh read; a relative-URL case turns red. Depends on T013, T030.
+  - Open 2026-12-11: control c7 (no fresh read for the new value) red in queue run r5. T030 has gaps.
 - [ ] T032 [P] [US3] Write failing DOM tests in `tests/contracts/submodule-sync-confirm.test.tsx` for the menu items, the confirmation rows, and the result line. Register the file in `tests/groups.json`. Depends on T003.
+  - Open 2026-12-11: waits for the T003 review. No DOM test exists.
 - [ ] T033 [US3] Implement the Sync variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the repository menu item, and the row item with the `frontend-implementer` agent. Make T032 green. Control mutation: show "No change." when only the remote URL differs; T032 turns red. Depends on T029, T031, T032.
+  - Open 2026-12-11: waits for T032.
 
 ---
 
 ## Phase 7: User Story 4 — Initialize an inactive submodule (P3)
 
-- [ ] T034 [P] [US4] Write failing tests in `tests/git/submodule-init.test.ts`: an inactive row (`active=false`, and outside a `submodule.active` pathspec) becomes active with the URL; an active row refuses; an update mode `!command` refuses `update-mode`; no clone happens; stale refusal; missing parent trust refuses (FR-007). Register the file in `tests/groups.json`.
-- [ ] T035 [US4] Implement the `submodule-init` handler in `src/git-service/submodule-manage.ts` (plan.md D6). Make T034 green. Control mutation: allow an active row; T034 turns red. Depends on T013, T034.
+- [x] T034 [P] [US4] Write failing tests in `tests/git/submodule-init.test.ts`: an inactive row (`active=false`, and outside a `submodule.active` pathspec) becomes active with the URL; an active row refuses; an update mode `!command` refuses `update-mode`; no clone happens; stale refusal; missing parent trust refuses (FR-007). Register the file in `tests/groups.json`.
+  - Evidence 2026-12-11: queue run r5 on committed tree 693e335e: 19 pass, 0 fail; ORIGIN in the feature worktree. Controls c6 (the T035 control), c17, c18, and c29 red.
+- [x] T035 [US4] Implement the `submodule-init` handler in `src/git-service/submodule-manage.ts` (plan.md D6). Make T034 green. Control mutation: allow an active row; T034 turns red. Depends on T013, T034.
+  - Evidence 2026-12-11: queue run r5 on committed tree 693e335e: 19 pass, 0 fail; ORIGIN in the feature worktree. Control c6 (allow an active row) red.
 - [ ] T036 [P] [US4] Write failing DOM tests in `tests/contracts/submodule-init-confirm.test.tsx`: Initialize shows only on inactive rows; the confirmation lists the values; the result line; the 005 texts for an inactive row ("This submodule is not active. Select Initialize, then Update.") in the preview and the Open submodule reason; the 005 FR-021 Delete text. Register the file in `tests/groups.json`. Depends on T003.
+  - Open 2026-12-11: waits for the T003 review. No DOM test exists.
 - [ ] T037 [US4] Implement the Init variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the row item, and the changed texts in `src/frontend/changes/SubmodulePreview.tsx`, `src/frontend/submodules/SubmodulesGroup.tsx`, and `src/frontend/changes/file-actions.ts` with the `frontend-implementer` agent. Make T036 green and keep `tests/contracts/submodule-preview.test.tsx` and `tests/contracts/inspection-delete.test.tsx` green after their text updates. Control mutation: show Initialize on an active row; T036 turns red. Depends on T033, T035, T036.
+  - Open 2026-12-11: waits for T036.
 
 ---
 
 ## Phase 8: User Story 5 — WSL repositories (P2)
 
 - [ ] T038 [P] [US5] Write `tests/wsl/submodule-manage-wsl.test.ts` on Ubuntu-26.04: the success facts of Add, Remove, Sync, and Initialize; one refusal per action; Remove leftovers deletes inside the distro and the confirmation carries the WSL line; the POSIX path rule. Follow `tests/wsl/submodules.test.ts` for the distro setup. Never set `ORDER_DISTROS`. Depends on T022, T029, T033, T037.
+  - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
 - [ ] T039 [US5] Run T038 alone (no other WSL or full run at the same time). Record the distro and Git versions. Control mutation: skip the `local-changes` check in the WSL path; the WSL Remove refusal case turns red. Depends on T038.
+  - Open 2026-12-11: needs a WSL run.
 
 ---
 
 ## Phase 9: Packaged Windows tests and budgets
 
 - [ ] T040 Write `tests/windows/submodule-manage-packaged.test.ts` with a fixture in `tests/windows/submodule-manage-fixture.ts`: through UIA and CDP on the app-folder copy, run Add, Remove, Sync, Initialize, and Remove leftovers (Recycle Bin per-item report); check focus order, Cancel first focus, Esc, visible focus, forced colors, contrast; IME evidence on the URL and Path fields (editable targets, full rule of constitution VI). Depends on T003, T022, T029, T033, T037.
+  - Open 2026-12-11: needs packaged runs (`tests/windows`) and the T003 review.
 - [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
+  - Open 2026-12-11: needs packaged runs (`tests/windows`).
 - [ ] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
+  - Open 2026-12-11: needs packaged runs (`tests/windows`).
 
 ---
 
 ## Phase 10: Polish
 
 - [ ] T043 Run `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, the 025 `tests/git` files, and `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Record counts.
+  - Open 2026-12-11: the queue ran the 025 `tests/git` files and two contract files only. It did not run `typecheck`, `export:schemas --check`, the full `test:contracts`, or `cargo test`.
 - [ ] T044 Add the user-visible CHANGELOG lines for Add, Synchronize, Initialize, and Remove (one version section, set at release time) and the README feature bullet.
+  - Open 2026-12-11: the version section is set at release time.
 - [ ] T045 Dispatch `reviewer` for the batch: `ponytail-review`, correctness, security, heuristics, and `web-design-guidelines` for the UI diff, with destructive-operation scrutiny of Remove and Remove leftovers. Record findings in plan.md.
+  - Open 2026-12-11: needs the `reviewer` run.
 - [ ] T046 Run `/speckit-analyze` and `/speckit-converge` with `SPECIFY_FEATURE_DIRECTORY=specs/025-submodule-add-remove` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix CRITICAL and HIGH findings.
+  - Open 2026-12-11: `/speckit-analyze` ran on 2026-12-11. Its HIGH doc findings are fixed. One HIGH gap needs a test: no case covers the Remove `folder-not-empty` refusal (FR-025). `/speckit-converge` did not run.
 
 ---
 

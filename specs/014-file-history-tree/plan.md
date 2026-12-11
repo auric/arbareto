@@ -239,7 +239,7 @@ The user approved boards 16 to 20 on 2026-12-10. Each row names its board. "Filt
 | Reveal limit | "<path> has more than 64 folder levels. Arbareto cannot reveal it." (reason `FILE_TREE_REVEAL_DEPTH`; the full path shows) (board 20 i) |
 | Reveal stopped | "<path> is in a folder that is too large for Arbareto to show." (`revealed` state `limited`) (board 20 h) |
 | Tree reloaded | "The tree of this commit is no longer loaded. Arbareto loaded it again." (`UNKNOWN_TARGET` inside the current tree; the reload reveals the current path; spec FR-030) (board 20 k) |
-| Accessible names (no board; proposal, awaiting the user) | Tab list: "Files of the commit". Tree: "File tree". Content pane: "Content of the selected file". Content lines: "File content". Screen readers speak these names; no board draws them. |
+| Accessible names (no board; approved by the user on 2026-12-11) | Tab list: "Files of the commit". Tree: "File tree". Content pane: "Content of the selected file". Content lines: "File content". Screen readers speak these names; no board draws them. |
 
 ### D10 Earlier spec lines and docs
 

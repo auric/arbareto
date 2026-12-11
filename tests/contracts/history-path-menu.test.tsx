@@ -178,3 +178,82 @@ describe("merge and root commit rows (spec FR-006, FR-017)", () => {
     expect(searches(m)).toEqual([["src/a.txt"], ["src/b.txt"]]);
   });
 });
+
+describe("Show all files in the View menu (spec FR-008, FR-033, plan.md D9 Clear)", () => {
+  const SHOW_ALL = "Show all files";
+  const chip = () => document.querySelector<HTMLElement>('[data-slot="path-chip"]');
+  async function openView() {
+    const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "View")!;
+    await act(async () => trigger.focus());
+    await clickWith(trigger);
+  }
+  const viewItems = () => [...(menu()?.querySelectorAll<HTMLElement>(':is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"])') ?? [])];
+  const viewItem = (label: string) => {
+    const found = viewItems().filter((i) => i.textContent?.startsWith(label));
+    if (found.length !== 1) throw new Error(`expected one View item "${label}", found ${found.length}`);
+    return found[0]!;
+  };
+  async function filterA(m: Mounted) {
+    await act(async () => row("a.txt").focus());
+    await key(row("a.txt"), "f");
+    expect(searches(m)).toEqual([["src/a.txt"]]);
+    expect(chip()).not.toBeNull();
+  }
+
+  test("without a path filter: the item sits right below Current branch only, disabled, a plain item with Ctrl+Shift+H", async () => {
+    await mounted();
+    expect(chip()).toBeNull();
+    await openView();
+    const items = viewItems();
+    const show = viewItem(SHOW_ALL);
+    expect(items.indexOf(show)).toBe(items.indexOf(viewItem("Current branch only")) + 1);
+    expect(show.getAttribute("aria-disabled")).toBe("true");
+    expect(show.getAttribute("role")).toBe("menuitem");
+    expect(show.hasAttribute("aria-checked")).toBe(false);
+    expect(show.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+H");
+    expect(show.querySelector('[aria-hidden="true"]')?.textContent).toBe("Ctrl+Shift+H");
+    expect(show.textContent).toBe(`${SHOW_ALL}Ctrl+Shift+H`);
+  });
+
+  test("with a path filter: the item is enabled, still unchecked; a click clears the filter and disables it again", async () => {
+    const m = await mounted();
+    await filterA(m);
+    await openView();
+    const show = viewItem(SHOW_ALL);
+    expect(show.getAttribute("aria-disabled")).not.toBe("true");
+    expect(show.hasAttribute("aria-checked")).toBe(false);
+    await clickWith(show);
+    expect(chip()).toBeNull();
+    // A clear without message text ends the search; it starts no new path walk.
+    expect(searches(m)).toEqual([["src/a.txt"]]);
+    await openView();
+    expect(viewItem(SHOW_ALL).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("keyboard: Arrow Down from Current branch only reaches the item and Enter clears the filter", async () => {
+    const m = await mounted();
+    await filterA(m);
+    await openView();
+    const current = viewItem("Current branch only");
+    await act(async () => current.focus());
+    await key(current, "ArrowDown");
+    const show = viewItem(SHOW_ALL);
+    expect(document.activeElement).toBe(show);
+    await key(show, "Enter");
+    expect(chip()).toBeNull();
+  });
+
+  test("keyboard: Ctrl+Shift+H in the History view clears the filter; outside the History view it does nothing", async () => {
+    const m = await mounted();
+    await filterA(m);
+    const outside = document.querySelector<HTMLElement>('[role="menubar"] [role="menuitem"]')!;
+    expect(outside.closest('[data-view="history"]')).toBeNull();
+    await act(async () => outside.focus());
+    await key(outside, "H", { ctrlKey: true, shiftKey: true });
+    expect(chip()).not.toBeNull();
+    await act(async () => row("a.txt").focus());
+    expect(row("a.txt").closest('[data-view="history"]')).not.toBeNull();
+    await key(row("a.txt"), "H", { ctrlKey: true, shiftKey: true });
+    expect(chip()).toBeNull();
+  });
+});

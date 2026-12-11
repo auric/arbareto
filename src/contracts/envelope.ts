@@ -2207,7 +2207,8 @@ export const ReadWorktreesResult = z
 
 // Data-model §9 "Configuration value". `reading` is the value as Git reads it for the key type, or null. Every text passed the URL redaction.
 const ConfigValueEntry = z.strictObject({ scope: ConfigScope, origin: Text, value: Text.nullable(), reading: Text.nullable() }).meta({ title: "ConfigValueEntry" });
-const CONFIG_READ_ONLY = ["multi-value", "included", "unreadable-value"] as const;
+// Feature 018 contract Δ6 adds `credentials-in-value`.
+const CONFIG_READ_ONLY = ["multi-value", "included", "unreadable-value", "credentials-in-value"] as const;
 const ConfigValue = z
   .strictObject({
     key: Text.min(1),
@@ -2227,10 +2228,10 @@ const ConfigValue = z
   })
   .meta({ title: "ConfigValue" });
 // Contract Δ3 `readGitSettings`: the FR-060 keys and the tool keys of the effective tools, and the file that a save of each scope writes, or null.
-// `appSettings` of data-model §9 come from `readSyncSettings` (contract Δ3). The 20 FR-060 keys and at most 4 tool keys.
+// `appSettings` of data-model §9 come from `readSyncSettings` (contract Δ3). The 20 FR-060 keys, the feature 018 key `http.proxy`, and at most 4 tool keys.
 export const ReadGitSettingsResult = z
   .strictObject({
-    values: z.array(ConfigValue).min(1).max(24),
+    values: z.array(ConfigValue).min(1).max(25),
     files: z.strictObject({ local: Text.min(1).nullable(), global: Text.min(1).nullable(), system: Text.min(1).nullable() }).meta({ title: "ConfigFiles" }),
   })
   .meta({ title: "ReadGitSettingsResult" });

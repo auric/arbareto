@@ -96,6 +96,8 @@ export const TEXTS = {
     "multi-value": (key: string) => `This scope sets ${key} more than once. Arbareto cannot save one value.`,
     included: (file: string) => `This value comes from ${file}. Change it in that file.`,
     "unreadable-value": () => "Git cannot read this value as on or off.",
+    // Feature 018 plan.md "Texts", proxy key.
+    "credentials-in-value": () => "This value holds credentials. Change it in a terminal.",
   },
   pending: (n: number, scope: EntryScope) => (n === 1 ? `1 change. Save writes it to ${SCOPE_NAMES[scope]} only.` : `${plural(n, "change", "changes")}. Save writes them to ${SCOPE_NAMES[scope]} only.`),
   cancel: "Cancel",

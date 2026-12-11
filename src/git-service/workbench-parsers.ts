@@ -6,6 +6,7 @@
 import { isUtf8 } from "node:buffer";
 import type { ConfigScope } from "../contracts/envelope";
 import { REFLOG_SCAN_ENTRIES } from "../contracts/limits";
+import { hasUrlUserInfo, redactUrlUserInfo } from "../contracts/submodules";
 import { isObjectId, type ObjectFormat } from "./commands";
 import { latin1 } from "./read-steps";
 import { parseMaybeBool, urlHelper, type ConfigEntry } from "./trust";
@@ -342,7 +343,7 @@ export interface ConfigView {
   readOnly: { local: ConfigReadOnly; global: ConfigReadOnly };
 }
 
-export type ConfigReadOnly = "multi-value" | "included" | "unreadable-value" | null;
+export type ConfigReadOnly = "multi-value" | "included" | "unreadable-value" | "credentials-in-value" | null;
 
 const VIEW_SCOPES = ["system", "global", "local", "worktree", "command"] as const;
 
@@ -365,6 +366,12 @@ const ENUMS: ReadonlyMap<string, { values: readonly string[]; read: (value: stri
 export function configReading(key: string, value: string | null): string | null {
   return BOOL_KEYS.has(key) ? boolReading(value) : (ENUMS.get(key)?.read ?? ((v: string | null) => v))(value);
 }
+
+// Feature 018 contract Δ6. Git `Documentation/config/http.adoc` gives the `http.proxy` form `[protocol://][user[:password]@]proxyhost[:port][/path]`.
+// So a value without `://` starts with its authority. The added prefix lets the 001 §7 parse see that authority, and leaves every other `://` to the parse.
+const PROXY_PREFIX = "x://";
+export const redactProxy = (value: string): string => redactUrlUserInfo(PROXY_PREFIX + value).slice(PROXY_PREFIX.length);
+export const proxyHasUserInfo = (value: string | null): boolean => value !== null && hasUrlUserInfo(PROXY_PREFIX + value);
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(b);
 
@@ -390,6 +397,7 @@ export function configView(listing: readonly ConfigEntry[], key: string, files: 
     if (inScope.length > 1) return "multi-value";
     if (inScope.length === 0) return null;
     if (fromInclude(listing, inScope[0]!, files[scope] ?? [])) return "included";
+    if (key === "http.proxy" && proxyHasUserInfo(inScope[0]!.value)) return "credentials-in-value";
     return type.kind === "bool" && configReading(key, inScope[0]!.value) === null ? "unreadable-value" : null;
   };
   const scopes = Object.fromEntries(VIEW_SCOPES.map((scope) => [scope, entries.filter((e) => e.scope === scope)])) as ConfigView["scopes"];

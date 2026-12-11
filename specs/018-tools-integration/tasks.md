@@ -41,7 +41,7 @@ description: "Task list for the Tools and Integration feature"
 - [ ] T002 Add the new test files of this feature to `tests/groups.json`: `tests/git/command-log.test.ts`, `tests/git/pull-request.test.ts`, `tests/git/git-settings-proxy.test.ts`, `tests/git/update-check.test.ts`, `tests/contracts/tools-contracts.test.ts`, `tests/contracts/pull-request-vectors.test.ts`, the DOM tests of Phases 4 to 9, `tests/windows/tools-packaged.test.ts`, and `tests/wsl/tools-wsl.test.ts`.
 - [ ] T003 Add the dated notes of plan.md D10: `specs/003-remote-sync/spec.md` FR-041, `specs/004-workbench-ux/spec.md` FR-060, `specs/007-first-release/spec.md` FR-005, and `specs/001-desktop-qualification/contracts/operations.md` §7. Remove no earlier text.
 - [ ] T004 Build the static HTML mockup boards B1 to B6 of plan.md "Mockup boards" in local scratch, with sample data marked as sample. Load the `arbareto-ux` and `frontend-design` skills. Use only plan.md texts and tokens. Change no tracked file.
-- [ ] T005 Record the user's review of T004 and the answers to plan.md "Product questions" P1 to P5 in spec.md Clarifications and plan.md. Update texts and tasks when an answer changes them, then run `/speckit-analyze`. Depends on T004.
+- [x] T005 Record the user's review of T004 and the answers to plan.md "Product questions" P1 to P5 in spec.md Clarifications and plan.md. Update texts and tasks when an answer changes them, then run `/speckit-analyze`. Depends on T004.
 
 ## Phase 2: Probes (research.md)
 

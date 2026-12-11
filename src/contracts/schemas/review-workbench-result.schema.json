@@ -3138,6 +3138,7 @@
             "stash-duplicate",
             "local-changes",
             "staged-changes",
+            "credentials-in-value",
             "untracked-in-way",
             "not-empty",
             "file",

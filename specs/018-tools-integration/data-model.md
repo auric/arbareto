@@ -13,8 +13,8 @@
 | `hiddenArguments` | integer | The count of arguments after the total cut. |
 | `hiddenCharacters` | integer[] | Per kept argument, the count of cut characters (0 when not cut). |
 | `policy` | environment policy name | From `GitCall.environmentPolicy`. |
-| `end` | `exited`, `canceled`, `deadline`, `stopped`, `jobClosed`, `notStarted`, or `running` | `running` until the exit reply. |
-| `exitCode` | integer or null | Null for `notStarted`, `running`, and a process without an exit code. |
+| `end` | `exited`, `canceled`, `deadline`, `stopped`, `jobClosed`, `notStarted`, `unknown`, or `running` | `running` until the exit reply. `notStarted`: the service refused the call before it reached the shell. `unknown`: any other refusal of the call. |
+| `exitCode` | integer or null | Null for `notStarted`, `unknown`, `running`, and a process without an exit code. |
 | `durationMs` | integer or null | Null while `running`. |
 
 Ring: 1,000 records. A new record above 1,000 drops the lowest sequence.

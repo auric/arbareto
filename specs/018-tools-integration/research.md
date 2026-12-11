@@ -72,3 +72,13 @@ Each item names the authoritative signal that a rule uses. Items marked "Probe" 
 - A fetch can run repository programs that need trust (003 FR-009: `core.fsmonitor`, `credential.helper`, transport programs, the reference-transaction hook). The trust prompt cannot show in the background.
 - A fetch writes references, so it needs the 001 FR-015 serialization against user mutations.
 - Result: auto-fetch needs its own design for prompts, trust, serialization, and the status line. Spec Clarifications Q1 moves it to its own feature.
+
+## R10 Contract gaps found in implementation (2026-12-10)
+
+- `http.proxy` without `://`: the 001 §7 parse starts an authority only after `://`. Git `Documentation/config/http.adoc` gives the form `[protocol://][user[:password]@]proxyhost[:port][/path]`, so `user:pw@host:3128` holds user information. The service applies the 001 §7 parse to the value with a prefix `x://`. This follows the Git grammar and changes no other key.
+- Public operation wiring: each name in `OPERATION_NAMES` needs a bridge function (`src/frontend/bridge.ts`), a shell command (`src-tauri/src/ipc.rs`, `lib.rs`, `build.rs`, `capabilities/main.json`), and the exhaustive test maps (`tests/contracts/bridge.test.ts`, `envelope.test.ts`). tasks.md has no task for these pass-throughs of `readCommandLog`, `clearCommandLog`, `openTerminal`, `openRepositoryFolder`, `reviewPullRequest`, and `checkUpdate`. Feature 013 moved such pass-throughs into its contract work package.
+- `checkUpdate` is a shell-to-service operation. The contract has no category for an operation that only the shell sends to the service. `SHELL_ONLY` is the opposite direction.
+- Data-model §1 `repository` is a string. A Git probe, a discovery, and a clone name no registered repository, so the record holds null there.
+- `readCommandLog { after }` returns only records with a higher sequence. A record that was `running` at the last read never comes back with its end. plan.md D4 now gives the panel rule: `after` is the lowest running sequence minus 1.
+- The runner rejects a call before the start (`checkCall`) and after a possible start (a malformed exit reply, a broken channel, a `refused` reply after output). The rejection itself carries no start fact. The log re-runs `checkCall` on a rejected call: a refusal there proves that no frame reached the shell (`notStarted`). Every other rejection gives `unknown`.
+- `wslProbe` starts a Linux Git without a `GitCall`. The log records it with no arguments and the `probe` policy.

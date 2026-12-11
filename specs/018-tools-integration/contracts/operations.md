@@ -38,7 +38,7 @@ These deltas extend 001 contracts/operations.md. Section numbers there stay vali
 
 Request `{ owner, repository, version, preview: boolean }`. `owner` and `repository` match `^[A-Za-z0-9_.-]{1,100}$`. `version` matches `^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`. Result: data-model §4 without `notChecked` and `skipped`.
 
-Request: `GET https://api.github.com/repos/{owner}/{repository}/releases`, headers `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: Arbareto`. No other header. `redirect: "manual"`. Any 3xx gives `REDIRECT`. Any other non-200 status gives `HTTP_STATUS` with the number. Abort after 10 s gives `TIMEOUT`. Body above 1,048,576 bytes gives `TOO_LARGE`. Transport failure gives `NETWORK`.
+Request: `GET https://api.github.com/repos/{owner}/{repository}/releases`, headers `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: Arbareto`. No other header that the service sets. Bun adds its transport headers (`Host`, `Connection`, `Accept-Encoding`). The 1 MiB bound counts decoded bytes. `redirect: "manual"`. Any 3xx gives `REDIRECT`. Any other non-200 status gives `HTTP_STATUS` with the number. Abort after 10 s gives `TIMEOUT`. Body above 1,048,576 bytes gives `TOO_LARGE`. Transport failure gives `NETWORK`.
 
 ## Δ5 Pull request URL
 
@@ -50,7 +50,7 @@ Request: `GET https://api.github.com/repos/{owner}/{repository}/releases`, heade
 
 ## Δ6 `http.proxy` in Git settings
 
-Key on page Advanced, kind string. Read-only reason and save refusal `CREDENTIALS_IN_VALUE` when the 001 §7 "URL user information" parse finds an `@` in an authority.
+Key on page Advanced, kind string. Read-only reason `credentials-in-value` and save refusal `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }` when the 001 §7 "URL user information" parse finds an `@` in an authority. A value without `://` starts with its authority (Git `Documentation/config/http.adoc`). The save refusal comes before any Git process.
 
 ## Δ7 Earlier contract note
 

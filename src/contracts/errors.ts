@@ -237,6 +237,8 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "stash-duplicate",
   "local-changes",
   "staged-changes",
+  // Feature 018 contract Δ6.
+  "credentials-in-value",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

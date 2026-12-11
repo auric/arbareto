@@ -82,7 +82,8 @@ contracts/operations.md lists each new operation and process request with its fi
 
 - `createCommandLog()` in `src/git-service/command-log.ts` holds a ring of 1,000 records and a sequence number. `git-runner.ts` calls `begin(call)` before the spawn request and `end(handle, exit | notStarted)` after the exit reply. `begin` copies the context repository path, the policy, the WSL distro, and the arguments.
 - Order per argument: redact by `redactUrlUserInfo` first, then cut to 1,024 characters, then add to the 4,096-character record total. Redaction before the cut keeps a split URL from showing its user information.
-- The end comes from `exitKind()` and the cancel signal: `exited`, `canceled` (the call's `signal` aborted before the exit), `deadline`, `stopped`, `jobClosed`, or `notStarted` (the spawn reply was a failure). `diagnosticLimit` maps to `stopped`.
+- The end comes from `exitKind()` and the cancel signal: `exited`, `canceled` (the call's `signal` aborted before the exit), `deadline`, `stopped`, or `jobClosed`. `diagnosticLimit` maps to `stopped`. A rejected call gives `canceled` when its signal aborted, `notStarted` when `checkCall` refuses it (no frame reached the shell), and `unknown` otherwise. The runner can reject after a start (a malformed exit reply, a broken channel), so only the `checkCall` refusal proves that no Git ran (Default, awaiting the user, 2026-12-10).
+- The hook wraps `run` and the WSL Git probe `wslProbe`. A probe record has no arguments, the `probe` policy, and the distro of the probe. A context with only `gitInstallationId` (`globalConfig`, `clone`, discovery) gets the distro of that WSL Git.
 - Duration: `performance.now()` difference, whole milliseconds.
 - `readCommandLog({ after })` returns the records with a sequence above `after`, newest first, and `firstSequence`, so the panel knows about dropped records. `clearCommandLog` empties the ring and keeps the sequence counter.
 
@@ -95,7 +96,7 @@ contracts/operations.md lists each new operation and process request with its fi
 ### D4 Command log panel (FR-004 to FR-006)
 
 - The View menu gets "Git command log". The panel uses `components/docked-panel.tsx` below the main view, with its own scrollbar and a splitter.
-- The panel reads at open and then every 1 second while open, with `after` set to the last sequence. No read runs while the panel is closed.
+- The panel reads at open and then every 1 second while open. `after` is the lowest sequence of its `running` rows minus 1, or the last sequence when no row runs. The panel replaces rows by sequence. No read runs while the panel is closed (Default, awaiting the user, 2026-12-10).
 - One Tab stop for the list, roving focus, Enter or Ctrl+C copies the focused row. Buttons: Copy, Copy all, Save as…, Clear, Close.
 - Save as… calls the shell command `saveTextFile` with the text and a suggested name `git-command-log.txt`. The shell opens the native save dialog (`dialogs.rs`) and writes UTF-8 bytes to the chosen path only. Cancel writes nothing.
 
@@ -126,7 +127,7 @@ contracts/operations.md lists each new operation and process request with its fi
 
 ### D9 `http.proxy` (FR-021 to FR-023)
 
-- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value whose 001 §7 parse finds user information is read-only in its scope with `CREDENTIALS_IN_VALUE`. Save refuses such a new value with the same code before Git runs.
+- `src/git-service/git-settings.ts` adds the key to the Advanced page list. Read-only rule: a value whose 001 §7 parse finds user information is read-only in its scope with the reason `credentials-in-value`. Save refuses such a new value with `WORKBENCH_UNAVAILABLE { reason: "credentials-in-value" }`, as for the 004 reasons `multi-value` and `included`, before Git runs.
 
 ### D10 Earlier spec notes
 
@@ -134,7 +135,7 @@ Task T003 adds dated notes: 003 FR-041 (the update request joins the network lis
 
 ### D11 Tests and oracles
 
-- Command log: the runner test double records each call. Oracle: the call list. Control mutation: skip `end()` for `notStarted`; the spawn-failure test turns red.
+- Command log: the runner test double records each call. Oracle: the call list. Control mutation: skip `end()` for `notStarted`; the refused-call test turns red. Control mutation: record `notStarted` for every rejection; the `unknown` test turns red.
 - Redaction: planted `https://u:secretpw@host/r` in clone and `ls-remote`. Oracle: the byte search for `secretpw` in the records, the panel text, the clipboard, and the saved file. Control mutation: cut before redact; the long-URL test turns red.
 - Terminal: Rust unit tests with the injected `Start`. Packaged oracle: the CIM `Win32_Process` record of the started process (image path, command line, parent). Each process ends by PID. Control mutation: drop `-d .`; the wt argument test turns red.
 - Pull request: the R5 vectors against real disposable repositories with real remotes configured (no network). Oracle: the exact URL string. Control mutation: accept `gitlab.com`; its vector turns red.
@@ -160,7 +161,7 @@ Set before testing (constitution VII). Packaged runs on the reference host.
 
 ## Product questions
 
-Each has a recommended answer. The orchestrator used it as the default.
+Each has a recommended answer. The orchestrator used it as the default. Accepted by the user, 2026-12-10: every recommended answer, and the mockup boards B1 to B6 (T005). P5 is menu only.
 
 - **P1** Auto-fetch: own feature 019, or in 018 with a narrower rule? Recommended: own feature (research R9).
 - **P2** GitLab and Bitbucket Cloud have no documented page URL. Use their observed URL forms anyway? Recommended: No. It would break the no-heuristics rule.
@@ -176,6 +177,11 @@ The mockup task (T004) gates every UI task. Sample data only, marked as sample.
 - **B2** Repository menu with Open terminal, Open in Explorer, and Create pull request; the References sidebar branch menu; unavailable reasons; the optional toolbar icon (P5).
 - **B3** Settings > Appearance: the three controls, the preview, a refused name.
 - **B4** Settings > Tools: Terminal choice; Settings > Updates: on, off, and local build.
+
+Mockup decisions, accepted by the user, 2026-12-10:
+
+- The app settings page is "Tools". It is a different name from the Git settings page "Editor and tools" of feature 004, so the names do not clash.
+- The `http.proxy` read-only reason uses the long form of "Texts": "This value holds credentials. Change it in a terminal." spec FR-023 uses the same text.
 - **B5** Status line: update notice, Opened URL notice, terminal refusal; About with the update check row.
 - **B6** Git settings > Advanced with `http.proxy`: Not set, set, redacted read-only, and save refusal.
 
@@ -188,7 +194,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Menu item: "Git command log"
 - Panel title: "Git command log"
 - Columns: "Time", "Repository", "Command", "Exit code", "End", "Duration"
-- Ends: "Running", "Exited", "Canceled", "Deadline", "Stopped", "Job closed", "Not started"
+- Ends: "Running", "Exited", "Canceled", "Deadline", "Stopped", "Job closed", "Not started", "Unknown" ("Unknown": Default, awaiting the user, 2026-12-10)
 - Duration: "{n} ms"
 - Buttons: "Copy", "Copy all", "Save as…", "Clear", "Close"
 - Empty: "No Git commands ran in this session."
@@ -226,8 +232,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 
 - Label: "HTTP proxy (http.proxy)"
 - Note: "Git uses this proxy for HTTP and HTTPS remotes. It overrides the http_proxy, https_proxy, and all_proxy environment variables. Arbareto's own downloads and the update check do not use it."
-- Read-only reason `CREDENTIALS_IN_VALUE`: "This value holds credentials. Change it in a terminal."
-- Save refusal `CREDENTIALS_IN_VALUE`: "Do not put a user name or a password in the proxy URL. Git asks your credential helper for them."
+- Read-only reason `credentials-in-value`: "This value holds credentials. Change it in a terminal."
+- Save refusal `WORKBENCH_UNAVAILABLE` with reason `credentials-in-value`: "Do not put a user name or a password in the proxy URL. Git asks your credential helper for them."
 
 ### Create pull request
 

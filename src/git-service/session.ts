@@ -13,6 +13,7 @@ import { isWindows, NATIVE } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
 import { RunnerRefusal, type FileToolsRunner, type GitRunner, type SyncRunner, type WslRunner } from "./git-runner";
 import { createApprovals } from "./approvals";
+import { commandSource, createCommandLog, recordCalls } from "./command-log";
 import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
 import { createCommitChanges } from "./commit-changes";
@@ -153,6 +154,18 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
   const log = createSessionLog();
+  // Feature 018 plan.md D2: each Git process of this session gives one command record. The lookups read the registrations and the WSL Gits once they exist.
+  const commandLog = createCommandLog();
+  let registered: (repositoryId: string) => Workspace | undefined = () => undefined;
+  let wslDistroOf: (gitInstallationId: string) => string | undefined = () => undefined;
+  runner = recordCalls(
+    runner,
+    commandLog,
+    commandSource(
+      (repositoryId) => registered(repositoryId),
+      (gitInstallationId) => wslDistroOf(gitInstallationId),
+    ),
+  );
   // Null until the startup revalidation or a `chooseGit` gives a result.
   let git: GitProbeResult | null = null;
   // Contract §6 "Startup contexts": public requests wait for the revalidation of `savedGit`. Contract §5 "Pending reads" caps the queue.
@@ -313,6 +326,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       recovery.release(workspace);
     },
   });
+  registered = (repositoryId) => registrations.get(repositoryId);
 
   const operationTarget = (request: { requestId: string; payload: { operationId: string } }, answer: (view: object) => void) => {
     const view = registry.get(request.payload.operationId);
@@ -360,6 +374,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
 
   // Contract §11 "Git per distro": the approved WSL Git of each distro GUID in this session.
   const wslGits = new Map<string, WslGit>();
+  wslDistroOf = (gitInstallationId) => [...wslGits.values()].find((g) => g.gitInstallationId === gitInstallationId)?.distro;
   const gitCode = (): ErrorCode => (git && !git.ok ? git.gitCode : "GIT_UNAVAILABLE");
 
   // Contract §11 "Route". The service holds only the bootstrap ID, so the shell names the context path. A WSL path needs no Windows Git.

@@ -289,6 +289,8 @@ describe("contract Δ9 codes", () => {
       "stash-duplicate",
       "local-changes",
       "staged-changes",
+      // Feature 018 contract Δ6.
+      "credentials-in-value",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);

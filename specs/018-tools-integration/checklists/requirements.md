@@ -33,5 +33,5 @@
 
 ## Notes
 
-- The answers to Q1 to Q9 are orchestrator defaults, open for the user.
+- The answers to Q1 to Q9 are orchestrator defaults. The user accepted them on 2026-12-10.
 - plan.md "Product questions" P1 to P5 hold the real product choices.

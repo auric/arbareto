@@ -233,8 +233,8 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G13 | Select a remote. |
 | G13a | Push (button) |
 | G13b | <remote> is a mirror remote. Arbareto does not push one tag to it. (approved 2026-12-11) |
-| G13c | <remote> has several push URLs. Arbareto does not push one tag to it. (approved 2026-12-11 as "the same form" as G13b; the exact words are derived) |
-| G13d | <remote> uses a remote helper. Arbareto does not push one tag to it. (approved 2026-12-11 as "the same form" as G13b; the exact words are derived) |
+| G13c | <remote> has several push URLs. Arbareto does not push one tag to it. (approved 2026-12-11) Note 2026-12-11 (user decision): the user approved these exact words under the "same form" approval. |
+| G13d | <remote> uses a remote helper. Arbareto does not push one tag to it. (approved 2026-12-11) Note 2026-12-11 (user decision): the user approved these exact words under the "same form" approval. |
 | G14 | Pushed tag <name> to <remote>. |
 | G15 | <remote> already has this tag. |
 | G16 | <remote> refused the tag. Git output: |
@@ -293,7 +293,7 @@ Note 2026-12-11 (user decision, late batch): the user approved the mockup boards
 | G47a | Skip leaves the current commit out. Git goes on with the next commit. (Skip tooltip) (approved 2026-12-11) |
 | G48 | Git returns the branch to its commit before the cherry-pick started. Commits that this cherry-pick made leave the branch. |
 | G49 | More than 100 commits are selected. |
-| G56 | Another Git action runs. Wait until it ends. (reason while another Git action runs; the review calls it the existing app text) (approved 2026-12-11) Open 2026-12-11: the app has no such text. The app text is `RUNNING_REASON` in src/frontend/components/running-tooltip.tsx: "A Git operation is running. Its progress and Cancel are in the status bar." The user must confirm which text applies. |
+| G56 | A Git operation is running. Its progress and Cancel are in the status bar. (reason while another Git action runs) (approved 2026-12-11) Note 2026-12-11 (user decision): G56 is the existing app text `RUNNING_REASON` in src/frontend/components/running-tooltip.tsx. The review quoted "Another Git action runs. Wait until it ends.", a text the app does not have. The 2026-12-11 open choice is closed. |
 
 ### D13 Mockup boards (arbareto-ux skill §4, "mockup needed")
 

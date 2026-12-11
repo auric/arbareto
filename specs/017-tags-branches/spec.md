@@ -52,8 +52,10 @@ The user approved these items on 2026-12-11, about 23:30, as recommended. Each d
 - Q: Are the mockup boards B1 to B4 approved? → A: Yes, as recommended, with every proposed text and every recommended answer of the review (local scratch mockup). plan.md D12 holds the texts, D13 the approval (tasks.md T001, T002).
 - Q: Which accessible names do the new menus get? → A: "Actions for tag <name>" and "Actions for <n> commits" (plan D12 G4a, G41a).
 - Q: Which reason shows on an item while another Git action runs? → A: The existing app text, quoted in the review as "Another Git action runs. Wait until it ends." (plan D12 G56).
+  - Note 2026-12-11 (user decision): the app has no such text. G56 is the existing app text `RUNNING_REASON`: "A Git operation is running. Its progress and Cancel are in the status bar." (src/frontend/components/running-tooltip.tsx, plan D12 G56).
 - Q: What does the Delete tag dialog state for a tag of a tree? → A: "The tag points to <oid>, a tree. It points to no commit." (plan D12 G6a).
 - Q: How do push and remote delete state the FR-013 refusals? → A: "<remote> is a mirror remote. Arbareto does not push one tag to it." Several push URLs and a remote helper use the same form (plan D12 G13b to G13d).
+  - Note 2026-12-11 (user decision): the user approved the exact words "<remote> has several push URLs. Arbareto does not push one tag to it." and "<remote> uses a remote helper. Arbareto does not push one tag to it." (plan D12 G13c, G13d).
 - Q: What is the Delete on remote title with no preselected remote? → A: "Delete tag <name> on a remote?" (plan D12 G21a).
 - Q: How does the user choose the remote for Delete on remote? → A: Radio buttons inside the dialog. The title names the chosen remote (FR-020, plan D4).
 - Q: Which texts does the upstream panel use? → A: "Current upstream", badge "missing", filter "Filter remote-tracking branches", "<branch> has no upstream.", "Reading the upstream of <branch>…", and the `config-in-include` sentence of plan D12 G54a.

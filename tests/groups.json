@@ -196,6 +196,7 @@
     "tests/contracts/sync-rules.test.ts",
     "tests/contracts/sync-settings.test.tsx",
     "tests/contracts/sync-toolbar.test.tsx",
+    "tests/contracts/tag-menu.test.tsx",
     "tests/contracts/tag-name.test.ts",
     "tests/contracts/tags-contract.test.ts",
     "tests/contracts/text-scale.test.ts",

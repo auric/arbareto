@@ -156,4 +156,6 @@ These defaults come from the main session. The user did not decide them.
 - Answer 4: the batch delete confirmation adds "The remote branches stay." (plan D5, G33e).
 - Answer 5: a text with a count of 1 uses the singular form, for example "1 branch stays." (plan D12).
 - Open 2026-12-11: the review calls the busy reason "Another Git action runs. Wait until it ends." the existing app text. The app has no such text. Its busy reason is `RUNNING_REASON` (plan D12 G56). The user must confirm which text applies.
+  - Closed 2026-12-11 (user decision): G56 is `RUNNING_REASON`, "A Git operation is running. Its progress and Cancel are in the status bar." (plan D12 G56). The G56 row now holds the `RUNNING_REASON` text with this approval.
 - Open 2026-12-11: the review gives only "the same form" for the several-push-URLs and remote-helper refusals. plan D12 G13c and G13d hold derived words.
+  - Closed 2026-12-11 (user decision): the user approved the G13c and G13d words under the "same form" approval (plan D12).

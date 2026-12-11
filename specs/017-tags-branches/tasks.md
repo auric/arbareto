@@ -24,6 +24,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: needs the user review.
   - Decided 2026-12-11: the user approved PQ-1 to PQ-5, the research P7 `config-in-include` default, and the spec.md Clarifications defaults as stated (spec.md Clarifications, Session 2026-12-11). The mockup review of boards B1 to B4 stays open, so T002 stays open.
   - Done 2026-12-11 (late batch): the user approved boards B1 to B4 as recommended, with every proposed text and answer. Records: research.md "Mockup review (T002)", spec.md Clarifications "User decision 2026-12-11 (late batch)", plan.md D12 (approved texts) and D13. The plan.md edits are direct dated notes, not a /speckit-plan run. One text stays open: research.md "Mockup review (T002)" (G56 busy reason).
+  - Note 2026-12-11 (user decision): the G56 text is closed. G56 is `RUNNING_REASON`. The G13c and G13d words are approved (plan.md D12).
 
 ## Phase 2: Foundational
 
@@ -47,6 +48,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: frontend work is not built. It needs T002.
   - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
   - Note 2026-12-11 (late batch): the menu also uses G4a as its accessible name and G56 as the reason while another Git action runs (plan.md D12). G56 waits for the open text choice (research.md "Mockup review (T002)").
+  - Note 2026-12-11 (user decision): G56 is `RUNNING_REASON` (plan.md D12). The text choice is closed.
 
 **Checkpoint**: contracts compile, vectors pass, probes run.
 

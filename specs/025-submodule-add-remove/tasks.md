@@ -28,11 +28,13 @@
 
 - [ ] T001 Append the plan.md D9 notes "Changed by 025 (2026-12-10): …" at the end of the cited requirement lines in `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/spec.md` (FR-041), `specs/004-workbench-ux/spec.md` (FR-081), and `specs/005-inspection-file-actions/spec.md` (FR-021, FR-048, FR-073). Change no other line.
   - Open 2026-12-11: no test covers this task. The four specs hold no "Changed by 025" note.
-- [ ] T002 Build the static HTML mockup for boards M1 to M7 of `specs/025-submodule-add-remove/plan.md` "Mockup boards" through the `arbareto-ux` skill, in local scratch `f025-mockup`. Use only marked sample data and only the plan.md texts. Cover light, dark, forced colors, compact and comfortable density.
+- [x] T002 Build the static HTML mockup for boards M1 to M7 of `specs/025-submodule-add-remove/plan.md` "Mockup boards" through the `arbareto-ux` skill, in local scratch `f025-mockup`. Use only marked sample data and only the plan.md texts. Cover light, dark, forced colors, compact and comfortable density.
   - Open 2026-12-11: needs the mockup work. The test queue does not cover it.
-- [ ] T003 Batched user review of the T002 mockup and of the product questions in spec.md Clarifications. Record the answers in `specs/025-submodule-add-remove/spec.md` Clarifications and the changed texts in plan.md "Texts". **Gate**: T021, T028, T032, T036, T040, and T047 wait for this task.
+  - Done 2026-12-11 (late batch): the local scratch mockup holds boards M1 to M7 with light, dark, both densities, 225% text, and simulated forced colors. The user approved it (T003).
+- [x] T003 Batched user review of the T002 mockup and of the product questions in spec.md Clarifications. Record the answers in `specs/025-submodule-add-remove/spec.md` Clarifications and the changed texts in plan.md "Texts". **Gate**: T021, T028, T032, T036, T040, and T047 wait for this task.
   - Open 2026-12-11: needs the user review.
   - Decided 2026-12-11: the user approved the product questions C1 to C5 as stated (spec.md Clarifications) and the plan.md budgets. The T002 mockup review stays open, so the gate stays closed.
+  - Done 2026-12-11 (late batch): the user approved boards M1 to M7 as recommended, with every proposed text and answer, and the four leftover defaults (FR-014 `folder-exists`, FR-025 `programs`, FR-042 `remote-config`, FR-050 `active-value`). spec.md Clarifications "Session 2026-12-11 (late batch)" and plan.md "Texts" hold them. The gate is open.
 
 ---
 
@@ -63,6 +65,9 @@
   - Open 2026-12-11: needs the Rust shell. The test queue does not run `cargo test`.
 - [ ] T047 Write a failing test in `src-tauri/src/dialogs.rs` for the trust sentences of the four actions (FR-007, FR-016) and the program dialog sentence for Remove, Sync, and Initialize (004 FR-080), then add the sentences from plan.md "Texts". Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: drop the `submodule-remove` arm; the test turns red. Depends on T003, T011.
   - Open 2026-12-11: needs the Rust shell and the T003 review.
+  - Note 2026-12-11 (late batch): T003 is done. Initialize shows no program dialog (research.md R6, plan.md D8), so the program dialog sentence covers Remove and Sync only (plan.md "Texts" `programsRemove`, `programsSync`). Still blocked: `TRUST_ACTIONS` (`src/contracts/channel.ts`) has no 025 names, and `src/frontend/trust/ask.ts` maps the four actions to `submodules`, whose sentence names Update submodules. The `confirmRun` request has no action field, and `run_confirmation` in `dialogs.rs` always names Update submodules.
+- [ ] T048 Update the close-prompt names in `src-tauri/src/close.rs`: `SubmoduleSync` becomes "Synchronize submodule URLs" and `SubmoduleInit` becomes "Initialize submodule" (plan.md "Texts" `closeNames`, approved 2026-12-11), in the name match and in its test table. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Control mutation: restore "Synchronize"; the close-name test turns red. Depends on T003.
+  - Open 2026-12-11: commit dd521282 holds "Synchronize" and "Initialize".
 - [x] T012 Write failing tests in `tests/git/submodule-manage-rows.test.ts` for `SubmoduleRowFacts` (data-model.md §1): path, name, gitlink, active, checkedOut, storedRepository (`null` when absent), urlModules, urlSettings, in a main and a linked worktree. Register the file in `tests/groups.json`.
   - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c5 (the T013 control) red.
 - [x] T013 Add the argument builders to `src/git-service/commands.ts` (add, sync, init, deinit, rm, `config --local --remove-section`, `check-ignore --stdin -z`, `check-ref-format --branch`, `rev-list --count HEAD --not --remotes`, `ls-files -z --others --ignored --exclude-standard`) and the row-facts read in the new `src/git-service/submodule-manage.ts`. Reuse the `.gitmodules` parse and the active fact of `src/git-service/submodule-review.ts`. Make T012 green. Control mutation: take `storedRepository` from `.git/modules/<name>` by string join; the linked-worktree case turns red. Depends on T009, T012.
@@ -83,6 +88,7 @@
 - [ ] T015 [P] [US1] Write failing tests in `tests/git/submodule-add.test.ts`: success facts (mode 160000 index entry, `.gitmodules` bytes staged, settings URL, checked-out files); each refusal of FR-011 to FR-014 with its reason (`gitmodules-changed`, `tracked`, `inside-submodule`, `ignored`, `folder-exists`, `kept-git-folder`, `name-taken`, `gitdir-config`, URL password, `http` user information, leading `-`, path rules, branch rule); relative URL note; an empty existing folder refuses `folder-exists` before the confirmation (spec.md edge cases, FR-014, research.md R9 item 4); Add initializes no nested submodule of the new submodule and the 001 FR-053 notice shows (FR-017); the spawned argument list holds no force option and no `-c protocol.` value. Register the file in `tests/groups.json`.
   - Open 2026-12-11: two cases have no assertion. No test reads the 001 FR-053 notice (`tests/git/submodule-add.test.ts:68-77` asserts only `nested: true` and an empty nested folder). No `path-link` case exists (FR-012).
   - Open user decision 2026-12-11: the first spec said "Add accepts" an empty folder. Commit 693e335e changed it to the `folder-exists` refusal from a Git fact (R9 item 4). spec.md Clarifications records no user decision.
+  - Decided 2026-12-11 (late batch): the user approved the `folder-exists` refusal for any entry, an empty folder included (spec.md Clarifications, FR-014).
   - Open 2026-12-11: the order of the Git reads and the folder check is not decided. The code runs Git reads before the folder check (`src/git-service/submodule-manage.ts:700-716`, folder check :719). The `folder-exists` case (`tests/git/submodule-add.test.ts:131`) checks no process count.
   - Run 2026-12-11, tree 693e335e: r3 29 pass, 0 fail. Controls c8 (the T019 control), c11, and c19 turned red.
 - [ ] T016 [P] [US1] Write failing tests in `tests/git/submodule-add-interrupt.test.ts`: Cancel during the clone; a time limit; a non-zero exit (unreachable URL). Each result lists exactly the parts that a fresh read finds and claims no rollback. External change between observe and run (a file appears in the folder, `.gitmodules` changes) refuses `STALE_SELECTION` with no Git process. Register the file in `tests/groups.json`.
@@ -106,6 +112,7 @@
 
 - [ ] T021 [P] [US1] Write failing DOM tests in `tests/contracts/submodule-add-panel.test.tsx`: the header button and the repository menu item (FR-001); the panel fields, the first reason, Add unavailable; inline refusals; running state with Cancel; result line; "Remove leftovers…" and its modal with Cancel as the first focus; keyboard order and Esc; every text from plan.md "Texts". Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
+  - Unblocked 2026-12-11 (late batch): T003 is done. Use boards M1 and M2 and the approved texts `checking`, `folderExists`, `progressPercent`, and `addPanelClose`. Keep "Remove leftovers…" hidden until T011 and T020 exist (plan.md D7).
 - [ ] T022 [US1] Implement `src/frontend/submodules/AddSubmodulePanel.tsx`, `src/frontend/submodules/texts.ts`, the header button in `src/frontend/submodules/SubmodulesGroup.tsx`, and the item in `src/frontend/app/RepositoryMenu.tsx` with the `frontend-implementer` agent (skills `arbareto-ux`, `vercel-react-best-practices`, `web-design-guidelines`; shadcn 4.21.0 only). Make T021 green. Control mutation: focus Add first in the leftovers modal; T021 turns red. Depends on T019, T020, T021.
   - Open 2026-12-11: waits for T021.
 
@@ -127,6 +134,7 @@
   - Open 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Control c4 (the T027 control b) red. Gap: the cases cover a change before step 1 and before step 2, not before step 3.
 - [x] T026 [P] [US2] Write failing tests in `tests/git/submodule-remove-programs.test.ts`: a submodule `core.fsmonitor` command refuses `programs` before any read inside the submodule (FR-025; the `programs` refusal is a default that awaits the user, spec.md FR-025); a submodule program that the deinit step can start (for example `filter.<x>.smudge`) appears in the plan; a declined confirmation starts nothing; a program that changes after the confirmation stops the run before step 1 (001 FR-050); a parent clean filter of `.gitmodules` without trust refuses before step 1 (FR-007). Register the file in `tests/groups.json`.
   - Evidence 2026-12-11: queue run r4 on committed tree 693e335e: 37 pass, 0 fail; ORIGIN in the feature worktree. Controls c9 (`programs` refusal), c10 (declined confirmation), and c20 red.
+  - Decided 2026-12-11 (late batch): the user approved the `programs` refusal (spec.md FR-025). The test needs no change.
 
 ### Implementation
 
@@ -137,6 +145,7 @@
 
 - [ ] T028 [P] [US2] Write failing DOM tests in `tests/contracts/submodule-remove-confirm.test.tsx`: the danger group item; refusal lines with remedy; the modal with Cancel as the first focus and Enter acting on Cancel; the change list; "The stored repository <folder> stays. Arbareto does not delete it."; the ignored line with 20 paths and "and <m> more files."; the programs line; step text; incomplete result with step states and copy buttons. Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
+  - Unblocked 2026-12-11 (late batch): T003 is done. Add these cases: `removeStoredStays` shows above the change list; a step with the state "Unknown" gets its copy command; each refusal line shows under its row with the path in its accessible name; the danger group label `dangerGroup`; the `programs` and `folderNotEmpty` refusal lines.
 - [ ] T029 [US2] Implement `src/frontend/submodules/SubmoduleConfirm.tsx` (Remove variant) and the row menu items and result lines in `src/frontend/submodules/SubmodulesGroup.tsx` with the `frontend-implementer` agent. Make T028 green. Control mutation: render the confirm button before Cancel in tab order; T028 turns red. Depends on T027, T028.
   - Open 2026-12-11: waits for T028.
 
@@ -152,6 +161,7 @@
   - Open 2026-12-11: control c7 (no fresh read for the new value) red in queue run r5. T030 has gaps.
 - [ ] T032 [P] [US3] Write failing DOM tests in `tests/contracts/submodule-sync-confirm.test.tsx` for the menu items, the confirmation rows, and the result line. Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
+  - Unblocked 2026-12-11 (late batch): T003 is done. Use board M6 and the approved `remoteConfig` text.
 - [ ] T033 [US3] Implement the Sync variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the repository menu item, and the row item with the `frontend-implementer` agent. Make T032 green. Control mutation: show "No change." when only the remote URL differs; T032 turns red. Depends on T029, T031, T032.
   - Open 2026-12-11: waits for T032.
 
@@ -165,6 +175,7 @@
   - Evidence 2026-12-11: queue run r5 on committed tree 693e335e: 19 pass, 0 fail; ORIGIN in the feature worktree. Control c6 (allow an active row) red.
 - [ ] T036 [P] [US4] Write failing DOM tests in `tests/contracts/submodule-init-confirm.test.tsx`: Initialize shows only on inactive rows; the confirmation lists the values; the result line; the 005 texts for an inactive row ("This submodule is not active. Select Initialize, then Update.") in the preview and the Open submodule reason; the 005 FR-021 Delete text. Register the file in `tests/groups.json`. Depends on T003.
   - Open 2026-12-11: waits for the T003 review. No DOM test exists.
+  - Unblocked 2026-12-11 (late batch): T003 is done. Use board M7 and the approved `activeValue` and `updateMode` texts. Initialize shows no program dialog.
 - [ ] T037 [US4] Implement the Init variant of `src/frontend/submodules/SubmoduleConfirm.tsx`, the row item, and the changed texts in `src/frontend/changes/SubmodulePreview.tsx`, `src/frontend/submodules/SubmodulesGroup.tsx`, and `src/frontend/changes/file-actions.ts` with the `frontend-implementer` agent. Make T036 green and keep `tests/contracts/submodule-preview.test.tsx` and `tests/contracts/inspection-delete.test.tsx` green after their text updates. Control mutation: show Initialize on an active row; T036 turns red. Depends on T033, T035, T036.
   - Open 2026-12-11: waits for T036.
 
@@ -183,6 +194,7 @@
 
 - [ ] T040 Write `tests/windows/submodule-manage-packaged.test.ts` with a fixture in `tests/windows/submodule-manage-fixture.ts`: through UIA and CDP on the app-folder copy, run Add, Remove, Sync, Initialize, and Remove leftovers (Recycle Bin per-item report); check focus order, Cancel first focus, Esc, visible focus, forced colors, contrast; IME evidence on the URL and Path fields (editable targets, full rule of constitution VI). Depends on T003, T022, T029, T033, T037.
   - Open 2026-12-11: needs packaged runs (`tests/windows`) and the T003 review.
+  - Note 2026-12-11 (late batch): T003 is done. T040 still needs T022, T029, T033, and T037.
 - [ ] T041 Write `tests/windows/submodule-manage-perf.test.ts`: SC-004 (Remove confirmation for a 10,000-file submodule within 500 ms) and SC-005 (first key within 100 ms after open), and no UI stall above 50 ms. Record cold and warm timings, CPU, and the complete process-tree memory during the Remove observe and the Add run (constitution VII). Depends on T040.
   - Open 2026-12-11: needs packaged runs (`tests/windows`).
 - [ ] T042 Run `bun test ./tests/windows/submodule-manage-packaged.test.ts` and `./tests/windows/submodule-manage-perf.test.ts` with `ARBARETO_APP_DIR` on an app-folder copy and `ARBARETO_PROFILE_ROOT` on a scratch folder. Check that the dry-run `ORIGIN` names the copy. Record build, OS version, architecture, and results in plan.md "Budgets". A missed budget stays a failure. Control mutation: move the first focus of the Remove modal to the confirm button in the app copy; the packaged focus case turns red. Depends on T040, T041.
@@ -205,7 +217,7 @@
 
 ## Dependencies and parallel work
 
-- Phase 1 → T003 gates all UI tasks (T021, T028, T032, T036, T040) and T011 texts.
+- Phase 1 → T003 gates all UI tasks (T021, T028, T032, T036, T040) and T011 texts. Note 2026-12-11 (late batch): T003 is done; T048 updates two close-prompt names.
 - Phase 2 probes can run with Phase 3. T013 waits for T007 only for facts that a probe changes.
 - US1 (T015 to T022) and US2 (T023 to T029) depend on Phase 3 only. Their service tasks can run in parallel in separate worktrees. One implementer at a time per worktree.
 - US3 and US4 depend on Phase 3. Their frontend tasks build on the Remove confirmation component (T029).
@@ -235,7 +247,7 @@ T023, T024, T025, T026 (separate test files) in parallel → T027 → T028 → T
 | FR-050 to FR-052 | T034 to T037 |
 | FR-060 | T038, T039 |
 | FR-061 | T030 |
-| FR-062, FR-063 | T021, T028, T032, T036, T040 |
+| FR-062, FR-063 | T021, T028, T032, T036, T040, T048 |
 | SC-001, SC-002 | all test tasks with their control mutations |
 | SC-003 | T025 |
 | SC-004, SC-005 | T041, T042 |

@@ -32,4 +32,4 @@
 ## Notes
 
 - Git commands appear in the spec on purpose. Arbareto is a Git client, and the project rule "No heuristics" makes the Git signal part of each requirement. Earlier features (001 to 015) use the same convention.
-- Clarify session 2026-12-10: five questions, each with a default chosen by the orchestrator, open for the user.
+- Clarify session 2026-12-10: five questions, each with a default chosen by the orchestrator, open for the user. Note 2026-12-11: the user approved all five, the mockup boards, and the four leftover defaults (spec.md Clarifications).

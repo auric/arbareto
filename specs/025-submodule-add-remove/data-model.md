@@ -9,7 +9,7 @@ All values come from Git reads or OS facts (research.md). Paths are worktree-rel
 | path | parent `ls-files -z --stage`, mode 160000 |
 | name | `.gitmodules` `submodule.<name>.path` (`config --file .gitmodules -z --list`) |
 | gitlink | the index commit of the path |
-| active | Git `submodule.c` `is_submodule_active`: the explicit `submodule.<name>.active`, then the `submodule.active` pathspecs, then a `submodule.<name>.url` setting (spec FR-050, Default, awaiting the user) |
+| active | Git `submodule.c` `is_submodule_active`: the explicit `submodule.<name>.active`, then the `submodule.active` pathspecs, then a `submodule.<name>.url` setting (spec FR-050, Default, awaiting the user; approved by the user 2026-12-11, late batch) |
 | checkedOut | `<path>/.git` is a file and `rev-parse --absolute-git-dir` succeeds there |
 | storedRepository | `rev-parse --path-format=absolute --git-path modules/<name>`; `null` when absent |
 | urlModules / urlSettings | `.gitmodules` URL / `submodule.<name>.url` in the local settings |

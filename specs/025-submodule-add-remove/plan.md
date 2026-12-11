@@ -72,14 +72,14 @@ tests/contracts, tests/git, tests/windows, tests/wsl   # see tasks.md
 
 ## Design decisions
 
-- **D1 Entry points.** Header icon button "Add submodule" (plus-folder icon) beside Update submodules. Repository menu: "Add submodule…" and "Synchronize submodule URLs…" below "Update submodules". Row menu order: Open submodule, Update, Initialize… (inactive rows only), Synchronize URL…, Copy path, then the danger group "Remove submodule…". A busy repository shows each item unavailable with the 001 busy reason.
+- **D1 Entry points.** Header icon button "Add submodule" (plus-folder icon) beside Update submodules. Repository menu: "Add submodule…" and "Synchronize submodule URLs…" below "Update submodules". Row menu order: Open submodule, Update, Initialize… (inactive rows only), Synchronize URL…, Copy path, then the danger group "Remove submodule…". A busy repository shows each item unavailable with the 001 busy reason. Approved 2026-12-11 (late batch): the danger group label is "Remove from the repository" (board M3).
 - **D2 Actions.** `submodule-add`, `submodule-sync`, `submodule-init`, `submodule-remove`, `submodule-leftovers`. Each `observe` returns a plan and bound facts. The run refuses `STALE_SELECTION` when a bound fact changed (spec FR-005). Each action is a mutation for 001 FR-015, FR-016, FR-023, FR-024.
-- **D3 Add.** Observe: input checks (R2), `gitmodules-changed`, `tracked`, `inside-submodule`, `ignored`, `folder-exists` (any entry at the path), `kept-git-folder`, `name-taken`, `gitdir-config`, and the trust check of 001 FR-025 with the `workbench` class (research.md R1 "Trust class"). The folder and the stored repository are absent at review, so D7 records both. Run: one step `submodule add --progress [-b] -- <url> <path>` under the 003 time limits (15 s stall notice, 5 min without output, 4 h). The stall notice of this step names no command, because the step arguments hold the URL. Progress percent only from Git's counter (`parseSubmoduleProgress`). Result: fresh read of the five parts (spec FR-018).
-- **D4 Remove.** Observe: R3 checks, the ignored-file list (first 20 in tree order plus the count), the stored repository path (R1), the program list (001 FR-050). Run: steps 1 to 3 of R4, each alone, each after a fresh check of the bound facts. A non-zero exit or a Cancel stops the run. The result lists each step state from R4 "Step done facts".
+- **D3 Add.** Observe: input checks (R2), `gitmodules-changed`, `tracked`, `inside-submodule`, `ignored`, `folder-exists` (any entry at the path), `kept-git-folder`, `name-taken`, `gitdir-config`, and the trust check of 001 FR-025 with the `workbench` class (research.md R1 "Trust class"). The folder and the stored repository are absent at review, so D7 records both. Run: one step `submodule add --progress [-b] -- <url> <path>` under the 003 time limits (15 s stall notice, 5 min without output, 4 h). The stall notice of this step names no command, because the step arguments hold the URL. Progress percent only from Git's counter (`parseSubmoduleProgress`). Approved 2026-12-11 (late batch): the percent shows as "42%" (`progressPercent`, board M2). Result: fresh read of the five parts (spec FR-018).
+- **D4 Remove.** Observe: R3 checks, the ignored-file list (first 20 in tree order plus the count), the stored repository path (R1), the program list (001 FR-050). Run: steps 1 to 3 of R4, each alone, each after a fresh check of the bound facts. A non-zero exit or a Cancel stops the run. The result lists each step state from R4 "Step done facts". Approved 2026-12-11 (late batch): a step with the state "Unknown" also gets its copyable command; each command is safe to run again (board M5). In the confirmation, `removeStoredStays` shows above the change list, so it shows at 225% text without scrolling (board M4).
 - **D5 Sync.** Observe: the rows that `sync --recursive` reaches (the 004 list review rows that are active; nested rows of checked-out parents), with the `.gitmodules` URL and the settings URL, redacted by `redactUrlUserInfo`. Run: one step. Result: before and after reads (R5).
 - **D6 Initialize.** Observe: the row is inactive (the `inactive` fact of `submodule-review.ts`), the update mode passes the 001 FR-049 check. Run: `submodule init -- <path>`. Result: fresh read of `submodule.<name>.active`, `.url`, `.update`.
 - **D7 Remove leftovers.** Bound to the Add review token. Observe: a folder qualifies only when the Add review recorded it absent and a fresh `lstat` finds it now. Run: `fileDelete` with mode `recycle` on Windows, `permanent` in WSL. The current op deletes reviewed status entries only (005 FR-022, contract Δ6). D7 needs a whole-tree mode for a folder that the service named: the working folder below the worktree, or the stored repository below the repository Git folder. T010 decision (research.md R8): the tree mode reuses the 005 per-item request with a `root` field and the `submodule-leftovers` marker (contracts/operations.md Δ6). The service has no `submodule-leftovers` handler until T020, and the shell has no tree mode until T011. Until both exist, the renderer MUST NOT offer "Remove leftovers…": the request returns `SERVICE_UNAVAILABLE`.
-- **D8 Shell.** `schema.rs` phase and started-action lists, `close.rs` names (the close prompt names the running action), `dialogs.rs` trust sentences for the four actions (FR-007, FR-016), and the 004 FR-080 program dialog sentence for Remove, Sync, and Initialize, `file_delete.rs` tree mode (D7). No new IPC command.
+- **D8 Shell.** `schema.rs` phase and started-action lists, `close.rs` names (the close prompt names the running action), `dialogs.rs` trust sentences for the four actions (FR-007, FR-016), and the 004 FR-080 program dialog sentence for Remove and Sync, `file_delete.rs` tree mode (D7). No new IPC command. Changed 2026-12-11 (late batch): Initialize has no program dialog sentence, because `submodule init` starts no submodule program (research.md R6). The close-prompt names are `closeNames` in "Texts" (approved 2026-12-11). commit dd521282 holds "Synchronize" and "Initialize"; tasks.md T048 updates them.
 - **D9 Earlier specs.** Append "Changed by 025 (2026-12-10): …" notes to 001 FR-051, 003 FR-041, 004 FR-081, 005 FR-021, FR-048, and FR-073. Change their texts in code only through the 025 tasks.
 
 ## UI states
@@ -88,6 +88,7 @@ tests/contracts, tests/git, tests/windows, tests/wsl   # see tasks.md
 - **Remove**: menu item → observe (row shows "Arbareto reads the Git facts.") → refusal line in the group with reason and remedy, or the modal → run (step text "step <i> of <n>") → result line.
 - **Sync and Initialize**: menu item → observe → modal with the list → run → result line.
 - Every result line stays until the next list review. Show output opens the bounded output tail (004 FR-082 pattern).
+- Refusal lines (approved 2026-12-11, late batch): each refusal line shows under its row. The accessible name of the line holds the path (boards M5 and M7).
 
 ## Texts
 
@@ -178,8 +179,25 @@ All texts follow ASD-STE100. `<…>` marks a value.
 | notActive | This submodule is not active. Select Initialize, then Update. |
 | deleteSubmoduleRow | Arbareto does not delete a submodule here. Use Remove submodule in the Submodules group. |
 | cancel | Cancel |
+| checking | Arbareto reads the Git facts. (approved 2026-12-11) |
+| dangerGroup | Remove from the repository (approved 2026-12-11) |
+| folderExists | The path <path> exists. Use another path. (approved 2026-12-11) |
+| programs | The submodule settings name a program that a Git read can start. Use Git in a terminal. (approved 2026-12-11) |
+| activeValue | The setting submodule.<name>.active is not true or false. Correct the setting first. (approved 2026-12-11) |
+| remoteConfig | The branch settings of the submodule <path> name no remote. Correct the setting branch.<name>.remote first. (approved 2026-12-11) |
+| updateMode | .gitmodules sets an update mode that Arbareto does not run. Use Git in a terminal. (approved 2026-12-11) |
+| progressPercent | <n>% (approved 2026-12-11) |
+| addPanelClose | Close the Add submodule panel (approved 2026-12-11) |
+| programsRemove | Remove submodule runs <n> programs from <path>. Run them only if you trust these submodules. (approved 2026-12-11) |
+| programsSync | Synchronize submodule URLs runs <n> programs from <path>. Run them only if you trust these submodules. (approved 2026-12-11) |
+| leftoversDone | Arbareto removed the leftovers. (approved 2026-12-11) |
+| closeNames | Add submodule / Synchronize submodule URLs / Initialize submodule / Remove submodule / Remove leftovers (approved 2026-12-11) |
 
-## Mockup boards (mockup needed, one batched user review)
+Notes 2026-12-11 (late batch): `folderNotEmpty` stays for the Remove reason `folder-not-empty`; Add uses `folderExists`. `programsRemove` and `programsSync` follow the 004 FR-080 sentence form and the 004 "Run the programs of these submodules?" instruction; `<n> programs` uses "program" for one, as 004 does. `syncChange` names a submodule remote value as "<path>, remote <name>: <old> → <new>" (board M6). `checking` also stays in "UI states".
+
+## Mockup boards (approved by the user 2026-12-11, late batch)
+
+The user approved boards M1 to M7 as recommended (local scratch mockup). Each board shows light, dark, compact and comfortable density, 225% text, and simulated forced colors.
 
 - **M1** Submodules group header with the Add submodule button, and the repository menu items.
 - **M2** Add panel: idle, a refused field, running, failed with parts found and Remove leftovers.

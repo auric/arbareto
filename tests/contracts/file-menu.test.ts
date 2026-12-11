@@ -24,6 +24,7 @@ const input = (entry: Entry | null, fields: Partial<Input> = {}): Input => ({
   parent: 0,
   wsl: false,
   block: null,
+  running: false,
   ...fields,
 });
 const labels = (groups: readonly (readonly Item[])[]) => groups.map((g) => g.map((i) => i.label));

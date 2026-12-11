@@ -476,6 +476,49 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
     expect(statusBar()).toContain("Arbareto saved src/a.txt.");
     expect(statusBar()).not.toContain("canceled");
   });
+
+  test("while an operation runs, Save as follows the running rule: the reason only in the tooltip, and Ctrl+S sends nothing (004 plan.md D15)", async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/a.txt") }, workbenchToken: TOKEN }));
+    expect(m.pending("runWorkbench")).toBeDefined();
+    await rightClick(row("b.txt"));
+    const reason = item("Save as…").querySelector<HTMLElement>('[data-slot="menu-reason"]');
+    expect(reason?.textContent).toBe(RUNNING);
+    expect(reason?.hidden).toBe(true);
+    await key(menu()!, "Escape");
+    const before = statusBar();
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect(m.sent("saveFiles").length).toBe(0);
+    expect(statusBar()).toBe(before);
+  });
+
+  test("an accepted event while another operation holds the status bar leaves that operation there; the save result goes to the pane status (plan D12 note of 2026-12-11)", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    await rightClick(row("b.txt"));
+    await select("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/b.txt") }, workbenchToken: TOKEN }));
+    expect(statusBar()).toContain("Stop tracking in ");
+    const call = await accepted(m);
+    expect(statusBar()).toContain("Stop tracking in ");
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(statusBar()).toContain("Stop tracking in ");
+    expect(statusBar()).toContain("Arbareto saved src/a.txt.");
+  });
+
+  test("a result text that cannot be read still ends the status operation with the 001 failure text", async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    // `%` is not base64, so `atob` in `saveText` throws.
+    await m.answer(await accepted(m), failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: ["%"], more: 0 }));
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).toContain("Save 2 files did not complete: ");
+    expect(statusBar()).toContain("WORKBENCH_UNAVAILABLE");
+  });
 });
 
 describe("trust (plan D4, spec FR-016, FR-059)", () => {

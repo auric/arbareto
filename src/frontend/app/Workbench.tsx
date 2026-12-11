@@ -1232,6 +1232,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // The latest mutation of this repository for the status region (T138). Another repository clears it.
   const [operation, setOperation] = useState<StatusOperation | null>(null);
   reportOperation.current = setOperation;
+  // A progress callback reads the shown operation here, not from the render that started the request.
+  const shownOperation = useRef(operation);
+  shownOperation.current = operation;
   // Feature 003 data-model §1: the newest `readTracking` entries of the open repository.
   // `code` is the response code or state of a failed read, null after a success.
   const [tracking, setTracking] = useState<{ repositoryId: string; entries: TrackingEntry[] | null; failure: string | null } | null>(null);
@@ -2167,7 +2170,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             const response = await reviewWithTrust(
               busy(text, async (clear) => {
                 const start: StatusOperation = { requestId: crypto.randomUUID(), kind: "runWorkbench", texts, running: text, progress: null, response: null };
+                // Plan.md D12 note of 2026-12-11: the first event decides. An operation that holds the status bar keeps it, and this save runs without Cancel.
+                let free: boolean | undefined;
                 const r = await bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }, (event) => {
+                  free ??= shownOperation.current?.response !== null;
+                  if (!free) return;
                   clear();
                   held.op = { ...(held.op ?? start), progress: event };
                   staging.onOperation(held.op);
@@ -2182,10 +2189,17 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               FILE_TOOL_TRUST.saveFiles,
               askTrust,
             );
-            const shown = saveText(response, label, path);
+            let shown: ReturnType<typeof saveText> = null;
+            try {
+              shown = saveText(response, label, path);
+            } catch (error) {
+              // The status operation must end. Without a result text, it shows the 001 failure text of `response`.
+              if (held.op === null) throw error;
+            }
             if (held.op !== null) return staging.onOperation({ ...held.op, response, ...(shown === null ? {} : { outcome: shown.text, ...(shown.paths === undefined ? {} : { lines: shown.paths, opens: true }) }) });
             if (shown === null) return;
-            if (shown.paths === undefined) return setPaneStatus(shown.text);
+            // Another operation can hold the status bar (plan.md D12 note of 2026-12-11), so the text goes to the pane status without the list.
+            if (shown.paths === undefined || shownOperation.current?.response === null) return setPaneStatus(shown.text);
             // Plan D12 `exists` (board 14 d): the status bar holds one line, so the status area shows the text and the list.
             staging.onOperation({ requestId: crypto.randomUUID(), kind: "runWorkbench", texts: [label, label, label], outcome: shown.text, lines: shown.paths, opens: true, progress: null, response });
           },

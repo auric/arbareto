@@ -90,6 +90,15 @@ describe("contract Δ3 readCompareChanges result and Δ5 CONFLICTED", () => {
     expect(ok({ unmerged: -1 })).toBe(false);
     expect(ok({ unmerged: 2, reason: "index-mode" })).toBe(false);
   });
+
+  test("UNKNOWN_TARGET names the side and the failed check (contract Δ3, 2026-12-12)", () => {
+    for (const side of ["left", "right"]) for (const cause of ["branch-missing", "not-commit", "commit-missing", "unborn-head"]) expect(ok({ side, cause })).toBe(true);
+    expect(ok({ side: "both", cause: "branch-missing" })).toBe(false);
+    expect(ok({ side: "left", cause: "absent" })).toBe(false);
+    expect(ok({ side: "left" })).toBe(false);
+    expect(ok({ cause: "branch-missing" })).toBe(false);
+    expect(ok({ side: "left", cause: "branch-missing", ref: "refs/heads/x" })).toBe(false);
+  });
 });
 
 // Contract Δ7: the vector files of this feature.
@@ -119,7 +128,7 @@ describe("contract Δ7 vectors", () => {
     expect(load("invalid").every((v) => v.expected === "INVALID_REQUEST")).toBe(true);
   });
 
-  test("the result vectors cover listed, same-commit, the working tree, and CONFLICTED", () => {
+  test("the result vectors cover listed, same-commit, the working tree, CONFLICTED, and each UNKNOWN_TARGET cause", () => {
     const results = load("valid")
       .filter((v) => v.schema === "read-compare-changes-result")
       .map((v) => JSON.parse(v.text));
@@ -127,5 +136,6 @@ describe("contract Δ7 vectors", () => {
     expect(results.some((r) => r.state === "listed" && r.right?.oid !== undefined)).toBe(true);
     expect(results.some((r) => r.state === "same-commit")).toBe(true);
     expect(results.some((r) => typeof r.unmerged === "number")).toBe(true);
+    for (const cause of ["branch-missing", "not-commit", "commit-missing", "unborn-head"]) expect(results.some((r) => r.cause === cause)).toBe(true);
   });
 });

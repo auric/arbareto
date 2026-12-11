@@ -30,7 +30,7 @@ export async function readCompareChanges(changes: CommitChanges, t: InspectionTa
     const trustListing = await gate(t);
 
     // Contract Δ3 "Branch": the record whose refname equals `ref`. The pattern also matches the refs below `ref/`.
-    const resolve = async (side: CompareSide): Promise<string> => {
+    const resolve = async (side: CompareSide, name: "left" | "right"): Promise<string> => {
       if (side.kind === "commit") return side.oid;
       const out = createCollector({ maxBytes: STATUS_LISTING_BYTES });
       const exit = await step(t, compareRefArgs(side.ref), out);
@@ -44,14 +44,14 @@ export async function readCompareChanges(changes: CommitChanges, t: InspectionTa
         const fields = line.split("\0");
         if (fields.length !== 3 || !isObjectId(fields[0]!, w.objectFormat)) throw fail("MALFORMED_GIT_OUTPUT");
         if (fields[2] !== Buffer.from(side.ref).toString("latin1")) continue;
-        if (fields[1] !== "commit") throw fail("UNKNOWN_TARGET");
+        if (fields[1] !== "commit") throw fail("UNKNOWN_TARGET", { side: name, cause: "not-commit" });
         found = fields[0]!;
       }
-      if (found === null) throw fail("UNKNOWN_TARGET");
+      if (found === null) throw fail("UNKNOWN_TARGET", { side: name, cause: "branch-missing" });
       return found;
     };
-    const leftOid = await resolve(left);
-    const rightOid = right === "working-tree" ? null : await resolve(right);
+    const leftOid = await resolve(left, "left");
+    const rightOid = right === "working-tree" ? null : await resolve(right, "right");
 
     // Contract Δ3 "Subject": the 005 history object read, one `contents` command per commit.
     const oids = rightOid === null || rightOid === leftOid ? [leftOid] : [leftOid, rightOid];
@@ -61,9 +61,10 @@ export async function readCompareChanges(changes: CommitChanges, t: InspectionTa
     if (answers === "MALFORMED_GIT_OUTPUT") throw fail(objectExit.exitCode !== 0 && !stream.limited ? "GIT_FAILED" : "MALFORMED_GIT_OUTPUT");
     if (objectExit.exitCode !== 0) throw fail("GIT_FAILED");
     const subjects: string[] = [];
-    for (const answer of answers) {
+    for (const [i, answer] of answers.entries()) {
       // Spec FR-011 of 005: a missing commit of a promisor repository gets the remedy. Elsewhere Git cannot get it, so the side names no commit.
-      if (answer === "missing") return (await missing(t, trustListing)) ? OBJECT_MISSING : { result: "failed", code: "UNKNOWN_TARGET" };
+      // `objectStream` answers in the order of `oids`, so index 0 is the left side.
+      if (answer === "missing") return (await missing(t, trustListing)) ? OBJECT_MISSING : { result: "failed", code: "UNKNOWN_TARGET", value: { side: i === 0 ? "left" : "right", cause: "commit-missing" } };
       // The contract subject is a string. A commit object above HISTORY_COMMIT_OBJECT_BYTES has no kept text.
       if (answer === "large") return { result: "failed", code: "OUTPUT_LIMIT" };
       subjects.push(answer.subject);

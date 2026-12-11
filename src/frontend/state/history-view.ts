@@ -3,7 +3,7 @@
 
 import type { z } from "zod";
 import type { Blame, CommitChanges, CommitFile, CompareChanges, Head as HeadSchema, HistoryViewRow, LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../contracts/envelope";
-import type { BlameUnavailableReason } from "../../contracts/errors";
+import { COMPARE_UNKNOWN_CAUSES, type BlameUnavailableReason, type CompareUnknownCause } from "../../contracts/errors";
 import { filterText } from "../../contracts/filter-text";
 import { DEFAULT_VIEW, isDefaultView, type DiffView } from "../../contracts/diff-view";
 import { FILTER_TEXT_BYTES, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
@@ -770,12 +770,14 @@ export type BlameState = { request: BlameRequest; options: BlameOptions; line: n
 /** Feature 016 contract Δ3: the two sides of a comparison, as the renderer sends them. */
 export type CompareRequest = Pick<Parameters<InspectionBridge["readCompareChanges"]>[1], "left" | "right">;
 // `canceled`: Cancel stopped the read, and only Refresh reads again (plan.md D9 CMP_CANCELED). `conflicted`: contract Δ5.
+// `unknown`: the failed side and check of an UNKNOWN_TARGET (contract Δ3).
+export type CompareUnknown = { side: "left" | "right"; cause: CompareUnknownCause };
 export type CompareRead = { viewId: string; request: CompareRequest } & (
   | { state: "loading" }
   | { state: "loaded"; result: z.infer<typeof CompareChanges> }
   | { state: "canceled" }
   | { state: "conflicted"; unmerged: number }
-  | ({ state: "failed"; trust: boolean } & Failure)
+  | ({ state: "failed"; trust: boolean; unknown?: CompareUnknown } & Failure)
 );
 export type InspectionState = { changes: ChangesRead | null; compare: CompareRead | null; file: FileRead | null; blame: BlameState | null };
 export type Inspection = ReturnType<typeof createInspection>;
@@ -905,13 +907,17 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       response = await send();
     }
     if (response === null || state.compare !== loading) return;
-    const result = response.result as (z.infer<typeof CompareChanges> & { unmerged?: unknown }) | undefined;
+    const result = response.result as (z.infer<typeof CompareChanges> & { unmerged?: unknown; side?: unknown; cause?: unknown }) | undefined;
     const key = { viewId, request };
     // Contract Δ3: a cut listing replies `limited` with `OUTPUT_LIMIT`, and its result holds the shown entries.
     if ((response.state === "succeeded" || response.state === "limited") && Array.isArray(result?.entries) && result.left !== undefined && result.right !== undefined) set({ compare: { ...key, state: "loaded", result } });
     else if (response.state === "canceled") set({ compare: { ...key, state: "canceled" } });
     else if (response.code === "CONFLICTED" && typeof result?.unmerged === "number") set({ compare: { ...key, state: "conflicted", unmerged: result.unmerged } });
-    else set({ compare: { ...key, state: "failed", trust: TRUST_CODES.has(response.code ?? ""), ...failureOf(response) } });
+    else {
+      const { side, cause } = result ?? {};
+      const unknown: { unknown?: CompareUnknown } = response.code === "UNKNOWN_TARGET" && (side === "left" || side === "right") && COMPARE_UNKNOWN_CAUSES.includes(cause as CompareUnknownCause) ? { unknown: { side, cause: cause as CompareUnknownCause } } : {};
+      set({ compare: { ...key, state: "failed", trust: TRUST_CODES.has(response.code ?? ""), ...failureOf(response), ...unknown } });
+    }
   }
 
   /** The shown listing: the comparison, else the commit listing. The schemas give `entries[i].fileId === i` and `files[i].fileId === i`. */

@@ -75,6 +75,8 @@ const CONFLICTED_2 = "Resolve the 2 conflicted files first.";
 const REMEDY = "This partial clone lacks objects that Git needs here. Arbareto never downloads objects. Download them in a terminal, for example with git backfill, then use Refresh.";
 const READ_FAILED = "Arbareto cannot read the changed files: GIT_FAILED.";
 const INVALID_FAILED = "Arbareto cannot read the changed files: INVALID_REQUEST.";
+const UNKNOWN_FAILED = "Arbareto cannot read the changed files: UNKNOWN_TARGET.";
+const CMP_GONE = (branch: string) => `${branch} no longer exists here. Select Close comparison.`;
 const CHANGED_FILES = (n: number) => `Changed files (${n})`;
 
 // ---- Fixtures ----
@@ -605,6 +607,46 @@ describe("the branch menu item (FR-031)", () => {
     await press(document.body, "F5");
     await settle();
     expect(payloadOf(compareCalls(double).at(-1)!)).toMatchObject({ left: { kind: "head" }, right: { kind: "branch", ref: "refs/heads/feature" } });
+  });
+});
+
+// Plan.md D9 CMP_GONE and contract Δ3 (2026-12-12): only `branch-missing` of a branch side names the branch.
+describe("a branch side that no longer exists (CMP_GONE)", () => {
+  async function openBranch(name: string) {
+    const double = await mountWorkbench(workbench, branchWorld());
+    await branchMenu(name);
+    await click(menuItem(CMP_BRANCH("main")));
+    return double.pending("readCompareChanges")!;
+  }
+
+  test("branch-missing of the branch side shows CMP_GONE with the short branch name, and Close comparison stays", async () => {
+    await answer(await openBranch("feature"), failed("UNKNOWN_TARGET", { side: "right", cause: "branch-missing" }));
+    expect(text(pane()!)).toContain(CMP_GONE("feature"));
+    expect(text(pane()!)).not.toContain(UNKNOWN_FAILED);
+    expect(heading()).toBe(CMP_PANE);
+    expect(buttons(CMP_CLOSE, pane()!)).toHaveLength(1);
+  });
+
+  test("a remote-tracking branch keeps its remote in the name", async () => {
+    await answer(await openBranch("origin/feature"), failed("UNKNOWN_TARGET", { side: "right", cause: "branch-missing" }));
+    expect(text(pane()!)).toContain(CMP_GONE("origin/feature"));
+  });
+
+  test("another cause of the branch side keeps the 005 code form", async () => {
+    await answer(await openBranch("feature"), failed("UNKNOWN_TARGET", { side: "right", cause: "commit-missing" }));
+    expect(text(pane()!)).toContain(UNKNOWN_FAILED);
+    expect(text(pane()!)).not.toContain("no longer exists here");
+  });
+
+  test("branch-missing on a side that names no branch keeps the 005 code form", async () => {
+    await answer(await openBranch("feature"), failed("UNKNOWN_TARGET", { side: "left", cause: "branch-missing" }));
+    expect(text(pane()!)).toContain(UNKNOWN_FAILED);
+  });
+
+  test("UNKNOWN_TARGET without a side keeps the 005 code form", async () => {
+    const { call } = await openTwoCommits();
+    await answer(call, failed("UNKNOWN_TARGET"));
+    expect(text(pane()!)).toContain(UNKNOWN_FAILED);
   });
 });
 

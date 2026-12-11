@@ -8,6 +8,7 @@ import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } fro
 import { DiffView } from "./diff-view";
 import {
   BLAME_UNAVAILABLE_REASONS,
+  COMPARE_UNKNOWN_CAUSES,
   DESTINATION_NOT_EMPTY_REASONS,
   DICTIONARY_UNAVAILABLE_REASONS,
   ERROR_CODES,
@@ -2619,7 +2620,9 @@ export const CompareChanges = z
   .meta({ title: "CompareChanges" });
 // Contract Δ5: unmerged entries in the status snapshot give CONFLICTED with this count, before any Git process.
 const CompareConflicted = z.strictObject({ unmerged: Count }).meta({ title: "CompareConflicted" });
-export const ReadCompareChangesResult = z.union([CompareChanges, InspectionObjectMissing, CompareConflicted]).meta({ title: "ReadCompareChangesResult" });
+// Contract Δ3 (2026-12-12): UNKNOWN_TARGET names the first failed side, in the order left, right, and the failed check.
+const CompareUnknownTarget = z.strictObject({ side: z.enum(["left", "right"]), cause: z.enum(COMPARE_UNKNOWN_CAUSES) }).meta({ title: "CompareUnknownTarget" });
+export const ReadCompareChangesResult = z.union([CompareChanges, InspectionObjectMissing, CompareConflicted, CompareUnknownTarget]).meta({ title: "ReadCompareChangesResult" });
 
 // Data-model §2. A binary file, a submodule, and a type change carry no patch. Only an OBJECT_MISSING patch carries `remedy`.
 export const CommitFile = z

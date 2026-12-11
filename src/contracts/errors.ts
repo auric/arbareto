@@ -255,6 +255,9 @@ export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;
 // Feature 016 contract Δ5: the UNSUPPORTED_COMPARISON reason of a hunk or line action on a comparison read with a non-default view.
 export const VIEW_REFUSAL_REASONS = ["view-options"] as const;
+// Feature 016 contract Δ3 (2026-12-12): the failed check of a `readCompareChanges` UNKNOWN_TARGET.
+export const COMPARE_UNKNOWN_CAUSES = ["branch-missing", "not-commit", "commit-missing", "unborn-head"] as const;
+export type CompareUnknownCause = (typeof COMPARE_UNKNOWN_CAUSES)[number];
 
 // Feature 014 contract Δ9: the new `OUTPUT_LIMIT` reasons, each the export name of its `limits.ts` bound, and the `readTreeFile` reasons.
 export const FILE_TREE_OUTPUT_LIMIT_REASONS = ["FILE_TREE_RETAINED_RECORDS", "FILE_TREE_REVEAL_DEPTH"] as const;

@@ -47,6 +47,11 @@ DiffView = z.strictObject({
       - A mode 160000 record is never a candidate. In the 005 submodule request, a zero working ID gives `new: "head"`, and another ID gives `new: <id>`.
     - Technical refinement 2026-12-11: steps 2 and 3 ("C2-diff") replace `hash-object --stdin-paths`. `hash-object` loads no index, so under `core.autocrlf` with CRLF blobs its ID differs from Git's own comparison (research.md R7, finding F1). The refinement keeps the user's read-only choice.
 - Exit codes: 0 means complete output. Any other exit is `GIT_FAILED`. Missing objects follow 005 FR-011. A shallow parent is not a case here: both sides are named commits; a missing commit gives the 005 FR-011 remedy.
+- `UNKNOWN_TARGET` value (added 2026-12-12): `{ side: "left" | "right", cause }`. `side` names the first side that fails, in the order left, right. Each cause comes from one service check, never from Git text:
+  - `branch-missing`: the Branch form gives no record whose refname equals `<ref>`.
+  - `not-commit`: that record has a type other than `commit`.
+  - `commit-missing`: the Subject read answers `missing` for the commit of that side, outside a promisor repository. When both sides name one commit, `side` is `left`.
+  - `unborn-head`: `head` on the left, and the status snapshot holds an unborn HEAD. This reply is now `failed`, not `rejected`, so it can carry the value. No Git process starts.
 - Gate: the 001 read gate (trust class `reads`) before the first Git process of the read. It covers `filter.<driver>.clean`, `filter.<driver>.process`, and a command-valued `core.fsmonitor`, as for `status` and `diff-files` (001 contract §7).
 - Cancel: as `readCommitChanges`. Cancel ends the running step, and no later step starts. A cut step 2 or step 3 output is `OUTPUT_LIMIT`; the read drops no row from a cut output.
 
@@ -71,6 +76,7 @@ DiffView = z.strictObject({
 
 - Valid: each `DiffView` value at its bounds; `readComparison` and `readCommitFile` with and without `view`; `readCompareChanges` with each side pair.
 - Failure (added 2026-12-11): `readCompareChanges` `CONFLICTED` with the unmerged count.
+- Failure (added 2026-12-12): `readCompareChanges` `UNKNOWN_TARGET` with each cause. Invalid: an unknown side, an unknown cause, and a value without `cause`.
 - Invalid: `context` −1 and 20,001; an unknown whitespace value; an unknown field; `head` on the right; `working-tree` on the left; `ref` `refs/tags/v1`; `ref` with `..`.
 
 ## Contract gaps

@@ -1,0 +1,5 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "valid",
+  "text": "{\"side\":\"right\",\"cause\":\"commit-missing\"}"
+}

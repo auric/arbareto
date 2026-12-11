@@ -1,0 +1,5 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "valid",
+  "text": "{\"side\":\"left\",\"cause\":\"unborn-head\"}"
+}

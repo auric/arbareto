@@ -16,6 +16,7 @@ import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
 import type { CompareRequest, HistoryView, Inspection } from "../state/history-view";
 import { textOf } from "../state/history-view";
+import { shortRef } from "../refs/ReferencesSidebar";
 import { READS_TRUST_TEXT } from "../trust/TrustChip";
 import { CommitDiff, commitRows, failureText, FileTree, Note, treeOrder, type ChangeRow, type HistoryPanes } from "./CommitChanges";
 import { shortId } from "./CommitDetails";
@@ -34,6 +35,7 @@ const CMP_READING = "Reading the comparison…";
 const CMP_CANCELED = "The read stopped. Use Refresh to read the comparison again.";
 const CMP_EMPTY = "The two sides have no changed file.";
 const CMP_OUTPUT_LIMIT = "Git lists more than Arbareto reads for this comparison. Use Git in a terminal.";
+const CMP_GONE = (branch: string) => `${branch} no longer exists here. Select Close comparison.`;
 const count = new Intl.NumberFormat("en-US");
 const CMP_LIMIT = (n: number) => `This comparison holds more changed files than Arbareto shows. Arbareto shows the first ${count.format(n)}.`;
 const EMPTY: ReadonlySet<string> = new Set();
@@ -92,6 +94,8 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
   const source = selected?.kind === "submodule" && read !== null && result !== null ? { kind: "commit" as const, viewId: read.viewId, oid: "oid" in result.right ? result.right.oid : result.left.oid, parent: 0, record: selected.fileId } : null;
   const change = useSubmoduleChange(submodules, source, null);
 
+  // Contract Δ3: only `branch-missing` of a branch side gives CMP_GONE. Other causes keep the 005 code form.
+  const gone = read?.state === "failed" && read.unknown?.cause === "branch-missing" ? read.request[read.unknown.side] : null;
   const header = result === null ? CMP_PANE : "oid" in result.right ? CMP_HEADER(result.left.oid, result.left.subject, result.right.oid, result.right.subject) : CMP_HEADER_WT(result.left.oid, result.left.subject);
   const headingId = useId();
   const listed = result !== null && result.state === "listed" && result.entries.length > 0;
@@ -127,7 +131,7 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
           </Button>
         </div>
       ) : (
-        <p className="shrink-0 p-2">{read.remedy?.text ?? (read.code === "OUTPUT_LIMIT" ? CMP_OUTPUT_LIMIT : failureText("The changed files", read.code))}</p>
+        <p className="shrink-0 p-2">{gone?.kind === "branch" ? CMP_GONE(shortRef(gone.ref)) : (read.remedy?.text ?? (read.code === "OUTPUT_LIMIT" ? CMP_OUTPUT_LIMIT : failureText("The changed files", read.code)))}</p>
       )
     ) : result!.state === "same-commit" ? (
       <p className="shrink-0 p-2">{CMP_SAME}</p>

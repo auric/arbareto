@@ -231,6 +231,33 @@
       ],
       "additionalProperties": false,
       "title": "CompareConflicted"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "branch-missing",
+            "not-commit",
+            "commit-missing",
+            "unborn-head"
+          ]
+        }
+      },
+      "required": [
+        "side",
+        "cause"
+      ],
+      "additionalProperties": false,
+      "title": "CompareUnknownTarget"
     }
   ],
   "title": "ReadCompareChangesResult"

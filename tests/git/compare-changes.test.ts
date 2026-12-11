@@ -54,6 +54,8 @@ interface Compared {
   completeness: { state: "complete" } | { state: "limited"; code: string; reason: string; shown: number };
   remedy?: { text: string };
   unmerged?: number;
+  side?: string;
+  cause?: string;
 }
 interface CommitFile {
   patch: string | null;
@@ -257,9 +259,12 @@ describe("readCompareChanges with two commits (contract Δ3)", () => {
       expect((await listed(service, o, { kind: "branch", ref: "refs/heads/x/y" }, { kind: "commit", oid: c1 })).left.oid).toBe(c2);
       const head = await listed(service, o, { kind: "head" }, { kind: "branch", ref: "refs/heads/x" });
       expect({ left: head.left, right: head.right }).toEqual({ left: { oid: c2, subject: "second" }, right: { oid: c1, subject: "first" } });
-      for (const ref of ["refs/heads/none", "refs/heads/q", "refs/heads/tagged"]) {
+      // Contract Δ3 (2026-12-12): the refusal names the side and the failed check.
+      for (const [ref, cause] of [["refs/heads/none", "branch-missing"], ["refs/heads/q", "branch-missing"], ["refs/heads/tagged", "not-commit"]] as const) {
         const response = await compare(service, o, { kind: "branch", ref }, { kind: "commit", oid: c1 });
-        expect({ ref, state: response.state, code: response.code }).toEqual({ ref, state: "failed", code: "UNKNOWN_TARGET" });
+        expect({ ref, state: response.state, code: response.code, side: response.result?.side, cause: response.result?.cause }).toEqual({ ref, state: "failed", code: "UNKNOWN_TARGET", side: "left", cause });
+        const right = await compare(service, o, { kind: "commit", oid: c1 }, { kind: "branch", ref });
+        expect({ ref, state: right.state, code: right.code, side: right.result?.side, cause: right.result?.cause }).toEqual({ ref, state: "failed", code: "UNKNOWN_TARGET", side: "right", cause });
       }
       const before = service.runner.calls.length;
       const dotted = await compare(service, o, { kind: "branch", ref: "refs/heads/a..b" }, { kind: "commit", oid: c1 });
@@ -281,7 +286,41 @@ describe("readCompareChanges with two commits (contract Δ3)", () => {
       expect({ state: response.state, code: response.code, remedy: response.result?.remedy }).toEqual({ state: "failed", code: "OBJECT_MISSING", remedy: { text: OBJECT_MISSING_REMEDY } });
       const full = await opened(service, source.repo);
       const absent = await compare(service, full, { kind: "commit", oid: "1".repeat(40) }, { kind: "commit", oid: source.oids.normal! });
-      expect({ state: absent.state, code: absent.code }).toEqual({ state: "failed", code: "UNKNOWN_TARGET" });
+      expect({ state: absent.state, code: absent.code, side: absent.result?.side, cause: absent.result?.cause }).toEqual({ state: "failed", code: "UNKNOWN_TARGET", side: "left", cause: "commit-missing" });
+      const absentRight = await compare(service, full, { kind: "commit", oid: source.oids.normal! }, { kind: "commit", oid: "1".repeat(40) });
+      expect({ state: absentRight.state, code: absentRight.code, side: absentRight.result?.side, cause: absentRight.result?.cause }).toEqual({ state: "failed", code: "UNKNOWN_TARGET", side: "right", cause: "commit-missing" });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "contract Δ3 (2026-12-12): a branch deleted after the comparison opened names its side and branch-missing", SHELL, () =>
+    withService({ name: "t021-gone", watchHints: false }, async (service) => {
+      const repo = init("t021-gone");
+      commit(repo, { "a.txt": `${MARK}\none\n` }, "first");
+      const c2 = commit(repo, { "a.txt": `${MARK}\ntwo\n` }, "second");
+      g(repo, ["branch", "feature", c2]);
+      g(repo, ["reset", "-q", "--hard", "HEAD~1"]);
+      const o = await opened(service, repo);
+      const sides = [{ kind: "head" }, { kind: "branch", ref: "refs/heads/feature" }] as const;
+      expect((await listed(service, o, ...sides)).right).toEqual({ oid: c2, subject: "second" });
+      g(repo, ["branch", "-D", "feature"]);
+      const again = { repositoryId: o.repositoryId, generation: (await readOk(service, o.repositoryId)).generation };
+      const gone = await compare(service, again, ...sides);
+      expect({ state: gone.state, code: gone.code, side: gone.result?.side, cause: gone.result?.cause }).toEqual({ state: "failed", code: "UNKNOWN_TARGET", side: "right", cause: "branch-missing" });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "contract Δ3 (2026-12-12): an unborn HEAD on the left gives UNKNOWN_TARGET with unborn-head and starts no Git read", SHELL, () =>
+    withService({ name: "t021-unborn", watchHints: false }, async (service) => {
+      const repo = init("t021-unborn");
+      const c1 = commit(repo, { "a.txt": `${MARK}\none\n` }, "first");
+      g(repo, ["checkout", "-q", "--orphan", "empty"]);
+      const o = await opened(service, repo);
+      const before = service.runner.calls.length;
+      const unborn = await compare(service, o, { kind: "head" }, { kind: "commit", oid: c1 });
+      expect({ state: unborn.state, code: unborn.code, side: unborn.result?.side, cause: unborn.result?.cause }).toEqual({ state: "failed", code: "UNKNOWN_TARGET", side: "left", cause: "unborn-head" });
+      expect(callsSince(service, before).filter(isReadOfCompare)).toEqual([]);
     }),
     TIMEOUT_MS,
   );

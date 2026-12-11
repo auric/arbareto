@@ -1020,7 +1020,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const snapshot = reader.current(request.repositoryId, request.repositoryGeneration);
       if (snapshot === null) return changed();
       if (from === null) {
-        if (snapshot.head.state === "unborn") return reject(request.requestId, "UNKNOWN_TARGET");
+        if (snapshot.head.state === "unborn") return answered(request, { result: "failed", code: "UNKNOWN_TARGET", value: { side: "left", cause: "unborn-head" } });
         from = { kind: "commit", oid: snapshot.head.oid };
       }
       if (right.kind === "working-tree") {

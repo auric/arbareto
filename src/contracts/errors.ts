@@ -106,7 +106,7 @@ export const SYNC_UNAVAILABLE_REASONS = [
 ] as const;
 export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
 export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure"] as const;
-export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready"] as const;
+export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready", "key-unreadable", "key-format", "key-not-loaded"] as const;
 export const DESTINATION_NOT_EMPTY_REASONS = ["not-empty", "file", "other"] as const;
 // Contract Δ5: the new `OUTPUT_LIMIT` reason. It is the export name of its `limits.ts` bound.
 export const SYNC_OUTPUT_LIMIT_REASONS = ["SYNC_REMOTES"] as const;

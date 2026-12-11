@@ -240,7 +240,7 @@ The user approved boards 16 to 20 on 2026-12-10. Each row names its board. "Filt
 | Reveal limit | "<path> has more than 64 folder levels. Arbareto cannot reveal it." (reason `FILE_TREE_REVEAL_DEPTH`; the full path shows) (board 20 i) |
 | Reveal stopped | "<path> is in a folder that is too large for Arbareto to show." (`revealed` state `limited`) (board 20 h) |
 | Tree reloaded | "The tree of this commit is no longer loaded. Arbareto loaded it again." (`UNKNOWN_TARGET` inside the current tree; the reload reveals the current path; spec FR-030) (board 20 k) |
-| Accessible names (no board; proposal, awaiting the user) | Tab list: "Files of the commit". Tree: "File tree". Content pane: "Content of the selected file". Content lines: "File content". Screen readers speak these names; no board draws them. |
+| Accessible names (no board; approved by the user on 2026-12-11) | Tab list: "Files of the commit". Tree: "File tree". Content pane: "Content of the selected file". Content lines: "File content". Screen readers speak these names; no board draws them. |
 
 ### D10 Earlier spec lines and docs
 
@@ -291,6 +291,7 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 - T011 observed the order break in default mode on both hosts on 2026-11-26 (research.md R7). The unordered merge stays, because Git documents no order for this mode.
 - The revision.c anchors are read at v2.52.0. T010 checks the behavior on the selected Git, not the line numbers.
 - 005 follow-up, not changed here: 005 `readBlame` step 1 runs `ls-tree -z -l` (`commands.ts:288`) and parses the size. In a blobless clone it can meet the `BAD` size of research R2 P4. `BlameTreeFile` does not run step 1: it reads the size through `cat-file --batch-check` (D5 "Blame"). The 005 sources keep the exposure. Task T048 records it as a feature 005 follow-up. Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
+- Open question, not for 0.1.7 (from the fix 4e8163be, 2026-12-11): after a commit whose reveal gives `absent`, the tree has no selection. So the next commit loads the root without a `reveal` and does not reveal the path again (`currentPath` in `src/frontend/state/commit-tree.ts`). Spec FR-025 says "When the commit holds the same path, the tree MUST reveal it." The user decides whether the path of the last T request stays the reveal target after an `absent` commit.
 - Skipped on purpose: automatic rename following, a full-history toggle, a tree filter, a tree row menu, the B key in the tree, opening the tree at the diff line, syntax highlighting, and git-grep.
 
 ## Phases

@@ -1100,6 +1100,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [integrate, setIntegrate] = useState<{ key: string; request: IntegrateRequest; opener: Element | null } | null>(null);
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
+    branches.closePanel();
     setStash(null);
     setIntegrate({ key: viewKey, request, opener });
   };
@@ -1107,6 +1108,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
+    branches.closePanel();
     setIntegrate(null);
     store.setView(viewKey, "history");
     setStash((s) => ({ key: viewKey, opener, opened: (s?.opened ?? 0) + 1 }));
@@ -1885,6 +1887,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     push: { reason: quietSync ?? reasons.pushReason, quiet: quietSync !== null, run: () => runSync.current("push") },
     onShowBranchHistory: () => void historyView.setScope("current"),
     sync,
+    // Feature 017 plan.md D5 and D6: a branch panel takes the dock from the other docked panels.
+    onPanel: () => {
+      worktrees.closeAdd();
+      setStash(null);
+      setIntegrate(null);
+    },
   });
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
   const stashActions = useStashActions({
@@ -2168,13 +2176,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // Plan D15 "Docked panel": a docked panel takes its content height, at most 60% of the work area.
   const integrateDocked = integrate !== null && integrate.key === viewKey && pushBranch !== null;
   const stashDocked = stash !== null && stash.key === viewKey;
-  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || branches.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   const dock = (
     <DockRegion
       panel={
-        stashDocked && !integrateDocked ? (
+        branches.panel !== null ? (
+          branches.panel
+        ) : stashDocked && !integrateDocked ? (
           <StashPanel
             key={stash.opened}
             createdSelector={(oid) => requests.stashesAfter().then((list) => (list === null ? null : selectorOf(list.entries, oid)))}

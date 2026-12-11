@@ -621,12 +621,12 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("login-form"));
     const items = openMenuItems();
-    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Rename…", "Delete…", "Push", "Copy branch name"]);
-    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, "F2", "Delete", null, null]);
+    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Copy branch name"]);
+    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, "F2", null, "Delete", null, null, null]);
     for (const item of items) expect(item.hasAttribute("aria-label")).toBe(false);
     for (const key of document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot$="shortcut"]')) expect(key.getAttribute("aria-hidden")).toBe("true");
     // Push on another branch stays focusable and states its reason.
-    const push = items[7]!;
+    const push = items[9]!;
     expect(text(document.getElementById(push.getAttribute("aria-describedby")!)!)).toBe("Push sends the current branch only.");
   });
 
@@ -638,7 +638,8 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await contextMenu(await sidebarRow("login-form"));
     expect(groups()).toEqual([
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…"],
-      ["Create branch here…", "Add worktree for this branch…", "Rename…", "Delete…"],
+      // Feature 017 plan D1: G30 follows Rename…, and G20 follows Delete….
+      ["Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…"],
       ["Push", "Copy branch name"],
     ]);
     expect(separators()).toBe(2);
@@ -649,13 +650,13 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await press(document.activeElement!, "Escape");
     await contextMenu(await sidebarRow("origin/login-page"));
     // Feature 011 plan D1: group 2 of a remote-tracking branch ends with Delete remote branch….
-    expect(groups()).toEqual([["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…"], ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…"], ["Copy branch name"]]);
+    expect(groups()).toEqual([["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…"], ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…"], ["Copy branch name"]]);
   });
 
   test("a remote branch menu holds the FR-014 subset", async () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("origin/login-page"));
-    expect(openMenuItems().map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…", "Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Copy branch name"]);
+    expect(openMenuItems().map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…", "Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…", "Copy branch name"]);
   });
 
   test("the current branch keeps Show only this branch's history, and its unavailable items state their reasons", async () => {
@@ -1215,5 +1216,35 @@ describe("branch row inputs before the readBranches answer (T176, plan D15 Branc
     for (const call of double.calls.filter((c) => c.operation === "readBranches" && !c.done)) await answer(call, succeeded({ entries: ENTRIES }));
     await pressDelete("login-form");
     expect(reviews(double)).toEqual([{ action: "delete-branch", ref: "refs/heads/login-form" }]);
+  });
+});
+
+// Feature 017 T029 and T033 (plan D1, D5, D6): the menu items dock their panels and send the open review.
+describe("017 branch panels (T029, T033)", () => {
+  const upstreamPlan = { branch: "refs/heads/login-form", upstream: "", remote: null, merge: null, remoteMissing: false, chosen: null };
+  const mergedPlan = { target: "refs/remotes/origin/main", targetOid: oid(9), rows: [] };
+  const answers = (p: Record<string, unknown>) => succeeded({ action: p.action, plan: p.action === "set-upstream" ? upstreamPlan : mergedPlan });
+  const section = (slot: string) => document.querySelector(`[data-slot="${slot}"]`)?.closest("section") ?? null;
+
+  test("Set upstream… docks the Upstream panel with the focus inside it and the remote-tracking rows", async () => {
+    const double = await mountWorkbench(workbench, branchWorld(answers));
+    await contextMenu(await sidebarRow("login-form"));
+    await click(openMenuItems().find((i) => itemLabel(i) === "Set upstream…")!);
+    expect(reviews(double).at(-1)).toEqual({ action: "set-upstream", branch: "refs/heads/login-form", upstream: null });
+    const panel = section("upstream-panel")!;
+    expect(text(panel.querySelector("h2")!)).toBe("Upstream of login-form");
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect([...panel.querySelectorAll('[role="option"]')].map((o) => text(o.firstElementChild!))).toEqual(["origin/login-page", "origin/main"]);
+  });
+
+  test("Delete branches merged into … on a remote-tracking branch docks the Merged branches panel", async () => {
+    const double = await mountWorkbench(workbench, branchWorld(answers));
+    await contextMenu(await sidebarRow("origin/main"));
+    await click(openMenuItems().find((i) => itemLabel(i) === "Delete branches merged into origin/main…")!);
+    expect(reviews(double).at(-1)).toEqual({ action: "delete-merged-branches", target: "refs/remotes/origin/main" });
+    const panel = section("merged-panel")!;
+    expect(text(panel.querySelector("h2")!)).toBe("Branches merged into origin/main");
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect(text(panel)).toContain("No branch is merged into origin/main.");
   });
 });

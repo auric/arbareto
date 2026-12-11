@@ -192,7 +192,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   function stale(response: BridgeResponse): boolean {
     const code = response.code ?? (response.state === "unknown" ? "STATE_UNKNOWN" : undefined);
-    if (code === undefined || !STALE_CODES.has(code)) return false;
+    // Contract Δ8 condition 4: a `failed` OUTPUT_LIMIT marks the view stale. A `limited` one does not.
+    if (code === undefined || !(STALE_CODES.has(code) || (code === "OUTPUT_LIMIT" && response.state === "failed"))) return false;
     set({ stale: { code, reason: (response.result as Refusal | undefined)?.reason }, load: null });
     return true;
   }
@@ -363,7 +364,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
         if (response.state === "succeeded") set({ load: null, viewRows, complete: result?.complete === true });
         else if (response.state === "canceled") set({ load: null, viewRows, halted: true });
         else if (response.code === "DEADLINE") set({ load: null, viewRows, halted: true, deadline: result?.remedy ?? null });
-        else if (response.code === "OUTPUT_LIMIT") set({ load: null, viewRows, limit: { reason: result?.reason ?? "" } });
+        else if (response.state === "limited" && response.code === "OUTPUT_LIMIT") set({ load: null, viewRows, limit: { reason: result?.reason ?? "" } });
         else if (!stale(response)) set({ load: null, viewRows, halted: true, loadFailure: { code: response.code ?? response.state, reason: result?.reason } });
         pump();
         return response;
@@ -418,7 +419,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (state.view === null) return;
     if (filterMode()) {
       if (state.search!.matches > 0) {
-        const found = await readAt({ end: true }, "filter");
+        const found = await readAt({ end: true }, "filter", "none");
         if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index);
       }
       return;
@@ -429,7 +430,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
       const response = await runLoad({ end: true }, "end");
       if (response?.state !== "succeeded") return;
     }
-    const found = await readAt({ end: true }, "full");
+    const found = await readAt({ end: true }, "full", "none");
     if (found?.target === "found") select(found.rows[0]!.oid, found.rows[0]!.index, "full");
   }
 

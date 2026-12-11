@@ -630,7 +630,7 @@ describe("History row reads after a failed or canceled read", () => {
   });
 
   test("a read that a newer text read cancels (contract Δ3) starts a read for the demand during it", async () => {
-    const { fake, view, pageReads } = setup(() => null);
+    const { view, pageReads } = setup((n) => (n === 1 ? { requestId: "r", state: "canceled", code: "CANCELED" } : null));
     await view.open("all", false);
     await ticks();
     view.demand(0, 9, false, 9);
@@ -640,11 +640,63 @@ describe("History row reads after a failed or canceled read", () => {
     await flush();
     expect(pageReads()).toEqual([0, 128]);
     view.demand(260, 270, false, 270);
-    // End reads `at: {end: true}` outside the page queue, so it cancels the page read.
-    void view.end();
     await ticks();
-    expect(fake.canceledTexts()).toBeGreaterThan(0);
     expect(pageReads()).toEqual([0, 128, 256]);
+    expect(view.getState().stale).toBeNull();
     expect(view.windowReady()).toBe(true);
+  });
+
+  test("End during a page read selects the last commit and cancels no text read (spec FR-009, contract Δ3)", async () => {
+    const { fake, view } = setup(() => null);
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await ticks();
+    view.demand(130, 140, false, 140);
+    await flush();
+    await view.end();
+    await ticks();
+    expect(view.getState().selection?.id).toBe(oid(399));
+    expect(fake.canceledTexts()).toBe(0);
+  });
+});
+
+// Contract Δ8 condition 4: a `failed` OUTPUT_LIMIT makes the view stale. A `limited` OUTPUT_LIMIT states the limit and keeps the view fresh.
+describe("OUTPUT_LIMIT by response state", () => {
+  const FAILED: BridgeResponse = { requestId: "r", state: "failed", code: "OUTPUT_LIMIT", result: {} };
+
+  test("a failed OUTPUT_LIMIT row read makes the view stale and shows Refresh", async () => {
+    const fake = createFake({ total: 400, loaded: 400 });
+    const bridge: typeof fake.bridge = {
+      ...fake.bridge,
+      readHistoryRows: (target, payload) => (payload.text === "rows" ? new Promise((resolve) => setTimeout(() => resolve(FAILED), 0)) : fake.bridge.readHistoryRows(target, payload)),
+    };
+    const view = createHistoryView(bridge, TARGET);
+    const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" dateFormat={UTC} onSelect={() => {}} onScope={() => {}} />);
+    await act(async () => void (await view.open("all", false)));
+    await settle();
+    expect(view.getState().stale?.code).toBe("OUTPUT_LIMIT");
+    expect(text(host)).toContain("Arbareto cannot continue this history list: OUTPUT_LIMIT.");
+    expect([...host.querySelectorAll("button")].some((b) => text(b) === "Refresh")).toBe(true);
+  });
+
+  test("a failed OUTPUT_LIMIT load makes the view stale and sets no limit", async () => {
+    const { view } = await mount({ total: 1_000_000, loaded: 0, loadResponse: () => ({ ...FAILED, result: { rows: 0, complete: false } }) });
+    await settle();
+    expect(view.getState()).toMatchObject({ stale: { code: "OUTPUT_LIMIT" }, limit: null, load: null });
+  });
+
+  test("a limited OUTPUT_LIMIT load sets the limit and keeps the view fresh", async () => {
+    const { view } = await mount({ total: 1_000_000, loaded: 0, loadResponse: () => ({ requestId: "r", state: "limited", code: "OUTPUT_LIMIT", result: { rows: 0, complete: false, reason: "HISTORY_VIEW_COMMITS" } }) });
+    await settle();
+    expect(view.getState()).toMatchObject({ stale: null, limit: { reason: "HISTORY_VIEW_COMMITS" }, load: null });
+  });
+
+  test("a limited OUTPUT_LIMIT search ends refused and keeps the view fresh", async () => {
+    const { view } = await mount({ total: 300, loaded: 300, matches: (i) => i % 10 === 5, searchResponse: () => ({ requestId: "r", state: "limited", code: "OUTPUT_LIMIT", result: { reason: "HISTORY_VIEW_COMMITS" } }) });
+    await act(async () => void (await view.search("Commit", "filter")));
+    await settle();
+    expect(view.getState().search?.state).toBe("refused");
+    expect(view.getState().stale).toBeNull();
   });
 });

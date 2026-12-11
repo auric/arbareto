@@ -2181,6 +2181,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             // Spec FR-017: H moves the focus to the History list. F keeps it (spec FR-006).
             if (tool === "fileHistory") sections.current?.querySelector<HTMLElement>("[data-history-list]")?.focus();
           },
+          historyList: () => sections.current?.querySelector<HTMLElement>("[data-history-list]") ?? null,
         };
   const pane: WorkbenchPaneProps = {
     fileTools,

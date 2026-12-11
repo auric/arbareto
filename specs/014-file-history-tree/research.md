@@ -113,6 +113,16 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-12-11: 0.1.8 plan decisions (T054)
+
+- Source: the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). It reads the code at 14cd41d6, the T040 logs, and read-only probes of 2026-12-11.
+- F5: the code does not show the root cause of the History memory rise. The service keeps typed arrays (`history-topology.ts`, `history-search.ts`). The renderer keeps an 8 MiB page cache (`state/history-view.ts`). The T040 log has no split of the base. So T055 and T057 measure first.
+- F6: the memory cases count their own instrument. `watchIpc` calls `Network.enable` with default buffers (`tests/windows/cdp.ts`), and CDP then keeps reply bodies in the renderer. The 014 cases get replies of 8 MiB and 5.6 MB. The share of this buffer in the T040 renderer numbers is unverified. T055 adds the instrument control.
+- F7: each 64 KiB Git stdout chunk costs the service about four allocations of 64 to 87 KiB (`transport.ts`, `session.ts`, `native-runner.ts`). T061 targets this garbage. Its gain is an estimate, unverified before T063.
+- User decision 2026-12-11: B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
+- User decision 2026-12-11: the History memory of B1 to B3 is measured within the same session, before the first search.
+- Open: C6, the windowed folder (plan U4). The user decides after T065.
+
 ### 2026-12-11: WSL `GIT_*_PATHSPECS` probe (T051)
 
 - Probe: local scratch `t051-probe.ts` started the real wrapper text from `src/contracts/wsl-process.json` as `wsl.rs` `environment` does (`WSL_UTF8=1`, empty `WSLENV`). The Windows parent set `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1`.

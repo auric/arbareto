@@ -285,6 +285,11 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 | B9 | Responsiveness | the 001 SC-005 targets during every search and tree read (002 FR-052) |
 | B10 | File tree memory: 100,000 retained records (the B6 fixture) and one content read of 4 MiB | the File tree adds at most 64 MiB to the Arbareto processes by the 002 rule. CPU recorded by the 002 rule. Base: the same view and commit with the "Changed files" tab. Estimate behind the value: the encoded tree result is at most 8 MiB (D5); the 4 MiB content crosses as about 5.4 MiB of base64 and shows as about 8 MiB of UTF-16 text; the service keeps 100,000 records of a name and an OID. The value leaves room for the parsed copies in the service and the renderer. |
 
+Budget rules (User decision 2026-12-11; the values do not change):
+- B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
+- The B1 to B3 memory is measured within the same session. The base is the loaded History before the first search, not a one-commit session.
+- Tasks.md T065 re-derives B10 and the B1 to B3 bound with these rules. A miss stays a failure until the user sets a new value.
+
 ## Open items and reviewer defaults
 
 - The user approved the mockup on 2026-12-10 (T005). The boards do not draw these items, so they stay defaults or proposals: "Filter <n> files in grid"; the dark and forced-colors themes (the boards show the light theme only); main-session decision 2 (Git's default simplification only; spec Clarifications); the spec defaults that no board draws.
@@ -293,6 +298,7 @@ Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/hi
 - 005 follow-up, not changed here: 005 `readBlame` step 1 runs `ls-tree -z -l` (`commands.ts:288`) and parses the size. In a blobless clone it can meet the `BAD` size of research R2 P4. `BlameTreeFile` does not run step 1: it reads the size through `cat-file --batch-check` (D5 "Blame"). The 005 sources keep the exposure. Task T048 records it as a feature 005 follow-up. Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 - Open question, not for 0.1.7 (from the fix 4e8163be, 2026-12-11): after a commit whose reveal gives `absent`, the tree has no selection. So the next commit loads the root without a `reveal` and does not reveal the path again (`currentPath` in `src/frontend/state/commit-tree.ts`). Spec FR-025 says "When the commit holds the same path, the tree MUST reveal it." The user decides whether the path of the last T request stays the reveal target after an `absent` commit.
 - Skipped on purpose: automatic rename following, a full-history toggle, a tree filter, a tree row menu, the B key in the tree, opening the tree at the diff line, syntax highlighting, and git-grep.
+- Open (0.1.8 plan of 2026-12-11, item U4): C6, the windowed folder. The renderer holds a window, and the service gives pages. This changes the `readTree` contract. Plan it only if the re-derived B10 needs it. The user decides (tasks.md T064).
 
 ## Phases
 

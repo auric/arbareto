@@ -770,3 +770,16 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - UNVERIFIED S4: with several files on a working variant, one file with equal sides refuses the whole action with `no-difference`. Spec FR-013 does not say per file or per action. This is a spec question.
 - Checked with no finding: no heuristics; the publication order of `file-move.ts` (index, `fileMove`, fresh read); the trust gates of `openFile`, `openDifftool`, and `saveFiles`; the key scope rules; the read-only stash rows (FR-062).
 - Not covered: the WP6 diff (T068 written, T069 absent), a line-by-line read of the Rust shell after 616ef501 (the early T074 review and T085 to T098 covered it through 616ef501), and an environment-policy check (the review record names none). No tests ran in the review. T074 stays open.
+
+### 2026-12-11: 0.1.8 plan decisions (T102)
+
+- Source: the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). It reads the code at 14cd41d6, the T069 logs, and read-only Git probes of 2026-12-11.
+- F1 (probe, Git 2.56.0.windows.2, `core.autocrlf=true`): `git cat-file --batch --filters` has no exact frame. The header said `blob 7968`, the raw size. Then 8,075 filtered bytes followed (total 8,127 = 51 + 8,075 + 1). `--batch-command --filters -Z` with `contents <oid> <path>` answered `<oid> <path> missing`. So the process exit stays the only exact end of filtered content. F1 was tested on this Git version only.
+- User decision 2026-12-11: Save as does not use `git cat-file --batch`. The F1 probe showed no exact frame with `--filters`. The No-heuristics rule refuses the command.
+- F2 (inference, not proof): serial process starts make the Save as wall time. One `cat-file --filters --path` process cost 46 ms in series. With 8 processes at once, the cost was 10.7 ms for each file. The probe ran from Node on the loaded host, not in the app. T104 measures the split in the app.
+- F3 (open): T069 recorded 60 to 91 s of CPU for each save in the long-lived Arbareto processes. The renderer grew from 137 to 355 MiB over 12 saves, while the service and the shell stayed flat. The code shows no spin. T104 records the split; T109 depends on it.
+- F4: the Save as UI shows no running state and no Cancel control. User Story 3 scenario 5 requires Cancel during a save. The service supports Cancel, but the renderer never sends it.
+- User decision 2026-12-11: Save as gets Cancel in 0.1.8. The save shows as a status operation with Cancel, and other Git actions wait during a save. T108 holds the work.
+- User decision 2026-12-11: the busy-line texts are approved: "Opening the diff tool…", "Opening the file…", "Copying this version…", "Saving…", and "Saving <n> files…" (spec FR-063, plan.md D12 "Busy line").
+- User decision 2026-12-11: the Save as dialog time is a record, not a budget. The plan reads 661 to 1,183 ms for the dialog from the T069 logs. B1 counts the busy line, which shows before the dialog opens.
+- Not part of these decisions: the action label on the busy line for Rename / move and Stop tracking. It is the running text of today and adds no new text. It stays a proposal (plan.md "Open items").

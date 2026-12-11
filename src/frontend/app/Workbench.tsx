@@ -40,7 +40,7 @@ import {
 } from "../components/ui/menubar";
 import { CommitChanges, HISTORY_PANES, type FileTools, type HistoryRevert, type PathTools } from "../history/CommitChanges";
 import { commitDifftoolReason } from "../history/file-menu";
-import { difftoolsOpen, difftoolText, openFileText, renameText, reviewRefusal as toolRefusal, saveText, stopText } from "../history/file-tools-text";
+import { difftoolsOpen, difftoolText, FILE_TOOL_TEXT, openFileText, renameText, reviewRefusal as toolRefusal, saveText, saving, stopText } from "../history/file-tools-text";
 import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { HistoryList, SHOW_ALL_FILES, SHOW_ALL_FILES_KEYS, type HistoryListProps } from "../history/HistoryList";
@@ -1153,6 +1153,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [paneStatus, setPaneStatus] = useState<string | null>(null);
+  // Feature 013 SC-010 busy state (B1): a file tool request from its key to the clear point of plan.md D12 "Busy line".
+  const [busyLine, setBusyLine] = useState<string | null>(null);
   // Feature 013 data-model §10: the open diff tools of each running `openDifftool` by operation ID.
   const [difftools, setDifftools] = useState<Readonly<Record<string, number>>>({});
   // The selected history row. A repository open clears it (FR-034), and a refresh keeps a commit while the new page holds it.
@@ -2068,14 +2070,35 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (next.layout === undefined && next.order === undefined) return;
     if (typeof localStorage !== "undefined") writeHistoryOrder(localStorage, { key: next.order ?? historyPanes.order, layout: next.layout ?? historyPanes.layout });
   };
+  /**
+   * Feature 013 plan.md D12 "Busy line": `request` shows `text` until its first `clear` call or its end.
+   * `clear` acts once, so a diff tool response hours later does not clear the line of a later action.
+   * shortcut: one line for all actions, so an action that ends during a long Save clears "Saving…"; tasks.md T108 makes Save a blocking status operation.
+   */
+  const busy =
+    (text: string, request: (clear: () => void) => Promise<BridgeResponse>) =>
+    async (): Promise<BridgeResponse> => {
+      let shown = true;
+      const clear = () => {
+        if (shown) setBusyLine(null);
+        shown = false;
+      };
+      setBusyLine(text);
+      try {
+        return await request(clear);
+      } finally {
+        clear();
+      }
+    };
   // Feature 013 plan.md D3: any `openDifftool` end starts a fresh status read. The tools may have changed working files.
   const fileTools: WorkbenchFileTools = {
     difftool: async (payload) => {
       setPaneStatus(null);
       let operationId: string | null = null;
       const response = await reviewWithTrust(
-        () =>
+        busy(FILE_TOOL_TEXT.openingDifftool, (clear) =>
           bridge.openDifftool(payload, (event) => {
+            if (event.phase === "difftool") clear();
             const open = event.phase === "difftool" ? event.counters?.open : undefined;
             if (open === undefined || event.operationId === undefined) return;
             const id = event.operationId;
@@ -2083,6 +2106,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             // The service starts every child before the first one ends, so `open` reaches 0 only after the last tool.
             setDifftools(({ [id]: _, ...rest }) => (open === 0 ? rest : { ...rest, [id]: open }));
           }),
+        ),
         FILE_TOOL_TRUST.openDifftool,
         askTrust,
       );
@@ -2096,7 +2120,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     },
     open: async (payload, label) => {
       setPaneStatus(null);
-      const response = await reviewWithTrust(() => bridge.openFile(payload), FILE_TOOL_TRUST.openFile, askTrust);
+      const response = await reviewWithTrust(busy(payload.version === "revision" ? FILE_TOOL_TEXT.copyingVersion : FILE_TOOL_TEXT.openingFile, () => bridge.openFile(payload)), FILE_TOOL_TRUST.openFile, askTrust);
       const text = openFileText(response, label, payload.version);
       if (text !== null) setPaneStatus(text);
     },
@@ -2107,7 +2131,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   async function fileMutation(payload: Parameters<ToolBridge["reviewWorkbench"]>[1], label: string, refusal: (response: BridgeResponse) => string, outcome: (response: BridgeResponse) => string): Promise<string | null> {
     if (historyRepository === null || staging === undefined) return null;
     setPaneStatus(null);
-    const review = await bridge.reviewWorkbench(historyRepository, payload);
+    // Plan.md D12 "Busy line": the line clears before `trackOperation` reports the start of the run.
+    const review = await busy(label, () => bridge.reviewWorkbench(historyRepository, payload))();
     const result = review.result as { action?: unknown; workbenchToken?: unknown } | undefined;
     if (review.state !== "succeeded" || result?.action !== payload.action || typeof result.workbenchToken !== "string") return refusal(review);
     const token = result.workbenchToken;
@@ -2136,7 +2161,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             setPaneStatus(null);
             setNotice(null);
             const name = path === null ? undefined : path.slice(path.lastIndexOf("/") + 1);
-            const response = await reviewWithTrust(() => bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }), FILE_TOOL_TRUST.saveFiles, askTrust);
+            const response = await reviewWithTrust(
+              busy(saving(fileIds.length), () => bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) })),
+              FILE_TOOL_TRUST.saveFiles,
+              askTrust,
+            );
             const label = fileIds.length > 1 ? `Save ${fileIds.length.toLocaleString("en-US")} files…` : "Save as…";
             const shown = saveText(response, label, path);
             if (shown === null) return;
@@ -2247,7 +2276,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const cut = workspace?.cut === "untracked";
   // One pass over the entries per snapshot. A progress event re-renders the workbench with the same entries.
   const counts = useMemo(() => (showCounts ? countsText(state.entries, cut) : null), [showCounts, state.entries, cut]);
-  const statusText = starting !== null ? wslStartingText(starting.distro) : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
+  const statusText = starting !== null ? wslStartingText(starting.distro) : busyLine !== null ? busyLine : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
   const gitVersion = wslGit?.version ?? environment?.detectedVersion ?? null;
 
   const pushBranch = currentHead !== null && currentHead.state !== "detached" ? branchName(currentHead.target) : null;

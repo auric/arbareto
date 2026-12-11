@@ -304,6 +304,93 @@ describe("diff tool status and the fresh status read (plan D3, spec FR-018, FR-0
   }
 });
 
+describe("busy line (SC-010 B1, plan D12 busy line; user decision 2026-12-11)", () => {
+  // The first live element of the footer is the Workbench notice slot. `statusBar()` joins every slot, so it cannot tell the slot.
+  const notice = () => document.querySelector('footer [role="status"]')?.textContent ?? "";
+  const OPERATION = "11111111-1111-4111-8111-111111111111";
+  const CASES: [string, string, KeyboardEventInit, string, unknown, string][] = [
+    ["F3", "F3", {}, "openDifftool", succeeded({ exits: [0] }), "Opening the diff tool…"],
+    ["Shift+F4", "F4", { shiftKey: true }, "openFile", succeeded({}), "Opening the file…"],
+    ["Ctrl+F3", "F3", { ctrlKey: true }, "openFile", succeeded({}), "Copying this version…"],
+    ["Ctrl+S", "s", { ctrlKey: true }, "saveFiles", succeeded({ saved: 1 }), "Saving…"],
+  ];
+  for (const [name, k, init, operation, response, text] of CASES) {
+    test(`${name} shows "${text}" while ${operation} is held, and its response clears it`, async () => {
+      const m = await mounted();
+      await key(await focusRow("a.txt"), k, init);
+      expect(m.pending(operation)).toBeDefined();
+      expect(notice()).toBe(text);
+      await m.answer(m.pending(operation), response);
+      expect(notice()).not.toContain(text);
+    });
+  }
+
+  test('Save 2 files… shows "Saving 2 files…" while saveFiles is held', async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect(m.pending("saveFiles")).toBeDefined();
+    expect(notice()).toBe("Saving 2 files…");
+    await m.answer(m.pending("saveFiles"), succeeded({ saved: 2 }));
+    expect(notice()).not.toContain("Saving");
+  });
+
+  test("a failed response clears the line and shows the refusal", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F4", { shiftKey: true });
+    expect(notice()).toBe("Opening the file…");
+    await m.answer(m.pending("openFile"), failed("WORKBENCH_UNAVAILABLE", { reason: "dangerous" }));
+    expect(notice()).not.toContain("Opening the file…");
+    expect(statusBar()).toContain("Windows marks this file type as unsafe to open. Use Edit or Show in Explorer.");
+  });
+
+  test("TRUST_REQUIRED clears the line while the trust request runs", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F3", { ctrlKey: true });
+    expect(notice()).toBe("Copying this version…");
+    await m.answer(m.pending("openFile"), failed("TRUST_REQUIRED"));
+    expect(m.sent("approveTrust").at(-1)?.args[1]).toEqual({ action: "open" });
+    expect(notice()).not.toContain("Copying this version…");
+  });
+
+  test("the first difftool progress event clears the line; the late response does not clear a later line", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F3");
+    const difftool = m.pending("openDifftool")!;
+    expect(notice()).toBe("Opening the diff tool…");
+    await act(async () => (difftool.args[1] as (event: unknown) => void)({ requestId: "r", operationId: OPERATION, state: "running", phase: "difftool", counters: { open: 1 } }));
+    await settle();
+    expect(notice()).not.toContain("Opening the diff tool…");
+    expect(statusBar()).toContain("1 diff tool open");
+    await key(await focusRow("a.txt"), "F4", { shiftKey: true });
+    expect(notice()).toBe("Opening the file…");
+    await m.answer(difftool, succeeded({ exits: [0] }));
+    expect(notice()).toBe("Opening the file…");
+  });
+
+  test('Stop tracking shows "Stop tracking" while the review is held, and the run start clears it', async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    expect(m.pending("reviewWorkbench")).toBeDefined();
+    expect(notice()).toBe("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/a.txt") }, workbenchToken: TOKEN }));
+    expect(m.pending("runWorkbench")).toBeDefined();
+    expect(notice()).not.toContain("Stop tracking");
+  });
+
+  test("a Stop tracking review refusal clears the line", async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    expect(notice()).toBe("Stop tracking");
+    await m.answer(m.pending("reviewWorkbench"), failed("WORKBENCH_UNAVAILABLE", { reason: "staged" }));
+    expect(notice()).not.toContain("Stop tracking");
+    expect(statusBar()).toContain("Unstage the file first.");
+  });
+});
+
 describe("trust (plan D4, spec FR-016, FR-059)", () => {
   const CASES: [string, KeyboardEventInit, string, string][] = [
     ["F3", {}, "openDifftool", "difftool"],

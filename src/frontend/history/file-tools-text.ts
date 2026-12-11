@@ -46,11 +46,16 @@ export const FILE_TOOL_TEXT = {
   renameLine: "Staged and unstaged changes move with the file.",
   rename: "Rename",
   cancel: "Cancel",
+  // Busy line in the status bar notice slot (approved by the user 2026-12-11).
+  openingDifftool: "Opening the diff tool…",
+  openingFile: "Opening the file…",
+  copyingVersion: "Copying this version…",
 } as const;
 
 export const difftoolName = (name: string) => `The diff tool name ${name} is not valid. Change it in Settings.`;
 export const unknownDifftool = (name: string) => `Git does not know the diff tool ${name}. Set its command in Settings.`;
 /** Board 13: "<n> diff tools open", one: "1 diff tool open". */
+export const saving = (n: number) => (n === 1 ? "Saving…" : `Saving ${count.format(n)} files…`);
 export const difftoolsOpen = (n: number) => (n === 1 ? "1 diff tool open" : `${count.format(n)} diff tools open`);
 export const targetExists = (path: string) => `${path} exists already.`; // board 15
 export const targetTracked = (path: string) => `Git tracks ${path} already.`;

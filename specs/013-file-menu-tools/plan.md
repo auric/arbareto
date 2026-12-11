@@ -240,6 +240,8 @@ Contract:
 - Windows path names (005 contract Δ3, spec FR-060): `name` comes first, as for "Open this version". On the native Windows route, every item then passes `pathspecRefused` before `cat-file`, else `path`. This check alone decides for a one-file target and for a shared folder above the layout.
 - Limits: `SAVE_FILES_PER_ACTION` 1,000; `REVISION_FILE_BYTES` 512 MiB per file; `SAVE_TOTAL_BYTES` 2 GiB.
 - WSL: the bytes stream through the distro Git pipe.
+- User decision 2026-12-11: Save as does not use `git cat-file --batch`. With `--filters`, the header gives the raw size, so the stream has no exact frame (research.md R8 "2026-12-11: 0.1.8 plan decisions", F1). Each item keeps one `cat-file --filters --path` process, and its exit ends the content.
+- User decision 2026-12-11: Save as gets a status operation with Cancel in 0.1.8 (spec User Story 3 scenario 5, tasks.md T108). Other Git actions wait during a save. The renderer sends `cancel`, and the service ends `canceled {removed}` (contract Δ4).
 
 ### D8 Rename / move (F2)
 
@@ -340,6 +342,15 @@ The user approved the boards on 2026-12-10 (T003). "(board <n>)" marks a text th
 Menu items: as D11 (boards 10, 11, 12, 15). "Save <n> files…" for several rows. "Parent <i> → this commit" for a merge commit (board 10 note, board 9).
 
 Status: "<n> diff tools open" (one: "1 diff tool open") with the button "Close" (board 13). At the 4-hour ceiling: "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost." (board 13). Close prompt line: "<n> diff tools are open. Save your changes in them first." Close prompt buttons: "Close tools and exit" and "Stay open"; "Stay open" is the default button (user answer of 2026-11-25; board 13). Close prompt line for one tool: "1 diff tool is open. Save your changes in it first." (proposal; no board draws it; spec FR-019 has only the plural line, so the shell shows the plural line).
+
+Busy line (spec FR-063; User decision 2026-12-11: the texts are approved; tasks.md T105, T106): the status bar notice slot, a `role="status"` live region, shows the line from the key to the clear point.
+- Open with difftool: "Opening the diff tool…". It clears at the first `difftool` progress event or at the response.
+- Open, Open with…, and Edit of the working file: "Opening the file…". It clears at the response.
+- Open this version and Open this version with…: "Copying this version…". It clears at the response.
+- Save as: "Saving…" for one file, "Saving <n> files…" for several. It shows during the folder dialog and clears at the response.
+- Rename / move and Stop tracking: the action label, which is the running text of the run. It clears when the run starts. This form is a proposal ("Open items").
+- A trust refusal clears the line while the trust request runs. The second request after the approval shows the line again.
+- The line uses neither the refusal slot nor a `StatusOperation`. A status operation blocks other actions while a diff tool stays open.
 
 Save as folder dialog title (several files): "Choose the folder for the saved files" (board 14).
 
@@ -495,6 +506,10 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 | B7 | Rename or Stop tracking to the refreshed Changes | within 1.5 s |
 | B8 | Close of the diff tools | every process gone within 5 s (001 SC-008); service memory rise for a 512 MiB copy at most 64 MiB. This service memory cap is the memory budget. T069 records the private bytes of the whole process tree and the CPU seconds as records with no budget. |
 
+Busy state and dialog time (values unchanged):
+- The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T102).
+- User decision 2026-12-11: the Save as dialog time is a record, not a budget. Tasks.md T103 records it apart. The 0.1.8 plan reads 661 to 1,183 ms from the T069 logs.
+
 ## Open items and reviewer defaults
 
 - The user approved the T003 boards on 2026-12-10. The D11 keys and the D12 texts with a board mark are final.
@@ -509,6 +524,8 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 - OneDrive placeholder folders: when P11 (T079) shows that they stop the `shellOpen` walk, the open items refuse `path` for every file below them (spec FR-026). The user must then decide whether this rule stays. The placeholder mode of `arbareto.exe` can differ from the mode of the T079 test process, so the OneDrive case of the packaged run (T068, run in T075) confirms the walk result, and its result counts. Until both run, this item is open.
 - Sequencing: `tests/contracts/history-contract.test.ts:265` asserts the exact `EnvironmentPolicy` list, so WP1 updates it (T015). `src-tauri/src/git_env.rs` builds the `difftool` policy from `git-environment.json`, and WP1 ran cargo test with 694 pass and 0 fail.
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.
+- Closed by the user on 2026-12-11: the busy-line texts (D12 "Busy line"), Save as Cancel in 0.1.8 (D7, tasks.md T108), the Save as dialog time as a record ("Budgets"), and the refusal of `git cat-file --batch` for Save as (D7).
+- Proposal, not approved: the action label on the busy line for Rename / move and Stop tracking (D12 "Busy line").
 
 ## Phases
 

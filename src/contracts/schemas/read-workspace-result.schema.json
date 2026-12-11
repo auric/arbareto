@@ -142,6 +142,10 @@
             "unknown"
           ]
         },
+        "sequence": {
+          "type": "boolean",
+          "const": true
+        },
         "recoveryState": {
           "type": "string",
           "enum": [

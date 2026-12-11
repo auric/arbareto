@@ -1121,6 +1121,8 @@ export const WorkspaceSnapshot = z
     }),
     head: Head,
     operationState: WorkspaceOperationState,
+    // Feature 017 T041: `cherry-picking` with the `sequencer` marker (spec FR-060). Absent otherwise.
+    sequence: z.literal(true).optional(),
     recoveryState: RecoveryState,
     completeness: Completeness,
     // Feature 004 contract Δ4 "Status cut": `untracked` keeps every tracked, unmerged, and staged entry. Null for a complete read.
@@ -1142,6 +1144,7 @@ export const WorkspaceSnapshot = z
       (r.readKind === "retained" ? r.entries.length === 0 && r.cursor === null : r.cursor === null ? r.entries.length === r.entryCount : r.entries.length > 0 && r.entries.length < r.entryCount),
   )
   .refine((r) => r.cut === undefined || r.cut === null || r.completeness.state === "limited")
+  .refine((r) => r.sequence === undefined || r.operationState === "cherry-picking")
   .meta({ title: "WorkspaceSnapshot" });
 
 // Contract §3 `readWorkspace` without a snapshot: a failed read, or a missing object (contract §7 "Missing objects"). It holds no entry, so it never reports a clean working tree.
@@ -1534,6 +1537,7 @@ const RemoteChoice = z
   .refine((c) => c.preselected === null || (Array.isArray(c.remotes) && c.remotes.includes(c.preselected)))
   .meta({ title: "RemoteChoice" });
 const TAG_SYNC_ACTIONS: readonly string[] = ["push-tag", "delete-remote-tag"];
+const CONFLICT_ACTIONS: readonly string[] = ["abort", "continue", "skip"];
 // Data-model §2: the bound values for display.
 export const SyncPlan = z
   .strictObject({
@@ -1545,6 +1549,8 @@ export const SyncPlan = z
     operationState: z.enum(STOPPED_STATES).optional(),
     // Contract Δ3 read 8. `subject` is null for a commit object above `HISTORY_COMMIT_OBJECT_BYTES`.
     skippedCommit: z.strictObject({ objectId: ObjectId, subject: z.string().nullable() }).meta({ title: "SkippedCommit" }).optional(),
+    // Feature 017 T041: Abort, Continue, and Skip of `cherry-picking` with the `sequencer` marker. The Abort body is plan.md D12 G48.
+    sequence: z.literal(true).optional(),
     needsDestination: NeedsDestination.optional(),
     // Feature 011 data-model §3: the local branch of the combined delete.
     local: z.strictObject({ ref: Text.min(1), oid: ObjectId, reflogKeeps: z.boolean() }).meta({ title: "PlanLocal" }).optional(),
@@ -1567,6 +1573,7 @@ export const ReviewSyncResult = z
           (r.plan?.remoteChoice === undefined || (TAG_SYNC_ACTIONS.includes(r.action) && r.plan?.destination === undefined)) &&
           (r.plan?.needsDestination === undefined || r.action === "push") &&
           (r.plan?.skippedCommit !== undefined) === (r.action === "skip") &&
+          (r.plan?.sequence === undefined || (CONFLICT_ACTIONS.includes(r.action) && r.plan?.operationState === "cherry-picking")) &&
           // Feature 011 contract Δ3: a remote branch delete names its destination and its lease. Only that action names `local`.
           (r.action !== "delete-remote-branch" || (r.plan?.destination !== undefined && r.plan?.lease !== undefined)) &&
           (r.plan?.local === undefined || r.action === "delete-remote-branch"),

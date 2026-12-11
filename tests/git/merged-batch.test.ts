@@ -3,6 +3,7 @@
 
 // Feature 017 T026: `reviewWorkbench` and `runWorkbench` with `delete-merged-branches` (plan.md D5, research.md R5, data-model §3, spec FR-030 to FR-039).
 // The oracle is a second build of the same fixture with Git's own `update-ref -d` and `config --remove-section`.
+// Progress control: emit the G34a frame before the steps of each branch; the moved and Cancel cases must fail.
 
 import { expect } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -69,6 +70,8 @@ const review = (service: Service, r: RegistrationResult, payload: object): Promi
 const sendRun = (service: Service, r: RegistrationResult, token: string) => service.send("runWorkbench", { workbenchToken: token, start: true }, { repositoryId: r.repositoryId });
 const steps = (service: Service, from = 0) => service.runner.calls.slice(from).filter((c) => c.environmentPolicy === "integrate").map((c) => [...c.arguments]);
 const deleteOf = (ref: string) => (call: { arguments: readonly string[] }) => call.arguments[1] === "update-ref" && call.arguments.includes(ref);
+// Plan.md D5 G34a: the counted frames of the batch phase.
+const counted = (service: Service) => (service.progress as { phase?: string; counters?: Record<string, number> }[]).filter((p) => p.phase === "delete-merged-branches").map((p) => p.counters);
 
 async function open(service: Service, dir: string): Promise<RegistrationResult> {
   const r = await service.register(native(dir));
@@ -126,6 +129,7 @@ caseTest(TASK, "FR-035 and FR-036: Delete removes the checked branches in list o
       ["update-ref", "--no-deref", "refs/heads/m2", f.oids.second!],
       ["update-ref", "--no-deref", "refs/heads/merged", f.oids.second!],
     ]);
+    expect(counted(service)).toEqual([1, 2, 3].map((i) => ({ branchIndex: i, branchCount: 3 })));
   });
   for (const ref of BATCH) git(o, ["update-ref", "--no-deref", "-d", ref, oid(o, ref)]);
   git(o, ["config", "--local", "--remove-section", "branch.m1"]);
@@ -213,6 +217,7 @@ caseTest(TASK, "FR-036: a branch that moved during the run stops the batch; the 
     });
     expect(oid(f, "refs/heads/m2")).toBe(f.oids.base!);
     expect(oid(f, "refs/heads/merged")).toBe(f.oids.second!);
+    expect(counted(service)).toEqual([{ branchIndex: 1, branchCount: 3 }]);
   });
 }, TIMEOUT_MS);
 
@@ -237,6 +242,7 @@ caseTest(TASK, "FR-039: Cancel stops the run after the current branch step; the 
       result: { action: "delete-merged-branches", deleted: ["refs/heads/m1"], failed: null, untouched: ["refs/heads/m2", "refs/heads/merged"], outputTail: undefined },
     });
     expect(steps(service).filter((a) => a[1] === "update-ref").map((a) => a.at(-2))).toEqual(["refs/heads/m1", "refs/heads/m2"]);
+    expect(counted(service)).toEqual([{ branchIndex: 1, branchCount: 3 }]);
   });
 }, TIMEOUT_MS);
 

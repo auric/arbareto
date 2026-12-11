@@ -36,6 +36,8 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 - `skip` and `abort` during `cherry-picking` bind the index fingerprint and the file facts of each path that `diff-files --name-only -z` lists. A change after the review gives `STALE_REVIEW` (research.md D-6).
 - `abort` and `continue` accept `cherry-picking` with the sequencer marker. `reverting` with the marker keeps `sequence`. `sequencer-active` keeps `no-operation` (research.md Q-US6-1).
 
+- Note 2026-12-11 (main session, T041): the `abort`, `continue`, and `skip` plans of `cherry-picking` with the `sequencer` marker carry `sequence: true`. The `readWorkspace` snapshot carries `sequence: true` for the same state. Other states carry no `sequence`.
+
 ## Δ5 Outcomes
 
 - Porcelain flag mapping for `push-tag`: `*` pushed, `=` up-to-date, `!` refused. For `delete-remote-tag`: `-` deleted, `!` then the follow-up read. Other flags give `failed-with-effects` with the output tail.
@@ -44,6 +46,7 @@ Follow-up read after `!` on `delete-remote-tag`: `[L, "ls-remote", "--exit-code"
 ## Δ6 Limits and reasons
 
 - Limits: `MERGED_BATCH_ROWS` 1,000; `PICK_COMMITS` 100.
+- Progress (note 2026-12-11, main session, T029): phase `delete-merged-branches` carries only `branchIndex` and `branchCount` (plan.md D5 G34a). One event follows each branch whose steps all exit 0.
 - `WORKBENCH_UNAVAILABLE` reasons: `merge-in-selection` (widened `cherry-pick`), `no-remote-branch` (spec FR-041), `no-upstream` (spec FR-043).
 - `WORKBENCH_UNAVAILABLE` `already-on-branch` names the first commit that HEAD holds in the field `commit`. Only that reason has the field (research.md D-3).
 - `WORKBENCH_UNAVAILABLE` `config-in-include` (004 reason) also refuses `set-upstream` and `unset-upstream`. It applies when a `branch.<name>.remote` or `branch.<name>.merge` key is outside the local file (research.md P7).

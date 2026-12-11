@@ -402,6 +402,8 @@ pub fn progress(value: &Value) -> bool {
             // Feature 005 contract Δ2.
             Some(P::Blame) => Some(&["blamed", "total"]),
             Some(P::Config) => Some(&["keyIndex", "keyCount"]),
+            // Feature 017 plan.md D5 G34a.
+            Some(P::DeleteMergedBranches) => Some(&["branchIndex", "branchCount"]),
             Some(P::Dictionary) => Some(&["received", "total"]),
             // Feature 013 contract Δ2.
             Some(P::Difftool) => Some(&["open"]),
@@ -1855,9 +1857,10 @@ mod tests {
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
         // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
+        // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
         assert_eq!(
             checked,
-            if cfg!(windows) { 293 } else { 288 },
+            if cfg!(windows) { 297 } else { 292 },
             "shell-read vectors"
         );
     }
@@ -2378,6 +2381,9 @@ mod tests {
             "skip",
             // Feature 011 contract Δ6.
             "delete-remote-branch",
+            // Feature 017 contract Δ2.
+            "push-tag",
+            "delete-remote-tag",
         ] {
             assert!(
                 started(json!({ "kind": "sync", "action": action })),
@@ -2527,6 +2533,12 @@ mod tests {
         for (phase, own, foreign) in [
             ("stage-files", ["fileIndex", "fileCount"], "keyIndex"),
             ("config", ["keyIndex", "keyCount"], "fileIndex"),
+            // Feature 017 plan.md D5 G34a.
+            (
+                "delete-merged-branches",
+                ["branchIndex", "branchCount"],
+                "fileIndex",
+            ),
         ] {
             assert!(progress(&event(phase, json!({}))), "{phase}");
             assert!(
@@ -2575,6 +2587,11 @@ mod tests {
             "stash-pop",
             "stash-drop",
             "stash-branch",
+            // Feature 017 contract Δ1.
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

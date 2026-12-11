@@ -77,6 +77,8 @@ export interface SyncBinding {
   index?: IndexState;
   // `skip`: the `REBASE_HEAD` or `CHERRY_PICK_HEAD` commit.
   skippedCommit?: { objectId: string; subject: string | null };
+  // Feature 017 T041: `cherry-picking` with the `sequencer` marker. Absent otherwise.
+  sequence?: true;
   // Feature 017 research.md D-6, `skip` and `abort` while cherry-picking: each path of `diff-files --name-only -z` with its file facts and digest.
   files?: { path: string; fact: FileFact }[];
   // `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file.
@@ -113,7 +115,7 @@ export type Observation =
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "files" | "todo" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "sequence" | "files" | "todo" | "modeConfig" | "local" | "sameUrl" | "urlReread" | "tag">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -406,7 +408,7 @@ const PICKS: readonly OperationState[] = ["cherry-picking", "reverting"];
 // Plan.md D7. The kind comes from the 001 markers. `unknown` (`rebase-apply/applying`, or a marker without a fact) gets no action.
 // Every rebase stop offers Continue and Skip: builtin/rebase.c `init_basic_state` writes `rebase-merge/interactive` for every merge-backend rebase, so that file decides nothing.
 async function observeConflictAction(ctx: SyncContext, action: "abort" | "continue" | "skip", state: OperationState, bound: (b: Bound) => Observation): Promise<Observation> {
-  const none = { remotes: [], destination: null, lease: null };
+  let none: { remotes: never[]; destination: null; lease: null; sequence?: true } = { remotes: [], destination: null, lease: null };
   if (state === "unknown") return unavailable("unknown-operation");
   if (!STOPPED.includes(state)) return unavailable("no-operation");
   if (action === "skip" && state !== "rebasing" && state !== "cherry-picking") return unavailable("not-rebasing");
@@ -420,6 +422,7 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     // Feature 017 plan.md D8: a revert sequence keeps the 010 refusal. Skip acts only on a sequence.
     if (facts.sequencer && state === "reverting") return unavailable("sequence");
     if (!facts.sequencer && action === "skip") return unavailable("not-rebasing");
+    if (facts.sequencer) none = { ...none, sequence: true };
   }
   let guard: { index: IndexState; files: { path: string; fact: FileFact }[] } | Record<string, never> = {};
   if (state === "cherry-picking" && action !== "continue") {
@@ -636,6 +639,7 @@ export function planOf(b: SyncBinding) {
     ...(p.action === "pull" || p.action === "integrate" ? { mode: p.mode ?? null } : {}),
     ...operationStateOf(b.operationState),
     ...(b.skippedCommit === undefined ? {} : { skippedCommit: b.skippedCommit }),
+    ...(b.sequence === undefined ? {} : { sequence: b.sequence }),
     ...(b.local === undefined ? {} : { local: { ref: b.local.ref, oid: b.local.oid, reflogKeeps: b.local.reflogKeeps } }),
     ...(b.tag === undefined ? {} : { tag: b.tag }),
   };

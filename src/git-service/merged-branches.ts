@@ -146,7 +146,7 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
     const order = b.rows.filter((row) => chosen.has(row.ref));
     const ends: StepEnd[] = [];
     let stop: { row: Row; end: StepEnd } | null = null;
-    for (const row of order) {
+    for (const [i, row] of order.entries()) {
       const steps = await deleteSteps(r, row.ref, row);
       ends.push(...steps);
       const bad = steps.find((end) => end.exit?.exitCode !== 0);
@@ -154,6 +154,8 @@ registerWorkbenchAction<"delete-merged-branches", MergedBound>("delete-merged-br
         stop = { row, end: bad };
         break;
       }
+      // Plan.md D5 G34a: a count only after every step of the branch exits 0.
+      r.progress("delete-merged-branches", { branchIndex: i + 1, branchCount: order.length });
     }
     const action = "delete-merged-branches";
     const settled = await r.reconcile(ends);

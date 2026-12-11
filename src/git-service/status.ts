@@ -964,6 +964,8 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       identity: { worktreeRoot: w.worktreeRoot, gitDirectory: w.gitDirectory, commonDirectory: w.commonDirectory, indexPath: w.indexPath, objectFormat: w.objectFormat, refFormat: w.refFormat },
       head,
       operationState,
+      // Feature 017 T041: the `sequencer` marker fact that `observeConflictAction` also reads.
+      ...(operationState === "cherry-picking" && markers.present.sequencer === true ? { sequence: true as const } : {}),
       recoveryState: recoveryOf(st, w),
       completeness,
       hunkEligibility: eligibility,

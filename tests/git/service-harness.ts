@@ -476,6 +476,8 @@ export interface WorkspaceResult {
   identity: { worktreeRoot: string; gitDirectory: string; commonDirectory: string; indexPath: string; objectFormat: "sha1" | "sha256"; refFormat: "files" | "reftable" };
   head: Head;
   operationState: string;
+  // Feature 017 T041: present only for `cherry-picking` with the sequencer folder.
+  sequence?: true;
   recoveryState: string;
   completeness: Completeness;
   hunkEligibility: { eligible: true } | { eligible: false; reason: "sparse-index" | "split-index" | "index-change-hook" | "executable-monitor" | "unqualified-monitor" };

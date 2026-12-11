@@ -138,6 +138,13 @@ pub enum Mutation {
     StashPop,
     StashDrop,
     StashBranch,
+    // Feature 017 plan.md D9.
+    DeleteTag,
+    PushTag,
+    DeleteRemoteTag,
+    DeleteMergedBranches,
+    SetUpstream,
+    UnsetUpstream,
 }
 
 impl Mutation {
@@ -172,6 +179,8 @@ impl Mutation {
                 A::Continue => Mutation::Continue,
                 A::Skip => Mutation::Skip,
                 A::DeleteRemoteBranch => Mutation::DeleteRemoteBranch,
+                A::PushTag => Mutation::PushTag,
+                A::DeleteRemoteTag => Mutation::DeleteRemoteTag,
                 _ => return None,
             },
             (StartedKind::Workbench, None, Some(action)) => match action {
@@ -205,6 +214,10 @@ impl Mutation {
                 A::StashPop => Mutation::StashPop,
                 A::StashDrop => Mutation::StashDrop,
                 A::StashBranch => Mutation::StashBranch,
+                A::DeleteTag => Mutation::DeleteTag,
+                A::DeleteMergedBranches => Mutation::DeleteMergedBranches,
+                A::SetUpstream => Mutation::SetUpstream,
+                A::UnsetUpstream => Mutation::UnsetUpstream,
                 _ => return None,
             },
             _ => return None,
@@ -227,7 +240,9 @@ impl Mutation {
             | M::Abort
             | M::Continue
             | M::Skip
-            | M::DeleteRemoteBranch => StartedKind::Sync,
+            | M::DeleteRemoteBranch
+            | M::PushTag
+            | M::DeleteRemoteTag => StartedKind::Sync,
             M::Switch
             | M::CreateBranch
             | M::RenameBranch
@@ -257,7 +272,11 @@ impl Mutation {
             | M::StashApply
             | M::StashPop
             | M::StashDrop
-            | M::StashBranch => StartedKind::Workbench,
+            | M::StashBranch
+            | M::DeleteTag
+            | M::DeleteMergedBranches
+            | M::SetUpstream
+            | M::UnsetUpstream => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -314,6 +333,13 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
+            // Feature 017 plan.md D12: G8a, G1 and G3 without the ellipsis, G33d, and G51a.
+            Mutation::DeleteTag => "Delete tag",
+            Mutation::PushTag => "Push tag",
+            Mutation::DeleteRemoteTag => "Delete tag on remote",
+            Mutation::DeleteMergedBranches => "Delete branches",
+            Mutation::SetUpstream => "Set upstream",
+            Mutation::UnsetUpstream => "Remove upstream",
         }
     }
 }
@@ -814,6 +840,14 @@ mod tests {
                 Some(A::DeleteRemoteBranch),
                 "Delete remote branch",
             ),
+            // Feature 017 plan.md D9 and D12: G1 and G3 without the ellipsis.
+            (StartedKind::Sync, None, Some(A::PushTag), "Push tag"),
+            (
+                StartedKind::Sync,
+                None,
+                Some(A::DeleteRemoteTag),
+                "Delete tag on remote",
+            ),
         ] {
             let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
@@ -888,6 +922,11 @@ mod tests {
             (A::StashPop, "Pop stash"),
             (A::StashDrop, "Drop stash"),
             (A::StashBranch, "Create branch from stash"),
+            // Feature 017 plan.md D9 and D12: G8a, G33d, and G51a.
+            (A::DeleteTag, "Delete tag"),
+            (A::DeleteMergedBranches, "Delete branches"),
+            (A::SetUpstream, "Set upstream"),
+            (A::UnsetUpstream, "Remove upstream"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

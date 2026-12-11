@@ -4,6 +4,7 @@
 // T035: `reviewSync` and `sync` with `skip`, `abort`, and `continue` for a stopped cherry-pick sequence (feature 017 contract Δ4, plan.md D8, research.md R7, FR-060 to FR-062, SC-006).
 // The oracle is Git's own sequence command on a copy. The kind of the stop comes from the markers, never from message text.
 // Control: allow Abort for a revert sequence; the revert case must fail.
+// Sequence control: set `sequence` from `state === "cherry-picking"` instead of the sequencer marker; the single-pick case must fail.
 
 import { expect } from "bun:test";
 import { printOrigin } from "../origin";
@@ -80,6 +81,9 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     gitRun(h, oracle, ["cherry-pick", ...f.side], { allowExit: [1], env: INTEGRATE_ENV });
     expect(markers(h, f.repo)).toEqual(["CHERRY_PICK_HEAD", "sequencer"]);
     expect(stateOf(h, f.repo)).toEqual(stateOf(h, oracle));
+    // Feature 017 T041: the workspace names the sequence, so the band can offer Skip before a review.
+    const read = await service.readWorkspace(r.repositoryId);
+    expect({ operationState: read.result!.operationState, sequence: read.result!.sequence }).toEqual({ operationState: "cherry-picking", sequence: true });
     return { r, oracle };
   }
 
@@ -99,7 +103,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     await withSync("t035-skip", async (service) => {
       const stop = await appStop(h, service, f);
       oracle = stop.oracle;
-      await finish(service, stop.r, "skip", { remotes: [], operationState: "cherry-picking", skippedCommit: { objectId: f.side[1], subject: "s2" } });
+      await finish(service, stop.r, "skip", { remotes: [], operationState: "cherry-picking", sequence: true, skippedCommit: { objectId: f.side[1], subject: "s2" } });
     });
     gitRun(h, oracle, ["cherry-pick", "--skip"], { env: INTEGRATE_ENV });
     expect(stateOf(h, f.repo)).toEqual(stateOf(h, oracle));
@@ -151,7 +155,7 @@ describeGit("cherry-pick sequence finish (T035)", () => {
     await withSync("t035-abort", async (service) => {
       const stop = await appStop(h, service, f);
       oracle = stop.oracle;
-      await finish(service, stop.r, "abort", { remotes: [], operationState: "cherry-picking" });
+      await finish(service, stop.r, "abort", { remotes: [], operationState: "cherry-picking", sequence: true });
     });
     gitRun(h, oracle, ["cherry-pick", "--abort"], { env: INTEGRATE_ENV });
     expect(gitOut(h, f.repo, ["rev-parse", "HEAD"]).trim()).toBe(f.old);
@@ -173,12 +177,26 @@ describeGit("cherry-pick sequence finish (T035)", () => {
       expect(outcome(await service.request("applyFile", { comparisonId: c.comparisonId, snapshotId: c.read.snapshotId, direction: "resolve" }, { repositoryId: r.repositoryId, repositoryGeneration: c.read.generation }))).toEqual(SUCCEEDED);
       gitRun(h, oracle, ["--literal-pathspecs", "add", "--", "f.txt"]);
       expect(unmergedPaths(h, f.repo)).toEqual([]);
-      await finish(service, r, "continue", { remotes: [], operationState: "cherry-picking" });
+      await finish(service, r, "continue", { remotes: [], operationState: "cherry-picking", sequence: true });
     });
     gitRun(h, oracle, ["cherry-pick", "--continue"], { env: INTEGRATE_ENV });
     expect(stateOf(h, f.repo)).toEqual(stateOf(h, oracle));
     expect(gitOut(h, f.repo, ["rev-list", "--count", `${f.old}..HEAD`]).trim()).toBe("3");
     expect(markers(h, f.repo)).toEqual([]);
+  }, TIMEOUT_MS);
+
+  caseTest(TASK, "T041: a stopped single cherry-pick has no sequencer folder, so the workspace and the Abort plan name no sequence", SHELL, async () => {
+    const h = hostFor("t035-single");
+    const f = build(h, "single");
+    gitRun(h, f.repo, ["cherry-pick", f.side[1]!], { allowExit: [1], env: INTEGRATE_ENV });
+    expect(markers(h, f.repo)).toEqual(["CHERRY_PICK_HEAD"]);
+    await withSync("t035-single", async (service) => {
+      const r = await approved(service, f.repo);
+      const read = await service.readWorkspace(r.repositoryId);
+      expect({ operationState: read.result!.operationState, sequence: read.result!.sequence }).toEqual({ operationState: "cherry-picking", sequence: undefined });
+      const review = await reviewed(service, r, { action: "abort" });
+      expect(review.plan as object).toEqual({ remotes: [], operationState: "cherry-picking" });
+    });
   }, TIMEOUT_MS);
 
   caseTest(TASK, "FR-062: a revert sequence keeps sequence for Abort and Continue, and a sequencer-active state without CHERRY_PICK_HEAD keeps no-operation; no process starts and Git's state stays", SHELL, async () => {

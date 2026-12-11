@@ -152,7 +152,8 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "delete-merged-branches"
       ]
     },
     "code": {

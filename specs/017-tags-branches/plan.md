@@ -151,6 +151,7 @@ tests/
 - Outcome: `{ deleted[], failed: { ref, reason } | null, untouched[] }`. Texts G34 to G36.
 - Cancel (spec FR-039): the run checks the cancel signal between branch steps. A fresh `for-each-ref refs/heads/` read builds the lists.
 - Layout (approved 2026-12-11): the panel has the buttons G31a. The confirmation is G33 with G33e and the danger button G33d. Progress is G34a. The outcome uses the headings G34b. The Cancel result is G35a.
+- Technical default 2026-12-11 (main session, T029): phase `delete-merged-branches` carries `branchIndex` and `branchCount`. The run sends one event after every step of a branch exits 0. A failed or canceled branch sends no event. Each step still sends a `branch` event without counters, so the renderer keeps the last counted event for G34a.
 
 ### D6 Set and remove upstream (`workbench` actions `set-upstream`, `unset-upstream`)
 
@@ -178,12 +179,15 @@ tests/
 - Delegated technical default of 2026-12-11 (research.md D-4): Skip binds `skippedCommit` from `CHERRY_PICK_HEAD`. `sequencer-active` keeps `no-operation` (open question Q-US6-1).
 - User decision 2026-12-11 (late batch): Q-US6-1 is closed. `sequencer-active` without `CHERRY_PICK_HEAD` keeps `no-operation` and offers no Continue.
 - Layout (approved 2026-12-11): the band keeps the current order, Resolve conflicts or Continue, Abort, Skip, as for a rebase. Skip commit (G47) runs at once with no confirmation. Its tooltip is G47a.
+- Technical default 2026-12-11 (main session, T041): `sequence: true` marks `cherry-picking` with the `sequencer` marker. The `readWorkspace` snapshot carries it, so the band shows Skip before a review. The Abort, Continue, and Skip plans carry it, so the Abort body uses G48. Both read the 001 `sequencer` marker fact. A single cherry-pick has no such field.
 
 ### D9 Trust, shell, and network
 
 - Classes: `delete-tag` and `delete-merged-branches` use `workbench`. `push-tag` and `delete-remote-tag` use `sync`. Set and remove upstream ask for no trust (research R4, probe P2).
 - `TRUST_ACTIONS` gains `tag-delete`, `tag-push`, and `branch-delete-merged`. The Rust `action_sentence` gains the matching sentences of D12.
 - `close.rs` `Mutation` gains the six new action names. `schema.rs` gains the started actions and progress phases.
+- Technical default 2026-12-11 (main session, T009): D12 has no mutation names. The close prompt uses the approved D12 texts: "Delete tag" (G8a), "Push tag" (G1), "Delete tag on remote" (G3), "Delete branches" (G33d), "Set upstream" and "Remove upstream" (G51a). G1 and G3 lose the ellipsis, as 011 X1 did for "Delete remote branch".
+- Contract gap 2026-12-11 (T009): D12 has no trust sentence for `tag-delete`, `tag-push`, or `branch-delete-merged`. `TRUST_ACTIONS` does not hold these names. `action_sentence` gains no text until the user approves the sentences.
 - Network use: only the push step of D3 and D4 and the follow-up check of D4 (003 FR-041).
 
 ### D10 Budgets (constitution VII)

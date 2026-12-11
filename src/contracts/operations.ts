@@ -226,6 +226,8 @@ export const PHASES = [
   "stash-push",
   "stash-apply",
   "stash-drop",
+  // Feature 017 plan.md D5 G34a: one event after each deleted branch.
+  "delete-merged-branches",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -245,6 +247,7 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   dictionary: ["received", "total"],
   "revert-files": ["fileIndex", "fileCount"],
   difftool: ["open"],
+  "delete-merged-branches": ["branchIndex", "branchCount"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.

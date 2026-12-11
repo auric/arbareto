@@ -164,6 +164,7 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: frontend work is not built.
   - Note 2026-12-11 (late batch): T002 is done. The task waits only for T039. The approved texts G40b, G40c, and G41a are in plan.md D12.
 - [ ] T041 [US6] Show Skip and the G48 Abort body for a cherry-pick sequence in src/frontend/sync/ConflictActions.tsx. Depends on T002.
+  - Note 2026-12-11: the service gives `sequence: true` in the `readWorkspace` snapshot and in the Abort, Continue, and Skip plans (contract Δ4). Show Skip and G48 only with that field. FR-061 asks for no Skip confirmation in a cherry-pick sequence, but `useSync.ts` asks for one for every Skip. Remove it for the sequence in this task.
   - Open 2026-12-11: frontend work is not built. It needs T002.
   - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
   - Note 2026-12-11 (late batch): the band keeps the order Resolve conflicts or Continue, Abort, Skip. Skip runs at once with no confirmation and has the tooltip G47a (plan.md D8, D12).

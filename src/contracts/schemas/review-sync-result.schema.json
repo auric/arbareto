@@ -207,6 +207,10 @@
               "additionalProperties": false,
               "title": "SkippedCommit"
             },
+            "sequence": {
+              "type": "boolean",
+              "const": true
+            },
             "needsDestination": {
               "type": "object",
               "properties": {

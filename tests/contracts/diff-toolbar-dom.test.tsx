@@ -9,7 +9,7 @@ import { fixtureId } from "./bridge-contract";
 import { describedBy, pressKey } from "./commit-fake";
 import { stubLayout } from "./history-fake";
 import type { Mounted } from "./history-revert-fake";
-import { alertDialog, commitView, diffBody, HUNKS, PATCH, PatchDouble, pierre, shownDiff } from "./revert-fake";
+import { alertDialog, commitView, diffBody, HUNKS, PATCH, PatchDouble, pierre, selectLines, shownDiff } from "./revert-fake";
 import { button, buttons, click, expectChromiumFocus, menuItem, succeeded, text, unmountAll, type Call } from "./sync-fake";
 
 // tasks.md T024 (feature 016, WP4). Stories US1, US2, US3. Spec FR-010 to FR-021. Plan D4, D5, D9, D8 control mutation 7. Mockup boards M1 to M4.
@@ -53,6 +53,8 @@ const DEFAULT_VIEW_ON = "The default view is on.";
 const WS_EMPTY = "No changes remain when whitespace is ignored.";
 const VIEW_BLOCK = "Hunk and line actions need the default view.";
 const ITEMS = [WS_BUTTON, CTX_FEWER, CTX_MORE, ENTIRE, WORDS, DEFAULT_VIEW];
+// The rows -b, +B, and +C of the first hunk of PATCH.
+const THREE_LINES = { start: 2, side: "deletions", end: 3, endSide: "additions" };
 
 // ---- Helpers ----
 
@@ -259,9 +261,35 @@ describe("the hunk and line block in a non-default view (FR-020, FR-021)", () =>
     expect(pierre.onLines).toBeNull();
     await act(async () => H.historyBody().focus());
     await H.key(H.historyBody(), "s");
-    expect(H.statusBar()).toContain(VIEW_BLOCK);
+    expect(H.statusBar()).toContain(`Cherry-pick hunk is unavailable. ${VIEW_BLOCK}`);
     await H.key(H.historyBody(), "r");
+    expect(H.statusBar()).toContain(`Revert hunk is unavailable. ${VIEW_BLOCK}`);
     expect(H.alertDialog()).toBeNull();
+    expect(m.sent("reviewWorkbench")).toHaveLength(0);
+  });
+
+  test("selected lines kept under a same-patch view: R in the Commit view names the 008 line item before VIEW_BLOCK", async () => {
+    await commitDiff();
+    await selectLines(THREE_LINES);
+    await chooseWhitespace(toolbar(commitView())!, WS[2]!);
+    await act(async () => diffBody().focus());
+    await pressKey(diffBody(), "r");
+    expect(reasonLine().startsWith(`Revert 3 lines is unavailable. ${VIEW_BLOCK}`)).toBe(true);
+    expect(alertDialog()).toBeNull();
+  });
+
+  test("selected lines kept under a same-patch view: S and R in History name the 012 line item before VIEW_BLOCK", async () => {
+    const m = await H.mountHistory({ fileFields: (_, payload) => (payload.view === undefined ? {} : { view: payload.view }) });
+    mounts.push(m);
+    expect(pierre.onLines).not.toBeNull();
+    await act(async () => pierre.onLines!(THREE_LINES));
+    await chooseWhitespace(toolbar(H.historyDiff())!, WS[1]!);
+    await m.serve();
+    await act(async () => H.historyBody().focus());
+    await H.key(H.historyBody(), "s");
+    expect(H.statusBar()).toContain(`Cherry-pick 3 lines is unavailable. ${VIEW_BLOCK}`);
+    await H.key(H.historyBody(), "r");
+    expect(H.statusBar()).toContain(`Revert 3 lines is unavailable. ${VIEW_BLOCK}`);
     expect(m.sent("reviewWorkbench")).toHaveLength(0);
   });
 

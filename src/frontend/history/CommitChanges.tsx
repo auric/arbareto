@@ -27,7 +27,7 @@ import { markIds } from "../changes/file-tree";
 import { changeRows, patchRows, pickLines, rowOf, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../changes/revert-text";
+import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE } from "../changes/revert-text";
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
 import { textOf } from "../state/history-view";
@@ -886,6 +886,8 @@ export function CommitDiff({ entry, file, change, submodules, onBlame, lineActio
   const clear = () => onLines(null);
   function startKey(action: LinesAction, opener: HTMLElement) {
     if (lineActions === undefined) return;
+    // Plan.md D9 VIEW_BLOCK_HS and VIEW_BLOCK_HR (mockup board M2): S or R names its action before VIEW_BLOCK.
+    if (viewBlocked && entry !== null) return lineActions.onStatus(`${REVERT_UNAVAILABLE(actionName(hunkItem(action, rows === null || range === null ? null : (changeRows(rows, range)?.length ?? 0))))} ${VIEW_TEXT.block}`);
     const why = linesBlock(action);
     if (why !== null) return void (why === lineActions.reason && lineActions.quiet ? undefined : lineActions.onStatus(why));
     // Spec FR-029: the selected lines, else the selected hunk, else "No hunk is selected."

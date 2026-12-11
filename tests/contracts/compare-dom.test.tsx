@@ -65,6 +65,8 @@ const CMP_UNTRACKED = "Untracked files are not shown.";
 const CMP_SAME = "Both sides are the same commit.";
 const CMP_READING = "Reading the comparison…";
 const CMP_GROUP = "Compare";
+const CMP_PANE = "Comparison";
+const CMP_OUTPUT_LIMIT = "Git lists more than Arbareto reads for this comparison. Use Git in a terminal.";
 const CMP_CANCELED = "The read stopped. Use Refresh to read the comparison again.";
 const CMP_EMPTY = "The two sides have no changed file.";
 const CMP_LIMIT = (n: string) => `This comparison holds more changed files than Arbareto shows. Arbareto shows the first ${n}.`;
@@ -72,6 +74,8 @@ const CMP_LIMIT = (n: string) => `This comparison holds more changed files than 
 const CONFLICTED_2 = "Resolve the 2 conflicted files first.";
 const REMEDY = "This partial clone lacks objects that Git needs here. Arbareto never downloads objects. Download them in a terminal, for example with git backfill, then use Refresh.";
 const READ_FAILED = "Arbareto cannot read the changed files: GIT_FAILED.";
+const INVALID_FAILED = "Arbareto cannot read the changed files: INVALID_REQUEST.";
+const CHANGED_FILES = (n: number) => `Changed files (${n})`;
 
 // ---- Fixtures ----
 
@@ -239,6 +243,7 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
   test("while the read runs, the pane states CMP_READING with Cancel and shows no file", async () => {
     await openTwoCommits();
     expect(pane()).not.toBeNull();
+    expect(heading()).toBe(CMP_PANE);
     expect(text(pane()!)).toContain(CMP_READING);
     expect(buttons("Cancel", pane()!)).toHaveLength(1);
     expect(tree()).toBeNull();
@@ -261,6 +266,8 @@ describe("the comparison of two commits (FR-033, FR-034)", () => {
     expect(file.args[1]).toEqual({ changesId: result.changesId, fileId: 1 });
     await answer(file, succeeded(fileResult(result.changesId, 1)));
     expect(treeRows()).toEqual(["src, 2", "a.txt, modified", "b.txt, modified"]);
+    const list = pane()!.querySelector<HTMLElement>('[data-slot="changed-files"]')!;
+    expect(text(document.getElementById(list.getAttribute("aria-labelledby")!)!)).toBe(CHANGED_FILES(2));
     expect(text(pane()!.querySelector('[data-slot="patch-double"]')!)).toContain("+new");
   });
 
@@ -431,6 +438,20 @@ describe("the comparison states (FR-035, FR-037, FR-038)", () => {
     const { call } = await openTwoCommits();
     await answer(call, failed("GIT_FAILED"));
     expect(text(pane()!)).toContain(READ_FAILED);
+    expect(heading()).toBe(CMP_PANE);
+  });
+
+  test("a cut Git output shows CMP_OUTPUT_LIMIT and no code", async () => {
+    const { call } = await openTwoCommits();
+    await answer(call, failed("OUTPUT_LIMIT"));
+    expect(text(pane()!)).toContain(CMP_OUTPUT_LIMIT);
+    expect(text(pane()!)).not.toContain("OUTPUT_LIMIT.");
+  });
+
+  test("a request defect keeps the 005 failure form with INVALID_REQUEST", async () => {
+    const { call } = await openTwoCommits();
+    await answer(call, failed("INVALID_REQUEST"));
+    expect(text(pane()!)).toContain(INVALID_FAILED);
   });
 
   test("a read that needs trust shows the trust text and Trust…", async () => {

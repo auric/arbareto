@@ -383,7 +383,7 @@ export function HunkControls(props: HunkControlsProps) {
   const runRevert = () => {
     if (props.onRevert === undefined) return;
     // Mockup board M2: R states the 008 REVERT_UNAVAILABLE lead in the reason line and opens no modal.
-    if (viewBlocked) return setNotice({ comparisonId: comparison.comparisonId, text: REVERT_UNAVAILABLE(actionName(REVERT_HUNK_LABEL)) });
+    if (viewBlocked) return setNotice({ comparisonId: comparison.comparisonId, text: REVERT_UNAVAILABLE(actionName(revert.lines?.label ?? REVERT_HUNK_LABEL)) });
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const refuse = (label: string, reason: string) => props.onRevertRefused?.(`${REVERT_UNAVAILABLE(actionName(label))} ${reason}`);
     const lines = revert.lines;

@@ -23,7 +23,7 @@ import { APPROVED } from "./history-revert-text";
 
 // Feature 016 spec FR-033 to FR-038, FR-036a. Plan.md D6 and D9 (CMP_* texts). Mockup board M7. Contract Δ3, Δ5.
 
-const CMP_GROUP = "Compare";
+const CMP_PANE = "Comparison";
 const CMP_HEADER = (l: string, ls: string, r: string, rs: string) => `Comparing ${shortId(l)} ${ls} with ${shortId(r)} ${rs}`;
 const CMP_HEADER_WT = (id: string, subject: string) => `Comparing ${shortId(id)} ${subject} with the working tree`;
 const CMP_SWAP = "Swap sides";
@@ -33,6 +33,7 @@ const CMP_SAME = "Both sides are the same commit.";
 const CMP_READING = "Reading the comparison…";
 const CMP_CANCELED = "The read stopped. Use Refresh to read the comparison again.";
 const CMP_EMPTY = "The two sides have no changed file.";
+const CMP_OUTPUT_LIMIT = "Git lists more than Arbareto reads for this comparison. Use Git in a terminal.";
 const count = new Intl.NumberFormat("en-US");
 const CMP_LIMIT = (n: number) => `This comparison holds more changed files than Arbareto shows. Arbareto shows the first ${count.format(n)}.`;
 const EMPTY: ReadonlySet<string> = new Set();
@@ -91,7 +92,7 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
   const source = selected?.kind === "submodule" && read !== null && result !== null ? { kind: "commit" as const, viewId: read.viewId, oid: "oid" in result.right ? result.right.oid : result.left.oid, parent: 0, record: selected.fileId } : null;
   const change = useSubmoduleChange(submodules, source, null);
 
-  const header = result === null ? CMP_GROUP : "oid" in result.right ? CMP_HEADER(result.left.oid, result.left.subject, result.right.oid, result.right.subject) : CMP_HEADER_WT(result.left.oid, result.left.subject);
+  const header = result === null ? CMP_PANE : "oid" in result.right ? CMP_HEADER(result.left.oid, result.left.subject, result.right.oid, result.right.subject) : CMP_HEADER_WT(result.left.oid, result.left.subject);
   const headingId = useId();
   const listed = result !== null && result.state === "listed" && result.entries.length > 0;
 
@@ -126,7 +127,7 @@ export function ComparisonPane({ inspection, view, request, statusKey, profile, 
           </Button>
         </div>
       ) : (
-        <p className="shrink-0 p-2">{read.remedy?.text ?? failureText("The changed files", read.code)}</p>
+        <p className="shrink-0 p-2">{read.remedy?.text ?? (read.code === "OUTPUT_LIMIT" ? CMP_OUTPUT_LIMIT : failureText("The changed files", read.code))}</p>
       )
     ) : result!.state === "same-commit" ? (
       <p className="shrink-0 p-2">{CMP_SAME}</p>

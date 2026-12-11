@@ -82,7 +82,7 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 
 - Decision: the range filter uses the 002 page reader with start point `<bad>` and the excluded points `<good>...`. This equals git-log(1) `--bisect`, which `git bisect visualize` uses.
 - Open item O-1 (probe T013): the 002 paging rule must accept excluded start points. If it does not, the toggle refuses with `UNSUPPORTED_BISECT` reason `range-unavailable`, and plan.md records the gap.
-- O-1 answer (code reading, T013): `history-topology.ts` `end()` gives `MALFORMED` while a listed parent has no row (`pending > 0`). An excluded start point leaves such parents, so the 002 page reader rejects the range. Scope `bisect` refuses with `UNSUPPORTED_BISECT` `range-unavailable` (plan.md R-1).
+- O-1 answer (code reading, T013): `history-topology.ts` `end()` gives `MALFORMED` while a listed parent has no row (`pending > 0`). An excluded start point leaves such parents, so the 002 page reader rejects the range. Scope `bisect` refuses with `UNSUPPORTED_BISECT` `range-unavailable` (plan.md R-1). Note (2026-12-11): user decision 2026-12-11 drops scope `bisect` and `range-unavailable` (spec FR-021). Decision 2026-12-11 (H3) removes the code `UNSUPPORTED_BISECT` (contract Δ5).
 - Dropped by user decision 2026-12-11: History gets no range filter, no scope `bisect`, and no reason `range-unavailable` (spec FR-021). R8 stays as the record of the O-1 answer.
 
 ## R9 Git Extensions reference (ideas only)
@@ -95,7 +95,7 @@ T001 (2026-12-11): citations checked against the v2.55.0 tag (local scratch repo
 - G2: the result is message text only. The ref and range rule of R3 replaces it.
 - G3: the session-shape files of R4 are source facts. Arbareto uses them only to refuse.
 - G4: `BISECT_ANCESTORS_OK` is a source fact, not a documented file. Arbareto needs it to know whether Git's range step applies (R3). A failed stat gives `unknown`. When Git cannot create the file after a passed check, Git still finds the result, and Arbareto shows `testing` (R3, T001).
-- G5: `merge-base --all` takes no `--stdin`. Sessions with more good marks than the command-line bound give `UNSUPPORTED_BISECT` `too-many-marks`. Note (analyze 2026-12-11): this is the state `unsupported` with that reason, not a refusal (data-model §3 step 8).
+- G5: `merge-base --all` takes no `--stdin`. Sessions with more good marks than the command-line bound give `UNSUPPORTED_BISECT` `too-many-marks`. Note (analyze 2026-12-11): this is the state `unsupported` with that reason, not a refusal (data-model §3 step 8). Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` is removed (contract Δ5).
 - G6: `git bisect next` writes no documented fact that names the commit it checks out. A HEAD change after Check out next commit gives `COMPLETED_WITH_EFFECTS`, never a confirmed success.
 - G7 (withdrawn): an earlier note said that `git bisect reset` cleans nothing without `BISECT_START`. The Git 2.56.0 probe (R7) shows that Stop cleans a lone `BISECT_LOG`. If a Git version leaves the file, the fresh read still gives `unknown`, and the Stop outcome reports that no intended effect happened.
 

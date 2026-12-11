@@ -60,12 +60,15 @@ description: "Task list for the Bisect feature"
 
 ## Phase 3: WP1 — contracts
 
-- [ ] T020 [P] Write failing contract tests in `tests/contracts/bisect-contract.test.ts`: the `bisect` workspace field, `readBisect` request and result, the four action payloads with full object IDs, `UNSUPPORTED_BISECT` reasons, `STALE_REVIEW` `bisect-changed`, scope `bisect`, the three label kinds. Control mutation: accept a short object ID.
+- [ ] T020 [P] Write failing contract tests in `tests/contracts/bisect-contract.test.ts`: the `bisect` workspace field, `readBisect` request and result, the four action payloads with full object IDs, the `readBisect` `reason` values (replaces "`UNSUPPORTED_BISECT` reasons", decision 2026-12-11 H3), `STALE_REVIEW` `bisect-changed`, scope `bisect` (dropped 2026-12-11), the three label kinds. Control mutation: accept a short object ID.
   - Dropped part (user decision 2026-12-11): scope `bisect` and the reason `range-unavailable` (spec FR-021).
   - Open (2026-12-11): no case covers scope `bisect` or the three label kinds. The other cases pass in run r1 (2,799 pass, 37 skip, 0 fail), and control c1 (accept a short object ID) turned red.
+  - Update (analyze 2026-12-11): scope `bisect` is dropped, so only the three-label-kinds case is missing.
+  - Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` is removed (contract Δ5, data-model §6). The test asserts the six reasons of the `readBisect` state field `reason` (data-model §2) and the absence of `UNSUPPORTED_BISECT`.
 - [ ] T021 Implement contracts Δ1 to Δ5 in `src/contracts/envelope.ts`, `errors.ts`, `operations.ts`, and regenerate `src/contracts/schemas/`. Depends on T020.
   - Open (2026-12-11): T020 is open.
   - Dropped part (user decision 2026-12-11): contract Δ4 scope `bisect`. Remove scope `bisect` and `range-unavailable` from `src/contracts/envelope.ts` and `src/contracts/errors.ts`, and regenerate the schemas.
+  - Decision 2026-12-11 (H3): in the same change, remove the code `UNSUPPORTED_BISECT` and `UNSUPPORTED_BISECT_REASONS` from `src/contracts/errors.ts`. Keep `BISECT_SHAPE_REASONS` for the `readBisect` field `reason`. T051 removes the only other `src` use (the scope refusal in `src/git-service/session.ts`).
 
 ## Phase 4: WP2 — bisect fact and readBisect
 
@@ -81,6 +84,7 @@ description: "Task list for the Bisect feature"
 
 - [x] T032 [US2] Implement the bisect fact in `src/git-service/commands.ts` and `src/git-service/status.ts` (plan.md D2). Depends on T021, T030.
   - Done (2026-12-11, batch test queue): the T030 tests pass in run r2 (33 pass, 0 fail). The regression runs r3 (139 pass, 0 fail) and r4 (14 pass, 3 skip, 0 fail) are green. `ORIGIN` lines name the checkout under test. Control c2 turned red.
+  - Dependency note (analyze 2026-12-11): the T021 dependency is satisfied for the part that T032 needs. The contract Δ1 field `bisect` exists in `src/contracts/envelope.ts` (`BisectFact`, commit 4dbd151c). T021 stays open only for the removals of scope `bisect`, `range-unavailable`, and `UNSUPPORTED_BISECT`, which T032 does not use.
 - [ ] T033 [US1] Implement `readBisect` in `src/git-service/bisect.ts` (contract Δ2, plan.md D3). Depends on T021, T031, T032.
   - Open 2026-12-11: its test task T031 is open. Most derived states run on fixture l8, not on L64 and MG (`tests/git/bisect-read.test.ts:79-212`).
   - Run 2026-12-11: r2 33 pass, 0 fail. Controls c3 and c8 turned red.
@@ -104,7 +108,9 @@ description: "Task list for the Bisect feature"
 - [ ] T044 [US3] Implement `bisect-stop` (plan.md D4, D8). Depends on T043, T042.
   - Open (2026-12-11): T042 is open.
 
-## Phase 6: WP4 — History labels and scope
+## Phase 6: WP4 — History labels (scope dropped)
+
+Note (2026-12-11): the scope `bisect` part of this phase is dropped by user decision 2026-12-11 (spec FR-021). The old heading was "WP4 — History labels and scope".
 
 - [ ] T050 [P] [US2] Write failing tests in `tests/git/bisect-history.test.ts`: labels equal `for-each-ref refs/bisect/` (SC-002); labels add no start point in scope `all`; scope `bisect` rows equal `rev-list <bad> --not <good>...` across pages; the `range-unavailable` refusal. Control mutation: add the bisect refs to `starts`. Depends on T013.
   - Dropped part (user decision 2026-12-11): the case "scope `bisect` rows equal `rev-list`", the `range-unavailable` refusal case, and the dependency on T013 (spec FR-021). The label cases stay.
@@ -124,7 +130,7 @@ description: "Task list for the Bisect feature"
   - Open (2026-12-11): needs T005.
 - [ ] T063 [US1] Extend `src/frontend/history/CommitActions.tsx` with the Bisect group, the start confirmation, and the Stop dialog. Depends on T061, T062.
   - Open (2026-12-11): needs T005.
-- [ ] T064 [US2] Extend `src/frontend/history/HistoryList.tsx` with the three labels and scope `bisect`. Depends on T051, T062.
+- [ ] T064 [US2] Extend `src/frontend/history/HistoryList.tsx` with the three labels (scope `bisect` dropped 2026-12-11, see below). Depends on T051, T062.
   - Open (2026-12-11): needs T005.
   - Dropped part (user decision 2026-12-11): scope `bisect` (spec FR-021). The labels get the colors of plan.md D5.
 
@@ -132,9 +138,11 @@ description: "Task list for the Bisect feature"
 
 - [ ] T070 [US1] Write `tests/windows/bisect-packaged.test.ts` through CDP and UIA on the app copy: US1 to US4 by keyboard only, accessible names, visible focus, contrast in both themes and a contrast theme, forced colors, both densities, 150% and 225% text scale (SC-009). Control mutation: remove the bar region name.
   - Open (2026-12-11): needs a packaged run.
+  - Added (analyze 2026-12-11), spec FR-022 and plan.md D5: check the label color cue next to the text and the icon in both themes. In forced colors, check `CanvasText` on `Canvas` and the dashed `bisect-skip` border.
 - [ ] T071 Write `tests/windows/bisect-perf.test.ts` for SC-007 on fixture M. Record the medians. A miss stays a failure. Control mutation: add a 2 s delay to `readBisect` on the app copy; the run must fail SC-007.
   - Open (2026-12-11): needs a packaged run.
   - Added (analyze 2026-12-11), constitution VII: also record, per run, CPU seconds, process-tree private bytes, the cold time of each measure, and the input response while each run goes (plan.md "Budgets"). These records have no budget.
+  - Decision 2026-12-11 (budgets, plan.md "Budgets"): the cold time of each SC-007 measure gets at most 2 times its warm median budget. The input response while each run goes uses the 001 SC-005 targets. CPU seconds and process-tree private bytes stay records with no budget, as in 010 D9. A cold or input-response miss stays a failure.
 
 ## Phase 9: WP7 — WSL (Local: WSL)
 
@@ -150,7 +158,7 @@ description: "Task list for the Bisect feature"
 
 ## Dependencies and parallel work
 
-- T005 gates Phase 7. T010 to T013 gate the tests that cite them.
+- T005 gates Phase 7. T010 to T012 gate the tests that cite them. Note (2026-12-11): T013 is dropped (spec FR-021); the old text was "T010 to T013".
 - Contracts (T021) come before every service task.
 - Phases 4 to 6 can run before T005.
 
@@ -164,11 +172,12 @@ description: "Task list for the Bisect feature"
 | FR-005, FR-006 | T040, T042 |
 | FR-010 to FR-015 | T040, T043, T061, T063 |
 | FR-020, FR-023 to FR-026 | T031, T033, T060, T062 |
-| FR-021, FR-022 | T050, T051, T064 |
+| FR-021 | dropped by user decision 2026-12-11 (no task) |
+| FR-022 | T050, T051, T064, T070 |
 | FR-030, FR-031 | T042, T044, T063 |
 | FR-040 | T080 |
 | FR-041 | T060, T061, T070 |
-| SC-001 to SC-006 | T031, T040, T041, T042, T050 |
+| SC-001 to SC-006 | T031, T040, T041, T042, T050 (SC-002 labels only; the range-rows part is dropped by user decision 2026-12-11) |
 | SC-007 | T071 |
 | SC-008 | T080 |
 | SC-009 | T070 |

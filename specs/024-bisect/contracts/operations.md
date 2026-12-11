@@ -18,7 +18,7 @@ These deltas extend the 001 contract, the 002 history contract, the 004 workbenc
   1. `for-each-ref --format=%(refname)%00%(objectname) refs/bisect/`.
   2. Only when `BISECT_TERMS` exists: `bisect terms --term-good`, then `bisect terms --term-bad`. Exact bytes `good` LF and `bad` LF. A missing file means the default terms (research R4).
   3. `show-ref --exists BISECT_HEAD`. Exit 0 or 2 only.
-  4. With `bad` and at least one good: `rev-list --count --stdin` with `<bad>` and `^<good>` lines. Only when `BISECT_ANCESTORS_OK` is missing: `merge-base --all <bad> <good>...`, with the output bound `REF_LISTING_BYTES`, because two commits can have more than one merge base (git-merge-base(1)). Above that bound: `OUTPUT_LIMIT` with `REF_LISTING_BYTES`. Above the command-line bound: `UNSUPPORTED_BISECT` `too-many-marks`. Note (analyze 2026-12-11): this is the state `unsupported` with reason `too-many-marks`, not a refusal (Result below, data-model §3 step 8).
+  4. With `bad` and at least one good: `rev-list --count --stdin` with `<bad>` and `^<good>` lines. Only when `BISECT_ANCESTORS_OK` is missing: `merge-base --all <bad> <good>...`, with the output bound `REF_LISTING_BYTES`, because two commits can have more than one merge base (git-merge-base(1)). Above that bound: `OUTPUT_LIMIT` with `REF_LISTING_BYTES`. Above the command-line bound: `UNSUPPORTED_BISECT` `too-many-marks`. Note (analyze 2026-12-11): this is the state `unsupported` with reason `too-many-marks`, not a refusal (Result below, data-model §3 step 8). Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` is removed (Δ5).
   5. Only when `rangeCount - 1` is at most the skip count: `rev-list --stdin` with the same input.
 - Result: the bisect state of data-model §2. An unsupported session is the state `unsupported` with its `reason`, not a refusal. A failed Git read gives the state `unknown`. A ref listing above a 001 bound gives `OUTPUT_LIMIT` with the bound name (`REF_LISTING_RECORDS` or `REF_LISTING_BYTES`).
 - The read never runs `git bisect visualize`, `git bisect log`, or `rev-list --bisect*`.
@@ -42,12 +42,12 @@ These deltas extend the 001 contract, the 002 history contract, the 004 workbenc
 ## Δ4 History (002)
 
 - The ref capture adds `refs/bisect/` of the current worktree. These refs give labels of kind `bisect-bad`, `bisect-good`, and `bisect-skip`. They are not start points of scope `all`. A symbolic ref under `refs/bisect/`, or HEAD on such a ref, gives no label and does not stop the capture.
-- Dropped by user decision 2026-12-11: `openHistory` gets no scope `bisect`, and `UNSUPPORTED_BISECT` gets no reason `range-unavailable`. The next bullet stays as the record. Tasks T021 and T051 remove the existing scope code.
+- Dropped by user decision 2026-12-11: `openHistory` gets no scope `bisect`, and `UNSUPPORTED_BISECT` gets no reason `range-unavailable`. The next bullet stays as the record. Tasks T021 and T051 remove the existing scope code. Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` itself is removed (Δ5).
 - `openHistory` scope adds `bisect`. The service takes `bad` and `good` from the capture, not from the request. A scope `bisect` without a plain session with both marks refuses with `UNSUPPORTED_BISECT` `range-unavailable`. Research O-1: the 002 page reader does not accept excluded start points, so every scope `bisect` request refuses with this reason.
 
 ## Δ5 Errors
 
-- Add `UNSUPPORTED_BISECT` to `repositoryState`.
+- Add `UNSUPPORTED_BISECT` to `repositoryState`. Removed by decision 2026-12-11 (H3): no new error code. An unsupported session is the `readBisect` state `unsupported` with its `reason` (Δ2, data-model §2). Task T021 removes the code next to the scope `bisect` removal.
 - Add `bisect-changed` to `STALE_REVIEW_REASONS`.
 - Add the review reasons of data-model §6.
 - Regenerate `src/contracts/schemas/*.schema.json` with the existing export script.

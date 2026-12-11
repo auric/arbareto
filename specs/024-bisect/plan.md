@@ -6,7 +6,7 @@
 
 ## Summary
 
-Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks commits. A bisect bar above the History list shows the state, marks HEAD, and stops the bisect. Labels show the bisect refs. The range toggle is dropped by user decision 2026-12-11 (spec FR-021). Git gives the result only as text, so a fresh ref and range read decides it (research R3). The feature reuses the 004 review and run frame, the 002 page reader, and the 010 menu. It adds one read (`readBisect`), four workbench actions, and one error code. It adds no History scope (user decision 2026-12-11).
+Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks commits. A bisect bar above the History list shows the state, marks HEAD, and stops the bisect. Labels show the bisect refs. The range toggle is dropped by user decision 2026-12-11 (spec FR-021). Git gives the result only as text, so a fresh ref and range read decides it (research R3). The feature reuses the 004 review and run frame, the 002 page reader, and the 010 menu. It adds one read (`readBisect`), four workbench actions, and no new error code (decision 2026-12-11, H3: `UNSUPPORTED_BISECT` is removed; an unsupported session is a `readBisect` state with a `reason`). It adds no History scope (user decision 2026-12-11).
 
 ## Technical Context
 
@@ -65,13 +65,15 @@ specs/024-bisect/
 ```text
 src/contracts/        envelope.ts, errors.ts, operations.ts, schemas/ (regenerated)
 src/git-service/      commands.ts (marker paths, bisect argv), status.ts (bisect fact),
-                      bisect.ts (new: readBisect and the four actions), history-view.ts (scope, labels)
-src/frontend/history/ HistoryList.tsx (labels, scope), CommitActions.tsx (menu group),
+                      bisect.ts (new: readBisect and the four actions), history-view.ts (labels)
+src/frontend/history/ HistoryList.tsx (labels), CommitActions.tsx (menu group),
                       BisectBar.tsx (new), bisect-texts.ts (new)
 tests/git/            bisect-*.test.ts (new)
 tests/windows/        bisect-packaged.test.ts (new), bisect-perf.test.ts (new)
 tests/wsl/            bisect-wsl.test.ts (new)
 ```
+
+Note (2026-12-11): the "scope" entries of `history-view.ts` and `HistoryList.tsx` are removed from this list. Scope `bisect` is dropped by user decision 2026-12-11 (spec FR-021).
 
 **Structure Decision**: the existing three boundaries. One new service module and one new frontend component. No shell change.
 
@@ -109,7 +111,7 @@ contracts/operations.md Δ1 to Δ5. One schema regeneration.
 
 ### D6 Bar states (spec FR-020)
 
-The bar is one row above the History list, under the History heading. It is a region named "Bisect". It never scrolls with the list.
+The bar is one row above the History list, under the History heading (it can wrap to two rows; see the user decision of 2026-12-11 below). It is a region named "Bisect". It never scrolls with the list.
 
 | State | Text | Controls |
 |---|---|---|
@@ -173,6 +175,10 @@ ASD-STE100. Mockup review can change them.
 
 - SC-007: mark to updated bar median at most 1 s; `readBisect` median at most 150 ms. Fixture M, packaged build, 10 warm runs and 1 warm-up run. A miss stays a failure. Approved by the user 2026-12-11.
 - Constitution VII record (analyze 2026-12-11): T071 also records, per run, CPU seconds, process-tree private bytes, the cold time of each SC-007 measure (first run after a new app start), and the input response while each run goes. These records have no budget, as in 010 D9. A budget for them needs a user decision.
+- Decision 2026-12-11 (technical default under the user's delegation), for the constitution VII records of T071:
+  - Cold time: the first run after a new app start gets at most 2 times the warm median budget of its SC-007 measure, as in 010 D9.
+  - Input response while each run goes: the 001 SC-005 targets, as 010 SC-011 uses them.
+  - CPU seconds and process-tree private bytes per run: recorded, no budget, as in 010 D9.
 
 ## User decisions
 
@@ -198,11 +204,11 @@ ASD-STE100. Mockup review can change them.
 ## Phases
 
 1. WP0: notes in earlier specs, mockup, user review (T001 to T005).
-2. WPR: probes (T010 to T013).
+2. WPR: probes (T010 to T012). Note (2026-12-11): T013 is dropped (spec FR-021); the old text was "T010 to T013".
 3. WP1: contracts.
 4. WP2: bisect fact and `readBisect`.
 5. WP3: actions.
-6. WP4: History labels and scope.
+6. WP4: History labels. Note (2026-12-11): the scope part is dropped by user decision 2026-12-11 (spec FR-021); the old text was "History labels and scope".
 7. WP5: frontend.
 8. WP6: packaged tests.
 9. WP7: WSL.
@@ -212,8 +218,8 @@ ASD-STE100. Mockup review can change them.
 
 - R-1: the 002 paging rule may not accept excluded start points (research O-1). Fallback is a typed refusal, not a guess. Result: the rule does not accept them, so scope `bisect` refuses with `range-unavailable`. Closed by user decision 2026-12-11: the scope is dropped.
 - R-2: features 017, 019, and 023 also add commit menu items. The group order can conflict. The merge of the later feature resolves it.
-- R-4: `BISECT_ANCESTORS_OK` and the session-shape files are Git source facts (research G3, G4). A Git change can move them. Probes T010 and T011 run on each supported Git version.
 - R-3: Git 2.56 `branch -d` reports a branch that a bisect uses. The 004 and 011 delete flows decide by exit code and fresh reads, so no change is expected. T012 checks it.
+- R-4: `BISECT_ANCESTORS_OK` and the session-shape files are Git source facts (research G3, G4). A Git change can move them. Probes T010 and T011 run on each supported Git version.
 
 ## Complexity Tracking
 

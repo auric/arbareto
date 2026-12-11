@@ -64,5 +64,6 @@ Bound of each review (spec FR-004): HEAD, operation state, bisect fact, the sort
 ## §6 Errors
 
 - New code `UNSUPPORTED_BISECT` (category repositoryState). Reasons: the five shape reasons of §2, `inconsistent`, `unknown`, `range-unavailable`, `too-many-marks`. Dropped by user decision 2026-12-11: `range-unavailable` (spec FR-021).
+- Decision 2026-12-11 (H3): no new error code. `UNSUPPORTED_BISECT` is removed, because no step refuses with it. Task T021 removes it next to the scope `bisect` removal. The reason list stays only on the `readBisect` state field `reason`: the six reasons of §2. Note (2026-12-11): the line above says "five shape reasons"; §2 lists six, with `too-many-marks`.
 - New `STALE_REVIEW` reason `bisect-changed`.
 - Review refusal reasons (Δ9 style): `already-marked`, `needs-both-marks`, `not-markable`, `not-testing`, `bisect-active`, `no-bisect`, `dirty-tree` (004), `unborn`.

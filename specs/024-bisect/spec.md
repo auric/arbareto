@@ -14,7 +14,7 @@
 
 ### Session 2026-12-10
 
-The user decided on 2026-12-10 to add all missing Git Extensions features and to let the orchestrator pick the recommended defaults. Each answer below is a default chosen by the orchestrator, 2026-12-10, open for the user. Git facts settle questions 6 and 7.
+The user decided on 2026-12-10 to add all missing Git Extensions features and to let the orchestrator pick the recommended defaults. Each answer below is a default chosen by the orchestrator, 2026-12-10. The user approved defaults 1 to 5 on 2026-12-11 (session 2026-12-11). Git facts settle questions 6 and 7. Note (2026-12-11): the old text was "open for the user".
 
 - Q: Does each mark ask for a confirmation? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Only the start asks (FR-010). The start confirmation states that Git checks out commits and that Stop returns. Later marks run at once, as `git bisect good` and `git bisect bad` do.
 - Q: Can a mark run with uncommitted changes to tracked files? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Git carries changes that do not conflict into each tested commit, so the test result would not belong to that commit. The start, each mark, Next, and Stop with "Return to the start" refuse with `dirty-tree` (FR-005).
@@ -36,6 +36,10 @@ The user reviewed the batched decision pack (local scratch). The mockup boards B
 - User decision 2026-12-11: the bisect labels get colors as an extra cue next to the text and the icon. Bad uses the removed red, good uses the added green, and skip uses a grey dashed border. Forced colors use the system text and canvas colors and keep the dashed border (FR-022).
 - User decision 2026-12-11: the skip outcome reads "Marked <short ID> as skipped." (plan.md D11 `OUTCOME_MARKED`).
 - User decision 2026-12-11: "Stop bisect" is not a danger (red) button. Stop only ends the bisect session (plan.md D8).
+
+### Session 2026-12-11 (late batch)
+
+- Q: Which words do the six texts get that the approved mockup marks "TEXT NEEDS APPROVAL"? → User decision 2026-12-11 (late batch): the wordings of the local scratch wording pack, as recommended. `OPERATION_IN_PROGRESS` names the running operation, with the NoticeBand fallback for an unknown operation. plan.md D11 "Approved texts (late batch)" records all six (FR-005, FR-006, FR-015).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -167,8 +171,8 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 - **FR-002**: Every outcome MUST come from fresh reads after the step. The git-bisect(1) documentation defines no exit code for start, good, bad, skip, next, or reset. So an exit of 0 or non-zero MUST NOT decide the outcome. A non-zero exit MUST show the bounded output tail (001 contract §6). Git message text MUST NOT decide anything.
 - **FR-003**: Start, each mark, Next, and Stop MUST use the 004 review and run frame with trust class `workbench`, because each step can run `git checkout` with hooks and filters. A repository program MUST NOT run before approval.
 - **FR-004**: The review MUST bind HEAD, the operation state, the bisect fact, the bisect refs, and the trust listing. The run MUST observe them again. A difference MUST give `STALE_REVIEW` with reason `bisect-changed`.
-- **FR-005**: Start, each mark, Next, and Stop with "Return to the start" MUST refuse with `dirty-tree` when a fresh status read shows tracked changes. The 004 untracked-path check does not apply: Git's own checkout refuses to overwrite an untracked file and changes nothing (research R7).
-- **FR-006**: Every bisect action, Stop included, MUST refuse with `OPERATION_IN_PROGRESS` during a merge, rebase, cherry-pick, revert, or sequencer state, and with `CONFLICTED` for unmerged entries.
+- **FR-005**: Start, each mark, Next, and Stop with "Return to the start" MUST refuse with `dirty-tree` when a fresh status read shows tracked changes. The 004 untracked-path check does not apply: Git's own checkout refuses to overwrite an untracked file and changes nothing (research R7). Note (2026-12-11, late batch): the reason texts `dirty-tree` and `stop-dirty-tree` are approved (plan.md D11).
+- **FR-006**: Every bisect action, Stop included, MUST refuse with `OPERATION_IN_PROGRESS` during a merge, rebase, cherry-pick, revert, or sequencer state, and with `CONFLICTED` for unmerged entries. Note (2026-12-11, late batch): the reason text `OPERATION_IN_PROGRESS` is approved and names the running operation (plan.md D11).
 - **FR-007**: Cancel MUST stop the step. A fresh read MUST report the marks and HEAD. The outcome MUST NOT report Cancel as a rollback.
 - **FR-008**: The actions MUST pass no hook bypass and write no configuration. They MUST pass `--no-lazy-fetch` to reads.
 - **FR-009**: Each action MUST name the commit by its full object ID, never by a ref name or a list position.
@@ -180,7 +184,7 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 - **FR-012**: The bisect bar MUST offer Good, Bad, and Skip for HEAD in the testing state. These buttons MUST be the same actions as the menu marks with HEAD as the commit.
 - **FR-013**: A commit that carries a bisect mark MUST make each mark item unavailable for that commit (reason `already-marked`). Skip MUST need a bad mark and a good mark. In the result, only-skipped, unsupported, inconsistent, and unknown states, every mark MUST be unavailable. Each unavailable item MUST state its reason. The service review MUST check each rule again.
 - **FR-014**: "Check out next commit" MUST run `git bisect next`. It MUST be available in the testing state.
-- **FR-015**: The start items MUST be unavailable on an unborn HEAD, during a mutation, and while the state is unknown or refreshing.
+- **FR-015**: The start items MUST be unavailable on an unborn HEAD, during a mutation, and while the state is unknown or refreshing. Note (2026-12-11, late batch): the reason texts `running` and `refreshing` and the busy mark name `BUSY` are approved (plan.md D11).
 
 #### Bar, labels, and range
 

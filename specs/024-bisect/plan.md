@@ -159,7 +159,7 @@ The bar is one row above the History list, under the History heading (it can wra
 ASD-STE100. Mockup review can change them.
 
 - Menu: `ITEM_START_BAD` "Start bisect: mark as bad…", `ITEM_START_GOOD` "Start bisect: mark as good…", `ITEM_BAD` "Mark as bad", `ITEM_GOOD` "Mark as good", `ITEM_SKIP` "Skip this commit", `ITEM_STOP` "Stop bisect…".
-- Reasons: `bisect-active` "A bisect is already running.", `no-bisect` "No bisect is running.", `already-marked` "This commit already has a bisect mark.", `needs-both-marks` "Mark a good commit and a bad commit first.", `not-markable` "The bisect cannot take more marks. See the bisect bar.", `not-testing` "No commit is waiting for a test.", `unborn` "This branch has no commits.", `dirty-tree` (004 text). Note (analyze 2026-12-11): no single 004 `dirty-tree` text exists, so `dirty-tree` is one of the six open texts in "Texts with no wording".
+- Reasons: `bisect-active` "A bisect is already running.", `no-bisect` "No bisect is running.", `already-marked` "This commit already has a bisect mark.", `needs-both-marks` "Mark a good commit and a bad commit first.", `not-markable` "The bisect cannot take more marks. See the bisect bar.", `not-testing` "No commit is waiting for a test.", `unborn` "This branch has no commits.", `dirty-tree` (004 text). Note (analyze 2026-12-11): no single 004 `dirty-tree` text exists, so `dirty-tree` is one of the six open texts in "Texts with no wording". Note (2026-12-11, late batch): `dirty-tree` now has its own approved text, see "Approved texts (late batch)" below.
 - Start confirmation: title "Start bisect?". Body "Git checks out commits to test. Your branches do not change. Use Stop bisect to return." Buttons "Start bisect", "Cancel".
 - Bar: `WAIT_GOOD` "Bisect: mark a good commit.", `WAIT_BAD` "Bisect: mark a bad commit.", `WAIT_BOTH` "Bisect: mark a bad commit and a good commit.", `TESTING` "Bisect: test the current commit <short ID>. <n> commits left." ("1 commit left"), `HEAD_MARKED` "Git did not check out the next commit.", `MERGE_BASE` "Git tests a merge base first: <short ID>.", `RESULT` "First bad commit: <short ID> <subject>", `ONLY_SKIPPED` "Bisect cannot find one commit. The first bad commit is one of <n> commits.", `UNSUPPORTED` "Continue this bisect in a terminal. Reason: <reason>.", `INCONSISTENT` "The bisect marks do not agree. A good commit can be newer than the bad commit. Stop the bisect.", `UNKNOWN` "Arbareto cannot read the bisect state."
 - Unsupported reasons: `too-many-marks` "it has too many good marks for Arbareto", `custom-terms` "it uses other terms than good and bad", `path-filter` "it uses a path filter", `first-parent` "it follows first parents only", `no-checkout` "it does not check out commits", `reset-when-found` "it stops by itself when it finds the commit".
@@ -169,7 +169,14 @@ ASD-STE100. Mockup review can change them.
 - Outcomes: `OUTCOME_MARKED` "Marked <short ID> as <mark>." with `<mark>` "bad", "good", or "skipped" (user decision 2026-12-11: "Marked <short ID> as skipped."), `OUTCOME_STARTED` "Bisect started.", `OUTCOME_STOPPED` "Bisect stopped.", `OUTCOME_FAILED` "Git stopped. See the output.", `OUTCOME_CANCELED` "Canceled. The marks and HEAD show the current state."
 - Announcements: the bar text of the new state, once per change.
 - Dropped by user decision 2026-12-11: the button "Show bisect range only" and the reason `range-unavailable`.
-- Texts with no wording (2026-12-11): the approved mockup marks six places "TEXT NEEDS APPROVAL" but draws no words for them. Each needs a wording and a user approval before T062: `BUSY` (accessible name of the busy mark, B1), `running` (reason for the unavailable controls during a running step, B1), `dirty-tree` (reason for the marks, Next, and the start items, B1 and B2; no single 004 text exists), `refreshing` (reason for the start items while the state is unknown or refreshing, FR-015, B2), `OPERATION_IN_PROGRESS` (reason for every bisect item, B2), `stop-dirty-tree` (reason for the unavailable "Return to the start", B3).
+- Texts with no wording (2026-12-11): the approved mockup marks six places "TEXT NEEDS APPROVAL" but draws no words for them. Each needs a wording and a user approval before T062: `BUSY` (accessible name of the busy mark, B1), `running` (reason for the unavailable controls during a running step, B1), `dirty-tree` (reason for the marks, Next, and the start items, B1 and B2; no single 004 text exists), `refreshing` (reason for the start items while the state is unknown or refreshing, FR-015, B2), `OPERATION_IN_PROGRESS` (reason for every bisect item, B2), `stop-dirty-tree` (reason for the unavailable "Return to the start", B3). Closed (2026-12-11, late batch): the user approved the six wordings of the local scratch wording pack, see the next bullet.
+- Approved texts (late batch):
+  - `BUSY` "Bisect step running" (approved 2026-12-11).
+  - `running` "A Git operation is running. Its progress and Cancel are in the status bar." (approved 2026-12-11). It reuses `RUNNING_REASON` of `src/frontend/components/running-tooltip.tsx`.
+  - `dirty-tree` "You have changes to tracked files. Commit or stash them first." (approved 2026-12-11).
+  - `refreshing` "Arbareto is reading the bisect state. Wait for the result." (approved 2026-12-11).
+  - `OPERATION_IN_PROGRESS` "A {operation} is in progress. Finish or abort it first." (approved 2026-12-11). The text names the running operation. `{operation}` is the operation name of `src/frontend/app/NoticeBand.tsx` `OPERATION`: "merge", "rebase", "cherry-pick", "revert", or, for `sequencer-active`, "cherry-pick or revert sequence". For the state `unknown`, the reason is the NoticeBand fallback "Arbareto cannot identify the Git operation in progress."
+  - `stop-dirty-tree` "You have changes to tracked files. Git cannot check out the start commit." (approved 2026-12-11).
 
 ## Budgets
 
@@ -193,6 +200,7 @@ ASD-STE100. Mockup review can change them.
   4. The skip outcome reads "Marked <short ID> as skipped." (D11).
   5. "Stop bisect" is not a danger (red) button (D8).
 - Open after U-6: six texts have keys but no wording (D11 "Texts with no wording").
+- User decision 2026-12-11 (late batch): approved the six texts of the local scratch wording pack, with the recommended option: `OPERATION_IN_PROGRESS` names the running operation (D11 "Approved texts (late batch)"). Nothing stays open after U-6.
 
 ## Left out (smallest design)
 

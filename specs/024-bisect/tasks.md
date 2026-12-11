@@ -42,10 +42,11 @@ description: "Task list for the Bisect feature"
 - [x] T004 Build the static mockup boards B1 to B4 of plan.md D6 through the `arbareto-ux` skill, with sample data marked as sample. No code. Both themes, both densities, forced colors.
   - Open (2026-12-11): the mockup boards do not exist.
   - Done (2026-12-11): local scratch mockup with boards B1 to B4, both themes, both densities, text scale 100%, 150%, and 225%, and forced colors. The user approved it (T005).
-- [ ] T005 Present T004 and plan.md "User decisions" U-1 to U-6 to the user. Record each answer in spec.md Clarifications (new session) and plan.md. Update plan.md D11 texts. Gates every task of Phase 7. Depends on T004.
+- [x] T005 Present T004 and plan.md "User decisions" U-1 to U-6 to the user. Record each answer in spec.md Clarifications (new session) and plan.md. Update plan.md D11 texts. Gates every task of Phase 7. Depends on T004.
   - Open (2026-12-11): needs the user review.
   - Decided (2026-12-11): the user approved U-1 to U-5 and the SC-007 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. Open: U-6 (the T004 mockup review) and the D11 text update.
   - Decided (2026-12-11): the user approved U-6 (boards B1 to B4) and the five mockup answers. spec.md Clarifications session 2026-12-11 and plan.md "User decisions", D5, D6, D8, and D11 record them. Open: the D11 text update is not complete. The mockup marks six texts "TEXT NEEDS APPROVAL" but draws no words for them (plan.md D11 "Texts with no wording"). Each needs a wording and a user approval. Phase 7 stays gated.
+  - Done (2026-12-11, late batch): the user approved the six wordings of the local scratch wording pack. `OPERATION_IN_PROGRESS` names the running operation, with the NoticeBand fallback for an unknown operation. plan.md D11 "Approved texts (late batch)", plan.md "User decisions", and spec.md Clarifications session 2026-12-11 (late batch) record them. Phase 7 is no longer gated by T005.
 
 ## Phase 2: WPR — Git probes (research.md)
 
@@ -123,15 +124,20 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 
 - [ ] T060 [P] [US1] Write failing DOM tests in `tests/contracts/bisect-bar.test.tsx`: each bar state of plan.md D6 with its texts, controls, and announcement; the range toggle; Select commit. Control mutation: show Good in the `result` state. Depends on T005.
   - Open (2026-12-11): needs T005.
+  - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): the range toggle (spec FR-021).
 - [ ] T061 [P] [US1] Write failing DOM tests in `tests/contracts/bisect-menu.test.tsx`: the Bisect group per fact value, its order before "Copy commit ID", availability reasons, the start confirmation and Stop dialog first focus on Cancel, keyboard and Escape. Control mutation: give the Stop dialog first focus to Stop bisect. Depends on T005.
   - Open (2026-12-11): needs T005.
+  - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
 - [ ] T062 [US1] Implement `src/frontend/history/BisectBar.tsx` and `bisect-texts.ts` with the plan.md D11 texts. Depends on T043, T044, T060.
   - Open (2026-12-11): needs T005.
+  - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
 - [ ] T063 [US1] Extend `src/frontend/history/CommitActions.tsx` with the Bisect group, the start confirmation, and the Stop dialog. Depends on T061, T062.
   - Open (2026-12-11): needs T005.
+  - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
 - [ ] T064 [US2] Extend `src/frontend/history/HistoryList.tsx` with the three labels (scope `bisect` dropped 2026-12-11, see below). Depends on T051, T062.
   - Open (2026-12-11): needs T005.
+  - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): scope `bisect` (spec FR-021). The labels get the colors of plan.md D5.
 
 ## Phase 8: WP6 — packaged tests (Local: Windows, package)

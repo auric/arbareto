@@ -32,5 +32,5 @@
 ## Notes
 
 - The unchecked items follow the 010 convention: a Git client spec names Git signals on purpose.
-- Clarifications Q1 to Q5 are defaults chosen by the orchestrator, 2026-12-10, open for the user.
+- Clarifications Q1 to Q5 are defaults chosen by the orchestrator, 2026-12-10, open for the user. Note (2026-12-11): the user approved Q1 to Q5 on 2026-12-11 (spec.md Clarifications session 2026-12-11).
 - Update (2026-12-11): the user approved Q1 to Q5 on 2026-12-11 (spec.md Clarifications, plan.md "User decisions" U-1 to U-5). They are no longer open.

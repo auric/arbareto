@@ -405,6 +405,8 @@ pub fn progress(value: &Value) -> bool {
             Some(P::Dictionary) => Some(&["received", "total"]),
             // Feature 013 contract Δ2.
             Some(P::Difftool) => Some(&["open"]),
+            // Feature 025 contract Δ4.
+            Some(P::Integrate) => Some(&["step", "stepCount"]),
             Some(
                 P::SwitchStash
                 | P::SwitchCheckout
@@ -2527,6 +2529,8 @@ mod tests {
         for (phase, own, foreign) in [
             ("stage-files", ["fileIndex", "fileCount"], "keyIndex"),
             ("config", ["keyIndex", "keyCount"], "fileIndex"),
+            // Feature 025 contract Δ4.
+            ("integrate", ["step", "stepCount"], "fileIndex"),
         ] {
             assert!(progress(&event(phase, json!({}))), "{phase}");
             assert!(
@@ -2575,6 +2579,12 @@ mod tests {
             "stash-pop",
             "stash-drop",
             "stash-branch",
+            // Feature 025 contract Δ1.
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove",
+            "submodule-leftovers",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

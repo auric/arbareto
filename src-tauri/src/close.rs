@@ -138,6 +138,12 @@ pub enum Mutation {
     StashPop,
     StashDrop,
     StashBranch,
+    // Feature 025 contract Δ1.
+    SubmoduleAdd,
+    SubmoduleSync,
+    SubmoduleInit,
+    SubmoduleRemove,
+    SubmoduleLeftovers,
 }
 
 impl Mutation {
@@ -205,6 +211,11 @@ impl Mutation {
                 A::StashPop => Mutation::StashPop,
                 A::StashDrop => Mutation::StashDrop,
                 A::StashBranch => Mutation::StashBranch,
+                A::SubmoduleAdd => Mutation::SubmoduleAdd,
+                A::SubmoduleSync => Mutation::SubmoduleSync,
+                A::SubmoduleInit => Mutation::SubmoduleInit,
+                A::SubmoduleRemove => Mutation::SubmoduleRemove,
+                A::SubmoduleLeftovers => Mutation::SubmoduleLeftovers,
                 _ => return None,
             },
             _ => return None,
@@ -257,7 +268,12 @@ impl Mutation {
             | M::StashApply
             | M::StashPop
             | M::StashDrop
-            | M::StashBranch => StartedKind::Workbench,
+            | M::StashBranch
+            | M::SubmoduleAdd
+            | M::SubmoduleSync
+            | M::SubmoduleInit
+            | M::SubmoduleRemove
+            | M::SubmoduleLeftovers => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -314,6 +330,12 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
+            // Feature 025 plan.md "Texts": addButton, syncConfirm, initConfirm, removeConfirm, leftoversConfirm.
+            Mutation::SubmoduleAdd => "Add submodule",
+            Mutation::SubmoduleSync => "Synchronize",
+            Mutation::SubmoduleInit => "Initialize",
+            Mutation::SubmoduleRemove => "Remove submodule",
+            Mutation::SubmoduleLeftovers => "Remove leftovers",
         }
     }
 }
@@ -888,6 +910,12 @@ mod tests {
             (A::StashPop, "Pop stash"),
             (A::StashDrop, "Drop stash"),
             (A::StashBranch, "Create branch from stash"),
+            // Feature 025 contract Δ1 and plan.md D8. The names are plan.md "Texts" rows.
+            (A::SubmoduleAdd, "Add submodule"),
+            (A::SubmoduleSync, "Synchronize"),
+            (A::SubmoduleInit, "Initialize"),
+            (A::SubmoduleRemove, "Remove submodule"),
+            (A::SubmoduleLeftovers, "Remove leftovers"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

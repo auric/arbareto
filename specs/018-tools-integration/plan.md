@@ -150,6 +150,8 @@ Task T003 adds dated notes: 003 FR-041 (the update request joins the network lis
 
 Set before testing (constitution VII). Packaged runs on the reference host.
 
+User decision 2026-12-11: approved as stated: every row of this table.
+
 | Measure | Budget |
 |---|---|
 | One record append, service, 95th percentile | ≤ 0.1 ms |

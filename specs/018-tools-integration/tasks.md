@@ -194,6 +194,7 @@ Run `bun test ./tests/windows/tools-packaged.test.ts` with `ARBARETO_APP_DIR` se
   - Open 2026-12-11: needs a packaged run.
 - [ ] T058 Packaged budget run for every row of plan.md "Budgets". Record misses as failures. Depends on T052 to T056.
   - Open 2026-12-11: needs a packaged run.
+  - Decided 2026-12-11: the user approved the plan.md "Budgets" values as stated. The packaged run is still needed.
 
 ## Phase 11: WSL (`Local: WSL`)
 

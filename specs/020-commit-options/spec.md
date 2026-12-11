@@ -50,6 +50,7 @@ The user approved the mockup (local scratch mockup, boards M1 to M6) as recommen
 - Q: Does the Commit options button show an "options active" mark? → A: No. The option line already shows the active options (plan.md D8).
 - Q: How does an unavailable Earlier messages button show its reason? → A: A tooltip with the button name and the reason (FR-019, plan.md D8).
 - Q: Does the identity read count the `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, and `EMAIL` environment variables? → A: Yes, in Git's documented order, for a Windows repository only. A WSL repository reads none (FR-036, research.md R11).
+- Q: Are the two changed-result warnings approved? → A: Yes, as written in plan.md `T-changed-signoff` and `T-changed-author` (FR-006, FR-010). Note (2026-12-11): approved by the user 2026-12-11.
 
 ## User Scenarios & Testing *(mandatory)*
 

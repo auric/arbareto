@@ -74,11 +74,15 @@
 
 - [ ] T020 [P] [US1] Write failing Git tests in `tests/git/commit-earlier-messages.test.ts`: two authors; case-only email difference; duplicate texts; 31 own messages; 501 commits; a NUL message (built with `hash-object -w --literally`) shows the text that `git log` prints; a 64 KiB + 1 message and a message that does not convert to UTF-8 are counted in `excluded`; the 4 MiB bound with `partial`; unborn; missing identity; a broken field count gives `UNKNOWN_FORM`; Cancel ends the process. Oracle: an independent `git log` read and the FR-017 rules in the test. Control mutation: compare emails case-insensitively. Depends on T018.
   - Open (2026-12-11): no test covers the broken field count (`UNKNOWN_FORM`). The other cases pass in run r2, and control c4 turned red.
+  - Doc fix (2026-12-11): read `MALFORMED_GIT_OUTPUT` for `UNKNOWN_FORM` in this task. contracts/operations.md Δ5 and research.md R5 name `MALFORMED_GIT_OUTPUT`. `src/contracts/errors.ts` has no `UNKNOWN_FORM` code.
 - [ ] T021 [US1] Implement `readEarlierMessages` (plan.md D6) in `src/git-service/commit-options.ts`. T020 turns green. Depends on T020.
   - Open (2026-12-11): T020 is open. The `UNKNOWN_FORM` case has no test.
+  - Doc fix (2026-12-11): read `MALFORMED_GIT_OUTPUT` for `UNKNOWN_FORM` in this task (contracts/operations.md Δ5).
 - [ ] T022 [P] [US1] Write failing renderer tests in `tests/contracts/commit-earlier-messages.test.tsx`: each picker state; the data-model §5 insert rule with the confirmation and Cancel focused; amend text replace; unavailable during a fixup; focus back to the editor; the row font class is `font-mono`; the 006 spell check marks a misspelled word in inserted text (FR-034). Control mutation: insert without the confirmation. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
   - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
+  - Written (2026-12-11): the tests exist in `tests/contracts/commit-earlier-messages.test.tsx` with the shared double `tests/contracts/commit-options-fake.tsx`. They are not run. They stay red until T037.
+  - Added (2026-12-11): two tests cover the layout answers of 2026-12-11. Replace in the replace confirmation has the `danger-button` class. The unavailable Earlier messages button has a tooltip with its name and the reason `T-earlier-fixup`. The T034 confirmation test checks the danger style too.
 
 ---
 
@@ -91,6 +95,7 @@
 - [ ] T025 [P] [US2] Write failing renderer tests in `tests/contracts/commit-signoff.test.tsx`: the trailer line from `readCommitIdentity`; `T-signoff-noident` when the committer email is missing; persistence in `arbareto.signoff.v1` per `worktreeKey`; malformed storage reads as empty; the list holds at most 1,000 entries. Control mutation: store the state window-wide. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
   - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
+  - Written (2026-12-11): the tests exist in `tests/contracts/commit-signoff.test.tsx`. They also check `options.signoff` in the review and the commit, and the `T-changed-signoff` text (approved by the user 2026-12-11). They are not run. They stay red until T037.
 
 ---
 
@@ -103,6 +108,7 @@
 - [ ] T028 [P] [US3] Write failing renderer tests in `tests/contracts/commit-author.test.tsx`: prefill from identity; each reason text of plan.md; Commit and Commit and push unavailable while invalid; reset after a started commit in each terminal state; kept after a refusal before the start (FR-002); the committer identity stays shown with an override (FR-011). Control mutation: keep the override after a commit. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
   - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
+  - Written (2026-12-11): the tests exist in `tests/contracts/commit-author.test.tsx`. They also check `options.author` in the review and the commit, and the `T-changed-author` text (approved by the user 2026-12-11). plan.md has no committer text outside the sign-off line, so the FR-011 test reads the committer in that line. They are not run. They stay red until T037.
 
 ---
 
@@ -129,6 +135,7 @@
 - [ ] T034 [P] [US5] Write failing renderer tests in `tests/contracts/commit-template.test.tsx`: auto-insert only under FR-025, at open and after a commit empties the box, never for a local or worktree template; Start from template with the confirmation; the note with path and scope; the unchanged-template reason (FR-027) and its return after an edit back; CRLF to LF; no auto-insert during a merge, a rebase, amend, fixup, or squash. Control mutation: auto-insert into a non-empty box. Depends on T014, T005.
   - Open (2026-12-11): needs T005. The renderer test file does not exist.
   - Unblocked (2026-12-11, late batch): T005 is done; the user approved the local scratch mockup and the U-items (spec.md Clarifications sessions 2026-12-11). The renderer test file does not exist yet.
+  - Written (2026-12-11): the tests exist in `tests/contracts/commit-template.test.tsx`. They are not run. They stay red until T037.
 
 ---
 
@@ -150,6 +157,7 @@
   - Dependency note (2026-12-11, late batch, analyze): T037 also depends on T016. The renderer calls the four reads through the `src/frontend/bridge.ts` methods that T016 adds.
 - [ ] T038 Add the new test files to `tests/groups.json` and run `bun run test:contracts` and `bun run test:git`. Depends on T037, T031.
   - Open (2026-12-11): the new test files are not in `tests/groups.json`. The batch test queue ran single files, not `test:contracts` and `test:git`.
+  - Update (2026-12-11): the four renderer test files of T022, T025, T028, and T034 are in `tests/groups.json` ("parallel"). The earlier 020 contract and Git test files are in it already. The `test:contracts` and `test:git` runs are still open.
 
 ---
 

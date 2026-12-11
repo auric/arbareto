@@ -163,7 +163,7 @@ research.md R10. Keyed by `worktreeKey`. Read at workspace open. Written on each
 
 All texts are ASD-STE100. `{x}` is a value.
 
-User decision 2026-12-11 (late batch): the user approved the local scratch mockup, boards M1 to M6, with the texts the boards show. The boards show every row below except `T-changed-signoff` and `T-changed-author`. Rows tagged "(approved 2026-12-11)" are the new texts of that review. The tag is not part of the text. `T-earlier-loading` and `T-fixup-loading` reuse the existing "Loading…" (`REVIEW_PENDING`, `src/frontend/history/commit-texts.ts`); `T-fixup-loading` shows on both History items during the FR-015 check. `T-template-fixup` reuses `T-earlier-fixup` as the Start from template reason during a fixup.
+User decision 2026-12-11 (late batch): the user approved the local scratch mockup, boards M1 to M6, with the texts the boards show. The boards show every row below except `T-changed-signoff` and `T-changed-author`. Rows tagged "(approved 2026-12-11)" are the new texts of that review. The tag is not part of the text. User decision 2026-12-11: the user approved `T-changed-signoff` and `T-changed-author` as written. The tag "(approved by the user 2026-12-11)" is not part of the text. `T-earlier-loading` and `T-fixup-loading` reuse the existing "Loading…" (`REVIEW_PENDING`, `src/frontend/history/commit-texts.ts`); `T-fixup-loading` shows on both History items during the FR-015 check. `T-template-fixup` reuses `T-earlier-fixup` as the Start from template reason during a fixup.
 
 | ID | Text |
 |---|---|
@@ -219,8 +219,8 @@ User decision 2026-12-11 (late batch): the user approved the local scratch mocku
 | T-replace-confirm | Replace |
 | T-amend-push-held | Commit and push cannot push an amend of a pushed commit. Select Commit, then use Force push with lease. |
 | T-amend-push-unknown | Arbareto cannot check whether the upstream has this commit. Select Commit, then push. |
-| T-changed-signoff | The new commit has no Signed-off-by trailer for {name} <{email}>. The result differs from the request. |
-| T-changed-author | The new commit has the author {actual}, not {expected}. The result differs from the request. |
+| T-changed-signoff | The new commit has no Signed-off-by trailer for {name} <{email}>. The result differs from the request. (approved by the user 2026-12-11) |
+| T-changed-author | The new commit has the author {actual}, not {expected}. The result differs from the request. (approved by the user 2026-12-11) |
 
 ## Mockup boards (batched user review)
 

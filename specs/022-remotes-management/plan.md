@@ -149,7 +149,7 @@ specs/022-remotes-management/
 ### Source Code (repository root)
 
 ```text
-src/contracts/          envelope.ts (operations), limits.ts (D6), errors.ts (codes)
+src/contracts/          envelope.ts (listRemotes, workbench and sync actions), limits.ts (D6), errors.ts (codes)
 src/git-service/        remotes.ts (new: list, change), remotes-prune.ts (new), remotes-commands.ts (new: argument arrays)
 src/frontend/settings/  RemotesPage.tsx (new), SettingsView.tsx (page entry)
 src/frontend/refs/      ReferencesSidebar.tsx (menus)

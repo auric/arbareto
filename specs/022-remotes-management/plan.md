@@ -22,7 +22,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 
 **Project Type**: Desktop app (Tauri shell, Bun Git service, React frontend).
 
-**Performance Goals**: spec SC-008. Budgets approved by the user 2026-12-11.
+**Performance Goals**: spec SC-008. Budgets approved by the user 2026-12-11. Decision 2026-12-11 (main session): the constitution VII budgets are in "Budgets".
 
 **Constraints**: No heuristics. No raw URL outside the service. No network for Add and Change URL.
 
@@ -38,7 +38,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 | IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
 | V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check, and workbench trust for Rename, Remove, and the Prune apply step (R6). Names and URLs render as plain text. |
 | VI. Platform Evidence | Pass | Packaged tasks T025 to T030. WSL tasks T031, T032. |
-| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). |
+| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B10 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). |
 | VIII. Locked Dependencies | Pass | No dependency change. |
 | IX. One Process | Pass | Spec Kit artifacts only. |
 
@@ -47,15 +47,15 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 ## Decisions
 
 - **D1 Read model**: One `config list -z` read plus `git remote` plus one `for-each-ref`. Reuse the `trust.ts` entry parser and the `commands.ts` read. No `git remote -v` (research.md R1).
-- **D2 Placement**: Settings view page "Remotes" below the repository Git settings pages. Actions apply at once; they are not pending Settings changes. The sidebar opens the same page. Mockup board decides the final layout (T002).
+- **D2 Placement**: Settings view page "Remotes" below the repository Git settings pages. Actions apply at once; they are not pending Settings changes. The sidebar opens the same page. Mockup board decides the final layout (T002). Note (2026-12-11): D10 sets the layout.
 - **D3 Stale check**: The snapshot token of data-model §3. The service compares it immediately before each command. Prune uses the stronger `update-ref` lease, so the Prune check carries no token.
-- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again.
-- **D5 Credentials**: Refuse passwords in URLs (spec FR-011). Product question Q1.
+- **D4 Helper URLs**: Add and Change URL accept a remote helper URL, and the review names `git-remote-<name>`. Product question Q2 asks the user whether a trusted repository should ask again. Note (2026-12-11): the user approved Q2 (keep), see "Product questions for the user".
+- **D5 Credentials**: Refuse passwords in URLs (spec FR-011). Product question Q1. Note (2026-12-11): the user approved Q1 (refuse).
 - **D6 Bounds**: `MAX_REMOTES` 256, `PRUNE_CANDIDATES` 5,000, URL 8,192 bytes, output per 001 bounds. New constants in `src/contracts/limits.ts`.
 - **D7 Prune**: Porcelain dry run, then one `update-ref --stdin -z` transaction (research.md R4). `--no-prune-tags`. Refuse outside `refs/remotes/`.
 - **D8 Key files**: Move or delete entries after a confirmed Git success (research.md R7).
 - **D9 Earlier specs**: 003 and 004 texts change only in the doc pass T040.
-- **D10 Row actions** (user decision 2026-12-11, mockup board Remotes-List): The page has a toolbar for the selected remote: "Add remote", "Change URL…", "Set push URL…", "Rename…", "Prune…", "Remove…", and the icon button "More actions". "More actions" opens the row menu: "Change URL…", "Set push URL…", "Clear push URL", the default push remote action, "Rename…", "Prune…", and "Remove…". The same menu is the row context menu; Shift+F10 and the Menu key open it (FR-026). This decision closes the open layout part of D2.
+- **D10 Row actions** (user decision 2026-12-11, mockup board Remotes-List): The page has a toolbar for the selected remote: "Add remote", "Change URL…", "Set push URL…", "Rename…", "Prune…", "Remove…", and the icon button "More actions". "More actions" opens the row menu: "Change URL…", "Set push URL…", "Clear push URL", the default push remote action, "Rename…", "Prune…", and "Remove…". The same menu is the row context menu; Shift+F10 and the Menu key open it (FR-026). This decision closes the open layout part of D2. Decision 2026-12-11 (main session): the remotes list has one Tab stop, and the page toolbar has one (FR-026).
 - **D11 Sidebar names** (user decision 2026-12-11): The References sidebar never splits a remote name at "/". It splits only the branch names below a remote (FR-025).
 - **D12 Prune on a read-only remote** (user decision 2026-12-11, mockup board Remotes-Sidebar): Prune… is available on a read-only remote, for example a remote from the global configuration. Prune deletes remote-tracking branches and changes no configuration (FR-004, FR-018).
 - **D13 Clear push URL** (user decision 2026-12-11): When the remote has no push URL, "Clear push URL" shows as unavailable with the reason "no push URL". Keyboard users can find the action and its reason (FR-007, FR-026).
@@ -66,7 +66,7 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **Q1**: Refuse a password in a URL (default), or store it as Git does? Recommended: refuse. Git itself warns about it (`transfer.credentialsInUrl`).
 - **Q2**: A new remote helper URL in a trusted repository runs at the next fetch without a new trust prompt (004 FR-071). Keep that (default), or ask again? Recommended: keep; the review names the program.
 - **Q3**: Placement as a Settings page (default) or a separate docked panel? Recommended: Settings page; the mockup review decides.
-- User decision 2026-12-11: approved as stated: Q1 (refuse), Q2 (keep), Q3 (Settings page). The mockup review (T002) still decides the final layout.
+- User decision 2026-12-11: approved as stated: Q1 (refuse), Q2 (keep), Q3 (Settings page). The mockup review (T002) still decides the final layout. Note (2026-12-11): the mockup approval below and D10 set the layout.
 - User decision 2026-12-11: approved as stated: the spec SC-008 budgets.
 - User decision 2026-12-11: the user approved the mockup (local scratch mockup `022-remotes.html`, five boards) as recommended. The approval includes each text with the mark "TEXT NEEDS APPROVAL", exactly as drawn, and the five review answers (D10 to D13, and the close-prompt names in "Visible texts"). The T002 mockup review is done.
 
@@ -139,6 +139,29 @@ Wording open (2026-12-11): the mockup marks these texts but draws no wording. Th
 - Row: editable, read-only with reason, current form open (one inline form per page), action running (spinner and accessible "Changing <name>…"), refused (inline reason under the row).
 - Prune: checking, empty, confirmation, applying, done, stale, refused, failed, cancelled.
 - Remove: confirmation, running, done (row goes, status bar text "Removed remote <name>."), refused, failed.
+
+## Budgets
+
+Decision 2026-12-11 (main session, technical default under the user's delegation, constitution VII). Feature 003 takes the 001 rows the same way (003 plan.md row VII, 003 tasks.md T076). These budgets are fixed before T025 runs.
+
+Packaged Windows build on the reference host. B5 to B10 apply during each SC-008 workload: the page open with 20 remotes and 10,000 remote-tracking branches, Add, Change URL, the default push remote, Rename, and the Prune check. "001 row" means the row of that name in 001 plan.md "Measurements and budgets".
+
+| ID | Measure | Budget |
+|---|---|---|
+| B1 | Page open, warm | at most 200 ms (SC-008) |
+| B2 | Add, Change URL, default push remote, warm | at most 300 ms (SC-008) |
+| B3 | Cold run of B1 and B2 | at most 2 times the warm budget |
+| B4 | Rename, Prune check | recorded only (SC-008) |
+| B5 | Input latency | 001 SC-005 and 001 row "Input acknowledgement": p95 at most 100 ms for each action class |
+| B6 | UI stalls | 001 SC-005 and 001 row "UI stalls": no input waits more than 500 ms for its first visible response; no renderer main-thread task runs longer than 500 ms |
+| B7 | Active memory | 001 row "Active memory": peak private bytes of the owned process set at most 1 GiB, short-lived process peaks included |
+| B8 | Idle memory | 001 row "Idle memory": p95 private bytes at most 500 MiB on M and 750 MiB on L |
+| B9 | Idle CPU | 001 row "Idle CPU": mean at most 1% of machine CPU over the 60-second idle interval |
+| B10 | Active CPU | 001 row "Active CPU and package size": CPU-seconds and peak usage are reported; the 001 row sets no threshold |
+
+Open (2026-12-11): SC-008 names no M or L base fixture, so B8 has no selected ceiling. The base fixture needs a decision before T025 runs.
+
+A missed budget stays a failure unless an explicit product trade-off approves a changed target (constitution VII).
 
 ## Mockup needed
 

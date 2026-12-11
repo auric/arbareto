@@ -18,7 +18,7 @@ Each answer is a default chosen by the orchestrator, 2026-12-10, open for the us
 
 Note (2026-12-11): the session 2026-12-11 records the user approval of Q1 to Q3, the SC-008 budgets, the mockup, and plan.md D10 to D13. No record shows an approval of the other answers of this session.
 
-- Q: Where does the Remotes manager live? → A: As the page "Remotes" in the 004 Settings view, in the repository part. The References sidebar "Remotes" group header and each remote row offer "Manage remotes…". Each remote row also offers Prune…, Rename…, and Remove…. Each action applies at once and does not wait for the Settings Save (plan.md D2). Approved by the user 2026-12-11 (plan.md Q3); the mockup review (T002) still decides the final layout.
+- Q: Where does the Remotes manager live? → A: As the page "Remotes" in the 004 Settings view, in the repository part. The References sidebar "Remotes" group header and each remote row offer "Manage remotes…". Each remote row also offers Prune…, Rename…, and Remove…. Each action applies at once and does not wait for the Settings Save (plan.md D2). Approved by the user 2026-12-11 (plan.md Q3); the mockup review (T002) still decides the final layout. Note (2026-12-11): the mockup review is done, and plan.md D10 sets the layout (session 2026-12-11).
 - Q: Does Add remote fetch the new remote? → A: No. Add writes configuration only. The user starts Fetch from the 003 controls. So Add uses no network and runs no remote program (FR-008).
 - Q: Can the user store a password in a URL? → A: No. Add and Change URL refuse a URL whose user information holds a password, with the reason `credentials-in-url`. A user name without a password stays allowed (FR-011). Approved by the user 2026-12-11 (plan.md Q1).
 - Q: How does the preview of Prune work? → A: Arbareto runs Git's own fetch with prune as a dry run, in Git's machine-readable output. It lists each remote-tracking branch that Git would prune. After the confirmation, Arbareto deletes exactly those references in one atomic Git transaction, bound to the shown values (FR-018 to FR-021). `git remote prune --dry-run` prints only human text, so Arbareto does not use it (research.md R4).
@@ -27,7 +27,7 @@ Note (2026-12-11): the session 2026-12-11 records the user approval of Q1 to Q3,
 - Q: How does Rename handle a custom fetch refspec? → A: Git rewrites a fetch refspec only when it holds `:refs/remotes/<old>/`. It reports any other refspec only in human text. So Rename refuses a remote with such another refspec with the reason `custom-fetch-refspec` and offers the terminal command (FR-014, research.md R3).
 - Q: Does the per-remote PuTTY key file need new work? → A: No new setting. Feature 003 FR-035 already stores one key file for each repository and remote. This feature shows it on the remote row and keeps it correct on Rename and Remove (FR-024).
 - Q: Does a merge, rebase, cherry-pick, or revert in progress block the actions? → A: Yes. The actions follow the 003 change of 001 FR-016 and refuse with `OPERATION_IN_PROGRESS`. The list stays available.
-- Q: Which budgets apply? → A: The budgets of SC-008, proposed by the orchestrator. The packaged baseline run confirms them before code review. Budgets approved by the user 2026-12-11.
+- Q: Which budgets apply? → A: The budgets of SC-008, proposed by the orchestrator. The packaged baseline run confirms them before code review. Budgets approved by the user 2026-12-11. Note (2026-12-11): Decision 2026-12-11 in session 2026-12-11 adds the constitution VII budgets (plan.md "Budgets").
 
 ### Session 2026-12-11
 
@@ -41,6 +41,8 @@ The user reviewed the batched decision pack (local scratch). The mockup boards (
 - User decision 2026-12-11: Q: Can Prune run on a read-only remote, for example a global one? → A: Yes. Prune deletes remote-tracking branches and changes no configuration (plan.md D12, FR-004, FR-018).
 - User decision 2026-12-11: Q: How does Clear push URL show when the remote has no push URL? → A: Unavailable, with its reason, so keyboard users find out why (plan.md D13, FR-007).
 - User decision 2026-12-11: Q: Which close-prompt names apply? → A: "Change remote" (`remote-change`), "Prune branches" (`remote-prune`), and "Prune" (`prune-check`). Commit 34162862 put them in `src-tauri/src/close.rs` (FR-013).
+- Decision 2026-12-11 (main session, technical default under the user's delegation): Q: Which budgets apply to input latency, UI stalls, CPU, and memory (constitution VII)? → A: Input latency and UI stalls use the 001 SC-005 targets. CPU and process-tree memory use the 001 CPU and memory rows as budgets, as feature 003 does. A cold run gets at most 2 times the warm budget (SC-008, plan.md "Budgets").
+- Decision 2026-12-11 (main session, technical default under the user's delegation): Q: How many Tab stops does the page have, now that D10 adds a toolbar? → A: Two. The remotes list has one Tab stop, and the page toolbar has one (FR-026, plan.md D10).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,7 +78,7 @@ A developer adds the remote `upstream` for a fork, then changes the URL of `orig
 
 1. **Given** the Add remote form with name `upstream` and a URL. **When** I select Add. **Then** Git adds the remote, no network access happens, and the list shows the new row.
 2. **Given** a name that exists. **When** I select Add. **Then** the form states "A remote with this name exists." and nothing changes.
-3. **Given** a URL with `user:password@`. **When** I select Add or Save URL. **Then** the form states "Remove the password from the URL. Arbareto does not store passwords in Git configuration." and nothing changes.
+3. **Given** a URL with `user:password@`. **When** I select Add or Save URL. **Then** the form states "Remove the password from the URL. Arbareto does not store passwords in Git configuration." and nothing changes. Note (2026-12-11): the approved button of the Change URL form is "Change URL", not "Save URL" (plan.md "Visible texts").
 4. **Given** a stored URL with user information. **When** I select Change URL. **Then** the field is empty and states "The stored URL holds sign-in data. Arbareto does not show it. Enter the full new URL.".
 5. **Given** a remote changed outside Arbareto after the page read it. **When** I save a change. **Then** Arbareto refuses with "The remote changed outside Arbareto. Review the new values." and reads the list again.
 6. **Given** a remote with a push URL. **When** I select Clear push URL. **Then** Git removes `remote.<name>.pushurl`, and push uses the fetch URL again.
@@ -142,7 +144,7 @@ A developer sees many remote-tracking branches whose remote branches were delete
 - A remote is listed by `git remote` but has no configuration section (legacy `.git/remotes` or `.git/branches`). Its row is read-only with `legacy-remote`. Note (2026-12-11): on Git 2.56, `git remote` lists no such remote, so the list omits it. `legacy-remote` stays for a Git that lists one (research.md R8).
 - `url.<base>.insteadOf` or `pushInsteadOf` entries exist. The row states that Git can rewrite the URL and shows the number of such entries. Arbareto does not compute the rewrite.
 - The repository has more remotes than the documented bound. The page shows the bound and the count and offers no edit.
-- The prune preview lists more references than the documented bound. Prune refuses and offers the terminal command `git remote prune <name>`.
+- The prune preview lists more references than the documented bound. Prune refuses and offers the terminal command `git remote prune <name>`. Note (2026-12-11): the approved command text is `git remote prune -- <remote>` (plan.md "Visible texts").
 - The check of Prune fails, stalls, or is cancelled. 003 FR-003 and FR-004 apply. Nothing is deleted.
 - A WSL repository. Every action runs through the distro's Git. The PuTTY key file is not shown, as 003 FR-032 states.
 - The remote is the upstream of the current branch. Remove names the current branch in the confirmation.
@@ -213,7 +215,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 #### Sidebar and keyboard
 
 - **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page. Note (user decision 2026-12-11): the sidebar MUST NOT split a remote name at "/". It splits only the branch names below a remote (plan.md D11).
-- **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10).
+- **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10). Decision 2026-12-11 (main session): the page MUST have two Tab stops: one for the remotes list and one for the page toolbar. This replaces "one Tab stop" above.
 
 ### Key Entities
 
@@ -232,7 +234,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - **SC-005**: A Prune whose candidate moved after the check deletes no reference, in 100% of the runs.
 - **SC-006**: Add and Change URL make no network connection. A test with an unreachable URL and no network access passes.
 - **SC-007**: Every action and both confirmations work from the keyboard alone. The packaged UIA run verifies first focus on Cancel for Remove and Prune.
-- **SC-008**: Packaged reference host, warm: the Remotes page shows 20 remotes and 10,000 remote-tracking branches within 200 ms. Add, Change URL, and the default push remote finish within 300 ms. Cold runs have twice the warm budget. Rename and the Prune check are recorded only, because they depend on reference count and network. Budgets approved by the user 2026-12-11.
+- **SC-008**: Packaged reference host, warm: the Remotes page shows 20 remotes and 10,000 remote-tracking branches within 200 ms. Add, Change URL, and the default push remote finish within 300 ms. Cold runs have twice the warm budget. Rename and the Prune check are recorded only, because they depend on reference count and network. Budgets approved by the user 2026-12-11. Decision 2026-12-11 (main session, constitution VII): each SC-008 workload also measures input latency, UI stalls, CPU, and process-tree memory. Input latency and UI stalls MUST meet the 001 SC-005 targets. CPU and process-tree memory MUST meet the 001 CPU and memory rows. A cold run gets at most 2 times the warm budget. plan.md "Budgets" lists each value.
 
 ## Assumptions
 

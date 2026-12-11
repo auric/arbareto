@@ -56,7 +56,7 @@ Each entry gives the decision, the authoritative Git signal, and the rejected al
 - **Namespace guard**: A fetch refspec can write outside `refs/remotes/`, for example a mirror refspec `+refs/*:refs/*`. Its prune can delete local branches. gitglossary(7) defines `refs/remotes/` as the remote-tracking namespace. So any candidate outside it refuses the whole action (`prune-outside-remote-tracking`).
 - **Rejected**: `git remote prune --dry-run`. It prints " * [would prune] o2/b2", translated human text. `git remote prune` without a preview deletes what it finds, so the confirmed list and the deleted set can differ. A plain `git fetch --prune` also updates other references, which the user did not confirm.
 - **Hooks**: `update-ref` runs the `reference-transaction` hook. 003 FR-009 and the 004 trust rules already cover that hook.
-- **Bound**: 5,000 candidates (plan.md D6). Above it, refuse with `prune-too-many` and offer `git remote prune <name>` as a copyable command.
+- **Bound**: 5,000 candidates (plan.md D6). Above it, refuse with `prune-too-many` and offer `git remote prune <name>` as a copyable command. Note (2026-12-11): the approved command text is `git remote prune -- <remote>` (plan.md "Visible texts").
 
 ## R5. Credentials in URLs
 

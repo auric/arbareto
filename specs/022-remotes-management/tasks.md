@@ -42,17 +42,20 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): the mockup boards do not exist.
   - Done (2026-12-11): the five boards exist in the local scratch mockup `022-remotes.html`, with sample data marked as sample. The user approved them (T002).
 - [x] T002 [WP1, user] Batched user review of T001 together with the other 016 to 024 boards. Record the decisions and the answers to plan.md Q1 to Q3 in spec.md Clarifications and plan.md. Run `/speckit-analyze` after any tasks.md edit. Gate for T003 to T024.
-  - Open (2026-12-11): needs the user review. The service code of T003 to T018 exists before this gate.
-  - Decided (2026-12-11): the user approved Q1 to Q3 and the SC-008 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T001 mockup review is still open.
+  - Open (2026-12-11): needs the user review. The service code of T003 to T018 exists before this gate. Note (2026-12-11): the Done line below closes this.
+  - Decided (2026-12-11): the user approved Q1 to Q3 and the SC-008 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T001 mockup review is still open. Note (2026-12-11): the Done line below closes the mockup review.
   - Done (2026-12-11): the user approved the T001 mockup as recommended, with each marked text exactly as drawn and the five review answers. spec.md Clarifications session 2026-12-11 and plan.md D10 to D13 and "Visible texts" record it. Seven marked texts have no drawn wording; plan.md "Wording open" lists them for T019 to T022. `/speckit-analyze` did not run after this edit.
   - Note (2026-12-11): `/speckit-analyze` ran after this edit: 1 CRITICAL, 6 HIGH, 9 MEDIUM, 4 LOW. The document fixes are in spec.md, plan.md, tasks.md, and checklists/requirements.md. The CRITICAL finding and two HIGH findings need a user decision.
+  - Note (2026-12-11): Decision 2026-12-11 (main session) closes the CRITICAL finding (plan.md "Budgets") and the FR-026 Tab stop finding (two Tab stops). The FR-006 finding still waits for the user.
 
 ## Phase 2: Contracts (WP2)
 
 - [ ] T003 [P] [WP2, implementer] Write failing contract tests in `tests/contracts/remotes-contract.test.ts` for `listRemotes`, `remote-change`, `prune-check`, and `remote-prune`: payload bounds, `RemoteUrl` refuses NUL, CR, and LF, the change kinds, no raw URL field in any result, and the refusal codes of data-model §5. Control mutation: allow LF in `RemoteUrl`. FR-003, FR-007, FR-011.
   - Open (2026-12-11): the task names the control "allow LF in `RemoteUrl`", but the queue ran control c1 (the NUL, CR, LF rule in place of the control-character rule), as the test file header states. c1 turned red. The cases pass in run r1 (1,032 pass, 0 fail), and `ORIGIN` lines name the checkout under test.
+  - Note (2026-12-11): the control that ran is c1: "restore the NUL, CR, LF rule in `RemoteUrl` in place of the Cc rule. The TAB, ESC, and C1 cases then turn red." (header of `tests/contracts/remotes-contract.test.ts`). This replaces the control text of the task line.
 - [ ] T004 [P] [WP2, implementer] Add `MAX_REMOTES`, `PRUNE_CANDIDATES`, and `REMOTE_URL_BYTES` to `src/contracts/limits.ts` and the refusal codes to `src/contracts/errors.ts` (plan.md D6). Depends on T003.
   - Open (2026-12-11): T003 is open. The limits and the refusal codes are in the commit.
+  - Note (2026-12-11): T004 depends on T003, so the [P] mark does not apply. T004 runs after T003.
 - [ ] T005 [WP2, implementer] Add the read operation `listRemotes`, the workbench actions `remote-change` and `remote-prune`, and the 003 sync action `prune-check` to `src/contracts/envelope.ts` (contracts/operations.md), export the schemas, and make T003 pass. Run the schema check. Depends on T003, T004.
   - Open (2026-12-11): T003 is open. The batch test queue ran no schema check (`bun run export:schemas --check`).
 - [ ] T006 [WP2, implementer, Local: Rust] Check whether the Tauri shell lists operations or mutations. Add the new names only where it does. Record "no change" with the file evidence otherwise. Depends on T005.
@@ -101,6 +104,7 @@ description: "Task list for the Remotes Management feature"
 - [ ] T019 [P] [US1] [WP5, frontend-implementer] Write failing DOM tests for `RemotesPage`: every plan.md page and row state and text, one Tab stop with roving focus, non-color status, read-only reasons, and no raw URL in the DOM. Control mutation: render the unredacted value of a test bridge. FR-001 to FR-006, FR-026.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover plan.md D10 (toolbar and "More actions" menu), D12 (Prune… on a read-only remote), and D13 (unavailable "Clear push URL" with its reason). Open: the busy reason and the read error heading have no approved wording (plan.md "Wording open").
+  - Decision 2026-12-11 (main session): the tests assert two Tab stops: one for the remotes list and one for the page toolbar (FR-026, plan.md D10). This replaces "one Tab stop" in the task line.
 - [ ] T020 [US1] [WP5, frontend-implementer] Implement `src/frontend/settings/RemotesPage.tsx` and its page entry in `SettingsView.tsx`. Depends on T008, T019.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T008 and T019, and the wording of the busy reason and the read error heading (plan.md "Wording open").
@@ -121,6 +125,7 @@ description: "Task list for the Remotes Management feature"
 
 - [ ] T025 [WP6, scout, Local: package] Measure the SC-008 baseline on the packaged reference host before the code review. Record the budget confirmation or the proposed change in plan.md. SC-008.
   - Open (2026-12-11): needs a packaged run.
+  - Note (2026-12-11): T025 does not run before plan.md "Budgets" is fixed (Decision 2026-12-11). The base fixture of B8 is still open.
 - [ ] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
   - Open (2026-12-11): needs a packaged run.
 - [ ] T027 [WP6, scout, Local: package] Packaged redaction run: after list, Add refusal, Change URL, and a failed Prune check against `https://user:secret@example.invalid/r.git`, search the WebView2 accessible tree, the service log, and the diagnostics bundle for `secret`. Expect no hit. Control mutation: log the raw argument array. FR-003, SC-002.
@@ -129,6 +134,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
 - [ ] T029 [WP6, scout, Local: package] Packaged perf run of SC-008 in `tests/windows/remotes-perf.test.ts`, warm and cold. Record Rename and Prune check times only. SC-008.
   - Open (2026-12-11): needs a packaged run.
+  - Decision 2026-12-11 (main session): the run also measures input latency, UI stalls, CPU, and process-tree memory during each workload against plan.md "Budgets" B5 to B10. A cold run gets at most 2 times the warm budget (B3).
 - [ ] T030 [WP6, scout, Local: package] Packaged IME evidence for the Name, URL, and New name inputs under the full editable-target rule of constitution VI. FR-026.
   - Open (2026-12-11): needs a packaged run.
 
@@ -166,11 +172,13 @@ description: "Task list for the Remotes Management feature"
 - Service order: T005 → T008 → T011 → T013 → T014. T005 → T016 → T018.
 - Frontend order: T020 → T022 → T024.
 - Packaged and WSL tasks wait for T024. T025 runs before T033.
+- Note (2026-12-11): plan.md "Budgets" is fixed before T025 runs.
+- Note (2026-12-11): T004 depends on T003.
 - T040 waits for T033.
 
 ## Parallel examples
 
-- T003 and T004 in Phase 2.
+- T003 and T004 in Phase 2. Note (2026-12-11): not parallel, because T004 depends on T003.
 - T019, T021, and T023 as test-only work in Phase 7.
 - T037 and T038 in Phase 10.
 

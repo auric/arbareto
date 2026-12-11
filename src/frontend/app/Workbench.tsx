@@ -43,7 +43,7 @@ import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
 import { HistoryList, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
-import { createShortcutHandler, filterTarget, isEditable, nextSection, type Panel, type Section } from "../keyboard/shortcuts";
+import { createShortcutHandler, filterTarget, findInFilesTarget, isEditable, nextSection, type Panel, type Section } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import {
   chooseProfile,
@@ -117,6 +117,8 @@ import { useBranchActions } from "../branches/BranchActions";
 import { useCommitActions } from "../history/CommitActions";
 import { CommitView } from "../views/CommitView";
 import { HistoryView as HistoryFrame, HistoryListSlot } from "../views/HistoryView";
+import { WorkingFilePane } from "../history/SearchView";
+import { createFileSearch, type SearchScope } from "../state/file-search";
 import { shortRef } from "../refs/ReferencesSidebar";
 
 // plan.md "Chosen layout: one view", "Chosen layout, sizes, and DPI", "Dock region", "Keyboard and focus", and "Required visible states".
@@ -127,6 +129,8 @@ export type WorkbenchBridge = RequestBridge &
   Pick<
     Bridge,
     | "chooseRepository"
+    | "searchFiles"
+    | "readWorkingFile"
     | "readTrust"
     | "approveTrust"
     | "revokeTrust"
@@ -903,7 +907,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (response.state === "canceled" && response.operationId !== undefined && response.operationId === canceledStart.current) setNotice(WSL_START_CANCELED_TEXT);
     return response;
   };
-  const [{ requests, historyView, store, inspection, stashInspections, ignore }] = useState(() => {
+  const [{ requests, historyView, store, inspection, stashInspections, ignore, fileSearch }] = useState(() => {
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -974,7 +978,18 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       onOperation: (op) => reportOperation.current(op),
       ended: (response) => store.ended("runWorkbench", response),
     });
-    return { requests, historyView: view, store, inspection, stashInspections, ignore };
+    // Feature 026 data-model §7: the search view of the open repository.
+    const fileSearch = createFileSearch(
+      {
+        searchFiles: (target, payload, onProgress) => bridge.searchFiles(target, payload, onProgress),
+        readWorkingFile: (target, payload, onProgress) => bridge.readWorkingFile(target, payload, onProgress),
+        cancel: (payload) => bridge.cancel(payload),
+      },
+      () => requests.target()!,
+      requests.readsSettled,
+      () => view.getState().view?.viewId ?? null,
+    );
+    return { requests, historyView: view, store, inspection, stashInspections, ignore, fileSearch };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -1005,6 +1020,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     return file?.state === "loaded" && file.result.patch !== null;
   };
   const lineOid = useSyncExternalStore(inspection.subscribe, inspection.lineCommit, inspection.lineCommit);
+  const searchOpen = useSyncExternalStore(fileSearch.subscribe, () => fileSearch.getState().open, () => fileSearch.getState().open);
+  const workingFileShown = useSyncExternalStore(fileSearch.subscribe, () => fileSearch.getState().working !== null, () => fileSearch.getState().working !== null);
+  // Feature 026 spec FR-003: the selected commit, or the working tree for the Working directory and Index rows.
+  const searchScope: SearchScope | null =
+    historyState.selection === null || historyState.view === null ? null
+    : historyState.selection.id === WORKING_ROW || historyState.selection.id === INDEX_ROW ? { kind: "workingTree" }
+    : { kind: "commit", viewId: historyState.view.viewId, oid: historyState.selection.id };
   // @pierre/diffs 1.5.1 WorkerPoolContext.js: the providers share one worker pool, and the last provider that unmounts ends it.
   // From the first diff of either view on, one hidden provider keeps the pool for the session.
   const historyPatch = useSyncExternalStore(inspection.subscribe, historyPatchShown, historyPatchShown);
@@ -1322,6 +1344,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     // A service session also passes here: `requests.serviceSession` clears the repository first (requests.ts `serviceSession`).
     setDeclined(null);
     inspection.reset();
+    fileSearch.reset();
     for (const stashInspection of Object.values(stashInspections)) stashInspection.reset();
     ignore.reset();
   }, [repositoryId]);
@@ -1606,6 +1629,18 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     focusReturn.current = back;
     store.setView(viewKey, "commit");
   }
+  // Feature 026 plan.md D7a: Ctrl+Shift+F and the two "Find in files…" items open the search view. It replaces an open blame view.
+  function openFind(scope: SearchScope | null) {
+    if (scope === null) return;
+    blameReturn.current = null;
+    inspection.closeBlame();
+    fileSearch.open(scope);
+    store.setView(viewKey, "history");
+  }
+  const findSelected = useRef(() => {});
+  findSelected.current = () => openFind(searchScope);
+  const searchField = () => sections.current?.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]');
+
   // The History list slot moves focus in its own effect, so this parent effect runs after it.
   useEffect(() => {
     const back = focusReturn.current;
@@ -1636,13 +1671,24 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         const target = filterTarget(live.current.view, document.activeElement);
         // Feature 005 plan.md D15: the blame view hides the History list, so its filter takes no focus then.
         if (target === "history" || target === "historyFiles") {
-          if (!inspection.getState().blame) (target === "historyFiles" ? historyFilesRef : filterRef).current?.focus();
+          // Feature 026 plan.md D7a: while the search view shows, Ctrl+F focuses its text field.
+          if (inspection.getState().blame) return;
+          if (target === "history" && fileSearch.getState().open) searchField()?.focus();
+          else (target === "historyFiles" ? historyFilesRef : filterRef).current?.focus();
         }
         else if (target === "files") filesFilterRef.current?.focus();
         else sections.current?.querySelector<HTMLElement>('[data-view="settings"] input[aria-label="Find a setting"]')?.focus();
       }
       else if (action.type === "match") {
-        if (!inspection.getState().blame) void historyView.match(action.direction);
+        // Feature 026 plan.md D7a: while the search view shows, F3 and Shift+F3 move between its match rows.
+        if (inspection.getState().blame) return;
+        if (live.current.view === "history" && fileSearch.getState().open) fileSearch.step(action.direction);
+        else void historyView.match(action.direction);
+      }
+      else if (action.type === "findInFiles") {
+        const target = findInFilesTarget(document.activeElement);
+        if (target === "field") searchField()?.focus();
+        else if (target === "open") findSelected.current();
       }
       else if (action.type === "sync") runSync.current(action.control);
       else if (action.type === "toggleScope" && live.current.repository !== null) void historyView.setScope(historyView.getState().scope === "current" ? "all" : "current");
@@ -1913,6 +1959,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     workbench: store,
     branches,
     stashGroup: stashActions.historyGroup,
+    findInFiles: (oid) => {
+      const viewId = historyView.getState().view?.viewId;
+      if (viewId !== undefined) openFind({ kind: "commit", viewId, oid });
+    },
   });
   // Feature 004 WP21 (spec FR-049 to FR-057): the worktree button, the sidebar Worktrees group, and the Add worktree panel.
   const worktrees = useWorktreeActions({
@@ -2171,6 +2221,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const docked = integrateDocked || stashDocked || worktrees.addPanel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
+  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. Task T033 keeps this stand-in until the 014 content renderer exists.
+  const workingPane = searchOpen && workingFileShown && !blameOpen && !inCommitView && pushPanel === null;
   const dock = (
     <DockRegion
       panel={
@@ -2209,9 +2261,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       }
     >
       {inCommitView ? null : pushPanel}
-      {inCommitView || panel !== "commit" || pushPanel !== null || blameOpen || stashDetailsShown ? null : <WorkingSummary working={working} staged={staged} conflicted={conflictCount} onOpen={openCommitView} onResolve={resolveConflicts} />}
+      {inCommitView || panel !== "commit" || pushPanel !== null || blameOpen || stashDetailsShown || workingPane ? null : <WorkingSummary working={working} staged={staged} conflicted={conflictCount} onOpen={openCommitView} onResolve={resolveConflicts} />}
       {/* Feature 005 plan.md D15 "Blame view": the dock shows the commit details of the selected blame line. */}
-      {blameOpen ? (
+      {workingPane ? (
+        <div data-section="commitDetails" tabIndex={-1} className="flex h-full min-h-0 flex-col">
+          <WorkingFilePane search={fileSearch} />
+        </div>
+      ) : blameOpen ? (
         lineOid === null || pushPanel !== null ? null : (
           <div data-section="commitDetails" tabIndex={-1} className="h-full min-h-0">
             <ViewCommitDetails view={historyView} oid={lineOid} />
@@ -2259,6 +2315,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 onTrust={() => approveTrust("read")}
                 submodules={view === "history" ? submoduleReader : undefined}
                 revert={historyRevert}
+                onFindInFiles={historyState.view === null ? undefined : () => openFind({ kind: "commit", viewId: historyState.view!.viewId, oid: kept })}
                 onBlame={(request) => {
                   blameReturn.current = null;
                   inspection.openBlame(request);
@@ -2268,7 +2325,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           />
         </div>
       ) : null}
-      {panel === null && pushPanel === null && !blameOpen && !stashDetailsShown ? <p className="p-2 text-muted-text">{DOCK_HINT}</p> : null}
+      {panel === null && pushPanel === null && !blameOpen && !stashDetailsShown && !workingPane ? <p className="p-2 text-muted-text">{DOCK_HINT}</p> : null}
     </DockRegion>
   );
 
@@ -2364,7 +2421,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {null}
         <div className="flex min-h-0 flex-1 flex-col">
           <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
-            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack}>
+            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope}>
               <HistoryView {...pane} />
             </HistoryListSlot>
           </section>
@@ -2391,7 +2448,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onKeyDown={onHistoryKey}
             onDoubleClick={onHistoryDoubleClick}
           >
-            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack}>
+            <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack} fileSearch={fileSearch} current={searchScope}>
               <HistoryView {...pane} />
             </HistoryListSlot>
           </section>

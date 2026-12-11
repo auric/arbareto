@@ -56,6 +56,8 @@ const labels = () => shownItems().map(([label]) => label);
 const select = async (label: string) => clickWith(menuItems().find((i) => i.textContent?.startsWith(label))!);
 const closeMenu = async () => key(menu()!, "Escape");
 
+// Feature 026 spec FR-002.
+const FIND = "Find in files…";
 const DESTRUCTIVE_ONE = ["Revert this commit's change…", "Cherry-pick this commit's change…", "Reset file to the version before this commit…", "Reset file to the version in this commit…"];
 
 describe("the row menu (spec FR-022, FR-046)", () => {
@@ -63,16 +65,16 @@ describe("the row menu (spec FR-022, FR-046)", () => {
     await mounted();
     await rightClick(row("a.txt"));
     expect(menu()).not.toBeNull();
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
-    expect(shownItems().map(([, k]) => k)).toEqual(["", "R", "S", "Shift+R", "Shift+S"]);
-    // Two groups: the Copy path group and the destructive group.
+    expect(labels()).toEqual(["Copy path", FIND, ...DESTRUCTIVE_ONE]);
+    expect(shownItems().map(([, k]) => k)).toEqual(["", "Control+Shift+F", "R", "S", "Shift+R", "Shift+S"]);
+    // Two groups: the Copy path group with the 026 "Find in files…" item (the 013 group 2 slot), and the destructive group.
     expect(menu()!.querySelectorAll('[role="group"]')).toHaveLength(2);
     await closeMenu();
     await key(row("a.txt"), "F10", { shiftKey: true });
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
+    expect(labels()).toEqual(["Copy path", FIND, ...DESTRUCTIVE_ONE]);
     await closeMenu();
     await key(row("a.txt"), "ContextMenu");
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
+    expect(labels()).toEqual(["Copy path", FIND, ...DESTRUCTIVE_ONE]);
   });
 
   test("Copy path copies the row path; a rename row copies its new path", async () => {
@@ -87,7 +89,7 @@ describe("the row menu (spec FR-022, FR-046)", () => {
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("b.txt"));
-    expect(labels()).toEqual(["Copy path", "Revert this commit's change in 2 files…", "Cherry-pick this commit's change to 2 files…", "Reset 2 files to the version before this commit…", "Reset 2 files to the version in this commit…"]);
+    expect(labels()).toEqual(["Copy path", FIND, "Revert this commit's change in 2 files…", "Cherry-pick this commit's change to 2 files…", "Reset 2 files to the version before this commit…", "Reset 2 files to the version in this commit…"]);
     await select("Copy path");
     expect(copied).toEqual(["docs/c.txt\nsrc/b.txt"]);
   });
@@ -97,7 +99,7 @@ describe("the row menu (spec FR-022, FR-046)", () => {
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("a.txt"));
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
+    expect(labels()).toEqual(["Copy path", FIND, ...DESTRUCTIVE_ONE]);
     await select("Copy path");
     expect(copied).toEqual(["src/a.txt"]);
     await rightClick(row("a.txt"));
@@ -110,13 +112,13 @@ describe("the row menu (spec FR-022, FR-046)", () => {
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("src"));
-    expect(shownItems().slice(1)).toEqual([
+    expect(shownItems().slice(2)).toEqual([
       ["Revert this commit's change…", "R", "Arbareto does not revert a folder. Select its files."],
       ["Cherry-pick this commit's change…", "S", "Arbareto does not cherry-pick a folder. Select its files."],
       ["Reset file to the version before this commit…", "Shift+R", "Arbareto does not reset a folder. Select its files."],
       ["Reset file to the version in this commit…", "Shift+S", "Arbareto does not reset a folder. Select its files."],
     ]);
-    for (const item of menuItems().slice(1)) expect(disabled(item)).toBe(true);
+    for (const item of menuItems().slice(2)) expect(disabled(item)).toBe(true);
     await select("Copy path");
     expect(copied).toEqual(["src"]);
     expect(m.sent("reviewWorkbench")).toHaveLength(0);
@@ -124,7 +126,7 @@ describe("the row menu (spec FR-022, FR-046)", () => {
 });
 
 describe("unavailable reasons (spec FR-002, FR-037, plan D12)", () => {
-  const reasons = () => shownItems().slice(1).map(([, , reason]) => reason);
+  const reasons = () => shownItems().slice(2).map(([, , reason]) => reason);
   test("an unfinished operation", async () => {
     await mounted({ workspace: snapshot({ operationState: "merging" }) });
     await rightClick(row("a.txt"));
@@ -190,7 +192,7 @@ describe("the hunk More actions group (spec FR-030, FR-032, FR-062)", () => {
   test("each item has an accessible name without its key, a key in aria-keyshortcuts, and a hidden key column (spec FR-044)", async () => {
     await mounted();
     await rightClick(row("a.txt"));
-    const item = menuItems()[1]!;
+    const item = menuItems()[2]!;
     expect(item.getAttribute("aria-keyshortcuts")).toBe("R");
     expect(item.querySelector('[aria-hidden="true"]')).not.toBeNull();
   });

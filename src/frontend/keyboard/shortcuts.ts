@@ -40,7 +40,9 @@ export type ShortcutAction =
   | { type: "match"; direction: "next" | "previous" }
   | { type: "toggleScope" }
   // Feature 003 plan.md D12: Fetch, the Pull main part, and Push.
-  | { type: "sync"; control: "fetch" | "pull" | "push" };
+  | { type: "sync"; control: "fetch" | "pull" | "push" }
+  // Feature 026 plan.md D7a.
+  | { type: "findInFiles" };
 
 export type ShortcutContext = {
   messageField: object | null;
@@ -119,6 +121,7 @@ export function createShortcutHandler() {
     if (m === CTRL && letter === "F") return { type: "focusFilter" };
     if (m === CTRL_SHIFT && letter === "B") return { type: "toggleScope" };
     if (editable) return null;
+    if (m === CTRL_SHIFT && letter === "F") return { type: "findInFiles" };
     if (m === CTRL && letter === "O") return { type: "openFolder" };
     if (m === CTRL && letter === "R") return { type: "openSwitcher" };
     if (m === CTRL && e.key === "ArrowDown") return { type: "sync", control: "pull" };
@@ -137,6 +140,17 @@ export function createShortcutHandler() {
   };
 }
 
+/** Feature 026 plan.md D7a: the non-editable focus scopes where Ctrl+Shift+F opens the search view. The 014 File tree is not on this branch yet. */
+export const FIND_IN_FILES_SCOPE = '[data-history-list], [data-slot="changed-files"] [role="treeitem"], [data-slot="history-diff"] [data-slot="diff-body"]';
+export const FIND_IN_FILES_KEYS = { aria: "Control+Shift+F", text: "Ctrl+Shift+F" } as const;
+export const FILE_SEARCH_RESULTS = '[data-slot="file-search-results"]';
+
+/** Ctrl+Shift+F: `field` in the results list, `open` in a D7a History scope, null elsewhere. */
+export function findInFilesTarget(focused: { closest(selector: string): unknown } | null): "open" | "field" | null {
+  if (focused?.closest(FILE_SEARCH_RESULTS)) return "field";
+  return focused?.closest(FIND_IN_FILES_SCOPE) ? "open" : null;
+}
+
 /** Feature 005 plan.md D15: the History regions where Ctrl+F focuses Filter files. */
 export const HISTORY_FILES_SCOPE = '[data-slot="changed-files"], [data-slot="history-diff"]';
 
@@ -150,7 +164,8 @@ export function filterTarget(view: "history" | "commit" | "settings", focused: {
 
 /** The focused region of a scoped key. */
 // Feature 005 plan.md D15 adds the Changes list, the Submodules group row, and the ignore editor panel. Feature 008 plan.md D12 adds the Staged list. Feature 012 plan.md D10 adds the History file list.
-export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList";
+// Feature 026 plan.md D7a adds the search results list.
+export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList" | "fileSearchResults";
 export type ScopedAction =
   | "switch"
   | "merge"
@@ -174,7 +189,9 @@ export type ScopedAction =
   | "revertCommitChange"
   | "resetToParent"
   | "cherryPickChange"
-  | "resetToCommit";
+  | "resetToCommit"
+  | "blameMatch"
+  | "showMatchDiff";
 const BRANCH_ROWS: readonly KeyScope[] = ["localBranchRow", "remoteBranchRow"];
 /** `aria` is the `aria-keyshortcuts` value, `text` is the visible key text. */
 export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: readonly KeyScope[] }> = {
@@ -204,6 +221,9 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   resetToParent: { aria: "Shift+R", text: "Shift+R", scopes: ["commitFileList"] },
   cherryPickChange: { aria: "S", text: "S", scopes: ["commitFileList"] },
   resetToCommit: { aria: "Shift+S", text: "Shift+S", scopes: ["commitFileList"] },
+  // Feature 026 plan.md D7a.
+  blameMatch: { aria: "B", text: "B", scopes: ["fileSearchResults"] },
+  showMatchDiff: { aria: "D", text: "D", scopes: ["fileSearchResults"] },
 };
 const BY_KEY = new Map(Object.entries(KEYS).flatMap(([action, k]) => k.scopes.map((scope) => [`${scope} ${k.aria}`, action as ScopedAction] as const)));
 

@@ -384,6 +384,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       resetToParent: null,
       cherryPickChange: null,
       resetToCommit: null,
+      blameMatch: null,
+      showMatchDiff: null,
     };
   }
 

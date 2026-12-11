@@ -12,12 +12,13 @@ import { compareStringKeys, treeStringKey } from "../../contracts/tree-order";
 import { LimitedOutput, unknownReadText, useCopy } from "../app/RepositoryStates";
 import { WarningIcon } from "../app/NoticeBand";
 import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
+import { ITEM_FIND } from "./commit-texts";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { matches } from "../components/switcher-popover";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { isEditable, KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
+import { FIND_IN_FILES_KEYS, isEditable, KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
@@ -168,6 +169,8 @@ export type CommitChangesProps = {
   submodules?: SubmoduleReader;
   /** Feature 012 plan.md D10: the file, hunk, and line actions. Without it, the list has no marks and no row menu, and the diff has no hunk action. */
   revert?: HistoryRevert;
+  /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
+  onFindInFiles?(): void;
 };
 /** Feature 012 data-model §1 payloads without `snapshotId`. The Workbench adds the current snapshot. */
 export type HistoryReviewPayload = { action: FileAction; changesId: string; fileIds: number[] } | { action: LinesAction; changesId: string; fileId: number; patchId: string; hunk: number; lines?: number[] };
@@ -239,7 +242,7 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert }: CommitChangesProps) {
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, onFindInFiles }: CommitChangesProps) {
   const model = useCommitChanges(inspection, view, oid, submodules);
   const { confirm, setConfirm, listRef } = model;
   async function runConfirm(chosen: Confirm) {
@@ -248,7 +251,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     // Spec FR-042 and plan D10: History keeps the commit, the listing, the marks, and the diff. A success clears the line selection.
     if (response?.state === "succeeded") chosen.done?.();
   }
-  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} />;
+  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} onFindInFiles={onFindInFiles} />;
   const diff = <ChangesDiff model={model} onBlame={onBlame} revert={revert} />;
   // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
   const treeStop = () => {
@@ -282,10 +285,13 @@ export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrus
   controls?: boolean;
   /** False keeps the list out of the F6 order. The stash details make only the active list an F6 stop. */
   section?: boolean;
+  onFindInFiles?(): void;
 };
 
 /** Feature 015 plan.md D5: the Changed files section with its 012 marks and row menu. Without `revert`, the list has no marks and no row menu. */
-export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, onPanes, revert, heading: part, controls = true, section = true }: ChangedFilesListProps) {
+export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, onPanes, revert, heading: part, controls = true, section = true, onFindInFiles }: ChangedFilesListProps) {
+  // True after "Find in files…": the search view takes the focus, so the closed menu gives no focus back.
+  const findHandoff = useRef(false);
   const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
   const { width, layout } = panes;
   const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
@@ -365,7 +371,9 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
       const reason = fileReason(action, row);
       return { label: fileItem(action, Math.max(1, set.length)), icon: ACTION_ICON[action], danger: true, keys: KEYS[ACTION_KEY[action]], reason, running: reason !== null && revert?.quiet === true && reason === revert.reason, onSelect: () => void startFile(action, row, anchor) };
     });
-    return [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(paths) }], destructive];
+    // Feature 026 spec FR-002: "Find in files…" joins the Copy path group, the slot of the 013 group 2.
+    const find: ActionItem[] = onFindInFiles === undefined ? [] : [{ label: ITEM_FIND, icon: Search01Icon, keys: FIND_IN_FILES_KEYS, onSelect: () => ((findHandoff.current = true), onFindInFiles()) }];
+    return [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(paths) }, ...find], destructive];
   }
   const menuRow = menu === null ? null : (rows.find((r) => r.key === menu.key) ?? null);
   const menuSet = menuRow?.kind === "file" ? targetSet(menuRow.entry).length : 0;
@@ -381,7 +389,10 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
             if (next.ids.has(entry.fileId) && file?.fileId !== entry.fileId) void inspection.selectFile(entry.fileId);
           },
           onAction: (action, row, element) => void startFile(action, row, element),
-          onMenu: (row, anchor, byKey) => setMenu({ key: row.key, anchor, byKey }),
+          onMenu: (row, anchor, byKey) => {
+            findHandoff.current = false;
+            setMenu({ key: row.key, anchor, byKey });
+          },
         };
 
   return (
@@ -466,7 +477,7 @@ export function ChangedFilesList({ model, profile, onTrust, filterRef, panes, on
         )}
       </section>
       {menu === null || menuRow === null ? null : (
-        <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => menu.anchor} width={ROW_MENU_WIDTH} />
+        <ActionMenu label={menuLabel} groups={menuGroups(menuRow, menu.anchor)} open anchor={menu.anchor} byKey={menu.byKey} onOpenChange={(open) => !open && setMenu(null)} finalFocus={() => (findHandoff.current ? ((findHandoff.current = false), false) : menu.anchor)} width={ROW_MENU_WIDTH} />
       )}
     </>
   );

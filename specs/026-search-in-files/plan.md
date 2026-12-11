@@ -137,6 +137,7 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 - Working-tree match, D: when the 004 status rows hold the path, the window switches to the Commit view with that row selected. Else D7 "No working changes".
 - Working-tree match, B: unavailable, D7 "Blame working tree".
 - The search view keeps its result when the user goes to Blame or the Commit view and comes back. A new search replaces it.
+- Note 2026-12-11: the 014 File tree and its content renderer are not on this branch. Until 014 merges, the "Working file" pane uses a stand-in line view in `SearchView.tsx` (`WorkingFilePane`). After the 014 merge, task T033 replaces it with the 014 content renderer.
 
 ### D6 Rust shell
 

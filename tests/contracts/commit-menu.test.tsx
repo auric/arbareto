@@ -37,9 +37,11 @@ const ITEMS = [
   ["Check out this commit (detached HEAD)…", "Create branch here…", "Create tag here…"],
   ["Cherry-pick commit…", "Revert commit…"],
   ["Reset current branch (main) to here…"],
+  // Feature 026 spec FR-002: its own group, just before Copy commit ID.
+  ["Find in files…"],
   ["Copy commit ID"],
 ];
-const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID");
+const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID" && label !== "Find in files…");
 const RUNNING = "A Git operation is running. Its progress and Cancel are in the status bar.";
 const UNKNOWN = "State unknown. Select Refresh (F5) first.";
 const OPERATION = "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band.";

@@ -15,6 +15,8 @@ export const ITEM_PICK = "Cherry-pick commit…";
 export const ITEM_REVERT = "Revert commit…";
 export const ITEM_RESET = (branch: string | null) => (branch === null ? "Reset current branch to here…" : `Reset current branch (${branch}) to here…`);
 export const ITEM_COPY = "Copy commit ID";
+// Feature 026 plan.md D7 "Menu item". The key shows in the key column.
+export const ITEM_FIND = "Find in files…";
 export const AT_COMMIT = "HEAD is at this commit.";
 export const COMMIT_ANNOUNCE = (oid: string) => `Commit ${shortId(oid)}.`;
 

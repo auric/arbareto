@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, ArrowTurnBackwardIcon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, Tag01Icon, Undo03Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowTurnBackwardIcon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, Search01Icon, Tag01Icon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
@@ -14,13 +14,13 @@ import { ActionMenu, type ActionGroup, type ActionItem } from "../components/act
 import { ConfirmPopover } from "../components/confirm-popover";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { TEXTS } from "../integrate/texts";
-import { KEYS } from "../keyboard/shortcuts";
+import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
+import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
 import { branchName } from "./HistoryView";
 
 // Feature 010 spec FR-010 to FR-015, FR-020 to FR-022, FR-030, FR-040, FR-044, FR-050. Plan D1 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §1, §3, §4.
@@ -60,6 +60,8 @@ export type CommitActionsOptions = {
   /** Feature 015 plan.md D10 and M3: the stash group of the row, or null. `done` closes the menu; `starts` hands the focus to the overlay. */
   stashGroup?(oid: string, anchor: Element, done: (starts: boolean) => void): ActionGroup | null;
   askTrust?: AskTrust;
+  /** Feature 026 spec FR-002: "Find in files…" opens the search view for the commit. */
+  findInFiles?(oid: string): void;
 };
 
 const reviewedOf = (response: BridgeResponse) => (response.state === "succeeded" && isObject(response.result) && isObject(response.result.plan) ? { plan: response.result.plan, token: typeof response.result.workbenchToken === "string" ? response.result.workbenchToken : null } : null);
@@ -69,7 +71,7 @@ const invalid = { requestId: "", state: "rejected", code: "INVALID_REQUEST" } as
 const BLANK = /^[ \t\n\r]*$/;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, askTrust }: CommitActionsOptions) {
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, askTrust, findInFiles }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; merge: boolean; pointerX: number | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
@@ -163,6 +165,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       ],
       [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
       [item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
+      // Feature 026 plan.md D7a: its own group, just before Copy commit ID.
+      ...(findInFiles === undefined ? [] : [[{ label: ITEM_FIND, icon: Search01Icon, keys: FIND_IN_FILES_KEYS, onSelect: () => ((handoff.current = true), setMenu(null), findInFiles(m.oid)) }]]),
       [{ label: ITEM_COPY, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(m.oid)) }],
       // Mockup board 09: the stash group follows the 010 items.
       ...(stash === null || stash === undefined ? [] : [stash]),

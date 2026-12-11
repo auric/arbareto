@@ -9,7 +9,8 @@ import { codeText, failureText, OutputTail } from "../app/RepositoryStates";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
-import type { FileSearch, FileSearchState, SearchScope, WorkingRead } from "../state/file-search";
+import { scopedAction } from "../keyboard/shortcuts";
+import type { FileSearch, FileSearchState, MatchRef, SearchScope, WorkingRead } from "../state/file-search";
 import { textOf } from "../state/history-view";
 import { shortId } from "./CommitDetails";
 import { refusedText } from "./HistoryList";
@@ -59,8 +60,9 @@ const count = new Intl.NumberFormat("en-US");
 const counted = (n: number, one: string, many: string) => `${count.format(n)} ${n === 1 ? one : many}`;
 /** Plan.md D7 "Summary" and "Limit count": each count takes its singular form at 1. */
 const matchesInFiles = (r: Pick<SearchResult, "matchCount" | "fileCount">) => `${counted(r.matchCount, "match", "matches")} in ${counted(r.fileCount, "file", "files")}`;
-const sameScope = (a: SearchScope, b: SearchScope) => (a.kind === "commit" && b.kind === "commit" ? a.oid === b.oid && a.viewId === b.viewId : a.kind === b.kind);
-const scopeKey = (s: SearchScope) => (s.kind === "commit" ? `commit ${s.viewId} ${s.oid}` : "workingTree");
+// A commit scope is the commit. Its `viewId` changes with each new History view.
+const sameScope = (a: SearchScope, b: SearchScope) => (a.kind === "commit" && b.kind === "commit" ? a.oid === b.oid : a.kind === b.kind);
+const scopeKey = (s: SearchScope) => (s.kind === "commit" ? `commit ${s.oid}` : "workingTree");
 const pathOf = (g: SearchResult["groups"][number]) => g.pathText ?? textOf(g.pathBytes);
 
 export type SearchViewProps = {
@@ -69,17 +71,19 @@ export type SearchViewProps = {
   current: SearchScope | null;
   /** Back and Escape return to the History list (spec FR-001). */
   onBack(): void;
+  /** Plan.md D7a: B and D on a match row. The targets come with task T032 and T033. */
+  onOpen?(action: "blameMatch" | "showMatchDiff", match: MatchRef): void;
 };
 
 /** The search view. It takes the place of the History list (plan.md D8). */
-export function SearchView({ search, current, onBack }: SearchViewProps) {
+export function SearchView({ search, current, onBack, onOpen }: SearchViewProps) {
   const s = useSyncExternalStore(search.subscribe, search.getState, search.getState);
   const headingId = useId();
   const statusId = useId();
   const regexReasonId = useId();
   const field = useRef<HTMLInputElement>(null);
   // Spec US1-1: the focus moves to the text field.
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => field.current?.focus(), [s.opened]);
 
   const probing = s.probe?.state === "running";
   const matching = s.probe?.state === "unsupported" || (s.probe?.state === "done" && s.probe.fixed === "fail");
@@ -199,7 +203,7 @@ export function SearchView({ search, current, onBack }: SearchViewProps) {
         </label>
       </div>
       <Status s={s} id={statusId} />
-      {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} /> : <div className="min-h-0 flex-1" />}
+      {s.run.state === "done" && s.run.result.groups.length > 0 ? <Results key={s.run.result.searchId} search={search} result={s.run.result} selected={s.selected} onOpen={onOpen} /> : <div className="min-h-0 flex-1" />}
     </section>
   );
 }
@@ -255,12 +259,15 @@ function Status({ s, id }: { s: FileSearchState; id: string }) {
 type Row = { group: number; match: number };
 
 /** The results tree: one Tab stop with roving focus (arbareto-ux "Keyboard first"). TanStack Virtual renders only the rows near the view (budget B6). */
-function Results({ search, result, selected }: { search: FileSearch; result: SearchResult; selected: FileSearchState["selected"] }) {
+type ResultsProps = { search: FileSearch; result: SearchResult; selected: FileSearchState["selected"]; onOpen: SearchViewProps["onOpen"] };
+
+function Results({ search, result, selected, onOpen }: ResultsProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const focusWanted = useRef(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
-  const [active, setActive] = useState<Row>(() => ({ group: 0, match: -1 }));
+  // A view that comes back keeps its Tab stop on the selected match.
+  const [active, setActive] = useState<Row>(() => selected ?? { group: 0, match: -1 });
   const rows = useMemo(() => {
     const out: Row[] = [];
     result.groups.forEach((g, group) => {
@@ -295,6 +302,25 @@ function Results({ search, result, selected }: { search: FileSearch; result: Sea
     element.focus();
   });
 
+  // Plan.md D7a: F3 and Shift+F3 change the selection from outside the tree. The tree shows that row and keeps the focus where it was.
+  const [shown, setShown] = useState(selected);
+  if (shown !== selected) {
+    setShown(selected);
+    if (selected !== null && (selected.group !== active.group || selected.match !== active.match)) {
+      setActive(selected);
+      if (collapsed.has(selected.group)) setCollapsed((c) => new Set([...c].filter((g) => g !== selected.group)));
+    }
+  }
+  useLayoutEffect(() => {
+    if (selected === null) return;
+    const at = rows.findIndex((r) => r.group === selected.group && r.match === selected.match);
+    if (at < 0) return;
+    const element = elements.current.get(keyOf(rows[at]!));
+    if (virtual) virtualizer.scrollToIndex(at);
+    else element?.scrollIntoView?.({ block: "nearest" });
+    if (scroller.current?.contains(document.activeElement)) element?.focus();
+  }, [selected]);
+
   function move(to: number) {
     const row = rows[Math.min(rows.length - 1, Math.max(0, to))]!;
     setActive(row);
@@ -313,8 +339,14 @@ function Results({ search, result, selected }: { search: FileSearch; result: Sea
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
     const row = rows[index]!;
+    const action = scopedAction(event.nativeEvent, "fileSearchResults");
+    if (action === "blameMatch" || action === "showMatchDiff") {
+      event.preventDefault();
+      if (row.match >= 0 && !event.repeat) onOpen?.(action, { group: row.group, match: row.match });
+      return;
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
     const open = !collapsed.has(row.group);
     const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT));
     let to: number | null = null;

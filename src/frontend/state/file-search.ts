@@ -31,6 +31,8 @@ export type WorkingRead = MatchRef &
   ({ state: "loading" } | { state: "path" } | { state: "loaded"; result: WorkingFile } | { state: "changed"; reason: "size" | "digest" } | ({ state: "failed" } & Failure));
 export type FileSearchState = {
   open: boolean;
+  /** Counts the `open` calls, so the view moves the focus to the text field at each one. */
+  opened: number;
   scope: SearchScope;
   text: string;
   options: SearchOptions;
@@ -43,6 +45,7 @@ export type FileSearch = ReturnType<typeof createFileSearch>;
 
 const START: FileSearchState = {
   open: false,
+  opened: 0,
   scope: { kind: "workingTree" },
   text: "",
   options: { matchCase: false, regex: false, includeUntracked: false },
@@ -58,8 +61,13 @@ const isResult = (r: unknown): r is SearchResult => {
 };
 const failureCode = (response: BridgeResponse) => (response.state === "succeeded" ? null : (response.code ?? response.state));
 
-/** The 026 search view state of one repository. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
-export function createFileSearch(bridge: FileSearchBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve()) {
+/** The 026 search view state of one repository. `readsSettled` resolves when no workspace read is in flight (requests.ts). `viewId` gives the current History view. */
+export function createFileSearch(
+  bridge: FileSearchBridge,
+  target: () => { repositoryId: string; repositoryGeneration: number },
+  readsSettled: () => Promise<void> = () => Promise.resolve(),
+  viewId: () => string | null = () => null,
+) {
   let state: FileSearchState = START;
   let epoch = 0;
   const listeners = new Set<() => void>();
@@ -111,7 +119,9 @@ export function createFileSearch(bridge: FileSearchBridge, target: () => { repos
     }
     const running: SearchRun = { state: "running" };
     set({ run: running, selected: null, working: null });
-    const payload = { scope, text, mode, matchCase: options.matchCase, includeUntracked: scope.kind === "workingTree" && options.includeUntracked } as const;
+    // A refresh or a scope change opens a new History view (002 contract Δ8). The commit scope names the current one.
+    const sent: SearchScope = scope.kind === "commit" ? { ...scope, viewId: viewId() ?? scope.viewId } : scope;
+    const payload = { scope: sent, text, mode, matchCase: options.matchCase, includeUntracked: scope.kind === "workingTree" && options.includeUntracked } as const;
     const response = await once(
       () => searchRead.run((onProgress) => bridge.searchFiles(target(), payload, onProgress)),
       () => state.run === running,
@@ -165,7 +175,7 @@ export function createFileSearch(bridge: FileSearchBridge, target: () => { repos
     },
     /** Plan.md D7a: Ctrl+Shift+F and the menu items open the view for `scope`. The last result stays until a new search replaces it (plan.md D5). */
     open(scope: SearchScope) {
-      set({ open: true, scope });
+      set({ open: true, opened: state.opened + 1, scope });
       if (state.probe === null || state.probe.state === "failed") void probe();
     },
     close: () => set({ open: false }),
@@ -176,6 +186,14 @@ export function createFileSearch(bridge: FileSearchBridge, target: () => { repos
     /** Spec FR-017: Cancel stops the running search. Its `canceled` response sets the state. */
     cancel: () => searchRead.stop(),
     select,
+    /** Plan.md D7a: F3 and Shift+F3 select the next and the previous match row in Git's order. They stop at the first and the last match. */
+    step(direction: "next" | "previous") {
+      if (state.run.state !== "done") return;
+      const all = state.run.result.groups.flatMap((g, group) => g.matches.map((_, match) => ({ group, match })));
+      const at = state.selected === null ? -1 : all.findIndex((r) => r.group === state.selected!.group && r.match === state.selected!.match);
+      const next = all[at === -1 ? (direction === "next" ? 0 : all.length - 1) : direction === "next" ? at + 1 : at - 1];
+      if (next !== undefined) void select(next);
+    },
     /** A repository change or a service restart: every retained ID and the probe answer are void. */
     reset() {
       epoch++;

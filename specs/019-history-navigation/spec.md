@@ -14,15 +14,21 @@
 
 ### Session 2026-12-10
 
-The orchestrator answered each question with a researched default. Each answer is a default chosen by the orchestrator, 2026-12-10, open for the user. plan.md "User decisions" lists the real product choices.
+The orchestrator answered each question with a researched default. Each answer is a default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11. plan.md "User decisions" lists the real product choices.
 
-- Q: Which selections add an entry to the Back and Forward list? → Default chosen by the orchestrator, 2026-12-10, open for the user: every commit selection adds an entry. A selection by Up, Down, Page Up, Page Down, or Home replaces the newest entry when that entry also came from one of these keys. So a walk with the arrow keys gives one entry, not one entry per row (FR-021).
-- Q: What happens when Go to commit or Back finds a commit that the shown list does not hold? → Default chosen by the orchestrator, 2026-12-10, open for the user: the selection stays. An inline notice names the commit and offers the change that can show it, such as "Show all branches". The application never changes the scope, the filter, or the first-parent view by itself (FR-014, FR-024).
-- Q: Which date does the date filter use, and with which precision? → Default chosen by the orchestrator, 2026-12-10, open for the user: the committer date, because Git's `--since-as-filter` and `--until` compare the committer date (research.md R4). The fields take whole days in the time zone of the operating system. Both ends are inclusive. The labels say "Committed" (FR-033).
-- Q: Over which rows does the quick search by typing look, and does it wrap? → Default chosen by the orchestrator, 2026-12-10, open for the user: over the loaded rows of the shown list, from the selected row down, then from the first row. A subject matches when it starts with the typed text, with case ignored. The typed text stays until the user changes it; no timer clears it (FR-061 to FR-064).
-- Q: How does the user select the branches of a selected-branches history? → Default chosen by the orchestrator, 2026-12-10, open for the user: through the branch context menu of the References sidebar, on any local branch, remote-tracking branch, or tag. No pattern box (FR-051).
-- Q: Does Go to commit trim spaces around a pasted text? → Default chosen by the orchestrator, 2026-12-10, open for the user: no. The application sends the text unchanged, because a ref name can hold no space but Git, not the application, decides what the text names (FR-012).
-- Q: Where do the author, committer, and date fields live? → Default chosen by the orchestrator, 2026-12-10, open for the user: in a non-modal "Filter options" popover beside the 002 filter box. Each active field shows a removable chip (FR-030, FR-037).
+- Q: Which selections add an entry to the Back and Forward list? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: every commit selection adds an entry. A selection by Up, Down, Page Up, Page Down, or Home replaces the newest entry when that entry also came from one of these keys. So a walk with the arrow keys gives one entry, not one entry per row (FR-021).
+- Q: What happens when Go to commit or Back finds a commit that the shown list does not hold? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: the selection stays. An inline notice names the commit and offers the change that can show it, such as "Show all branches". The application never changes the scope, the filter, or the first-parent view by itself (FR-014, FR-024).
+- Q: Which date does the date filter use, and with which precision? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: the committer date, because Git's `--since-as-filter` and `--until` compare the committer date (research.md R4). The fields take whole days in the time zone of the operating system. Both ends are inclusive. The labels say "Committed" (FR-033).
+- Q: Over which rows does the quick search by typing look, and does it wrap? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: over the loaded rows of the shown list, from the selected row down, then from the first row. A subject matches when it starts with the typed text, with case ignored. The typed text stays until the user changes it; no timer clears it (FR-061 to FR-064).
+- Q: How does the user select the branches of a selected-branches history? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: through the branch context menu of the References sidebar, on any local branch, remote-tracking branch, or tag. No pattern box (FR-051).
+- Q: Does Go to commit trim spaces around a pasted text? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: no. The application sends the text unchanged, because a ref name can hold no space but Git, not the application, decides what the text names (FR-012).
+- Q: Where do the author, committer, and date fields live? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: in a non-modal "Filter options" popover beside the 002 filter box. Each active field shows a removable chip (FR-030, FR-037).
+
+### Session 2026-12-11
+
+- User decision 2026-12-11: approved as stated: plan.md "User decisions" 1 to 7.
+- User decision 2026-12-11: approved as stated: plan.md "User decisions" 8 (budgets B1 to B5) and 9 (no trim in Go to commit).
+- The mockup review (tasks.md T006) stays open.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -287,7 +293,7 @@ This feature changes these requirements for builds that include it. Task T003 ap
 
 ### Measurable Outcomes
 
-These outcomes are qualification targets, not measured results. SC-008 values are proposed and need the user's approval (plan.md "Budgets" B1 to B5).
+These outcomes are qualification targets, not measured results. SC-008 values are proposed and need the user's approval (plan.md "Budgets" B1 to B5). The user approved them as stated on 2026-12-11.
 
 - **SC-001**: For every Go to case of plan.md D13, the result equals the two steps of plan.md D2: `rev-parse --verify -q --end-of-options <text>`, then `rev-parse --verify -q --end-of-options <oid>^{commit}` on the exact step 1 ID: the same commit, or a refusal for every non-zero exit. A found commit is selected exactly when Git's list of the view holds it.
 - **SC-002**: For a scripted sequence of 150 selections, Back, and Forward, the navigation list equals the reference model of FR-020 to FR-022 after every step.

@@ -188,6 +188,8 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 Proposed values. The user fixes them in T005 before any measurement.
 
+User decision 2026-12-11: approved as stated: B1 to B5.
+
 - B1: a find search with no match over 200,000 loaded rows ends within 3,000 ms warm in the packaged app, with Cancel within 500 ms.
 - B2: Go to of a loaded commit selects it within 500 ms after Enter, plus Git's own `rev-parse` time, which is recorded beside it.
 - B3: an author search on the 200,000-commit fixture adds at most 10% or 500 ms to Git's own time (002 SC-006 rule).
@@ -196,7 +198,7 @@ Proposed values. The user fixes them in T005 before any measurement.
 
 ## User decisions
 
-Each item is a default chosen by the orchestrator, 2026-12-10, open for the user.
+Each item is a default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11.
 
 1. Back and Forward record every selection; step keys replace the step entry (FR-021).
 2. Go to and Back never change the scope or filter by themselves; a notice offers the change (FR-014).
@@ -207,6 +209,10 @@ Each item is a default chosen by the orchestrator, 2026-12-10, open for the user
 7. Keys: Ctrl+Shift+G, Alt+Left, Alt+Right, Alt+Up, Alt+Down, and the mouse buttons (D11).
 8. Budgets B1 to B5.
 9. Go to commit sends the text without trimming spaces.
+
+User decision 2026-12-11: approved as stated: 1 to 7.
+
+User decision 2026-12-11: approved as stated: 8 and 9.
 
 ## Mockup boards (mockup needed, one batched review)
 

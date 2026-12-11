@@ -44,12 +44,15 @@ description: "Task list for the History Navigation feature"
 - [x] T002 Run `/speckit-analyze` with `SPECIFY_FEATURE_DIRECTORY=specs/019-history-navigation` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001. Status 2026-12-10: the writer session ran analyze once. It found no CRITICAL item and two HIGH items (the 002 FR-025 and FR-027 changes were missing; the "Clear filter" cause named highlight mode). Both are fixed. A separate session ran analyze on 2026-12-10: no CRITICAL item; five HIGH items, all fixed: SC-001 and SC-003 cited plan.md D9 for the D13 cases; plan.md D2 added `--literal-pathspecs` against contract Δ3; plan.md D5 changed the `historySearchArgs` arity that the 002 and 014 argv tests pin; research.md R2 stated that a second parent never becomes a row; T022 had no shell task for the WSL header and date probe scripts. MEDIUM items fixed: the find rule for a `textLimit` row (contract Δ5), the `tests/groups.json` owner of T015 to T019 (T026), and the `Local: Rust` tag of T013.
 - [ ] T003 Append "Changed by 019 (2026-12-10): <rule>" at the end of each line that spec.md "Changes to earlier requirements" names: 002 FR-001, FR-015, FR-025, FR-027, FR-035, FR-049, 002 contract `openHistory` payload and `searchHistory` command, 004 FR-014, and 014 FR-014. Find each line by its text first; sibling branches edit the same files. Change no test file. Depends on T002.
   - Open 2026-12-11: the notes in the earlier specs are not written.
-- [ ] T004 Present the spec Clarifications defaults and plan.md "User decisions" 1 to 7 to the user. Record each answer in spec.md Clarifications and plan.md. Depends on T002.
+- [x] T004 Present the spec Clarifications defaults and plan.md "User decisions" 1 to 7 to the user. Record each answer in spec.md Clarifications and plan.md. Depends on T002.
   - Open 2026-12-11: needs a user decision.
-- [ ] T005 Present budgets B1 to B5 (constitution VII). The user fixes each value. Record them in spec.md SC-008 and plan.md "Budgets". No measurement runs before this task. Depends on T002.
+  - Done 2026-12-11: the user approved decisions 1 to 7, decision 9, and the spec.md Clarifications defaults as stated (spec.md Clarifications, Session 2026-12-11; plan.md "User decisions").
+- [x] T005 Present budgets B1 to B5 (constitution VII). The user fixes each value. Record them in spec.md SC-008 and plan.md "Budgets". No measurement runs before this task. Depends on T002.
   - Open 2026-12-11: needs a user decision on the budgets.
+  - Done 2026-12-11: the user approved budgets B1 to B5 as stated (plan.md "Budgets", spec.md SC-008).
 - [ ] T006 Build the mockup boards M1 to M6 of plan.md through the `arbareto-ux` skill, with clearly marked sample data, in the light, dark, and forced-colors themes. Present them in one batched review. Record the answers in plan.md D12 and "Texts". This task gates T031 to T037. Depends on T004.
   - Open 2026-12-11: needs the mockup boards and the user review.
+  - Decided 2026-12-11: T004 is done, so the T004 dependency is met. The mockup boards and their review stay open.
 
 ---
 
@@ -129,6 +132,7 @@ description: "Task list for the History Navigation feature"
   - Open 2026-12-11: the test file does not exist.
 - [ ] T029 Implement `navigation.ts` and the `history-view.ts` changes (plan.md D3, D4, D7 renderer part, D8, D9). Depends on T027 and T028.
   - Open 2026-12-11: frontend work is not built.
+  - Decided 2026-12-11: the user approved T004 decision 1 (plan.md "User decisions" 1, FR-021). The step replace rule of `src/frontend/state/navigation.ts` can now be built.
 - [ ] T030 WP3 verification: `bun run typecheck`, `bun run test:fast`. Control mutation: remove the step replace rule; T027 turns red. Depends on T029.
   - Open 2026-12-11: frontend work is not built.
 

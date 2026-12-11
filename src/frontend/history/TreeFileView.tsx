@@ -10,7 +10,7 @@ import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import type { CommitTree } from "../state/commit-tree";
 import { textOf, type Inspection } from "../state/history-view";
-import { readFailureText } from "./TreeBrowser";
+import { readFailureText, TREE_LOADING } from "./TreeBrowser";
 
 // Feature 014 plan.md D5 "Content" and D9 texts, spec FR-026, FR-027, FR-034. The lines follow `BlameView.tsx`.
 
@@ -37,7 +37,9 @@ export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspectio
   const blameReason = selection.blameReason ?? loaded?.reason ?? null;
   const blameText = blameReason === null ? null : REFUSAL[blameReason]();
   const body =
-    file === null || file.state === "loading" ? null
+    file === null ? null
+    // A second UNKNOWN_TARGET fails the tree and leaves the file read in the loading state.
+    : file.state === "loading" ? state.status === "loaded" ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null
     : file.state === "failed" ? <p className="p-2">{readFailureText("The file", file)}</p>
     : file.result.reason !== undefined ? file.result.reason === "submodule" ? null : <p className="p-2">{CONTENT_TEXT[file.result.reason]}</p>
     : <Lines result={file.result} />;

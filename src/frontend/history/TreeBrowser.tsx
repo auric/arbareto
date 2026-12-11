@@ -12,6 +12,8 @@ import { entryKey, noteKey, type CommitTree, type CommitTreeState, type TreeEntr
 // Feature 014 plan.md D5 "File tree" and D9 texts, spec FR-023 to FR-025, FR-028, FR-029. The roving focus follows `FileTree` of `CommitChanges.tsx`.
 
 export const TREE_LIMIT = "This folder is too large for Arbareto to show.";
+/** Plan.md D9 "Loading": the tree and the content pane while their read is pending. */
+export const TREE_LOADING = "Loading…";
 const NOTICE: Record<TreeNotice["kind"], (path: string) => string> = {
   missing: (path) => `${path} is not in this commit.`,
   stopped: (path) => `${path} is in a folder that is too large for Arbareto to show.`,
@@ -74,7 +76,7 @@ export function TreeBrowser({ tree }: { tree: CommitTree }) {
         {state.notice === null ? null : <Note warning={state.notice.kind !== "reloaded"}>{NOTICE[state.notice.kind](state.notice.path)}</Note>}
         {state.status === "failed" && state.failure !== null ? <p className="p-2">{readFailureText("The changed files", state.failure)}</p> : null}
       </div>
-      {state.tree === null ? null : <Tree tree={tree} rows={rows} selectedKey={state.selection?.key ?? null} focus={state.focus} />}
+      {state.tree === null ? state.status === "loading" ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null : <Tree tree={tree} rows={rows} selectedKey={state.selection?.key ?? null} focus={state.focus} />}
     </div>
   );
 }

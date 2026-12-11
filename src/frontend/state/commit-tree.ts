@@ -103,7 +103,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let focusSeq = 0;
   // Spec FR-028: a focus request moves the focus once. A tree that mounts again on the same commit keeps the focus where it is (plan.md D5).
   let focusTaken = 0;
-  // The path of the pending `readTree {viewId, oid}`. The selection is void while it is pending.
+  // The path of the pending or failed `readTree {viewId, oid}`. The selection is void then. A loaded tree and `reset` clear it.
   let loadingPath: Uint8Array | null = null;
   // Each `readTree {viewId, oid}` gets a new number. Only the newest one is current (plan.md D5).
   let loadSeq = 0;
@@ -113,8 +113,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let reloadedTree = false;
   const cancel = (operationId: string | null) => void (operationId === null ? undefined : bridge.cancel({ operationId }));
 
-  /** The path of the current selection, as bytes, or null. While a load is pending, the path that load reveals. */
-  const currentPath = () => (state.status === "loading" ? loadingPath : (state.selection?.pathBytes ?? null));
+  /** The path of the current selection, as bytes, or null. While a load is pending or after it failed, the path that load reveals. */
+  const currentPath = () => state.selection?.pathBytes ?? loadingPath;
 
   /**
    * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined reveals the current path. Null reveals nothing.
@@ -171,6 +171,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   }
 
   function install(result: FileTree, notice: TreeNotice | null, reveal: string | null, focus: boolean) {
+    loadingPath = null;
     const listed = result.folders.map(folderOf);
     const root = listed[0]!;
     const folders = new Map<string, TreeFolder>();
@@ -316,6 +317,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
       cancel(loadOperation);
       cancel(fileOperation);
       loadOperation = fileOperation = null;
+      loadingPath = null;
       reloadedTree = false;
       set(INITIAL);
     },

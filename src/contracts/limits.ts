@@ -243,3 +243,9 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 027 contract Δ7: the longest wait of a user mutation for a background fetch to end.
+export const BACKGROUND_YIELD_MS = 5_000;
+// Feature 027 contract Δ7 and data-model §1: the background fetch interval in minutes. Plan.md P3: no authoritative source gives the bounds.
+export const BACKGROUND_MINUTES_MIN = 5;
+export const BACKGROUND_MINUTES_MAX = 1_440;
+export const BACKGROUND_MINUTES_DEFAULT = 15;

@@ -387,6 +387,8 @@ export interface ServiceSeams {
   revisionsFolder?: string;
   // Feature 013: lower bounds for a test (REVISION_FILE_BYTES, SAVE_TOTAL_BYTES).
   fileToolLimits?: SessionOptions["fileToolLimits"];
+  // Feature 027: the injected clock, network facts, and result receiver of the background fetch.
+  background?: SessionOptions["background"];
 }
 
 // Contract §12 "Update protocol" step 5 and "Trust": `folder-check` comes before the folder check of a `reuse` row, `clone-check` before the clone check of a row,
@@ -530,6 +532,8 @@ type Registration = ServiceResponse<RegistrationResult | Refusal>;
 
 export interface Service {
   runner: BunRunner;
+  // Feature 027: the schedule inputs that the shell frames of contract Δ1 to Δ3 will carry.
+  background: ReturnType<typeof createSession>["background"];
   trustStore: TrustStore;
   sessionId: string;
   responses: ServiceResponse[];
@@ -708,6 +712,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.dictionaryTimer === undefined ? {} : { dictionaryTimer: options.dictionaryTimer }),
     ...(options.revisionsFolder === undefined ? {} : { revisionsFolder: options.revisionsFolder }),
     ...(options.fileToolLimits === undefined ? {} : { fileToolLimits: options.fileToolLimits }),
+    ...(options.background === undefined ? {} : { background: options.background }),
   };
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,
@@ -752,6 +757,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
   const service: Service = {
     runner,
     trustStore,
+    background: session.background,
     sessionId,
     responses,
     progress,

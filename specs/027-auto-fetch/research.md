@@ -35,11 +35,12 @@ Each entry gives the decision, the authoritative source, and the probes that sti
   - `remote.<name>.vcs` set: Git runs `git-remote-<vcs>`. Class `helper`. Skip.
   - `http://`, `https://`: class `http`. Credential helpers apply (R3).
   - `ssh://`, `git+ssh://`, `ssh+git://`: class `ssh` (R5).
-  - `git://`: class `git`. Git runs `core.gitProxy` when set. Skip when set (FR-015).
+  - `git://`: class `git`. connect.c `git_use_proxy` runs `GIT_PROXY_COMMAND`, else `core.gitProxy`, when set. Skip when either is set, and for a WSL Git (FR-015).
   - `file://`: class `local`.
-  - Any other `<scheme>://`: class `other`. Skip.
+  - Any other `<scheme>://`: class `other`. Skip. url.c `is_url` accepts an alphanumeric first scheme character, so `1x://` is a scheme too.
   - No `://`: an scp-like `[user@]host:path` when a colon comes before the first slash, and the part before the colon is not one drive letter on Windows (`has_dos_drive_prefix`). Class `ssh`. Else class `local`.
-- Vectors: tasks T010 build one real remote per class and compare the class with a Git trace of the started transport (`GIT_TRACE=1`, `run_command` lines). The trace is the oracle in the test only. The product never reads a trace.
+- Vectors: task T009 builds one real remote per class and compare the class with a Git trace of the started transport (`GIT_TRACE=1`, `run_command` lines). The trace is the oracle in the test only. The product never reads a trace.
+- Probe P4 result (T009, 2026-12-10, Git for Windows of the reference host, `tests/git/autofetch-url.test.ts`): 14 of 15 vectors matched in the first run. The `git://` row failed because of the test oracle, not the class. The fixed oracle is not yet run. `foo::bar` remote-helper; `http://` and `https://` http; `ssh://`, `git+ssh://`, `ssh+git://`, `localhost:r.git`, and `user@localhost:r.git` ssh; `git://` git; `file://`, `../bare.git`, a drive path with `/`, and a drive path with `\` local; `foo://` scheme; `C:/con/r.git` ssh, because `is_valid_win32_path` refuses the reserved name. connect.c `git_proxy_connect` starts `core.gitProxy` without a shell, so the oracle for `git://` is the `run_command` trace line, not a marker file. Not covered: `ftp://` (curl helper, class `scheme`) and the Linux Git of a WSL repository.
 
 ## R5 SSH
 

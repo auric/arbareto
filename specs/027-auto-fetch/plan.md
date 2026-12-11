@@ -71,7 +71,7 @@ tests/git/, tests/contracts/, tests/dom/, tests/windows/, tests/wsl/
 
 ### D1 Contracts
 
-contracts/operations.md Δ1 to Δ8.
+contracts/operations.md Δ1 to Δ7, and "Contract gaps".
 
 ### D2 Schedule (FR-004, FR-007, FR-022)
 
@@ -90,7 +90,7 @@ Per remote: `sync` with the review token, `background: true`, policy `background
 
 ### D5 Yield (FR-018 to FR-020)
 
-Same instance: the service mutation entry checks the slot holder. A background holder gets the 001 cancel. The entry waits for the `ended` frame for at most `BACKGROUND_YIELD_MS`, then runs the 003 Δ8 re-read and continues. Other instance: Δ4 named event. The asking shell waits on the mutex with the same bound. A timeout gives `BUSY` reason `yield`.
+Same instance: the service mutation entry checks the slot holder. A background holder gets the 001 cancel. The entry waits for the `ended` frame for at most `BACKGROUND_YIELD_MS`, then runs the 003 Δ8 re-read and continues. Other instance: Δ4 named event. The asking shell waits on the mutex with the same bound. A timeout gives `BUSY` reason `yield`. Stop trusting, `openSubmodule`, and a registration that releases the workspace use the same cancel and wait (spec Q3, contract gap G6). Their timeout gives plain `BUSY`.
 
 ### D6 Network facts (FR-021, FR-022, FR-023)
 

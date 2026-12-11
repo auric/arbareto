@@ -18,7 +18,7 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 
 ## Δ4 Background run and mutation exclusion (001 §6, 003 Δ3)
 
-- One run per selected remote: `reviewSync { action: "fetch", remote }`, then `sync { syncReviewToken, start: true, background: true }`. Each run has its own exclusion, its own recovery marker of kind `sync`, and the mutation name `BackgroundFetch` ("Background fetch"). The 003 `sync` protocol applies, except: no step 3 `pageant`, the policy `background`, the argv of Δ5, and no stall notice.
+- One run per selected remote: `reviewSync { action: "fetch", remote }`, then `sync { syncReviewToken, start: true }` with the service-internal background flag. The renderer envelope has no `background` field, so only the service starts a background run. Each run has its own exclusion, its own recovery marker of kind `sync`, and the mutation name `BackgroundFetch` ("Background fetch"). The 003 `sync` protocol applies, except: no step 3 `pageant`, the policy `background`, the argv of Δ5, and no stall notice.
 - `src-tauri/src/close.rs` `Mutation::BackgroundFetch` does not join the close confirmation list. A close cancels it.
 - Yield event, order on the holder side: create the named event `Local\Arbareto.FetchYield.<suffix>` (suffix of the 001 mutex name), then take the mutex, then run. At the end: release the mutex, then close the event. When the mutex is not free, close the event and end with `silent`.
 - A user `started` frame that finds the mutex held: the shell opens the event. When it opens, the shell sets it and waits on the mutex for at most `BACKGROUND_YIELD_MS`. When it does not open, the shell replies `busy` as before. A timeout replies `busy` with reason `yield`.
@@ -38,6 +38,7 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 
 - `BACKGROUND_YIELD_MS` = 5,000.
 - `BACKGROUND_MINUTES_MIN` = 5, `BACKGROUND_MINUTES_MAX` = 1,440, `BACKGROUND_MINUTES_DEFAULT` = 15.
+- All four values sit in `src/contracts/limits.ts`, so the limit name enum of the result schemas lists them.
 
 ## Δ8 Error codes
 
@@ -49,3 +50,14 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 - With Git's default `ssh`, an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation can still wait or open a window outside Git's control. No switch exists without a change of the user's SSH settings (research R5). Product question P8.
 - Repository programs that the trust approval covers (for example `core.fsmonitor` or a hook) can open a window. No switch exists (research R2).
 - No documented signal for the occlusion of a window. Occlusion does not pause.
+
+## Contract gaps
+
+Found during the service implementation (2026-12-10). Each gap stays open until a task defines the frame or the fact.
+
+- G1 Shell to service: the service receives only replies to its own calls (`native-runner.ts` `receive`). No frame carries the Δ2 setting forward, Δ3 `windowShown`, or the Δ4 `yield` signal. The service takes them through `createSession` option `background` and the returned `background` handle. The Rust tasks T018 and T032 must name the frames. No frame tells this service that another instance freed its slot, so a cross-instance `BUSY` ends the attempt and the next interval counts (FR-007).
+- G2 Service to renderer: the service envelope has no event frame for Δ1 `backgroundFetch`, and the renderer envelope has no `setBackgroundTarget`. Both wait for the frontend tasks and the Rust schema check (T011).
+- G3 SSH client: the service does not know the 003 `sshClient` value. The `pageant` request starts Pageant, so the gate cannot ask it (FR-011). The Δ2 forward must carry `sshClient`. A WSL Git reads `GIT_SSH` and `GIT_SSH_COMMAND` in the distro, so the service has no fact. The gate skips each SSH remote of a WSL repository with reason `ssh-program`. For the same reason, it skips each `git` URL of a WSL repository with reason `git-proxy`, because the distro can hold `GIT_PROXY_COMMAND`.
+- G4 Exit code: the 003 `sync` fetch result has no Git exit code per remote. The data-model §4 `exitCode` and the Details heading need a new result field.
+- G5 SSH programs outside Git (research R5): an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation can wait or open a window. SC-002 leaves these cases out (plan.md P8).
+- G6 Yield of other user actions: Stop trusting, `openSubmodule`, and a registration that releases the workspace make a background fetch yield, as a user mutation does (spec Q3). The wait is the same `BACKGROUND_YIELD_MS`. A timeout gives these actions the plain `BUSY` of their own contracts, without reason `yield`.

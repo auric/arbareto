@@ -249,7 +249,8 @@ const InlineInput = Base64.refine((data) => decodedBytes(data) >= 1 && decodedBy
 
 // Feature 003 contract Δ6 and Δ7: `remote` and `integrate` take the network limits. Feature 004 contract Δ7: `mergetool` takes the ceiling limits.
 // Feature 013 contract Δ2 and Δ6: `difftool`.
-const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"] as const;
+// Feature 027 contract Δ5: `background` is the 003 `remote` policy plus GCM_INTERACTIVE and SSH_ASKPASS_REQUIRE.
+const ENVIRONMENT_POLICIES = ["probe", "read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"] as const;
 // The `id` gives the shell one generated `EnvironmentPolicy` type for the three `run` context kinds.
 export const EnvironmentPolicy = z.enum(ENVIRONMENT_POLICIES).meta({ id: "EnvironmentPolicy" });
 
@@ -1065,6 +1066,8 @@ const startedFields = {
   action: z.enum([...SYNC_ACTIONS, ...WORKBENCH_STARTED_ACTIONS]).optional(),
   worktreeRoot: ChannelPath,
   commonDirectory: ChannelPath,
+  // Feature 027 contract Δ4: a background fetch. Only a `sync` frame with action `fetch` carries it.
+  background: z.literal(true).optional(),
 };
 const DIRECTED: readonly string[] = ["applyHunk", "applyFile", "applyFiles"];
 const SYNC: readonly string[] = SYNC_ACTIONS;
@@ -1072,10 +1075,11 @@ const WORKBENCH: readonly string[] = WORKBENCH_STARTED_ACTIONS;
 // Contract §6 "Mutation frames": a hunk or file action carries its direction, and no other kind carries one.
 // Feature 003 contract Δ3: only a file action takes `resolve`. Contract Δ6: a `sync` frame carries its action, and no other kind carries one.
 // Feature 004 contract Δ6: a `workbench` frame carries its action, and an `applyFiles` frame carries `stage` or `unstage`.
-const directionRule = (frame: { kind: string; direction?: string; action?: string }) =>
+const directionRule = (frame: { kind: string; direction?: string; action?: string; background?: true }) =>
   DIRECTED.includes(frame.kind) === (frame.direction !== undefined) &&
   (frame.kind === "applyFile" || !DIRECTED.includes(frame.kind) || Direction.safeParse(frame.direction).success) &&
-  (frame.kind === "sync" ? SYNC.includes(frame.action ?? "") : frame.kind === "workbench" ? WORKBENCH.includes(frame.action ?? "") : frame.action === undefined);
+  (frame.kind === "sync" ? SYNC.includes(frame.action ?? "") : frame.kind === "workbench" ? WORKBENCH.includes(frame.action ?? "") : frame.action === undefined) &&
+  (frame.background === undefined || (frame.kind === "sync" && frame.action === "fetch"));
 export const StartedCall = z.strictObject(startedFields).refine(directionRule);
 export type MutationStarted = z.infer<typeof StartedCall>;
 

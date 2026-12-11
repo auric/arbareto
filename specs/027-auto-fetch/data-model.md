@@ -17,10 +17,13 @@ One entry for the active repository of the application window: `repositoryId`, `
 | Event | Next attempt |
 |---|---|
 | Repository becomes active, or setting turns on | `due = now + interval` |
-| Any fetch of the repository ends (user or background, any outcome) | `due = end + interval` |
+| Any fetch of the repository ends (user or background, any outcome) | `due = end + interval`; `waitSlot = false` |
 | Skip, or pause `offline`, `cost-unknown`, `metered` | `due = now + interval` |
-| Slot held (`silent`) | `waitSlot = true`; the attempt runs when the slot becomes free |
+| Slot held in this instance (`silent`) | `waitSlot = true`; the attempt runs when the slot becomes free |
+| Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`; no line (contract gap G1) |
 | Pause `hidden` | `waitVisible = true`; the attempt runs when the window is visible and not minimized |
+
+Order: a fetch end counts only when the fetch entered the exclusion. The fetch end is recorded before its slot frees. So a waiting attempt sees `waitSlot = false` and keeps `due = end + interval`. A run refused with `BUSY` before any process is no fetch end.
 
 ## 3 Gate result (service, FR-007 to FR-023)
 
@@ -35,7 +38,7 @@ One entry for the active repository of the application window: `repositoryId`, `
 | `scheme` | skip | other URL scheme (R4) |
 | `ssh-program` | skip | user SSH program (R5) |
 | `putty` | skip | SSH remote with PuTTY (plink) (R5) |
-| `git-proxy` | skip | `git` URL with `core.gitProxy` (FR-015) |
+| `git-proxy` | skip | `git` URL with `GIT_PROXY_COMMAND`, `core.gitProxy`, or a WSL Git (FR-015) |
 | `offline` | pause | no internet connection profile (R8) |
 | `cost-unknown` | pause | cost type Unknown, or a failed cost call (R8) |
 | `metered` | pause | any other cost fact than Unrestricted without flags (R8) |
@@ -46,7 +49,7 @@ A `skip` with `remote` skips that remote only. Without `remote` it skips the rep
 
 ## 4 Background result (service → renderer event, FR-024 to FR-026)
 
-`{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason? }`. The renderer keeps the latest one. It is never written to disk.
+`{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason? }`. The renderer keeps the latest one. It is never written to disk. `running` goes out only when the run reaches the phase `preflight`, after it entered the exclusion.
 
 ## 5 Network facts (shell → service reply, FR-021, FR-022)
 

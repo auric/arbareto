@@ -5,7 +5,7 @@ import { Handshake } from "../contracts/channel";
 import { validateRequest, type ChangeEntry, type Response, type ServiceRequest } from "../contracts/envelope";
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
-import { FILE_TREE_REVEAL_DEPTH, GIT_PROCESS_DEADLINE_MS, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
+import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, GIT_PROCESS_DEADLINE_MS, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
 import { isIdentifier } from "../contracts/operations";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
@@ -45,7 +45,10 @@ import { createSubmoduleReviewer } from "./submodule-review";
 import { createSubmoduleUpdater, type SubmoduleUpdaterOptions } from "./submodule-update";
 import { createWorkspaceReader, type ReadOutcome, type WorkspaceReaderOptions } from "./status";
 import { createSyncer } from "./sync";
-import { createSyncReviewer } from "./sync-review";
+import { createSyncReviewer, readOut } from "./sync-review";
+import { createBackgroundSchedule, helperOutside, pauseOf, remoteSkip, type AttemptEnd, type BackgroundResult, type BackgroundSettings, type NetworkFacts } from "./background-fetch";
+import { sharedListing } from "./history";
+import { remoteUrlArgs } from "./sync-commands";
 import { createTrackingReader } from "./tracking";
 import { FrameBoundError, isFrameKind, type Frame, type FrameWriter, type Incoming } from "./transport";
 import { createTrust, type ServiceEnvironment, type TrustOutcome } from "./trust";
@@ -54,6 +57,7 @@ import { createWorkbench, type WorkbenchOptions } from "./workbench-review";
 import type { Fact } from "./hunk-publish";
 import { readIgnoreFile } from "./ignore";
 import { createIgnorePreview } from "./ignore-preview";
+import { sameIdentity } from "./identity";
 import { checkSubmodule, submoduleOutcome, type SubmoduleRefusal } from "./submodule-open";
 import { createSubmoduleReads, sideId, workPlan, workspaceIds } from "./submodule-change";
 import "./file-delete";
@@ -124,6 +128,18 @@ export interface SessionOptions {
   revisionsFolder?: string;
   // Test seam only. Production uses REVISION_FILE_BYTES and SAVE_TOTAL_BYTES.
   fileToolLimits?: FileToolsOptions["limits"];
+  // Feature 027. Without it, no background fetch runs. The shell frames of contracts/operations.md Δ2 to Δ4 do not exist yet (contract gaps G1 and G2).
+  background?: BackgroundSeams;
+}
+
+// Feature 027 data-model §2, §4, and §5: the clock, the shell facts, and the receiver of each result.
+export interface BackgroundSeams {
+  now(): number;
+  setTimer(run: () => void, ms: number): () => void;
+  networkFacts(): Promise<NetworkFacts>;
+  emit(result: BackgroundResult): void;
+  // Plan.md D5 bound. Production uses BACKGROUND_YIELD_MS.
+  yieldMs?: number;
 }
 
 // The outcome forms of the reads that `read-scheduler.ts` runs. `cause` goes only into the session log entry (contract §8).
@@ -148,7 +164,7 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
   return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, background }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -160,8 +176,17 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
 
   // Contract §2: the envelope fields that the response of a validated request repeats, by `requestId`.
   const echoes = new Map<string, { operation: string; repositoryGeneration?: number; selectionId?: string }>();
+  // Feature 027: the responses and the progress of the service's own background requests never reach the renderer.
+  // `preflight`: the request reached phase `preflight`, so it entered the exclusion.
+  const internal = new Map<string, { done(response: Response): void; preflight?(): void }>();
   // Returns the response that the writer sent.
   const respond = (response: Response): Response => {
+    const own = response.requestId === null ? undefined : internal.get(response.requestId);
+    if (own !== undefined) {
+      internal.delete(response.requestId!);
+      own.done(response);
+      return response;
+    }
     if (response.state === "rejected" && !codeFitsState("rejected", response.code)) throw new Error("rejected response needs an error code");
     const echo = response.requestId === null ? undefined : echoes.get(response.requestId);
     const send = (sent: Response) => {
@@ -202,7 +227,17 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     if (seenRequests.size > RECORDED_REQUEST_IDS) seenRequests.delete(seenRequests.values().next().value as string);
     return true;
   };
-  const registry = createOperationRegistry(respond, (progress) => writer.write({ kind: "public", progress }), log, runner);
+  // Contract §2: the registry sends no progress after the terminal response, so a deleted internal request ID gets no later progress.
+  const registry = createOperationRegistry(
+    respond,
+    (progress) => {
+      const own = internal.get(progress.requestId);
+      if (own === undefined) return void writer.write({ kind: "public", progress });
+      if (progress.phase === "preflight") own.preflight?.();
+    },
+    log,
+    runner,
+  );
   // Feature 006 plan.md D2: the dictionary operations take no read slot and wait for no Git operation.
   const dictionaries =
     dictionaryFolder === undefined
@@ -253,7 +288,11 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const exclusion = createExclusion(
     { started: (frame) => runner.started(frame), ended: () => {}, closeJob: () => {} },
     { blocked: (w) => recovery.blocked(w), settled: (entry, markerId) => recovery.settled(entry, markerId, registrations.get(entry.workspace.repositoryId)?.worktreeIdentity) },
-    (repositoryId) => registrations.settle(repositoryId),
+    (repositoryId) => {
+      registrations.settle(repositoryId);
+      schedule?.slotFreed();
+    },
+    background?.yieldMs,
   );
   const publisher = createHunkPublisher({ runner, trust, reader, comparisons, approvals, registry, exclusion, respond, ...(hunkCheckpoint === undefined ? {} : { hunkCheckpoint }) });
   // Contract §5 and §8: both publishers keep their retained digests and approval owners in one store, because recovery (T114) reads it.
@@ -262,7 +301,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const committer = createCommitter({ runner, trust, reader, reviews, approvals, registry, exclusion, respond });
   const updater = createSubmoduleUpdater({ runner, trust, reader, reviews: submoduleReviews, approvals, registry, exclusion, respond, ...(submoduleCheckpoint === undefined ? {} : { submoduleCheckpoint }), ...(updateLanes === undefined ? {} : { updateLanes }) });
   const syncReviews = createSyncReviewer({ runner, trust, reader, approvals, listingTuple: reader.listingTuple });
-  const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond });
+  const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond, fetchEnded: (repositoryId) => schedule?.fetchEnded(repositoryId) });
   // Feature 015 plan.md D5: the served stash lists and the three stash view IDs of each workspace.
   const stashes = createStashes({ listingTuple: reader.listingTuple });
   // Feature 015 plan.md O-7: a 012 History action refuses a stash listing with UNKNOWN_TARGET.
@@ -285,6 +324,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const registrations = createRegistrations({
     runner,
     unfinishedMutation: (repositoryId) => exclusion.holds(repositoryId),
+    yieldBackground: (repositoryIds) => exclusion.yieldBackground((s) => repositoryIds.includes(s.repositoryId)),
     fail,
     onRegister: (w) => {
       recovery.register(w);
@@ -808,6 +848,149 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     );
   };
 
+  // ---- Feature 027 background fetch (plan.md D2 to D5) ----
+
+  // One service request whose response stays in the service. The read slot, the registry, and the exclusion treat it as any request.
+  const internalRequest = (start: (requestId: string) => void, preflight?: () => void): Promise<Response> =>
+    new Promise((done) => {
+      const requestId = crypto.randomUUID();
+      internal.set(requestId, { done, ...(preflight === undefined ? {} : { preflight }) });
+      start(requestId);
+    });
+  type Gate = { skip: BackgroundResult["reason"]; value?: string | null } | { none: true } | { remotes: { remote: string; skip: BackgroundResult["reason"] | null }[]; token?: string };
+  // shortcut: the 003 clone URL bound plus its line feed caps a remote URL; a longer URL skips with `review`. Upgrade with a contract URL bound.
+  const URL_READ_BYTES = CLONE_URL_BYTES + 1;
+  // Plan.md D3: one read slot for the listing, the helper rule, the review, and the URL of each remote. A failed read gives `review`.
+  // `urls` false: the "All remotes" list read. Each remote then gets its own read with its URL (FR-005).
+  const gateRead = async (w: Workspace, installation: ReadInstallation, s: BackgroundSettings, payload: { action: "fetch" | "fetch-all"; remote?: string }, urls = true): Promise<Gate> => {
+    const response = await internalRequest((requestId) =>
+      scheduleRead(
+        { requestId, operation: "reviewSync", repositoryId: w.repositoryId },
+        async (t): Promise<ReadResult> => {
+          const target = { ...t, workspace: w, installation, generation: w.generation };
+          const gate = (value: Gate): ReadResult => ({ result: "succeeded", value });
+          const listed = await sharedListing({ trust, listingTuple: reader.listingTuple }, target);
+          if (!listed.ok) return gate({ skip: "review" });
+          const entries = listed.listing.entries;
+          const helper = helperOutside(entries);
+          if (helper !== null) return gate({ skip: "helper", value: helper.value });
+          const review = await syncReviews.reviewSync(target, payload);
+          if (review.result !== "succeeded") {
+            if (review.result === "failed" && (review.code === "TRUST_REQUIRED" || review.code === "TRUST_CHANGED")) return gate({ skip: "trust" });
+            // Spec edge case: no remote, or no default remote, shows no line.
+            const reason = review.result === "failed" ? (review.value as { reason?: string } | undefined)?.reason : undefined;
+            if (review.result === "failed" && review.code === "SYNC_UNAVAILABLE" && (reason === "no-remotes" || reason === "remote-missing")) return gate({ none: true });
+            return gate({ skip: "review" });
+          }
+          const value = review.value as { plan: { remotes: string[] }; syncReviewToken?: string };
+          const remotes: { remote: string; skip: BackgroundResult["reason"] | null }[] = [];
+          const ctx = { runner, trust, reader, ...target };
+          for (const remote of value.plan.remotes) {
+            if (!urls) {
+              remotes.push({ remote, skip: null });
+              continue;
+            }
+            const out = await readOut(ctx, remoteUrlArgs(remote), URL_READ_BYTES);
+            if (!("value" in out)) return gate({ skip: "review" });
+            let url: string;
+            try {
+              url = strictUtf8.decode(out.value);
+            } catch {
+              return gate({ skip: "review" });
+            }
+            if (!url.endsWith("\n")) return gate({ skip: "review" });
+            const facts = { environment, sshClient: s.sshClient, windows: isWindows && w.wsl === undefined, wsl: w.wsl !== undefined };
+            remotes.push({ remote, skip: remoteSkip(entries, remote, url.slice(0, -1), facts) });
+          }
+          return gate({ remotes, ...(value.syncReviewToken === undefined ? {} : { token: value.syncReviewToken }) });
+        },
+        async (t) => ((await reader.recheck({ ...t, workspace: w })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+        { result: "failed", code: "GIT_FAILED" },
+      ),
+    );
+    return response.state === "succeeded" ? (response.result as Gate) : { skip: "review" };
+  };
+
+  // Data-model §4: the result of one `sync` run.
+  const fetchResult = (response: Response, remote: string): Omit<BackgroundResult, "repositoryId" | "at"> => {
+    const result = response.result as { fetch?: { remotes: { state: string; updates: { flag: string; ref: string }[]; outputTail: string }[] } } | undefined;
+    const ran = result?.fetch?.remotes.find((r) => r.state !== "not-started");
+    if (ran?.state === "canceled" || response.state === "canceled") return { outcome: "stopped", remote };
+    if (response.state === "succeeded" || response.state === "completed-with-effects") {
+      // FR-026: the remote-tracking refs that the porcelain lines name with a flag other than `=` (up to date) and `!` (rejected).
+      const changed = (result?.fetch?.remotes ?? []).flatMap((r) => r.updates).filter((u) => u.flag !== "=" && u.flag !== "!" && u.ref.startsWith("refs/remotes/")).length;
+      return { outcome: "fetched", remote, changed };
+    }
+    if (response.code === "TRUST_REQUIRED" || response.code === "TRUST_CHANGED") return { outcome: "skipped", remote, reason: "trust" };
+    if (ran === undefined) return { outcome: "skipped", remote, reason: "review" };
+    return { outcome: "failed", remote, output: ran.outputTail };
+  };
+
+  // Plan.md D2: one attempt for the active repository.
+  const attempt = async (repositoryId: string, s: BackgroundSettings): Promise<AttemptEnd> => {
+    const seams = background!;
+    const emit = (r: Omit<BackgroundResult, "repositoryId" | "at">) => seams.emit({ repositoryId, at: new Date().toISOString(), ...r });
+    if (!registrations.has(repositoryId)) return "done";
+    const pause = pauseOf(await seams.networkFacts().catch((): NetworkFacts => ({ failed: true })));
+    if (pause === "hidden") return "hidden";
+    if (pause !== null) {
+      emit({ outcome: "paused", reason: pause });
+      return "done";
+    }
+    if (!registrations.has(repositoryId)) return "done";
+    const w = workspaceOf(repositoryId);
+    const installation = installationOf(w);
+    if (installation === null) {
+      emit({ outcome: "skipped", reason: "review" });
+      return "done";
+    }
+    // FR-007: a held slot waits silently.
+    if (exclusion.running(w.commonIdentity).length > 0) return "silent";
+    const gate = await gateRead(w, installation, s, s.remotes === "all" ? { action: "fetch-all" } : { action: "fetch" }, s.remotes !== "all");
+    if ("none" in gate) return "done";
+    if ("skip" in gate) {
+      emit({ outcome: "skipped", reason: gate.skip, ...(gate.value === undefined ? {} : { value: gate.value }) });
+      return "done";
+    }
+    for (const { remote, skip } of gate.remotes) {
+      if (skip !== null) {
+        emit({ outcome: "skipped", remote, reason: skip });
+        continue;
+      }
+      if (!registrations.has(repositoryId)) return "done";
+      let token = gate.token;
+      if (s.remotes === "all") {
+        // FR-005: each remote gets its own review.
+        const own = await gateRead(w, installation, s, { action: "fetch", remote });
+        if ("skip" in own) {
+          emit({ outcome: "skipped", remote, reason: own.skip, ...(own.value === undefined ? {} : { value: own.value }) });
+          continue;
+        }
+        if ("none" in own) continue;
+        const skipped = own.remotes[0]?.skip;
+        if (skipped !== null && skipped !== undefined) {
+          emit({ outcome: "skipped", remote, reason: skipped });
+          continue;
+        }
+        token = own.token;
+      }
+      if (token === undefined) return "done";
+      // Data-model §4: `running` goes out only after the run entered the exclusion.
+      const response = await internalRequest(
+        (requestId) => syncs.sync({ requestId, operation: "sync", sessionId: sessionId!, repositoryId, payload: { syncReviewToken: token, start: true } } as Extract<ServiceRequest, { operation: "sync" }>, w, installation, true),
+        () => emit({ outcome: "running", remote }),
+      );
+      // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has a remedy and no free signal (contract gap G1), so the next interval counts.
+      if (response.code === "BUSY") return (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done";
+      const end = fetchResult(response, remote);
+      emit(end);
+      // Plan.md D4: a yield ends the whole attempt.
+      if (end.outcome === "stopped") return "done";
+    }
+    return "done";
+  };
+  const schedule = background === undefined ? undefined : createBackgroundSchedule({ now: background.now, setTimer: background.setTimer, attempt });
+
   // Contract §3 `readEntries` and §5 "Concurrent reads": it takes no read slot and starts no Git process. Each refusal ends `rejected` (§9).
   const readEntries: Handler<"readEntries"> = (request) => {
     const { operationId } = registry.start("readEntries", request.requestId);
@@ -1183,7 +1366,12 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
 
   // Feature 005 contract Δ3 `openSubmodule`, plan.md D11: the checks in the parent, then the 001 registration of the bound folder.
   // The top level of the discovery must be the bound folder (the `destination` of the registration).
+  // Feature 027 spec Q3: a background fetch of the parent yields first. The checks then run again.
   const openSubmodule: Handler<"openSubmodule"> = (request) => {
+    if (!registrations.has(request.payload.repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
+    void exclusion.yieldBackground((s) => s.repositoryId === request.payload.repositoryId).then(() => openSubmoduleNow(request));
+  };
+  const openSubmoduleNow: Handler<"openSubmodule"> = (request) => {
     const { repositoryId, bootstrapId, path } = request.payload;
     if (!registrations.has(repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
     if (exclusion.holds(repositoryId)) return reject(request.requestId, "BUSY");
@@ -1248,13 +1436,20 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       );
     },
     revokeTrust: (request) => {
+      const revoke = () => {
+        if (!registrations.has(request.repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
+        const workspace = workspaceOf(request.repositoryId);
+        trustOperation(
+          request,
+          // Feature 004 plan.md D12: Stop trusting is unavailable while a mutation of that common directory runs, because revocation never cancels running work.
+          () => trust.acceptRevoke(workspace, request.payload.trustId) ?? (exclusion.running(workspace.commonIdentity).length > 0 ? "BUSY" : null),
+          (t) => trust.revokeTrust({ ...t, workspace }),
+        );
+      };
       const workspace = workspaceOf(request.repositoryId);
-      trustOperation(
-        request,
-        // Feature 004 plan.md D12: Stop trusting is unavailable while a mutation of that common directory runs, because revocation never cancels running work.
-        () => trust.acceptRevoke(workspace, request.payload.trustId) ?? (exclusion.running(workspace.commonIdentity).length > 0 ? "BUSY" : null),
-        (t) => trust.revokeTrust({ ...t, workspace }),
-      );
+      // Feature 027 spec Q3: a background fetch yields to an accepted Stop trusting. A user mutation still gives BUSY.
+      if (trust.acceptRevoke(workspace, request.payload.trustId) !== null) return revoke();
+      void exclusion.yieldBackground((s) => sameIdentity(s.commonIdentity, workspace.commonIdentity)).then(revoke);
     },
     applyHunk: (request) => {
       const workspace = workspaceOf(request.repositoryId);
@@ -1453,6 +1648,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     },
     registry,
     log,
+    // Feature 027 contract Δ1 `setBackgroundTarget`, Δ2 forward of the setting, and Δ3 `windowShown`. No frame reaches them yet (contract gap G1).
+    background: schedule === undefined ? undefined : { configure: schedule.configure, setTarget: schedule.setTarget, windowShown: schedule.windowShown, get entry() { return schedule.entry; } },
     // Stops every watcher. The service process needs no call, because its exit ends them.
     close(): void {
       for (const stop of watchers.values()) stop();

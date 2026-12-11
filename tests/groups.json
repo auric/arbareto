@@ -2,6 +2,7 @@
   "roots": ["tests/contracts", "tests/git", "tests/wsl"],
   "serial": {
     "tests/contracts/workbench-commit.test.tsx": "renders 100,000 rows",
+    "tests/git/autofetch-yield.test.ts": "asserts the 5 s yield bound of a user mutation",
     "tests/git/blame.test.ts": "builds the 10,000-line, 5,000-commit file; asserts a Cancel within 1 s",
     "tests/git/bun-runner.test.ts": "asserts LINGER_MS - 1000 bounds",
     "tests/git/clone.test.ts": "asserts reconciliation within 5 s",
@@ -65,6 +66,7 @@
   "parallel": [
     "tests/contracts/about-dialog.test.tsx",
     "tests/contracts/admission.test.ts",
+    "tests/contracts/autofetch.test.ts",
     "tests/contracts/b7-verdict.test.ts",
     "tests/contracts/blame-parser.test.ts",
     "tests/contracts/boot-view.test.tsx",
@@ -224,6 +226,8 @@
     "tests/contracts/wsl-states.test.tsx",
     "tests/git/approvals.test.ts",
     "tests/git/attribution.test.ts",
+    "tests/git/autofetch-gate.test.ts",
+    "tests/git/autofetch-url.test.ts",
     "tests/git/branch-gone.test.ts",
     "tests/git/branch-ops.test.ts",
     "tests/git/cherry-pick-revert.test.ts",

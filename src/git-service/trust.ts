@@ -1584,7 +1584,7 @@ const SHELL_COMMAND = "<shell command>";
 // Feature 003 contract Δ7: a transport value can hold a secret in its arguments or its snippet, so the display keeps only the program.
 // Git runs these values with `use_shell`. A `!` helper, or a program word that the service cannot name, shows SHELL_COMMAND.
 // `core.gitProxy` keeps the command before " for " (connect.c `git_proxy_command_options`). Git runs it without arguments.
-function displayValue(p: KeyParts, value: string): string {
+export function displayValue(p: KeyParts, value: string): string {
   const { section, subsection, variable } = p;
   if (section === "core" && subsection === null && variable === "gitproxy") return proxyText(value);
   const helper = section === "credential" && variable === "helper";

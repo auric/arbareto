@@ -36,11 +36,11 @@ description: "Task list for the Auto-fetch feature"
 
 ## Phase 1: WP0 — documents, notes, mockup, and user review
 
-- [ ] T001 Check that `.specify/feature.json` selects `specs/027-auto-fetch` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, reasons, bounds, and texts. Fix differences in these files only.
-- [ ] T002 Add the groups `autofetch-contracts`, `autofetch-service`, `autofetch-shell`, `autofetch-dom`, `autofetch-windows`, and `autofetch-wsl` to `tests/groups.json`.
+- [x] T001 Check that `.specify/feature.json` selects `specs/027-auto-fetch` and that spec.md, plan.md, research.md, data-model.md, contracts/operations.md, and quickstart.md agree on codes, reasons, bounds, and texts. Fix differences in these files only.
+- [x] T002 Add each new test file of this feature to `serial` or `parallel` of `tests/groups.json`. The file has no named groups. The group names in later tasks name these files: `autofetch-contracts` is `tests/contracts/autofetch.test.ts`, `autofetch-service` is `tests/git/autofetch-*.test.ts`, and the other names are the shell, DOM, Windows, and WSL files of their tasks.
 - [ ] T003 Add the dated notes of plan.md D8 to `specs/003-remote-sync/spec.md` (FR-041, FR-003), `specs/001-desktop-qualification/spec.md` (FR-051), `specs/003-remote-sync/contracts/operations.md` (Δ11), and `specs/001-desktop-qualification/contracts/operations.md` (§6). Remove no earlier text.
 - [ ] T004 Build the static HTML mockup boards B1 and B2 of plan.md with sample data marked as sample. Change no code.
-- [ ] T005 User review of T004 and of plan.md "Product questions" P1 to P7. Record the answers in spec.md Clarifications and plan.md. Depends on T004.
+- [ ] T005 User review of T004 and of plan.md "Product questions" P1 to P9. Record the answers in spec.md Clarifications and plan.md. Depends on T004.
 
 ## Phase 2: Probes (research.md)
 
@@ -62,7 +62,7 @@ description: "Task list for the Auto-fetch feature"
 
 - [ ] T014 [P] [US1] `Local: Rust` Failing shell tests in `src-tauri/src/settings.rs`: defaults, range refusal 4 and 1,441, missing fields, unknown value.
 - [ ] T015 [P] [US1] Failing service tests in `tests/git/autofetch-schedule.test.ts` with an injected clock and real local remotes: off starts no process; first run one interval after activation; a user Fetch end resets `due`; slot held gives `silent`; Default remote equals 003 `defaultRemote`; All remotes equals the 003 fetch-all remote list; each remote gets its own review and run; the data-model §2 next-attempt table for every outcome; `silent` runs when the slot is free.
-- [ ] T016 [P] [US1] Failing argv vector test next to `src/git-service/sync-commands.ts` for the Δ5 argv, with `--no-auto-maintenance` and `-c credential.interactive=never`.
+- [x] T016 [P] [US1] Failing argv vector test next to `src/git-service/sync-commands.ts` for the Δ5 argv, with `--no-auto-maintenance` and `-c credential.interactive=never`.
 - [ ] T017 [P] [US1] Failing DOM tests next to `src/frontend/settings/BackgroundFetchPage.tsx`: page order after "SSH", switch off by default, minutes field range refusal text from plan.md, Remotes radio group, controls unavailable while off, keyboard order. Depends on T005.
 
 ### Implementation

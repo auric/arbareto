@@ -83,6 +83,8 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-pop": "stash",
   "stash-drop": "stash",
   "stash-branch": "stash",
+  // Feature 023 plan.md D13: the rebase sentence. T013 owns the dedicated hook sentence.
+  "interactive-rebase": "rebase",
 };
 
 /**

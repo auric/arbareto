@@ -50,6 +50,7 @@ import {
   ReadHistoryRowsResult,
   ReadRefsResult,
   ReadStashesResult,
+  ReadRebaseRangeResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -133,6 +134,7 @@ export const EXPORTED = {
   "save-files-result": SaveFilesResult,
   // Feature 015 contract Δ3 and Δ10.
   "read-stashes-result": ReadStashesResult,
+  "read-rebase-range-result": ReadRebaseRangeResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

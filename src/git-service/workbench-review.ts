@@ -55,6 +55,10 @@ export type WorkbenchContext = PublishContext & {
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
   // Feature 015 plan.md D8: the in-process observer right before a stash removal step. Production passes none.
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
+  // Feature 023 plan.md D5: `<launch directory>/rebase-plans`. Without it, `interactive-rebase` gets SERVICE_UNAVAILABLE.
+  rebasePlans?: string;
+  // Feature 023 plan.md D15: the in-process observer between the run's observe and Git's start. Production passes none.
+  rebaseCheckpoint?: (step: "before-git") => Promise<void> | void;
 };
 
 // Contract Δ3 "Every review reads": the HEAD capture, the operation markers, and the trust listing.
@@ -78,6 +82,8 @@ export interface StepEnd {
 export interface StepOptions {
   context?: ProcessContext;
   counters?: Record<string, number>;
+  // Feature 023 plan.md D13: the plan of a `rebase` policy step.
+  rebasePlan?: string;
 }
 
 // The step helpers of one `runWorkbench` operation. `q` reads with a signal that never aborts (contract §8).
@@ -156,6 +162,7 @@ const STALE_REASONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((a) => [a, "stash-changed"])),
+  "interactive-rebase": "range-changed",
 };
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
@@ -243,6 +250,9 @@ export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTup
   revertCheckpoint?: WorkbenchContext["revertCheckpoint"];
   // Test seam only. Production never sets it.
   stashCheckpoint?: WorkbenchContext["stashCheckpoint"];
+  rebasePlans?: string;
+  // Test seam only. Production never sets it.
+  rebaseCheckpoint?: WorkbenchContext["rebaseCheckpoint"];
 }
 
 export function createWorkbench(o: WorkbenchOptions) {
@@ -254,6 +264,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     commits: o.commits,
     ...(o.revertCheckpoint === undefined ? {} : { revertCheckpoint: o.revertCheckpoint }),
     ...(o.stashCheckpoint === undefined ? {} : { stashCheckpoint: o.stashCheckpoint }),
+    ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }),
+    ...(o.rebaseCheckpoint === undefined ? {} : { rebaseCheckpoint: o.rebaseCheckpoint }),
   };
   const tokens = new Map<string, Issued>();
 
@@ -314,7 +326,8 @@ export function createWorkbench(o: WorkbenchOptions) {
     const same = (STASH_ACTIONS.includes(action) || generation === e.generation) && Bun.deepEquals({ head: e.head, state: e.operationState }, { head: again.common.head, state: again.common.operationState }, true);
     // Feature 008 contract Δ3 `runWorkbench`: any difference of the frame's observation gives `revert-changed`. The 005 contract names no reason for a HEAD change.
     // Feature 015 contract Δ8: a HEAD or operation-state change of a stash action gives `stash-changed`.
-    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) ? factsChanged : { code: "STALE_REVIEW" };
+    // Feature 023 plan.md D4: a HEAD change changes the range, so it gives `range-changed`.
+    if (!same) return REVERTS.has(action) || STASH_ACTIONS.includes(action) || action === "interactive-rebase" ? factsChanged : { code: "STALE_REVIEW" };
     return Bun.deepEquals(e.bound, again.bound, true) ? null : factsChanged;
   }
 
@@ -359,7 +372,7 @@ export function createWorkbench(o: WorkbenchOptions) {
           let exit: GitExit | null = null;
           let refused: ErrorCode | null = null;
           try {
-            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: tool ? "mergetool" : "integrate", limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+            exit = await o.runner.run({ operationId, context: options.context ?? contextOf(w), arguments: args, environmentPolicy: tool ? "mergetool" : "integrate", ...(options.rebasePlan === undefined ? {} : { rebasePlan: options.rebasePlan }), limits: tool ? { ceilingMs: SUBMODULE_UPDATE_CEILING_MS } : PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
             lastDescendants = exit.activeDescendants ?? 0;
           } catch (error) {
             if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;

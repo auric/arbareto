@@ -1381,3 +1381,17 @@ describe("native runner indexPublish (T424)", () => {
     expect(channel.sent.length).toBe(before);
   });
 });
+
+// Feature 023 plan.md D13: the channel has no `rebase` policy yet. A fallback to `integrate` would start the user's sequence editor.
+describe("feature 023 rebase plan", () => {
+  test("a call with a rebase plan sends no frame and refuses INVALID_REQUEST", async () => {
+    const channel = createChannelDouble();
+    const integrate = { environmentPolicy: "integrate" as const, limits: PROCESS_LIMITS.network };
+    // The first call passes checkCall. Only the native runner check refuses it. An admitted call sends its frame before the first await.
+    for (const fields of [{ ...integrate, rebasePlan: id() }, { environmentPolicy: "read" as const, rebasePlan: id() }, { ...integrate, rebasePlan: "not-a-uuid" }]) {
+      const result = channel.runner.run(call({ arguments: ["--no-lazy-fetch", "rebase", "--continue"], ...fields })).catch((error: unknown) => error);
+      expect(channel.sent).toEqual([]);
+      expect(await result).toMatchObject({ code: "INVALID_REQUEST" });
+    }
+  });
+});

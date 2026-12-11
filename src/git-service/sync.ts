@@ -64,6 +64,8 @@ export interface SyncerOptions {
   registry: OperationRegistry;
   exclusion: Exclusion;
   respond: (response: Response) => unknown;
+  // Feature 023 plan.md D5: `<launch directory>/rebase-plans`.
+  rebasePlans?: string;
 }
 
 // One network step. `exit` is null when the step started no process or the runner refused it after the start request.
@@ -206,7 +208,7 @@ export function createSyncer(o: SyncerOptions) {
 
   async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview): Promise<void> {
     const b = approval.binding;
-    const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation };
+    const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
     await runMarked(o, { operationId, kind: "sync", action: b.payload.action, workspace: w }, context, (m) => steps(m, w, installation, operationId, signal, key, b));
   }
 
@@ -253,7 +255,7 @@ export function createSyncer(o: SyncerOptions) {
     const stallOf = (remedy: Remedy): StallRemedy => (remedy.command === null ? { text: remedy.text } : { command: remedy.command, text: remedy.text });
 
     // One `remote` or `integrate` policy process with the 001 §12 network limits (contract Δ5, plan.md D2).
-    const networkStep = async (args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: ReturnType<typeof createCollector>, policy: "remote" | "integrate" = "remote"): Promise<StepEnd> => {
+    const networkStep = async (args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: ReturnType<typeof createCollector>, policy: "remote" | "integrate" = "remote", rebasePlan?: string): Promise<StepEnd> => {
       let percent: number | undefined;
       const report = () => {
         const state = registry.get(operationId)?.state;
@@ -269,7 +271,7 @@ export function createSyncer(o: SyncerOptions) {
       let exit: GitExit | null = null;
       let refused: ErrorCode | null = null;
       try {
-        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, limits: PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, ...(rebasePlan === undefined ? {} : { rebasePlan }), limits: PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
         lastDescendants = exit.activeDescendants ?? 0;
       } catch (error) {
         if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;

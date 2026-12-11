@@ -86,6 +86,8 @@ const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 023 contract Δ3.
+  "interactive-rebase",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -124,6 +126,8 @@ const STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 023 contract Δ3.
+  "interactive-rebase",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -289,6 +293,19 @@ describe("contract Δ9 codes", () => {
       "stash-duplicate",
       "local-changes",
       "staged-changes",
+      // Feature 023 contract Δ9.
+      "at-head",
+      "not-ancestor",
+      "range-limit",
+      "rows-mismatch",
+      "fold-first",
+      "message-keys",
+      "message-empty",
+      "message-cut",
+      "merges-present",
+      "merges-rules",
+      "published-unconfirmed",
+      "nothing-to-change",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -442,6 +459,7 @@ describe("contract Δ3 payloads", () => {
     { action: "stash-pop", stash: OID, restoreIndex: false },
     { action: "stash-drop", stash: OID },
     { action: "stash-branch", stash: OID, name: "topic" },
+    { action: "interactive-rebase", base: OID, digest: DIGEST, rows: [{ oid: OID, action: "pick" }], messages: [], rebaseMerges: false, confirmPublished: false },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

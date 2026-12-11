@@ -170,6 +170,18 @@ describeGit("bun runner", (git) => {
     }
   });
 
+  // Feature 023 plan.md D13: the plan folders exist, so only the `checkCall` rule refuses these calls.
+  test("a rebase plan runs only with the integrate policy and a plan ID", async () => {
+    const before = runner.spawned;
+    const planId = id();
+    for (const name of [planId, "not-a-plan-id"]) mkdirSync(join(runner.rebasePlans, name), { recursive: true });
+    for (const fields of [{ environmentPolicy: "read" as const, rebasePlan: planId }, { environmentPolicy: "integrate" as const, rebasePlan: "not-a-plan-id" }, { environmentPolicy: "integrate" as const, rebasePlan: ".." }]) {
+      await expect(runner.run(call(fields))).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    }
+    expect(runner.spawned).toBe(before);
+    expect(await runner.run(call({ environmentPolicy: "integrate", rebasePlan: planId, limits: PROCESS_LIMITS.network }))).toEqual({ exitCode: 0, activeDescendants: 0 });
+  });
+
   test("gitProbe runs only the version probe, and an array without --no-lazy-fetch is refused", async () => {
     const before = runner.spawned;
     for (const args of [["status"], ["rev-parse", "--no-lazy-fetch"]]) {

@@ -1017,6 +1017,8 @@ export const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 023 contract Δ3.
+  "interactive-rebase",
 ] as const;
 // Feature 004 contract Δ6: the action of a `started` frame of kind `workbench`. The close prompt names the side and the ignore target, so the action holds them.
 export const WORKBENCH_STARTED_ACTIONS = [
@@ -1055,6 +1057,8 @@ export const WORKBENCH_STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 023 contract Δ3.
+  "interactive-rebase",
 ] as const;
 
 const startedFields = {

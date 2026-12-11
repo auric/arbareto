@@ -243,3 +243,11 @@ export const FILE_TREE_REVEAL_DEPTH = 64;
 // Feature 015 contract Δ5 "Finite bounds". The 001 to 008 bounds above stay in force.
 // The `log -g` output of the stash list read, and its encoded result. Git bounds no `%gs`, `%an`, or `%ae` (plan.md D3).
 export const STASH_LISTING_BYTES = HISTORY_PAGE_BYTES;
+// Feature 023 contract Δ5 "Finite bounds". `done` and the todo files use SYNC_REBASE_TODO_BYTES, each message COMMIT_MESSAGE_BYTES.
+export const INTERACTIVE_REBASE_COMMITS = 1_000;
+// The encoded `readRebaseRange` result.
+export const REBASE_RANGE_BYTES = 4 * MIB;
+// All files of one plan.
+export const REBASE_PLAN_BYTES = 8 * MIB;
+// `head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, the marker, and the program `result`.
+export const REBASE_STATE_LINE_BYTES = KIB;

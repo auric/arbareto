@@ -134,6 +134,21 @@ const message = (bytes: number) =>
 // Contract §5 for a commit. Feature 004 contract Δ5 for a merge: the `-m` item must fit the command line (plan D5).
 const CommitMessage = message(COMMIT_MESSAGE_BYTES);
 const MergeMessage = message(MERGE_MESSAGE_BYTES);
+// Feature 023 data-model §1 and §3: the seven row actions of the rebase editor.
+export const REBASE_ROW_ACTIONS = ["pick", "reword", "edit", "squash", "fixup", "fixup-c", "drop"] as const;
+export type RebaseRowAction = (typeof REBASE_ROW_ACTIONS)[number];
+const RebaseRow = z.strictObject({ oid: ObjectId, action: z.enum(REBASE_ROW_ACTIONS) }).meta({ title: "RebaseRow" });
+// Feature 023 data-model §3: the `CommitMessage` byte and NUL rules. A text of only white space reaches the review, which refuses `message-empty`.
+const RebaseMessage = z
+  .strictObject({
+    oid: ObjectId,
+    text: z
+      .string()
+      .max(COMMIT_MESSAGE_BYTES)
+      .refine((m) => m.isWellFormed() && !m.includes("\u0000") && new TextEncoder().encode(m).length <= COMMIT_MESSAGE_BYTES),
+  })
+  .meta({ title: "RebaseMessage" });
+const uniqueOids = (items: readonly { oid: string }[]) => Array.isArray(items) && new Set(items.map((item) => item.oid)).size === items.length;
 const ReadWorkspacePayload = z
   .strictObject({ refresh: z.boolean(), check: z.enum(["full", "changes"]) })
   .refine((p) => !(p.refresh && p.check !== "full"));
@@ -441,6 +456,19 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
     z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
     z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
+    // Feature 023 data-model §3. `digest` is the `readRebaseRange` digest. The review checks every row and message rule (data-model §6).
+    z
+      .strictObject({
+        action: z.literal("interactive-rebase"),
+        base: ObjectId,
+        digest: Fingerprint,
+        rows: z.array(RebaseRow).min(1).max(limits.INTERACTIVE_REBASE_COMMITS),
+        messages: z.array(RebaseMessage).max(limits.INTERACTIVE_REBASE_COMMITS),
+        rebaseMerges: z.boolean(),
+        confirmPublished: z.boolean(),
+      })
+      .refine((p) => uniqueOids(p.rows) && uniqueOids(p.messages))
+      .meta({ title: "ReviewInteractiveRebase" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -551,6 +579,8 @@ const OpenLicenceLink = op("openLicenceLink", {}, language());
 const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
+// Feature 023 contract Δ2 `readRebaseRange`: the base commit of the range.
+const ReadRebaseRange = op("readRebaseRange", snapshot, z.strictObject({ base: ObjectId }));
 
 // ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
 
@@ -679,6 +709,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  ReadRebaseRange,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -782,6 +813,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 023 contract Δ1.
+  ReadRebaseRange,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1090,6 +1123,21 @@ export const WorkspaceLocation = z
 
 // Contract §3 `readWorkspace` with a retained snapshot: the summary, `entryCount`, the first page, and the cursor of the next page or null.
 // A `retained` result holds no page: `entries` is empty and `cursor` is null.
+// Feature 023 data-model §7 and plan.md D8: the stop facts while the state is `rebasing`. `step` holds `msgnum` and `end`.
+export const RebaseFacts = z
+  .strictObject({
+    kind: z.enum(["conflict", "edit", "stopped"]),
+    stopped: z.strictObject({ oid: ObjectId, title: z.string() }).meta({ title: "RebaseStoppedCommit" }).nullable(),
+    step: z
+      .strictObject({ n: Count, m: Count })
+      .refine((step) => step.n <= step.m)
+      .meta({ title: "RebaseStep" })
+      .nullable(),
+    own: z.boolean(),
+    planPresent: z.boolean(),
+  })
+  .refine((r) => r.own || !r.planPresent)
+  .meta({ title: "RebaseFacts" });
 export const WorkspaceSnapshot = z
   .strictObject({
     generation: Generation,
@@ -1118,6 +1166,8 @@ export const WorkspaceSnapshot = z
     recovery: RecoveryStatement.optional(),
     // Contract §3 `readWorkspace`: `retained` when the change check returned the last snapshot without a Git process.
     readKind: z.enum(["full", "retained"]),
+    // Feature 023 contract Δ2: only while the state is `rebasing`.
+    rebase: RebaseFacts.optional(),
   })
   .refine(
     (r) =>
@@ -1125,6 +1175,7 @@ export const WorkspaceSnapshot = z
       (r.readKind === "retained" ? r.entries.length === 0 && r.cursor === null : r.cursor === null ? r.entries.length === r.entryCount : r.entries.length > 0 && r.entries.length < r.entryCount),
   )
   .refine((r) => r.cut === undefined || r.cut === null || r.completeness.state === "limited")
+  .refine((r) => r.rebase === undefined || r.operationState === "rebasing")
   .meta({ title: "WorkspaceSnapshot" });
 
 // Contract §3 `readWorkspace` without a snapshot: a failed read, or a missing object (contract §7 "Missing objects"). It holds no entry, so it never reports a clean working tree.
@@ -1988,6 +2039,16 @@ const StashPushPlan = z.strictObject({ submodules: z.boolean(), ignoredReplaced:
 const StashApplyPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), localChanges: z.boolean() }).meta({ title: "StashApplyPlan" });
 const StashDropPlan = z.strictObject({ selector: z.string().min(1), message: z.string() }).meta({ title: "StashDropPlan" });
 const StashBranchPlan = z.strictObject({ selector: z.string().min(1), message: z.string(), start: ObjectId }).meta({ title: "StashBranchPlan" });
+// Feature 023 contract Δ3: the summary counts of a reviewed interactive rebase.
+const InteractiveRebasePlan = z
+  .strictObject({
+    branch: LocalRef,
+    head: ObjectId,
+    base: ObjectId,
+    rebaseMerges: z.boolean(),
+    counts: z.strictObject(Object.fromEntries(REBASE_ROW_ACTIONS.map((action) => [action, Count])) as Record<RebaseRowAction, typeof Count>).meta({ title: "RebaseCounts" }),
+  })
+  .meta({ title: "InteractiveRebasePlan" });
 const reviewed = <A extends string, P extends z.ZodType>(action: A, plan: P, title: string) => z.strictObject({ action: z.literal(action), plan, workbenchToken: Identifier }).meta({ title });
 // Feature 008: the remedy of an eligibility reason, or of a LOCKED refusal with the lock `path` (001 FR-016).
 const WorkbenchRemedy = z.strictObject({ text: Text.min(1) }).meta({ title: "WorkbenchRemedy" });
@@ -2035,6 +2096,7 @@ export const ReviewWorkbenchResult = z
       reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
       reviewed("stash-drop", StashDropPlan, "StashDropReviewed"),
       reviewed("stash-branch", StashBranchPlan, "StashBranchReviewed"),
+      reviewed("interactive-rebase", InteractiveRebasePlan, "InteractiveRebaseReviewed"),
     ]),
     z
       .strictObject({
@@ -2177,6 +2239,46 @@ export const ReadStashesResult = z
   ])
   .meta({ title: "ReadStashesResult" });
 
+// Feature 023 data-model §2. `title` follows Git's `format_subject`. A message above COMMIT_MESSAGE_BYTES sets `messageCut`. A message ends at its first NUL byte.
+const RangeCommit = z
+  .strictObject({
+    oid: ObjectId,
+    parents: z.array(ObjectId),
+    title: z.string(),
+    author: z.strictObject({ name: z.string(), email: z.string() }).meta({ title: "RangeAuthor" }),
+    message: z.string(),
+    messageCut: z.boolean(),
+    invalidUtf8: z.boolean(),
+  })
+  .meta({ title: "RangeCommit" });
+// Data-model §6: the `WORKBENCH_UNAVAILABLE` reasons of the range read. OPERATION_IN_PROGRESS carries no value.
+export const RANGE_REFUSALS = ["detached", "unborn", "at-head", "not-ancestor", "range-limit", "invalid-config", "unknown-operation"] as const;
+// Data-model §2. `digest` covers every field but `clean` and `autosquashOrder` (plan.md D1).
+export const RebaseRange = z
+  .strictObject({
+    head: z.strictObject({ branch: LocalRef, oid: ObjectId }).meta({ title: "RangeHead" }),
+    base: ObjectId,
+    commits: z.array(RangeCommit).min(1).max(limits.INTERACTIVE_REBASE_COMMITS),
+    merges: Count,
+    published: z
+      .strictObject({ count: Count, ids: z.array(ObjectId).max(limits.INTERACTIVE_REBASE_COMMITS) })
+      .refine((p) => Array.isArray(p.ids) && p.ids.length === p.count)
+      .meta({ title: "RangePublished" }),
+    forceNote: z.strictObject({ tracking: FullRef }).meta({ title: "RangeForceNote" }).nullable(),
+    otherBranches: z.array(LocalRef),
+    clean: z.boolean(),
+    autoSquash: z.strictObject({ value: z.boolean(), scope: ConfigScope, file: z.string() }).meta({ title: "RangeAutoSquash" }).nullable(),
+    // Null: Git cannot resolve the `fixup!` names, so `rebase --autosquash` stops too.
+    autosquashOrder: z.array(RebaseRow).max(limits.INTERACTIVE_REBASE_COMMITS).nullable(),
+    digest: Fingerprint,
+  })
+  .refine((r) => Array.isArray(r.commits) && (r.autosquashOrder === null || (Array.isArray(r.autosquashOrder) && r.autosquashOrder.length === r.commits.length)) && r.merges <= r.commits.length && r.published.count <= r.commits.length)
+  .meta({ title: "RebaseRange" });
+export type RebaseRange = z.infer<typeof RebaseRange>;
+export const ReadRebaseRangeResult = z
+  .union([RebaseRange, z.strictObject({ reason: z.enum(RANGE_REFUSALS) }).meta({ title: "RebaseRangeRefusal" })])
+  .meta({ title: "ReadRebaseRangeResult" });
+
 // Data-model §8 `readWorktrees`. `invalidUtf8`: the path or the branch bytes are no valid UTF-8, so they are display text only. Reasons are Git's untrusted text.
 const WorktreeEntry = z
   .strictObject({
@@ -2299,6 +2401,7 @@ const RUN_ACTIONS = [
   "rename-file",
   "stop-tracking",
   ...STASH_ACTIONS,
+  "interactive-rebase",
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2321,6 +2424,7 @@ const STALE_ACTIONS: Readonly<Record<string, string>> = {
   "ignore-save": "ignore-changed",
   ...Object.fromEntries([...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS].map((action) => [action, "revert-changed"])),
   ...Object.fromEntries(STASH_ACTIONS.map((action) => [action, "stash-changed"])),
+  "interactive-rebase": "range-changed",
 };
 // Feature 008 data-model §8 and §9. Only `not-changed` and `unstaged-only` carry the reply `code` (spec FR-017). `refused` names the reply reason, and `error` the reply code, as `reason`.
 const REVERT_REASONS: Readonly<Record<string, readonly string[]>> = { refused: REPLACE_REFUSALS, error: REPLACE_ERRORS };
@@ -2492,9 +2596,29 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.literal("stash-branch"), head: Head, refs: RefChanges, stash: StashState, ...stashApplied, removed: StashRemoved, locks: StashLocks })
       .refine(droppedWhenRemoved)
       .meta({ title: "StashBranchRun" }),
+    // Feature 023 data-model §8 and plan.md D8. No outcome reads the `rebase` exit code.
+    z
+      .strictObject({
+        action: z.literal("interactive-rebase"),
+        outcome: z.enum(["done", "unchanged", "stopped", "not-started"]),
+        oldTip: ObjectId.optional(),
+        newTip: ObjectId.optional(),
+        tip: ObjectId.optional(),
+        rebase: RebaseFacts.optional(),
+        outputTail: OutputTail.optional(),
+      })
+      .refine(
+        (r) =>
+          (r.outcome === "done") === (r.oldTip !== undefined && r.newTip !== undefined) &&
+          (r.outcome === "done" || (r.oldTip === undefined && r.newTip === undefined)) &&
+          (r.outcome === "unchanged") === (r.tip !== undefined) &&
+          (r.outcome === "stopped") === (r.rebase !== undefined) &&
+          (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started"),
+      )
+      .meta({ title: "InteractiveRebaseRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
-      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
+      .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS, "interactive-rebase"]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),

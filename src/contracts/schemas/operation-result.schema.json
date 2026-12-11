@@ -82,7 +82,8 @@
         "saveFiles",
         "readTree",
         "readTreeFile",
-        "readStashes"
+        "readStashes",
+        "readRebaseRange"
       ]
     },
     "state": {
@@ -152,7 +153,8 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "interactive-rebase"
       ]
     },
     "code": {

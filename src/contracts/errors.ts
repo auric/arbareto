@@ -103,6 +103,9 @@ export const SYNC_UNAVAILABLE_REASONS = [
   "not-upstream",
   // Feature 011 contract Δ9 (T027): the push runs through a remote helper, which can drop the lease.
   "remote-helper",
+  // Feature 023 contract Δ9.
+  "rebase-plan-missing",
+  "unstaged-changes",
 ] as const;
 export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
 export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure"] as const;
@@ -237,6 +240,19 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "stash-duplicate",
   "local-changes",
   "staged-changes",
+  // Feature 023 contract Δ9 and data-model §6.
+  "at-head",
+  "not-ancestor",
+  "range-limit",
+  "rows-mismatch",
+  "fold-first",
+  "message-keys",
+  "message-empty",
+  "message-cut",
+  "merges-present",
+  "merges-rules",
+  "published-unconfirmed",
+  "nothing-to-change",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -249,7 +265,8 @@ export type BlameUnavailableReason = (typeof BLAME_UNAVAILABLE_REASONS)[number];
 export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-initialized", "path"] as const;
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
 // Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed"] as const;
+// Feature 023 contract Δ9 adds `range-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "range-changed"] as const;
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
 // Feature 015 contract Δ9 adds `missing-object`.
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;

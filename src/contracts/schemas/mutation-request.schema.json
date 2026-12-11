@@ -85,7 +85,8 @@
             "stash-apply",
             "stash-pop",
             "stash-drop",
-            "stash-branch"
+            "stash-branch",
+            "interactive-rebase"
           ]
         },
         "worktreeRoot": {

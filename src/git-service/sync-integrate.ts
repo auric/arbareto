@@ -15,6 +15,7 @@ import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, 
 import type { Head, OperationState } from "./snapshot";
 import { abortArgs, aheadBehindArgs, continueArgs, fastForwardArgs, mergeArgs, mergeMessageArgs, rebaseArgs, skipArgs, type IntegrationKind } from "./sync-commands";
 import { decidePull, parseAheadBehind, type FetchUpdate, type ModeSource, type PullDecision } from "./sync-parsers";
+import { removePlan } from "./rebase-state";
 import { gitPathExists, indexState, listRefs, refKey, type IndexState, type SyncBinding } from "./sync-review";
 import { mergeMessageInput } from "./workbench-commands";
 import type { changes, FetchRemote, fetchObserved, FetchStep, fetchVerdict, notStarted, Remedy, StepEnd } from "./sync";
@@ -26,7 +27,7 @@ export type StepPhase = "sync-fetch" | "sync-merge" | "sync-rebase" | "sync-push
 
 // The step helpers of one `sync` operation (`sync.ts` `execute`). `q` reads with a signal that never aborts (contract §8).
 export interface SyncSteps {
-  ctx: ObserveContext;
+  ctx: ObserveContext & { rebasePlans?: string };
   q: ObserveContext;
   binding: SyncBinding;
   entries: readonly ConfigEntry[];
@@ -35,7 +36,8 @@ export interface SyncSteps {
   unknown(f: Failure | Stop, result: unknown): void;
   // Enters `reconciling`. True: the operation passed `cancel-requested`.
   enter(deadline: boolean): boolean;
-  step(args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: Collector, policy: "remote" | "integrate"): Promise<StepEnd>;
+  // Feature 023 plan.md D9: `rebasePlan` selects the `rebase` policy of an own rebase.
+  step(args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: Collector, policy: "remote" | "integrate", rebasePlan?: string): Promise<StepEnd>;
   remedyOf(template: string, values: Record<string, string>, userInfo: boolean): Remedy;
   processEnded(ends: readonly StepEnd[]): Promise<boolean>;
   keepTarget(kind: "remote", target: string): void;
@@ -337,7 +339,7 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs();
   const phase: StepPhase = action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
-  const end = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate");
+  const end = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan);
 
   const canceled = s.enter(end.exit?.deadline !== undefined);
   if (!(await s.processEnded([end]))) return s.unknown({ code: "GIT_FAILED" }, { action });
@@ -345,6 +347,9 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   const read = await observe(q, killed);
   if (!("value" in read)) return s.unknown(read, { action });
   const o = read.value;
+  // Feature 023 plan.md D5 "Removal": the rebase of the plan ended, and this operation holds the repository.
+  const plans = ctx.rebasePlans;
+  if (b.plan !== undefined && plans !== undefined && o.state !== "rebasing") await removePlan(plans, b.plan);
   const integration = integrationOf(end, o);
   const result = { action, ...(integration === null ? {} : { integration }) };
   const changed = s.changes(listed.value, o.refs).length > 0 || !Bun.deepEquals(o.head, b.head, true) || o.state !== b.operationState || o.index.fingerprint !== index.value.fingerprint || o.lock;

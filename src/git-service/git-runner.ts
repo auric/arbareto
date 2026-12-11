@@ -140,6 +140,9 @@ export interface GitCall {
   environmentPolicy: EnvironmentPolicy;
   // Contract §6: only the `mutation` policy. `indexFile` is a candidate index in the registered Git directory.
   transaction?: { transactionId: string; indexFile: string };
+  // Feature 023 plan.md D13: the plan ID of a `rebase` policy run. The call names `integrate`, and the plan ID selects `rebase`.
+  // The channel has no `rebase` policy yet, so the native runner refuses this field (open integration task).
+  rebasePlan?: string;
   // Feature 002 contract Δ6, feature 005 contract Δ6: the shell runs its fixed WSL script, and `arguments` are the script arguments.
   script?: "matchingProbe" | "submoduleWork";
   limits: ProcessLimits;
@@ -499,6 +502,9 @@ export function shadowArrayFits(args: readonly string[], windows: boolean): bool
 
 // Contract §6 "Process fields" and §7 "Missing objects". A refused call starts no process.
 // The schemas check each field. The rules between fields stay here.
+// Feature 023 data-model §4: a plan ID is a lowercase UUID.
+export const PLAN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export function checkCall(call: GitCall): void {
   const { context, arguments: args, environmentPolicy: policy, transaction, input } = call;
   if (!isIdentifier(call.operationId) || !checkContext(context)) refuse("context");
@@ -532,6 +538,7 @@ export function checkCall(call: GitCall): void {
   const tool = policy === "mergetool" || policy === "difftool";
   if (tool && input !== undefined) refuse("input");
   if (transaction !== undefined && !(policy === "mutation" && fits(Transaction, transaction))) refuse("transaction");
+  if (call.rebasePlan !== undefined && !(policy === "integrate" && kind === "registeredOperation" && PLAN_ID.test(call.rebasePlan))) refuse("rebase plan");
   // Contract §6 "Channel frames" `limits`. The WSL distro start cap waits for §11.
   const limits = NETWORK_POLICIES.has(policy) ? NetworkLimits : tool ? CeilingLimits : bootstrap ? BootstrapLimits : RegisteredLimits;
   if (!fits(limits, call.limits)) refuse("limits");

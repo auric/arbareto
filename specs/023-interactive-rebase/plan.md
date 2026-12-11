@@ -105,7 +105,7 @@ tests/              contracts/rebase-*.test.ts(x), git/interactive-rebase-*.test
 
 ### D1 Contracts
 
-- New read `readRebaseRange` {base: ObjectId}. Result: {head: {branch, oid}, base, commits: RangeCommit[], merges, published: {count, ids}, forceNote: {tracking} or null, otherBranches: string[], clean, autoSquash: {value, source} or null, autosquashOrder: {oid, action}[], digest}. RangeCommit: {oid, parents, title, author, message, messageCut, invalidUtf8}. The digest is the SHA-256 of the canonical JSON of every field except `clean` and `autosquashOrder`. So a tree that becomes dirty gives `dirty-tree`, not `range-changed`. Refusals: `WORKBENCH_UNAVAILABLE` reasons `detached`, `unborn`, `at-head`, `not-ancestor`, `range-limit`, `invalid-config`, `unknown-operation`, and `OPERATION_IN_PROGRESS` (data-model §6).
+- New read `readRebaseRange` {base: ObjectId}. Result: {head: {branch, oid}, base, commits: RangeCommit[], merges, published: {count, ids}, forceNote: {tracking} or null, otherBranches: string[], clean, autoSquash: {value, scope, file} or null, autosquashOrder: {oid, action}[] or null, digest}. A null `autosquashOrder` means that Git stops on a `fixup!` name, as its own `--autosquash` does (research R6). Default, awaiting the user: the editor then offers no Autosquash order. RangeCommit: {oid, parents, title, author, message, messageCut, invalidUtf8}. The digest is the SHA-256 of the canonical JSON of every field except `clean` and `autosquashOrder`. So a tree that becomes dirty gives `dirty-tree`, not `range-changed`. Refusals: `WORKBENCH_UNAVAILABLE` reasons `detached`, `unborn`, `at-head`, `not-ancestor`, `range-limit`, `invalid-config`, `unknown-operation`, and `OPERATION_IN_PROGRESS` (data-model §6).
 - `reviewWorkbench` gains the action `interactive-rebase` {base, digest, rows: {oid, action}[], messages: {oid, text}[], rebaseMerges, confirmPublished}. `action` is one of `pick`, `reword`, `edit`, `squash`, `fixup`, `fixup-c`, `drop`. `text` is a `CommitMessage` (`COMMIT_MESSAGE_BYTES`, `limits.ts:18`) without NUL.
 - `WORKBENCH_ACTIONS` (`channel.ts:979`) and `WORKBENCH_STARTED_ACTIONS` gain `interactive-rebase`. The phase `interactive-rebase` has no counter.
 - `reviewSync` and `sync` keep `continue`, `skip`, and `abort`. New `SYNC_UNAVAILABLE` reasons: `rebase-plan-missing`, `unstaged-changes`.
@@ -120,12 +120,12 @@ Order and process count, all under the `reads` gate with `--no-lazy-fetch --no-o
 1. Operation state and HEAD from the 001 status read. A state other than `normal` refuses. Detached or unborn refuses. The base equal to HEAD refuses `at-head`.
 2. `merge-base --is-ancestor <base> HEAD`: exit 0 continues, exit 1 refuses `not-ancestor`, other exits give `GIT_FAILED` (research R10).
 3. `rev-list --count <base>..<head>` above `INTERACTIVE_REBASE_COMMITS` refuses `range-limit`. `rev-list --count --min-parents=2 <base>..<head>` gives `merges`.
-4. Commit list: `log -z --reverse --topo-order --format=<oid>%x00<parents>%x00<author>%x00<raw message> <base>..<head>` with the 002 parser rules for invalid UTF-8. The title follows Git's `format_subject` (first paragraph, line breaks joined by a space). A message above `COMMIT_MESSAGE_BYTES` sets `messageCut`; Reword and group messages are then unavailable for that row (data-model §6). An encoded result above `REBASE_RANGE_BYTES` refuses `range-limit`.
+4. Commit list: `log -z --reverse --topo-order --format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B <base>..<head>` with the 002 parser rules for invalid UTF-8. `invalidUtf8` comes from the full raw bytes. A leading BOM stays. `%B` ends at a NUL byte, so a message with a NUL is short (shortcut, data-model §2). The title follows Git's `format_subject` (first paragraph, line breaks joined by a space). A message above `COMMIT_MESSAGE_BYTES` sets `messageCut`; Reword and group messages are then unavailable for that row (data-model §6). An encoded result above `REBASE_RANGE_BYTES` refuses `range-limit`.
 5. Published set: `rev-list <base>..<head> --not --remotes` gives the unpublished IDs; the published IDs are the rest. Force note: the 004 D6 rule with the 003 push destination tracking ref.
-6. Other branches: `for-each-ref --format=%(refname)%00%(objectname) refs/heads`. A branch other than the current one whose object is a range commit is listed.
+6. Other branches: the `refs/heads` records of the step 1 ref listing (bounded by `SYNC_REFS_RECORDS`). A branch other than the current one whose object is a range commit is listed.
 7. Clean: `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=all`, as 004 D6. Any `1`, `2`, or `u` record makes `clean` false.
-8. `rebase.autoSquash`: `config --type=bool --get rebase.autoSquash` with `--show-scope --show-origin`. An invalid value refuses `invalid-config`.
-9. Autosquash order: D3.
+8. `rebase.autoSquash`: the last value in the trust listing (`--show-scope --show-origin`), with Git's boolean rule (`merge-rebase.ts` `lastBool`). An invalid value refuses `invalid-config`.
+9. Autosquash order: D3. One `cat-file --batch-check -Z` read resolves the names (research R6).
 
 ### D3 Editor model and rules (FR-011 to FR-019)
 
@@ -135,7 +135,7 @@ Order and process count, all under the `reads` gate with `--no-lazy-fetch --no-o
 - Messages: a Reword row outside a squash group needs a message keyed by its ID. A group with a Squash needs a group message keyed by the group end ID. No other message is sent. A message needs a character other than white space.
 - Prefill: Reword starts with the full message. A group message starts with the research R7 combined message. The oracle compares it with the file that Git's own editor gets for the same group, after `git stripspace --strip-comments` (D15). The prefill is a start text only.
 - Group without Squash: the text names the last "Fixup, use message" row of the group, else the head row (research R7).
-- Autosquash: `autosquash.ts` ports `todo_list_rearrange_squash` (research R6). The service runs it in the range read, because the "commit name" match needs `rev-parse --verify --quiet --end-of-options <rest>^{commit}`. The renderer gets the order and the actions. The switch toggles between this order and the commit order.
+- Autosquash: `autosquash.ts` ports `todo_list_rearrange_squash` (research R6). The service runs it in the range read, because the "commit name" match needs Git's name resolution (research R6, P8). The renderer gets the order and the actions. The switch toggles between this order and the commit order.
 - Rebase merges: rows keep the range order. Merge rows are fixed Pick. Other rows take Pick, Reword, Edit, or Drop. Autosquash is off.
 - Nothing to change: every row Pick in the commit order (or, with Rebase merges, every row Pick).
 
@@ -166,7 +166,7 @@ Order and process count, all under the `reads` gate with `--no-lazy-fetch --no-o
   4. Write the marker, then write the todo to `<file>`, then `result` = `written`, exit 0. A write failure: `result` = `unwritten`, exit 6.
 - Mode `message`:
   1. Read `rebase-dir` and `id`. A marker that is missing or holds another ID: exit 0 without a change (not this plan's rebase).
-  2. Read the last line of `done`. Take its first word and the next word, or the word after `-C` or `-c`. Git writes the one-letter command when `rebase.abbreviateCommands` is true (research R4), so `r`, `s`, and `f` count as `reword`, `squash`, and `fixup`. Another command, or a missing `messages/<id>` file: exit 0 without a change. This keeps Git's prepared message, as `GIT_EDITOR=:` does.
+  2. Read the last line of `done`. Take its first word and the next word, or the word after `-C` or `-c`. Git's parser accepts the one-letter commands (research R4), so `r`, `s`, and `f` count as `reword`, `squash`, and `fixup`. Another command, or a missing `messages/<id>` file: exit 0 without a change. This keeps Git's prepared message, as `GIT_EDITOR=:` does.
   3. Else write `messages/<id>` to `<file>` and exit 0. A write failure exits 6, and Git then stops (kind Stopped).
 - Any non-zero exit in `todo` mode makes Git remove its state without a change (research R3).
 - The service reads `result` after the run step (bounded 1 KiB).
@@ -189,6 +189,8 @@ Start (after Git exits or after Cancel):
 | `result` other than `written`, or no `result` | `not-started` with the output tail (gap G2) |
 | `result` = `written`, branch ref ≠ bound HEAD | `done` {oldTip: bound HEAD, newTip: ref value} |
 | `result` = `written`, branch ref = bound HEAD | `unchanged` {tip} |
+
+Operation events: `done` and `unchanged` give intended effects. `stopped` gives failed with effects, also at an Edit stop. `not-started` and `range-changed` give no effects. Default, awaiting the user.
 
 Continue and Skip of an own rebase (old tip from the plan `meta.json`):
 
@@ -217,7 +219,7 @@ Stop kind (`rebase-state.ts`, also used by `readWorkspace` and 003 Continue):
 
 `observeConflictAction` (`sync-review.ts:382`) changes for `rebasing` only:
 
-- Marker read (D5). Own and plan present: bind the plan ID; the run uses the `rebase` policy with that plan. Own and plan missing: Continue and Skip refuse `rebase-plan-missing`. Not own: unchanged (`integrate` policy, `GIT_EDITOR=:`).
+- Marker read (D5). Own and plan present: bind the plan ID; the run uses the `rebase` policy with that plan. Abort binds it too, so the plan goes when the rebase ends. Own and plan missing: Continue and Skip refuse `rebase-plan-missing`. Not own: unchanged (`integrate` policy, `GIT_EDITOR=:`). "Plan present" also needs `meta.json` to name the worktree Git directory.
 - Continue pre-check for every rebase: a `1` or `2` record with a worktree column other than `.` in `status --porcelain=v2 -z --untracked-files=no --ignore-submodules=all` refuses `unstaged-changes`. This is Git's own `has_unstaged_changes(r, 1)` rule (research R8).
 - The exec rule, the todo digest, the `REBASE_HEAD` Skip confirmation, and the Abort confirmation stay (003 D7).
 - After each action, D8 decides the result.
@@ -350,7 +352,7 @@ One batched user review with the other parity features. Each board shows populat
 
 ## Open items and assumptions (unverified)
 
-- Probes P1 to P11 (research R15) are unverified until T001 to T003.
+- Probes P1 to P11 ran on Git 2.56 and 2.55 (research R15 "Probe results"). P5 and P8 corrected R4 and R6. O-1 stays unverified.
 - The five Clarifications and budgets B1 to B4 are defaults chosen by the orchestrator, open for the user.
 - O-1: The plan store survives a WSL `wsl --shutdown`, because it lies in the user's state folder, not in `/tmp`. Unverified on `Ubuntu-26.04` (T002).
 - O-2: Git for Windows MinGit is not a supported Git selection in this plan. The program needs only `sh` built-ins, so it is expected to work there too. Unverified.

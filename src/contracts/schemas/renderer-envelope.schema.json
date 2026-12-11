@@ -4018,6 +4018,95 @@
               ],
               "additionalProperties": false,
               "title": "ReviewStashBranch"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "interactive-rebase"
+                },
+                "base": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "digest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "rows": {
+                  "minItems": 1,
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "oid": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "pick",
+                          "reword",
+                          "edit",
+                          "squash",
+                          "fixup",
+                          "fixup-c",
+                          "drop"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "oid",
+                      "action"
+                    ],
+                    "additionalProperties": false,
+                    "title": "RebaseRow"
+                  }
+                },
+                "messages": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "oid": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 65536
+                      }
+                    },
+                    "required": [
+                      "oid",
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "title": "RebaseMessage"
+                  }
+                },
+                "rebaseMerges": {
+                  "type": "boolean"
+                },
+                "confirmPublished": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "action",
+                "base",
+                "digest",
+                "rows",
+                "messages",
+                "rebaseMerges",
+                "confirmPublished"
+              ],
+              "additionalProperties": false,
+              "title": "ReviewInteractiveRebase"
             }
           ],
           "title": "ReviewWorkbenchPayload"
@@ -6072,6 +6161,64 @@
       ],
       "additionalProperties": false,
       "title": "ReadStashesRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "readRebaseRange"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repositoryGeneration": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            }
+          },
+          "required": [
+            "base"
+          ],
+          "additionalProperties": false,
+          "title": "ReadRebaseRangePayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "repositoryGeneration",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "ReadRebaseRangeRequest"
     }
   ],
   "title": "RendererEnvelope"

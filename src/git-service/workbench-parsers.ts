@@ -312,6 +312,12 @@ export function parseTrackedStatus(stdout: Uint8Array, objectFormat: ObjectForma
   return counts && { records: counts.records, unmerged: counts.unmerged };
 }
 
+// Feature 023 plan.md D9: the changed records with a worktree column other than `.` (git-status(1) "Changed Tracked Entries").
+export function unstagedRecords(stdout: Uint8Array, objectFormat: ObjectFormat): number | null {
+  const list = statusRecords(stdout, objectFormat, false);
+  return list && list.filter(({ kind, record }) => kind !== "u" && record[3] !== ".").length;
+}
+
 // Contract Δ3 `worktree-remove`: `--untracked-files=all` and no `--ignored`. Changed, renamed, and unmerged records are tracked changes.
 export function parseWorktreeStatus(stdout: Uint8Array, objectFormat: ObjectFormat): { tracked: number; untracked: number } | null {
   const counts = statusCounts(stdout, objectFormat, true);

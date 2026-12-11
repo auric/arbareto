@@ -340,6 +340,8 @@
             "no-remote-branch",
             "not-upstream",
             "remote-helper",
+            "rebase-plan-missing",
+            "unstaged-changes",
             "SYNC_REMOTES",
             "current-branch",
             "other-worktree",

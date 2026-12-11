@@ -24,13 +24,13 @@
 | `merges` | integer | `rev-list --count --min-parents=2` |
 | `published` | {count, ids} | `rev-list <base>..<head> --not --remotes` complement |
 | `forceNote` | {tracking} or null | 004 D6 rule |
-| `otherBranches` | string[] | `for-each-ref refs/heads` |
+| `otherBranches` | string[] | the `refs/heads` records of the step 1 ref listing |
 | `clean` | boolean | porcelain v2 without untracked and submodules |
-| `autoSquash` | {value, scope, file} or null | `config --type=bool --show-scope --show-origin --get` |
-| `autosquashOrder` | {oid, action}[] | `autosquash.ts` (plan.md D3) |
+| `autoSquash` | {value, scope, file} or null | the trust listing (`--show-scope --show-origin`), last value of `rebase.autoSquash` |
+| `autosquashOrder` | {oid, action}[] or null | `autosquash.ts` (plan.md D3); null when `cat-file --batch-check` stops on a name (research R6). Default, awaiting the user. |
 | `digest` | SHA-256 hex | canonical JSON of all fields but `clean` and `autosquashOrder` |
 
-RangeCommit: {oid, parents: ObjectId[], title, author, message, messageCut, invalidUtf8}. `title` follows Git's `format_subject`. `message` is the raw message up to `COMMIT_MESSAGE_BYTES`; `messageCut` marks a longer one. A message with a NUL byte sets `messageCut` too, because the program cannot pass it (research R11).
+RangeCommit: {oid, parents: ObjectId[], title, author, message, messageCut, invalidUtf8}. `title` follows Git's `format_subject`. `message` is the raw message up to `COMMIT_MESSAGE_BYTES`; `messageCut` marks a longer one. `invalidUtf8` marks a name, email, title, or full message that is not UTF-8. The text fields keep a leading BOM. `%B` ends at a NUL byte, so `message` holds only the part before the first NUL, and `messageCut` stays false (shortcut, research R15 "Probe results").
 
 ## 3. Review payload and bound facts (`interactive-rebase`)
 
@@ -51,7 +51,7 @@ Windows store: `<launch directory>/rebase-plans/<plan ID>/`. WSL: the same names
 | `rebase-dir` | absolute `rebase-merge` path, LF | service |
 | `todo` | linear mode: one `<command> <ID>` line per row (`fixup -C <ID>` for `fixup-c`), LF | service |
 | `commands/<ID>` | Rebase merges mode: the command word for a changed row, LF | service |
-| `messages/<ID>` | a prepared message, LF line ends, final LF | service |
+| `messages/<ID>` | the reviewed `messages[].text` as UTF-8, byte for byte. The service adds no final LF and changes no line end. Git's message cleanup runs after the program, as with its own editor. | service |
 | `result` | `written`, `stale`, `mismatch`, `unreadable`, or `unwritten`, LF | program |
 
 Every file and the total are bounded (`REBASE_PLAN_BYTES`). The plan ID is a lowercase UUID.

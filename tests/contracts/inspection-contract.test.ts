@@ -116,8 +116,8 @@ describe("contract Δ9 codes", () => {
   test("each new code has exactly its contract reasons", () => {
     expect([...(E.BLAME_UNAVAILABLE_REASONS ?? [])]).toEqual(["no-history", "binary", "submodule", "size", "lines", "ignore-revs-file-missing", "no-previous", "path"]);
     expect([...(E.SUBMODULE_UNAVAILABLE_REASONS ?? [])]).toEqual(["not-submodule", "submodule-not-initialized", "path"]);
-    // Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed` and `missing-object`.
-    expect([...(E.STALE_REVIEW_REASONS ?? [])]).toEqual(["files-changed", "ignore-changed", "revert-changed", "stash-changed"]);
+    // Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed` and `missing-object`. Feature 023 contract Δ9 adds `range-changed`.
+    expect([...(E.STALE_REVIEW_REASONS ?? [])]).toEqual(["files-changed", "ignore-changed", "revert-changed", "stash-changed", "range-changed"]);
     // Feature 013 contract Δ7 adds `path`.
     expect([...(E.UNKNOWN_TARGET_REASONS ?? [])]).toEqual(["absent", "path", "missing-object"]);
   });

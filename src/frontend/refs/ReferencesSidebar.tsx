@@ -42,6 +42,8 @@ const REFUSAL: Record<string, string> = {
   REF_LISTING_BYTES: "The reference list is larger than this version can show.",
 };
 export const SHOW_BRANCH_HISTORY = "Show only this branch's history";
+// Feature 022 plan.md "Visible texts".
+const MANAGE_REMOTES = "Manage remotes…";
 // ponytail: plain rows up to this count, as ChangesPane does. TanStack Virtual takes larger trees.
 const VIRTUAL_MIN = 200;
 // The compact row height (plan.md density table). The parent passes the row height of the density.
@@ -101,6 +103,8 @@ export type ReferencesSidebarProps = {
   toggleRef?: Ref<HTMLButtonElement>;
   /** Feature 005 spec FR-066: the newest `readBranches` entries, for the worktree line of the branch card. Without them, the card leaves out that line. Null means that the read has not answered or failed: the branch menu then stays closed. */
   branches?: readonly BranchEntry[] | null;
+  /** Feature 022 FR-025: the "Remotes" group menu item "Manage remotes…" opens the Remotes page. Without it, the group has no menu. */
+  onRemoteAction?: (action: "manage", remote: null) => void;
 };
 
 // plan.md "Keyboard and focus", References sidebar row: the expansion lasts for the window session per repository and is not stored.
@@ -159,7 +163,7 @@ function matchingPaths(tree: Tree, matches: (entry: RefEntry) => boolean, open: 
   return any;
 }
 
-export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches }: ReferencesSidebarProps) {
+export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, onRemoteAction }: ReferencesSidebarProps) {
   const ids = { heading: useId(), node: useId(), none: useId(), unknown: useId(), empty: useId(), card: useId(), counts: useId() };
   // Feature 005 plan.md D13: one branch card at a time, by row key.
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
@@ -292,9 +296,11 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     const element = elements.current.get(row.node.key);
     if (element !== undefined) onBranchAction!(row.node.entry!, action, element, byKey);
   };
+  const remotesGroup = (row: Row) => onRemoteAction !== undefined && row.node.key === groupKey("remote");
   // Spec FR-049: the item shows only on the current branch, so no other row opens a menu.
   const openMenu = (row: Row, byKey = false) => {
-    if (actionable(row)) branchAction(row, "menu", byKey);
+    if (remotesGroup(row)) setMenu({ key: row.node.key, byKey });
+    else if (actionable(row)) branchAction(row, "menu", byKey);
     else if (onShowBranchHistory !== undefined && isCurrent(row)) setMenu({ key: row.node.key, byKey });
     else if (branchRow(row)) branchAction(row, "menu", byKey);
   };
@@ -368,6 +374,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           aria-expanded={expanded}
           aria-label={group ? `${node.label}, ${node.count}` : `${node.label}, folder, ${node.count}`}
           aria-describedby={group && node.count === 0 ? emptyId(kind) : undefined}
+          aria-haspopup={remotesGroup(row) ? "menu" : undefined}
           className={`list-row flex min-w-0 items-center gap-1 pr-2 ${sticky} ${group ? "bg-surface font-semibold" : ""}`}
         >
           <HugeiconsIcon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
@@ -583,9 +590,22 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           </div>
         </>
       ) : null}
-      {onShowBranchHistory === undefined ? null : (
+      {menu?.key === groupKey("remote") && onRemoteAction !== undefined ? (
+        // Mockup board Remotes-Sidebar: the accessible name is "Actions for Remotes".
+        <ActionMenu
+          key="remotes"
+          label="Actions for Remotes"
+          groups={[[{ label: MANAGE_REMOTES, onSelect: () => (setMenu(null), onRemoteAction("manage", null)) }]]}
+          open={anchor !== undefined}
+          onOpenChange={(next) => void (next || setMenu(null))}
+          anchor={anchor}
+          byKey={menu.byKey}
+          finalFocus={{ current: anchor ?? null }}
+        />
+      ) : onShowBranchHistory === undefined ? null : (
         // Plan.md D15 "Branch menu": the accessible name is "Actions for <branch>".
         <ActionMenu
+          key="branch-history"
           label={`Actions for ${refs?.current?.name ?? ""}`}
           groups={[[{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (setMenu(null), onShowBranchHistory()) }]]}
           open={anchor !== undefined}

@@ -1255,6 +1255,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const showBranchHistory = useLatest(() => void historyView.setScope("current"));
   const trustReads = useLatest(() => void approveTrust("read"));
   const referencesElement = useLatest(() => referencesSection.current);
+  // Feature 022 FR-025: "Manage remotes…" opens the Settings page "Remotes".
+  const onRemoteAction = useLatest(() => {
+    setMainPanel(null);
+    store.setView(viewKey, "settings", { page: "Remotes" });
+  });
   const onBranchAction = useLatest((...[entry, action, anchor, byKey]: Parameters<NonNullable<ReferencesSidebarProps["onBranchAction"]>>) => branches.onRef(entry.kind as "branch" | "remote", entry.name, action, anchor, byKey));
 
   const statusStop = operation !== null || starting !== null;
@@ -2333,6 +2338,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         tracking={labels}
         onBranchAction={onBranchAction}
         branches={branches.entries}
+        onRemoteAction={onRemoteAction}
         after={SIDEBAR_AFTER}
       />
     </SidebarAfter>

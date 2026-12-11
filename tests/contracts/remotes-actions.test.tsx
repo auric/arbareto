@@ -145,6 +145,24 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "STALE_REVIEW", result: { action: "remote-change", view: THREE(), reason: "remote-missing" } });
     expect(text(page())).toContain("This remote no longer exists.");
   });
+
+  test("the form, the running state, and the result sit under the row (mockup board Remotes-Forms)", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double);
+    const under = (name: string) => fake.option(name).parentElement!;
+    await click(tool("Change URL…"));
+    expect(under("origin").querySelector('[data-slot="remote-form"]')).not.toBeNull();
+    await type(field("URL"), "https://git.example.invalid/n.git");
+    await click(button("Change URL", page()));
+    await answer(double.pending("reviewWorkbench"), reviewed(plan("set-url", "origin")));
+    expect(fake.option("origin").getAttribute("aria-busy")).toBe("true");
+    expect(text(fake.option("origin"))).toContain("Changing origin…");
+    expect(fake.option("mirror").getAttribute("aria-busy")).toBeNull();
+    await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "GIT_FAILED", result: { action: "remote-change", view: THREE(), outputTail: "error: sample" } });
+    expect(fake.option("origin").getAttribute("aria-busy")).toBeNull();
+    expect(text(under("origin"))).toContain("Git could not change the remote. Git output:");
+    expect(text(under("mirror"))).not.toContain("Git could not change the remote.");
+  });
 });
 
 describe("Rename (FR-014, FR-017)", () => {

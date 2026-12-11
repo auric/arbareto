@@ -28,7 +28,8 @@ afterEach(async () => {
 const roots: (() => Promise<void>)[] = [];
 
 const TOOLBAR = ["Add remote", "Change URL…", "Set push URL…", "Rename…", "Prune…", "Remove…", "More actions"];
-const MENU = ["Change URL…", "Set push URL…", "Clear push URL", "Stop using as default push remote", "Rename…", "Prune…", "Remove…"];
+// The row menu of plan.md D10, plus "Change key file…" as the keyboard path of the row link on an editable row of a Windows repository.
+const MENU = ["Change URL…", "Set push URL…", "Clear push URL", "Stop using as default push remote", "Change key file…", "Rename…", "Prune…", "Remove…"];
 const BUSY = "A Git operation is running. Its progress and Cancel are in the status bar.";
 const GLOBAL_REASON = "Defined in the global Git configuration. Arbareto changes only this repository's configuration.";
 const toolNames = () => [...toolbar()!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? text(b));
@@ -71,8 +72,9 @@ describe("rows and texts (FR-002 to FR-006, FR-023)", () => {
     expect(text(option("origin"))).toContain("Key file: sample-deploy.ppk");
     expect(text(option("mirror"))).toContain("No key file");
     expect(text(page())).not.toContain("other-worktree.ppk");
+    // Mockup board Remotes-List: the read-only row "upstream" has no link.
     const links = buttons("Change key file…", page());
-    expect(links.length).toBe(3);
+    expect(links.length).toBe(2);
     await click(links[0]!);
     expect(mounted.keyFileOpened()).toBe(1);
   });
@@ -179,7 +181,7 @@ describe("toolbar and menus (FR-026, plan.md D10, D12, D13)", () => {
     await act(async () => void option("mirror").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
     await settle();
     expect(option("mirror").getAttribute("aria-selected")).toBe("true");
-    expect(menuLabels()).toEqual(["Change URL…", "Set push URL…", "Clear push URL", "Use as default push remote", "Rename…", "Prune…", "Remove…"]);
+    expect(menuLabels()).toEqual(["Change URL…", "Set push URL…", "Clear push URL", "Use as default push remote", "Change key file…", "Rename…", "Prune…", "Remove…"]);
     expect(menuItem("Clear push URL").getAttribute("aria-disabled")).toBeNull();
   });
 
@@ -190,6 +192,7 @@ describe("toolbar and menus (FR-026, plan.md D10, D12, D13)", () => {
     await press(list()!, "F10", { shiftKey: true });
     expect(menuItem("Prune…").getAttribute("aria-disabled")).toBeNull();
     expect(text(menuItem("Remove…").querySelector('[data-slot="menu-reason"]')!)).toBe(GLOBAL_REASON);
+    expect(menuLabels()).not.toContain("Change key file…");
   });
 
   test("several repository default push values make the default push action unavailable with the multiple-values reason (FR-023)", async () => {

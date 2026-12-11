@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Add01Icon, Copy01Icon, Delete02Icon, Link01Icon, MoreHorizontalIcon, PencilEdit01Icon, Scissor01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Copy01Icon, Delete02Icon, Link01Icon, Loading03Icon, MoreHorizontalIcon, PencilEdit01Icon, Scissor01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { z } from "zod";
@@ -128,7 +128,8 @@ export type RemotesPageProps = {
 type Read = { state: "loading" } | { state: "ready"; view: View } | { state: "failed"; output: string | null };
 type FormKind = "add" | "set-url" | "set-push-url" | "rename";
 type Form = { kind: FormKind; remote: Row | null; name: string; url: string; refusal: string | null; output: string | null };
-type Notice = { text: string; command?: string; output?: string };
+/** `remote` places the line under that row. Null, or a remote that left the list: the line shows below the list. */
+type Notice = { remote: string | null; text: string; command?: string; output?: string };
 type Prune = { state: "checking"; remote: string; operationId: string | null } | { state: "confirm"; remote: string; planId: string; candidates: string[] } | { state: "applying"; remote: string };
 type Removal = { row: Row; token: string; trackingCount: number; upstreamOf: string[]; pushDefault: boolean; otherPushDefault: string[] };
 
@@ -155,8 +156,8 @@ export function readOnlyText(row: Row): string | null {
   return scope === undefined ? row.editable.reason : T.outside(scope);
 }
 
-/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. */
-const overlapOf = (names: readonly string[], name: string) => names.find((m) => name.startsWith(`${m}/`) || m.startsWith(`${name}/`)) ?? null;
+/** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. `except` is the remote that a rename changes (service `overlaps`). */
+const overlapOf = (names: readonly string[], name: string, except: string | undefined) => names.find((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`))) ?? null;
 
 /** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. */
 function refusalOf(response: BridgeResponse, names: readonly string[], name: string, row: Row | null): string {
@@ -166,7 +167,7 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
   if (reason === "remote-exists") return T.exists;
   if (reason === "remote-missing") return T.missing;
   if (response.code === "WORKBENCH_UNAVAILABLE") {
-    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name) : null;
+    const overlap = reason === "remote-name-overlap" ? overlapOf(names, name, row?.name) : null;
     if (overlap !== null) return T.overlap(overlap);
     if (reason === "invalid-remote-name") return T.badName;
     if (reason === "credentials-in-url") return T.password;
@@ -188,6 +189,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   const [removal, setRemoval] = useState<Removal | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; byKey: boolean; row: boolean } | null>(null);
   const [toolAt, setToolAt] = useState(0);
+  // The remote whose change runs, with its accessible running text (plan.md "UI states", row "action running").
+  const [running, setRunning] = useState<{ remote: string; text: string } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   const copy = useCopy();
@@ -229,8 +232,9 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   async function review(payload: Parameters<Bridge["reviewWorkbench"]>[1]): Promise<BridgeResponse> {
     return reviewWithTrust(() => bridge.reviewWorkbench(target!, payload), WORKBENCH_TRUST[payload.action], askTrust);
   }
-  async function run(token: string, name: string, running: string, outcome: (response: BridgeResponse) => string | undefined): Promise<BridgeResponse> {
-    const texts: [string, string, string] = [name, running, name];
+  async function run(token: string, name: string, subject: string, runningText: string, outcome: (response: BridgeResponse) => string | undefined): Promise<BridgeResponse> {
+    const texts: [string, string, string] = [name, runningText, name];
+    setRunning({ remote: subject, text: runningText });
     const response = await trackOperation(
       "runWorkbench",
       undefined,
@@ -239,22 +243,22 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
         const text = op.response === null ? undefined : outcome(op.response);
         onOperation({ ...op, texts, ...(text === undefined ? {} : { outcome: text }) });
       },
-    );
+    ).finally(() => setRunning(null));
     onEnded(response);
     const next = viewOf(response);
     if (next !== null) setRead({ state: "ready", view: next });
     return response;
   }
   // The run result: null after success or cancellation, else the approved line (FR-010).
-  function runNotice(response: BridgeResponse): Notice | null {
+  function runNotice(response: BridgeResponse, remote: string | null): Notice | null {
     if (response.state === "succeeded" || response.state === "canceled") return null;
     const reason = reasonOf(response);
-    if (reason === "remote-missing") return { text: T.missing };
-    if (reason === "remote-exists") return { text: T.exists };
-    if (reason === "stale-remote") return { text: T.stale };
+    if (reason === "remote-missing") return { remote, text: T.missing };
+    if (reason === "remote-exists") return { remote, text: T.exists };
+    if (reason === "stale-remote") return { remote, text: T.stale };
     const output = resultOf(response).outputTail;
-    if (response.code === "GIT_FAILED" || typeof output === "string") return { text: T.failed, ...(typeof output === "string" ? { output } : {}) };
-    return { text: fallbackText(response, "") };
+    if (response.code === "GIT_FAILED" || typeof output === "string") return { remote, text: T.failed, ...(typeof output === "string" ? { output } : {}) };
+    return { remote, text: fallbackText(response, "") };
   }
   async function guarded(work: () => Promise<void>) {
     if (busy.current || operationRunning) return;
@@ -272,7 +276,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
 
   function openForm(kind: FormKind, r: Row | null) {
     setNotice(null);
-    if (kind === "rename" && r?.renameBlocked === "custom-fetch-refspec") return setNotice({ text: T.renameBlocked, command: T.renameCommand(r.name) });
+    if (kind === "rename" && r?.renameBlocked === "custom-fetch-refspec") return setNotice({ remote: r.name, text: T.renameBlocked, command: T.renameCommand(r.name) });
     const urls = kind === "set-push-url" ? (r?.pushUrls ?? []) : (r?.fetchUrls ?? []);
     const shown = urls.length === 1 && !urls[0]!.hasUserInfo && urls[0]!.helper === null ? urls[0]!.text : "";
     setForm({ kind, remote: r, name: "", url: kind === "set-url" || kind === "set-push-url" ? shown : "", refusal: null, output: null });
@@ -297,9 +301,9 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       }
       setForm(null);
       const subject = f.kind === "add" ? f.name : f.remote!.name;
-      const response = await run(token, T.changeName, T.changing(subject), (r) => (f.kind === "rename" && r.state === "canceled" ? T.renameCanceled : undefined));
+      const response = await run(token, T.changeName, subject, T.changing(subject), (r) => (f.kind === "rename" && r.state === "canceled" ? T.renameCanceled : undefined));
       if (response.state === "succeeded" && (f.kind === "add" || f.kind === "rename")) setSelected(f.name);
-      setNotice(runNotice(response));
+      setNotice(runNotice(response, subject));
     });
 
   const direct = (r: Row, c: Parameters<typeof change>[1]) =>
@@ -309,9 +313,9 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
       }
-      setNotice(runNotice(await run(token, T.changeName, T.changing(r.name), () => undefined)));
+      setNotice(runNotice(await run(token, T.changeName, r.name, T.changing(r.name), () => undefined), r.name));
     });
 
   const startRemove = (r: Row) =>
@@ -322,7 +326,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const plan = resultOf(reviewed).plan;
       if (token === null || !isObject(plan)) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setNotice({ text: refusalOf(reviewed, names, r.name, r) });
+        return setNotice({ remote: r.name, text: refusalOf(reviewed, names, r.name, r) });
       }
       const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
       setRemoval({ row: r, token, trackingCount: typeof plan.trackingCount === "number" ? plan.trackingCount : r.trackingCount, upstreamOf: strings(plan.upstreamOf), pushDefault: plan.pushDefault === true, otherPushDefault: strings(plan.otherPushDefault) });
@@ -331,8 +335,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   const confirmRemove = (o: Removal) => {
     setRemoval(null);
     void guarded(async () => {
-      const response = await run(o.token, T.changeName, T.changing(o.row.name), (r) => (r.state === "succeeded" ? T.removed(o.row.name) : undefined));
-      setNotice(runNotice(response));
+      const response = await run(o.token, T.changeName, o.row.name, T.changing(o.row.name), (r) => (r.state === "succeeded" ? T.removed(o.row.name) : undefined));
+      setNotice(runNotice(response, o.row.name));
     });
   };
 
@@ -348,7 +352,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const syncToken = resultOf(reviewed).syncReviewToken;
       if (reviewed.state !== "succeeded" || typeof syncToken !== "string") {
         setPrune(null);
-        return setNotice({ text: reviewed.code === "OPERATION_IN_PROGRESS" ? T.inProgress : fallbackText(reviewed, "") });
+        return setNotice({ remote, text: reviewed.code === "OPERATION_IN_PROGRESS" ? T.inProgress : fallbackText(reviewed, "") });
       }
       const response = await trackOperation(
         "sync",
@@ -361,17 +365,17 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
         },
       );
       const check = resultOf(response).prune;
-      if (response.state === "canceled") return (setPrune(null), setNotice({ text: T.pruneCanceled }));
-      if (response.state !== "succeeded" || !isObject(check)) return (setPrune(null), setNotice({ text: T.pruneFailed(remote) }));
+      if (response.state === "canceled") return (setPrune(null), setNotice({ remote, text: T.pruneCanceled }));
+      if (response.state !== "succeeded" || !isObject(check)) return (setPrune(null), setNotice({ remote, text: T.pruneFailed(remote) }));
       if (check.state === "ready" && typeof check.planId === "string" && Array.isArray(check.candidates)) {
         const candidates = check.candidates.flatMap((c) => (isObject(c) && typeof c.shortName === "string" ? [c.shortName] : []));
         return setPrune({ state: "confirm", remote, planId: check.planId, candidates });
       }
       setPrune(null);
-      if (check.state === "empty") return setNotice({ text: T.pruneEmpty(remote) });
-      if (check.reason === "prune-outside-remote-tracking") return setNotice({ text: T.pruneOutside });
-      if (check.reason === "prune-too-many") return setNotice({ text: T.pruneTooMany, command: T.pruneCommand(remote) });
-      setNotice({ text: T.pruneFailed(remote) });
+      if (check.state === "empty") return setNotice({ remote, text: T.pruneEmpty(remote) });
+      if (check.reason === "prune-outside-remote-tracking") return setNotice({ remote, text: T.pruneOutside });
+      if (check.reason === "prune-too-many") return setNotice({ remote, text: T.pruneTooMany, command: T.pruneCommand(remote) });
+      setNotice({ remote, text: T.pruneFailed(remote) });
     });
 
   const confirmPrune = (p: Extract<Prune, { state: "confirm" }>) =>
@@ -379,12 +383,12 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       setPrune({ state: "applying", remote: p.remote });
       const reviewed = await review({ action: "remote-prune", planId: p.planId, count: p.candidates.length });
       const token = tokenOf(reviewed);
-      if (token === null) return (setPrune(null), setNotice({ text: reasonOf(reviewed) === "prune-stale" ? T.pruneStale : fallbackText(reviewed, "") }));
+      if (token === null) return (setPrune(null), setNotice({ remote: p.remote, text: reasonOf(reviewed) === "prune-stale" ? T.pruneStale : fallbackText(reviewed, "") }));
       const done = (r: BridgeResponse) => (r.state === "succeeded" && typeof resultOf(r).deleted === "number" ? T.pruned(resultOf(r).deleted as number, p.remote) : undefined);
-      const response = await run(token, T.pruneName, T.pruneApplying(p.remote), done);
+      const response = await run(token, T.pruneName, p.remote, T.pruneApplying(p.remote), done);
       setPrune(null);
       const text = done(response);
-      setNotice(text !== undefined ? { text } : reasonOf(response) === "prune-stale" ? { text: T.pruneStale } : runNotice(response));
+      setNotice(text !== undefined ? { remote: p.remote, text } : reasonOf(response) === "prune-stale" ? { remote: p.remote, text: T.pruneStale } : runNotice(response, p.remote));
     });
 
   // ---- Actions (plan.md D10, D12, D13) ----
@@ -413,6 +417,8 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   };
   const rowElement = (index: number) => list.current?.querySelector<HTMLElement>(`#${CSS.escape(`${ids.list}-${index}`)}`) ?? null;
   function onListKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    // An inline form or result under a row keeps its own keys.
+    if (event.target !== event.currentTarget) return;
     const keys: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 };
     if (event.key in keys) {
       event.preventDefault();
@@ -478,6 +484,37 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     ) : null;
 
   const formView = form === null ? null : <RemoteForm form={form} onChange={setForm} onSubmit={(f) => void submit(f)} onCancel={() => setForm(null)} />;
+  // Mockup boards Remotes-Forms and Remotes-Prune: forms and results sit under their row. A line of a remote that left the list shows below the list.
+  const placed = (remote: string | null) => (remote !== null && names.includes(remote) ? remote : null);
+  const slot = (remote: string | null) => {
+    const own = [
+      form !== null && form.remote !== null && placed(form.remote.name) === remote && remote !== null ? <div key="form">{formView}</div> : null,
+      prune?.state === "checking" && placed(prune.remote) === remote ? (
+        <div key="checking" role="status" className="flex items-center gap-2">
+          <Spinner />
+          <span>{T.checking(prune.remote)}</span>
+          <Button variant="outline" size="sm" onClick={() => (prune.operationId === null ? undefined : void bridge.cancel({ operationId: prune.operationId }))}>
+            {T.cancel}
+          </Button>
+        </div>
+      ) : null,
+      notice !== null && placed(notice.remote) === remote ? (
+        <div key="notice" role="status" className="flex flex-col items-start gap-1">
+          <p>{notice.text}</p>
+          {notice.output === undefined ? null : <OutputTail text={notice.output} />}
+          {notice.command === undefined ? null : (
+            <div className="flex items-center gap-1">
+              <code className="font-mono select-text">{notice.command}</code>
+              <IconButton icon={Copy01Icon} label={T.copy} onClick={() => copy(notice.command!)} />
+            </div>
+          )}
+        </div>
+      ) : null,
+    ].filter((e) => e !== null);
+    return own.length === 0 ? null : <div className={remote === null ? "flex flex-col gap-2" : "flex flex-col gap-2 px-2 pb-2"}>{own}</div>;
+  };
+  const busyOf = (r: Row) => (prune?.state === "applying" && prune.remote === r.name ? T.pruneApplying(r.name) : running?.remote === r.name ? running.text : null);
+  const addForm = form?.kind === "add" ? formView : null;
 
   let body: ReactNode;
   if (read.state === "loading") body = <p className="text-muted-text">{T.loading}</p>;
@@ -491,8 +528,18 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
         </Button>
       </div>
     );
-  else if (view!.overBound !== null) body = <p>{T.overBound(view!.overBound.count)}</p>;
-  else if (rows.length === 0) body = <p>{T.empty}</p>;
+  else if (view!.overBound !== null) body = (
+    <>
+      {addForm}
+      <p>{T.overBound(view!.overBound.count)}</p>
+    </>
+  );
+  else if (rows.length === 0) body = (
+    <>
+      {addForm}
+      <p>{T.empty}</p>
+    </>
+  );
   else
     body = (
       <div
@@ -504,17 +551,25 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
         className="flex flex-col rounded-sm border border-divider"
         onKeyDown={onListKey}
       >
+        {addForm === null ? null : (
+          <div role="none" className="border-b border-divider p-2">
+            {addForm}
+          </div>
+        )}
         {rows.map((r, index) => (
-          <RemoteRow
-            key={r.name}
-            id={`${ids.list}-${index}`}
-            row={r}
-            selected={index === at}
-            keyFile={ownKeys === null ? undefined : (ownKeys.find((k) => k.remote === r.name)?.path ?? null)}
-            onKeyFile={onKeyFile}
-            onSelect={() => setSelected(r.name)}
-            onMenu={(anchor) => (setSelected(r.name), setMenu({ anchor, byKey: false, row: true }))}
-          />
+          <div key={r.name} role="none" className="border-b border-divider last:border-b-0">
+            <RemoteRow
+              id={`${ids.list}-${index}`}
+              row={r}
+              selected={index === at}
+              busy={busyOf(r)}
+              keyFile={ownKeys === null ? undefined : (ownKeys.find((k) => k.remote === r.name)?.path ?? null)}
+              onKeyFile={onKeyFile}
+              onSelect={() => setSelected(r.name)}
+              onMenu={(anchor) => (setSelected(r.name), setMenu({ anchor, byKey: false, row: true }))}
+            />
+            {slot(r.name)}
+          </div>
         ))}
       </div>
     );
@@ -526,33 +581,18 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       </h3>
       {view !== null && view.rewriteRules > 0 ? <p role="note">{T.rewrite(view.rewriteRules)}</p> : null}
       {toolbar}
-      {formView}
-      {prune?.state === "checking" ? (
-        <div role="status" className="flex items-center gap-2">
-          <span>{T.checking(prune.remote)}</span>
-          <Button variant="outline" size="sm" onClick={() => (prune.operationId === null ? undefined : void bridge.cancel({ operationId: prune.operationId }))}>
-            {T.cancel}
-          </Button>
-        </div>
-      ) : null}
-      {prune?.state === "applying" ? <p role="status">{T.pruneApplying(prune.remote)}</p> : null}
-      {notice === null ? null : (
-        <div role="status" className="flex flex-col items-start gap-1">
-          <p>{notice.text}</p>
-          {notice.output === undefined ? null : <OutputTail text={notice.output} />}
-          {notice.command === undefined ? null : (
-            <div className="flex items-center gap-1">
-              <code className="font-mono select-text">{notice.command}</code>
-              <IconButton icon={Copy01Icon} label={T.copy} onClick={() => copy(notice.command!)} />
-            </div>
-          )}
-        </div>
-      )}
       {body}
+      {slot(null)}
       {menu === null || actions === null || row === null ? null : (
         <ActionMenu
           label={row.name}
-          groups={[[actions.changeUrl, actions.setPushUrl, actions.clearPushUrl].map(menuItem), [menuItem(actions.pushDefault)], [actions.rename, actions.prune, actions.remove].map(menuItem)]}
+          groups={[
+            [actions.changeUrl, actions.setPushUrl, actions.clearPushUrl].map(menuItem),
+            [menuItem(actions.pushDefault)],
+            // The keyboard path of the row link "Change key file…": the list keeps one Tab stop (FR-026).
+            ...(keyFiles !== null && row.editable === true ? [[{ label: T.changeKeyFile, icon: Link01Icon, onSelect: () => (setMenu(null), onKeyFile()) }]] : []),
+            [actions.rename, actions.prune, actions.remove].map(menuItem),
+          ]}
           open
           onOpenChange={(next) => void (next || setMenu(null))}
           anchor={menu.anchor}
@@ -605,8 +645,12 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   );
 }
 
-/** One remote row. `keyFile` undefined: no key file line (WSL). Null: "No key file". */
-function RemoteRow({ id, row, selected, keyFile, onKeyFile, onSelect, onMenu }: { id: string; row: Row; selected: boolean; keyFile: string | null | undefined; onKeyFile(): void; onSelect(): void; onMenu(anchor: HTMLElement): void }) {
+// `keyFile` undefined: no key file line (WSL). Null: "No key file".
+/** Plan.md "Motion" under reduced motion: the icon stays still. */
+const Spinner = () => <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 motion-safe:animate-spin" />;
+
+/** One remote row. `busy` is the running text of the row action, or null. */
+function RemoteRow({ id, row, selected, busy, keyFile, onKeyFile, onSelect, onMenu }: { id: string; row: Row; selected: boolean; busy: string | null; keyFile: string | null | undefined; onKeyFile(): void; onSelect(): void; onMenu(anchor: HTMLElement): void }) {
   const reason = readOnlyText(row);
   const url = (u: Row["fetchUrls"][number], label: string, key: string) => (
     <div key={key} className="flex flex-col">
@@ -621,8 +665,9 @@ function RemoteRow({ id, row, selected, keyFile, onKeyFile, onSelect, onMenu }: 
       id={id}
       role="option"
       aria-selected={selected}
+      aria-busy={busy === null ? undefined : true}
       data-remote={row.name}
-      className={`flex flex-col gap-1 border-b border-divider px-2 py-1 last:border-b-0 ${selected ? "bg-selected-row" : ""}`}
+      className={`flex flex-col gap-1 px-2 py-1 ${selected ? "bg-selected-row" : ""}`}
       onClick={onSelect}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -631,12 +676,16 @@ function RemoteRow({ id, row, selected, keyFile, onKeyFile, onSelect, onMenu }: 
     >
       <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-1">
         {/* Plan.md D11: a remote name never splits at "/". */}
-        <span data-slot="remote-name" className="font-semibold [overflow-wrap:anywhere]">
-          {row.name}
+        <span className="flex items-center gap-1">
+          {busy === null ? null : <Spinner />}
+          <span data-slot="remote-name" className="font-semibold [overflow-wrap:anywhere]">
+            {row.name}
+          </span>
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           {row.fetchUrls.map((u, i) => url(u, T.fetch, `f${i}`))}
           {row.pushUrls.length === 0 ? <span className="text-muted-text">{T.pushSame}</span> : row.pushUrls.map((u, i) => url(u, T.push, `p${i}`))}
+          {busy === null ? null : <span className="text-muted-text">{busy}</span>}
         </div>
         <div className="flex flex-col">
           {row.pushDefault.map((p) => (
@@ -652,8 +701,8 @@ function RemoteRow({ id, row, selected, keyFile, onKeyFile, onSelect, onMenu }: 
               <span className="text-muted-text">{T.keyFile}</span> <span className="font-mono [overflow-wrap:anywhere]">{keyFile}</span>
             </span>
           )}
-          {keyFile === undefined ? null : (
-            // The list is one Tab stop (FR-026), so the link takes no Tab stop. The SSH page holds the same setting.
+          {keyFile === undefined || row.editable !== true ? null : (
+            // The list is one Tab stop (FR-026), so the link takes no Tab stop. The row menu item gives the keyboard path.
             <button type="button" tabIndex={-1} className="self-start text-link underline" onClick={onKeyFile}>
               <HugeiconsIcon icon={Link01Icon} strokeWidth={2} aria-hidden="true" className="mr-1 inline size-(--icon-size)" />
               {T.changeKeyFile}

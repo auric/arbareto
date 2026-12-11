@@ -6,7 +6,7 @@
 
 **Related**: [research.md](research.md) | [data-model.md](data-model.md) | [contracts/operations.md](contracts/operations.md) | [quickstart.md](quickstart.md)
 
-**Mockup**: needed (task T004). Every text of D7 waits for the user's batched mockup review. The user approved the defaults of spec.md on 2026-12-11.
+**Mockup**: approved by the user 2026-12-11 (late batch): local scratch mockup, boards S1 to S8 (task T004). The texts of D7 and the answers in D7a and D8 are approved. The user approved the defaults of spec.md on 2026-12-11.
 
 ## Summary
 
@@ -142,43 +142,51 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 
 - Two command wrappers for `searchFiles` and `readWorkingFile`, on the pattern of the 014 `readTree` wrapper. The `grepProbe` WSL script joins the shell script allow-list (D4). No other shell change.
 
-### D7 Texts (proposals, pending T004)
+### D7 Texts (approved 2026-12-11)
+
+The user approved every text below with the T004 mockup on 2026-12-11 (late batch). Each count takes its singular form at 1. In sentences, `<scope>` reads in lower case: "commit <short ID>" or "the working tree".
 
 | Key | Text |
 |---|---|
-| Menu item | Find in files… (Ctrl+Shift+F) |
-| Heading, commit | Find in files: <short ID> |
-| Heading, working tree | Find in files: working tree |
-| Field label | Text to find |
-| Field placeholder | Find text in files |
-| Search button | Search (Enter) |
-| Cancel button | Cancel (Esc) |
-| Back button | Back to History (Esc) |
-| Scope label | Search in |
-| Scope options | Working tree / Commit <short ID> |
-| Toggle | Match case |
-| Toggle | Regular expression |
-| Toggle | Include untracked files |
-| Running | Searching… |
-| Summary | <n> matches in <m> files in <scope>. Binary files are not searched. |
-| No match | No matches in <scope>. |
-| Canceled | Search canceled. |
-| Limit, matches | Search stopped at 10,000 matches. |
-| Limit, output | Search stopped at 64 MiB of Git output. |
-| Limit, result | Search stopped at the result size limit. |
-| Stderr | Git reported problems. The result can be incomplete. |
-| Git failed | Git cannot run this search. |
-| Regex unavailable | This Git cannot search with regular expressions. |
-| Matching unavailable | This Git cannot search text with the required case rules. Search is not available. |
-| Text refusals | the 002 FR-026 and FR-028 texts |
-| Shortened line | Line shortened to 1,024 bytes. |
-| Line changed | This line changed after the search. Search again. |
-| Blame working tree | Blame shows committed lines. Search a commit to blame this line. |
-| Not changed (commit) | This commit does not change this file. |
-| No working changes | This file has no working changes. |
-| Row menu | Show diff (D) / Blame (B) / Copy path / Copy line |
-| Group heading | <path> (<n>) |
-| Match row | <line>:<column> <line text> |
+| Menu item | Find in files… (Ctrl+Shift+F) (approved 2026-12-11) |
+| Heading, commit | Find in files: <short ID> (approved 2026-12-11) |
+| Heading, working tree | Find in files: working tree (approved 2026-12-11) |
+| Field label | Text to find (approved 2026-12-11) |
+| Field placeholder | Find text in files (approved 2026-12-11) |
+| Search button | Search; tooltip "Search (Enter)" (approved 2026-12-11) |
+| Cancel button | Cancel; tooltip "Cancel (Esc)" (approved 2026-12-11) |
+| Back button | Back to History; tooltip "Back to History (Esc)" (approved 2026-12-11) |
+| Scope label | Search in (approved 2026-12-11) |
+| Scope options | Working tree / Commit <short ID>; after the History selection moved, also the current scope as a third option (approved 2026-12-11) |
+| Scope in sentences | commit <short ID> / the working tree (approved 2026-12-11) |
+| Toggle | Match case (approved 2026-12-11) |
+| Toggle | Regular expression (approved 2026-12-11) |
+| Toggle | Include untracked files (approved 2026-12-11) |
+| Probe running | Checking how this Git searches text… (approved 2026-12-11) |
+| Running | Searching… (approved 2026-12-11) |
+| Summary | <n> matches in <m> files in <scope>. Binary files are not searched. (approved 2026-12-11) |
+| Summary, count 1 | 1 match in 1 file in <scope>. Binary files are not searched. (approved 2026-12-11) |
+| No match | No matches in <scope>. (approved 2026-12-11) |
+| Canceled | Search canceled. (approved 2026-12-11) |
+| Limit, matches | Search stopped at 10,000 matches. (approved 2026-12-11) |
+| Limit, output | Search stopped at 64 MiB of Git output. (approved 2026-12-11) |
+| Limit, result | Search stopped at the result size limit. (approved 2026-12-11) |
+| Limit count, below the limit text | <n> matches in <m> files are shown. (example: 10,000 matches in 1,204 files are shown.) (approved 2026-12-11) |
+| Stderr | Git reported problems. The result can be incomplete. (approved 2026-12-11) |
+| Git output control (opens the Git error text) | Git output (approved 2026-12-11) |
+| Git failed | Git cannot run this search. (GIT_FAILED) (approved 2026-12-11) |
+| Regex unavailable | This Git cannot search with regular expressions. (approved 2026-12-11) |
+| Matching unavailable | This Git cannot search text with the required case rules. Search is not available. (approved 2026-12-11) |
+| Text refusals | the 002 FR-026 and FR-028 texts (approved 2026-12-11) |
+| Shortened line | Line shortened to 1,024 bytes. (approved 2026-12-11) |
+| Working-file pane heading | Working file (approved 2026-12-11) |
+| Line changed | This line changed after the search. Search again. (approved 2026-12-11) |
+| Blame working tree | Blame shows committed lines. Search a commit to blame this line. (approved 2026-12-11) |
+| Not changed (commit) | This commit does not change this file. (approved 2026-12-11) |
+| No working changes | This file has no working changes. (approved 2026-12-11) |
+| Row menu | Show diff (D) / Blame (B) / Copy path / Copy line (approved 2026-12-11) |
+| Group heading | <path> (<n>) (approved 2026-12-11) |
+| Match row | <line>:<column> <line text> (approved 2026-12-11) |
 
 ### D7a Keys and focus scopes
 
@@ -186,16 +194,18 @@ tests/git/file-search*.test.ts, tests/contracts/file-search*.test.ts, tests/wind
 - In `fileSearchResults`: B (Blame), D (Show diff), Enter (select), Right and Left (expand, collapse), Home, End, the arrow keys.
 - While the search view shows: F3 and Shift+F3 move between match rows, also from the text field, as the global F3 action does today. Ctrl+F focuses the text field. Ctrl+Shift+B and Ctrl+Shift+H keep their History meaning.
 - In the text field (editable): Enter starts a search and Escape cancels a running search. Both are ignored during an IME composition (full IME rule, task T036).
+- History commit row menu: "Find in files…" has its own group, just before "Copy commit ID" (approved 2026-12-11).
+- The buttons show their names only. Each key shows in the tooltip (approved 2026-12-11).
 
-### D8 UI states and boards (mockup needed)
+### D8 UI states and boards (mockup approved 2026-12-11)
 
-The search view shows these states. Each is one board of the T004 mockup (mockup needed):
-1. Empty: the field, the options, the scope picker, no result.
+The search view shows these states. Each is one board of the T004 mockup. The user approved the boards S1 to S8 on 2026-12-11 (late batch), local scratch mockup:
+1. Empty: the field, the options, the scope picker, no result. Added 2026-12-11 (approved): the probe-running state, "Checking how this Git searches text…", with the controls waiting (D4). The picker keeps the current scope as a third option after the History selection moved.
 2. Running: "Searching…", Cancel, no result (spec FR-017).
 3. Results: groups expanded, one match selected, the right region with the File tree content and the marked line.
 4. Working-tree result with "Include untracked files" and the "Working file" pane, with the "Line changed" notice.
 5. No matches, canceled, limited, stderr notice, Git failed with the Git text.
-6. Text refusal in the field (002 texts) and the regex toggle unavailable.
+6. Text refusal in the field (002 texts) and the regex toggle unavailable. Added 2026-12-11 (approved): the matching-unavailable state, D7 "Matching unavailable", after a failed fixed probe or in a WSL repository before the `grepProbe` script exists (D4).
 7. Constrained window profile.
 8. Row menu with D, B, Copy path, Copy line, and their unavailable reasons.
 
@@ -263,4 +273,4 @@ No agent context file changes.
 |---|---|---|
 | Grep probe | No Git signal reports PCRE2 or the case folding (research R3) | Trusting `-P` and `-i` gives wrong answers on another Git build |
 | Working-file read | Commit content reads cannot show a working file | Mapping to HEAD lines is wrong after an edit (research R6) |
-| Rows VI and VII open | They close in T035 to T037 and T005 | Constitution 4.1.0 VI and VII require the evidence before release |
+| Rows VI and VII open | They close in T035 to T037 and T005 | Constitution 4.1.0 VI and VII require the evidence before release Update 2026-12-11 (late batch): row VII passes after T005; only row VI stays open until T035 to T037. |

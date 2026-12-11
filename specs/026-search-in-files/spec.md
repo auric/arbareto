@@ -29,7 +29,23 @@ Each answer below is a default chosen by the orchestrator, 2026-12-10, approved 
 - Q: How large can a result be? → A: At most 10,000 matches, 64 MiB of Git output, and an 8 MiB encoded result. Each kept line holds at most 1,024 bytes. A larger result stops Git and shows the kept matches with "Search stopped at 10,000 matches." (FR-014).
 - Q: Does the working-tree search include ignored files or submodules? → A: No. "Include untracked files" adds untracked files that `.gitignore` does not exclude. Submodule content is never searched (FR-005, FR-006).
 - User decision 2026-12-11: approved as stated: C1 (the search replaces the History list), C2 (`git grep -P` with the probe, no `-E` fallback), C3 (ignore case by default), C4 (working-tree matches open the file view and the diff, no Blame), C6 (no ignored files, no submodule content).
-- User decision 2026-12-11: approved as stated: C5 (the result bounds), R4 (the `git grep` exit-status rule, research.md R4), the "Defaults chosen" list, budgets B1 to B7 (plan.md "Budgets"). The mockup review of T004 stays open.
+- User decision 2026-12-11: approved as stated: C5 (the result bounds), R4 (the `git grep` exit-status rule, research.md R4), the "Defaults chosen" list, budgets B1 to B7 (plan.md "Budgets"). The mockup review of T004 stays open. Superseded 2026-12-11 (late batch): the user approved the T004 mockup; see the session below.
+
+### User decision 2026-12-11 (late batch)
+
+The user approved the T004 mockup (local scratch mockup, boards S1 to S8) as recommended, with every proposed text and every recommended answer. plan.md D7, D7a, and D8 hold the records.
+
+- Q: Does the user approve the T004 mockup? → A (user): Yes. This includes two states that the mockup added to plan D8: the probe-running state and the matching-unavailable state.
+- Q: What does the view show while the grep probe runs? → A (user): "Checking how this Git searches text…". The controls wait for the probe answer (FR-009).
+- Q: How does the summary read for one match? → A (user): "1 match in 1 file in <scope>. Binary files are not searched." Each count takes its singular form at 1 (FR-017).
+- Q: What is the heading of the working-tree file pane? → A (user): "Working file" (FR-021).
+- Q: Which count does a limited result show? → A (user): "10,000 matches in 1,204 files are shown.", with the kept counts, below the limit text (FR-014).
+- Q: Which control opens the Git error text? → A (user): "Git output" (FR-015, FR-016).
+- Q: How does the scope read in sentences? → A (user): In lower case: "in commit 4e0d8a6", "in the working tree". The scope picker keeps "Working tree" and "Commit <short ID>" (FR-017).
+- Q: Does "Git failed" show its code? → A (user): Yes, after the text, for example "(GIT_FAILED)" (FR-015).
+- Q: What does the scope picker offer after the History selection moves? → A (user): It keeps the current scope as a third option (FR-003).
+- Q: Where does "Find in files…" go in the History commit row menu? → A (user): In its own group, just before "Copy commit ID" (FR-002).
+- Q: What do the buttons show? → A (user): "Search", "Cancel", and "Back to History". The key shows in the tooltip (FR-029).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -141,7 +157,7 @@ A developer works in a repository inside a WSL distribution. The search works as
 - The clone lacks a blob, as a blobless partial clone does. The expected result: Git writes a message to stderr and continues, and the view states "Git reported problems. The result can be incomplete." (FR-016). Arbareto downloads nothing. Task T011 checks this behavior.
 - A file that LFS manages holds a pointer in the commit. The search reads the pointer text, not the LFS content.
 - The repository changes during a search. The search finishes on the scope it started with. A commit scope is fixed by its OID. A working-tree result shows the files as Git read them. The stale check of FR-021 shows later edits.
-- The user selects another History row while the search view shows. The search view keeps its scope. The scope picker offers the new commit.
+- The user selects another History row while the search view shows. The search view keeps its scope. The scope picker offers the new commit. Note 2026-12-11 (late batch): the picker also keeps the current scope as a third option (Clarifications).
 - The user presses Ctrl+Shift+F during an IME composition or in an editable field. Nothing happens.
 - The user presses Enter in the text field during an IME composition. No search starts.
 - The repository has `color.grep=always`, `grep.patternType=perl`, `grep.fullName`, or `submodule.recurse=true`. The results do not change (FR-004, research R2).
@@ -189,8 +205,8 @@ This feature changes these texts for builds that include it. Each earlier line g
 **Start and scope**
 
 - **FR-001**: Ctrl+Shift+F MUST open the search view while one of these non-editable History focus scopes has focus: the History list, the History file list, the File tree, the History diff body, or the search results list. In the results list, it MUST move the focus to the text field. It MUST NOT act during an IME composition or in an editable field.
-- **FR-002**: The History file-list row menu MUST offer "Find in files…" (Ctrl+Shift+F) in the slot that 013 reserved in its group 2. The History commit row menu MUST also offer "Find in files…".
-- **FR-003**: The first scope MUST be the selected commit. With the Working directory row or the Index row selected, it MUST be the working tree. A scope picker MUST offer "Working tree" and "Commit <short ID>" for the selected History commit.
+- **FR-002**: The History file-list row menu MUST offer "Find in files…" (Ctrl+Shift+F) in the slot that 013 reserved in its group 2. The History commit row menu MUST also offer "Find in files…". Note 2026-12-11 (late batch): in the commit row menu, the item has its own group just before "Copy commit ID" (Clarifications).
+- **FR-003**: The first scope MUST be the selected commit. With the Working directory row or the Index row selected, it MUST be the working tree. A scope picker MUST offer "Working tree" and "Commit <short ID>" for the selected History commit. Note 2026-12-11 (late batch): when the History selection moved, the picker also keeps the current scope as a third option (Clarifications).
 
 **Git command**
 
@@ -202,7 +218,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-007**: Fixed mode MUST match literal text. "Match case" off MUST add `-i`. Case folding MUST follow 002 FR-023: "є" matches "Є", "ß" matches "ẞ", and "ß" does not match "SS". The grep probe (FR-009) verifies these cases.
 - **FR-008**: "Regular expression" MUST use Perl-compatible expressions (`-P`). It MUST NOT fall back to another flavor.
-- **FR-009**: A grep probe MUST run once per Git installation per service session, before the first search. It MUST check the FR-007 cases in fixed mode and one non-ASCII case in regex mode. A failed fixed case MUST refuse every search with a typed reason. A failed regex case MUST make only "Regular expression" unavailable.
+- **FR-009**: A grep probe MUST run once per Git installation per service session, before the first search. It MUST check the FR-007 cases in fixed mode and one non-ASCII case in regex mode. A failed fixed case MUST refuse every search with a typed reason. A failed regex case MUST make only "Regular expression" unavailable. Note 2026-12-11 (late batch): while the probe runs, the view shows "Checking how this Git searches text…" and the controls wait (Clarifications, plan D8 state 1).
 - **FR-010**: The text MUST hold 1 to 1,024 bytes in UTF-8. A line break or a NUL MUST get a typed refusal that names the character (002 FR-026, FR-028). In fixed mode, a backslash followed by "E" MUST also get the 002 FR-028 refusal. This refusal also applies with "Match case" on. Git quotes the text with `\Q...\E` only for `-F -i` with non-ASCII text. The refusal is stricter than needed but safe. No Git process MUST start after a refusal.
 - **FR-011**: The search MUST start only at Enter or at the Search button. A pause in typing MUST NOT start a search.
 
@@ -210,17 +226,17 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 - **FR-012**: Each match MUST come from one exact record of the NUL-separated Git output: path, line number, column, and line bytes (research R2). A record that does not parse MUST fail the search with `MALFORMED_GIT_OUTPUT`.
 - **FR-013**: The results MUST show one group per file, in Git's output order. Each group heading MUST show the path and the match count. Each match row MUST show "<line>:<column>" and the line text. The column is Git's 1-based byte offset of the first match in the line.
-- **FR-014**: The service MUST stop Git at 10,000 matches, at 64 MiB of Git output, or when the encoded result reaches 8 MiB. It MUST keep at most 1,024 bytes of each line. A stopped result MUST state its limit: "Search stopped at 10,000 matches.", "Search stopped at 64 MiB of Git output.", or "Search stopped at the result size limit." It MUST keep the matches before the limit and MUST never show as complete.
-- **FR-015**: The result outcome MUST follow research R4. Exit 0 with at least one record is a result. Exit 1 with no record and empty stderr is "No matches". Any other exit or combination is `GIT_FAILED`, with Git's stderr as plain text.
-- **FR-016**: When Git writes to stderr and exits 0 with records, the result MUST state "Git reported problems. The result can be incomplete." It MUST show the stderr text as plain text, at most 4 KiB. Arbareto MUST NOT classify that text.
-- **FR-017**: The service MUST return the result once, after Git ends or a bound stops it. While the search runs, the view MUST show "Searching…" and Cancel, and no result. The summary MUST show the match count, the file count, the scope, and "Binary files are not searched."
+- **FR-014**: The service MUST stop Git at 10,000 matches, at 64 MiB of Git output, or when the encoded result reaches 8 MiB. It MUST keep at most 1,024 bytes of each line. A stopped result MUST state its limit: "Search stopped at 10,000 matches.", "Search stopped at 64 MiB of Git output.", or "Search stopped at the result size limit." It MUST keep the matches before the limit and MUST never show as complete. Note 2026-12-11 (late batch): below the limit text, the view shows the kept counts, for example "10,000 matches in 1,204 files are shown." (Clarifications).
+- **FR-015**: The result outcome MUST follow research R4. Exit 0 with at least one record is a result. Exit 1 with no record and empty stderr is "No matches". Any other exit or combination is `GIT_FAILED`, with Git's stderr as plain text. Note 2026-12-11 (late batch): the failed state shows its code, for example "(GIT_FAILED)", and "Git output" opens the stderr text (Clarifications).
+- **FR-016**: When Git writes to stderr and exits 0 with records, the result MUST state "Git reported problems. The result can be incomplete." It MUST show the stderr text as plain text, at most 4 KiB. Arbareto MUST NOT classify that text. Note 2026-12-11 (late batch): "Git output" opens the stderr text (Clarifications).
+- **FR-017**: The service MUST return the result once, after Git ends or a bound stops it. While the search runs, the view MUST show "Searching…" and Cancel, and no result. The summary MUST show the match count, the file count, the scope, and "Binary files are not searched." Note 2026-12-11 (late batch): each count takes its singular form at 1, and the scope reads in lower case in sentences (Clarifications).
 - **FR-018**: The results list MUST be one Tab stop with roving focus. Arrow keys, Home, and End MUST move the focus. Right and Left MUST expand and collapse a group. While the search view shows, F3 and Shift+F3 MUST move to the next and previous match row, also from the text field (002 FR-040). Ctrl+F MUST focus the text field. Ctrl+Shift+B and Ctrl+Shift+H MUST keep their History meaning; the hidden History list updates.
 - **FR-019**: Each search MUST support Cancel and a deadline. Cancel MUST end the Git process tree. A canceled search MUST show "Search canceled." and no partial result.
 
 **Opening a match**
 
 - **FR-020**: The search view MUST keep the commit details and the right region of History. Selecting a match row MUST show the file view of FR-021 at once.
-- **FR-021**: For a commit match, the file view MUST be the 014 "File tree" tab: the reveal of the path, the content of the stored blob, a scroll to the line, and a line mark. For a working-tree match, the file view MUST show the current bytes of the working file under the 014 FR-026 size and line bounds. It MUST make no binary decision, because Git searched the file as text. When the bytes of the match line differ from the kept line bytes, it MUST state "This line changed after the search. Search again." A kept line that was shortened MUST compare its first 1,024 bytes only.
+- **FR-021**: For a commit match, the file view MUST be the 014 "File tree" tab: the reveal of the path, the content of the stored blob, a scroll to the line, and a line mark. For a working-tree match, the file view MUST show the current bytes of the working file under the 014 FR-026 size and line bounds. It MUST make no binary decision, because Git searched the file as text. When the bytes of the match line differ from the kept line bytes, it MUST state "This line changed after the search. Search again." A kept line that was shortened MUST compare its first 1,024 bytes only. Note 2026-12-11 (late batch): the working-file pane has the heading "Working file" (Clarifications).
 - **FR-022**: "Blame" (B) MUST open the 005 blame view for a commit match at that commit, scrolled to the line. Escape and Back MUST return to the search view with the match selected.
 - **FR-023**: For a working-tree match, Blame MUST be unavailable with the reason "Blame shows committed lines. Search a commit to blame this line."
 - **FR-024**: "Show diff" (D) MUST select the file in the 005 "Changed files" tab for a commit match, when the file is a changed row of the commit. It MUST scroll to the new-side line when a hunk holds it. For a working-tree match, it MUST open the Commit view with that row selected, when the file is a changed row there. Otherwise it MUST be unavailable with the reason "This commit does not change this file." or "This file has no working changes."
@@ -231,7 +247,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-026**: The search MUST work for WSL repositories under the 001 WSL rules. The results MUST equal Git's own `git grep` inside the distro.
 - **FR-027**: The window MUST keep the 001 SC-005 response targets during every search (002 FR-052).
 - **FR-028**: Logs and diagnostics MUST NOT hold the search text, line text, or file content. They MAY hold the operation, the scope OID, the option flags, the counts, the outcomes, and the codes.
-- **FR-029**: The search view, its options, and the results MUST be keyboard accessible, with accessible names, tooltips with their keys, and visible focus. The results list and the file view MUST be selectable regions (004 FR-118).
+- **FR-029**: The search view, its options, and the results MUST be keyboard accessible, with accessible names, tooltips with their keys, and visible focus. The results list and the file view MUST be selectable regions (004 FR-118). Note 2026-12-11 (late batch): the buttons show "Search", "Cancel", and "Back to History"; the key shows in the tooltip (Clarifications).
 
 ### Key Entities *(include if feature involves data)*
 

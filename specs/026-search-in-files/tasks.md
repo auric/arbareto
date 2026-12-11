@@ -47,11 +47,12 @@ description: "Task list for the Search in Files feature"
   - Open 2026-12-11: no test covers this task. It waits for 014 task T004.
 - [ ] T003 Run `/speckit-analyze` for 026 with `SPECIFY_FEATURE_DIRECTORY=specs/026-search-in-files` and `SPECIFY_FEATURE_NO_PERSIST=1`. Fix every CRITICAL and HIGH finding. Depends on T001, T002. Agent: separate session.
   - Open 2026-12-11: no record of a `/speckit-analyze` run is cited. T002 is open.
-- [ ] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
+- [x] T004 Build the mockup through the `arbareto-ux` skill, in the batched review canvas of features 016 to 026: the boards of plan.md D8 (empty, running, results with the File tree line mark, working-tree result with the "Working file" pane and the changed-line notice, no match, canceled, limited, stderr notice, Git failed, text refusal, regex unavailable, constrained profile, row menu with reasons). Use the texts of plan.md D7 and clearly marked sample data. Record the user's answers in spec.md Clarifications and plan.md D7. Depends on T001. Blocks T025 to T034.
   - Open 2026-12-11: needs the mockup and the user review.
   - Decided 2026-12-11: the user approved the product questions and defaults of spec.md Clarifications and "Defaults chosen" as stated (C1 to C6, R4). The mockup review and the D7 texts stay open.
+  - Done 2026-12-11 (late batch): the user approved the mockup (local scratch mockup, boards S1 to S8) with every proposed text and answer, including the probe-running and matching-unavailable states. Records: spec.md Clarifications "User decision 2026-12-11 (late batch)", plan.md D7, D7a, and D8. The "Open" note above is superseded.
 - [x] T005 Fix the budgets (constitution VII): present plan.md "Budgets" B1 to B7 to the user with the 002 CPU and memory rule. Record the fixed values in plan.md "Budgets" and spec.md SC-005. Record the approval with its date in research.md. Depends on T001. Blocks every measurement.
-  - Open 2026-12-11: needs the user decision on the budgets.
+  - Open 2026-12-11: needs the user decision on the budgets. Stale 2026-12-11 (late batch): spec.md Clarifications and SC-005 record B1 to B7 as approved; see the Done note below.
   - Done 2026-12-11: the user approved B1 to B7 as proposed. Records: plan.md "Budgets", spec.md SC-005, research.md "Approvals".
 
 ---
@@ -136,8 +137,10 @@ description: "Task list for the Search in Files feature"
 
 - [ ] T025 [P] [US1] [US2] [US4] Write failing DOM tests in `tests/contracts/search-view.test.tsx`: each plan.md D8 state and D7 text; the options and the scope picker; the field refusals; the summary count is not final while running; the late response of an older search changes nothing; the results list is one Tab stop with roving focus; group expand and collapse; accessible names and tooltips.
   - Open 2026-12-11: waits for T004 and T024. No DOM test exists.
+  - Update 2026-12-11 (late batch): T004 is done (plan.md D7, D8). T024 still blocks.
 - [ ] T026 [P] [US1] Write failing tests in `tests/contracts/shortcuts-026.test.ts`: Ctrl+Shift+F opens the view on each non-editable History focus and does nothing in an editable field or during a composition; Enter in the field during a composition starts no search; Escape cancels a running search in the field and returns to History outside it; F3 and Shift+F3 move between match rows; B and D act only in the results list; "Find in files…" shows in the 013 group 2 slot and in the commit row menu.
   - Open 2026-12-11: waits for T004 and T024.
+  - Update 2026-12-11 (late batch): T004 is done (plan.md D7a). T024 still blocks.
 
 ### Implementation
 
@@ -178,9 +181,9 @@ description: "Task list for the Search in Files feature"
 - [ ] T037 Check the T035 record against constitution 4.1.0 VI. Record "OBSERVATION T037: IME record meets VI 4.1.0" in research.md R7, or name the missing part and stop. Depends on T035.
   - Open 2026-12-11: needs the T035 record.
 - [ ] T038 Budget gate: check that research.md holds the T005 approval and that plan.md "Budgets" and spec.md SC-005 hold the fixed values. When any is missing, stop and report; no measurement runs.
-  - Open 2026-12-11: needs the T005 budget decision.
+  - Open 2026-12-11: needs the T005 budget decision. Update 2026-12-11 (late batch): T005 is done; research.md "Approvals", plan.md "Budgets", and spec.md SC-005 hold the approval. The gate check itself has not run.
 - [ ] T039 Write `tests/windows/file-search-perf.test.ts` with the T005 budgets B1 to B7: cold and warm, next to Git's own `git grep` time, CPU and memory by the 002 rule. Depends on T038.
-  - Open 2026-12-11: needs packaged runs and the T005 budgets.
+  - Open 2026-12-11: needs packaged runs and the T005 budgets. Update 2026-12-11 (late batch): T005 is done. Packaged runs and T038 still block.
 
 ---
 
@@ -211,7 +214,7 @@ description: "Task list for the Search in Files feature"
 ## Dependencies and parallel work
 
 - WP0 → WP1 → WP2 → WP3 → WP4 → WP5 → WP6 → WP8. WP7 runs after WP2 and before WP8.
-- T004 (mockup) gates every UI task (T025 to T034). T005 (budgets) gates every measurement.
+- T004 (mockup) gates every UI task (T025 to T034). T005 (budgets) gates every measurement. Update 2026-12-11 (late batch): T004 and T005 are done.
 - Inside each "Tests" group, `[P]` tasks run in parallel. Implementation tasks run one at a time.
 
 ## Requirement coverage

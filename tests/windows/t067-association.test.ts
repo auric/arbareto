@@ -3,14 +3,14 @@
 
 // Task T067, probe U2 (research.md): a test-only HKCU association reaches `ShellExecuteExW` without a restart.
 // The probe writes HKCU\Software\Classes, so it runs only inside Windows Sandbox. Only the Sandbox logon script sets `ARBARETO_T067_SANDBOX=1`.
-// `T067_OUT` names a writable folder inside the Sandbox.
+// `T067_OUT` names a writable folder on a Sandbox-local volume. A mapped host folder gives no file identity, so the case fails there.
 
 import { expect, test } from "bun:test";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { processCreationTime, terminateRecorded } from "../git/win32";
+import { processCreationTime, readIdentity, terminateRecorded } from "../git/win32";
 import { waitReady, writeGuiCopy, type ToolReady } from "./merge-tool-fixture";
 
 const EXTENSION = ".arbt067";
@@ -37,6 +37,9 @@ const SW_SHOWNORMAL = 1;
 const SEI_BYTES = 112;
 const SHCNE_ASSOCCHANGED = 0x08000000;
 const SHCNF_IDLIST = 0;
+// Microsoft Learn JOBOBJECT_BASIC_PROCESS_ID_LIST: two DWORD counts, then ULONG_PTR process IDs.
+const JOB_PID_LIST_CLASS = 3;
+const JOB_PID_CAPACITY = 64;
 
 const win = () => ({
   advapi32: dlopen("advapi32.dll", {
@@ -58,6 +61,7 @@ const win = () => ({
     CreateJobObjectW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.ptr },
     AssignProcessToJobObject: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
     GetCurrentProcess: { args: [], returns: FFIType.ptr },
+    QueryInformationJobObject: { args: [FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
   }).symbols,
 });
 
@@ -134,7 +138,17 @@ test.skipIf(reason !== null)(
     expect(job).not.toBeNull();
     expect(w.kernel32.AssignProcessToJobObject(job, w.kernel32.GetCurrentProcess())).not.toBe(0);
 
-    const started: ToolReady[] = [];
+    const members = () => {
+      const list = new Uint8Array(8 + 8 * JOB_PID_CAPACITY);
+      const view = new DataView(list.buffer);
+      if (!w.kernel32.QueryInformationJobObject(job, JOB_PID_LIST_CLASS, ptr(list), list.byteLength, null)) throw new Error("QueryInformationJobObject failed");
+      if (view.getUint32(0, true) !== view.getUint32(4, true)) throw new Error(`the Job lists ${view.getUint32(4, true)} of ${view.getUint32(0, true)} processes`);
+      return Array.from({ length: view.getUint32(4, true) }, (_, i) => Number(view.getBigUint64(8 + 8 * i, true)));
+    };
+    // Each process that a launch adds to the Job, with its creation time read while it is a Job member.
+    const launched: { pid: number; created: bigint }[] = [];
+    const sampleIdentity = readIdentity(sample);
+    log("sample identity", sampleIdentity);
     const results: Record<string, unknown> = {};
     // The checks of open_file.rs `run`: Edit needs an edit command, Open needs AssocIsDangerous false.
     // Without them, ShellExecuteExW shows a modal shell dialog, and the synchronous call never returns.
@@ -146,13 +160,29 @@ test.skipIf(reason !== null)(
         log(`launch ${name}`, results[name]);
         return false;
       }
+      const known = new Set(members());
       const ok = execute(w, verb, sample);
-      const facts = ok ? await waitReady(ready[name], READY_MS) : null;
-      if (facts !== null) started.push(facts);
+      // Microsoft Learn SEE_MASK_NOASYNC: the call returns after the launch, so a started stub is a Job member now.
+      const added = members().filter((pid) => !known.has(pid));
+      for (const pid of added) {
+        const created = processCreationTime(pid);
+        if (created !== null) launched.push({ pid, created });
+      }
+      log(`new Job members ${name}`, added);
+      let facts: ToolReady | null = null;
+      try {
+        facts = ok ? await waitReady(ready[name], READY_MS) : null;
+      } catch (error) {
+        log(`stub error ${name}`, String(error));
+      }
       const argv = facts === null ? null : (JSON.parse(readFileSync(join(ready[name], "argv.json"), "utf8")) as string[]);
-      results[name] = { executed: ok, started: facts !== null, argv };
+      // CLAUDE.md "No heuristics": the volume serial and the file ID name the file, never the path text. A failed identity read fails the case.
+      const identity = argv?.[1] === undefined ? null : readIdentity(argv[1]);
+      const sameFile = identity !== null && "fileId" in identity && "fileId" in sampleIdentity && identity.volumeSerial === sampleIdentity.volumeSerial && identity.fileId === sampleIdentity.fileId;
+      const stubInLaunch = facts !== null && added.includes(facts.pid);
+      results[name] = { executed: ok, started: facts !== null, stubPid: facts?.pid ?? null, stubInLaunch, argv, identity, sameFile };
       log(`launch ${name}`, results[name]);
-      return facts !== null && argv?.[1]?.toLowerCase() === sample.toLowerCase();
+      return stubInLaunch && sameFile;
     };
 
     let editSeen = false;
@@ -179,10 +209,8 @@ test.skipIf(reason !== null)(
         notifySeen = await launch("notify", "edit");
       }
     } finally {
-      for (const s of started) {
-        const created = processCreationTime(s.pid);
-        log(`stub ${s.pid} ended`, created === null ? "already gone" : terminateRecorded(s.pid, created));
-      }
+      // terminateRecorded gives false for a process that is gone or whose PID now names another process.
+      for (const s of launched) log(`process ${s.pid} ended by this test`, terminateRecorded(s.pid, s.created));
       const deletes = Object.fromEntries(KEYS.map((k) => [k, w.advapi32.RegDeleteTreeW(HKCU, ptr(wide(k)))]));
       log("RegDeleteTreeW", deletes);
       for (const k of KEYS) after[k] = keyStatus(w, k);

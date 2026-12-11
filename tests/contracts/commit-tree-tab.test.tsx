@@ -115,8 +115,10 @@ async function mount(oid = fakeOid(2), profile: "wide" | "constrained" = "wide")
   const tree = createCommitTree(d.bridge, TARGET);
   const statuses: string[] = [];
   const paths: [string[], string][] = [];
-  function Host({ o }: { o: string }) {
+  // `o` null: the Working directory row, which shows no CommitChanges (Workbench `panelOf`).
+  function Host({ o }: { o: string | null }) {
     const [panes, setPanes] = useState(HISTORY_PANES);
+    if (o === null) return null;
     const pathTools: Props["paths"] = { filterPaths: [], tree, onStatus: (t) => void statuses.push(t), onPaths: (p, tool) => void paths.push([p, tool]) };
     return <CommitChanges inspection={inspection} view={view} oid={o} profile={profile} panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} />;
   }
@@ -134,7 +136,11 @@ async function mount(oid = fakeOid(2), profile: "wide" | "constrained" = "wide")
     await act(async () => root.render(<Host o={o} />));
     await settle();
   };
-  return { host, view, viewId, d, tree, statuses, paths, select };
+  const show = async (o: string | null) => {
+    await act(async () => root.render(<Host o={o} />));
+    await settle();
+  };
+  return { host, view, viewId, d, tree, statuses, paths, select, show };
 }
 const tabs = (host: Element) => [...host.querySelectorAll<HTMLElement>('[role="tab"]')];
 const fileRow = (host: Element, label: string) => [...host.querySelectorAll<HTMLElement>('[data-slot="changed-files"] [role="treeitem"]')].find((e) => (e.getAttribute("aria-label") ?? "").startsWith(label))!;
@@ -222,6 +228,52 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     expect(panel().dataset.slot).toBe("changed-files");
     expect(document.activeElement).toBe(tabs(m.host)[0]!);
   });
+
+  test("the File tree that mounts again on the same commit after the Working directory row keeps the focus where it is (plan.md D5)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("app.ts");
+    const list = document.body.appendChild(document.createElement("div"));
+    unmounts.push(async () => list.remove());
+    list.tabIndex = 0;
+    await act(async () => list.focus());
+    await m.show(null);
+    await m.show(fakeOid(2));
+    expect(treeItems(m.host)).toEqual(["src", "app.ts", "README.md"]);
+    expect(document.activeElement).toBe(list);
+  });
+
+  test("after T, Home and End on the tabs keep the focus on the File tree tab (spec FR-028)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    await key(tabs(m.host)[1]!, "Home");
+    expect(document.activeElement).toBe(tabs(m.host)[0]!);
+    await key(tabs(m.host)[0]!, "End");
+    expect(treeItems(m.host)).toEqual(["src", "app.ts", "README.md"]);
+    expect(document.activeElement).toBe(tabs(m.host)[1]!);
+  });
+
+  test("two commit steps with no reply between keep the path: the last readTree reveals it and an absent reveal shows Path missing (spec FR-025)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    await m.select(fakeOid(3));
+    await m.select(fakeOid(4));
+    expect(m.d.of("readTree").map((c) => c.payload).slice(1)).toEqual([
+      { viewId: m.viewId, oid: fakeOid(3), reveal: "src/app.ts" },
+      { viewId: m.viewId, oid: fakeOid(4), reveal: "src/app.ts" },
+    ]);
+    await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(4), false), revealed: "absent" }));
+    expect(text(liveRegion(m.host))).toBe("src/app.ts is not in this commit.");
+  });
 });
 
 describe("the constrained window profile (spec Assumptions, 005 FR-005)", () => {
@@ -305,6 +357,7 @@ describe("the FR-030 recovery (plan.md D5)", () => {
     await m.select(fakeOid(3));
     const second = m.d.last("readTree");
     expect(second).not.toBe(first);
+    expect([first.payload, second.payload]).toEqual([{ viewId: m.viewId, oid: fakeOid(2), reveal: "src/app.ts" }, { viewId: m.viewId, oid: fakeOid(3), reveal: "src/app.ts" }]);
     await answer(first, ok(treeResult(fakeOid(2), true)));
     expect(treeItems(m.host)).toEqual([]);
     await answer(second, ok(treeResult(fakeOid(3), true)));

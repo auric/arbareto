@@ -115,10 +115,8 @@ function Tree({ tree, rows, selectedKey, focus }: TreeProps) {
     if (virtual) virtualizer.scrollToIndex(i);
   }
   // Spec FR-024: a reveal scrolls to the entry and focuses it, without motion.
-  const handled = useRef(0);
   useLayoutEffect(() => {
-    if (focus === null || focus.seq === handled.current || indexOf(focus.key) < 0) return;
-    handled.current = focus.seq;
+    if (focus === null || indexOf(focus.key) < 0 || !tree.takeFocus(focus.seq)) return;
     focusKey(focus.key);
   });
   useLayoutEffect(() => {

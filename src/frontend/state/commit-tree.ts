@@ -101,6 +101,10 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     for (const listener of listeners) listener();
   };
   let focusSeq = 0;
+  // Spec FR-028: a focus request moves the focus once. A tree that mounts again on the same commit keeps the focus where it is (plan.md D5).
+  let focusTaken = 0;
+  // The path of the pending `readTree {viewId, oid}`. The selection is void while it is pending.
+  let loadingPath: Uint8Array | null = null;
   // Each `readTree {viewId, oid}` gets a new number. Only the newest one is current (plan.md D5).
   let loadSeq = 0;
   let loadOperation: string | null = null;
@@ -109,8 +113,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let reloadedTree = false;
   const cancel = (operationId: string | null) => void (operationId === null ? undefined : bridge.cancel({ operationId }));
 
-  /** The path of the current selection, as bytes, or null. */
-  const currentPath = () => state.selection?.pathBytes ?? null;
+  /** The path of the current selection, as bytes, or null. While a load is pending, the path that load reveals. */
+  const currentPath = () => (state.status === "loading" ? loadingPath : (state.selection?.pathBytes ?? null));
 
   /**
    * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined reveals the current path. Null reveals nothing.
@@ -118,6 +122,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
    */
   async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false }: { reloaded?: boolean; focus?: boolean } = {}) {
     const mine = ++loadSeq;
+    loadingPath = path;
     reloadedTree = reloaded;
     cancel(loadOperation);
     loadOperation = null;
@@ -298,6 +303,12 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     toggle,
     select: (key: string) => choose(key),
     setTab: (tab: CommitTreeState["tab"]) => set({ tab }),
+    /** True once for each `focus.seq`. The caller then moves the focus. */
+    takeFocus(seq: number) {
+      if (seq <= focusTaken) return false;
+      focusTaken = seq;
+      return true;
+    },
     blame,
     /** Another repository, a service restart, or a closed view: every retained ID is void. */
     reset() {

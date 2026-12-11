@@ -16,13 +16,20 @@
 
 The user decided on 2026-12-10 to add all missing Git Extensions features and to let the orchestrator pick the recommended defaults. Each answer below is a default chosen by the orchestrator, 2026-12-10, open for the user. Git facts settle questions 6 and 7.
 
-- Q: Does each mark ask for a confirmation? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Only the start asks (FR-010). The start confirmation states that Git checks out commits and that Stop returns. Later marks run at once, as `git bisect good` and `git bisect bad` do.
-- Q: Can a mark run with uncommitted changes to tracked files? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Git carries changes that do not conflict into each tested commit, so the test result would not belong to that commit. The start, each mark, Next, and Stop with "Return to the start" refuse with `dirty-tree` (FR-005).
-- Q: Where does Stop leave HEAD? → Default chosen by the orchestrator, 2026-12-10, open for the user: The Stop dialog preselects "Return to the start" (`git bisect reset`). The second choice is "Stay at the current commit" (`git bisect reset HEAD`). The git-bisect(1) documentation defines both forms (FR-030).
-- Q: Does the History list filter to the remaining range automatically? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. The bisect labels always show. The toggle "Show bisect range only" in the bisect bar filters the list. It starts off, and the History scope of feature 002 does not change by itself (FR-020, FR-021).
-- Q: Does Arbareto continue a bisect that a terminal started with custom terms, a path filter, `--first-parent`, `--no-checkout`, or `--reset-when-found`? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Arbareto shows the bisect bar with the reason, and only Stop is available. The result rule of FR-024 holds only for a plain session (research R4).
+- Q: Does each mark ask for a confirmation? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Only the start asks (FR-010). The start confirmation states that Git checks out commits and that Stop returns. Later marks run at once, as `git bisect good` and `git bisect bad` do.
+- Q: Can a mark run with uncommitted changes to tracked files? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Git carries changes that do not conflict into each tested commit, so the test result would not belong to that commit. The start, each mark, Next, and Stop with "Return to the start" refuse with `dirty-tree` (FR-005).
+- Q: Where does Stop leave HEAD? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: The Stop dialog preselects "Return to the start" (`git bisect reset`). The second choice is "Stay at the current commit" (`git bisect reset HEAD`). The git-bisect(1) documentation defines both forms (FR-030).
+- Q: Does the History list filter to the remaining range automatically? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. The bisect labels always show. The toggle "Show bisect range only" in the bisect bar filters the list. It starts off, and the History scope of feature 002 does not change by itself (FR-020, FR-021).
+- Q: Does Arbareto continue a bisect that a terminal started with custom terms, a path filter, `--first-parent`, `--no-checkout`, or `--reset-when-found`? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Arbareto shows the bisect bar with the reason, and only Stop is available. The result rule of FR-024 holds only for a plain session (research R4).
 - Q: Can a good commit be a commit that is not an ancestor of the bad commit? → Settled from Git facts, no user decision needed: Yes, as Git allows. Merge histories make this normal (probe P2). Git then checks the merge bases once (bisect.c `check_good_are_ancestors_of_bad`) and records the pass in `BISECT_ANCESTORS_OK`. Arbareto follows the same rule to derive the state (FR-024, FR-026, research R3).
 - Q: Can Arbareto read the first bad commit from Git's output? → Settled from Git facts, no user decision needed: No. Git prints the result as text only, and git-bisect(1) defines no exit code for it. git-bisect(1) states that `refs/bisect/bad` points at the first bad commit when no revision is left to test. git-rev-list(1) defines that end as a commit chain of length one. So a fresh ref and range read decides the result (FR-024, research R3).
+
+### Session 2026-12-11
+
+The user reviewed the batched decision pack (local scratch). The mockup boards B1 to B4 (plan.md U-6) are not part of this decision.
+
+- User decision 2026-12-11: approved as stated: U-1 (only the start asks), U-2 (refuse marks with uncommitted tracked changes), U-3 (Stop preselects "Return to the start"), U-4 (no automatic History filter), U-5 (no continue of a terminal bisect with custom terms or options).
+- User decision 2026-12-11: approved as stated: SC-007 budgets (mark to bar median at most 1 s, `readBisect` median at most 150 ms).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -205,7 +212,7 @@ These changes apply when feature 024 ships. Task T003 adds a note to each earlie
 - **SC-004**: After a failed checkout or Cancel, the fresh read equals Git's own state on the same repository.
 - **SC-005**: Stop with each choice equals `git bisect reset` and `git bisect reset HEAD` on a copy. No bisect ref or bisect file remains.
 - **SC-006**: No outcome depends on Git message text or on the value of a non-zero exit. A test that asserts a refusal asserts its code and reason only.
-- **SC-007**: Mark button to updated bar: median at most 1 s on fixture M, 10 warm runs and 1 warm-up run, packaged build. The bisect state read: median at most 150 ms on fixture M.
+- **SC-007**: Mark button to updated bar: median at most 1 s on fixture M, 10 warm runs and 1 warm-up run, packaged build. The bisect state read: median at most 150 ms on fixture M. Budget approved by the user 2026-12-11.
 - **SC-008**: The WSL scenarios give the same refs, HEAD, and result as Git in the distro.
 - **SC-009**: Keyboard, forced colors, both themes, both densities, and 150% and 225% text scale pass on the packaged build.
 

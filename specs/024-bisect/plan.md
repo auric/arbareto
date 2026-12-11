@@ -22,7 +22,7 @@ Arbareto adds bisect to History. The 010 commit menu starts a bisect and marks c
 
 **Project Type**: desktop app (Tauri 2 shell, React frontend, compiled Bun Git service).
 
-**Performance Goals**: spec SC-007: mark to updated bar median at most 1 s, `readBisect` median at most 150 ms, on fixture M of 010.
+**Performance Goals**: spec SC-007: mark to updated bar median at most 1 s, `readBisect` median at most 150 ms, on fixture M of 010. Approved by the user 2026-12-11.
 
 **Constraints**: no heuristics, no Git message text, no exit code as an outcome (research R1). Bounded outputs through the 001 limits.
 
@@ -164,11 +164,13 @@ ASD-STE100. Mockup review can change them.
 
 ## Budgets
 
-- SC-007: mark to updated bar median at most 1 s; `readBisect` median at most 150 ms. Fixture M, packaged build, 10 warm runs and 1 warm-up run. A miss stays a failure.
+- SC-007: mark to updated bar median at most 1 s; `readBisect` median at most 150 ms. Fixture M, packaged build, 10 warm runs and 1 warm-up run. A miss stays a failure. Approved by the user 2026-12-11.
 
-## User decisions (open)
+## User decisions (U-6 open)
 
-- U-1 to U-5: spec Clarifications Q1 to Q5, defaults chosen by the orchestrator, 2026-12-10, open for the user.
+- U-1 to U-5: spec Clarifications Q1 to Q5, defaults chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11.
+- User decision 2026-12-11: approved as stated: U-1, U-2, U-3, U-4, U-5.
+- User decision 2026-12-11: approved as stated: SC-007 budgets.
 - U-6: the mockup boards B1 to B4 need one batched user review. Task T005 gates all UI tasks.
 
 ## Left out (smallest design)

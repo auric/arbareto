@@ -41,6 +41,7 @@ description: "Task list for the Bisect feature"
   - Open (2026-12-11): the mockup boards do not exist.
 - [ ] T005 Present T004 and plan.md "User decisions" U-1 to U-6 to the user. Record each answer in spec.md Clarifications (new session) and plan.md. Update plan.md D11 texts. Gates every task of Phase 7. Depends on T004.
   - Open (2026-12-11): needs the user review.
+  - Decided (2026-12-11): the user approved U-1 to U-5 and the SC-007 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. Open: U-6 (the T004 mockup review) and the D11 text update.
 
 ## Phase 2: WPR — Git probes (research.md)
 

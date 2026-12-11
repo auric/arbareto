@@ -55,6 +55,11 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **D7 Prune**: Porcelain dry run, then one `update-ref --stdin -z` transaction (research.md R4). `--no-prune-tags`. Refuse outside `refs/remotes/`.
 - **D8 Key files**: Move or delete entries after a confirmed Git success (research.md R7).
 - **D9 Earlier specs**: 003 and 004 texts change only in the doc pass T040.
+- **D10 Row actions** (user decision 2026-12-11, mockup board Remotes-List): The page has a toolbar for the selected remote: "Add remote", "Change URL…", "Set push URL…", "Rename…", "Prune…", "Remove…", and the icon button "More actions". "More actions" opens the row menu: "Change URL…", "Set push URL…", "Clear push URL", the default push remote action, "Rename…", "Prune…", and "Remove…". The same menu is the row context menu; Shift+F10 and the Menu key open it (FR-026). This decision closes the open layout part of D2.
+- **D11 Sidebar names** (user decision 2026-12-11): The References sidebar never splits a remote name at "/". It splits only the branch names below a remote (FR-025).
+- **D12 Prune on a read-only remote** (user decision 2026-12-11, mockup board Remotes-Sidebar): Prune… is available on a read-only remote, for example a remote from the global configuration. Prune deletes remote-tracking branches and changes no configuration (FR-004, FR-018).
+- **D13 Clear push URL** (user decision 2026-12-11): When the remote has no push URL, "Clear push URL" shows as unavailable with the reason "no push URL". Keyboard users can find the action and its reason (FR-007, FR-026).
+- **Shell note** (2026-12-11): Commit 34162862 changed the Tauri shell. It forwards and grants `listRemotes`, and it adds the close-prompt names of the three new actions (tasks.md T006). This supersedes "no change expected" in Technical Context and "No shell change" in Constitution Check row II.
 
 ## Product questions for the user
 
@@ -63,6 +68,7 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **Q3**: Placement as a Settings page (default) or a separate docked panel? Recommended: Settings page; the mockup review decides.
 - User decision 2026-12-11: approved as stated: Q1 (refuse), Q2 (keep), Q3 (Settings page). The mockup review (T002) still decides the final layout.
 - User decision 2026-12-11: approved as stated: the spec SC-008 budgets.
+- User decision 2026-12-11: the user approved the mockup (local scratch mockup `022-remotes.html`, five boards) as recommended. The approval includes each text with the mark "TEXT NEEDS APPROVAL", exactly as drawn, and the five review answers (D10 to D13, and the close-prompt names in "Visible texts"). The T002 mockup review is done.
 
 ## Visible texts (ASD-STE100)
 
@@ -105,6 +111,28 @@ Prune:
 - Outside namespace: "Prune is not available. The fetch settings of this remote write outside remote-tracking branches. Use a terminal."
 - Too many: "More than 5,000 branches to prune. Use the command in a terminal."
 
+Texts approved with the mockup (user decision 2026-12-11, exactly as drawn):
+
+- Toolbar icon button (accessible name and tooltip): "More actions"
+- Key file link on the row: "Change key file…"
+- Reason on the unavailable "Clear push URL" item: "no push URL"
+- Read error button: "Retry"
+- Change URL form: label "URL", button "Change URL"
+- Set push URL form: label "Push URL", button "Set push URL"
+- Rename refusal `custom-fetch-refspec` command: "git remote rename -- <name> <new name>", with the icon button "Copy". The board shows it with the sample name `fork`.
+- Prune refusal `prune-too-many` command: "git remote prune -- <remote>", with the icon button "Copy". The board shows it with the sample name `origin`.
+- Close-prompt names (`src-tauri/src/close.rs`, commit 34162862): `remote-change` "Change remote", `remote-prune` "Prune branches", `prune-check` "Prune".
+
+Wording open (2026-12-11): the mockup marks these texts but draws no wording. The approval cannot cover them. They need wording and approval before the frontend tasks that show them are ticked: the busy reason and the read error heading for T019 and T020, the other five for T021 and T022:
+
+- The busy reason while another Arbareto operation runs. The board asks whether the 001 busy text applies.
+- The read error heading above the bounded Git output.
+- The Rename progress text past the 001 stall bound (FR-017).
+- The cancelled Rename result text (FR-017).
+- The Prune applying state.
+- The Prune check failure. The board asks whether the 003 network failure texts apply.
+- The cancelled Prune check result ("nothing deleted").
+
 ## UI states
 
 - Page: loading (no rows, "Reading remotes…"), ready, empty, over bound, read error (bounded output and Retry), busy (actions unavailable with the busy reason; list stays).
@@ -121,6 +149,8 @@ One batched board set for the user review (T002):
 - **Remotes-Remove**: Remove confirmation with branch list and pushDefault notes.
 - **Remotes-Prune**: checking, confirmation list, stale result.
 - **Remotes-Sidebar**: References sidebar group and row context menus.
+
+Done (2026-12-11): the five boards exist in the local scratch mockup `022-remotes.html`. The user approved them as recommended.
 
 ## Work packages
 

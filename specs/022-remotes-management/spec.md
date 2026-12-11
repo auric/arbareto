@@ -33,6 +33,12 @@ The user reviewed the batched decision pack (local scratch). The mockup boards (
 
 - User decision 2026-12-11: approved as stated: Q1 (refuse a password in a URL), Q2 (keep: no new trust prompt for a new helper URL in a trusted repository), Q3 (Settings page "Remotes").
 - User decision 2026-12-11: approved as stated: the SC-008 budgets.
+- User decision 2026-12-11: the user approved the mockup boards (T001, local scratch mockup) as recommended. The approval includes each marked text exactly as drawn (plan.md "Visible texts"). This entry supersedes the open mockup review of the entries above.
+- User decision 2026-12-11: Q: Where do the row actions live? → A: In a page toolbar for the selected remote, plus a "More actions" menu (plan.md D10, FR-026).
+- User decision 2026-12-11: Q: Does the sidebar split a remote name that holds "/"? → A: No. The sidebar never splits a remote name. It splits only the branch names below a remote (plan.md D11, FR-025).
+- User decision 2026-12-11: Q: Can Prune run on a read-only remote, for example a global one? → A: Yes. Prune deletes remote-tracking branches and changes no configuration (plan.md D12, FR-004, FR-018).
+- User decision 2026-12-11: Q: How does Clear push URL show when the remote has no push URL? → A: Unavailable, with its reason, so keyboard users find out why (plan.md D13, FR-007).
+- User decision 2026-12-11: Q: Which close-prompt names apply? → A: "Change remote" (`remote-change`), "Prune branches" (`remote-prune`), and "Prune" (`prune-check`). Commit 34162862 put them in `src-tauri/src/close.rs` (FR-013).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -165,19 +171,19 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 - **FR-001**: The 004 Settings view MUST offer the repository page "Remotes". Without an open repository, the page MUST state that it needs an open repository. Each action of the page MUST apply at once and MUST NOT wait for Save. Close MUST write nothing.
 - **FR-002**: The list MUST come from one `git config list --show-scope --show-origin -z` read and one `git remote` read. Each remote MUST show its name, each `remote.<name>.url` value, each `remote.<name>.pushurl` value, and the scope of each value. A remote without a push URL MUST show "Push: same as fetch". The list MUST keep Git's configuration order.
 - **FR-003**: Every URL MUST show with its user information replaced by `<redacted>`, by the rule of `redactUrlUserInfo`. The service MUST NOT send an unredacted URL to the renderer. Logs, diagnostics, outcomes, and accessible names MUST NOT contain the unredacted URL.
-- **FR-004**: A remote MUST be editable only when each of its `remote.<name>.*` entries has the scope `local` and the origin of the repository configuration file. Otherwise its row MUST be read-only with one reason: `remote-outside-repository-config` or `legacy-remote`.
+- **FR-004**: A remote MUST be editable only when each of its `remote.<name>.*` entries has the scope `local` and the origin of the repository configuration file. Otherwise its row MUST be read-only with one reason: `remote-outside-repository-config` or `legacy-remote`. Note (user decision 2026-12-11): read-only applies to the configuration changes. Prune… MUST stay available on a read-only remote (plan.md D12).
 - **FR-005**: A URL that `urlHelper` classifies MUST show only the helper name and the text of acceptance scenario US1-5. When `url.<base>.insteadOf` or `url.<base>.pushInsteadOf` entries exist, the page MUST state their number and that Git can rewrite the URLs. It MUST NOT compute the rewrite.
 - **FR-006**: Each row MUST show the default push mark when `remote.pushDefault` names it, with the scope of that value. Each row MUST show the remote-tracking branch count from one `for-each-ref` read of `refs/remotes/`. A reference counts for a remote when it matches the destination side of a `remote.<name>.fetch` value by Git's refspec rules (research.md R1). The count MUST NOT come from a name prefix, because a remote name can hold a slash. A reference that the fetch refspecs of more than one remote match counts for none of them, as `git remote remove` keeps it (builtin/remote.c `rm`). Default, awaiting the user.
 
 #### Common rules for changes
 
-- **FR-007**: Each change MUST run one Git command with an argument array, the remote name after `--`, and the URL as a literal value. Add MUST run `git remote add`. Change URL MUST run `git remote set-url`. Set push URL MUST run `git remote set-url --push`. Clear push URL MUST run `git config unset --local --all`. Rename MUST run `git remote rename`. Remove MUST run `git remote remove`. The default push remote MUST run `git config set --local` or `git config unset --local`.
+- **FR-007**: Each change MUST run one Git command with an argument array, the remote name after `--`, and the URL as a literal value. Add MUST run `git remote add`. Change URL MUST run `git remote set-url`. Set push URL MUST run `git remote set-url --push`. Clear push URL MUST run `git config unset --local --all`. Rename MUST run `git remote rename`. Remove MUST run `git remote remove`. The default push remote MUST run `git config set --local` or `git config unset --local`. Note (user decision 2026-12-11): when the remote has no push URL, Clear push URL MUST show as unavailable with the reason "no push URL" (plan.md D13).
 - **FR-008**: Add and Change URL MUST NOT start a fetch or any network access. Add, the URL changes, and the default push remote MUST NOT run a hook. Rename, Remove, and the Prune apply step run the `reference-transaction` hook, so they MUST need the 004 `workbench` trust approval (research.md R6). The review MUST follow the 004 trust rules (FR-069 to FR-075) for the later network actions on that remote: a URL that selects a remote helper MUST be named in the review with its program.
 - **FR-009**: Each change request MUST carry the snapshot token of the remote from the list read. Immediately before the start, the service MUST read the configuration again and MUST refuse with `stale-remote` when the token differs. Rename and Remove tokens MUST also cover the remote-tracking references of the remote. Prune carries no token: the `update-ref` lease of each candidate refuses a moved or deleted reference (plan.md D3).
 - **FR-010**: The outcome MUST come from the exit codes that the Git documentation defines. For `git remote`: 0 success, 2 `remote-missing`, 3 `remote-exists`. For `git config unset`: 5 `stale-remote`, because the key is absent. Any other exit code MUST give `git-failed` with Git's bounded, redacted output. After every outcome, including cancellation, the service MUST read the configuration and the remote-tracking references again and report the observed state.
 - **FR-011**: Add and Change URL MUST refuse a URL whose user information holds a `:` with `credentials-in-url`. They MUST refuse an empty URL and a URL with a NUL or a line break with `invalid-url`.
 - **FR-012**: Add and Rename MUST check the new name with `git check-ref-format refs/remotes/<name>/test`, the check that Git's own remote name validation uses. A non-zero exit MUST refuse with `invalid-remote-name`. A name that the list already holds MUST refuse with `remote-exists`. A name N MUST refuse with `remote-name-overlap` when an existing name M gives N = M + "/" + text or M = N + "/" + text. Git's own Add refuses such a name with exit 128 and human text only, and Git's own Rename does not check it (research.md R2).
-- **FR-013**: Every change MUST count as a mutation for 001 FR-015, FR-016, FR-023, and FR-024. A merge, rebase, cherry-pick, or revert in progress MUST refuse it with `OPERATION_IN_PROGRESS`.
+- **FR-013**: Every change MUST count as a mutation for 001 FR-015, FR-016, FR-023, and FR-024. A merge, rebase, cherry-pick, or revert in progress MUST refuse it with `OPERATION_IN_PROGRESS`. Note (user decision 2026-12-11): the close prompt names `remote-change` "Change remote", `remote-prune` "Prune branches", and `prune-check` "Prune".
 
 #### Rename and Remove
 
@@ -188,7 +194,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 
 #### Prune
 
-- **FR-018**: Prune… MUST start a check: `git fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <name>`. It MUST follow the 003 network rules FR-002 to FR-006, FR-009, and FR-010. It MUST use the 003 PuTTY rules for a Windows repository.
+- **FR-018**: Prune… MUST start a check: `git fetch --prune --no-prune-tags --dry-run --porcelain --no-recurse-submodules -- <name>`. It MUST follow the 003 network rules FR-002 to FR-006, FR-009, and FR-010. It MUST use the 003 PuTTY rules for a Windows repository. Note (user decision 2026-12-11): Prune… MUST be available on a read-only remote of FR-004 (plan.md D12).
 - **FR-019**: The check MUST take the candidate list only from the porcelain lines with the flag `-`. Any such reference outside `refs/remotes/` MUST refuse the whole action with `prune-outside-remote-tracking`. More candidates than the documented bound MUST refuse with `prune-too-many` and offer the terminal command.
 - **FR-020**: The confirmation MUST list each candidate by its short name, with the count. Cancel MUST have the first focus. When the list is empty, no confirmation MUST open, and the result MUST state that nothing needs pruning.
 - **FR-021**: After the confirmation, the service MUST delete the listed references in one `git update-ref --stdin -z` transaction. Each delete MUST carry `no-deref` and the old object ID from the check. When any reference changed, Git MUST delete none, and the result MUST give `prune-stale` and state "The remote-tracking branches changed since the check. Nothing was deleted. Select Prune… again.".
@@ -204,8 +210,8 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 
 #### Sidebar and keyboard
 
-- **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page.
-- **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone.
+- **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page. Note (user decision 2026-12-11): the sidebar MUST NOT split a remote name at "/". It splits only the branch names below a remote (plan.md D11).
+- **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10).
 
 ### Key Entities
 

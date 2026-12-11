@@ -38,11 +38,13 @@ description: "Task list for the Remotes Management feature"
 
 ## Phase 1: Mockup (WP1)
 
-- [ ] T001 [WP1, frontend-implementer] Build the static HTML mockup boards of plan.md "Mockup needed": Remotes-List, Remotes-Forms, Remotes-Remove, Remotes-Prune, Remotes-Sidebar. Use the plan.md texts and tokens. Mark all data as sample data. Load `arbareto-ux`, `frontend-design`, and `web-design-guidelines`. No product code. FR-001 to FR-006, FR-015, FR-020, FR-025.
+- [x] T001 [WP1, frontend-implementer] Build the static HTML mockup boards of plan.md "Mockup needed": Remotes-List, Remotes-Forms, Remotes-Remove, Remotes-Prune, Remotes-Sidebar. Use the plan.md texts and tokens. Mark all data as sample data. Load `arbareto-ux`, `frontend-design`, and `web-design-guidelines`. No product code. FR-001 to FR-006, FR-015, FR-020, FR-025.
   - Open (2026-12-11): the mockup boards do not exist.
-- [ ] T002 [WP1, user] Batched user review of T001 together with the other 016 to 024 boards. Record the decisions and the answers to plan.md Q1 to Q3 in spec.md Clarifications and plan.md. Run `/speckit-analyze` after any tasks.md edit. Gate for T003 to T024.
+  - Done (2026-12-11): the five boards exist in the local scratch mockup `022-remotes.html`, with sample data marked as sample. The user approved them (T002).
+- [x] T002 [WP1, user] Batched user review of T001 together with the other 016 to 024 boards. Record the decisions and the answers to plan.md Q1 to Q3 in spec.md Clarifications and plan.md. Run `/speckit-analyze` after any tasks.md edit. Gate for T003 to T024.
   - Open (2026-12-11): needs the user review. The service code of T003 to T018 exists before this gate.
   - Decided (2026-12-11): the user approved Q1 to Q3 and the SC-008 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T001 mockup review is still open.
+  - Done (2026-12-11): the user approved the T001 mockup as recommended, with each marked text exactly as drawn and the five review answers. spec.md Clarifications session 2026-12-11 and plan.md D10 to D13 and "Visible texts" record it. Seven marked texts have no drawn wording; plan.md "Wording open" lists them for T019 to T022. `/speckit-analyze` did not run after this edit.
 
 ## Phase 2: Contracts (WP2)
 
@@ -54,6 +56,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): T003 is open. The batch test queue ran no schema check (`bun run export:schemas --check`).
 - [ ] T006 [WP2, implementer, Local: Rust] Check whether the Tauri shell lists operations or mutations. Add the new names only where it does. Record "no change" with the file evidence otherwise. Depends on T005.
   - Open (2026-12-11): needs the Rust shell.
+  - Note (2026-12-11): commit 34162862 made the shell change. The shell forwards and grants `listRemotes`, and `src-tauri/src/close.rs` names `remote-change` "Change remote", `remote-prune` "Prune branches", and `prune-check` "Prune". The commit message reports a green `cargo test` and a red control. The task stays open: it depends on T005, which is open.
 
 ## Phase 3: User Story 1 - List (P1, WP3)
 

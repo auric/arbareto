@@ -367,6 +367,15 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Not covered by R (same probe): without parent 3, an edited file with either bit that W changes passes the Create branch `local-changes` check. `git stash branch` then switches and exits 128 at the merge; the edit and the bit stay. The run reports the new branch as an effect with `kept-failed-apply`, as T043 does for an untracked file at a path that the entry adds (code read). Decided (2026-12-06): a known limit (spec FR-014). Arbareto follows Git exactly. A refusal for any path with a bit that the entry changes is rejected, because it refuses when the file is unchanged and Git exits 0.
 - Not run: WSL, Git 2.55, a sparse checkout, a real remote server, and the 2.55 support of `--diff-merges` in diff-tree.
 
+### R19 Trust and `--git-path` reads per request (T107, 2026-12-11)
+
+- Source: the `OBSERVATION T107` lines of `tests/git/stash-push.test.ts` "stash push trust and --git-path reads per observation (T107)". The test groups the recorded calls of one stash-push review and one run by operation ID.
+- Review: 1 trust listing (`config list --show-scope`). One read each of 9 `--git-path` names: `hooks`, `MERGE_HEAD`, `rebase-apply`, `rebase-apply/applying`, `rebase-merge`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`, `refs/stash.lock`.
+- Run observation (the calls before the step): 1 trust listing. One read each of `hooks` and `refs/stash.lock`.
+- Outcome reads (the calls after the step): 0 trust listings and 0 `--git-path` reads.
+- No observation repeats a fact, so T107 changes no code.
+- Across requests, the review and the run re-check each run the listing and read `hooks` and `refs/stash.lock`. A reuse at the run re-check changes 004 contract Δ3 `runWorkbench` step 2. The user decides it.
+
 ## Open after the probe run
 
 - Replace refs: Git applies a replace ref to every object read (git-replace(1)), so `%P` of the list read gives one parent for a replaced W (R8). git(1) documents `--no-replace-objects` as a global option, equal to exporting `GIT_NO_REPLACE_OBJECTS`. Plan D3, D6, and D8 add it to the stash reads and steps. R8b (verified Windows and WSL): without the option, `stash apply` and `stash drop` refuse a replaced W and change nothing; with it, both work. Tasks T028 and T041 add the fixture. The D5 part reads also pass it (plan O-8).

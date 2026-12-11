@@ -1154,7 +1154,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [saveFailed, setSaveFailed] = useState(false);
   const [paneStatus, setPaneStatus] = useState<string | null>(null);
   // Feature 013 SC-010 busy state (B1): a file tool request from its key to the clear point of plan.md D12 "Busy line".
-  const [busyLine, setBusyLine] = useState<string | null>(null);
+  const [busyLine, setBusyLine] = useState<{ text: string } | null>(null);
   // Feature 013 data-model §10: the open diff tools of each running `openDifftool` by operation ID.
   const [difftools, setDifftools] = useState<Readonly<Record<string, number>>>({});
   // The selected history row. A repository open clears it (FR-034), and a refresh keeps a commit while the new page holds it.
@@ -2072,18 +2072,14 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   };
   /**
    * Feature 013 plan.md D12 "Busy line": `request` shows `text` until its first `clear` call or its end.
-   * `clear` acts once, so a diff tool response hours later does not clear the line of a later action.
-   * shortcut: one line for all actions, so an action that ends during a long Save clears "Saving…"; tasks.md T108 makes Save a blocking status operation.
+   * `clear` removes only this line, so the end of another action, or a diff tool response hours later, keeps a later line.
    */
   const busy =
     (text: string, request: (clear: () => void) => Promise<BridgeResponse>) =>
     async (): Promise<BridgeResponse> => {
-      let shown = true;
-      const clear = () => {
-        if (shown) setBusyLine(null);
-        shown = false;
-      };
-      setBusyLine(text);
+      const line = { text };
+      const clear = () => setBusyLine((shown) => (shown === line ? null : shown));
+      setBusyLine(line);
       try {
         return await request(clear);
       } finally {
@@ -2158,16 +2154,36 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           difftool: (source, variant) => fileTools.difftool({ repositoryId: toolRepository, source, variant }),
           open: (source, version, verb) => fileTools.open({ repositoryId: toolRepository, source, version, verb }, VERSION_LABEL[version][verb]),
           save: async (changesId, fileIds, path) => {
+            // Tasks.md T108: the status bar holds one operation, so Save starts nothing while one runs (004 plan.md D15 running rule).
+            if (running) return;
             setPaneStatus(null);
             setNotice(null);
             const name = path === null ? undefined : path.slice(path.lastIndexOf("/") + 1);
+            const label = fileIds.length > 1 ? `Save ${fileIds.length.toLocaleString("en-US")} files…` : "Save as…";
+            const text = saving(fileIds.length);
+            const texts: [string, string, string] = [actionName(label), text, actionName(label)];
+            // Plan.md D7 and D12 "Busy line": the shell forwards the request only after its dialog returns, so the first progress event ends the busy line and starts the status operation with Cancel.
+            const held: { op: StatusOperation | null } = { op: null };
             const response = await reviewWithTrust(
-              busy(saving(fileIds.length), () => bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) })),
+              busy(text, async (clear) => {
+                const start: StatusOperation = { requestId: crypto.randomUUID(), kind: "runWorkbench", texts, running: text, progress: null, response: null };
+                const r = await bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }, (event) => {
+                  clear();
+                  held.op = { ...(held.op ?? start), progress: event };
+                  staging.onOperation(held.op);
+                });
+                // The service checks trust after `accepted`. The trust prompt runs without the operation, and a second request starts its own.
+                if (held.op !== null && needsTrust(r)) {
+                  held.op = null;
+                  setOperation(null);
+                }
+                return r;
+              }),
               FILE_TOOL_TRUST.saveFiles,
               askTrust,
             );
-            const label = fileIds.length > 1 ? `Save ${fileIds.length.toLocaleString("en-US")} files…` : "Save as…";
             const shown = saveText(response, label, path);
+            if (held.op !== null) return staging.onOperation({ ...held.op, response, ...(shown === null ? {} : { outcome: shown.text, ...(shown.paths === undefined ? {} : { lines: shown.paths, opens: true }) }) });
             if (shown === null) return;
             if (shown.paths === undefined) return setPaneStatus(shown.text);
             // Plan D12 `exists` (board 14 d): the status bar holds one line, so the status area shows the text and the list.
@@ -2276,7 +2292,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const cut = workspace?.cut === "untracked";
   // One pass over the entries per snapshot. A progress event re-renders the workbench with the same entries.
   const counts = useMemo(() => (showCounts ? countsText(state.entries, cut) : null), [showCounts, state.entries, cut]);
-  const statusText = starting !== null ? wslStartingText(starting.distro) : busyLine !== null ? busyLine : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
+  const statusText = starting !== null ? wslStartingText(starting.distro) : busyLine !== null ? busyLine.text : state.refreshing ? "Refreshing…" : state.blocked && stateBlocked !== "reconciling" ? "State unknown" : (notice ?? (state.repository === null && !restoring ? NO_REPOSITORY : counts));
   const gitVersion = wslGit?.version ?? environment?.detectedVersion ?? null;
 
   const pushBranch = currentHead !== null && currentHead.state !== "detached" ? branchName(currentHead.target) : null;

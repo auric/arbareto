@@ -783,3 +783,14 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - User decision 2026-12-11: the busy-line texts are approved: "Opening the diff tool…", "Opening the file…", "Copying this version…", "Saving…", and "Saving <n> files…" (spec FR-063, plan.md D12 "Busy line").
 - User decision 2026-12-11: the Save as dialog time is a record, not a budget. The plan reads 661 to 1,183 ms for the dialog from the T069 logs. B1 counts the busy line, which shows before the dialog opens.
 - Not part of these decisions: the action label on the busy line for Rename / move and Stop tracking. It is the running text of today and adds no new text. It stays a proposal (plan.md "Open items").
+- Note of 2026-12-11 (later round): the user approved that action label. See "2026-12-11: busy line, T104 gate, and Save as Cancel (T108)" below.
+
+### 2026-12-11: busy line, T104 gate, and Save as Cancel (T108)
+
+- User decision 2026-12-11 (later round): the Rename / move and Stop tracking busy lines show the action label, as the 013 code does (spec FR-063, plan.md D12 "Busy line").
+- DECISION (main session, 2026-12-11, delegated): the T104 gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time (plan.md "Open items", tasks.md T104).
+- DECISION (main session, 2026-12-11, delegated): "Saving…" or "Saving <n> files…" shows from the key through the dialog. When the dialog returns, the status operation with Cancel takes over with the same text, and the busy line clears (plan.md D7, D12, tasks.md T108).
+- SOURCE T108: `prepare` in `src-tauri/src/service.rs` shows the dialog. A canceled dialog gives `Ok(None)`, and `src-tauri/src/ipc.rs` answers `canceled` without a forward. Otherwise `ipc.rs` replaces only the envelope `payload` and forwards the request with the same `requestId`. The registry `start` (`src/git-service/operations.ts`) sends the `accepted` event with the `operationId`. No progress event goes out before the forward.
+- SOURCE T108 (F4 update): the service Cancel path was complete before T108 (`saveFiles` in `src/git-service/file-tools.ts`, the T022 Cancel cases). `bun run export:schemas --check` reports no schema change. T108 changes the renderer only.
+- TEXT T108 (proposal, plan.md D12): the status operation shows "<name> canceled" for `canceled {removed}`, with the name "Save as" or "Save <n> files". `canceled {saved}` shows the Save result text.
+- GAP T108: the History file menu does not show the running reason on Save as (`src/frontend/history/file-menu.ts`). The Workbench handler starts nothing while a status operation runs. No rule covers an `accepted` event that arrives while another status operation holds the status bar.

@@ -290,6 +290,7 @@ Budget rules (User decision 2026-12-11; the values do not change):
 - B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
 - The B1 to B3 memory is measured within the same session. The base is the loaded History before the first search, not a one-commit session.
 - Tasks.md T065 re-derives B10 and the B1 to B3 bound with these rules. A miss stays a failure until the user sets a new value.
+- Main-session decision 2026-12-11 (delegated): the held-after-GC rule of B10 applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart. Neither can force a garbage collection in the packaged build, because `src-tauri/src/env_sanitize.rs` removes `BUN_INSPECT` and `BUN_JSC_*`.
 
 ## 0.1.8 speed and memory (plan of 2026-12-11)
 
@@ -315,8 +316,9 @@ Added 2026-12-11 for tasks.md Phase 11. The source is the 0.1.8 speed and memory
 - Open question, not for 0.1.7 (from the fix 4e8163be, 2026-12-11): after a commit whose reveal gives `absent`, the tree has no selection. So the next commit loads the root without a `reveal` and does not reveal the path again (`currentPath` in `src/frontend/state/commit-tree.ts`). Spec FR-025 says "When the commit holds the same path, the tree MUST reveal it." The user decides whether the path of the last T request stays the reveal target after an `absent` commit.
 - Skipped on purpose: automatic rename following, a full-history toggle, a tree filter, a tree row menu, the B key in the tree, opening the tree at the diff line, syntax highlighting, and git-grep.
 - Open (0.1.8 plan of 2026-12-11, item U4): C6, the windowed folder. The renderer holds a window, and the service gives pages. This changes the `readTree` contract. Plan it only if the re-derived B10 needs it. The user decides (tasks.md T064).
-- Open (note of 2026-12-11): the held value of B10 for the service and the shell. The held rule needs a forced garbage collection. In the packaged build, only the renderer has one (CDP). The service code has no garbage collection call, the shell removes `BUN_INSPECT` and `BUN_JSC_*` (`env_sanitize.rs`), and the T056 numbers are not for a budget. The user decides how B10 counts these processes before T065.
-- Open (note of 2026-12-11): T055 starts with a decision on the unmerged sampler commit d0405b81 (001 T426). The user or the main session decides before T055 runs.
+- Closed (note of 2026-12-11): the held value of B10 for the service and the shell. The held rule needs a forced garbage collection. In the packaged build, only the renderer has one (CDP). The service code has no garbage collection call, the shell removes `BUN_INSPECT` and `BUN_JSC_*` (`env_sanitize.rs`), and the T056 numbers are not for a budget. The user decides how B10 counts these processes before T065. Main-session decision 2026-12-11 (delegated, in place of the user): the held rule applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart ("Budget rules").
+- Closed (note of 2026-12-11): T055 starts with a decision on the unmerged sampler commit d0405b81 (001 T426). The user or the main session decides before T055 runs. Main-session decision 2026-12-11 (delegated): d0405b81 gets a review and merges before T055. Its CDP buffer bounds are the instrument control. Its 001 task line uses the ID T426, and this branch already has another T426, so the merge needs a new ID for that line.
+- Main-session decision 2026-12-11 (delegated): the 001 contract §1 and §6 change for the binary `output` frame (2c) is 001 tasks.md T430. T430 is done before T061.
 
 ## Phases
 

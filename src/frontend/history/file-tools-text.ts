@@ -135,7 +135,8 @@ export function openFileText(r: Response, label: string, version: "working" | "r
 /** Plan D12: the text of a `saveFiles` end. `file` names the one saved file. `exists` gives the text, then the paths. */
 export function saveText(r: Response, label: string, file: string | null): { text: string; paths?: string[] } | null {
   const result = resultOf(r);
-  if (r.state === "succeeded" && typeof result.saved === "number") return { text: saved(result.saved, file) };
+  // Contract Δ7: a Cancel after `saveClose done` gives `canceled {saved}`, because the files exist.
+  if ((r.state === "succeeded" || r.state === "canceled") && typeof result.saved === "number") return { text: saved(result.saved, file) };
   if (r.state === "succeeded" || r.state === "canceled") return null;
   if (r.code === "OUTPUT_LIMIT") return { text: T.saveLimit };
   if (r.code === "WORKBENCH_UNAVAILABLE" && result.reason === "exists" && Array.isArray(result.paths)) {

@@ -47,6 +47,8 @@ The user gave these answers on 2026-11-25. The quoted questions and answers are 
 - User decision 2026-12-11: Save as gets Cancel in 0.1.8, as User Story 3 scenario 5 requires. The save shows as a status operation with Cancel. Other Git actions wait during a save. A later work package holds this change (tasks.md T108).
 - User decision 2026-12-11: the time of the Save as dialog is a record, not a budget (plan.md "Budgets").
 - User decision 2026-12-11: Save as does not use `git cat-file --batch`. With `--filters`, the header gives the raw size, not the size of the filtered bytes, so the stream has no exact frame (research.md R8 "2026-12-11: 0.1.8 plan decisions", F1).
+- User decision 2026-12-11 (later round): Rename / move and Stop tracking show the action label as the busy line, as the 013 code does (FR-063, plan.md D12 "Busy line").
+- Main-session decision 2026-12-11 (delegated): the Save as busy line shows from the key through the dialog. When the dialog returns, the status operation with Cancel takes over with the same text, and the busy line clears (FR-063, plan.md D7 and D12, tasks.md T108).
 
 ### Main-session decisions of 2026-11-25
 
@@ -390,8 +392,9 @@ This feature changes these texts for builds that include it. Each earlier line g
 
 #### Busy state
 
-- **FR-063**: Open with difftool, Open, Open with…, Edit, Open this version, and Save as MUST show a busy line in the status bar notice slot from the key or menu item to the clear point of plan.md D12 "Busy line". The texts are "Opening the diff tool…" (Open with difftool), "Opening the file…" (Open, Open with…, and Edit of the working file), "Copying this version…" (Open this version), and "Saving…" for one file or "Saving <n> files…" for several (Save as). User decision 2026-12-11: these texts are approved. This line is the SC-010 busy state.
-  - Proposal, not approved (note of 2026-12-11): Rename / move and Stop tracking show the action label as the busy line until the run starts (plan.md D12 "Busy line"). No approved busy text exists for these two actions. The user decides which state counts as their SC-010 busy state.
+- **FR-063**: Open with difftool, Open, Open with…, Edit, Open this version, Open this version with…, and Save as MUST show a busy line in the status bar notice slot from the key or menu item to the clear point of plan.md D12 "Busy line". The texts are "Opening the diff tool…" (Open with difftool), "Opening the file…" (Open, Open with…, and Edit of the working file), "Copying this version…" (Open this version and Open this version with…), and "Saving…" for one file or "Saving <n> files…" for several (Save as). User decision 2026-12-11: these texts are approved. This line is the SC-010 busy state.
+  - User decision 2026-12-11 (later round): Rename / move and Stop tracking show the action label as the busy line until the run starts, as the 013 code does (plan.md D12 "Busy line"). This line is their SC-010 busy state.
+  - Main-session decision 2026-12-11 (delegated): for Save as, the status operation with Cancel takes over the same text when the dialog returns (plan.md D7 and D12 "Busy line", tasks.md T108).
 
 ### Key Entities *(include if feature involves data)*
 

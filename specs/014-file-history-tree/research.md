@@ -122,6 +122,9 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
 - User decision 2026-12-11: B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
 - User decision 2026-12-11: the History memory of B1 to B3 is measured within the same session, before the first search.
 - Open: C6, the windowed folder (plan U4). The user decides after T065.
+- DECISION (main session, 2026-12-11, delegated): the B10 held-after-GC rule applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart. Neither can force a garbage collection in the packaged build: `src-tauri/src/env_sanitize.rs` removes `BUN_INSPECT` and `BUN_JSC_*` (plan.md "Budget rules").
+- DECISION (main session, 2026-12-11, delegated): the sampler commit d0405b81 gets a review and merges before T055. Its CDP buffer bounds (32 MiB and 16 MiB, commit subject) are the instrument control. FACT: its 001 task line uses T426, and 001 tasks.md on this branch already has another T426, so the merge needs a new ID.
+- DECISION (main session, 2026-12-11, delegated): the 001 contract §1 and §6 change for the binary `output` frame is 001 tasks.md T430. It is done before T061.
 
 ### 2026-12-11: WSL `GIT_*_PATHSPECS` probe (T051)
 

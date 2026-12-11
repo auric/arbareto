@@ -391,6 +391,93 @@ describe("busy line (SC-010 B1, plan D12 busy line; user decision 2026-12-11)", 
   });
 });
 
+// Tasks.md T108, spec User Story 3 scenario 5, plan D7 and D12 "Busy line". The shell forwards `saveFiles` only after its dialog returns,
+// so the service `accepted` event marks the dialog end. The cases above send no event: they stay on the busy line and the pane status.
+describe("Save as status operation with Cancel (tasks.md T108)", () => {
+  const notice = () => document.querySelector('footer [role="status"]')?.textContent ?? "";
+  const OPERATION = "11111111-1111-4111-8111-111111111111";
+  const RUNNING = "A Git operation is running. Its progress and Cancel are in the status bar.";
+  const cancelButton = () => [...document.querySelectorAll<HTMLElement>("footer button")].find((b) => b.textContent === "Cancel");
+  const accepted = async (m: Mounted) => {
+    const call = m.pending("saveFiles")!;
+    await act(async () => (call.args[1] as (event: unknown) => void)({ requestId: "r", operationId: OPERATION, state: "accepted", counters: {} }));
+    await settle();
+    return call;
+  };
+  const canceled = (result: unknown) => ({ requestId: crypto.randomUUID(), operationId: OPERATION, state: "canceled", code: "CANCELED", repositoryGeneration: 1, result });
+
+  test("the busy line covers the dialog; accepted hands over to the status operation with the same text and Cancel; Cancel sends its operationId; canceled {removed} ends it", async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect({ notice: notice(), cancel: cancelButton() }).toEqual({ notice: "Saving 2 files…", cancel: undefined });
+    const call = await accepted(m);
+    expect(notice()).not.toContain("Saving");
+    expect(statusBar()).toContain("Saving 2 files…");
+    await act(async () => cancelButton()!.click());
+    await settle();
+    expect(payload(m, "cancel")).toEqual({ operationId: OPERATION });
+    await m.answer(call, canceled({ removed: 1 }));
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).toContain("Save 2 files canceled");
+  });
+
+  test("while the save runs, Git actions wait: Stop tracking takes the running reason, and Ctrl+S sends no second save", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    const call = await accepted(m);
+    await rightClick(row("b.txt"));
+    expect(item("Stop tracking").querySelector<HTMLElement>('[data-slot="menu-reason"]')?.textContent).toBe(RUNNING);
+    await key(menu()!, "Escape");
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    expect(m.sent("saveFiles").length).toBe(1);
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).toContain("Arbareto saved src/a.txt.");
+  });
+
+  test("TRUST_REQUIRED after accepted removes the operation and Cancel while the trust request runs", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    const call = await accepted(m);
+    expect(cancelButton()).toBeDefined();
+    await m.answer(call, failed("TRUST_REQUIRED"));
+    expect(m.sent("approveTrust").at(-1)?.args[1]).toEqual({ action: "revision" });
+    expect(cancelButton()).toBeUndefined();
+    expect(statusBar()).not.toContain("Saving…");
+  });
+
+  test("exists after accepted ends the operation with the text and the list of existing targets", async () => {
+    const m = await mounted();
+    await clickWith(row("b.txt"));
+    await clickWith(row("c.txt"), { ctrlKey: true });
+    await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    await m.answer(await accepted(m), failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: [b64("c.txt"), b64("b.txt")], more: 0 }));
+    expect(statusBar()).toContain("These files exist already. Arbareto wrote nothing:");
+    const area = document.querySelector('section[data-slot="status-area"]')!;
+    expect([...area.querySelectorAll("p.break-all")].map((p) => p.textContent)).toEqual(["c.txt", "b.txt"]);
+    expect(statusBar()).not.toContain("did not complete");
+    expect(cancelButton()).toBeUndefined();
+  });
+
+  test("a refusal after accepted ends the operation with its text", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    await m.answer(await accepted(m), failed("WORKBENCH_UNAVAILABLE", { reason: "in-repository" }));
+    expect(statusBar()).toContain("Save as does not write into this repository. Use Reset file to the version in this commit.");
+    expect(cancelButton()).toBeUndefined();
+  });
+
+  test("a Cancel after the files exist ends with the saved text (contract Δ7 canceled {saved})", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "s", { ctrlKey: true });
+    await m.answer(await accepted(m), canceled({ saved: 1 }));
+    expect(statusBar()).toContain("Arbareto saved src/a.txt.");
+    expect(statusBar()).not.toContain("canceled");
+  });
+});
+
 describe("trust (plan D4, spec FR-016, FR-059)", () => {
   const CASES: [string, KeyboardEventInit, string, string][] = [
     ["F3", {}, "openDifftool", "difftool"],

@@ -241,7 +241,11 @@ Contract:
 - Limits: `SAVE_FILES_PER_ACTION` 1,000; `REVISION_FILE_BYTES` 512 MiB per file; `SAVE_TOTAL_BYTES` 2 GiB.
 - WSL: the bytes stream through the distro Git pipe.
 - User decision 2026-12-11: Save as does not use `git cat-file --batch`. With `--filters`, the header gives the raw size, so the stream has no exact frame (research.md R8 "2026-12-11: 0.1.8 plan decisions", F1). Each item keeps one `cat-file --filters --path` process, and its exit ends the content.
-- User decision 2026-12-11: Save as gets a status operation with Cancel in 0.1.8 (spec User Story 3 scenario 5, tasks.md T108). Other Git actions wait during a save. The renderer sends `cancel`, and the service ends `canceled {removed}` (contract Δ4).
+- User decision 2026-12-11: Save as gets a status operation with Cancel in 0.1.8 (spec User Story 3 scenario 5, tasks.md T108). Other Git actions wait during a save. The renderer sends `cancel`, and the service ends `canceled {removed}` (contract Δ7).
+- Main-session decision 2026-12-11 (delegated), T108: the busy line "Saving…" or "Saving <n> files…" shows from the key through the dialog (D12 "Busy line"). The shell forwards the request only after its dialog returns, with the same `requestId` (`src-tauri/src/ipc.rs`). So the service `accepted` progress event marks the dialog end and carries the `operationId` of Cancel. At that event, the status operation with Cancel takes over with the same text, and the busy line clears. A canceled dialog or a shell refusal sends no event, so the busy line clears at the response.
+  - The service checks trust after `accepted`. A `TRUST_REQUIRED` or `TRUST_CHANGED` end removes the status operation while the trust request runs. The second request starts its own operation.
+  - The status bar holds one operation. While an operation runs, Save as starts nothing, as the 004 plan.md D15 running rule does for a blocked key. The menu item does not show the running reason yet (`history/file-menu.ts` gives Save as no block).
+  - The service needed no change. Contract Δ4 and Δ7 already define the Cancel frames and the `canceled {removed}` and `canceled {saved}` results (research.md R8 F4).
 
 ### D8 Rename / move (F2)
 
@@ -347,10 +351,11 @@ Busy line (spec FR-063; User decision 2026-12-11: the texts are approved; tasks.
 - Open with difftool: "Opening the diff tool…". It clears at the first `difftool` progress event or at the response.
 - Open, Open with…, and Edit of the working file: "Opening the file…". It clears at the response.
 - Open this version and Open this version with…: "Copying this version…". It clears at the response.
-- Save as: "Saving…" for one file, "Saving <n> files…" for several. It shows during the folder dialog and clears at the response.
-- Rename / move and Stop tracking: the action label, which is the running text of the run. It clears when the run starts. This form is a proposal ("Open items").
+- Save as: "Saving…" for one file, "Saving <n> files…" for several. It shows during the folder dialog and clears at the response. Main-session decision 2026-12-11 (delegated; D7, tasks.md T108): it shows from the key through the dialog. At the `accepted` event, the status operation with Cancel takes over with the same text, and the line clears. Without that event, the line clears at the response.
+- Rename / move and Stop tracking: the action label, which is the running text of the run. It clears when the run starts. User decision 2026-12-11 (later round): this form is approved.
 - A trust refusal clears the line while the trust request runs. The second request after the approval shows the line again.
 - The line uses neither the refusal slot nor a `StatusOperation`. A status operation blocks other actions while a diff tool stays open.
+- Save as status operation (tasks.md T108; proposal, no board draws it): the name is the menu label without "…", "Save as" or "Save <n> files". The running text is the busy line text. The result line is the "Results" text. `canceled {saved}` shows the "Results" Save text, because the files exist. `canceled {removed}` shows "<name> canceled", the 001 status text form, for example "Save 2 files canceled".
 
 Save as folder dialog title (several files): "Choose the folder for the saved files" (board 14).
 
@@ -516,7 +521,7 @@ Added 2026-12-11 for tasks.md Phase 12. The source is the 0.1.8 speed and memory
 
 - 1, busy line: D12 "Busy line" (T105 to T107).
 - 3a, measure first (T103, T104): the B6 case gets `cpuRecord` for each process, a Git oracle of 50 runs of the same `cat-file --filters --path` argv through `gitRun`, the read time apart from the hand-off time, the renderer heap after a forced garbage collection (014 T055), and the Save as dialog time as a record. It needs no elevation.
-- Gate (T104): 3b runs only if 3a shows that the Git process start time is the main term of B6. If 3a shows one busy Arbareto process (research.md R8 F3), `investigator` analyzes that process first. The exact gate rule is open ("Open items").
+- Gate (T104): 3b runs only if 3a shows that the Git process start time is the main term of B6. If 3a shows one busy Arbareto process (research.md R8 F3), `investigator` analyzes that process first. The exact gate rule is open ("Open items"). Main-session decision 2026-12-11 (delegated): the gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time.
 - 3b, read-ahead (T109): `saveFiles` runs at most `MULTI_FILE_PROOF_CONCURRENCY` (8) `writeVersion` runs at once, each into its own spool file. The hand-off stays serial and in item order. The first failed item in item order decides the end. No batch process (D7). The argv, the `read` policy, the byte cap of each file, and the exit-code rule do not change. Contract Δ5 then gets: "Save as keeps at most 8 spool files, each at most `REVISION_FILE_BYTES`." The worst case is 4 GiB of spool. The 2 GiB total rule still ends the action at the hand-off.
 - 3b keeps these safety rules: one trust gate before any process; path validation before any frame; `saveOpen` refuses `exists` before any write; the shell writes in item order with create-new and flushes each file; each read stops at its byte cap, and the total cap stays; each end but `done` sends `saveClose cancel`; the pool returns only after each started process ends, as `firstOf` does (`multi-publish.ts`). Save as changes no Git state, so no re-read applies.
 - 3b risks: 8 Git processes at once need free cores, so a 4-core PC gains less. Unverified: the shell accepts 8 concurrent `read` runs of one operation.
@@ -538,8 +543,8 @@ Added 2026-12-11 for tasks.md Phase 12. The source is the 0.1.8 speed and memory
 - Sequencing: `tests/contracts/history-contract.test.ts:265` asserts the exact `EnvironmentPolicy` list, so WP1 updates it (T015). `src-tauri/src/git_env.rs` builds the `difftool` policy from `git-environment.json`, and WP1 ran cargo test with 694 pass and 0 fail.
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.
 - Closed by the user on 2026-12-11: the busy-line texts (D12 "Busy line"), Save as Cancel in 0.1.8 (D7, tasks.md T108), the Save as dialog time as a record ("Budgets"), and the refusal of `git cat-file --batch` for Save as (D7).
-- Proposal, not approved: the action label on the busy line for Rename / move and Stop tracking (D12 "Busy line").
-- Open (note of 2026-12-11): the T104 gate rule. "The Git process start time is the main term of B6" names no measure and no threshold. The user sets the rule before T104 records its result.
+- User decision 2026-12-11 (later round): the action label on the busy line for Rename / move and Stop tracking is approved (D12 "Busy line").
+- Closed (note of 2026-12-11): the T104 gate rule. "The Git process start time is the main term of B6" names no measure and no threshold. The user sets the rule before T104 records its result. Main-session decision 2026-12-11 (delegated, in place of the user): the gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time.
 
 ## Phases
 

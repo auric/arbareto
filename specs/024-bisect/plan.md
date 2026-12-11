@@ -182,8 +182,13 @@ ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user a
   - `stop-dirty-tree` "You have changes to tracked files. Git cannot check out the start commit." (approved 2026-12-11).
 - Main-session decision 2026-12-11 (result subject): `RESULT` needs the subject of the first bad commit. `readBisect` returns `subject` only in the state `result` (contract Δ2, data-model §2). One bounded read gives it: `log -z --format=%H%x00%s --max-count=1 <firstBad>`, with the 001 bound `HISTORY_COMMIT_OBJECT_BYTES`. A failed, malformed, or over-bound read gives the state `unknown` (data-model §3 rule 1). So `RESULT` always has a subject.
 - Main-session decision 2026-12-11 (`CONFLICTED`): unmerged paths are tracked changes in the index. The service already refuses them with the distinct code `CONFLICTED`, before `dirty-tree` (`bisect.ts` review reads, spec FR-006). So that case applies. The frontend shows the 004 `CONFLICTED` text from the review. Its `dirty-tree` reason counts only staged and unstaged entries, and none while a conflicted entry exists.
-- Open (2026-12-11, T063): D11 has no status-bar name or running text for the bisect runs. The code uses the menu and button labels as the name and the running text ("Start bisect", "Mark as bad", "Mark as good", "Skip this commit", "Check out next commit", "Stop bisect"), with the 004 heading form "<name> details". This needs a user approval.
-- Open (2026-12-11, T063): D11 has no reason for the mark items while the fact is `active` and no `readBisect` state has arrived. The code uses `refreshing`. This needs a user approval.
+- Runs: each bisect run has one name. The name is the close name of `src-tauri/src/close.rs` and the status-bar name. The output heading uses the 004 form "<name> details".
+  - `bisect-start`: name "Start bisect", running text "Starting bisect", heading "Start bisect details" (approved 2026-12-12).
+  - `bisect-mark`: name "Mark commit", running text "Marking commit", heading "Mark commit details", for bad, good, and skip (approved 2026-12-12). "Mark commit" replaces the close name "Bisect mark". The outcome `OUTCOME_MARKED` names the mark, so the `started` frame has no `mark` field.
+  - `bisect-next`: name "Check out next commit", running text "Checking out next commit", heading "Check out next commit details" (approved 2026-12-12).
+  - `bisect-stop`: name "Stop bisect", running text "Stopping bisect", heading "Stop bisect details" (approved 2026-12-12).
+- Closed (2026-12-11, T063; answered 2026-12-12): D11 had no status-bar name or running text for the bisect runs. The code used the menu and button labels. The user approved the names and running texts of "Runs" above. The menu labels "Mark as bad", "Mark as good", and "Skip this commit" are not run names.
+- Closed (2026-12-11, T063; answered 2026-12-12): while the fact is `active` and no `readBisect` state has arrived, the mark items use `refreshing` "Arbareto is reading the bisect state. Wait for the result." (approved 2026-12-12).
 
 ## Budgets
 

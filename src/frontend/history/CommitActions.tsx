@@ -24,7 +24,7 @@ import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
-import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, START, STOP } from "./bisect-texts";
+import { ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { branchName } from "./HistoryView";
 
 // Feature 010 spec FR-010 to FR-015, FR-020 to FR-022, FR-030, FR-040, FR-044, FR-050. Plan D1 to D5, D11, D13 "Actions hook" and "Hard dialog". Data-model §1, §3, §4.
@@ -226,12 +226,12 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   }
 
   /** Reviews `payload`, then runs it. A refusal goes to `refused`. */
-  function reviewRun(payload: Payload, texts: readonly [string, string], succeeded: string | null, refused: (text: string) => void) {
+  function reviewRun(payload: Extract<Payload, { action: keyof typeof RUN }>, succeeded: string | null, refused: (text: string) => void) {
     void reviewLatest(payload, (response) => {
       const reviewed = reviewedOf(response);
       if (reviewed === null || reviewed.token === null) return refused(bisectRefusal(response, payload.action === "bisect-stop", current ?? ""));
       if (payload.action === "bisect-start" || payload.action === "bisect-stop") close();
-      void run(reviewed.token, texts, (r) => bisectDone(r, succeeded));
+      void run(reviewed.token, RUN[payload.action], (r) => bisectDone(r, succeeded));
     });
   }
 
@@ -240,7 +240,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
   }
 
   function markCommit(oid: string, mark: Mark) {
-    reviewRun({ action: "bisect-mark", commit: oid, mark }, [MARK_ITEM[mark], MARK_ITEM[mark]], OUTCOME.marked(oid, mark), onNotice);
+    reviewRun({ action: "bisect-mark", commit: oid, mark }, OUTCOME.marked(oid, mark), onNotice);
   }
 
   function openStop(anchor: Element | null) {
@@ -399,7 +399,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           title={START.title}
           confirmLabel={START.button}
           finalFocus={back(overlay.anchor)}
-          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, [START.button, START.button], OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
+          onConfirm={overlay.error === null ? () => reviewRun({ action: "bisect-start", commit: overlay.oid, mark: overlay.mark }, OUTCOME.started, (error) => setOverlay((o) => (o?.kind === "bisect-start" ? { ...o, error } : o))) : undefined}
           onCancel={close}
         >
           <p>{START.body}</p>
@@ -413,7 +413,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
           trackedChanges={bisect?.trackedChanges ?? false}
           finalFocus={back(overlay.anchor)}
           onStay={(stay) => setOverlay({ ...overlay, stay, error: null })}
-          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, [STOP.button, STOP.button], OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
+          onConfirm={() => reviewRun({ action: "bisect-stop", stay: overlay.stay }, OUTCOME.stopped, (error) => setOverlay((o) => (o?.kind === "bisect-stop" ? { ...o, error } : o)))}
           onCancel={close}
         />
       ) : null}
@@ -441,7 +441,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
     /** Feature 024 spec FR-012, FR-014: the bisect bar actions. They are the menu actions with HEAD as the commit. */
     bisect: {
       mark: markCommit,
-      next: () => reviewRun({ action: "bisect-next" }, [BUTTON.next, BUTTON.next], null, onNotice),
+      next: () => reviewRun({ action: "bisect-next" }, null, onNotice),
       stop: openStop,
     },
   };

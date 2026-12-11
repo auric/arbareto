@@ -6,7 +6,7 @@ import { blockingText } from "../app/NoticeBand";
 import { RUNNING_REASON } from "../components/running-tooltip";
 import { shortId } from "./history-revert-text";
 
-// Feature 024 plan.md D11 "Menu", "Reasons", "Start confirmation", "Bar", "Unsupported reasons", "Buttons", "Stop dialog", "Labels", "Outcomes", and "Approved texts (late batch)". Counts of 1 take the singular form.
+// Feature 024 plan.md D11 "Menu", "Reasons", "Start confirmation", "Bar", "Unsupported reasons", "Buttons", "Stop dialog", "Labels", "Outcomes", "Runs", and "Approved texts (late batch)". Counts of 1 take the singular form.
 
 const n = (count: number) => count.toLocaleString("en-US");
 
@@ -43,6 +43,14 @@ export const START = {
   body: "Git checks out commits to test. Your branches do not change. Use Stop bisect to return.",
   button: "Start bisect",
 };
+
+/** Plan.md D11 "Runs" (approved 2026-12-12): the close name, which is also the status-bar name, and the running text of each bisect run. */
+export const RUN = {
+  "bisect-start": ["Start bisect", "Starting bisect"],
+  "bisect-mark": ["Mark commit", "Marking commit"],
+  "bisect-next": ["Check out next commit", "Checking out next commit"],
+  "bisect-stop": ["Stop bisect", "Stopping bisect"],
+} as const;
 
 export const BAR_NAME = "Bisect";
 export const BUSY = "Bisect step running";

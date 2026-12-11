@@ -6,13 +6,13 @@ import { act, type ReactNode } from "react";
 import { BisectState, type ChangeEntry, type WorkspaceSnapshot } from "../../src/contracts/envelope";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
-import { describedBy } from "./commit-fake";
+import { describedBy, statusBar } from "./commit-fake";
 import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 // tasks.md T061 (feature 024, WP5). Story US1. Spec FR-005, FR-006, FR-010, FR-011, FR-013, FR-015, FR-030. Plan.md D7, D8, D11 "Menu", "Reasons", "Start confirmation", "Stop dialog", "Approved texts (late batch)".
-// Not covered here: the `refreshing` and `running` reasons (no task defines the refresh signal of the menu yet).
+// Not covered here: the `refreshing` reason of the start items and the `running` reason (no task defines the refresh signal of the menu yet).
 
 printOrigin("../../src/frontend/history/CommitActions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/history/bisect-texts.ts", import.meta.dir);
@@ -41,6 +41,7 @@ const NOT_MARKABLE = "The bisect cannot take more marks. See the bisect bar.";
 const DIRTY = "You have changes to tracked files. Commit or stash them first.";
 const STOP_DIRTY = "You have changes to tracked files. Git cannot check out the start commit.";
 const UNBORN = "This branch has no commits.";
+const REFRESHING = "Arbareto is reading the bisect state. Wait for the result.";
 const OPERATIONS = [
   ["merging", "A merge is in progress. Finish or abort it first."],
   ["rebasing", "A rebase is in progress. Finish or abort it first."],
@@ -62,6 +63,7 @@ const unstaged = (path: string): ChangeEntry => ({ entryId: crypto.randomUUID(),
 function reviewOf(args: unknown[]) {
   const p = args[1] as Record<string, unknown>;
   if (p.action === "bisect-stop") return reviewed("bisect-stop", { stay: p.stay });
+  if (p.action === "bisect-next") return reviewed("bisect-next", {});
   return reviewed(String(p.action), { commit: p.commit, mark: p.mark });
 }
 
@@ -211,6 +213,8 @@ describe("start confirmation (spec FR-010, plan.md D8)", () => {
       await click(button("Start bisect", pop));
       expect(reviews(double)).toContainEqual({ action: "bisect-start", commit: B, mark });
       expect(runs(double)).toBe(1);
+      // Plan.md D11 "Runs" (approved 2026-12-12).
+      expect(statusBar()).toContain("Starting bisect in ");
     });
   }
 
@@ -239,8 +243,28 @@ describe("marks (spec FR-011)", () => {
       expect(dialog()).toBeNull();
       expect(reviews(double)).toContainEqual({ action: "bisect-mark", commit: B, mark });
       expect(runs(double)).toBe(1);
+      // Plan.md D11 "Runs" (approved 2026-12-12): one run name for bad, good, and skip.
+      expect(statusBar()).toContain("Marking commit in ");
+      expect(statusBar()).not.toContain(`${label} in `);
     });
   }
+
+  test("before the first readBisect state, the mark items are unavailable with refreshing (plan.md D11, approved 2026-12-12)", async () => {
+    await mountWorkbench(workbench, bisectWorld("active", null));
+    await rightClick(option(B));
+    for (const label of [MARK_BAD, MARK_GOOD, SKIP]) {
+      expect(unavailable(label)).toBe(true);
+      expect(reason(label)).toBe(REFRESHING);
+    }
+  });
+
+  test("Check out next commit in the bar runs bisect-next with its running text (plan.md D11 \"Runs\")", async () => {
+    const double = await mountWorkbench(workbench, bisectWorld("active", state()));
+    await click(button("Check out next commit", document.querySelector<HTMLElement>('section[aria-label="Bisect"]')!));
+    expect(reviews(double)).toContainEqual({ action: "bisect-next" });
+    expect(runs(double)).toBe(1);
+    expect(statusBar()).toContain("Checking out next commit in ");
+  });
 
   test("the keyboard reaches the marks: Shift+F10 opens the menu, and Enter on Mark as good runs it", async () => {
     const double = await mountWorkbench(workbench, bisectWorld("active", state()));
@@ -284,6 +308,7 @@ describe("Stop dialog (spec FR-005, FR-030, plan.md D8)", () => {
       await click(button("Stop bisect", dialog()!));
       expect(reviews(double)).toContainEqual({ action: "bisect-stop", stay });
       expect(runs(double)).toBe(1);
+      expect(statusBar()).toContain("Stopping bisect in ");
     });
   }
 

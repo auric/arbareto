@@ -329,7 +329,7 @@ impl Mutation {
             Mutation::StashBranch => "Create branch from stash",
             // Feature 024 plan.md D11. A `bisect-mark` frame does not name its mark, and D11 has no text for all marks.
             Mutation::BisectStart => "Start bisect",
-            Mutation::BisectMark => "Bisect mark",
+            Mutation::BisectMark => "Mark commit",
             Mutation::BisectNext => "Check out next commit",
             Mutation::BisectStop => "Stop bisect",
         }
@@ -908,7 +908,7 @@ mod tests {
             (A::StashBranch, "Create branch from stash"),
             // Feature 024 contract Δ3 and plan.md D11.
             (A::BisectStart, "Start bisect"),
-            (A::BisectMark, "Bisect mark"),
+            (A::BisectMark, "Mark commit"),
             (A::BisectNext, "Check out next commit"),
             (A::BisectStop, "Stop bisect"),
         ];

@@ -429,7 +429,9 @@ pub fn progress(value: &Value) -> bool {
                 // Feature 015 contract Δ2.
                 | P::StashPush
                 | P::StashApply
-                | P::StashDrop,
+                | P::StashDrop
+                // Feature 024 contract Δ3.
+                | P::Bisect,
             ) => Some(&[]),
             _ => None,
         };
@@ -2514,6 +2516,8 @@ mod tests {
             "stash-push",
             "stash-apply",
             "stash-drop",
+            // Feature 024 contract Δ3.
+            "bisect",
         ];
         for phase in bare {
             assert!(progress(&event(phase, json!({}))), "{phase}");
@@ -2575,6 +2579,11 @@ mod tests {
             "stash-pop",
             "stash-drop",
             "stash-branch",
+            // Feature 024 contract Δ3.
+            "bisect-start",
+            "bisect-mark",
+            "bisect-next",
+            "bisect-stop",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

@@ -138,6 +138,11 @@ pub enum Mutation {
     StashPop,
     StashDrop,
     StashBranch,
+    // Feature 024 contract Δ3.
+    BisectStart,
+    BisectMark,
+    BisectNext,
+    BisectStop,
 }
 
 impl Mutation {
@@ -205,6 +210,10 @@ impl Mutation {
                 A::StashPop => Mutation::StashPop,
                 A::StashDrop => Mutation::StashDrop,
                 A::StashBranch => Mutation::StashBranch,
+                A::BisectStart => Mutation::BisectStart,
+                A::BisectMark => Mutation::BisectMark,
+                A::BisectNext => Mutation::BisectNext,
+                A::BisectStop => Mutation::BisectStop,
                 _ => return None,
             },
             _ => return None,
@@ -257,7 +266,11 @@ impl Mutation {
             | M::StashApply
             | M::StashPop
             | M::StashDrop
-            | M::StashBranch => StartedKind::Workbench,
+            | M::StashBranch
+            | M::BisectStart
+            | M::BisectMark
+            | M::BisectNext
+            | M::BisectStop => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -314,6 +327,11 @@ impl Mutation {
             Mutation::StashPop => "Pop stash",
             Mutation::StashDrop => "Drop stash",
             Mutation::StashBranch => "Create branch from stash",
+            // Feature 024 plan.md D11. A `bisect-mark` frame does not name its mark, and D11 has no text for all marks.
+            Mutation::BisectStart => "Start bisect",
+            Mutation::BisectMark => "Bisect mark",
+            Mutation::BisectNext => "Check out next commit",
+            Mutation::BisectStop => "Stop bisect",
         }
     }
 }
@@ -888,6 +906,11 @@ mod tests {
             (A::StashPop, "Pop stash"),
             (A::StashDrop, "Drop stash"),
             (A::StashBranch, "Create branch from stash"),
+            // Feature 024 contract Δ3 and plan.md D11.
+            (A::BisectStart, "Start bisect"),
+            (A::BisectMark, "Bisect mark"),
+            (A::BisectNext, "Check out next commit"),
+            (A::BisectStop, "Stop bisect"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

@@ -113,6 +113,17 @@ The 002 large fixtures change files only in their first commit (`tests/git/histo
 
 Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `OBSERVATION` lines with the date and the versions.
 
+### 2026-12-11: WSL `GIT_*_PATHSPECS` probe (T051)
+
+- Probe: local scratch `t051-probe.ts` started the real wrapper text from `src/contracts/wsl-process.json` as `wsl.rs` `environment` does (`WSL_UTF8=1`, empty `WSLENV`). The Windows parent set `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1`.
+- Host: Ubuntu 26.04.1 LTS, Git 2.55.0, kernel 6.18.58.1-microsoft-standard-WSL2.
+- OBSERVATION T051: in the product launch, `search` mode, and `read` mode, the wrapper child sees `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS`, and `GIT_ICASE_PATHSPECS` all unset.
+- OBSERVATION T051 (positive control): with `WSLENV=GIT_ICASE_PATHSPECS:GIT_GLOB_PATHSPECS`, the same child sees both set to 1.
+- OBSERVATION T051: no distro file sets any of the four variables. The probe read `/etc/environment`, `environment.d`, `profile`, `profile.d`, `bash.bashrc`, `~/.profile`, `~/.bashrc`, `~/.config/environment.d`, `/etc/wsl.conf`, and the systemd user manager.
+- OBSERVATION T051: a value set in those sources does not reach Git. `/etc/environment` puts `/snap/bin` in `PATH`, but the child `PATH` does not hold it. User-manager variables do not reach the child. `wsl.exe --exec /bin/sh -c` starts dash as a non-login, non-interactive shell, which reads no profile.
+- Result: step 2a. No product source passes a variable into the distro. No gap, no code change. T051 closes with no code.
+- OPEN (for T041 and SC-009): T041 left out the route-independent cases: the 100,000-entry and byte bounds, deadlines and Cancel, synthetic streams, the non-UTF-8 name, the filter fixtures, and the attribute probes. Native T014 and T021 cover them. Does SC-009 need them in WSL?
+
 ### 2026-12-11: T042 review round
 
 - Scope (review note): the 014 code commits 753b28b9, 99ada997, 13e1335f, 96ed6e6d, 6801ac5e, 947932aa, 4014915e, 18158359, and 167386ad, at a18e372f. Read only, no test runs. Skills: `ponytail-review` (no lean finding) and `web-design-guidelines`.

@@ -85,6 +85,9 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-branch": "stash",
 };
 
+/** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */
+export const FILE_TOOL_TRUST = { openDifftool: "difftool", openFile: "open", saveFiles: "revision" } as const satisfies Record<string, TrustAction>;
+
 /**
  * Runs `review`. A trust refusal asks once for `action`. After an approval and the full read, `review` runs once more and so takes a new token.
  * Not now, a failed approval, or no `ask` returns the first refusal, so the caller shows its inline reason.

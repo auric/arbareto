@@ -22,7 +22,7 @@ This guide lists the checks that prove the feature end to end. The test files an
 ## Manual walk-through (one fixture repository)
 
 1. Make a repository with commits C1 (adds `notes.txt` and `run.bat`) and C2 (changes `notes.txt`, renames `old.txt` to `new.txt`). Set a repository-local diff tool: `difftool.stub.cmd` and `diff.tool=stub`.
-2. In History, select C2. Focus `notes.txt` and press F3. Expected: the trust prompt names the diff tool keys. Approve. The tool opens with C1 on the left and C2 on the right. The status region shows "1 diff tool open" (proposed singular text, plan.md D12; T003 review).
+2. In History, select C2. Focus `notes.txt` and press F3. Expected: the trust prompt names the diff tool keys. Approve. The tool opens with C1 on the left and C2 on the right. The status region shows "1 diff tool open" (singular text, plan.md D12, board 13).
 3. Press Alt+F3. Expected: C1 on the left, the working file on the right. Make the working file equal to C2 and press Shift+Alt+F3. Expected: no tool; "The versions are equal. Git opens no diff tool."
 4. Remove `diff.tool` and press F3. Expected: no diff tool process; "Set a diff tool in Settings."
 5. Focus `run.bat` in the C1 list and press Shift+F4. Expected: nothing starts; "Windows marks this file type as unsafe to open. Use Edit or Show in Explorer." Press Ctrl+F3. Expected: nothing starts; "Windows marks this file type as unsafe to open. Use Save as… to get a copy." Press F4. Expected: the Windows edit program opens `run.bat`. In a second, untrusted fixture repository, the first open item shows the trust prompt; after the approval, the next one acts without it.

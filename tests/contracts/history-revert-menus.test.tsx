@@ -57,74 +57,84 @@ const select = async (label: string) => clickWith(menuItems().find((i) => i.text
 const closeMenu = async () => key(menu()!, "Escape");
 
 const DESTRUCTIVE_ONE = ["Revert this commit's change…", "Cherry-pick this commit's change…", "Reset file to the version before this commit…", "Reset file to the version in this commit…"];
+// Feature 013 T060: the 013 groups 1 to 4 (plan.md D11) replace the 012 "Copy path" group. The destructive group stays last.
+const TOOLS_013 = ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Rename / move…", "Stop tracking", "Sort and group by"];
+const TOOL_KEYS_013 = ["F3", "F4", "Shift+F4", "Control+Shift+F4", "Control+F3", "Control+Shift+F3", "Control+S", "", "", "B", "Control+F", "F2", "", ""];
+/** Copy path(s) ▸ Copy relative path(s). */
+async function copyRelative() {
+  const parent = menuItems().find((i) => i.textContent?.startsWith("Copy path(s)"))!;
+  await act(async () => parent.focus());
+  await key(parent, "ArrowRight");
+  await clickWith([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((i) => i.textContent?.startsWith("Copy relative path(s)"))!);
+}
 
 describe("the row menu (spec FR-022, FR-046)", () => {
-  test("a right click, Shift+F10, and the Menu key open the menu: Copy path first, then the four destructive items in the FR-022 order", async () => {
+  test("a right click, Shift+F10, and the Menu key open the menu: the 013 groups, then the four destructive items in the FR-022 order", async () => {
     await mounted();
     await rightClick(row("a.txt"));
     expect(menu()).not.toBeNull();
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
-    expect(shownItems().map(([, k]) => k)).toEqual(["", "R", "S", "Shift+R", "Shift+S"]);
-    // Two groups: the Copy path group and the destructive group.
-    expect(menu()!.querySelectorAll('[role="group"]')).toHaveLength(2);
+    expect(labels()).toEqual([...TOOLS_013, ...DESTRUCTIVE_ONE]);
+    expect(shownItems().map(([, k]) => k)).toEqual([...TOOL_KEYS_013, "R", "S", "Shift+R", "Shift+S"]);
+    // Five groups: the 013 groups 1 to 4 and the destructive group.
+    expect(menu()!.querySelectorAll('[role="group"]')).toHaveLength(5);
     await closeMenu();
     await key(row("a.txt"), "F10", { shiftKey: true });
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
+    expect(labels()).toEqual([...TOOLS_013, ...DESTRUCTIVE_ONE]);
     await closeMenu();
     await key(row("a.txt"), "ContextMenu");
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
+    expect(labels()).toEqual([...TOOLS_013, ...DESTRUCTIVE_ONE]);
   });
 
-  test("Copy path copies the row path; a rename row copies its new path", async () => {
+  test("Copy relative path(s) copies the row path; a rename row copies its new path", async () => {
     await mounted({ files: [{ path: "src/a.txt" }, { path: "docs/new.md", status: "renamed", oldPath: "docs/old.md" }] });
     await rightClick(row("new.md"));
-    await select("Copy path");
+    await copyRelative();
     expect(copied).toEqual(["docs/new.md"]);
   });
 
-  test("on a marked row, Copy path joins the marked paths with a line feed in tree order, and the labels count the set", async () => {
+  test("on a marked row, Copy relative path(s) joins the marked paths with a line feed in tree order, and the labels count the set", async () => {
     await mounted();
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("b.txt"));
-    expect(labels()).toEqual(["Copy path", "Revert this commit's change in 2 files…", "Cherry-pick this commit's change to 2 files…", "Reset 2 files to the version before this commit…", "Reset 2 files to the version in this commit…"]);
-    await select("Copy path");
+    expect(labels()).toEqual([...TOOLS_013.map((l) => (l === "Save as…" ? "Save 2 files…" : l)), "Revert this commit's change in 2 files…", "Cherry-pick this commit's change to 2 files…", "Reset 2 files to the version before this commit…", "Reset 2 files to the version in this commit…"]);
+    await copyRelative();
     expect(copied).toEqual(["docs/c.txt\nsrc/b.txt"]);
   });
 
-  test("an unmarked row while 2 other rows are marked: Copy path and the destructive items act on that row alone", async () => {
+  test("an unmarked row while 2 other rows are marked: Copy relative path(s) and the destructive items act on that row alone", async () => {
     const m = await mounted();
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("a.txt"));
-    expect(labels()).toEqual(["Copy path", ...DESTRUCTIVE_ONE]);
-    await select("Copy path");
+    expect(labels()).toEqual([...TOOLS_013, ...DESTRUCTIVE_ONE]);
+    await copyRelative();
     expect(copied).toEqual(["src/a.txt"]);
     await rightClick(row("a.txt"));
     await select("Reset file to the version in this commit");
     expect(m.sent("reviewWorkbench").map((c) => (c.args[1] as { fileIds: number[] }).fileIds)).toEqual([[0]]);
   });
 
-  test("a folder row with marks elsewhere: Copy path copies only the folder path, and the destructive items show the FR-045 folder reasons", async () => {
+  test("a folder row with marks elsewhere: Copy relative path(s) copies only the folder path, and the destructive items show the FR-045 folder reasons", async () => {
     const m = await mounted();
     await clickWith(row("b.txt"));
     await clickWith(row("c.txt"), { ctrlKey: true });
     await rightClick(row("src"));
-    expect(shownItems().slice(1)).toEqual([
+    expect(shownItems().slice(-4)).toEqual([
       ["Revert this commit's change…", "R", "Arbareto does not revert a folder. Select its files."],
       ["Cherry-pick this commit's change…", "S", "Arbareto does not cherry-pick a folder. Select its files."],
       ["Reset file to the version before this commit…", "Shift+R", "Arbareto does not reset a folder. Select its files."],
       ["Reset file to the version in this commit…", "Shift+S", "Arbareto does not reset a folder. Select its files."],
     ]);
-    for (const item of menuItems().slice(1)) expect(disabled(item)).toBe(true);
-    await select("Copy path");
+    for (const item of menuItems().slice(-4)) expect(disabled(item)).toBe(true);
+    await copyRelative();
     expect(copied).toEqual(["src"]);
     expect(m.sent("reviewWorkbench")).toHaveLength(0);
   });
 });
 
 describe("unavailable reasons (spec FR-002, FR-037, plan D12)", () => {
-  const reasons = () => shownItems().slice(1).map(([, , reason]) => reason);
+  const reasons = () => shownItems().slice(-4).map(([, , reason]) => reason);
   test("an unfinished operation", async () => {
     await mounted({ workspace: snapshot({ operationState: "merging" }) });
     await rightClick(row("a.txt"));
@@ -190,7 +200,8 @@ describe("the hunk More actions group (spec FR-030, FR-032, FR-062)", () => {
   test("each item has an accessible name without its key, a key in aria-keyshortcuts, and a hidden key column (spec FR-044)", async () => {
     await mounted();
     await rightClick(row("a.txt"));
-    const item = menuItems()[1]!;
+    // Feature 013 T060: the first destructive item follows the 013 groups.
+    const item = menuItems().find((i) => i.textContent?.startsWith("Revert this commit's change"))!;
     expect(item.getAttribute("aria-keyshortcuts")).toBe("R");
     expect(item.querySelector('[aria-hidden="true"]')).not.toBeNull();
   });

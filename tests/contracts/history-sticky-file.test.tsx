@@ -66,8 +66,8 @@ async function mount(files: Spec[], filterPaths: string[] = []) {
   const paths: [string[], string][] = [];
   function Host() {
     const [panes, setPanes] = useState(HISTORY_PANES);
-    const tools: Props["tools"] = { filterPaths, tree, onStatus: (t) => void statuses.push(t), onPaths: (p, tool) => void paths.push([p, tool]) };
-    return <CommitChanges inspection={inspection} view={view} oid={fakeOid(2)} profile="wide" panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} tools={tools} revert={REVERT} />;
+    const pathTools: Props["paths"] = { filterPaths, tree, onStatus: (t) => void statuses.push(t), onPaths: (p, tool) => void paths.push([p, tool]) };
+    return <CommitChanges inspection={inspection} view={view} oid={fakeOid(2)} profile="wide" panes={panes} onPanes={(next) => setPanes((p) => ({ ...p, ...next }))} onTrust={async () => true} onBlame={() => {}} paths={pathTools} revert={REVERT} />;
   }
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);

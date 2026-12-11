@@ -39,11 +39,12 @@ describe("plan D10 History file list keys", () => {
     expect(actsIn(key("S", { shiftKey: true }), "resetToCommit")).toEqual([LIST]);
   });
 
-  test("the keys match the virtual key on every layout, and Ctrl gives no file action", () => {
+  test("the keys match the virtual key on every layout, and Ctrl gives no destructive action", () => {
     expect(scopedAction(key("к", { keyCode: 82 }), LIST)).toBe("revertCommitChange" as never);
     expect(scopedAction(key("ы", { keyCode: 83 }), LIST)).toBe("cherryPickChange" as never);
     expect(scopedAction(key("r", { ctrlKey: true }), LIST)).toBeNull();
-    expect(scopedAction(key("s", { ctrlKey: true }), LIST)).toBeNull();
+    // Feature 013 T060: Ctrl+S is Save as in the History file list (013 plan.md D11).
+    expect(scopedAction(key("s", { ctrlKey: true }), LIST)).toBe("saveAs" as never);
   });
 
   test("R in scope diff keeps revertLines; S in scope diff keeps stageLines", () => {

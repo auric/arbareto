@@ -5,7 +5,22 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { Fragment, useCallback, useEffect, useId, useRef, type ComponentProps, type ReactElement } from "react";
 import { isEditable } from "../keyboard/shortcuts";
 import { RunningTooltip } from "./running-tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
 // Feature 004 plan.md D15 "Action menu", D16 danger rules, spec FR-014 and FR-085.
 
@@ -19,10 +34,18 @@ export type ActionItem = {
   reason?: string | null;
   /** Plan D15 running rule: the reason goes only into the tooltip and the accessible description. */
   running?: boolean;
+  /** Feature 013 spec FR-051: a new item gets a tooltip with its label and key. */
+  keyTip?: boolean;
   /** A destructive item uses the Removed text (D16). */
   danger?: boolean;
   /** A state line, such as "Finding suggestions…". A key menu never focuses it (006 plan.md D15 "Menu opening"). */
   placeholder?: boolean;
+  /** Feature 013 plan.md D11: the items of a submenu. ArrowRight, Enter, and Space open it. A pointer click runs `onSelect`, unless `clickOpens` is true. */
+  items?: readonly ActionItem[];
+  /** Feature 013 plan.md D10: a submenu of radio items. */
+  radio?: { value: string; options: readonly { value: string; label: string }[]; onChange(value: string): void };
+  /** A submenu item without an own action: a pointer click only opens the submenu. */
+  clickOpens?: boolean;
   onSelect(): void;
 };
 
@@ -70,6 +93,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
     if (byKey && element !== null && document.activeElement === element) element.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]):not([aria-disabled="true"])')?.focus();
   }, [byKey, list]);
   const at = side ?? (anchor ? "inline-end" : "bottom");
+  const close = () => onOpenChange(false);
   return (
     <DropdownMenu open={open} onOpenChange={(next) => onOpenChange(next)}>
       {trigger === undefined ? null : <DropdownMenuTrigger render={trigger} />}
@@ -81,7 +105,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
             <DropdownMenuGroup>
               {"label" in group ? <DropdownMenuLabel className="flex h-6 items-center font-semibold text-muted-text">{group.label}</DropdownMenuLabel> : null}
               {("items" in group ? group.items : group).map((item) => (
-                <Item key={item.label} item={item} below={width !== undefined} />
+                <Item key={item.label} item={item} below={width !== undefined} close={close} />
               ))}
             </DropdownMenuGroup>
           </Fragment>
@@ -92,11 +116,97 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
 }
 
 /** D16 "Geometry": icon, label, the Muted reason of an unavailable item, then the key column, on one line. The texts wrap only beyond the menu width cap. */
-function Item({ item, below }: { item: ActionItem; below: boolean }) {
+function Item({ item, below, close }: { item: ActionItem; below: boolean; close(): void }) {
   const reasonId = useId();
   const reason = item.reason ?? null;
   const quiet = reason !== null && item.running === true;
-  const text = (
+  const content = (
+    <>
+      <span data-slot="menu-icon" aria-hidden="true" className="flex size-4 shrink-0 items-center">
+        {item.icon === undefined ? null : <HugeiconsIcon icon={item.icon} strokeWidth={2} className="size-4" />}
+      </span>
+      {below ? (
+        <span data-slot="menu-text" className="flex min-w-0 flex-1 flex-col">
+          <Texts item={item} reason={reason} reasonId={reasonId} below={below} quiet={quiet} />
+        </span>
+      ) : (
+        <Texts item={item} reason={reason} reasonId={reasonId} below={below} quiet={quiet} />
+      )}
+      {item.keys === undefined ? null : (
+        <DropdownMenuShortcut aria-hidden="true" className={`${reason === null || below ? "ml-auto " : ""}pl-4 text-xs tracking-normal whitespace-nowrap text-muted-text`}>
+          {item.keys.text}
+        </DropdownMenuShortcut>
+      )}
+    </>
+  );
+  const common = {
+    "aria-keyshortcuts": item.keys?.aria,
+    "aria-describedby": reason === null ? undefined : reasonId,
+    "data-danger": item.danger ? "true" : undefined,
+    "data-placeholder": item.placeholder ? "" : undefined,
+    className: item.danger ? "danger-text" : undefined,
+  };
+  // Spec FR-051: the tooltip names the key. The running rule puts the reason there instead.
+  const Tip = quiet ? RunningTooltip : KeyTooltip;
+  const tip = quiet ? reason : item.keys === undefined || item.keyTip !== true ? null : `${item.label} (${item.keys.text})`;
+  if (item.items === undefined && item.radio === undefined)
+    return (
+      <Tip reason={tip}>
+        <DropdownMenuItem disabled={reason !== null} {...common} onClick={reason === null ? item.onSelect : undefined}>
+          {content}
+        </DropdownMenuItem>
+      </Tip>
+    );
+  const radio = item.radio;
+  return (
+    <DropdownMenuSub>
+      <Tip reason={tip}>
+        <DropdownMenuSubTrigger
+          disabled={reason !== null}
+          {...common}
+          // Base UI opens the submenu on hover, Enter, Space, and ArrowRight. A keyboard click has `detail` 0 (UI Events), so only a pointer click runs the item.
+          onClick={(event) => {
+            if (reason !== null || item.clickOpens === true || event.detail === 0) return;
+            item.onSelect();
+            close();
+          }}
+        >
+          {content}
+        </DropdownMenuSubTrigger>
+      </Tip>
+      <DropdownMenuSubContent aria-label={item.label} className="w-auto max-w-[calc(100vw-32px)] min-w-[200px]">
+        {radio === undefined ? (
+          item.items!.map((child) => <Item key={child.label} item={child} below={false} close={close} />)
+        ) : (
+          <DropdownMenuRadioGroup value={radio.value} onValueChange={(value) => radio.onChange(value as string)}>
+            {radio.options.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value} closeOnClick>
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        )}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/**
+ * The key tooltip of an item opens on pointer hover only. An open tooltip is a child of the menu tree and blocks the menu Escape (Base UI `useDismiss`).
+ * Keyboard users get the key from the key column and `aria-keyshortcuts`.
+ */
+function KeyTooltip({ reason, children }: { reason: string | null; children: ReactElement }) {
+  if (reason === null) return children;
+  return (
+    <Tooltip onOpenChange={(open, details) => open && details.reason === "trigger-focus" && details.cancel()}>
+      <TooltipTrigger render={children} />
+      <TooltipContent>{reason}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Texts({ item, reason, reasonId, below, quiet }: { item: ActionItem; reason: string | null; reasonId: string; below: boolean; quiet: boolean }) {
+  return (
     <>
       <span data-slot="menu-label" className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
         {item.label}
@@ -108,34 +218,6 @@ function Item({ item, below }: { item: ActionItem; below: boolean }) {
       )}
     </>
   );
-  const element = (
-    <DropdownMenuItem
-      disabled={reason !== null}
-      aria-keyshortcuts={item.keys?.aria}
-      aria-describedby={reason === null ? undefined : reasonId}
-      data-danger={item.danger ? "true" : undefined}
-      data-placeholder={item.placeholder ? "" : undefined}
-      className={item.danger ? "danger-text" : undefined}
-      onClick={reason === null ? item.onSelect : undefined}
-    >
-      <span data-slot="menu-icon" aria-hidden="true" className="flex size-4 shrink-0 items-center">
-        {item.icon === undefined ? null : <HugeiconsIcon icon={item.icon} strokeWidth={2} className="size-4" />}
-      </span>
-      {below ? (
-        <span data-slot="menu-text" className="flex min-w-0 flex-1 flex-col">
-          {text}
-        </span>
-      ) : (
-        text
-      )}
-      {item.keys === undefined ? null : (
-        <DropdownMenuShortcut aria-hidden="true" className={`${reason === null || below ? "ml-auto " : ""}pl-4 text-xs tracking-normal whitespace-nowrap text-muted-text`}>
-          {item.keys.text}
-        </DropdownMenuShortcut>
-      )}
-    </DropdownMenuItem>
-  );
-  return <RunningTooltip reason={quiet ? reason : null}>{element}</RunningTooltip>;
 }
 
 /**

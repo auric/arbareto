@@ -58,7 +58,7 @@ export type ShortcutEvent = Pick<KeyboardEvent, "type" | "key" | "code" | "keyCo
   composedPath(): readonly unknown[];
 };
 
-type Target = { tagName?: string; type?: string; isContentEditable?: boolean };
+type Target = { tagName?: string; type?: string; isContentEditable?: boolean; closest?(selector: string): unknown };
 
 // HTML input types that take no typed text.
 const NON_TEXT_INPUTS = new Set(["button", "submit", "reset", "checkbox", "radio", "image", "file", "color", "range", "hidden"]);
@@ -118,7 +118,8 @@ export function createShortcutHandler() {
     if (e.key === "F6" && (m === NONE || m === SHIFT)) return { type: "focusSection", direction: m === SHIFT ? "previous" : "next" };
     if (e.key === "Enter" && m === CTRL) return inMessage && context.commitEnabled ? { type: "commit" } : null;
     // These keys type no text, so they work in text fields too. The 001 accelerator handler turns off the WebView2 find keys.
-    if (e.key === "F3" && (m === NONE || m === SHIFT)) return { type: "match", direction: m === SHIFT ? "previous" : "next" };
+    // Feature 013 plan.md D11: outside a text field, F3 and Shift+F3 in a file list or a diff body belong to the region handler.
+    if (e.key === "F3" && (m === NONE || m === SHIFT)) return !editable && target?.closest?.(FILE_TOOL_SCOPE) ? null : { type: "match", direction: m === SHIFT ? "previous" : "next" };
     const letter = letterOf(e);
     if (m === CTRL && letter === "F") return { type: "focusFilter" };
     if (m === CTRL_SHIFT && letter === "B") return { type: "toggleScope" };
@@ -145,6 +146,8 @@ export function createShortcutHandler() {
 
 /** Feature 005 plan.md D15: the History regions where Ctrl+F focuses Filter files. */
 export const HISTORY_FILES_SCOPE = '[data-slot="changed-files"], [data-slot="history-diff"]';
+/** Feature 013 plan.md D11: the file lists and diff bodies where F3 opens the diff tool. `data-file-tools` marks only a region with a 013 handler (spec FR-021). */
+export const FILE_TOOL_SCOPE = '[data-file-tools] [role="tree"], [data-file-tools] [data-slot="diff-body"], [data-file-tree]';
 
 /** Feature 004 and 005 plan.md D15 keyboard map, Ctrl+F: the filter of the active view. History keeps the 002 history filter outside Changed files and the diff. Settings has "Find a setting". */
 export function filterTarget(view: "history" | "commit" | "settings", focused: { closest(selector: string): unknown } | null = null): "history" | "historyFiles" | "files" | "settings" {
@@ -181,6 +184,19 @@ export type ScopedAction =
   | "resetToParent"
   | "cherryPickChange"
   | "resetToCommit"
+  // Feature 013 plan.md D11.
+  | "difftool"
+  | "difftoolParentWorking"
+  | "difftoolCommitWorking"
+  | "openVersion"
+  | "openVersionWith"
+  | "editFile"
+  | "openFile"
+  | "openFileWith"
+  | "saveAs"
+  | "renameFile"
+  | "blame"
+  // Feature 014 spec FR-031, FR-032.
   | "showInTree"
   | "filterFiles"
   | "fileHistory";
@@ -213,6 +229,18 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   resetToParent: { aria: "Shift+R", text: "Shift+R", scopes: ["commitFileList"] },
   cherryPickChange: { aria: "S", text: "S", scopes: ["commitFileList"] },
   resetToCommit: { aria: "Shift+S", text: "Shift+S", scopes: ["commitFileList"] },
+  // Feature 013 plan.md D11. Shift+F3 stays free: the 002 match keys use it.
+  difftool: { aria: "F3", text: "F3", scopes: ["commitFileList", "diff", "changesList", "stagedList"] },
+  difftoolParentWorking: { aria: "Alt+F3", text: "Alt+F3", scopes: ["commitFileList"] },
+  difftoolCommitWorking: { aria: "Shift+Alt+F3", text: "Shift+Alt+F3", scopes: ["commitFileList"] },
+  openVersion: { aria: "Control+F3", text: "Ctrl+F3", scopes: ["commitFileList"] },
+  openVersionWith: { aria: "Control+Shift+F3", text: "Ctrl+Shift+F3", scopes: ["commitFileList"] },
+  editFile: { aria: "F4", text: "F4", scopes: ["commitFileList", "changesList", "stagedList"] },
+  openFile: { aria: "Shift+F4", text: "Shift+F4", scopes: ["commitFileList", "changesList", "stagedList"] },
+  openFileWith: { aria: "Control+Shift+F4", text: "Ctrl+Shift+F4", scopes: ["commitFileList", "changesList", "stagedList"] },
+  saveAs: { aria: "Control+S", text: "Ctrl+S", scopes: ["commitFileList"] },
+  renameFile: { aria: "F2", text: "F2", scopes: ["commitFileList"] },
+  blame: { aria: "B", text: "B", scopes: ["commitFileList"] },
   // Feature 014 spec FR-031, FR-032: T, F, and H act only in the History file list.
   showInTree: { aria: "T", text: "T", scopes: ["commitFileList"] },
   filterFiles: { aria: "F", text: "F", scopes: ["commitFileList"] },

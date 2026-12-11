@@ -5,7 +5,7 @@
 // Part 1 drives `exclusion.ts` with a shell double. Part 2 runs a real background fetch against a slow local remote.
 
 import { describe, expect, test } from "bun:test";
-import { createExclusion, type MutationEntry } from "../../src/git-service/exclusion";
+import { createExclusion, CROSS_INSTANCE_REMEDY, YIELD_TIMEOUT_TEXT, type MutationEntry } from "../../src/git-service/exclusion";
 import type { MutationStarted } from "../../src/git-service/git-runner";
 import type { BackgroundResult, NetworkFacts } from "../../src/git-service/background-fetch";
 import { printOrigin } from "../origin";
@@ -86,6 +86,44 @@ describe("exclusion yield (plan.md D5)", () => {
     const bg = await exclusion.enter(fetchEntry(() => canceled++));
     expect(await exclusion.enter(fetchEntry(() => canceled++))).toEqual({ ok: false, code: "BUSY" });
     expect([bg.ok, canceled]).toEqual([true, 0]);
+  });
+});
+
+describe("`yield` signal and busy reason (contract Δ4, plan step 5)", () => {
+  test("a `yield` for a background slot cancels it once; a late `yield` after its end cancels nothing", async () => {
+    const { runner } = shell();
+    const exclusion = createExclusion(runner);
+    let canceled = 0;
+    const entry = fetchEntry(() => canceled++);
+    const held = await exclusion.enter(entry);
+    if (!held.ok) throw new Error("background not entered");
+    expect(exclusion.yield(entry.operationId)).toBe(true);
+    expect(canceled).toBe(1);
+    held.end(false);
+    expect(exclusion.yield(entry.operationId)).toBe(false);
+    expect(canceled).toBe(1);
+  });
+
+  test("a `yield` for a user mutation or an unknown operation ID cancels nothing", async () => {
+    const { runner } = shell();
+    const exclusion = createExclusion(runner);
+    const mutation = user();
+    const held = await exclusion.enter(mutation);
+    if (!held.ok) throw new Error("user not entered");
+    expect([exclusion.yield(mutation.operationId), exclusion.yield(crypto.randomUUID())]).toEqual([false, false]);
+    expect(exclusion.running(COMMON)).toEqual([mutation.operationId]);
+  });
+
+  test("a `busy` reply with reason `yield` gives BUSY reason `yield`; without it, the cross-instance remedy", async () => {
+    for (const [reply, expected] of [
+      [{ busy: true, reason: "yield" }, { ok: false, code: "BUSY", reason: "yield", remedy: { text: YIELD_TIMEOUT_TEXT } }],
+      [{ busy: true }, { ok: false, code: "BUSY", remedy: { text: CROSS_INSTANCE_REMEDY } }],
+    ] as const) {
+      const exclusion = createExclusion({ started: async () => reply, ended() {}, closeJob() {} });
+      expect(await exclusion.enter(user())).toEqual(expected);
+      // The refused mutation frees its slot.
+      expect(exclusion.running(COMMON)).toEqual([]);
+    }
   });
 });
 
@@ -220,6 +258,24 @@ caseTest(TASK, "FR-018: a background fetch that does not end within the injected
       await until(() => results.some((x) => x.outcome === "stopped"), "background stop", 30_000);
     },
     { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: (x) => void results.push(x), yieldMs: 1 } },
+  );
+}, 120_000);
+
+caseTest(TASK, "contract Δ4: a shell `busy` reply with reason `yield` gives the user Fetch BUSY reason `yield` and starts no fetch", ["shell-double"], async () => {
+  const h = hostFor("t029-shell-yield");
+  const { clone } = slowFixture(h);
+  await withSync(
+    "t029-shell-yield",
+    async (service: Service) => {
+      const r = await register(service, clone);
+      expect((await service.approveTrust(r.repositoryId, "fetch")).state).toBe("succeeded");
+      const review = await reviewed(service, r, { action: "fetch" });
+      const from = service.runner.calls.length;
+      const response = await service.response<{ reason?: string; remedy?: { text: string } }>(sendSync(service, r, review.syncReviewToken), 30_000);
+      expect([response.code, response.result?.reason, response.result?.remedy?.text]).toEqual(["BUSY", "yield", YIELD_TIMEOUT_TEXT]);
+      expect(service.runner.calls.slice(from).some((c) => c.arguments.includes("fetch"))).toBe(false);
+    },
+    { onStarted: async () => ({ busy: true as const, reason: "yield" as const }) },
   );
 }, 120_000);
 

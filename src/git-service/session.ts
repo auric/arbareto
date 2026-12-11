@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Handshake } from "../contracts/channel";
+import { Handshake, ShellSignal } from "../contracts/channel";
 import { validateRequest, type ChangeEntry, type Response, type ServiceRequest } from "../contracts/envelope";
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
@@ -128,7 +128,7 @@ export interface SessionOptions {
   revisionsFolder?: string;
   // Test seam only. Production uses REVISION_FILE_BYTES and SAVE_TOTAL_BYTES.
   fileToolLimits?: FileToolsOptions["limits"];
-  // Feature 027. Without it, no background fetch runs. The shell frames of contracts/operations.md Δ2 to Δ4 do not exist yet (contract gaps G1 and G2).
+  // Feature 027. Without it, no background fetch runs, and `setBackgroundTarget` gives SERVICE_UNAVAILABLE.
   background?: BackgroundSeams;
 }
 
@@ -991,6 +991,29 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   };
   const schedule = background === undefined ? undefined : createBackgroundSchedule({ now: background.now, setTimer: background.setTimer, attempt });
 
+  // Contract Δ1: the ID sits in the payload, so `receivePublic` does not check it.
+  const setBackgroundTarget: Handler<"setBackgroundTarget"> = (request) => {
+    const { repositoryId } = request.payload;
+    if (schedule === undefined) return reject(request.requestId, "SERVICE_UNAVAILABLE");
+    if (repositoryId !== null && !registrations.has(repositoryId)) return reject(request.requestId, "UNKNOWN_TARGET");
+    const { operationId } = registry.start("setBackgroundTarget", request.requestId);
+    registry.apply(operationId, { type: "valid-read" });
+    schedule.setTarget(repositoryId);
+    registry.apply(operationId, { type: "read-complete", result: "succeeded" });
+  };
+
+  // Contract Δ3: a shell signal has no `callId` and gets no reply. A signal outside the schema changes no state.
+  // Without the background seams, `windowShown` and `backgroundSettings` change nothing.
+  function receiveSignal(frame: Fields) {
+    const parsed = Object.keys(frame).length === 2 ? ShellSignal.safeParse(frame.signal) : undefined;
+    if (!parsed?.success) return reject(null, "INVALID_REQUEST");
+    const signal = parsed.data;
+    if (signal.type === "yield") return void exclusion.yield(signal.operationId);
+    if (signal.type === "windowShown") return schedule?.windowShown();
+    const { type: _type, ...settings } = signal;
+    schedule?.configure(settings);
+  }
+
   // Contract §3 `readEntries` and §5 "Concurrent reads": it takes no read slot and starts no Git process. Each refusal ends `rejected` (§9).
   const readEntries: Handler<"readEntries"> = (request) => {
     const { operationId } = registry.start("readEntries", request.requestId);
@@ -1560,8 +1583,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
-    // Feature 027 contract Δ1. T019 adds the handler. Until then the service answers SERVICE_UNAVAILABLE.
-    setBackgroundTarget: undefined,
+    // Feature 027 contract Δ1.
+    setBackgroundTarget,
   };
 
   function receiveHandshake(frame: Fields) {
@@ -1625,6 +1648,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const decoded = decodeStrictJson(incoming.body);
       if (!decoded.ok) return reject(plainRequestId(incoming.body), "INVALID_REQUEST");
       const frame = decoded.value;
+      // Feature 027 contract Δ3: `signal` is not a FRAME_KINDS member, so the service writer never sends one.
+      if (isObject(frame) && frame.kind === "signal") return receiveSignal(frame);
       if (!isObject(frame) || !isFrameKind(frame.kind)) {
         const requestId = isObject(frame) ? requestIdOf(frame.request) : null;
         if (sessionId !== null) claim(requestId);
@@ -1650,7 +1675,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     },
     registry,
     log,
-    // Feature 027 contract Δ1 `setBackgroundTarget`, Δ2 forward of the setting, and Δ3 `windowShown`. No frame reaches them yet (contract gap G1).
+    // Test view of the schedule. Production reaches it through `setBackgroundTarget` and the `signal` frame (contract Δ1 to Δ3).
     background: schedule === undefined ? undefined : { configure: schedule.configure, setTarget: schedule.setTarget, windowShown: schedule.windowShown, get entry() { return schedule.entry; } },
     // Stops every watcher. The service process needs no call, because its exit ends them.
     close(): void {

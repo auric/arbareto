@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 027 T015, T024, T025, and T035 (service parts): the schedule, the gate, and the pause rules with an injected clock, injected
+// Feature 027 T015, T019, T024, T025, T031, and T035 (service parts): the schedule, the gate, and the pause rules with an injected clock, injected
 // network facts, and real disposable repositories with local remotes. No case contacts a network: ssh, git, and ftp URLs name port 1 of
 // 127.0.0.1, and the gate skips them before any transport starts. Each case asserts its typed reason and the started `fetch` processes.
 
-import { expect } from "bun:test";
-import type { MutationStarted, StartedReply } from "../../src/git-service/git-runner";
+import { expect, test } from "bun:test";
+import { RunnerRefusal, type MutationStarted, type StartedReply } from "../../src/git-service/git-runner";
 import type { BackgroundResult, BackgroundSettings, NetworkFacts } from "../../src/git-service/background-fetch";
+import { createNativeRunner } from "../../src/git-service/native-runner";
+import { createSession, type SessionOptions } from "../../src/git-service/session";
+import type { Frame } from "../../src/git-service/transport";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { gitRun, nativeEnv, refMap, revParse, type GitHost } from "./remote-fixtures";
@@ -17,6 +20,7 @@ import { hostFor, native, register, run, until, withSync } from "./sync-harness"
 printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
 printOrigin("../../src/git-service/sync.ts", import.meta.dir);
+printOrigin("../../src/git-service/native-runner.ts", import.meta.dir);
 
 useFixtureRoot();
 
@@ -61,6 +65,8 @@ function fixture(h: GitHost, tag: string): { origin: string; clone: string } {
 interface Case {
   settings?: Partial<BackgroundSettings>;
   facts?: NetworkFacts;
+  // Replaces `facts` with the seam call itself.
+  networkFacts?: () => Promise<NetworkFacts>;
   global?: string;
   env?: Record<string, string>;
   approve?: boolean;
@@ -111,7 +117,7 @@ async function gateCase(name: string, c: Case, body: (ran: Ran) => Promise<void>
         service,
       });
     },
-    { environment, onStarted: (frame) => (frames.push(frame), c.started?.(frame)), background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => facts, emit: (x) => void results.push(x) } },
+    { environment, onStarted: (frame) => (frames.push(frame), c.started?.(frame)), background: { now: clock.now, setTimer: clock.setTimer, networkFacts: c.networkFacts ?? (async () => facts), emit: (x) => void results.push(x) } },
   );
 }
 
@@ -325,3 +331,150 @@ caseTest(TASK, "T035: a pause starts no Git process; `hidden` shows no line and 
     { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => facts, emit: (x) => void results.push(x) } },
   );
 }, 240_000);
+
+// ---- T019: `setBackgroundTarget` (contract Δ1) ----
+
+caseTest("T019", "`setBackgroundTarget` names the schedule entry; an unknown ID gives UNKNOWN_TARGET; `null` ends the entry", ["shell-double"], async () => {
+  const h = hostFor("t019-target");
+  const { clone } = fixture(h, "repo");
+  const clock = fakeClock();
+  await withSync(
+    "t019-target",
+    async (service) => {
+      const r = await register(service, clone);
+      service.background!.configure(ON);
+      const named = await service.request("setBackgroundTarget", { repositoryId: r.repositoryId });
+      expect([named.state, named.result]).toEqual(["succeeded", undefined]);
+      expect(service.background!.entry?.repositoryId).toBe(r.repositoryId);
+      const unknown = await service.request("setBackgroundTarget", { repositoryId: crypto.randomUUID() });
+      expect([unknown.state, unknown.code]).toEqual(["rejected", "UNKNOWN_TARGET"]);
+      expect(service.background!.entry?.repositoryId).toBe(r.repositoryId);
+      expect((await service.request("setBackgroundTarget", { repositoryId: null })).state).toBe("succeeded");
+      expect(service.background!.entry).toBeNull();
+      expect(service.runner.calls.filter((x) => x.arguments.includes("fetch"))).toEqual([]);
+    },
+    { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: () => {} } },
+  );
+  // Without the background seams, no schedule exists, so the service reports no false success.
+  await withSync("t019-no-schedule", async (service) => {
+    const r = await register(service, clone);
+    const refused = await service.request("setBackgroundTarget", { repositoryId: r.repositoryId });
+    expect([refused.state, refused.code]).toEqual(["rejected", "SERVICE_UNAVAILABLE"]);
+  });
+}, 120_000);
+
+// ---- T031: the `signal` frame (contract Δ3) ----
+
+const encoder = new TextEncoder();
+const HANDSHAKE = {
+  kind: "handshake",
+  handshake: {
+    version: 1,
+    restarted: false,
+    platformScope: "other",
+    osBuild: 26200,
+    webView2Version: "140.0.0.0",
+    buildIdentity: { version: "0.1.0", commit: "0".repeat(40), channel: "local" },
+    markers: [],
+    unloadedMarkers: 0,
+    damagedMarkers: [],
+    trustRecords: [],
+  },
+};
+
+// A session with no Git runner. Only the handshake reply and the refusals write frames.
+function signalSession(background?: SessionOptions["background"]) {
+  const frames: Frame[] = [];
+  const session = createSession({
+    writer: { write: (frame) => void frames.push(frame as Frame), flush: async () => {} },
+    runner: { receive: () => false, closeJob: () => {} } as unknown as SessionOptions["runner"],
+    fail: () => {},
+    ...(background === undefined ? {} : { background }),
+  });
+  const send = (frame: unknown) => session.receive({ type: "frame", body: encoder.encode(JSON.stringify(frame)) });
+  send(HANDSHAKE);
+  frames.length = 0;
+  return { session, frames, send };
+}
+
+const SETTINGS = { type: "backgroundSettings", enabled: true, minutes: 5, remotes: "default", sshClient: "git" };
+
+test("T031: a valid `backgroundSettings` signal configures the schedule and gets no reply", () => {
+  const clock = fakeClock();
+  const { session, frames, send } = signalSession({ now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: () => {} });
+  session.background!.setTarget(crypto.randomUUID());
+  expect(session.background!.entry).toBeNull();
+  send({ kind: "signal", signal: SETTINGS });
+  expect(session.background!.entry?.due).toBe(5 * MIN);
+  send({ kind: "signal", signal: { ...SETTINGS, minutes: 10 } });
+  expect(session.background!.entry?.due).toBe(10 * MIN);
+  send({ kind: "signal", signal: { ...SETTINGS, enabled: false } });
+  expect(session.background!.entry).toBeNull();
+  expect(frames).toEqual([]);
+});
+
+test("T031: valid `windowShown` and `yield` signals get no reply, also without a schedule", () => {
+  for (const background of [undefined, { now: () => 0, setTimer: () => () => {}, networkFacts: async () => FACTS, emit: () => {} }]) {
+    const { frames, send } = signalSession(background);
+    send({ kind: "signal", signal: { type: "windowShown" } });
+    send({ kind: "signal", signal: { type: "yield", operationId: crypto.randomUUID() } });
+    send({ kind: "signal", signal: SETTINGS });
+    expect(frames).toEqual([]);
+  }
+});
+
+test("T031: a signal outside the schema gives INVALID_REQUEST and changes no state", () => {
+  const clock = fakeClock();
+  const { session, frames, send } = signalSession({ now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: () => {} });
+  send({ kind: "signal", signal: SETTINGS });
+  session.background!.setTarget(crypto.randomUUID());
+  const before = session.background!.entry;
+  const invalid = [
+    { kind: "signal" },
+    { kind: "signal", signal: null },
+    { kind: "signal", signal: { type: "pause" } },
+    { kind: "signal", signal: { type: "windowShown", callId: crypto.randomUUID() } },
+    { kind: "signal", signal: { type: "yield" } },
+    { kind: "signal", signal: { type: "yield", operationId: "op" } },
+    { kind: "signal", signal: { ...SETTINGS, enabled: false, minutes: 4 } },
+    { kind: "signal", signal: { ...SETTINGS, enabled: false, minutes: 1_441 } },
+    { kind: "signal", signal: { ...SETTINGS, enabled: false, remotes: "some" } },
+    { kind: "signal", signal: { ...SETTINGS, enabled: false, sshClient: "putty" } },
+    { kind: "signal", signal: { ...SETTINGS, enabled: false, extra: 1 } },
+    { kind: "signal", signal: { ...SETTINGS, enabled: false }, callId: crypto.randomUUID() },
+  ];
+  for (const frame of invalid) send(frame);
+  expect(frames).toEqual(invalid.map(() => ({ kind: "public", response: { requestId: null, state: "rejected", code: "INVALID_REQUEST" } })));
+  expect(session.background!.entry).toEqual(before);
+});
+
+// ---- Plan step 5: `networkFacts` (contract Δ3, data-model §5) ----
+
+test("plan D5: the native runner sends `networkFacts` with only `callId` and returns the reply facts", async () => {
+  const sent: Frame[] = [];
+  const runner = createNativeRunner({ write: (frame: Frame) => void sent.push(frame), flush: async () => {} } as unknown as Parameters<typeof createNativeRunner>[0]);
+  const reply = (body: object) => {
+    const callId = (sent.at(-1)!.process as { callId: string }).callId;
+    expect(runner.receive({ kind: "process", process: { type: "networkFacts", callId, ...body } })).toBe(true);
+  };
+  const facts = runner.networkFacts();
+  expect(Object.keys(sent[0]!.process as object).sort()).toEqual(["callId", "type"]);
+  reply(FACTS);
+  expect(await facts).toEqual(FACTS);
+  const unsupported = runner.networkFacts();
+  reply({ unsupported: true });
+  expect(await unsupported).toEqual({ unsupported: true });
+  const failed = runner.networkFacts();
+  reply({ failed: true });
+  expect(await failed).toEqual({ failed: true });
+  const refused = runner.networkFacts();
+  const callId = (sent.at(-1)!.process as { callId: string }).callId;
+  runner.receive({ kind: "process", process: { type: "refused", callId, code: "INVALID_REQUEST" } });
+  expect(await refused.catch((error: unknown) => error)).toBeInstanceOf(RunnerRefusal);
+});
+
+caseTest("T038", "data-model §5: a refused `networkFacts` call gives the pause `cost-unknown` and starts no Git process", ["shell-double"], async () => {
+  await gateCase("t038-refused", { networkFacts: () => Promise.reject(new RunnerRefusal("INVALID_REQUEST")) }, ({ results, calls }) => {
+    expect([outcomes(results), calls]).toEqual([[["paused", "cost-unknown"]], 0]);
+  });
+}, 120_000);

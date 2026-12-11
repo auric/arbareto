@@ -112,7 +112,8 @@ export function createExclusion(runner: Pick<GitRunner, "started" | "ended" | "c
       throw error;
     }
     if ("stop" in reply) return refuse({ ok: false, code: "DEADLINE" });
-    if ("busy" in reply) return refuse({ ok: false, code: "BUSY", remedy: { text: CROSS_INSTANCE_REMEDY } });
+    // Contract Δ4: the shell of another instance waited BACKGROUND_YIELD_MS for its background fetch.
+    if ("busy" in reply) return refuse(reply.reason === "yield" ? { ok: false, code: "BUSY", reason: "yield", remedy: { text: YIELD_TIMEOUT_TEXT } } : { ok: false, code: "BUSY", remedy: { text: CROSS_INSTANCE_REMEDY } });
     if ("failure" in reply) return refuse({ ok: false, code: "RECOVERY_MARKER_FAILED", failure: reply.failure, folder: reply.folder, remedy: { text: MARKER_FAILED_REMEDY } });
     let ended = false;
     return {
@@ -134,6 +135,13 @@ export function createExclusion(runner: Pick<GitRunner, "started" | "ended" | "c
     holds: (repositoryId: string): boolean => [...slots].some((s) => s.repositoryId === repositoryId),
     // The operation IDs that hold a slot of this common-directory identity.
     running: (commonIdentity: Workspace["commonIdentity"]): string[] => [...slots].filter((s) => sameIdentity(s.commonIdentity, commonIdentity)).map((s) => s.operationId),
+    // Feature 027 contract Δ4 `yield` signal: cancel the background holder of `operationId`. True: a cancel went out.
+    // A user mutation, an unknown ID, and an ended run get no cancel.
+    yield(operationId: string): boolean {
+      const slot = [...slots].find((s) => s.operationId === operationId && s.background !== undefined);
+      slot?.background!.cancel();
+      return slot !== undefined;
+    },
     // Feature 027 spec Q3: a user action that needs the matching slots free makes their background holders yield, as `enter` does.
     // True: no matching slot is held after the wait. A user mutation that holds a slot gives false at once.
     async yieldBackground(match: (slot: Pick<Slot, "repositoryId" | "commonIdentity">) => boolean): Promise<boolean> {

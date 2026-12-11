@@ -15,6 +15,7 @@ import {
   FileReplaceReply as FileReplaceReplySchema,
   IdentityListReply,
   IndexPublishReply as IndexPublishReplySchema,
+  NetworkFactsReply as NetworkFactsReplySchema,
   InputWrittenReply,
   LingeringCountReply,
   OutputReply,
@@ -36,7 +37,7 @@ import {
   WslDistrosReply,
   WslFilesReply,
 } from "../contracts/channel";
-import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
+import { GIT_PROCESS_DEADLINE_MS, INLINE_PROCESS_INPUT_BYTES, NATIVE_CHUNK_BYTES, READ_DEADLINE_MS, UNACKNOWLEDGED_INPUT_CHUNKS } from "../contracts/limits";
 import { isChannelPath, isIdentifier } from "../contracts/operations";
 import { isObject } from "../contracts/strict-json";
 import {
@@ -90,6 +91,7 @@ import {
   type WorktreeAddFactsReply,
 } from "./git-runner";
 import type { Frame, FrameKind, FrameWriter } from "./transport";
+import type { NetworkFacts } from "./background-fetch";
 
 // Contract §6 "Channel frames": the service side of the `process`, `mutation`, and `trust` frames.
 
@@ -135,7 +137,7 @@ interface Pending {
   handle(kind: FrameKind, reply: Body): boolean;
 }
 
-export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean } {
+export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner & SyncRunner & FileToolsRunner & { receive(frame: Frame): boolean; networkFacts(): Promise<NetworkFacts> } {
   const pending = new Map<string, Pending>();
   const diagnostics = createDiagnosticCounter();
 
@@ -654,6 +656,22 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;
       });
+    },
+
+    // Feature 027 contract Δ3: the shell facts of data-model §5. No reply within READ_DEADLINE_MS gives `failed`.
+    async networkFacts() {
+      checkSyncRequest("networkFacts", {});
+      return ask<NetworkFacts>(
+        "process",
+        { type: "networkFacts" },
+        (r) => {
+          const reply = NetworkFactsReplySchema.safeParse(r);
+          if (!reply.success) return undefined;
+          const { type: _type, callId: _callId, ...result } = reply.data;
+          return result;
+        },
+        { signal: AbortSignal.timeout(READ_DEADLINE_MS), value: { failed: true } },
+      );
     },
 
     // Returns false for a frame that breaks the reply shape. A reply without a pending call is dropped.

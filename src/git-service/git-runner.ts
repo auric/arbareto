@@ -161,7 +161,8 @@ export interface GitExit {
 }
 
 // The parsed `started` reply without `type` and `callId`. `folder` is the `recovery` folder path.
-export type StartedReply = { markerId: string } | { busy: true } | { failure: MarkerFailure; folder: string };
+// Feature 027 contract Δ4: `reason` `yield` is a background fetch that did not yield within BACKGROUND_YIELD_MS.
+export type StartedReply = { markerId: string } | { busy: true; reason?: "yield" } | { failure: MarkerFailure; folder: string };
 
 // `confirm` replies `declined` or `approved` with `stored`. `confirmRun` replies `result` only. `revoke` replies `endedProcesses`.
 export type TrustReply =
@@ -664,7 +665,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "networkFacts",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

@@ -77,6 +77,8 @@
     "allow-open-file",
     "allow-save-files",
     "allow-read-stashes",
+    "allow-search-files",
+    "allow-read-working-file",
     "core:event:allow-listen"
   ]
 }

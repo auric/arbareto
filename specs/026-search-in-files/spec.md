@@ -154,7 +154,7 @@ A developer works in a repository inside a WSL distribution. The search works as
 - A file holds a NUL byte after the first 8,000 bytes. Git treats it as text (research R2). The NUL shows as the replacement character.
 - The commit is a merge. The search reads the tree of the merge commit. "Show diff" uses the 005 "Compare with" parent.
 - The tree holds a submodule. Git does not search inside it.
-- The clone lacks a blob, as a blobless partial clone does. The expected result: Git writes a message to stderr and continues, and the view states "Git reported problems. The result can be incomplete." (FR-016). Arbareto downloads nothing. Task T011 checks this behavior.
+- The clone lacks a blob, as a blobless partial clone does. Git ends the search with exit 128, no record, and a non-empty stderr. By research R4 the result is `GIT_FAILED` (FR-015). "Git output" shows the stderr text. Arbareto downloads nothing. Note 2026-12-11: task T011 observed this result on Git 2.56.0.windows.2. It replaces the earlier expected "stderr and continue" result.
 - A file that LFS manages holds a pointer in the commit. The search reads the pointer text, not the LFS content.
 - The repository changes during a search. The search finishes on the scope it started with. A commit scope is fixed by its OID. A working-tree result shows the files as Git read them. The stale check of FR-021 shows later edits.
 - The user selects another History row while the search view shows. The search view keeps its scope. The scope picker offers the new commit. Note 2026-12-11 (late batch): the picker also keeps the current scope as a third option (Clarifications).

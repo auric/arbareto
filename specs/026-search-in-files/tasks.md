@@ -67,6 +67,7 @@ description: "Task list for the Search in Files feature"
   - Evidence 2026-12-11: queue run r1 on committed tree 4538571e (Windows host, Git 2.56.0.windows.2): 1072 pass, 2 fail; the 2 failures are the known-red bridge tests of T024; ORIGIN in the feature worktree. Probe task: no control.
 - [ ] T011 [P] Probe: a blobless partial clone (`--filter=blob:none`) with `--no-lazy-fetch`: run a commit search over a missing blob. Print the exit code, the record count, and whether stderr is empty. Record the result in research.md R4 and close its **unverified** mark. `Local: Windows`.
   - Open 2026-12-11: queue run r1 prints `OBSERVATION T011: blobless clone commit search exit 128, records 0, stderr non-empty`. Exit 128 is a fatal end, not the "stderr and continue" case of research.md R4 and the spec.md edge case. research.md R4 keeps its **unverified** mark until a spec decision.
+  - Decided 2026-12-11: the main session accepted the observed result. Exit 128, 0 records, and non-empty stderr give `GIT_FAILED` under research.md R4. spec.md "Edge Cases" and research.md R4 record the fact. The **unverified** mark of R4 is closed with a dated note. No tick: a green run must verify this task.
 - [ ] T014 [P] [US5] Probe on `Ubuntu-26.04` with Git 2.55: the T010 facts inside the distro, `-P` availability, and the folding cases under `LC_ALL=C.UTF-8`. Record the results in research.md R3. `Local: WSL`.
   - Open 2026-12-11: needs a WSL run. The test queue does not run WSL tests.
 

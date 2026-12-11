@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 73] = [
+pub const OPERATIONS: [&str; 75] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -105,6 +105,9 @@ pub const OPERATIONS: [&str; 73] = [
     "readTreeFile",
     // Feature 015 contract Δ1.
     "readStashes",
+    // Feature 026 contract Δ1, Δ2.
+    "searchFiles",
+    "readWorkingFile",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -1153,6 +1156,24 @@ pub async fn read_tree_file(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readTreeFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn search_files(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "searchFiles", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_working_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readWorkingFile", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2302,6 +2323,16 @@ mod tests {
         assert!(OPERATIONS.contains(&"readStashes"));
         assert!(!NATIVE_FIRST.contains(&"readStashes"));
         assert!(!NATIVE_ANSWERS.contains(&"readStashes"));
+    }
+
+    /// Feature 026 contract Δ1, Δ2: `searchFiles` and `readWorkingFile` are in the allowlist, and the shell forwards them to the service.
+    #[test]
+    fn the_allowlist_holds_the_feature_026_reads() {
+        for operation in ["searchFiles", "readWorkingFile"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
     }
 
     #[test]

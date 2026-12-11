@@ -82,6 +82,8 @@ const COMMANDS: &[&str] = &[
     "open_file",
     "save_files",
     "read_stashes",
+    "search_files",
+    "read_working_file",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

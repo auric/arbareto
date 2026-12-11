@@ -77,6 +77,7 @@ The scratch scripts may be gone. Task T010 records the experiment facts again as
   - The project already rests exit codes on Git source where the documentation is silent (001 research, `git var` from `builtin/var.c`). The rule is recorded as a contract gap and a product question. The user approved the rule on 2026-12-11.
   - An unreadable blob gives `error("'%s': unable to read %s")` (`grep.c:1940`) and the search continues. A stat failure other than `ENOENT` gives `error_errno`, and `ENOENT` is silent (`grep.c:1954-1957`). Only stderr text shows these cases. So a non-empty stderr is the only sign, and the view shows it without classification. **documented (code)**
   - The blobless partial clone: a missing blob behaves as an unreadable blob, with `--no-lazy-fetch`. **unverified** (task T011)
+  - Closed 2026-12-11 (task T011, queue run r1, Git 2.56.0.windows.2): the commit search over a missing blob exits 128 with 0 records and a non-empty stderr. It is a fatal end, not "stderr and continue". The R4 rule gives `GIT_FAILED`, and "Git output" shows the stderr text. Arbareto downloads nothing. The **unverified** mark above is superseded. **experiment**
 - **Alternatives considered**: `-q` first, then a full run. It doubles the work and still has no error signal. Rejected.
 
 ## R5 Bounds and Cancel

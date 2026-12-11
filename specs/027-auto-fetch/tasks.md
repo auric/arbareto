@@ -100,7 +100,7 @@ description: "Task list for the Auto-fetch feature"
 - [ ] T023 [P] [US2] `Local: Rust` Failing tests in `src-tauri/src/git_env.rs`: policy `background` sets exactly `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `SSH_ASKPASS_REQUIRE=never` over hostile input; `no_policy_sets_or_removes_authentication_variables` keeps every other policy.
   - Open 2026-12-11: needs the Rust shell.
 - [ ] T024 [P] [US2] Failing gate tests in `tests/git/autofetch-gate.test.ts`, one real repository per reason: `trust` (no approval, also changed approval), `review`, `helper` (absolute path, arguments, `!` snippet, `credential.<url>.helper`), allowed helpers pass, `remote-helper` (both forms), `scheme`, `ssh-program` (`core.sshCommand`, `GIT_SSH`, `GIT_SSH_COMMAND`), `putty`, `git-proxy`. Each asserts the reason and zero started `fetch` processes, and no trust prompt request.
-  - Open 2026-12-11: queue run r3 on committed tree 611970f4: 11 pass, 0 fail; ORIGIN in the feature worktree. Controls c1 (accept every helper), c2 (scp-like URL is local), c11 (`git-proxy`), and c12 (scheme) red. Gap: no case for the `review` reason and no case for a changed trust approval.
+  - Open 2026-12-11: queue run r3 on committed tree 611970f4: 11 pass, 0 fail; ORIGIN in the feature worktree. Controls c1 (accept every helper), c2 (scp-like URL is local), c11 (`git-proxy`), and c12 (scheme) ran against r1 only and turned contract tests red, not this gate file. Gap: no case for the `review` reason and no case for a changed trust approval.
 - [ ] T025 [P] [US2] Failing tests in `tests/git/autofetch-redaction.test.ts`: a helper value with a token is redacted in the result, the line, and the diagnostics.
   - Open 2026-12-11: `tests/git/autofetch-redaction.test.ts` does not exist. The gate test checks the redacted value only, not the line or the diagnostics.
 
@@ -111,7 +111,7 @@ description: "Task list for the Auto-fetch feature"
 - [ ] T027 [US2] Implement the gate of plan.md D3 in `src/git-service/background-fetch.ts`. Depends on T024, T025, T019, T006, T009.
   - Open 2026-12-11: T024, T025, and T006 are open.
 - [ ] T028 [US2] Verification: groups `autofetch-service`, `autofetch-shell`. Control mutation: accept every helper value; the `helper` cases turn red. Second control mutation: treat scp-like URLs as local; the `ssh-program` scp case turns red. Depends on T026, T027.
-  - Open 2026-12-11: controls c1 (accept every helper value) and c2 (scp-like URL is local) red in queue runs r1 and r3. The group `autofetch-shell` needs the Rust shell.
+  - Open 2026-12-11: controls c1 (accept every helper value) and c2 (scp-like URL is local) red in queue run r1 only (`tests/contracts/autofetch.test.ts`). The group `autofetch-shell` needs the Rust shell.
 
 ## Phase 6: User Story 3 — User actions never wait (P1)
 

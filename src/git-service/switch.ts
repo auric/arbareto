@@ -310,10 +310,11 @@ registerWorkbenchAction("switch", {
       if (pushed.exit?.exitCode !== 0) failed = pushed;
       else if (head.state !== "unborn") {
         const seen = await stashOf(ctx, b.stash, head.oid);
+        // 001 contract §5 "Deadline outcomes": a `stashOf` read at its deadline gives a deadline end, not GIT_FAILED.
         if ("value" in seen && seen.value !== "changed") {
           stashed = seen.value;
           proceed = true;
-        }
+        } else if (isDeadlineStop(seen)) ends.push((failed = { exit: { exitCode: null, activeDescendants: null, deadline: "deadline" }, canceled: false, refused: null, outputTail: "" }));
       }
     }
     if (proceed) {

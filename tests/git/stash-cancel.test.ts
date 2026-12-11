@@ -12,7 +12,7 @@ import { LOCKED_REMEDY } from "../../src/git-service/index-lock";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { git, gitPath, gitPathOf, gitText, until, withService } from "./hunk-harness";
-import { caseTest, siblingDeadline, type Capability, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
+import { caseTest, deadlineAfterExit, endOf, siblingDeadline, type Capability, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
 import { approved, committed, copyOf, outcome, refusal, review, reviewed, stashOids, stateOf, steps, WITH_EFFECTS } from "./stash-harness";
 
 for (const module of ["stash", "workbench-review", "session", "sync-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
@@ -461,6 +461,124 @@ describe("the plan.md D6 read wave (T044, WP5 gap 2)", () => {
       expect({ failed: failed > 0, ...outcome(response) }).toEqual({ failed: true, ...GIT_FAILED });
       expect(steps(service, from)).toEqual([]);
       expect(stateOf(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// Plan.md D4 wave reads of Push, and plan.md D6 wave B reads.
+const isLockRead = (c: Call) => c.arguments.at(-1) === "refs/stash.lock" && c.arguments.includes("--git-path");
+const isValueRead = (c: Call) => c.arguments.join("\0").endsWith("rev-parse\0--verify\0-q\0refs/stash");
+const isStashCheck = (c: Call) => c.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
+const isPushStatus = (c: Call) => has(c, "status", "--porcelain=v2") && !isApplyStatus(c);
+const isPushListing = (c: Call) => has(c, "diff-index", "-R", "-z");
+const isTreeRead = (c: Call) => has(c, "cat-file", "--batch-command", "-Z");
+const isWalk = (c: Call) => has(c, "rev-list", "--objects", "--no-object-names", "--missing=print");
+// `assumedArgs`. Without parent 3, only the Create branch in-the-way check runs it in wave B.
+const isAssumedRead = (c: Call) => c.arguments.join("\0").endsWith("ls-files\0-z\0-v");
+const isIndexRead = (c: Call) => c.arguments.join("\0").endsWith("ls-files\0--stage\0-z");
+const isNameRead = (c: Call) => c.arguments.join("\0").endsWith(`show-ref\0--exists\0refs/heads/${NAME}`);
+const DEADLINE = { state: "failed", code: "DEADLINE" };
+
+// H holds `f.txt` and `t.txt`. The entry stores a change of `t.txt` and has no parent 3.
+function withTrackedEntry(name: string): { repo: string; w: string; h: string } {
+  const repo = committed(`${name}-${++builds}`, { "f.txt": "f\n", "t.txt": "t\n" });
+  write(repo, "t.txt", "t stash\n");
+  git(repo, ["stash", "push", "--quiet", "-m", "entry"]);
+  return { repo, w: stashOids(repo)[0]!, h: gitText(repo, ["rev-parse", "HEAD"]).trim() };
+}
+
+// Cancels when the held read waits and every other read of the operation that `done` names has exited.
+const cancelAfter = (service: Service, done: ((c: Call) => boolean)[]) => async (operationId: string) => {
+  const own = () => service.runner.calls.filter((c) => c.operationId === operationId);
+  await until(() => done.every((m) => own().some((c) => m(c) && c.exit !== undefined)), "wave reads");
+  await cancel(service)(operationId);
+};
+
+describe("wave deadlines and Cancel (T102, T103)", () => {
+  // 001 contract §5 "Deadline outcomes": a deadline closes the Job of the other reads, so it decides before the LOCKED check (plan.md D4).
+  caseTest("T102", "plan.md D4 and 001 contract §5: refs/stash.lock plus the step 7 value read at its deadline gives DEADLINE, not LOCKED; the lock read exited before the deadline; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t102-lock-deadline" }, async (service) => {
+      const { repo } = withEntry("t102-lock-deadline");
+      write(repo, "f.txt", "local\n");
+      const r = await approved(service, repo);
+      writeFileSync(gitPathOf(repo, "refs/stash.lock"), "");
+      const before = stateOf(repo);
+      const from = service.runner.calls.length;
+      const release = deadlineAfterExit(service, isValueRead, isLockRead);
+      const response = await review(service, r, PUSH).finally(release);
+      const own = service.runner.calls.slice(from);
+      const exits = [own.find(isLockRead), own.find(isValueRead)].map(endOf);
+      expect({ exits, ...outcome(response) }).toEqual({ exits: ["0", "deadline"], ...DEADLINE });
+      expect(steps(service, from)).toEqual([]);
+      expect({ state: stateOf(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
+    }),
+    TIMEOUT_MS,
+  );
+
+  // The walk and the tree read run in one `objectsCheck` wave. The tree read that the Job close ends gives GIT_FAILED, so only the deadline-first rule gives DEADLINE.
+  caseTest("T103", "plan.md D6 wave B and 001 contract §5: the step 3 walk at its deadline, with the tree read ended by the Job close, gives DEADLINE at the review; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-walk-deadline" }, async (service) => {
+      const { repo, w } = withEntry("t103-walk-deadline");
+      const before = stateOf(repo);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      const release = siblingDeadline(service, isWalk, isTreeRead);
+      const response = await review(service, r, APPLY(w)).finally(release);
+      const own = service.runner.calls.slice(from);
+      console.log(`OBSERVATION T103: walk deadline ends=${own.map((c) => `${c.arguments.slice(3, 6).join(" ")}:${endOf(c)}`).join(", ")}`);
+      expect({ exits: [own.find(isTreeRead), own.find(isWalk)].map(endOf), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], ...DEADLINE });
+      expect(steps(service, from)).toEqual([]);
+      expect(stateOf(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // The checkout in-the-way check runs in wave B after `objectsCheck`, and Create branch checks its result last (plan.md D7).
+  caseTest("T103", "plan.md D7 wave B and 001 contract §5: the ls-files -v read of the Create branch checkout in-the-way check at its deadline, with the tree read ended by the Job close, gives DEADLINE at the review; no step starts and every byte stays", SHELL, () =>
+    withService({ name: "t103-way-deadline" }, async (service) => {
+      const { repo, w } = withTrackedEntry("t103-way-deadline");
+      const before = full(repo);
+      const r = await approved(service, repo);
+      const from = service.runner.calls.length;
+      const release = siblingDeadline(service, isAssumedRead, isTreeRead);
+      const response = await review(service, r, BRANCH(w)).finally(release);
+      const own = service.runner.calls.slice(from);
+      expect({ exits: [own.find(isTreeRead), own.find(isAssumedRead)].map(endOf), ...outcome(response) }).toEqual({ exits: ["closed", "deadline"], ...DEADLINE });
+      expect(steps(service, from)).toEqual([]);
+      expect(full(repo)).toEqual(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Contract Δ8: a stop of the run observation ends the run before any step with no result.
+  caseTest("T102", "plan.md D4 and D12: a Cancel while the step 6 listing of the Push run observation waits, after the lock, status, and value reads exited, gives canceled with no result; no stash push process starts and every byte stays", SHELL, () =>
+    withService({ name: "t102-wave-cancel" }, async (service) => {
+      const repo = committed(`t102-wave-cancel-${++builds}`, { "f.txt": "f\n" });
+      write(repo, "f.txt", "local\n");
+      const before = stateOf(repo);
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH);
+      const from = service.runner.calls.length;
+      const response = await heldRun(service, r, rv.workbenchToken, isPushListing, 1, cancelAfter(service, [isLockRead, isPushStatus, isStashCheck]), true);
+      expect(outcome(response)).toEqual(CANCELED);
+      expect(steps(service, from)).toEqual([]);
+      expect({ state: stateOf(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T103", "plan.md D7 wave A and D12: a Cancel while the log -g read of the Create branch run observation waits, after the lock, name, ref, index, and status reads exited, gives canceled with no result; no checkout starts; HEAD, the refs, every byte, and the list stay", SHELL, () =>
+    withService({ name: "t103-wave-cancel" }, async (service) => {
+      const { repo, w } = withEntry("t103-wave-cancel");
+      const before = full(repo);
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, BRANCH(w));
+      const from = service.runner.calls.length;
+      const response = await heldRun(service, r, rv.workbenchToken, isReflogRead, 1, cancelAfter(service, [isLockRead, isNameRead, isStashCheck, isIndexRead, isApplyStatus]), true);
+      expect(outcome(response)).toEqual(CANCELED);
+      expect(steps(service, from)).toEqual([]);
+      expect({ state: full(repo), lock: lockOf(repo) }).toEqual({ state: before, lock: false });
     }),
     TIMEOUT_MS,
   );

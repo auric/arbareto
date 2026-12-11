@@ -123,6 +123,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 ## Phase 7: WP5 — frontend (gated by T005)
 
 - [ ] T060 [P] [US1] Write failing DOM tests in `tests/contracts/bisect-bar.test.tsx`: each bar state of plan.md D6 with its texts, controls, and announcement; the range toggle; Select commit. Control mutation: show Good in the `result` state. Depends on T005.
+  - Note (2026-12-11): "the range toggle" is dropped by user decision 2026-12-11 (spec FR-021). The test checks that no state shows "Show bisect range only".
   - Open (2026-12-11): needs T005.
   - Update (2026-12-11, late batch): T005 is done. The other listed dependencies stay.
   - Dropped part (user decision 2026-12-11): the range toggle (spec FR-021).
@@ -166,7 +167,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 
 - T005 gates Phase 7. T010 to T012 gate the tests that cite them. Note (2026-12-11): T013 is dropped (spec FR-021); the old text was "T010 to T013".
 - Contracts (T021) come before every service task.
-- Phases 4 to 6 can run before T005.
+- Phases 4 to 6 can run before T005. Note (2026-12-11): moot. T005 is done.
 
 ## Requirement coverage
 

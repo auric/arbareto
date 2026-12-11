@@ -156,7 +156,7 @@ The bar is one row above the History list, under the History heading (it can wra
 
 ### D11 Texts
 
-ASD-STE100. Mockup review can change them.
+ASD-STE100. Mockup review can change them. Note (2026-12-11): closed. The user approved the mockup (U-6) and the six late texts, so these texts are final.
 
 - Menu: `ITEM_START_BAD` "Start bisect: mark as bad…", `ITEM_START_GOOD` "Start bisect: mark as good…", `ITEM_BAD` "Mark as bad", `ITEM_GOOD` "Mark as good", `ITEM_SKIP` "Skip this commit", `ITEM_STOP` "Stop bisect…".
 - Reasons: `bisect-active` "A bisect is already running.", `no-bisect` "No bisect is running.", `already-marked` "This commit already has a bisect mark.", `needs-both-marks` "Mark a good commit and a bad commit first.", `not-markable` "The bisect cannot take more marks. See the bisect bar.", `not-testing` "No commit is waiting for a test.", `unborn` "This branch has no commits.", `dirty-tree` (004 text). Note (analyze 2026-12-11): no single 004 `dirty-tree` text exists, so `dirty-tree` is one of the six open texts in "Texts with no wording". Note (2026-12-11, late batch): `dirty-tree` now has its own approved text, see "Approved texts (late batch)" below.

@@ -67,6 +67,8 @@
     "tests/contracts/admission.test.ts",
     "tests/contracts/b7-verdict.test.ts",
     "tests/contracts/bisect-contract.test.ts",
+    "tests/contracts/bisect-bar.test.tsx",
+    "tests/contracts/bisect-menu.test.tsx",
     "tests/contracts/blame-parser.test.ts",
     "tests/contracts/boot-view.test.tsx",
     "tests/contracts/branch-name.test.ts",

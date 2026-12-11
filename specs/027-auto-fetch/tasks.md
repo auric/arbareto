@@ -44,6 +44,7 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: needs the mockup work.
 - [ ] T005 User review of T004 and of plan.md "Product questions" P1 to P9. Record the answers in spec.md Clarifications and plan.md. Depends on T004.
   - Open 2026-12-11: needs the user review.
+  - Decided 2026-12-11: the user approved P1 to P9 and the spec.md Clarifications as recommended. Records: spec.md Clarifications, plan.md "Product questions" and "Budgets". The T004 mockup review stays open, so the mockup gate stays closed.
 
 ## Phase 2: Probes (research.md)
 

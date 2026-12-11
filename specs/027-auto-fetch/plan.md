@@ -115,7 +115,7 @@ Task T003 adds dated notes, and removes no earlier text: 003 FR-041 (background 
 
 ## Budgets
 
-Set before testing (constitution VII). Packaged runs on the reference host.
+Set before testing (constitution VII). Approved by the user 2026-12-11. Packaged runs on the reference host.
 
 | Measure | Budget |
 |---|---|
@@ -128,17 +128,17 @@ Set before testing (constitution VII). Packaged runs on the reference host.
 
 ## Product questions
 
-Each has a recommended answer. The orchestrator used it as the default.
+Each has a recommended answer. The orchestrator used it as the default. The user approved each recommended answer on 2026-12-11.
 
-- **P1** Global setting or per repository? Recommended: global, active repository only (spec Q4).
-- **P2** Default remote or all remotes by default? Recommended: Default remote (spec Q5).
-- **P3** Interval default and bounds? Recommended: 15 minutes, 5 to 1,440. No authoritative source exists.
-- **P4** Under PuTTY (plink), skip SSH remotes? Recommended: Yes, because Pageant can open a passphrase window (R5). Alternative: run them when the user turns on "Pageant has no encrypted keys", which the application cannot check.
-- **P5** Accept Git Credential Manager under an absolute path? Recommended: No for now. Later, accept the exact path of the GCM of the selected Git installation.
-- **P6** Pause on a metered connection, or ask? Recommended: pause, as Microsoft documents for background sync (R8).
-- **P7** If probe P5 shows lock files after a yield: keep the yield, or let the fetch finish when it has started its reference update? Git gives no phase signal, so the recommended answer is keep the yield and report Git's own result.
-- **P8** With Git's default `ssh`, an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation can still wait or open a window (contract gap). Accept this, or skip every SSH remote? Recommended: accept, and state it in the setting help. The 003 time limits end a wait.
-- **P9** Session trust approvals count, where the brief names stored approvals (research R2). Recommended: count them, as a user Fetch does.
+- **P1** Global setting or per repository? Recommended: global, active repository only (spec Q4). The user approved the recommended answer on 2026-12-11.
+- **P2** Default remote or all remotes by default? Recommended: Default remote (spec Q5). The user approved the recommended answer on 2026-12-11.
+- **P3** Interval default and bounds? Recommended: 15 minutes, 5 to 1,440. No authoritative source exists. The user approved the recommended answer on 2026-12-11.
+- **P4** Under PuTTY (plink), skip SSH remotes? Recommended: Yes, because Pageant can open a passphrase window (R5). Alternative: run them when the user turns on "Pageant has no encrypted keys", which the application cannot check. The user approved the recommended answer on 2026-12-11.
+- **P5** Accept Git Credential Manager under an absolute path? Recommended: No for now. Later, accept the exact path of the GCM of the selected Git installation. The user approved the recommended answer on 2026-12-11.
+- **P6** Pause on a metered connection, or ask? Recommended: pause, as Microsoft documents for background sync (R8). The user approved the recommended answer on 2026-12-11.
+- **P7** If probe P5 shows lock files after a yield: keep the yield, or let the fetch finish when it has started its reference update? Git gives no phase signal, so the recommended answer is keep the yield and report Git's own result. The user approved the recommended answer on 2026-12-11.
+- **P8** With Git's default `ssh`, an `ssh_config` `ProxyCommand`, a security-key touch, or an agent confirmation can still wait or open a window (contract gap). Accept this, or skip every SSH remote? Recommended: accept, and state it in the setting help. The 003 time limits end a wait. The user approved the recommended answer on 2026-12-11.
+- **P9** Session trust approvals count, where the brief names stored approvals (research R2). Recommended: count them, as a user Fetch does. The user approved the recommended answer on 2026-12-11.
 
 ## Mockup boards
 

@@ -133,6 +133,21 @@ Texts approved with the wording pack (user decision 2026-12-11, late batch, loca
 - Prune check failure, in the Prune dialog (approved 2026-12-11): "Arbareto cannot check <remote>. No branch is deleted. Select Details for the Git output." The user chose this own text, not the 003 code and reason line.
 - Prune check cancelled, in the Prune dialog (approved 2026-12-11): "The check stopped. No branch is deleted."
 
+Texts approved with text pack 3 (approved 2026-12-12, local scratch text pack 3, section 1):
+
+- `invalid-url` refusal (approved 2026-12-12): an empty sent URL gives "Enter a URL.". Any other sent URL gives "The URL has a control character." The service gives `invalid-url` only for an empty URL or a URL with NUL, CR, or LF.
+- `limit` refusal (approved 2026-12-12): "This repository has more than 256 remotes. Change them in a terminal."
+- Default push mark of a scope other than local (approved 2026-12-12): "Default push remote (system)", "Default push remote (global)", "Default push remote (worktree)", "Default push remote (command line)", "Default push remote (submodule)", "Default push remote (unknown scope)". The local scope keeps "Default push remote".
+- Group menu name (approved 2026-12-12): "Actions for Remotes" stays.
+- Row menu item (approved 2026-12-12): "Change key file…" stays.
+- Read-only reasons by the contract field `editable.source` (approved 2026-12-12). The row and the `remote-outside-repository-config` refusal carry `source`. No raw reason code shows:
+  - `global`, `system`, `worktree`: "Defined in the <scope> Git configuration. Arbareto changes only this repository's configuration."
+  - `include`: "Defined in an included file. Arbareto changes only this repository's configuration."
+  - `other` (command line or unknown scope): "Defined outside this repository's configuration. Change it in a terminal."
+  - `legacy-remote`: "Defined in a legacy remotes file. Change it in a terminal." The refusal shows it also when the row is gone.
+- `editable.source` (main-session technical decision 2026-12-12): the service takes it only from the `-z` parse of `git config list --show-scope --show-origin`. It uses the first `remote.<name>.*` entry, in Git order, that is not in the repository configuration file. Scope `local` gives `include`. Scope `global`, `system`, or `worktree` gives that scope when the `git config list --no-includes --show-scope --show-origin -z` listing holds the same scope and origin, else `include`. That listing has every file of each scope itself, both global files included, and no included file (probe on Git 2.56). Other scopes give `other`. The URL never decides it.
+- Busy mark on a remote row (user decision 2026-12-12): the row spinner stays as the 001 plan.md "Motion" sixth part. Under `prefers-reduced-motion: reduce` it is a static mark. Forced colors keep it through `currentColor`. The visible text "Changing <name>…" stays. This replaces the text pack proposal of a static mark only.
+
 Wording open (2026-12-11): the mockup marks these texts but draws no wording. The approval cannot cover them. They need wording and approval before the frontend tasks that show them are ticked: the busy reason and the read error heading for T019 and T020, the other five for T021 and T022. Approved (2026-12-11, late batch): the user approved the wording of all seven texts. "Texts approved with the wording pack" above holds each text. No text of this list stays open:
 
 - The busy reason while another Arbareto operation runs. The board asks whether the 001 busy text applies. → approved 2026-12-11 (late batch), see "Texts approved with the wording pack".

@@ -8,7 +8,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, rmSync } from "node:fs";
 import { printOrigin } from "../origin";
-import { exitReason, matchesDestination, overlaps, refspecDestination, urlRefusal } from "../../src/git-service/remotes";
+import { exitReason, matchesDestination, overlaps, readOnlyOf, refspecDestination, urlRefusal, type RemotesState } from "../../src/git-service/remotes";
+import { parseConfigListing } from "../../src/git-service/trust";
 import { useFixtureRoot } from "./fixture-root";
 import { describeGit } from "./git-binary";
 import { gitOut, gitRun, type GitHost } from "./remote-fixtures";
@@ -46,7 +47,7 @@ const head = (f: Fixture) => gitOut(f.h, f.repo, ["rev-parse", "HEAD"]).trim();
 const state = (f: Fixture) => ({ config: config(f), refs: refs(f) });
 
 type View = { rows: Row[]; overBound: { count: number } | null; rewriteRules: number; pushDefaultMultiple: string[]; legacyNames: string[] };
-type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean; helper: string | null; scope: string }[]; pushUrls: { text: string; scope: string }[]; trackingCount: number; tracking: { prefix: string } | { refused: string }; pushDefault: { scope: string; effective: boolean }[]; editable: true | { reason: string }; renameBlocked: string | null; token: string };
+type Row = { name: string; fetchUrls: { text: string; hasUserInfo: boolean; helper: string | null; scope: string }[]; pushUrls: { text: string; scope: string }[]; trackingCount: number; tracking: { prefix: string } | { refused: string }; pushDefault: { scope: string; effective: boolean }[]; editable: true | { reason: string; source?: string }; renameBlocked: string | null; token: string };
 
 async function generation(service: Service, r: RegistrationResult): Promise<number> {
   return (await service.readWorkspace(r.repositoryId)).result!.generation;
@@ -99,6 +100,23 @@ describe("refspec and URL rules (research.md R1, R2, R5)", () => {
     expect([overlaps(["a"], "a/b"), overlaps(["x/y"], "x"), overlaps(["a"], "ab"), overlaps(["a"], "a/b", "a")]).toEqual([true, true, false, false]);
   });
 
+  // Text pack 3 `editable.source` for the scopes that the real-repository case cannot build: the fixture sets GIT_CONFIG_NOSYSTEM=1, and the service gets no `-c`.
+  test("editable.source: a system file entry gives system, a system include gives include, the command scope gives other", () => {
+    const listing = (records: [string, string, string][]) => parseConfigListing(new TextEncoder().encode(records.map((r) => r.join("\0") + "\0").join("")), false)!;
+    const entries = listing([
+      ["system", "file:sys.gitconfig", "remote.s.url\nhttps://example.invalid/s.git"],
+      ["system", "file:sys-inc.gitconfig", "remote.si.url\nhttps://example.invalid/si.git"],
+      ["command", "command line:", "remote.c.url\nhttps://example.invalid/c.git"],
+    ]);
+    const s: RemotesState = { entries, localFile: [], scopeFiles: listing([["system", "file:sys.gitconfig", "include.path\nsys-inc.gitconfig"]]), names: ["s", "si", "c"], refs: [] };
+    expect(["s", "si", "c"].map((n) => readOnlyOf(s, n))).toEqual([
+      { reason: "remote-outside-repository-config", source: "system" },
+      { reason: "remote-outside-repository-config", source: "include" },
+      { reason: "remote-outside-repository-config", source: "other" },
+    ]);
+    expect(readOnlyOf({ ...s, names: ["x"] }, "x")).toEqual({ reason: "legacy-remote" });
+  });
+
   test("the documented exit codes map, and other codes give none (spec FR-010)", () => {
     expect([exitReason({ kind: "remove" }, 2), exitReason({ kind: "add", name: "x", url: "u" }, 3), exitReason({ kind: "clear-push-url" }, 5)]).toEqual(["remote-missing", "remote-exists", "stale-remote"]);
     expect([exitReason({ kind: "remove" }, 128), exitReason({ kind: "clear-push-url" }, 2), exitReason({ kind: "push-default", value: false }, 1)]).toEqual([null, null, null]);
@@ -143,7 +161,7 @@ describeGit("listRemotes (T007)", () => {
       expect(rowOf(v, "hg").fetchUrls).toEqual([{ text: "", hasUserInfo: false, helper: "hg", scope: "local" }]);
       expect(rowOf(v, "-dash").editable).toBe(true);
       expect(rowOf(v, "a.b").editable).toBe(true);
-      expect(rowOf(v, "glob").editable).toEqual({ reason: "remote-outside-repository-config" });
+      expect(rowOf(v, "glob").editable).toEqual({ reason: "remote-outside-repository-config", source: "global" });
       // Probe on Git 2.56: `git remote` lists no `.git/remotes` file. Git reads such a file only on a lookup by name (research.md R8).
       expect(names).not.toContain("legacy");
       expect(v.legacyNames).toEqual([]);
@@ -185,9 +203,38 @@ describeGit("listRemotes (T007)", () => {
     await withSync("t007-include", async (service) => {
       const v = await list(service, await register(service, f.repo));
       expect(rowOf(v, "inc").fetchUrls.map((u) => u.scope)).toEqual(["local"]);
-      expect(rowOf(v, "inc").editable).toEqual({ reason: "remote-outside-repository-config" });
+      expect(rowOf(v, "inc").editable).toEqual({ reason: "remote-outside-repository-config", source: "include" });
       expect(rowOf(v, "own").editable).toBe(true);
     });
+  }, TIMEOUT_MS);
+
+  // Text pack 3 (approved 2026-12-12) `editable.source`. Oracle: `git config list --show-scope --show-origin` on the same files.
+  caseTest("T007", "editable.source: global file, a file that the global file includes, worktree file; the refusal carries the source", SHELL, async () => {
+    const f = fixture("t007-source");
+    const global = f.h.read(f.h.globalConfig)?.toString("utf8") ?? "";
+    f.h.write(`${f.h.root}/included.gitconfig`, '[remote "ginc"]\n\turl = https://example.invalid/ginc.git\n');
+    f.h.write(f.h.globalConfig, `${global}[remote "glob"]\n\turl = https://example.invalid/glob.git\n[include]\n\tpath = ${f.h.root}/included.gitconfig\n`);
+    git(f, ["config", "extensions.worktreeConfig", "true"]);
+    git(f, ["config", "--worktree", "remote.wt.url", "https://example.invalid/wt.git"]);
+    // `split` keeps its URL in the repository file and its fetch key in the worktree file: the URL scope is not the reason scope.
+    git(f, ["remote", "add", "--", "split", "https://example.invalid/split.git"]);
+    git(f, ["config", "--worktree", "remote.split.pushurl", "https://example.invalid/split-push.git"]);
+    // No system case: the harness sets GIT_CONFIG_NOSYSTEM=1, so Git reads no system file.
+    console.log("skip: editable.source system (GIT_CONFIG_NOSYSTEM=1 in the fixture environment)");
+    await withSync("t007-source", async (service) => {
+      const r = await register(service, f.repo);
+      const v = await list(service, r);
+      const scopes = gitOut(f.h, f.repo, ["config", "list", "--show-scope", "--show-origin", "-z"]).split("\0");
+      expect(scopes).toContain("worktree");
+      expect(rowOf(v, "glob").editable).toEqual({ reason: "remote-outside-repository-config", source: "global" });
+      expect(rowOf(v, "ginc").fetchUrls.map((u) => u.scope)).toEqual(["global"]);
+      expect(rowOf(v, "ginc").editable).toEqual({ reason: "remote-outside-repository-config", source: "include" });
+      expect(rowOf(v, "wt").editable).toEqual({ reason: "remote-outside-repository-config", source: "worktree" });
+      expect(rowOf(v, "split").fetchUrls.map((u) => u.scope)).toEqual(["local"]);
+      expect(rowOf(v, "split").editable).toEqual({ reason: "remote-outside-repository-config", source: "worktree" });
+      const refused = await review(service, r, { action: "remote-change", remote: "ginc", token: rowOf(v, "ginc").token, change: { kind: "set-url", url: "https://example.invalid/x.git" } });
+      expect({ ...refusal(refused), source: (refused.result as { source?: string } | undefined)?.source }).toEqual({ ...unavailable("remote-outside-repository-config"), source: "include" });
+    }).finally(() => f.h.write(f.h.globalConfig, global));
   }, TIMEOUT_MS);
 
   caseTest("T007", "data-model §2: above 256 remotes the view gives the count and no rows", SHELL, async () => {

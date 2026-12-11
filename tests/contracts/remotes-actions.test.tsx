@@ -70,16 +70,36 @@ describe("Add form (FR-007, FR-011, FR-012)", () => {
     ["WORKBENCH_UNAVAILABLE", { reason: "remote-name-overlap" }, "origin/app", "This name overlaps the remote origin. Git cannot keep their remote-tracking branches apart."],
     ["WORKBENCH_UNAVAILABLE", { reason: "invalid-remote-name" }, "bad..name", "Git does not accept this name for a remote."],
     ["OPERATION_IN_PROGRESS", undefined, "backup", "Wait for the merge, rebase, cherry-pick, or revert to end."],
+    // 022 plan.md "Texts approved with text pack 3". No row exists for `backup`.
+    ["WORKBENCH_UNAVAILABLE", { reason: "limit" }, "backup", "This repository has more than 256 remotes. Change them in a terminal."],
+    ["WORKBENCH_UNAVAILABLE", { reason: "remote-outside-repository-config", source: "system" }, "backup", "Defined in the system Git configuration. Arbareto changes only this repository's configuration."],
+    ["WORKBENCH_UNAVAILABLE", { reason: "remote-outside-repository-config", source: "include" }, "backup", "Defined in an included file. Arbareto changes only this repository's configuration."],
+    ["WORKBENCH_UNAVAILABLE", { reason: "remote-outside-repository-config", source: "other" }, "backup", "Defined outside this repository's configuration. Change it in a terminal."],
+    ["WORKBENCH_UNAVAILABLE", { reason: "legacy-remote" }, "backup", "Defined in a legacy remotes file. Change it in a terminal."],
   ];
   for (const [code, result, name, expected] of REFUSALS) {
-    test(`the refusal ${code} ${String(result?.reason ?? "")} shows "${expected}" in the form`, async () => {
+    test(`the refusal ${code} ${String(result?.reason ?? "")} ${String(result?.source ?? "")} shows "${expected}" in the form`, async () => {
       const double = createRemotesDouble(THREE());
       await mountPage(RemotesPage, double);
       await answer(await submitAdd(double, name, "https://git.example.invalid/b.git"), refused(code, result));
-      expect(text(page().querySelector('[data-slot="remote-form"]')!)).toContain(expected);
+      const form = text(page().querySelector('[data-slot="remote-form"]')!);
+      expect(form).toContain(expected);
+      expect(form).not.toContain(code);
+      if (result !== undefined) expect(form).not.toContain(String(result.reason));
       expect(double.of("runWorkbench")).toEqual([]);
     });
   }
+});
+
+// The contract `RemoteUrl` refuses a control character before a request, so a sent URL here has none. `invalid-url` then has no exact cause and keeps the code form.
+test("an invalid-url refusal of a URL without a control character shows the code form, not a guessed text", async () => {
+  const double = createRemotesDouble(THREE());
+  await mountPage(RemotesPage, double);
+  await answer(await submitAdd(double, "backup", "https://git.example.invalid/b.git"), refused("WORKBENCH_UNAVAILABLE", { reason: "invalid-url" }));
+  const form = text(page().querySelector('[data-slot="remote-form"]')!);
+  expect(form).not.toContain("The URL has a control character.");
+  expect(form).not.toContain("Enter a URL.");
+  expect(form).toContain("invalid-url");
 });
 
 async function submitAddFromOpen(double: RemotesDouble, name: string, value: string) {
@@ -158,6 +178,17 @@ describe("URL forms (FR-007, FR-009 to FR-011)", () => {
     expect(fake.option("origin").getAttribute("aria-busy")).toBe("true");
     expect(text(fake.option("origin"))).toContain("Changing origin…");
     expect(fake.option("mirror").getAttribute("aria-busy")).toBeNull();
+    // 001 plan.md "Motion" part 6 (2026-12-12): the mark spins only under `motion-safe`, so reduced motion shows it still. Its stroke follows forced colors.
+    const marks = [...fake.option("origin").querySelectorAll('[data-slot="busy-mark"]')];
+    expect(marks.length).toBe(1);
+    const classes = marks[0]!.getAttribute("class")!.split(/\s+/);
+    expect(classes).toContain("motion-safe:animate-spin");
+    expect(classes).not.toContain("animate-spin");
+    expect(marks[0]!.getAttribute("aria-hidden")).toBe("true");
+    const strokes = [...marks[0]!.querySelectorAll("[stroke]")].map((e) => e.getAttribute("stroke"));
+    expect(strokes.length).toBeGreaterThan(0);
+    expect(new Set(strokes)).toEqual(new Set(["currentColor"]));
+    expect(fake.option("mirror").querySelector('[data-slot="busy-mark"]')).toBeNull();
     await answer(double.pending("runWorkbench"), { requestId: "r", state: "failed", code: "GIT_FAILED", result: { action: "remote-change", view: THREE(), outputTail: "error: sample" } });
     expect(fake.option("origin").getAttribute("aria-busy")).toBeNull();
     expect(text(under("origin"))).toContain("Git could not change the remote. Git output:");

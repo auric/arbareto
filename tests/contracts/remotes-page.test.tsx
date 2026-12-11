@@ -58,6 +58,27 @@ describe("rows and texts (FR-002 to FR-006, FR-023)", () => {
     expect(text(option("legacy"))).toContain("Defined in a legacy remotes file. Change it in a terminal.");
   });
 
+  // Text pack 3 (approved 2026-12-12): the reason follows `editable.source`, never a URL scope, and no raw code shows.
+  test("each editable.source shows its read-only reason; a URL scope does not change it", async () => {
+    const outside = (name: string, source: string) => remote(name, { fetchUrls: [url(`https://git.example.invalid/${name}.git`, { scope: "global" })], editable: { reason: "remote-outside-repository-config", source } });
+    await mountPage(RemotesPage, createRemotesDouble(view([outside("g", "global"), outside("s", "system"), outside("w", "worktree"), outside("i", "include"), outside("o", "other")])));
+    const keep = "Arbareto changes only this repository's configuration.";
+    expect(text(option("g"))).toContain(`Defined in the global Git configuration. ${keep}`);
+    expect(text(option("s"))).toContain(`Defined in the system Git configuration. ${keep}`);
+    expect(text(option("w"))).toContain(`Defined in the worktree Git configuration. ${keep}`);
+    expect(text(option("i"))).toContain(`Defined in an included file. ${keep}`);
+    expect(text(option("o"))).toContain("Defined outside this repository's configuration. Change it in a terminal.");
+    expect(text(page())).not.toContain("remote-outside-repository-config");
+  });
+
+  test("a default push remote of another scope shows the scope name (text pack 3)", async () => {
+    const scopes = ["system", "global", "worktree", "command", "submodule", "unknown"] as const;
+    const o = remote("origin", { pushDefault: scopes.map((scope, i) => ({ scope, effective: i === scopes.length - 1 })) });
+    await mountPage(RemotesPage, createRemotesDouble(view([o])));
+    const marks = [...option("origin").querySelectorAll('[data-slot="push-default"]')].map((e) => text(e));
+    expect(marks).toEqual(["system", "global", "worktree", "command line", "submodule", "unknown scope"].map((s) => `Default push remote (${s})`));
+  });
+
   test("a remote name with a slash shows whole in one row (D11)", async () => {
     await mountPage(RemotesPage, createRemotesDouble(view([remote("team/fork")])));
     expect(text(option("team/fork").querySelector('[data-slot="remote-name"]')!)).toBe("team/fork");

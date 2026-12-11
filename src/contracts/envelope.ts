@@ -15,6 +15,7 @@ import {
   PUSH_REJECTED_REASONS,
   PUTTY_PROGRAMS,
   PUTTY_UNAVAILABLE_REASONS,
+  REMOTE_SOURCES,
   REVERT_FILE_REASONS,
   SEARCH_UNSUPPORTED_REASONS,
   STALE_REVIEW_REASONS,
@@ -2128,6 +2129,8 @@ export const ReviewWorkbenchResult = z
         files: z.array(RevertRefusedFile).min(1).max(DELETE_CONFIRMATION_PATHS).optional(),
         // Feature 010 plan.md D5 read 5: a merge without a mainline names its parents, so the popover shows the choice.
         parents: z.array(CommitParent).min(2).max(HISTORY_PARENTS_PER_COMMIT).optional(),
+        // Feature 022 `editable.source` (022 plan.md "Texts approved with text pack 3").
+        source: z.enum(REMOTE_SOURCES).optional(),
       })
       .refine(
         (r) =>
@@ -2143,7 +2146,8 @@ export const ReviewWorkbenchResult = z
           (r.path === undefined || r.reason === undefined) &&
           (r.trustGate === undefined || Object.keys(r).length === 1) &&
           (r.names === undefined || (r.reason !== undefined && SIDE_REFUSALS.includes(r.reason))) &&
-          (r.parents !== undefined) === (r.reason === "mainline-needed"),
+          (r.parents !== undefined) === (r.reason === "mainline-needed") &&
+          (r.source !== undefined) === (r.reason === "remote-outside-repository-config"),
       )
       .meta({ title: "WorkbenchRefused" }),
   ])
@@ -2262,7 +2266,12 @@ const RemoteRow = z
       z.strictObject({ refused: z.enum(["custom-destination", "shared-destination"]) }).meta({ title: "RemoteTrackingRefused" }),
     ]),
     pushDefault: z.array(z.strictObject({ scope: ConfigScope, effective: z.boolean() }).meta({ title: "RemotePushDefault" })),
-    editable: z.union([z.literal(true), z.strictObject({ reason: z.enum(["remote-outside-repository-config", "legacy-remote"]) }).meta({ title: "RemoteReadOnly" })]),
+    // `source` comes only from the `--show-scope --show-origin` listing of the first `remote.<name>.*` entry outside the repository configuration file (022 plan.md "Texts approved with text pack 3").
+    editable: z.union([
+      z.literal(true),
+      z.strictObject({ reason: z.literal("remote-outside-repository-config"), source: z.enum(REMOTE_SOURCES) }).meta({ title: "RemoteReadOnly" }),
+      z.strictObject({ reason: z.literal("legacy-remote") }).meta({ title: "RemoteLegacy" }),
+    ]),
     renameBlocked: z.literal("custom-fetch-refspec").nullable(),
     token: Fingerprint,
   })

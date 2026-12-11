@@ -188,17 +188,39 @@
                 "properties": {
                   "reason": {
                     "type": "string",
+                    "const": "remote-outside-repository-config"
+                  },
+                  "source": {
+                    "type": "string",
                     "enum": [
-                      "remote-outside-repository-config",
-                      "legacy-remote"
+                      "global",
+                      "system",
+                      "worktree",
+                      "include",
+                      "other"
                     ]
+                  }
+                },
+                "required": [
+                  "reason",
+                  "source"
+                ],
+                "additionalProperties": false,
+                "title": "RemoteReadOnly"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "const": "legacy-remote"
                   }
                 },
                 "required": [
                   "reason"
                 ],
                 "additionalProperties": false,
-                "title": "RemoteReadOnly"
+                "title": "RemoteLegacy"
               }
             ]
           },

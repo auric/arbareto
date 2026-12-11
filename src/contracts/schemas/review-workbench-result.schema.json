@@ -3991,6 +3991,16 @@
             "additionalProperties": false,
             "title": "CommitParent"
           }
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "global",
+            "system",
+            "worktree",
+            "include",
+            "other"
+          ]
         }
       },
       "additionalProperties": false,

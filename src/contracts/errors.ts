@@ -179,6 +179,9 @@ export const REMOTE_REASONS = [
   "prune-too-many",
 ] as const;
 export type RemoteReason = (typeof REMOTE_REASONS)[number];
+// Feature 022 `editable.source` of `remote-outside-repository-config` (022 plan.md "Texts approved with text pack 3"). `include`: the origin file is not a file of its scope itself. `other`: the command or unknown scope.
+export const REMOTE_SOURCES = ["global", "system", "worktree", "include", "other"] as const;
+export type RemoteSource = (typeof REMOTE_SOURCES)[number];
 
 // Feature 004 contract Δ9: the reasons of the new codes.
 export const WORKBENCH_UNAVAILABLE_REASONS = [

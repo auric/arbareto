@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, MAX_REMOTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, TRUST_INPUT_BYTES } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
 import { redactUrlUserInfo } from "../contracts/submodules";
-import type { ErrorCode } from "../contracts/errors";
+import type { ErrorCode, RemoteSource } from "../contracts/errors";
 import { isRefName } from "./commands";
 import { createCollector, RunnerRefusal } from "./git-runner";
 import { stepOf, type Fact, type ObserveContext } from "./hunk-publish";
@@ -22,6 +22,7 @@ import { locate } from "./worktrees";
 const L = "--no-lazy-fetch";
 const read = (...args: string[]): string[] => [L, "--no-optional-locks", ...args];
 const LF = 0x0a;
+const OWN_SCOPES: readonly string[] = ["global", "system", "worktree"];
 
 // An argv item cannot hold NUL. The payload schema and the list membership are the callers' checks.
 function item(value: string): string {
@@ -34,6 +35,9 @@ function item(value: string): string {
 export const configListArgs = (): string[] => read("config", "list", "--show-scope", "--show-origin", "-z");
 // 004 plan.md D11: the entries of the repository configuration file itself, without included files.
 export const localFileArgs = (): string[] => read("config", "list", "--local", "--no-includes", "--show-scope", "--show-origin", "-z");
+// The entries of the files of each scope itself, without included files. `editable.source` compares each origin with them.
+// Probe on Git 2.56: `--global --no-includes` lists only one global file and `--worktree` prints scope `local`, so no scope option is given.
+export const scopeFileArgs = (): string[] => read("config", "list", "--no-includes", "--show-scope", "--show-origin", "-z");
 export const remoteNamesArgs = (): string[] => read("remote");
 export const trackingRefsArgs = (): string[] => read("for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/remotes/");
 // remote.c `valid_remote_name` checks this string with `check_refname_format` (research.md R2).
@@ -132,6 +136,8 @@ export interface RemotesState {
   entries: ConfigEntry[];
   // The `--local --no-includes` entries. They decide which entries come from the repository configuration file (spec FR-004).
   localFile: ConfigEntry[];
+  // The `scopeFileArgs` entries. Read only when a `remote.<name>.*` entry has scope global, system, or worktree, else empty.
+  scopeFiles: ConfigEntry[];
   // `git remote` order.
   names: string[];
   refs: TrackingRef[];
@@ -193,6 +199,10 @@ export async function readState(ctx: ObserveContext): Promise<Fact<RemotesState>
   // Git exits 1 for `--local` when the repository configuration file holds no entry (git-config(1) "EXIT STATUS" does not name it), so an empty file gives no listing.
   const localFile = entries.value.some((e) => e.scope === "local") ? await configRead(ctx, localFileArgs()) : { value: [] };
   if (!("value" in localFile)) return localFile;
+  // Such an entry, or the `include.path` entry that reaches it, is in a file of its scope itself, so the listing is not empty.
+  const needed = entries.value.some((e) => OWN_SCOPES.includes(e.scope) && partsOf(e)?.section === "remote" && partsOf(e)?.subsection !== null);
+  const scopeFiles = needed ? await configRead(ctx, scopeFileArgs()) : { value: [] };
+  if (!("value" in scopeFiles)) return scopeFiles;
   const namesOut = await readBytes(ctx, remoteNamesArgs(), TRUST_INPUT_BYTES);
   if (!("value" in namesOut)) return namesOut;
   const names = parseNames(namesOut.value);
@@ -201,7 +211,7 @@ export async function readState(ctx: ObserveContext): Promise<Fact<RemotesState>
   if (!("value" in refsOut)) return refsOut;
   const refs = parseTrackingRefs(refsOut.value);
   if (refs === null) return { code: "MALFORMED_GIT_OUTPUT" };
-  return { value: { entries: entries.value, localFile: localFile.value, names, refs } };
+  return { value: { entries: entries.value, localFile: localFile.value, scopeFiles: scopeFiles.value, names, refs } };
 }
 
 // ---- Facts of one remote ----
@@ -299,12 +309,20 @@ export function refsToken(s: RemotesState, name: string): string {
   return digest(s.refs.filter((r) => destinations.some((d) => matchesDestination(d, r.ref))).flatMap((r) => [r.ref, r.oid, r.symref]));
 }
 
-export type ReadOnlyReason = "remote-outside-repository-config" | "legacy-remote";
+export type ReadOnly = { reason: "remote-outside-repository-config"; source: RemoteSource } | { reason: "legacy-remote" };
 
-export function readOnlyOf(s: RemotesState, name: string): ReadOnlyReason | null {
+// 022 plan.md "Texts approved with text pack 3" `editable.source`, from the scope and the origin of the first entry outside the repository configuration file, in Git order.
+function sourceOf(s: RemotesState, e: ConfigEntry): RemoteSource {
+  if (e.scope === "local") return "include";
+  if (e.scope !== "global" && e.scope !== "system" && e.scope !== "worktree") return "other";
+  return s.scopeFiles.some((f) => f.scope === e.scope && sameBytes(f.originBytes, e.originBytes)) ? e.scope : "include";
+}
+
+export function readOnlyOf(s: RemotesState, name: string): ReadOnly | null {
   const own = entriesOf(s, name);
-  if (own.length === 0) return "legacy-remote";
-  return own.every((e) => inLocalFile(s, e)) ? null : "remote-outside-repository-config";
+  if (own.length === 0) return { reason: "legacy-remote" };
+  const outside = own.find((e) => !inLocalFile(s, e));
+  return outside === undefined ? null : { reason: "remote-outside-repository-config", source: sourceOf(s, outside) };
 }
 
 // builtin/remote.c `mv`: Git rewrites a fetch value only when it holds `:refs/remotes/<old>/` (research.md R3).
@@ -338,7 +356,7 @@ export function viewOf(s: RemotesState) {
       .filter((e) => variableOf(e) === variable)
       .map((e) => ({ ...shownUrl(e.value ?? ""), scope: e.scope }));
   const rows = s.names.map((name) => {
-    const reason = readOnlyOf(s, name);
+    const readOnly = readOnlyOf(s, name);
     return {
       name,
       fetchUrls: urls(name, "url"),
@@ -346,7 +364,7 @@ export function viewOf(s: RemotesState) {
       trackingCount: trackingOf(s, name).length,
       tracking: trackingMapOf(s, name),
       pushDefault: all.filter((e) => e.value === name).map((e) => ({ scope: e.scope, effective: e === last })),
-      editable: reason === null ? (true as const) : { reason },
+      editable: readOnly ?? (true as const),
       renameBlocked: renameBlocked(s, name) ? ("custom-fetch-refspec" as const) : null,
       token: configToken(s, name),
     };
@@ -404,8 +422,8 @@ export async function observeChange(ctx: ObserveContext, p: ChangePayload): Prom
   } else {
     if (!s.names.includes(target)) return unavailable("remote-missing");
     if (p.token !== configToken(s, target)) return stale();
-    const reason = readOnlyOf(s, target);
-    if (reason !== null) return unavailable(reason);
+    const readOnly = readOnlyOf(s, target);
+    if (readOnly !== null) return unavailable(readOnly.reason, readOnly.reason === "legacy-remote" ? {} : { source: readOnly.source });
     const own = entriesOf(s, target);
     if (c.kind === "set-url" && own.filter((e) => variableOf(e) === "url").length > 1) return unavailable("multiple-values");
     if ((c.kind === "set-push-url" || c.kind === "clear-push-url") && own.filter((e) => variableOf(e) === "pushurl").length > 1) return unavailable("multiple-values");

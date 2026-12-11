@@ -6,6 +6,8 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { z } from "zod";
 import type { RemotesView } from "../../contracts/envelope";
+import { REMOTE_SOURCES, type RemoteSource } from "../../contracts/errors";
+import type { ConfigScope } from "../../contracts/operations";
 import { OutputTail, useCopy } from "../app/RepositoryStates";
 import type { BridgeResponse, createBridge } from "../bridge";
 import { refusalText as fallbackText } from "../branches/texts";
@@ -38,6 +40,8 @@ const T = {
   pushSame: "Push: same as fetch",
   pushDefault: "Default push remote",
   pushDefaultIn: (scope: string) => `Default push remote (${scope})`,
+  // 022 plan.md "Texts approved with text pack 3": the 004 Git settings scope names in lower case.
+  scopeMark: { system: "system", global: "global", worktree: "worktree", command: "command line", submodule: "submodule", unknown: "unknown scope" } satisfies Record<Exclude<ConfigScope, "local">, string>,
   tracking: (n: number) => `${count(n)} remote-tracking branches`,
   keyFile: "Key file:",
   noKeyFile: "No key file",
@@ -45,6 +49,8 @@ const T = {
   helper: (helper: string) => `Git runs the program git-remote-${helper} for this remote.`,
   rewrite: (n: number) => `${count(n)} URL rewrite rules exist. Git can use another URL than the URL shown.`,
   outside: (scope: string) => `Defined in the ${scope} Git configuration. Arbareto changes only this repository's configuration.`,
+  included: "Defined in an included file. Arbareto changes only this repository's configuration.",
+  outsideOther: "Defined outside this repository's configuration. Change it in a terminal.",
   legacy: "Defined in a legacy remotes file. Change it in a terminal.",
   multiple: "This key has several values. Change it in a terminal.",
   overBound: (n: number) => `This repository has ${count(n)} remotes. Arbareto shows and changes up to 256.`,
@@ -78,6 +84,8 @@ const T = {
   overlap: (name: string) => `This name overlaps the remote ${name}. Git cannot keep their remote-tracking branches apart.`,
   badName: "Git does not accept this name for a remote.",
   enterUrl: "Enter a URL.",
+  urlControl: "The URL has a control character.",
+  limit: "This repository has more than 256 remotes. Change them in a terminal.",
   password: "Remove the password from the URL. Arbareto does not store passwords in Git configuration.",
   stale: "The remote changed outside Arbareto. Review the new values.",
   missing: "This remote no longer exists.",
@@ -147,20 +155,21 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-/** The read-only reason of a row (FR-004). Null when the view does not name the scope: the caller then shows the reason code. */
-export function readOnlyText(row: Row): string | null {
-  if (row.editable === true) return null;
-  if (row.editable.reason === "legacy-remote") return T.legacy;
-  // Plan.md approves the reason text for these scopes only. `RemoteRow` names no reason scope, so a URL scope is the only fact.
-  const scope = [...row.fetchUrls, ...row.pushUrls].find((u) => u.scope === "global" || u.scope === "system" || u.scope === "worktree")?.scope;
-  return scope === undefined ? row.editable.reason : T.outside(scope);
+type ReadOnly = Exclude<Row["editable"], true>;
+/** The read-only reason (FR-004) from the contract `editable.source` (022 plan.md "Texts approved with text pack 3"). */
+function readOnlyReason(editable: ReadOnly): string {
+  if (editable.reason === "legacy-remote") return T.legacy;
+  if (editable.source === "include") return T.included;
+  if (editable.source === "other") return T.outsideOther;
+  return T.outside(editable.source);
 }
+export const readOnlyText = (row: Row): string | null => (row.editable === true ? null : readOnlyReason(row.editable));
 
 /** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. `except` is the remote that a rename changes (service `overlaps`). */
 const overlapOf = (names: readonly string[], name: string, except: string | undefined) => names.find((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`))) ?? null;
 
-/** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. */
-function refusalOf(response: BridgeResponse, names: readonly string[], name: string, row: Row | null): string {
+/** The approved text of a `remote-change` refusal (plan.md "Refusals"), or the 004 code form. `url` is the URL that the request sent. */
+function refusalOf(response: BridgeResponse, names: readonly string[], name: string, row: Row | null, url?: string): string {
   const reason = reasonOf(response);
   if (response.code === "OPERATION_IN_PROGRESS") return T.inProgress;
   if (response.code === "STALE_REVIEW" && reason === "stale-remote") return T.stale;
@@ -173,7 +182,13 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
     if (reason === "credentials-in-url") return T.password;
     if (reason === "multiple-values") return T.multiple;
     if (reason === "custom-fetch-refspec") return T.renameBlocked;
-    if ((reason === "remote-outside-repository-config" || reason === "legacy-remote") && row !== null) return readOnlyText(row) ?? reason;
+    if (reason === "limit") return T.limit;
+    // The service gives `invalid-url` only for an empty URL or a URL with NUL, CR, or LF (`urlRefusal`).
+    if (reason === "invalid-url" && url === "") return T.enterUrl;
+    if (reason === "invalid-url" && url !== undefined && /[\0\r\n]/.test(url)) return T.urlControl;
+    if (reason === "legacy-remote") return T.legacy;
+    const source = resultOf(response).source;
+    if (reason === "remote-outside-repository-config" && REMOTE_SOURCES.includes(source as RemoteSource)) return readOnlyReason({ reason, source: source as RemoteSource });
   }
   return fallbackText(response, "");
 }
@@ -297,7 +312,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       const token = tokenOf(reviewed);
       if (token === null) {
         if (reasonOf(reviewed) === "stale-remote") load();
-        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.remote), output: null });
+        return setForm({ ...f, refusal: refusalOf(reviewed, names, f.name, f.remote, f.kind === "rename" ? undefined : f.url), output: null });
       }
       setForm(null);
       const subject = f.kind === "add" ? f.name : f.remote!.name;
@@ -396,7 +411,7 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   type Action = { label: string; icon?: IconSvgElement; reason: string | null; danger?: boolean; start(anchor: HTMLElement | null): void };
   function actionsOf(r: Row): Record<"changeUrl" | "setPushUrl" | "clearPushUrl" | "pushDefault" | "rename" | "prune" | "remove", Action> {
     const running = operationRunning ? RUNNING_REASON : null;
-    const config = running ?? readOnlyText(r) ?? (r.editable === true ? null : r.editable.reason);
+    const config = running ?? readOnlyText(r);
     const stop = usesPushDefault(r);
     return {
       changeUrl: { label: T.changeUrl, icon: PencilEdit01Icon, reason: config, start: () => openForm("set-url", r) },
@@ -646,8 +661,9 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
 }
 
 // `keyFile` undefined: no key file line (WSL). Null: "No key file".
-/** Plan.md "Motion" under reduced motion: the icon stays still. */
-const Spinner = () => <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0 motion-safe:animate-spin" />;
+// 001 plan.md "Motion" part 6 (user decision 2026-12-12). It spins only under `prefers-reduced-motion: no-preference`; else it is a static mark.
+// The stroke is `currentColor`, so forced colors keep the mark. The visible running text carries the busy state.
+const Spinner = () => <HugeiconsIcon icon={Loading03Icon} strokeWidth={2} aria-hidden="true" data-slot="busy-mark" className="size-(--icon-size) shrink-0 motion-safe:animate-spin" />;
 
 /** One remote row. `busy` is the running text of the row action, or null. */
 function RemoteRow({ id, row, selected, busy, keyFile, onKeyFile, onSelect, onMenu }: { id: string; row: Row; selected: boolean; busy: string | null; keyFile: string | null | undefined; onKeyFile(): void; onSelect(): void; onMenu(anchor: HTMLElement): void }) {
@@ -690,7 +706,7 @@ function RemoteRow({ id, row, selected, busy, keyFile, onKeyFile, onSelect, onMe
         <div className="flex flex-col">
           {row.pushDefault.map((p) => (
             <span key={p.scope} data-slot="push-default">
-              {p.scope === "local" ? T.pushDefault : T.pushDefaultIn(p.scope)}
+              {p.scope === "local" ? T.pushDefault : T.pushDefaultIn(T.scopeMark[p.scope])}
             </span>
           ))}
           <span>{T.tracking(row.trackingCount)}</span>

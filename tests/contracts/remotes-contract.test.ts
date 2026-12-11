@@ -122,9 +122,11 @@ describe("data-model §1 and §2 RemotesView: no raw URL field", () => {
     expect(ok(envelope.ListRemotesResult, view({ overBound: { count: 257 } }))).toBe(false);
   });
 
-  test("the read-only reasons are the two of spec FR-004", () => {
-    for (const reason of ["remote-outside-repository-config", "legacy-remote"]) expect(ok(envelope.ListRemotesResult, view({ rows: [row({ editable: { reason } })] }))).toBe(true);
-    expect(ok(envelope.ListRemotesResult, view({ rows: [row({ editable: { reason: "multi-value" } })] }))).toBe(false);
+  test("the read-only reasons are the two of spec FR-004; only the outside reason carries a source (text pack 3)", () => {
+    for (const source of errors.REMOTE_SOURCES) expect({ source, ok: ok(envelope.ListRemotesResult, view({ rows: [row({ editable: { reason: "remote-outside-repository-config", source } })] })) }).toEqual({ source, ok: true });
+    expect(ok(envelope.ListRemotesResult, view({ rows: [row({ editable: { reason: "legacy-remote" } })] }))).toBe(true);
+    for (const editable of [{ reason: "multi-value" }, { reason: "remote-outside-repository-config" }, { reason: "remote-outside-repository-config", source: "local" }, { reason: "remote-outside-repository-config", source: "command" }, { reason: "legacy-remote", source: "global" }])
+      expect({ editable, ok: ok(envelope.ListRemotesResult, view({ rows: [row({ editable })] })) }).toEqual({ editable, ok: false });
   });
 
   test("tracking holds one prefix or one of the two refusals, never both and never absent", () => {
@@ -138,7 +140,15 @@ describe("data-model §5 refusal codes", () => {
     const codes = ["remote-missing", "remote-exists", "remote-name-overlap", "invalid-remote-name", "invalid-url", "credentials-in-url", "multiple-values", "custom-fetch-refspec", "remote-outside-repository-config", "legacy-remote", "prune-outside-remote-tracking", "prune-too-many"];
     expect<readonly string[]>(errors.WORKBENCH_UNAVAILABLE_REASONS).toEqual(expect.arrayContaining(codes));
     expect<readonly string[]>(errors.STALE_REVIEW_REASONS).toEqual(expect.arrayContaining(["stale-remote", "prune-stale"]));
-    for (const reason of codes.slice(0, 10)) expect({ reason, ok: ok(envelope.ReviewWorkbenchResult, { reason }) }).toEqual({ reason, ok: true });
+    for (const reason of codes.slice(0, 10).filter((r) => r !== "remote-outside-repository-config")) expect({ reason, ok: ok(envelope.ReviewWorkbenchResult, { reason }) }).toEqual({ reason, ok: true });
+  });
+
+  test("text pack 3: the outside refusal carries one source, and no other refusal carries one", () => {
+    const reason = "remote-outside-repository-config";
+    for (const source of errors.REMOTE_SOURCES) expect({ source, ok: ok(envelope.ReviewWorkbenchResult, { reason, source }) }).toEqual({ source, ok: true });
+    expect(ok(envelope.ReviewWorkbenchResult, { reason })).toBe(false);
+    expect(ok(envelope.ReviewWorkbenchResult, { reason, source: "unknown" })).toBe(false);
+    expect(ok(envelope.ReviewWorkbenchResult, { reason: "legacy-remote", source: "global" })).toBe(false);
   });
 
   test("the run results take their stale reason, and a remote-change run carries the fresh view", () => {

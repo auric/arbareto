@@ -33,7 +33,7 @@ export function view(rows: unknown[], fields: Record<string, unknown> = {}): Vie
 /** Plan.md mockup board Remotes-List: a redacted URL with the default push mark, a helper URL with a push URL, and a global read-only remote. */
 export const ORIGIN = remote("origin", { fetchUrls: [url("https://<redacted>@git.example.invalid/r.git", { hasUserInfo: true })], trackingCount: 14, pushDefault: [{ scope: "local", effective: true }] });
 export const MIRROR = remote("mirror", { fetchUrls: [url("", { helper: "sample" })], pushUrls: [url("ssh://git@mirror.example.invalid/r.git")], trackingCount: 3, tracking: { refused: "custom-destination" }, renameBlocked: "custom-fetch-refspec" });
-export const UPSTREAM = remote("upstream", { fetchUrls: [url("https://git.example.invalid/up.git", { scope: "global" })], trackingCount: 38, editable: { reason: "remote-outside-repository-config" } });
+export const UPSTREAM = remote("upstream", { fetchUrls: [url("https://git.example.invalid/up.git", { scope: "global" })], trackingCount: 38, editable: { reason: "remote-outside-repository-config", source: "global" } });
 export const LEGACY = remote("legacy", { trackingCount: 2, tracking: { refused: "custom-destination" }, editable: { reason: "legacy-remote" } });
 export const THREE = () => view([ORIGIN, MIRROR, UPSTREAM], { rewriteRules: 2 });
 

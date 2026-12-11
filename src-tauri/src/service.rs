@@ -36,8 +36,8 @@ use crate::schema::mutation_request::MutationRequest;
 use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
-    self, Confirm, Damaged, Marker, Markers, SavedGit, Settings, Spelling, Started, StartedReply,
-    SwitchChoice, SyncSettings, Trust,
+    self, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit, Settings, Spelling, Started,
+    StartedReply, SwitchChoice, SyncSettings, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::wsl;
@@ -936,8 +936,17 @@ fn merge(current: &mut SyncSettings, before: &SyncSettings, after: SyncSettings)
     if after.plink_path != before.plink_path {
         current.plink_path = after.plink_path;
     }
-    if after.remote_key_files != before.remote_key_files {
-        current.remote_key_files = after.remote_key_files;
+    // Only the changed entries go back. A `keyFiles` move during an open picker keeps its entries.
+    let same = |a: &KeyFile, b: &KeyFile| a.worktree_key == b.worktree_key && a.remote == b.remote;
+    for file in &before.remote_key_files {
+        if !after.remote_key_files.iter().any(|kept| same(kept, file)) {
+            current.remote_key_files.retain(|saved| !same(saved, file));
+        }
+    }
+    for file in after.remote_key_files {
+        if !before.remote_key_files.contains(&file) {
+            settings::set_key_file(current, file);
+        }
     }
     if after.default_clone_folder != before.default_clone_folder {
         current.default_clone_folder = after.default_clone_folder;
@@ -1467,6 +1476,50 @@ mod tests {
     const FIRST: &str = "0f0f0f0f-0000-4000-8000-0000000000e1";
     const SECOND: &str = "0f0f0f0f-0000-4000-8000-0000000000e2";
     const THIRD: &str = "0f0f0f0f-0000-4000-8000-0000000000e3";
+
+    #[test]
+    fn merge_keeps_a_key_file_move_during_an_open_picker() {
+        let file = |remote: &str, path: &str| KeyFile {
+            worktree_key: "k".repeat(64),
+            remote: remote.to_string(),
+            path: PathBuf::from(path),
+        };
+        let mut current = SyncSettings {
+            remote_key_files: vec![file("origin", "a.ppk"), file("fork", "b.ppk")],
+            ..SyncSettings::default()
+        };
+        // The picker of `fork` opens on this copy.
+        let before = current.clone();
+        let mut after = before.clone();
+        assert!(settings::set_key_file(&mut after, file("fork", "c.ppk")));
+        // A rename of `origin` to `upstream` moves its entry while the picker is open.
+        let worktree_key = "k".repeat(64);
+        assert_eq!(
+            settings::move_key_files(
+                &mut current,
+                &[worktree_key.as_str()],
+                "origin",
+                Some("upstream")
+            ),
+            1
+        );
+        merge(&mut current, &before, after);
+        assert_eq!(
+            current.remote_key_files,
+            vec![file("upstream", "a.ppk"), file("fork", "c.ppk")]
+        );
+        // A stale clear of `fork` removes only `fork`.
+        let before = SyncSettings {
+            remote_key_files: vec![file("origin", "a.ppk"), file("fork", "c.ppk")],
+            ..SyncSettings::default()
+        };
+        let mut after = before.clone();
+        after
+            .remote_key_files
+            .retain(|saved| saved.remote != "fork");
+        merge(&mut current, &before, after);
+        assert_eq!(current.remote_key_files, vec![file("upstream", "a.ppk")]);
+    }
 
     /// The frames that the process requests of a test shell send.
     type Sent = Arc<(Mutex<Vec<Value>>, std::sync::Condvar)>;

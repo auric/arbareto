@@ -77,6 +77,10 @@
     "allow-open-file",
     "allow-save-files",
     "allow-read-stashes",
+    "allow-read-commit-identity",
+    "allow-read-earlier-messages",
+    "allow-read-commit-template",
+    "allow-read-fixup-target",
     "core:event:allow-listen"
   ]
 }

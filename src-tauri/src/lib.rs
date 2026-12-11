@@ -175,6 +175,10 @@ pub fn run() {
             ipc::open_file,
             ipc::save_files,
             ipc::read_stashes,
+            ipc::read_commit_identity,
+            ipc::read_earlier_messages,
+            ipc::read_commit_template,
+            ipc::read_fixup_target,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

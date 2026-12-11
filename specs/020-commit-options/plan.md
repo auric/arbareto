@@ -102,6 +102,8 @@ tests/wsl/commit-options-wsl.test.ts
 
 contracts/operations.md Δ1 to Δ8. `validAuthor` lives in `src/contracts/commit-options.ts` so renderer and service share it.
 
+Author reset decision (main session, 2026-12-11; FR-002): the commit response has no field that tells "Git started" from a refusal before the start. So "Git started" is not a contract signal. The renderer reads the terminal state only. These states reset the author override: `succeeded`, `canceled`, `completed-with-effects`, `failed-with-effects`, and `unknown`. The states `rejected` and `failed` keep it. Known limits against the FR-002 text: a Cancel before Git starts ends `canceled` and resets the override. A started commit that ends `failed` keeps it.
+
 ### D2 Commit arguments (FR-005, FR-009, FR-014)
 
 `commitArgs(options)` and `amendArgs(options)` build, in fixed order: base, then `--signoff`, then `--author=<name> <<email>>`. A fixup uses `--no-edit --fixup=<oid>` in place of `--file=-` and sends no standard input. A squash adds `--squash=<oid>` before `--file=-`. The function asserts `validAuthor` and the object ID form again and throws a `TypeError` on failure, as `resetArgs` does for its mode. No branch can emit `--no-verify` or `-n` (T013).

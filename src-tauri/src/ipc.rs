@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 73] = [
+pub const OPERATIONS: [&str; 77] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -105,6 +105,11 @@ pub const OPERATIONS: [&str; 73] = [
     "readTreeFile",
     // Feature 015 contract Δ1.
     "readStashes",
+    // Feature 020 contract Δ4 to Δ7.
+    "readCommitIdentity",
+    "readEarlierMessages",
+    "readCommitTemplate",
+    "readFixupTarget",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -775,6 +780,42 @@ pub async fn read_stashes(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readStashes", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_commit_identity(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCommitIdentity", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_earlier_messages(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readEarlierMessages", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_commit_template(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCommitTemplate", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_fixup_target(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readFixupTarget", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2302,6 +2343,21 @@ mod tests {
         assert!(OPERATIONS.contains(&"readStashes"));
         assert!(!NATIVE_FIRST.contains(&"readStashes"));
         assert!(!NATIVE_ANSWERS.contains(&"readStashes"));
+    }
+
+    /// Feature 020 contract Δ4 to Δ7: the four option reads are in the allowlist, and the shell forwards them to the service.
+    #[test]
+    fn the_allowlist_holds_the_commit_option_reads() {
+        for operation in [
+            "readCommitIdentity",
+            "readEarlierMessages",
+            "readCommitTemplate",
+            "readFixupTarget",
+        ] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
     }
 
     #[test]

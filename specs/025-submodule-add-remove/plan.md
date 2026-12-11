@@ -189,7 +189,7 @@ All texts follow ASD-STE100. `<…>` marks a value.
 - **M6** Sync confirmation with changed, same, inactive, and relative-URL rows; the result line.
 - **M7** Initialize confirmation and the leftovers confirmation (Windows and WSL).
 
-## Budgets (set before testing)
+## Budgets (set before testing; approved by the user 2026-12-11)
 
 - Remove confirmation open (observe plus render) for a 10,000-file submodule: 500 ms on the agreed hardware (SC-004). Measured on the packaged build.
 - Add panel and each confirmation: first keyboard input handled within 100 ms after open (SC-005).

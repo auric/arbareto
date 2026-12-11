@@ -32,6 +32,7 @@
   - Open 2026-12-11: needs the mockup work. The test queue does not cover it.
 - [ ] T003 Batched user review of the T002 mockup and of the product questions in spec.md Clarifications. Record the answers in `specs/025-submodule-add-remove/spec.md` Clarifications and the changed texts in plan.md "Texts". **Gate**: T021, T028, T032, T036, T040, and T047 wait for this task.
   - Open 2026-12-11: needs the user review.
+  - Decided 2026-12-11: the user approved the product questions C1 to C5 as stated (spec.md Clarifications) and the plan.md budgets. The T002 mockup review stays open, so the gate stays closed.
 
 ---
 

@@ -14,13 +14,14 @@
 
 ### Session 2026-12-10
 
-The orchestrator answered each question with a researched default. Each answer is open for the user.
+The orchestrator answered each question with a researched default. Each answer is approved by the user 2026-12-11.
 
-- Q: Does the application offer Deinitialize as a separate action, without removal? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Remove runs `git submodule deinit` as one of its steps. A separate Deinitialize does not keep its effect: when `submodule.active` is not set, Update submodules runs `git submodule update --init`, and Git initializes the submodule again (probe of 2026-12-10, research.md R7).
-- Q: Can Remove act when the submodule HEAD has commits that no remote-tracking reference holds? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Remove refuses with the count of those commits (FR-024). The user pushes the commits first.
-- Q: Does Remove also delete the stored repository of the submodule (the Git folder `modules/<name>`)? → Scope decision by the coordinator, 2026-12-10, open for the user (recommended: no): No. The stored repository stays. The confirmation states this (FR-021). The user can delete the folder in Explorer or a terminal. Without it, branches, stashes, and reflogs of the submodule stay recoverable.
-- Q: Can Remove undo an Add that is not committed yet? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Git `rm` exits 1 for a submodule whose index entry differs from HEAD (probe of 2026-12-10). Remove refuses with `staged` and a remedy (FR-025). A later feature can add "Undo add".
-- Q: Can Remove act on a submodule that has its own submodules? → Default chosen by the orchestrator, 2026-12-10, open for the user: No. Remove refuses with `nested` (FR-025). The checks of FR-023 and FR-024 read one level only. A nested submodule can hold local changes that those checks do not see.
+- Q: Does the application offer Deinitialize as a separate action, without removal? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Remove runs `git submodule deinit` as one of its steps. A separate Deinitialize does not keep its effect: when `submodule.active` is not set, Update submodules runs `git submodule update --init`, and Git initializes the submodule again (probe of 2026-12-10, research.md R7).
+- Q: Can Remove act when the submodule HEAD has commits that no remote-tracking reference holds? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Remove refuses with the count of those commits (FR-024). The user pushes the commits first.
+- Q: Does Remove also delete the stored repository of the submodule (the Git folder `modules/<name>`)? → Scope decision by the coordinator, 2026-12-10, approved by the user 2026-12-11 (recommended: no): No. The stored repository stays. The confirmation states this (FR-021). The user can delete the folder in Explorer or a terminal. Without it, branches, stashes, and reflogs of the submodule stay recoverable.
+- Q: Can Remove undo an Add that is not committed yet? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Git `rm` exits 1 for a submodule whose index entry differs from HEAD (probe of 2026-12-10). Remove refuses with `staged` and a remedy (FR-025). A later feature can add "Undo add".
+- Q: Can Remove act on a submodule that has its own submodules? → Default chosen by the orchestrator, 2026-12-10, approved by the user 2026-12-11: No. Remove refuses with `nested` (FR-025). The checks of FR-023 and FR-024 read one level only. A nested submodule can hold local changes that those checks do not see.
+- User decision 2026-12-11: approved as stated: C1 (no separate Deinitialize), C2 (refuse with the count of unpushed commits), C3 (keep `modules/<name>`), C4 (refuse `staged`), C5 (refuse `nested`). The mockup review of T003 stays open.
 
 ## User Scenarios & Testing *(mandatory)*
 

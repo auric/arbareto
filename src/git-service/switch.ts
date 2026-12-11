@@ -17,8 +17,8 @@ import { assumedOf, discardCandidates, ignoredFilesOf, ignoreRead, inTheWay, nes
 import { changedRefs, changes } from "./sync";
 import { observe } from "./sync-integrate";
 import { indexState, readOut, readWave, refKey } from "./sync-review";
-import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
-import { oidList, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
+import { assumedArgs, changedPathsArgs, commitObjectArgs, containsArgs, detachArgs, ignoredFilesArgs, refPeelArgs, resetCandidatesArgs, stagesArgs, stashApplyArgs, stashDropArgs, stashHeadsArgs, stashPushArgs, stashReflogArgs, stashValueArgs, switchArgs, trackArgs, trackedStatusArgs } from "./workbench-commands";
+import { oidList, parseStashHeads, parseTrackedStatus, trackingRemotes } from "./workbench-parsers";
 import { conclude, killed, registerWorkbenchAction, type StepEnd } from "./workbench-review";
 
 export const STASH_REMEDY_TEXT = "The stash keeps the changes. This command applies them again.";
@@ -90,21 +90,31 @@ async function firstParent(ctx: ObserveContext, commit: string): Promise<Fact<st
   return parent === null || isObjectId(parent, ctx.workspace.objectFormat) ? { value: parent } : MALFORMED;
 }
 
+// The two newest `refs/stash` records. A third NUL-ended field group or more bytes break the grammar.
+async function stashHeads(ctx: ObserveContext): Promise<Fact<{ oid: string; selector: string }[]>> {
+  const read = await readOut(ctx, stashHeadsArgs(), DIAGNOSTIC_RETAINED_BYTES_PER_STREAM);
+  if ("limited" in read) return MALFORMED;
+  if (!("value" in read)) return read;
+  const heads = parseStashHeads(read.value, ctx.workspace.objectFormat);
+  return heads === null || heads.length > 2 ? MALFORMED : { value: heads };
+}
+
 // Plan.md D3 stash protocol after an exit 0 push. Null: nothing was stashed. `changed`: any other observation, so the switch stops before the checkout.
 // Feature 015 plan.md D4: the reflog result decides only after the value checks. A deadline decides first.
-export async function stashOf(ctx: ObserveContext, before: string | null, head: string): Promise<Fact<string | null | "changed">> {
-  const reads = await readWave([stashValue(ctx), stashEntries(ctx)]);
+// Feature 015 plan.md D4 (0.1.8): `selector` is the `%gd` of the same reflog record as the new entry.
+export async function stashOf(ctx: ObserveContext, before: string | null, head: string): Promise<Fact<{ oid: string; selector: string } | null | "changed">> {
+  const reads = await readWave([stashValue(ctx), stashHeads(ctx)]);
   if (isStop(reads)) return reads;
-  const [now, entries] = reads;
+  const [now, heads] = reads;
   if (!("value" in now)) return now;
   if (now.value === before) return { value: null };
   if (now.value === null) return { value: "changed" };
-  if (!("value" in entries)) return entries;
-  const [first, second] = entries.value.oids;
-  if (first !== now.value || (before === null ? entries.value.oids.length !== 1 || !entries.value.complete : second !== before)) return { value: "changed" };
+  if (!("value" in heads)) return heads;
+  const [first, second] = heads.value;
+  if (first?.oid !== now.value || (before === null ? second !== undefined : second?.oid !== before)) return { value: "changed" };
   const parent = await firstParent(ctx, now.value);
   if (!("value" in parent)) return parent;
-  return { value: parent.value === head ? now.value : "changed" };
+  return { value: parent.value === head ? first : "changed" };
 }
 
 // git-cat-file(1) `objecttype` values.
@@ -312,7 +322,7 @@ registerWorkbenchAction("switch", {
         const seen = await stashOf(ctx, b.stash, head.oid);
         // 001 contract §5 "Deadline outcomes": a `stashOf` read at its deadline gives a deadline end, not GIT_FAILED.
         if ("value" in seen && seen.value !== "changed") {
-          stashed = seen.value;
+          stashed = seen.value?.oid ?? null;
           proceed = true;
         } else if (isDeadlineStop(seen)) ends.push((failed = { exit: { exitCode: null, activeDescendants: null, deadline: "deadline" }, canceled: false, refused: null, outputTail: "" }));
       }

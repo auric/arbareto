@@ -127,7 +127,7 @@ No plan holds a position, a part list, a change count, the push options, or a pa
 
 | Action | Result |
 |---|---|
-| `stash-push` | {created: oid or null, workingUnchanged, remaining: {submodules}} |
+| `stash-push` | {created: oid or null, selector: `%gd` or null, workingUnchanged, remaining: {submodules}} (`selector` from 0.1.8, user decision 2026-12-11: the `%gd` of the `stashOf` reflog record of the new entry; null when `created` is null or another writer changed `refs/stash`) |
 | `stash-apply` | {stash: {oid, state}, changed: {count, paths}, conflicted: {count, paths}, retryWithoutIndex} |
 | `stash-pop` | {stash: {oid, state}, changed, conflicted, retryWithoutIndex, removed, locks?} |
 | `stash-drop` | {removed, reviewedRemoved, locks?} |

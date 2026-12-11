@@ -53,6 +53,7 @@ interface Reviewed {
 interface PushRun {
   action: string;
   created: string | null;
+  selector: string | null;
   workingUnchanged: boolean;
   remaining: { submodules: number };
   outputTail?: string;
@@ -193,7 +194,7 @@ describeGit("stash push (T040)", () => {
         expect({ name, status }).toEqual({ name, status: [[L, "--no-optional-locks", "--literal-pathspecs", "status", "--porcelain=v2", "-z", `--untracked-files=${o.includeUntracked ? "normal" : "no"}`, "--ignore-submodules=dirty", "--no-show-stash"]] });
         const from = service.runner.calls.length;
         const response = await runToken(service, r, rv.workbenchToken);
-        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
         expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
       });
       expect({ name, state: stateOf(h, repo) }).toEqual({ name, state: stateOf(h, c) });
@@ -263,7 +264,7 @@ describeGit("stash push (T040)", () => {
       expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 } } });
       expect(pushExits(service, from)).toEqual([0]);
     });
     expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
@@ -285,7 +286,7 @@ describeGit("stash push (T040)", () => {
       expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 } } });
       expect(steps(service, from)).toEqual([stepArgs(OPTION_SETS.keep)]);
     });
     expect(subHead(h, f.repo)).toBe(f.s2);
@@ -338,7 +339,7 @@ describeGit("stash push (T040)", () => {
       const rv = await reviewed(service, r, PUSH(OPTION_SETS.staged));
       expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 0 });
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
     });
     expect(stateOf(h, repo)).toEqual(stateOf(h, c));
   }, TIMEOUT_MS);
@@ -357,7 +358,7 @@ describeGit("stash push (T040)", () => {
       expect(rv.plan).toEqual({ submodules: false, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...WITH_EFFECTS, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: true, remaining: { submodules: 0 }, outputTail: expect.any(String) } });
       expect(pushExits(service, from)).toEqual([git.exitCode]);
     });
     expect(stateOf(h, repo)).toEqual(stateOf(h, c));
@@ -549,7 +550,7 @@ describeGit("stash push with gitlink paths (T082)", () => {
         expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
         const from = service.runner.calls.length;
         const response = await runToken(service, r, rv.workbenchToken);
-        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+        expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
         expect({ name, exits: pushExits(service, from) }).toEqual({ name, exits: [0] });
       });
       expect({ name, state: stateOf(h, f.repo) }).toEqual({ name, state: stateOf(h, c) });
@@ -588,7 +589,7 @@ describeGit("stash push with gitlink paths (T082)", () => {
       expect(rv.plan).toEqual({ submodules: true, ignoredReplaced: 0 });
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 1 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 } } });
       expect(pushExits(service, from)).toEqual([0]);
     });
     expect(stateOf(h, f.repo, false)).toEqual(stateOf(h, c, false));
@@ -626,12 +627,75 @@ describeGit("stash push run frame (T104)", () => {
       const rv = await reviewed(service, r, PUSH());
       const from = service.runner.calls.length;
       const response = await runToken(service, r, rv.workbenchToken);
-      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: false, remaining: { submodules: 0 } } });
+      expect({ ...outcome(response), result: response.result }).toEqual({ ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
       const before = beforeStep(service, from);
       expect({ status: before.some((c) => c.arguments.includes("status")), refs: before.filter((c) => c.arguments.includes("for-each-ref")).length }).toEqual({ status: true, refs: 0 });
     });
     expect(stateOf(h, repo)).toEqual(stateOf(h, c));
   }, TIMEOUT_MS);
+});
+
+// Plan.md D4 (0.1.8, user decision 2026-12-11): the selector of the new entry comes from the `stashOf` reflog read (`stashHeadsArgs`).
+const isHeadsRead = (c: RecordedCall) => c.arguments.includes("--format=%H%x00%gD%x00%gd");
+// Plan.md D4 step argv: only the push step passes `-c submodule.recurse=false`.
+const isPushStep = (c: { arguments: readonly string[] }) => c.arguments.includes("submodule.recurse=false") && c.arguments.includes("push");
+
+describeGit("stash push selector from the push outcome (0.1.8)", () => {
+  caseTest("T040", "plan.md D4: with an older entry, a branch and a tag named stash, and log.date=iso, the result selector equals the first `git stash list --format=%gd` line; one heads read runs after the step", SHELL, async () => {
+    const h = hostFor("sel-push");
+    const repo = build(h, "sel-push");
+    gitRun(h, repo, ["config", "log.date", "iso"]);
+    gitRun(h, repo, ["branch", "stash"]);
+    gitRun(h, repo, ["tag", "stash"]);
+    h.write(`${repo}/b.txt`, "older\n");
+    gitRun(h, repo, ["stash", "push", "--quiet"]);
+    dirty(h, repo);
+    await withSync("sel-push", async (service) => {
+      const r = await approved(service, repo);
+      const rv = await reviewed(service, r, PUSH());
+      const from = service.runner.calls.length;
+      const response = await runToken(service, r, rv.workbenchToken);
+      const oracle = gitOut(h, repo, ["stash", "list", "--format=%gd"]).split("\n")[0];
+      expect({ ...outcome(response), created: response.result!.created, selector: response.result!.selector }).toEqual({ ...SUCCEEDED, created: stashOid(h, repo), selector: oracle });
+      expect(oracle).toBe("stash@{0}");
+      const after = service.runner.calls.slice(from).slice(service.runner.calls.slice(from).findIndex(isPushStep) + 1);
+      expect(after.filter(isHeadsRead).length).toBe(1);
+    });
+  }, TIMEOUT_MS);
+
+  // Plan.md D4 and data-model §9: control mutation (drop the second-record check of `stashOf`) turns both cases red.
+  // `older: false` covers the "exactly one record" check (P null). `older: true` covers "second record is P" with an older entry P.
+  for (const older of [false, true]) {
+    caseTest("T040", `plan.md D4 and data-model §9 (older entry ${older}): another writer pushes an entry after the push step and before the outcome reads; the result names the current refs/stash value with no selector, and the reviewed run's entry is stash@{1}`, SHELL, async () => {
+      const label = `sel-race-${older}`;
+      const h = hostFor(label);
+      const repo = build(h, label);
+      if (older) {
+        h.write(`${repo}/c.txt`, "older\n");
+        gitRun(h, repo, ["stash", "push", "--quiet"]);
+      }
+      dirty(h, repo);
+      await withSync(label, async (service) => {
+        const r = await approved(service, repo);
+        const rv = await reviewed(service, r, PUSH());
+        let outside: string | null = null;
+        // This exit barrier holds no call. At the push step exit, an outside `git stash push` stores another entry.
+        const release = service.runner.holdExit((call) => {
+          if (outside === null && isPushStep(call)) {
+            h.write(`${repo}/b.txt`, "outside\n");
+            gitRun(h, repo, ["stash", "push", "--quiet"]);
+            outside = stashOid(h, repo);
+          }
+          return false;
+        });
+        const response = await runToken(service, r, rv.workbenchToken).finally(release);
+        const list = gitOut(h, repo, ["log", "-g", "-z", "--format=%H%x00%gd", "refs/stash", "--"]).split("\0").slice(0, -1);
+        expect(outside).not.toBeNull();
+        expect({ state: response.state, code: response.code, created: response.result!.created, selector: response.result!.selector }).toEqual({ state: "completed-with-effects", code: "COMPLETED_WITH_EFFECTS", created: outside, selector: null });
+        expect({ count: list.length / 2, first: list.slice(0, 2), second: list[3] }).toEqual({ count: older ? 3 : 2, first: [outside!, "stash@{0}"], second: "stash@{1}" });
+      });
+    }, TIMEOUT_MS);
+  }
 });
 
 // Plan.md D4 wave reads: the step 2 status read, the step 6 listing (`resetCandidatesArgs`), and the step 7 value read (`show-ref --exists refs/stash` first).
@@ -715,7 +779,7 @@ async function qdPush(h: GitHost, label: string, name: string, o: Options, showS
     const from = service.runner.calls.length;
     const response = await runToken(service, r, rv.workbenchToken);
     // Keep staged changes leaves the staged change in the index and the file, so the status bytes stay.
-    expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
+    expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashOid(h, c), selector: "stash@{0}", workingUnchanged: name === "keep", remaining: { submodules: 0 } } });
     expect({ name, steps: steps(service, from) }).toEqual({ name, steps: [stepArgs(o)] });
   });
   expect({ name, state: stateOf(h, f.repo, false) }).toEqual({ name, state: stateOf(h, c, false) });

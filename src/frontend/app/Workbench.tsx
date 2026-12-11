@@ -113,7 +113,7 @@ import { WorktreesGroup } from "../worktrees/WorktreesGroup";
 import { StashDetails } from "../stash/StashDetails";
 import { rowOf, StashesGroup, type StashList, type StashViews } from "../stash/StashesGroup";
 import { StashPanel } from "../stash/StashPanel";
-import { selectorOf, useStashActions } from "../stash/StashActions";
+import { useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
@@ -2364,8 +2364,6 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         stashDocked && !integrateDocked ? (
           <StashPanel
             key={stash.opened}
-            createdSelector={(oid) => requests.stashesAfter().then((list) => (list === null ? null : selectorOf(list.entries, oid)))}
-            onOutcome={(requestId, outcome) => setOperation((op) => (op?.requestId === requestId ? { ...op, outcome } : op))}
             askTrust={askTrust}
             bridge={bridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}

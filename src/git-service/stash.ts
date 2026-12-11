@@ -195,8 +195,10 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
     const workingUnchanged = status.value.digest === b.digest;
     const exited = end.exit?.exitCode === 0;
     // Data-model §9: another writer changed `refs/stash`, so the result names its current value.
-    const created = stored === "changed" ? (o.refs.get(refKey(STASH)) ?? null) : stored;
-    const result = { action: "stash-push", created, workingUnchanged, remaining: { submodules: status.value.counts.submodules } };
+    const created = stored === "changed" ? (o.refs.get(refKey(STASH)) ?? null) : (stored?.oid ?? null);
+    // Plan.md D4 (0.1.8): only a proven new entry has a selector.
+    const selector = stored === "changed" ? null : (stored?.selector ?? null);
+    const result = { action: "stash-push", created, selector, workingUnchanged, remaining: { submodules: status.value.counts.submodules } };
     conclude(
       r,
       {

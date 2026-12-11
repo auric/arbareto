@@ -673,10 +673,11 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
 }, TIMEOUT_MS);
 
 // 015 T105: `stashOf` starts the `refs/stash` value read and the reflog read together (015 plan.md D4).
-const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("log\0-g\0-z\0--no-show-signature\0--format=%H\0refs/stash\0--");
+// 015 plan.md D4 (0.1.8): the `stashOf` reflog read is `stashHeadsArgs`.
+const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%H%x00%gD%x00%gd");
 const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
 
-caseTest("T105", "015 plan.md D4: the log -g -z --format=%H refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-parallel", async (service) => {
     const r = await open(service, f.repo);

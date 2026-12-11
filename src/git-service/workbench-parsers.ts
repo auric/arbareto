@@ -209,6 +209,22 @@ export function parseStashList(stdout: Uint8Array, objectFormat: ObjectFormat): 
   return { entries: complete ? entries : entries.slice(0, REFLOG_SCAN_ENTRIES), complete };
 }
 
+// `stashHeadsArgs` (plan.md D4, 0.1.8): `%H`, `%gD`, and `%gd` of each record, each field ended with NUL. `%gD` has the `parseStashList` grammar.
+export function parseStashHeads(stdout: Uint8Array, objectFormat: ObjectFormat): { oid: string; selector: string }[] | null {
+  const raw = latin1(stdout);
+  if (raw === "") return [];
+  if (!raw.endsWith("\0")) return null;
+  const fields = raw.slice(0, -1).split("\0");
+  if (fields.length % 3 !== 0) return null;
+  const heads: { oid: string; selector: string }[] = [];
+  for (let at = 0; at < fields.length; at += 3) {
+    const [oid, gD, gd] = fields.slice(at, at + 3) as [string, string, string];
+    if (!isObjectId(oid, objectFormat) || !STASH_POSITION.test(gD) || gd === "") return null;
+    heads.push({ oid, selector: decoded(gd).text });
+  }
+  return heads;
+}
+
 // ---- Rebase walk (`rebaseWalkArgs`, plan.md D6) ----
 
 export interface WalkCommit {

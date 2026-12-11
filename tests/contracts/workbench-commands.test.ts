@@ -29,7 +29,8 @@ const READS: [string, string[], string[]][] = [
   ["switch unreachable detached commit", wb.containsArgs(A, "sha1"), [...R, "for-each-ref", `--contains=${A}`, "--count=1", "--format=%(refname)"]],
   ["stash exists", commands.headRefExistsArgs("refs/stash"), [...R, "show-ref", "--exists", "refs/stash"]],
   ["stash value", wb.stashValueArgs(), [...R, "rev-parse", "--verify", "-q", "refs/stash"]],
-  ["stash reflog of the S checks and the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
+  ["stash reflog of the drop step", wb.stashReflogArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--"]],
+  ["stash heads of the S checks and the push outcome (015 plan.md D4, 0.1.8)", wb.stashHeadsArgs(), [...R, "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd", "-n", "2", "refs/stash", "--"]],
   ["discard changed paths", wb.changedPathsArgs(A, B, "sha1"), [...R, "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],
   // Feature 015 T083 (research.md R18 G3 and M1): the stash blob check and the Create branch checkout listing read the objects without replace refs.
   ["stash changed paths without replace refs", wb.changedPathsArgs(A, B, "sha1", true), [...R, "--no-replace-objects", "diff-tree", "-r", "-z", "--no-renames", "--raw", "--ignore-submodules=dirty", A, B]],

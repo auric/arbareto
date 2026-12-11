@@ -1625,6 +1625,17 @@
             }
           ]
         },
+        "selector": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "workingUnchanged": {
           "type": "boolean"
         },
@@ -1651,6 +1662,7 @@
       "required": [
         "action",
         "created",
+        "selector",
         "workingUnchanged",
         "remaining"
       ],

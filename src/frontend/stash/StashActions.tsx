@@ -108,12 +108,6 @@ function refusalOf(response: BridgeResponse, name = ""): string | null {
 // A refusal with no approved stash text takes the 004 code form.
 const refusalText = (response: BridgeResponse, name = "") => refusalOf(response, name) ?? withLock(response, fallbackText(response, name));
 
-/** Plan.md D4: the `%gd` of the entry `oid` when the list holds it exactly once, else null. */
-export function selectorOf(entries: readonly StashEntry[], oid: string): string | null {
-  const found = entries.filter((e) => e.oid === oid);
-  return found.length === 1 ? found[0]!.selector : null;
-}
-
 /** The row menu, the popovers, the Drop dialog, and the outcomes of the stash actions. */
 export function useStashActions({ bridge, target, repositoryId, list, blockedReason, blockedRunning, onOperation, onNotice, workbench, askTrust }: StashActionsOptions) {
   const [menu, setMenu] = useState<{ entry: StashEntry; anchor: Element; byKey: boolean } | null>(null);

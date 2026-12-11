@@ -2475,10 +2475,13 @@ export const RunWorkbenchResult = z
       .strictObject({
         action: z.literal("stash-push"),
         created: ObjectId.nullable(),
+        // Feature 015 plan.md D4 (0.1.8): the `%gd` of the new entry, from the reflog record that proves it.
+        selector: z.string().min(1).nullable(),
         workingUnchanged: z.boolean(),
         remaining: z.strictObject({ submodules: Count }).meta({ title: "StashRemaining" }),
         outputTail: OutputTail.optional(),
       })
+      .refine((r) => r.created !== null || r.selector === null)
       .meta({ title: "StashPushRun" }),
     z
       .strictObject({ action: z.literal("stash-apply"), stash: z.strictObject({ oid: ObjectId, state: z.enum(STASH_APPLY_STATES) }).meta({ title: "StashApplyState" }), ...stashApplied, retryWithoutIndex: z.boolean() })

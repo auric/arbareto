@@ -14,8 +14,8 @@ const shortId = (oid: string) => oid.slice(0, 12);
 
 export type StashAction = "stash-push" | "stash-apply" | "stash-pop" | "stash-drop" | "stash-branch";
 
-/** The reviewed facts of the run. `createdSelector` is the `%gd` of the new entry from a `readStashes` result, or null (plan.md D4). */
-export type StashRunFacts = { oid: string; selector: string; branch?: string; start?: string; createdSelector?: string | null };
+/** The reviewed facts of the run. */
+export type StashRunFacts = { oid: string; selector: string; branch?: string; start?: string };
 
 export type StashOutcome = {
   /** The status line. Undefined keeps the coded line of the status bar. */
@@ -70,7 +70,8 @@ export function stashOutcome(action: StashAction, response: BridgeResponse, fact
 
   if (action === "stash-push") {
     const created = typeof r.created === "string" ? r.created : null;
-    const selector = facts.createdSelector ?? null;
+    // Plan.md D4 (0.1.8): the push result holds the `%gd` of the new entry.
+    const selector = typeof r.selector === "string" ? r.selector : null;
     const named = created !== null && selector !== null;
     const submodules = isObject(r.remaining) && typeof r.remaining.submodules === "number" && r.remaining.submodules > 0;
     if (state === "succeeded" && named) return { ...none, outcome: submodules ? `${OUTCOME.stashed(selector, shortId(created))} ${OUTCOME.submodules}` : OUTCOME.stashed(selector, shortId(created)) };

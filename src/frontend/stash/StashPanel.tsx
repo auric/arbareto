@@ -27,10 +27,6 @@ export type StashPanelProps = {
   operationRunning: boolean;
   /** Reports the run to the status bar (`StatusOperation` kind `runWorkbench`) with the plan.md "Texts" outcome. */
   onOperation(op: StatusOperation): void;
-  /** Plan.md D4, D11: the `%gd` of `oid` in the first `readStashes` result after the run response, or null. Call it before `onEnded`. */
-  createdSelector?(oid: string): Promise<string | null>;
-  /** Replaces the outcome line of the shown operation `requestId` only. */
-  onOutcome?(requestId: string, outcome: string): void;
   /** The store's `ended("runWorkbench", response)`. */
   onEnded(response: BridgeResponse): void;
   /** The control that opened the panel. Close returns the focus to it. */
@@ -89,7 +85,7 @@ function Option({ label, note, ...input }: { label: string; note: string | null 
 }
 
 /** The docked Stash panel. The panel confirms the shown plan: Stash reviews again and runs at once only when the fresh plan is the same (plan.md D10). */
-export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust, createdSelector, onOutcome }: StashPanelProps) {
+export function StashPanel({ bridge, target, blockedReason, operationRunning, onOperation, onEnded, opener, onClose, askTrust }: StashPanelProps) {
   // FR-011: every open mounts a new panel, so the field and the check boxes start cleared.
   const [message, setMessage] = useState("");
   const [includeUntracked, setIncludeUntracked] = useState(false);
@@ -164,15 +160,8 @@ export function StashPanel({ bridge, target, blockedReason, operationRunning, on
         const response = op.response;
         if (response === null) return onOperation({ ...op, texts: RUN_TEXTS, ...(op.progress?.state === "reconciling" ? { running: OUTCOME.reconciling } : {}) });
         if (response.code === "APPROVAL_EXPIRED") return onOperation({ ...op, texts: RUN_TEXTS, outcome: EXPIRED(NAME) });
-        const created = isObject(response.result) && typeof response.result.created === "string" ? response.result.created : null;
-        const { outcome } = stashOutcome("stash-push", response, { oid: created ?? "", selector: "", createdSelector: null });
+        const { outcome } = stashOutcome("stash-push", response, { oid: "", selector: "" });
         onOperation({ ...op, texts: RUN_TEXTS, ...(outcome === undefined ? {} : { outcome }) });
-        // The panel is closed now. The selector comes from the reads that `onEnded` starts, so the wait starts before them.
-        if (created !== null)
-          void createdSelector?.(created).then((selector) => {
-            const named = selector === null ? undefined : stashOutcome("stash-push", response, { oid: created, selector: "", createdSelector: selector }).outcome;
-            if (named !== undefined) onOutcome?.(op.requestId, named);
-          });
       },
     );
     onEnded(ended);

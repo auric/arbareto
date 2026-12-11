@@ -158,93 +158,6 @@ describe("a failed readStashes (decisions gap 6)", () => {
   });
 });
 
-describe("stashesAfter (plan.md D4)", () => {
-  test("a read sent before the call does not decide; the next read after it gives its list, and a failed read gives null", async () => {
-    const s = store();
-    const late = s.requests.stashesAfter();
-    let first: unknown = "pending";
-    void late.then((value) => void (first = value));
-    await s.resolve(s.of("readStashes")[0], reply("succeeded", list(W0)));
-    expect(first).toBe("pending");
-    await s.resolve(s.of("readWorkspace")[0], reply("succeeded", snapshot));
-    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
-    await s.resolve(s.of("readStashes")[1], reply("succeeded", list(NEW, W0)));
-    expect(((await late) as { entries: { oid: string }[] }).entries.map((e) => e.oid)).toEqual([NEW, W0]);
-    s.requests.refresh();
-    const failed = s.requests.stashesAfter();
-    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
-    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
-    await s.resolve(s.of("readStashes")[2], reply("failed", undefined, "GIT_FAILED"));
-    expect(await failed).toBeNull();
-  });
-
-  test("another repository open resolves a waiter with null", async () => {
-    const s = store();
-    const waiting = s.requests.stashesAfter();
-    s.requests.open({ repositoryId: crypto.randomUUID(), generation: 1, worktreeKey: "f".repeat(64) });
-    expect(await waiting).toBeNull();
-  });
-});
-
-describe("the early readStashes after a push (plan.md D3, D4; T106)", () => {
-  /** Opens and answers the open reads, so no workspace read is pending. */
-  async function idle() {
-    const s = await opened(reply("succeeded", list(W0)));
-    await s.resolve(s.of("readRefs")[0], reply("succeeded", refs(true)));
-    await s.resolve(s.of("readStashes")[1], reply("succeeded", list(W0)));
-    return s;
-  }
-  const oids = (value: unknown) => (value as { entries: { oid: string }[] }).entries.map((e) => e.oid);
-
-  test("without a pending workspace read, the call sends readStashes at once, and its list decides", async () => {
-    const s = await idle();
-    const waiting = s.requests.stashesAfter();
-    expect(s.of("readStashes")).toHaveLength(3);
-    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(NEW, W0)));
-    expect(oids(await waiting)).toEqual([NEW, W0]);
-    expect(s.requests.state().stashes?.entries.map((e) => e.oid)).toEqual([NEW, W0]);
-  });
-
-  test("with a pending workspace read, the call sends no readStashes", async () => {
-    const s = await idle();
-    s.requests.refresh();
-    const waiting = s.requests.stashesAfter();
-    expect(s.of("readStashes")).toHaveLength(2);
-    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
-    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
-    expect(s.of("readStashes")).toHaveLength(3);
-    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(NEW, W0)));
-    expect(oids(await waiting)).toEqual([NEW, W0]);
-  });
-
-  test("a failed early read resolves no waiter; the next read decides", async () => {
-    const s = await idle();
-    const waiting = s.requests.stashesAfter();
-    let value: unknown = "pending";
-    void waiting.then((v) => void (value = v));
-    await s.resolve(s.of("readStashes")[2], reply("failed", undefined, "REPOSITORY_CHANGED"));
-    expect(value).toBe("pending");
-    s.requests.refresh();
-    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
-    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
-    await s.resolve(s.of("readStashes")[3], reply("succeeded", list(NEW, W0)));
-    expect(oids(await waiting)).toEqual([NEW, W0]);
-  });
-
-  test("a newer read supersedes the early read: the newer reply decides, also when the early reply ends last", async () => {
-    const s = await idle();
-    const waiting = s.requests.stashesAfter();
-    s.requests.refresh();
-    await s.resolve(s.of("readWorkspace")[1], reply("succeeded", { ...snapshot, snapshotId: crypto.randomUUID() }));
-    await s.resolve(s.of("readRefs")[1], reply("succeeded", refs(true)));
-    expect(s.of("readStashes")).toHaveLength(4);
-    await s.resolve(s.of("readStashes")[3], reply("succeeded", list(NEW, W0)));
-    await s.resolve(s.of("readStashes")[2], reply("succeeded", list(W1)));
-    expect(oids(await waiting)).toEqual([NEW, W0]);
-    expect(s.requests.state().stashes?.entries.map((e) => e.oid)).toEqual([NEW, W0]);
-  });
-});
-
 describe("service restart (contract §8 \"Service restart\"; plan.md D3)", () => {
   test("a restart clears the list, so a refused open read of another worktree reads again after readRefs", async () => {
     const s = await opened(reply("succeeded", list()));
@@ -276,35 +189,24 @@ async function pushed(world: World, shown: { oids: string[] }) {
   if (double.pending("runWorkbench") === undefined) throw new Error("no runWorkbench call");
   return double;
 }
-const runResult = () => succeeded({ action: "stash-push", created: NEW, workingUnchanged: true, remaining: { submodules: 0 } });
+const runResult = (selector: string | null = "stash@{0}") => succeeded({ action: "stash-push", created: NEW, selector, workingUnchanged: true, remaining: { submodules: 0 } });
 
-describe("Stash outcome selector (plan.md D4, D11; review MED 3)", () => {
-  test("after the run, the first readStashes result that lists the new entry names it in the status line", async () => {
-    const world = createWorld();
-    const shown = { oids: [W0] };
-    const double = await pushed(world, shown);
-    const reads = double.count("readStashes");
-    shown.oids = [NEW, W0];
-    await answer(double.pending("runWorkbench"), runResult());
-    await settle();
-    expect(double.count("readStashes")).toBeGreaterThan(reads);
-    expect(statusBar()).toContain(STASHED);
-  });
-
-  test("a failed readStashes after the run keeps the completed line", async () => {
+describe("Stash outcome selector (plan.md D4, D11; 0.1.8, user decision 2026-12-11)", () => {
+  test("the selector of the run result names the new entry in the status line, also when the readStashes after the run fails", async () => {
     const world = createWorld();
     const double = await pushed(world, { oids: [W0] });
     world.answers.readStashes = () => ({ requestId: "r", operationId: fixtureId(0x15fe), state: "failed", code: "GIT_FAILED" });
     await answer(double.pending("runWorkbench"), runResult());
     await settle();
-    expect(statusBar()).toContain(COMPLETED);
-    expect(statusBar()).not.toContain("Stashed as");
+    expect(statusBar()).toContain(STASHED);
   });
 
-  test("a readStashes result without the new entry keeps the completed line", async () => {
+  test("a run result without a selector keeps the completed line, also when the list holds the new entry", async () => {
     const world = createWorld();
-    const double = await pushed(world, { oids: [W0] });
-    await answer(double.pending("runWorkbench"), runResult());
+    const shown = { oids: [W0] };
+    const double = await pushed(world, shown);
+    shown.oids = [NEW, W0];
+    await answer(double.pending("runWorkbench"), runResult(null));
     await settle();
     expect(statusBar()).toContain(COMPLETED);
     expect(statusBar()).not.toContain("Stashed as");

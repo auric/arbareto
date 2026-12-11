@@ -377,10 +377,16 @@ describe("contract Δ3 run results and the entry states (data-model §8)", () =>
   const removedItem = (oid: string, command: string | null = `& 'git' --no-lazy-fetch -C '//host/repo' stash store '${oid}'`) => ({ oid, command });
 
   test("a push names the new entry or null, workingUnchanged, and the remaining submodule count (O-19)", () => {
-    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-push", created: OID, workingUnchanged: false, remaining: { submodules: 1 }, ...fields });
+    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-push", created: OID, selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 }, ...fields });
     expect(ok(R, run())).toBe(true);
     expect(ok(R, run({ remaining: { submodules: 0 } }))).toBe(true);
-    expect(ok(R, run({ created: null, workingUnchanged: true }))).toBe(true);
+    expect(ok(R, run({ created: null, selector: null, workingUnchanged: true }))).toBe(true);
+    // Plan.md D4 (0.1.8): another writer gives `created` with no selector. No entry gives no selector.
+    expect(ok(R, run({ selector: null }))).toBe(true);
+    expect(ok(R, run({ created: null, selector: "stash@{0}" }))).toBe(false);
+    expect(ok(R, run({ selector: "" }))).toBe(false);
+    const { selector: __, ...unnamed } = run();
+    expect(ok(R, unnamed)).toBe(false);
     expect(ok(R, run({ outputTail: tail }))).toBe(true);
     expect(ok(R, run({ created: "x" }))).toBe(false);
     expect(ok(R, run({ remaining: {} }))).toBe(false);

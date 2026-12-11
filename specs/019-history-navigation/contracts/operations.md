@@ -52,5 +52,6 @@ This file states the changes to the 001 and 002 operation contracts. Rules that 
 - New codes: `REVISION_NOT_RESOLVED`, `INVALID_REVISION_TEXT`, `DATE_FILTER_UNSUPPORTED`.
 - New progress phase: `history-find`, counter `searched` (Δ5).
 - New `UNSUPPORTED_FILTER_TEXT` reason: `date-range`. New refusal field: `field`.
+- Decision 2026-12-11: the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. The renderer refuses before any request, so the service never sends it, and the schema enum does not hold it. Its text is the plan.md "Texts" line "The date must lie between 1970-01-01 and 9999-12-31.".
 - New limits: `HISTORY_REVISION_TEXT_BYTES` 1,024, `HISTORY_FIND_PREFIX_UNITS` 256, `HISTORY_FIND_PAGE_ROWS` 1,024, `HISTORY_NAVIGATION_ENTRIES` 100 (renderer only), `HISTORY_DATE_MAX_SECONDS` 253,402,300,799.
 - Both new operations get a Tauri command and a schema in `src/contracts/schemas/`, as 002 Δ1 states.

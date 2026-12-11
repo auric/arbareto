@@ -47,6 +47,10 @@ export type FakeOptions = {
   lanes?: () => number;
   /** Feature 019: the `resolveRevision` response of a text. The default resolves a hexadecimal text to its fake commit. */
   resolve?: (text: string) => BridgeResponse;
+  /** Feature 019 contract Δ1: the `missingRefs` of a `selected` view. */
+  missingRefs?: (refs: readonly string[]) => string[];
+  /** Feature 019 contract Δ5: hold each `findHistoryRow` response after one `running` event, until `release` or a cancel. */
+  holdFind?: boolean;
 };
 
 export function createFake(options: FakeOptions) {
@@ -195,7 +199,10 @@ export function createFake(options: FakeOptions) {
       loaded = options.loaded ?? 0;
       searchDone = false;
       liveSearch = null;
-      return later(ok({ viewId, scope: payload.scope, generation: 1, head, startCount: options.startCount ?? (total === 0 ? 0 : 1), refsDigest: options.refsDigest ?? "a".repeat(64), shallow: options.shallow ?? false }));
+      const missingRefs = payload.scope === "selected" ? (options.missingRefs?.(payload.refs) ?? []) : [];
+      return later(
+        ok({ viewId, scope: payload.scope, generation: 1, head, startCount: options.startCount ?? (total === 0 ? 0 : 1), refsDigest: options.refsDigest ?? "a".repeat(64), shallow: options.shallow ?? false, firstParent: payload.firstParent === true, missingRefs }),
+      );
     },
     loadHistory: (_target, payload, onProgress?: OnProgress) => {
       calls.push({ operation: "loadHistory", payload });
@@ -236,14 +243,16 @@ export function createFake(options: FakeOptions) {
       liveSearch = null;
       // Contract Δ3 and Δ9: the service refuses the text before any Git process, so the request ends `rejected`.
       // Feature 014: the service refuses a path search until T014, so the fake has no path case.
-      if (payload.text === undefined || payload.paths !== undefined) return later({ requestId: "r", operationId, state: "rejected", code: "SERVICE_UNAVAILABLE" });
-      const checked = filterText(payload.text, FILTER_TEXT_BYTES);
-      if (checked.kind !== "search") return later({ requestId: "r", operationId, state: "rejected", code: "UNSUPPORTED_FILTER_TEXT", result: checked.kind === "refused" ? { reason: checked.reason } : {} });
+      // Feature 019 contract Δ2: the fields form a search without text. The match rule covers every payload.
+      const fields = payload.author !== undefined || payload.committer !== undefined || payload.since !== undefined || payload.until !== undefined;
+      if ((payload.text === undefined && !fields) || payload.paths !== undefined) return later({ requestId: "r", operationId, state: "rejected", code: "SERVICE_UNAVAILABLE" });
+      const checked = payload.text === undefined ? null : filterText(payload.text, FILTER_TEXT_BYTES);
+      if (checked !== null && checked.kind !== "search") return later({ requestId: "r", operationId, state: "rejected", code: "UNSUPPORTED_FILTER_TEXT", result: checked.kind === "refused" ? { reason: checked.reason } : {} });
       liveSearch = operationId;
       const accept = () => onProgress?.({ requestId: "r", operationId, state: "accepted", counters: { matches: 0, settled: 0 } });
       if (options.hold?.accepted) accepted = accept;
       else accept();
-      const custom = options.searchResponse?.(payload.text);
+      const custom = options.searchResponse?.(payload.text ?? "");
       if (custom) {
         if (custom.state !== "succeeded") liveSearch = null;
         return later(custom);
@@ -266,6 +275,33 @@ export function createFake(options: FakeOptions) {
       const custom = options.resolve?.(payload.text);
       if (custom) return later(custom);
       return later(/^[0-9a-f]{1,40}$/.test(payload.text) ? ok({ oid: oid(parseInt(payload.text, 16)) }) : { requestId: "r", state: "rejected", code: "REVISION_NOT_RESOLVED", result: {} });
+    },
+    // Feature 019 contract Δ5 over the subjects of the shown list.
+    findHistoryRow: (_target, payload, onProgress?: OnProgress) => {
+      calls.push({ operation: "findHistoryRow", payload });
+      const operationId = operationIdOf(++operations);
+      const filter = payload.mode === "filter";
+      const count = filter ? matchCount() : loaded;
+      if (payload.viewId !== viewId || payload.from >= count) return later({ requestId: "r", operationId, state: "rejected", code: "INVALID_REQUEST" });
+      onProgress?.({ requestId: "r", operationId, state: "accepted", counters: { searched: 0 } });
+      const subjectOf = (k: number) => {
+        const i = filter ? matchIndex(k)! : k;
+        const text = options.text?.(i);
+        return text !== undefined && "subject" in text ? text.subject : `Commit ${i}`;
+      };
+      const prefix = payload.prefix.toLowerCase();
+      const step = payload.direction === "down" ? 1 : -1;
+      const finish = (): BridgeResponse => {
+        for (let n = 0; n < count; n++) {
+          const raw = payload.from + step * n;
+          const k = ((raw % count) + count) % count;
+          if (subjectOf(k)?.toLowerCase().startsWith(prefix)) return { ...ok({ target: "found", row: k, wrapped: raw !== k }), operationId };
+        }
+        return { ...ok({ target: "none", searched: count, complete: complete() }), operationId };
+      };
+      if (!options.holdFind) return later(finish());
+      onProgress?.({ requestId: "r", operationId, state: "running", phase: "history-find", counters: { searched: 0 } });
+      return new Promise((resolve) => held.push({ resolve, operationId, result: finish }));
     },
     closeHistory: (_target, payload) => {
       calls.push({ operation: "closeHistory", payload });

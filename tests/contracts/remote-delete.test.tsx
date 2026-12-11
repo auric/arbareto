@@ -147,6 +147,8 @@ describe("entry points (plan D1, FR-001)", () => {
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/feature…"],
       ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…"],
       ["Copy branch name"],
+      // Feature 019 FR-051.
+      ["Show only this branch's history"],
     ]);
     const item = openMenuItems().find((i) => itemLabel(i) === "Delete remote branch…")!;
     expect(item.getAttribute("data-danger")).toBe("true");

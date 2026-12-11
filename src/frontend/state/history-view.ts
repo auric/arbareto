@@ -11,7 +11,7 @@ import * as nav from "./navigation";
 
 // Feature 002 plan.md D5 and D6, data-model §6 and §8, contract Δ3 and Δ8. The service holds the view. This store holds O(visible + cache) only.
 
-export type HistoryBridge = Pick<ReturnType<typeof createBridge>, "openHistory" | "loadHistory" | "readHistoryRows" | "searchHistory" | "closeHistory" | "resolveRevision" | "cancel">;
+export type HistoryBridge = Pick<ReturnType<typeof createBridge>, "openHistory" | "loadHistory" | "readHistoryRows" | "searchHistory" | "closeHistory" | "resolveRevision" | "findHistoryRow" | "cancel">;
 export type ViewRow = z.infer<typeof HistoryViewRow>;
 export type Head = z.infer<typeof HeadSchema>;
 type Opened = Extract<z.infer<typeof OpenHistoryResult>, { viewId: string }>;
@@ -29,6 +29,8 @@ export type NavNotice = { kind: "missing"; oid: string; causes: ("scope" | "firs
 /** Feature 019 data-model §6: the `resolveRevision` outcome. A refusal with `code` null is a `succeeded` response with a result of unknown form. */
 export type Resolved = { state: "resolved"; oid: string } | { state: "refused"; code: string | null; reason?: string } | { state: "canceled" };
 export type HistoryMode = "filter" | "highlight";
+/** Feature 019 data-model §4: the outcome of one find. `wrapped`: the search passed the end of the list. A failure with `code` null is a `succeeded` response with a result of unknown form. */
+export type FindOutcome = { state: "found"; wrapped: boolean } | { state: "none"; complete: boolean } | { state: "canceled" } | { state: "failed"; code: string | null };
 
 /** data-model §8: a page holds 128 rows. */
 export const PAGE_ROWS = 128;
@@ -49,7 +51,7 @@ export type SearchState = {
   /** Absent on `failed`: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
   code?: string;
   reason?: string;
-  /** `filter-text.ts` names the refused characters. Feature 019: the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. */
+  /** `filter-text.ts` names the refused characters. Feature 019 contract Δ6 (decision 2026-12-11): the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. */
   found?: string | null;
   /** Feature 019 contract Δ2: the field of an author or committer refusal. */
   field?: "author" | "committer";
@@ -167,16 +169,16 @@ function dayOf(text: string): [number, number, number] | null {
   return y >= 1970 && date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? [y, mo, d] : null;
 }
 
-/** FR-033: the `since` and `until` payload of the date fields, or the refusal. `order`: the start is after the end. `range`: a day or its bound lies outside the contract range. */
+/** FR-033: the `since` and `until` payload of the date fields, or the refusal. `order`: the start is after the end. `range`: a day is not a valid day from 1970-01-01 to 9999-12-31. */
 export function dateBounds(from?: string, to?: string): { since?: number; until?: number } | { refused: "order" | "range" } {
   const start = from === undefined ? undefined : dayOf(from);
   const end = to === undefined ? undefined : dayOf(to);
   if (start === null || end === null) return { refused: "range" };
   if (from !== undefined && to !== undefined && from > to) return { refused: "order" };
   // Git stores no commit time below 0, so a start before the epoch in the local time zone becomes 0 (FR-033).
+  // Decision 2026-12-11: west of UTC, 9999-12-31 23:59:59 local lies above the contract Δ2 bound, so the end clamps to it.
   const since = start === undefined ? undefined : Math.max(0, localDayStart(...start));
-  const until = end === undefined ? undefined : localDayEnd(...end);
-  if ((since ?? 0) > HISTORY_DATE_MAX_SECONDS || (until ?? 0) > HISTORY_DATE_MAX_SECONDS || (until ?? 0) < 0) return { refused: "range" };
+  const until = end === undefined ? undefined : Math.min(HISTORY_DATE_MAX_SECONDS, localDayEnd(...end));
   return { ...(since === undefined ? {} : { since }), ...(until === undefined ? {} : { until }) };
 }
 
@@ -495,6 +497,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   /** Opens a new view. Refresh and a scope switch keep the selected commit (spec FR-008, FR-049) and the filter text and mode. `keep` false is a repository open. */
   async function open(scope: Scope, keep = true, refs: readonly string[] = state.refs, firstParent = state.firstParent) {
+    // Decision 2026-12-11: refs are facts of one repository, so a repository open selects all branches.
+    if (!keep) [scope, refs] = ["all", []];
     const oid = keep && state.selection !== null && state.selection.index !== null ? state.selection.id : null;
     const search = keep ? state.search : null;
     if (searching() && state.search!.searchId !== null) void bridge.cancel({ operationId: state.search!.searchId });
@@ -660,6 +664,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     await toFull();
   }
 
+  /** Feature 019 FR-036: a changed filter text with active fields stops the search and keeps the fields, so Enter runs them with the new text. Without fields, it is `clearSearch`. */
+  async function editText() {
+    const had = state.search;
+    if (had === null || Object.keys(had.fields).length === 0) return clearSearch();
+    if (had.state === "stopped" && had.text === "") return;
+    stopSearch();
+    await endSearch({ ...had, text: "", state: "stopped" });
+  }
+
   /** Spec FR-041: a mode switch with unchanged text sends no new search. */
   async function setMode(mode: HistoryMode) {
     const search = state.search;
@@ -817,6 +830,62 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return goToOid(notice.oid);
   }
 
+  // ---- Feature 019 plan.md D10 and contract Δ5: find by typing ----
+
+  let finding: { operationId: string | null; cancel: boolean } | null = null;
+
+  /**
+   * FR-061 and FR-062: `step` 0 starts at the selected row, 1 at the row after it, and -1 at the row before it. Without a selected row of the shown list, the search starts at the first row, or at the last row for -1.
+   * A match is a user selection (FR-021). `onSearching` runs on each progress event of the running find. A newer find or `cancelFind` gives `canceled`. A view that ended gives null.
+   */
+  async function find(prefix: string, step: 0 | 1 | -1, onSearching?: () => void): Promise<FindOutcome | null> {
+    const view = state.view;
+    if (view === null || state.stale !== null) return null;
+    const mode: "full" | "filter" = filterMode() ? "filter" : "full";
+    const live = liveSearch();
+    const rows = listRows();
+    if (rows === 0) return { state: "none", complete: listComplete() };
+    const selection = state.selection;
+    const at = selection !== null && selection.index !== null && selection.mode === mode ? selection.index : null;
+    const start = at === null ? (step === -1 ? rows - 1 : 0) : at + step;
+    // Contract Δ5: `from` lies below the loaded row count. A step past an end starts at the other end, so the search passed the end.
+    const passed = start < 0 || start >= rows;
+    const from = start < 0 ? rows - 1 : start >= rows ? 0 : start;
+    cancelFind();
+    const mine: { operationId: string | null; cancel: boolean } = { operationId: null, cancel: false };
+    finding = mine;
+    const payload = { viewId: view.viewId, mode, ...(mode === "filter" ? { searchId: live!.searchId! } : {}), prefix, from, direction: step === -1 ? ("up" as const) : ("down" as const) };
+    const response = await bridge.findHistoryRow(repository(), payload, (event) => {
+      if (mine.operationId === null) {
+        mine.operationId = event.operationId;
+        if (mine.cancel) return void bridge.cancel({ operationId: event.operationId });
+      }
+      if (event.state === "running" && finding === mine) onSearching?.();
+    });
+    if (finding === mine) finding = null;
+    if (view !== state.view) return null;
+    if (mine.cancel || response.state === "canceled") return { state: "canceled" };
+    const result = response.result as { target?: string; row?: number; wrapped?: boolean; complete?: boolean } | undefined;
+    if (response.state === "succeeded" && result?.target === "found" && typeof result.row === "number") {
+      const found = await readAt({ row: result.row }, mode, "none");
+      if (view !== state.view) return null;
+      if (found?.target !== "found") return { state: "failed", code: null };
+      select(found.rows[0]!.oid, found.rows[0]!.index, mode, true, "user");
+      return { state: "found", wrapped: passed || result.wrapped === true };
+    }
+    if (response.state === "succeeded" && result?.target === "none" && typeof result.complete === "boolean") return { state: "none", complete: result.complete };
+    stale(response);
+    return { state: "failed", code: response.state === "succeeded" ? null : (response.code ?? response.state) };
+  }
+
+  /** FR-065: Escape and a newer find cancel the running find. */
+  function cancelFind() {
+    if (finding === null) return;
+    finding.cancel = true;
+    if (finding.operationId !== null) void bridge.cancel({ operationId: finding.operationId });
+    finding = null;
+  }
+
   /** Spec FR-017: the body loads only when the details pane shows the commit. It gives the response state, and the row of a `found` target. */
   async function readDetails(oid: string): Promise<Details> {
     const view = state.view;
@@ -841,14 +910,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   function close() {
     const view = state.view;
     stopSearch();
+    cancelFind();
     epoch++;
     // After a service session the requests name no repository, and contract Δ8 already ended the view.
     const current = target() as ReturnType<typeof target> | null;
     if (view !== null && current !== null) void bridge.closeHistory({ repositoryId: current.repositoryId }, { viewId: view.viewId });
     pages.clear();
     cacheBytes = 0;
-    // Feature 019 FR-026: a repository close clears the navigation list. The view options stay for the window session (data-model §1).
-    set({ ...INITIAL, scope: state.scope, refs: state.refs, firstParent: state.firstParent, navigation: nav.EMPTY_NAVIGATION });
+    // Feature 019 FR-026: a repository close clears the navigation list. Decision 2026-12-11: it also selects all branches. `firstParent` stays for the window session (data-model §1).
+    set({ ...INITIAL, scope: "all", refs: [], firstParent: state.firstParent, navigation: nav.EMPTY_NAVIGATION });
   }
 
   return {
@@ -878,6 +948,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     select,
     search,
     clearSearch,
+    editText,
     setMode,
     match,
     cancelSearch,
@@ -889,6 +960,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     back: () => move("back"),
     forward: () => move("forward"),
     applyNotice,
+    find,
+    cancelFind,
     readView,
     readDetails,
     markStale,

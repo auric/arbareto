@@ -7,6 +7,7 @@
 - `firstParent`: boolean. Default false.
 - `missingRefs`: from the `openHistory` result. The chip tooltip marks them "(missing)".
 - Lifetime: one window session. A switch of any field starts a new view (002 FR-049 rule).
+- Decision 2026-12-11: a repository open or close sets `scope` to `all` and empties `refs`. Refs are facts of one repository. This replaces the window-session lifetime for `scope` and `refs`. `firstParent` keeps the window-session lifetime.
 - Transitions: "Show only this branch's history" sets `selected` with one ref. "Add to shown history" appends a ref. "Remove from shown history" removes it; an empty list sets `all`. The chip ✕ sets `all`. "Current branch only" sets `current`.
 
 ## §2 Filter fields (renderer)
@@ -15,6 +16,8 @@
 - `from`, `to`: local calendar dates `YYYY-MM-DD` or absent.
 - Derived payload: `since` = seconds of local 00:00:00 on `from`, or 0 when that is below 0; `until` = seconds of local 23:59:59 on `to` (research.md R4).
 - Validity: `from` after `to` refuses (FR-033). A date outside 1970-01-01 to 9999-12-31 refuses.
+- Decision 2026-12-11: a date outside 1970-01-01 to 9999-12-31 gives the renderer reason `date-bounds` (contract Δ6) and the plan.md text "The date must lie between 1970-01-01 and 9999-12-31.". `until` clamps to `HISTORY_DATE_MAX_SECONDS`, as `since` clamps to 0. So 9999-12-31 west of UTC is not refused.
+- Decision 2026-12-11: a changed filter text with active fields stops the search and keeps the fields. Enter runs the fields with the new text, or alone with an empty text (FR-036).
 - The fields, the 002 text, and the 014 paths form one search. The search mode is the 002 mode.
 
 ## §3 Navigation list (renderer)

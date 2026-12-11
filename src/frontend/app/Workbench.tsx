@@ -933,6 +933,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         searchHistory: (target, payload, onProgress) => bridge.searchHistory(target, payload, onProgress),
         closeHistory: (target, payload, onProgress) => bridge.closeHistory(target, payload, onProgress),
         resolveRevision: (target, payload, onProgress) => bridge.resolveRevision(target, payload, onProgress),
+        findHistoryRow: (target, payload, onProgress) => bridge.findHistoryRow(target, payload, onProgress),
         cancel: (payload) => bridge.cancel(payload),
       },
       // The view opens only while a repository is open (`createRequests` `history.open`).
@@ -1599,7 +1600,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (back === null) {
       // Plan.md D15 "Blame keys": Back returns to the selected History row, so the list shows it again.
       const selected = historyView.getState().selection;
-      if (selected !== null) historyView.select(selected.id, selected.index, selected.mode);
+      if (selected !== null) historyView.select(selected.id, selected.index, selected.mode, true, "store");
       return;
     }
     const entry = requests.state().entries.find((e) => e.pathBytes === back.pathBytes && e.category === back.category);
@@ -1866,6 +1867,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const mutationReason = running ? RUNNING_REASON : blockedReason;
   // 003 plan D12: the menus show the running and the reconcile reason only in the tooltip.
   const quietMutation = running || stateBlocked === "reconciling";
+  // Feature 019 spec FR-051: the sidebar and branch menu items of the selected-branches scope.
+  const shownRefs = historyState.scope === "selected" ? historyState.refs : null;
+  const shownHistory = useMemo(() => ({ selected: shownRefs, setRefs: (refs: readonly string[]) => void historyView.setRefs(refs) }), [shownRefs, historyView]);
   const branches = useBranchActions({
     bridge,
     askTrust,
@@ -1885,6 +1889,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onOpenWorktree: (path) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path }).then(openedWorktree))),
     push: { reason: quietSync ?? reasons.pushReason, quiet: quietSync !== null, run: () => runSync.current("push") },
     onShowBranchHistory: () => void historyView.setScope("current"),
+    shownHistory,
     sync,
   });
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
@@ -2330,6 +2335,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         toggleRef={referencesToggle}
         repository={state.repository?.worktreeKey ?? ""}
         onShowBranchHistory={showBranchHistory}
+        shownHistory={shownHistory}
         tracking={labels}
         onBranchAction={onBranchAction}
         branches={branches.entries}
@@ -2554,6 +2560,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                   >
                     Current branch only<MenuKey>Ctrl+Shift+B</MenuKey>
                   </MenubarCheckboxItem>
+                  {/* Feature 019 spec FR-040. */}
+                  <MenubarCheckboxItem checked={historyState.firstParent} disabled={state.repository === null} onCheckedChange={(checked) => void historyView.setFirstParent(checked)}>
+                    First parent only
+                  </MenubarCheckboxItem>
                   <MenubarSeparator />
                   <MenubarItem
                     onClick={() => {
@@ -2696,7 +2706,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               )
             ) : (
               <>
-                <HistoryFrame active={view === "history"}>{workbench}</HistoryFrame>
+                <HistoryFrame active={view === "history"} onNavigate={(direction) => void (direction === "back" ? historyView.back() : historyView.forward())}>
+                  {workbench}
+                </HistoryFrame>
                 {inCommitView ? (
                   <CommitView>
                     {pushPanel}

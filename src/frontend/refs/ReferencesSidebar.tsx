@@ -11,7 +11,7 @@ import { unknownReadText } from "../app/RepositoryStates";
 import { BranchCard, GoneMark, isCut, UPSTREAM_GONE_NAME, type CardFacts } from "../branches/BranchCard";
 import type { BridgeResponse } from "../bridge";
 import type { BranchEntry } from "../state/workbench";
-import { ActionMenu } from "../components/action-menu";
+import { ActionMenu, type ActionItem } from "../components/action-menu";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
@@ -42,6 +42,29 @@ const REFUSAL: Record<string, string> = {
   REF_LISTING_BYTES: "The reference list is larger than this version can show.",
 };
 export const SHOW_BRANCH_HISTORY = "Show only this branch's history";
+// Feature 019 plan.md "Texts".
+export const SHOW_TAG_HISTORY = "Show only this tag's history";
+export const ADD_SHOWN = "Add to shown history";
+export const REMOVE_SHOWN = "Remove from shown history";
+
+/** Feature 019 data-model §1: the refs of the selected-branches scope, null in the other scopes, and the change of the refs. An empty list selects all branches (FR-052). */
+export type ShownHistory = { selected: readonly string[] | null; setRefs(refs: readonly string[]): void };
+
+/** Feature 019 spec FR-051: the menu items of the full ref name `ref`. `only` is the "Show only" label, or null on the current branch, which keeps the 002 item. */
+export function shownHistoryItems(ref: string, only: string | null, history: ShownHistory, close: () => void): ActionItem[] {
+  const run = (refs: readonly string[]) => () => {
+    close();
+    history.setRefs(refs);
+  };
+  const items: ActionItem[] = only === null ? [] : [{ label: only, onSelect: run([ref]) }];
+  const selected = history.selected;
+  if (selected !== null) items.push(selected.includes(ref) ? { label: REMOVE_SHOWN, onSelect: run(selected.filter((r) => r !== ref)) } : { label: ADD_SHOWN, onSelect: run([...selected, ref]) });
+  return items;
+}
+
+/** Feature 019 contract Δ1: the full name of a reference entry. Its name must be valid UTF-8. */
+const FULL_PREFIX = { branch: "refs/heads/", remote: "refs/remotes/", tag: "refs/tags/" } as const;
+export const fullRef = (entry: Pick<RefEntry, "kind" | "name" | "invalidUtf8">) => (entry.invalidUtf8 || entry.kind === "stash" ? null : FULL_PREFIX[entry.kind] + entry.name);
 // ponytail: plain rows up to this count, as ChangesPane does. TanStack Virtual takes larger trees.
 const VIRTUAL_MIN = 200;
 // The compact row height (plan.md density table). The parent passes the row height of the density.
@@ -83,6 +106,8 @@ export type ReferencesSidebarProps = {
   rowHeight?: number;
   /** Feature 002 spec FR-049: the current-branch context menu item selects the current-branch history scope. Without it, no context menu opens. */
   onShowBranchHistory?: () => void;
+  /** Feature 019 spec FR-051: the selected-branches scope. Without it, tag rows open no menu. */
+  shownHistory?: ShownHistory;
   /** Feature 003 FR-019: the count label of each local branch by name (`state/tracking.ts`). */
   tracking?: ReadonlyMap<string, TrackLabel>;
   /**
@@ -159,7 +184,7 @@ function matchingPaths(tree: Tree, matches: (entry: RefEntry) => boolean, open: 
   return any;
 }
 
-export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches }: ReferencesSidebarProps) {
+export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, shownHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches }: ReferencesSidebarProps) {
   const ids = { heading: useId(), node: useId(), none: useId(), unknown: useId(), empty: useId(), card: useId(), counts: useId() };
   // Feature 005 plan.md D13: one branch card at a time, by row key.
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
@@ -177,7 +202,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
   const shown = expanded ?? ownShown;
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // The row whose context menu is open, and whether Shift+F10 or the Menu key opened it.
-  const [menu, setMenu] = useState<{ key: string; byKey: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ key: string; byKey: boolean; entry: RefEntry } | null>(null);
   // The commits whose last selection gave no row, with the read target.
   const [missing, setMissing] = useState<ReadonlyMap<string, "none" | "unknown">>(new Map());
   const elements = useRef(new Map<string, HTMLElement>());
@@ -292,11 +317,21 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     const element = elements.current.get(row.node.key);
     if (element !== undefined) onBranchAction!(row.node.entry!, action, element, byKey);
   };
-  // Spec FR-049: the item shows only on the current branch, so no other row opens a menu.
+  // Feature 019 spec FR-051: a tag row with a valid UTF-8 name has a menu with only the 019 items.
+  const tagMenu = (row: Row) => shownHistory !== undefined && row.kind === "tag" && row.node.entry !== undefined && fullRef(row.node.entry) !== null;
+  // Spec FR-049: the item shows only on the current branch, so no other branch row opens this menu.
   const openMenu = (row: Row, byKey = false) => {
     if (actionable(row)) branchAction(row, "menu", byKey);
-    else if (onShowBranchHistory !== undefined && isCurrent(row)) setMenu({ key: row.node.key, byKey });
+    else if ((onShowBranchHistory !== undefined && isCurrent(row)) || tagMenu(row)) setMenu({ key: row.node.key, byKey, entry: row.node.entry! });
     else if (branchRow(row)) branchAction(row, "menu", byKey);
+  };
+  const menuGroups = (entry: RefEntry | undefined): ActionItem[][] => {
+    if (entry === undefined) return [];
+    const ref = fullRef(entry);
+    const close = () => setMenu(null);
+    const shown = ref === null || shownHistory === undefined ? [] : shownHistoryItems(ref, entry.kind === "tag" ? SHOW_TAG_HISTORY : null, shownHistory, close);
+    if (entry.kind === "tag") return [shown];
+    return [[{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (close(), onShowBranchHistory?.()) }, ...shown]];
   };
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>, index: number) {
@@ -418,7 +453,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           : {})}
         aria-label={name}
         aria-describedby={describedBy}
-        aria-haspopup={actionable(row) || (current && onShowBranchHistory !== undefined) ? "menu" : undefined}
+        aria-haspopup={actionable(row) || (current && onShowBranchHistory !== undefined) || tagMenu(row) ? "menu" : undefined}
         aria-current={current ? "true" : undefined}
         className="list-row flex min-w-0 items-center gap-1 pr-2"
       >
@@ -583,11 +618,11 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           </div>
         </>
       ) : null}
-      {onShowBranchHistory === undefined ? null : (
-        // Plan.md D15 "Branch menu": the accessible name is "Actions for <branch>".
+      {onShowBranchHistory === undefined && shownHistory === undefined ? null : (
+        // Plan.md D15 "Branch menu": the accessible name is "Actions for <branch>". Feature 019 plan.md "Texts": a tag menu is "Actions for <tag>".
         <ActionMenu
-          label={`Actions for ${refs?.current?.name ?? ""}`}
-          groups={[[{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (setMenu(null), onShowBranchHistory()) }]]}
+          label={`Actions for ${menu?.entry.name ?? refs?.current?.name ?? ""}`}
+          groups={menuGroups(menu?.entry)}
           open={anchor !== undefined}
           onOpenChange={(next) => void (next || setMenu(null))}
           anchor={anchor}

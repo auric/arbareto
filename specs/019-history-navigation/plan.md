@@ -105,6 +105,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - `historySearchArgs(text, paths = null)` gains the trailing parameters `fields = {}` and `firstParent = false` and builds the contract Δ2 item order. The existing argv tests keep their 002 and 014 shapes for text-only and path-only payloads.
 - The author and committer checks reuse the 002 text check function, with the field name.
 - Merge rule: unchanged choice by `paths`.
+- Decision 2026-12-11: the renderer store sends no 014 `paths`. The path filter depends on the 014 merge and stays out of 019 scope.
 
 ### D6 Matching probe, header cases (FR-031, research.md R3)
 
@@ -116,6 +117,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 
 - Renderer: `localDayStart(y, m, d) = new Date(y, m - 1, d, 0, 0, 0).getTime() / 1000` and `localDayEnd(y, m, d) = new Date(y, m - 1, d, 23, 59, 59).getTime() / 1000`. Both are integers because the seconds part is zero. Input elements are `type="date"`.
 - Service: contract Δ4 probe. The answer lives for the search of one view.
+- Decision 2026-12-11: a date outside 1970-01-01 to 9999-12-31 refuses with the renderer reason `date-bounds` (contract Δ6) and its "Texts" line. The option needs no new text. `until` clamps to `HISTORY_DATE_MAX_SECONDS`, as `since` clamps to 0, so a negative UTC offset does not refuse 9999-12-31.
 
 ### D8 First-parent view (FR-040 to FR-043)
 
@@ -132,12 +134,14 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - Renderer: `Scope` becomes `"all" | "current" | "selected"`, with `refs`. The chip and the menu items read the view options.
 - `ReferencesSidebar.tsx`: the 004 FR-014 branch menus of local and remote-tracking rows gain the FR-051 items. The current branch keeps the 002 item and gains Add and Remove in the selected scope. Tag rows have no menu at commit c669d6df; 019 adds one with only the FR-051 items. Feature 017 adds tag commands in parallel, so the later merge joins both item groups.
 - Approved 2026-12-11 (late batch): "Show only this branch's history" stays in the menu in the selected-branches scope (FR-051).
+- Decision 2026-12-11: a repository open or close selects all branches and drops the selected refs. Refs are facts of one repository (data-model §1).
 
 ### D10 Find by typing (FR-060 to FR-065)
 
 - `HistoryList.tsx` `onKeyDown`: a key with `event.key` of one code point, without Ctrl, Alt, or Meta, and not `isComposing`, goes to the find text. Space counts only when the text is not empty. Backspace edits. Escape clears. Alt+Down and Alt+Up search with direction. Other keys clear the text and keep their 002 meaning.
 - Service: contract Δ5 `findHistoryRow`, in `history-view.ts`, with the 002 text read and a page loop.
 - The heading region shows "Find: <text>" with `aria-live="polite"`.
+- Decision 2026-12-11: find by typing is built in WP4, because T032 and T035 list it.
 
 ### D11 Keys and pointer buttons
 

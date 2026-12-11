@@ -1125,9 +1125,10 @@ pub(crate) mod tests {
         fn GetConsoleWindow() -> *mut core::ffi::c_void;
     }
 
+    /// Writes the line and its newline in one pipe write. The empty-pipe wait count of the shell reader counts the writes.
     fn print_line(line: &str) {
         let mut out = std::io::stdout();
-        let _ = writeln!(out, "{line}");
+        let _ = out.write_all(format!("{line}\n").as_bytes());
         let _ = out.flush();
     }
 

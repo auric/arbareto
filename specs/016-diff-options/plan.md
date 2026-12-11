@@ -243,6 +243,7 @@ Defaults chosen by the orchestrator, 2026-12-10, open for the user (spec Clarifi
 - Q3: Two commits through the mark flow (recommended), or Ctrl+click multi-select in the History list.
 - Q4: Branch comparison as two trees (recommended), or also a merge-base option.
 - Q5: No keys for the options (recommended), or keys after a key and IME review.
+- Q6: Gap G5 (contracts/operations.md): pick option A, B, or C for the working-tree comparison read. No default. G5 blocks T022 and WP3.
 
 ## Phases
 
@@ -251,7 +252,7 @@ Defaults chosen by the orchestrator, 2026-12-10, open for the user (spec Clarifi
 - **WP0** (T001 to T009): documents, supersede notes, budgets, mockup, analyze, probes.
 - **WP1** (T010 to T013): contracts, schema export, Rust wrapper, bridge.
 - **WP2** (T014 to T020): service view options, word-diff parser, empty state, the service block.
-- **WP3** (T021 to T023): comparison listings and file reads.
+- **WP3** (T021 to T023): comparison listings and file reads. Gated by the Q6 decision on gap G5.
 - **WP4** (T024 to T026): toolbar, preferences, word rows, the renderer block. Gated by T004.
 - **WP5** (T027 to T029): menus, mark, comparison pane. Gated by T004.
 - **WP6** (T030 to T032): packaged tests and budgets.

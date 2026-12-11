@@ -234,6 +234,7 @@
     "tests/git/commit-preflight.test.ts",
     "tests/git/commit-review.test.ts",
     "tests/git/commit-races.test.ts",
+    "tests/git/compare-changes.test.ts",
     "tests/git/comparison.test.ts",
     "tests/git/connect-terminal.test.ts",
     "tests/git/create-tag.test.ts",

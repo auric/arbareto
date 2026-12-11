@@ -297,6 +297,27 @@ export function commitNumstatArgs(base: string, oid: string, objectFormat: Objec
   return read("diff-tree", ...NUMSTAT_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
+// Feature 016 contract Δ3 step 1: the commit against the working tree, on the repository index. A `read` run sets no GIT_INDEX_FILE.
+export function workingChangesArgs(left: string, objectFormat: ObjectFormat): string[] {
+  return read("diff-index", "-r", "-z", "--raw", "-M", "-l1000", "--ignore-submodules=dirty", treeItem(left, objectFormat), "--");
+}
+
+// Contract Δ3 step 2 (`renames` false) and the Δ4 file read (`renames` true).
+export function workingNumstatArgs(left: string, objectFormat: ObjectFormat, paths: readonly string[], renames: boolean): string[] {
+  return read("diff-index", ...NUMSTAT_OPTIONS, ...(renames ? ["-M", "-l1000"] : []), treeItem(left, objectFormat), "--", ...pathItems(paths));
+}
+
+// Contract Δ3 step 3 (no `view`) and the Δ4 file read (with `view`, which adds the rename options).
+export function workingPatchArgs(left: string, objectFormat: ObjectFormat, paths: readonly string[], view?: DiffView): string[] {
+  return read("diff-index", ...PATCH_OPTIONS, ...(view === undefined ? [] : [...diffViewArgs(view), "-M", "-l1000"]), treeItem(left, objectFormat), "--", ...pathItems(paths));
+}
+
+// Contract Δ3 "Branch": the object, its type, and the full name of each ref that `ref` matches. The caller keeps the exact name.
+export function compareRefArgs(ref: string): string[] {
+  if (!isRefName(ref)) throw new TypeError("ref name refused");
+  return [NO_LAZY_FETCH, "--no-optional-locks", "for-each-ref", "--format=%(objectname)%00%(objecttype)%00%(refname)", "--", ref];
+}
+
 // Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, the object ID, and the size (git-ls-tree(1) `--long`).
 export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, ...paths: string[]): string[] {
   return read("ls-tree", "-z", "-l", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));

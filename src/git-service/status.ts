@@ -1134,6 +1134,12 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       return snapshots.retained(repositoryId)?.entries.find((e) => e.entryId === entryId) ?? null;
     },
 
+    // Feature 016 contract Δ3 `readCompareChanges`: the retained snapshot of `generation` with its entries. Null: the store holds another generation. No Git process starts.
+    current(repositoryId: string, generation: number): (ChangeSnapshot & Pick<StatusSnapshot, "entries">) | null {
+      const s = snapshots.retained(repositoryId);
+      return s !== null && s.generation === generation ? s : null;
+    },
+
     // Contract §3 `reviewCommit`: the generation, then the snapshot. No Git process starts.
     snapshot(repositoryId: string, generation: number, snapshotId: string): { ok: true; snapshot: ChangeSnapshot } | { ok: false; code: "REPOSITORY_CHANGED" | "UNKNOWN_TARGET" } {
       snapshots.register(repositoryId);

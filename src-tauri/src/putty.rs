@@ -302,7 +302,7 @@ const KEY_FILE_BYTES: usize = 262_144 * 4 / 3 + 4096;
 /// PuTTY 0.85 sshpubk.c `MAX_KEY_BLOB_LINES`.
 const KEY_BLOB_LINES: usize = 262_144 / 48;
 
-/// PuTTY 0.85 pageant.h `AGENT_MAX_MSGLEN`. agentf.c refuses a longer agent message.
+/// PuTTY 0.85 pageant.h `AGENT_MAX_MSGLEN`. The named-pipe client refuses a longer length field (windows/agent-client.c).
 const AGENT_MESSAGE_BYTES: usize = 262_144;
 
 /// PuTTY 0.85 ssh.h.
@@ -652,7 +652,7 @@ pub fn agent_identities(pipe: &[u8], deadline: Instant) -> Option<Vec<Vec<u8>>> 
     let mut length = [0u8; 4];
     read_exact(pipe, deadline, &mut length)?;
     let length = u32::from_be_bytes(length) as usize;
-    if length == 0 || length > AGENT_MESSAGE_BYTES - 4 {
+    if length > AGENT_MESSAGE_BYTES {
         return None;
     }
     let mut message = vec![0u8; length];
@@ -709,8 +709,13 @@ pub fn await_key(process: HANDLE, pipe: &[u8], blob: &[u8], limit: Duration) -> 
         if left.is_zero() {
             return Err(Reason::NotReady);
         }
-        // SAFETY: as above.
-        let _ = unsafe { WaitForSingleObject(process, left.min(SLICE).as_millis() as u32) };
+        if exited {
+            // The handle of an ended process stays signaled, so a wait on it returns at once.
+            std::thread::sleep(left.min(SLICE));
+        } else {
+            // SAFETY: as above.
+            let _ = unsafe { WaitForSingleObject(process, left.min(SLICE).as_millis() as u32) };
+        }
     }
 }
 
@@ -1185,6 +1190,7 @@ pub(crate) mod tests {
     struct FakeAgent {
         name: Vec<u8>,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        connections: std::sync::Arc<std::sync::atomic::AtomicU32>,
         thread: Option<std::thread::JoinHandle<()>>,
     }
 
@@ -1204,7 +1210,9 @@ pub(crate) mod tests {
             )
             .into_bytes();
             let stop = std::sync::Arc::new(AtomicBool::new(false));
-            let (server_name, server_stop) = (name.clone(), stop.clone());
+            let connections = std::sync::Arc::new(AtomicU32::new(0));
+            let (server_name, server_stop, server_connections) =
+                (name.clone(), stop.clone(), connections.clone());
             let (ready_send, ready) = std::sync::mpsc::channel();
             let thread = std::thread::spawn(move || {
                 use windows::Win32::Security::{
@@ -1255,6 +1263,7 @@ pub(crate) mod tests {
                     if server_stop.load(Ordering::SeqCst) {
                         return;
                     }
+                    server_connections.fetch_add(1, Ordering::SeqCst);
                     let mut request = [0u8; 5];
                     let mut count = 0u32;
                     let _ =
@@ -1271,6 +1280,7 @@ pub(crate) mod tests {
             FakeAgent {
                 name,
                 stop,
+                connections,
                 thread: Some(thread),
             }
         }
@@ -1338,8 +1348,30 @@ pub(crate) mod tests {
             start.elapsed() < Duration::from_secs(10),
             "the read ends at the limit"
         );
-        // agentf.c: a message above `AGENT_MAX_MSGLEN` - 4 is refused, also when it lists the key.
-        let padding = vec![0u8; AGENT_MESSAGE_BYTES];
+        // After an exit, each attempt waits one SLICE: at most limit / SLICE full waits, one partial wait, and one attempt more.
+        let malformed = FakeAgent::start(Some(vec![0, 0, 0, 1, 99]));
+        assert_eq!(
+            await_key(raw(&exited), &malformed.name, BLOB, short),
+            Err(Reason::NotReady)
+        );
+        let bound = (short.as_millis() / SLICE.as_millis()) as u32 + 2;
+        let seen = malformed
+            .connections
+            .load(std::sync::atomic::Ordering::SeqCst);
+        assert!(seen <= bound, "{seen} connections, bound {bound}");
+        // windows/agent-client.c: a length field up to `AGENT_MAX_MSGLEN` is read, and a longer one is refused.
+        let fixed = 1 + 4 + (4 + BLOB.len() + 4 + 7) + (4 + 4 + 7);
+        let padding = vec![0u8; AGENT_MESSAGE_BYTES - fixed];
+        let largest = FakeAgent::start(Some(identities(&[BLOB, &padding])));
+        assert_eq!(
+            u32::from_be_bytes(identities(&[BLOB, &padding])[..4].try_into().unwrap()) as usize,
+            AGENT_MESSAGE_BYTES
+        );
+        assert_eq!(
+            await_key(raw(&running), &largest.name, BLOB, PAGEANT_READY),
+            Ok(())
+        );
+        let padding = vec![0u8; AGENT_MESSAGE_BYTES - fixed + 1];
         let large = FakeAgent::start(Some(identities(&[BLOB, &padding])));
         assert_eq!(
             await_key(raw(&exited), &large.name, BLOB, short),

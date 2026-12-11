@@ -89,6 +89,8 @@ export const OPERATION_NAMES = [
   "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
+  // Feature 016 contract Δ3.
+  "readCompareChanges",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];

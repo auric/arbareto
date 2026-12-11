@@ -79,6 +79,7 @@
     "tests/contracts/commit-menu.test.tsx",
     "tests/contracts/commit-and-push.test.tsx",
     "tests/contracts/commit-tray.test.tsx",
+    "tests/contracts/compare-contract.test.ts",
     "tests/contracts/comparison-view.test.tsx",
     "tests/contracts/dark-palettes.test.ts",
     "tests/contracts/dictionary-catalog.test.ts",

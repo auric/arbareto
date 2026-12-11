@@ -507,6 +507,19 @@ const ReadTree = op(
   z.union([z.strictObject({ viewId: Identifier, oid: ObjectId, reveal: RepoPath.optional() }).meta({ title: "ReadTreeCommit" }), z.strictObject(treeEntry).meta({ title: "ReadTreeFolder" })]),
 );
 const ReadTreeFile = op("readTreeFile", snapshot, z.strictObject(treeEntry));
+
+// ---- Feature 016 operations (contract Δ3) ----
+
+// Data-model §5: `head` is only a left side, `working-tree` only a right side. The service runs the `check-ref-format` rules on `ref`.
+const CompareCommit = z.strictObject({ kind: z.literal("commit"), oid: ObjectId }).meta({ title: "CompareCommit" });
+const CompareBranch = z.strictObject({ kind: z.literal("branch"), ref: BranchRef }).meta({ title: "CompareBranch" });
+const CompareLeft = z
+  .discriminatedUnion("kind", [CompareCommit, CompareBranch, z.strictObject({ kind: z.literal("head") }).meta({ title: "CompareHead" })])
+  .meta({ title: "CompareLeft" });
+const CompareRight = z
+  .discriminatedUnion("kind", [CompareCommit, CompareBranch, z.strictObject({ kind: z.literal("working-tree") }).meta({ title: "CompareWorkingTree" })])
+  .meta({ title: "CompareRight" });
+const ReadCompareChanges = op("readCompareChanges", snapshot, z.strictObject({ viewId: Identifier, left: CompareLeft, right: CompareRight }));
 const BlameSource = z.union([
   z.strictObject(changesFile).meta({ title: "BlameCommitFile" }),
   z.strictObject({ snapshotId: Identifier, entryId: Identifier }).meta({ title: "BlameWorkingFile" }),
@@ -684,6 +697,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  ReadCompareChanges,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -787,6 +801,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 016 contract Δ3.
+  ReadCompareChanges,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -2557,6 +2573,12 @@ const CommitBase = z
   ])
   .meta({ title: "CommitBase" });
 const COMMIT_CHANGES_BOUNDS = ["STATUS_LISTING_RECORDS", "STATUS_LISTING_BYTES", "COMMIT_CHANGES_RESULT_BYTES"] as const;
+const ChangesCompleteness = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("complete") }).meta({ title: "ChangesComplete" }),
+    z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(COMMIT_CHANGES_BOUNDS), shown: Count }).meta({ title: "ChangesLimited" }),
+  ])
+  .meta({ title: "ChangesCompleteness" });
 export const CommitChanges = z
   .strictObject({
     changesId: Identifier,
@@ -2565,12 +2587,7 @@ export const CommitChanges = z
     parents: z.array(ObjectId).max(HISTORY_PARENTS_PER_COMMIT),
     base: CommitBase,
     files: z.array(CommitChangeEntry).max(STATUS_LISTING_RECORDS),
-    completeness: z
-      .discriminatedUnion("state", [
-        z.strictObject({ state: z.literal("complete") }).meta({ title: "ChangesComplete" }),
-        z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(COMMIT_CHANGES_BOUNDS), shown: Count }).meta({ title: "ChangesLimited" }),
-      ])
-      .meta({ title: "ChangesCompleteness" }),
+    completeness: ChangesCompleteness,
   })
   .refine((c) => {
     if (!Array.isArray(c.files) || !Array.isArray(c.parents) || c.base === undefined || c.completeness === undefined) return false;
@@ -2581,6 +2598,28 @@ export const CommitChanges = z
   .meta({ title: "CommitChanges" });
 export const ReadCommitChangesResult = z.union([CommitChanges, InspectionObjectMissing]).meta({ title: "ReadCommitChangesResult" });
 export type CommitChanges = z.infer<typeof CommitChanges>;
+
+// Feature 016 contract Δ3 and data-model §6. `entries` and `completeness` follow the 005 listing. `same-commit`: both sides name one commit and no entry.
+const CompareCommitSide = z.strictObject({ oid: ObjectId, subject: z.string() }).meta({ title: "CompareCommitSide" });
+export const CompareChanges = z
+  .strictObject({
+    changesId: Identifier,
+    left: CompareCommitSide,
+    right: z.union([CompareCommitSide, z.strictObject({ workingTree: z.literal(true) }).meta({ title: "CompareWorkingTreeSide" })]),
+    state: z.enum(["listed", "same-commit"]),
+    entries: z.array(CommitChangeEntry).max(STATUS_LISTING_RECORDS),
+    completeness: ChangesCompleteness,
+  })
+  .refine((c) => {
+    if (!Array.isArray(c.entries) || c.completeness === undefined || c.left === undefined || c.right === undefined) return false;
+    const same = "oid" in c.right && c.right.oid === c.left.oid;
+    const entries = c.entries.every((e, i) => e?.fileId === i) && (c.state === "listed" || (c.entries.length === 0 && c.completeness.state === "complete"));
+    return (c.state === "same-commit") === same && entries && (c.completeness.state !== "limited" || c.completeness.shown === c.entries.length);
+  })
+  .meta({ title: "CompareChanges" });
+// Contract Δ5: unmerged entries in the status snapshot give CONFLICTED with this count, before any Git process.
+const CompareConflicted = z.strictObject({ unmerged: Count }).meta({ title: "CompareConflicted" });
+export const ReadCompareChangesResult = z.union([CompareChanges, InspectionObjectMissing, CompareConflicted]).meta({ title: "ReadCompareChangesResult" });
 
 // Data-model §2. A binary file, a submodule, and a type change carry no patch. Only an OBJECT_MISSING patch carries `remedy`.
 export const CommitFile = z

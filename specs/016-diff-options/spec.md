@@ -224,7 +224,7 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **FR-001**: Every outcome MUST come from a documented Git exit code, Git's machine-readable output, an OS fact, or a fresh read. The Git documentation MUST define that exit code for that command. The application MUST NOT classify any result by Git's message text.
 - **FR-002**: Every path and revision MUST pass to Git as a literal value after an end-of-options marker where Git supports one.
 - **FR-003**: The reads of this feature MUST NOT run a textconv driver, an external diff, or a hook. A read that loads the index MUST wait behind the 001 read gate, as 005 FR-003 states. The working-tree comparison MUST follow the trust rules of the 001 Commit view status read.
-- **FR-004**: Every read MUST offer Cancel. Each diff MUST stay inside the 001 FR-010 bounds. Each list MUST stay inside the 005 FR-012 bound. A limit MUST show its limit text (001 FR-012), never an empty or complete result.
+- **FR-004**: Every read MUST offer Cancel. Each diff MUST stay inside the 001 FR-010 bounds. Each list MUST stay inside the 005 FR-012 bound. A limit MUST show its limit text (001 FR-012), never an empty or complete result. Changed 2026-12-11: a comparison list at its bound MUST show CMP_LIMIT (plan.md), not the 001 limit text.
 - **FR-005**: The reads of this feature MUST NOT write the repository index, a ref, a working file, or the Git configuration.
 - **FR-006**: File content and diff text MUST NOT enter a log.
 
@@ -282,7 +282,7 @@ This feature changes these texts for builds that include it. Each earlier rule g
 - **SC-004**: Every hunk and line action attempted in a non-default view, through the UI and through the service, changes 0 index entries and 0 working-file bytes, and the service refusal carries `view-options`.
 - **SC-005**: Each comparison list equals Git's two-tree comparison of the same commits. Each working-tree comparison list equals Git's own comparison on a copy, stat-only fixtures included. The repository index file has the same SHA-256 and the same modification time before and after every comparison read. FR-035 defines Git's own comparison (2026-12-11).
 - **SC-006**: Every refusal test asserts its code and reason, never a message text.
-- **SC-007**: The budgets of plan.md "Budgets" hold on the packaged build on the reference PC, after the user fixed them. The user approved the plan.md values on 2026-12-11. User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the C2-diff method, re-measured on a quiet PC; clean repositories keep the existing B5 budget.
+- **SC-007**: The budgets of plan.md "Budgets" hold on the packaged build on the reference PC, after the user fixed them. The user approved the plan.md values on 2026-12-11. User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the C2-diff method, re-measured on a quiet PC; clean repositories keep the existing B5 budget. Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`.
 - **SC-008**: Every new control passes keyboard access, visible focus, 4.5:1 text contrast, and the forced-colors check. Word-diff marks stay distinct without color.
 - **SC-009**: The User Story 1 to 5 fixtures give the same results in `Ubuntu-26.04` as the distro Git oracle.
 

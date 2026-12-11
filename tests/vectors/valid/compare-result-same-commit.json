@@ -1,0 +1,5 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "valid",
+  "text": "{\"changesId\":\"0f0f0f0f-0000-4000-8000-00000000000c\",\"left\":{\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"subject\":\"left\"},\"right\":{\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"subject\":\"left\"},\"state\":\"same-commit\",\"entries\":[],\"completeness\":{\"state\":\"complete\"}}"
+}

@@ -82,7 +82,8 @@
         "saveFiles",
         "readTree",
         "readTreeFile",
-        "readStashes"
+        "readStashes",
+        "readCompareChanges"
       ]
     },
     "state": {

@@ -242,6 +242,8 @@ Mockup needed for each board. Light, dark, and forced-colors themes; compact and
 
 User decision 2026-12-11: approved as stated: B1 to B7. The B5 fixture name is not fixed yet.
 
+Main-session decision 2026-12-11 (T003): the clean B5 fixture is `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`. It is the largest fixture of that file, and `tests/git/poll-cost.test.ts` uses it for status.
+
 User decision 2026-12-11 (late batch): B5 is ≤ 2.5 s for 2,000 stat-dirty files with the exact C2-diff method, re-measured on a quiet PC. Clean repositories keep the existing B5 budget. Reason: no C2 step refreshes the index, so each read checks every stat-dirty file again (C2 probes: about 2.0 s on the reference PC, 2.3 s to 5.9 s under other load).
 
 Measured on the packaged build on the reference PC, cold and warm. B1 to B5 record CPU and complete process-tree memory by the 002 rule. B6 records input latency and UI stalls (constitution VII).
@@ -252,7 +254,7 @@ Measured on the packaged build on the reference PC, cold and warm. B1 to B5 reco
 | B2 | Entire file of a 20,000-line file shown | ≤ 400 ms cold, ≤ 250 ms warm |
 | B3 | Word diff of a 5,000-line changed file shown | ≤ 300 ms |
 | B4 | Two-commit listing of 1,000 changed files shown | ≤ 300 ms (005 FR-007 list time) |
-| B5 | Working-tree listing. Clean: the largest existing status perf fixture (name fixed in T003). Stat-dirty: 2,000 stat-dirty files, C2-diff method, quiet PC | Clean: ≤ Git's own `git diff --raw` time on a copy + 150 ms. Stat-dirty: ≤ 2.5 s (user decision 2026-12-11) |
+| B5 | Working-tree listing. Clean: `PERF_L` (fixture "L": 50,000 files, 100,000 commits, 256 refs) of `tests/windows/perf-fixtures.ts`, the largest existing status perf fixture (fixed 2026-12-11, T003). Stat-dirty: 2,000 stat-dirty files, C2-diff method, quiet PC | Clean: ≤ Git's own `git diff --raw` time on a copy + 150 ms. Stat-dirty: ≤ 2.5 s (user decision 2026-12-11) |
 | B6 | Input latency and UI stalls during every read of B1 to B5 | 001 SC-005: 95% of inputs acknowledged within 100 ms, each within 500 ms, no interface task above 500 ms |
 | B7 | Median time ratio to Git Extensions 7.2.1 under matched conditions, for a whitespace-mode change and a two-commit comparison | ≤ 1.0 (001 SC-015) |
 

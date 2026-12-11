@@ -1367,6 +1367,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readTreeFile,
     // Feature 015 contract Δ1.
     readStashes,
+    // Feature 016 contract Δ3: T022 adds the handler.
+    readCompareChanges: undefined,
   };
 
   function receiveHandshake(frame: Fields) {

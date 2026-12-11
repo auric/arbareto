@@ -183,6 +183,9 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => call("saveFiles", {}, payload, onProgress),
     // Feature 015 contract Δ1.
     readStashes: <T extends Target<"readStashes">>(target: Exact<"readStashes", T>, onProgress?: OnProgress) => call("readStashes", target, {}, onProgress),
+    // Feature 016 contract Δ3.
+    readCompareChanges: <T extends Target<"readCompareChanges">>(target: Exact<"readCompareChanges", T>, payload: Payload<"readCompareChanges">, onProgress?: OnProgress) =>
+      call("readCompareChanges", target, payload, onProgress),
   };
 }
 

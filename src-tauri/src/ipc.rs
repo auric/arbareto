@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 73] = [
+pub const OPERATIONS: [&str; 74] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -105,6 +105,8 @@ pub const OPERATIONS: [&str; 73] = [
     "readTreeFile",
     // Feature 015 contract Δ1.
     "readStashes",
+    // Feature 016 contract Δ3.
+    "readCompareChanges",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -1117,6 +1119,15 @@ pub async fn read_commit_changes(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readCommitChanges", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_compare_changes(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readCompareChanges", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2302,6 +2313,14 @@ mod tests {
         assert!(OPERATIONS.contains(&"readStashes"));
         assert!(!NATIVE_FIRST.contains(&"readStashes"));
         assert!(!NATIVE_ANSWERS.contains(&"readStashes"));
+    }
+
+    /// Feature 016 contract Δ3: `readCompareChanges` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_read_compare_changes() {
+        assert!(OPERATIONS.contains(&"readCompareChanges"));
+        assert!(!NATIVE_FIRST.contains(&"readCompareChanges"));
+        assert!(!NATIVE_ANSWERS.contains(&"readCompareChanges"));
     }
 
     #[test]

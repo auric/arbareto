@@ -274,6 +274,65 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(4), false), revealed: "absent" }));
     expect(text(liveRegion(m.host))).toBe("src/app.ts is not in this commit.");
   });
+
+  test("a failed readTree keeps the path: the next commit step reveals it (spec FR-025)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    await m.select(fakeOid(3));
+    await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(text(m.host)).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+    await m.select(fakeOid(4));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(4), reveal: "src/app.ts" });
+  });
+
+  test("an absent reveal keeps no path after the tree fails: the next commit step reveals nothing", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok({ ...treeResult(fakeOid(2), false), revealed: "absent" }));
+    // The folder read of src fails with UNKNOWN_TARGET twice: first the reload, then the failure state.
+    const src = () => `${m.tree.getState().tree!.root}:0`;
+    await act(async () => void m.tree.toggle(src()));
+    await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), false)));
+    await act(async () => void m.tree.toggle(src()));
+    await answer(m.d.last("readTree"), failed("UNKNOWN_TARGET", "rejected"));
+    expect(text(liveRegion(m.host))).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+    await m.select(fakeOid(3));
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(3) });
+  });
+
+  test("a reset during a load keeps no path: the next load reveals nothing", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(2), reveal: "src/app.ts" });
+    await act(async () => m.tree.reset());
+    await act(async () => m.tree.setTab("tree"));
+    await settle();
+    expect(m.d.of("readTree").length).toBe(2);
+    expect(m.d.last("readTree").payload).toEqual({ viewId: m.viewId, oid: fakeOid(2) });
+  });
+
+  test("the File tree and the content pane show Loading… while their read is pending", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    const treeSlot = () => m.host.querySelector('[data-slot="file-tree"]');
+    const content = () => m.host.querySelector('[data-slot="tree-file"]');
+    expect(text(treeSlot())).toContain("Loading…");
+    expect(treeItems(m.host)).toEqual([]);
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    expect(treeItems(m.host)).toEqual(["src", "app.ts", "README.md"]);
+    expect(text(treeSlot())).not.toContain("Loading…");
+    expect(text(content())).toContain("Loading…");
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    expect(text(content())).not.toContain("Loading…");
+    expect(content()!.querySelector('[aria-label="File content"]')).not.toBeNull();
+  });
 });
 
 describe("the constrained window profile (spec Assumptions, 005 FR-005)", () => {
@@ -349,6 +408,7 @@ describe("the FR-030 recovery (plan.md D5)", () => {
     expect(m.d.calls.length).toBe(reads);
     expect(m.d.of("readTree").length).toBe(2);
     expect(text(liveRegion(m.host))).toContain("Arbareto cannot read the changed files: UNKNOWN_TARGET.");
+    expect(text(m.host)).not.toContain("Loading…");
   });
 
   test("late responses of an older readTree and of a read on an older tree change nothing and show no text", async () => {

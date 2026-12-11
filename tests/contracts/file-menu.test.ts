@@ -221,7 +221,7 @@ describe("availability by row kind (plan D3, D6, D7, D12; spec FR-012, FR-028, F
     const set = [file("a.txt"), file("b.txt"), file("c.txt")];
     const groups = historyFileMenu(input(set[1]!, { set, block: "A merge is in progress. Finish or abort it first." }));
     for (const tool of ["rename", "stop-tracking"]) {
-      expect(reason(groups, tool)).toBe("Arbareto cannot match this path to exactly one file.");
+      expect(reason(groups, tool)).toBe("Select one file for this action.");
       expect(find(groups, tool).blocked).toBeUndefined();
     }
     expect(reason(historyFileMenu(input(set[1]!)), "rename")).toBeNull();

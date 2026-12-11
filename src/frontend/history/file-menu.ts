@@ -140,8 +140,7 @@ export function historyFileMenu(input: HistoryMenuInput): ToolItem[][] {
     ...(wsl ? [{ tool: "copy-wsl" as const, label: "Copy WSL path(s)", reason: badPath }] : []),
   ];
   const own = entry === null ? null : entry.kind === "submodule" ? LIMITATION_TEXT.submodule : null;
-  // shortcut: spec FR-035 and FR-041 allow one file, but no plan text names a marked set; this reuses the limitation text `path` until the user approves one.
-  const one = set.length > 1 ? LIMITATION_TEXT.path : null;
+  const one = set.length > 1 ? T.oneFile : null;
   const renameLimit = entry === null ? null : (own ?? one ?? (entry.kind === "link" ? LIMITATION_TEXT.symlink : null));
   const stopLimit = own ?? one;
   return [

@@ -29,6 +29,7 @@ import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../change
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
+import { repoPathRefusal } from "../../contracts/repo-path";
 import { bytesOf, strictText, type CommitTree } from "../state/commit-tree";
 import { TreeBrowser } from "./TreeBrowser";
 import { TreeFileView } from "./TreeFileView";
@@ -63,11 +64,12 @@ const PATH_TEXT = "This path name is not supported.";
 // Feature 014 plan.md D9 texts.
 const NOT_IN_COMMIT = "This file is not in this commit.";
 const PATH_LIMIT = `A filter holds at most ${HISTORY_FILTER_PATHS} paths.`;
+const GROUP_ROW = "This row is a group, not a path.";
 const BYTES_LIMIT = `A filter holds at most ${HISTORY_FILTER_PATH_BYTES.toLocaleString("en-US")} bytes of paths and ${REPO_PATH_BYTES.toLocaleString("en-US")} bytes per path.`;
 const utf8Length = (path: string) => encoder.encode(path).length;
 /** Feature 014 contract Δ3 `searchHistory` reason `length`: the UTF-8 bytes of each path and of all paths. */
 const filterBytesReason = (paths: readonly string[]): { reason: string } | null =>
-  paths.some((p) => utf8Length(p) > REPO_PATH_BYTES) || paths.reduce((sum, p) => sum + utf8Length(p), 0) > HISTORY_FILTER_PATH_BYTES ? { reason: BYTES_LIMIT } : null;
+  paths.some((p) => repoPathRefusal(p) === "length") || paths.reduce((sum, p) => sum + utf8Length(p), 0) > HISTORY_FILTER_PATH_BYTES ? { reason: BYTES_LIMIT } : null;
 const TREE_TAB = "File tree";
 /** Feature 014 spec FR-020: a path is in the filter when it equals a filter path or lies below it. */
 export function inFilter(path: Uint8Array, filters: readonly Uint8Array[]): boolean {
@@ -641,8 +643,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   const tab = useSyncExternalStore(paths?.tree.subscribe ?? noSubscribe, () => paths?.tree.getState().tab ?? "changed", () => paths?.tree.getState().tab ?? "changed");
   /** One plan for the key and the menu item, so both refuse alike (spec FR-032: an unavailable item states its reason). */
   function pathPlan(tool: PathTool, row: ChangeRow): { reason: string } | { reveal: Uint8Array } | { paths: string[] } {
-    // A group row of the extension or status order names no path.
-    if (row.kind === "folder" && row.pathBytes === undefined) return { reason: FILE_TOOL_TEXT.folder };
+    if (row.kind === "folder" && row.pathBytes === undefined) return { reason: GROUP_ROW };
     if (tool === "showInTree") {
       if (row.kind === "file" && row.entry.status === "deleted") return { reason: NOT_IN_COMMIT };
       const bytes = bytesOf(row.kind === "file" ? row.entry.pathBytes : row.pathBytes!);

@@ -38,6 +38,7 @@ export const FILE_TOOL_TEXT = {
   identity: "The file changed after the check.",
   staged: "Unstage the file first.",
   stashReadOnly: "Files of a stash entry are read-only.", // board 15 e
+  oneFile: "Select one file for this action.",
   deadline: "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost.", // board 13
   // Rename dialog (board 15).
   renameTitle: "Rename / move",

@@ -270,6 +270,22 @@ describe("diff tool status and the fresh status read (plan D3, spec FR-018, FR-0
     expect(payload(m, "cancel")).toEqual({ operationId: "11111111-1111-4111-8111-111111111111" });
   });
 
+  test("progress open 0 removes the status and Close before the response arrives (review T074 finding 3)", async () => {
+    const m = await mounted();
+    await key(await focusRow("a.txt"), "F3");
+    const onProgress = m.pending("openDifftool")!.args[1] as (event: unknown) => void;
+    const progress = (open: number) => act(async () => onProgress({ requestId: "r", operationId: "11111111-1111-4111-8111-111111111111", state: "running", phase: "difftool", counters: { open } }));
+    await progress(1);
+    await settle();
+    expect(statusBar()).toContain("1 diff tool open");
+    await progress(0);
+    await settle();
+    expect(m.pending("openDifftool")).toBeDefined();
+    expect(statusBar()).not.toContain("diff tools open");
+    expect(statusBar()).not.toContain("diff tool open");
+    expect([...document.querySelectorAll("footer button")].some((b) => b.textContent === "Close")).toBe(false);
+  });
+
   const ENDS: [string, unknown, string | null][] = [
     ["succeeded", succeeded({ exits: [0] }), null],
     ["failed GIT_FAILED", failed("GIT_FAILED", { outputTail: "fatal: no such tool" }), "Git stopped: fatal: no such tool."],

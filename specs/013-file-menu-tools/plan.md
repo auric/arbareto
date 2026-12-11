@@ -368,6 +368,7 @@ Refusals:
 - `identity` (reply of `fileMove`): "The file changed after the check."
 - `index-flag`: the 001 text. `staged`: "Unstage the file first."
 - Stash entry (`UNKNOWN_TARGET` of `rename-file` and `stop-tracking` on a stash entry listing, spec FR-061, FR-062): the reason of the unavailable items is "Files of a stash entry are read-only." (board 15 e).
+- More than one marked file (spec FR-035, FR-041; renderer reason, no request): the reason of Rename / move… and Stop tracking is "Select one file for this action." (approved by the user 2026-12-11).
 - Rename partial: "The index moved. The file did not move: <reason>" (board 15 f). `<reason>` is one full sentence with its own period. It comes from the one field that `index-only` carries (contracts/operations.md, `rename-file` run results):
   - `reason`: the text of that reason above. Example: "The index moved. The file did not move: src/main.ts exists already." (board 15 f).
   - `code` (T088): "Arbareto got no move result (<code>)." Example: "The index moved. The file did not move: Arbareto got no move result (INVALID_REQUEST)." (board 15 f).

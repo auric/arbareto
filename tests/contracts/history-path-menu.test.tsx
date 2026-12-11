@@ -148,6 +148,18 @@ describe("the filter byte bounds (contract Δ3 `searchHistory` reason `length`; 
     expect(statusBar()).toContain(LIMIT);
     expect(m.sent("searchHistory")).toEqual([]);
   });
+
+  test("one row with a 4,099-byte path: F states the byte limit and sends nothing", async () => {
+    const LIMIT = "A filter holds at most 16,384 bytes of paths and 4,096 bytes per path.";
+    const m = await mounted({ files: [{ path: "src/a.txt" }, { path: `${"d".repeat(4090)}/long.txt` }] });
+    await rightClick(row("long.txt"));
+    expect(reasonOf("Filter file in grid")).toBe(LIMIT);
+    await key(menu()!, "Escape");
+    await act(async () => row("long.txt").focus());
+    await key(row("long.txt"), "f");
+    expect(statusBar()).toContain(LIMIT);
+    expect(m.sent("searchHistory")).toEqual([]);
+  });
 });
 
 describe("folder and group rows in the extension order (spec FR-005, FR-032; review T042 finding 1)", () => {
@@ -168,7 +180,7 @@ describe("folder and group rows in the extension order (spec FR-005, FR-032; rev
       const sent = m.sent("searchHistory").length;
       await act(async () => row("ts").focus());
       await key(row("ts"), "h");
-      expect(statusBar()).toContain("This is a folder.");
+      expect(statusBar()).toContain("This row is a group, not a path.");
       expect(m.sent("searchHistory").length).toBe(sent);
       await act(async () => row("src").focus());
       await key(row("src"), "h");

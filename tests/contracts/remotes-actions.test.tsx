@@ -274,6 +274,8 @@ describe("Prune (FR-018 to FR-022)", () => {
     await click(tool("Prune…"));
     expect(payloadOf(double, "reviewSync")).toEqual({ action: "prune-check", remote: "origin" });
     expect(text(page())).toContain("Checking origin…");
+    // The user approved the spinner for the busy remote row only (2026-12-12). The Prune line shows its text with no mark.
+    expect(page().querySelector('[data-slot="busy-mark"]')).toBeNull();
     await answer(double.pending("reviewSync"), succeeded({ action: "prune-check", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x55) }));
     return double.pending("sync")!;
   }

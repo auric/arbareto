@@ -506,7 +506,6 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
       form !== null && form.remote !== null && placed(form.remote.name) === remote && remote !== null ? <div key="form">{formView}</div> : null,
       prune?.state === "checking" && placed(prune.remote) === remote ? (
         <div key="checking" role="status" className="flex items-center gap-2">
-          <Spinner />
           <span>{T.checking(prune.remote)}</span>
           <Button variant="outline" size="sm" onClick={() => (prune.operationId === null ? undefined : void bridge.cancel({ operationId: prune.operationId }))}>
             {T.cancel}

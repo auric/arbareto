@@ -931,8 +931,9 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           for (let run = 0; run <= RUNS; run++) {
             step(`${a.key}-limit-cancel-${run}`);
             const runs = s.ipc.finished("run_workbench").length;
+            await s.c.send("Network.disable");
+            await target(s, a.commit(w), LIMIT_FILES, true);
             await freshNetwork(s);
-            await target(s, a.commit(w), LIMIT_FILES);
             await press(s.c, a.key);
             await until<boolean>(s.c, "the review", reviewed, (v) => v, LIMIT_RUN_MS);
             await focusOn(s.c, danger, "the danger button");

@@ -405,7 +405,8 @@ describe.skipIf(process.platform !== "win32")("T061 packaged inspection timing a
 
   const list = `document.querySelector('[data-history-list]')`;
   const activeRow = `document.getElementById(${list}.getAttribute('aria-activedescendant'))?.dataset.rowId ?? null`;
-  const heading = `(document.querySelector('[data-section=changedFiles] h3')?.textContent ?? '')`;
+  // Feature 014 spec FR-022: the selected tab of the CommitChanges.tsx `FileTabs` strip holds the Changed files heading.
+  const heading = `(document.querySelector('[data-section=changedFiles] [role=tab][aria-selected=true]')?.textContent ?? '')`;
   const diffHeader = `(document.querySelector('[data-section=historyDiff] [data-slot=diff-header]')?.textContent ?? '')`;
   const changedRows = `document.querySelectorAll('[data-section=changedFiles] [role=tree] [role=treeitem]').length`;
   const historyProbe = (c: Cdp) => async () => {

@@ -110,6 +110,8 @@ async function until<T>(c: Cdp, what: string, expression: string, done: (value: 
 // The page waits for the end of every running animation, then for one frame. A closed Base UI popup stays in the DOM until its exit animation ends.
 const settle = (c: Cdp) => c.evaluate(`Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))).then(() => new Promise((done) => requestAnimationFrame(() => done(true))))`);
 
+// Feature 014 spec FR-022: the selected tab of the CommitChanges.tsx `FileTabs` strip holds the Changed files heading.
+const CHANGED_HEADING = `document.querySelector('[data-section=changedFiles] [role=tab][aria-selected=true]')?.textContent ?? null`;
 const ACTIVE = `(() => { const a = document.activeElement; return { tag: a?.tagName ?? null, role: a?.getAttribute('role') ?? null, label: a?.getAttribute('aria-label') ?? null, text: a?.textContent?.trim().slice(0, 80) ?? null, section: a?.closest('[data-section]')?.dataset.section ?? null }; })()`;
 type Active = { tag: string | null; role: string | null; label: string | null; text: string | null; section: string | null };
 
@@ -398,8 +400,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Home");
         for (let i = 0; i < 20 && (await s.c.evaluate<string | null>(activeRow)) !== b.oids.normal; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(b.oids.normal!);
-        const heading = `document.querySelector('[data-section=changedFiles] h3')?.textContent ?? null`;
-        await until<string | null>(s.c, "the Changed files heading", heading, (v) => v === "Changed files (6)", ACTION_WAIT_MS);
+        await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (6)", ACTION_WAIT_MS);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         expect((await s.c.evaluate<Active>(ACTIVE)).section).toBe("changedFiles");
         const header = `document.querySelector('[data-section=historyDiff] [data-slot=diff-header]')?.textContent ?? ''`;
@@ -451,8 +452,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Home");
         for (let i = 0; i < 5 && (await s.c.evaluate<string | null>(activeRow)) !== oid; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(oid);
-        const heading = `document.querySelector('[data-section=changedFiles] h3')?.textContent ?? null`;
-        await until<string | null>(s.c, "the Changed files heading", heading, (v) => v === "Changed files (1)", ACTION_WAIT_MS);
+        await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (1)", ACTION_WAIT_MS);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         // Pierre renders the rows in the shadow root of its host. Each overflow-auto element in the diff section is a candidate scroll container.
         const probe = `(() => {
@@ -1063,8 +1063,7 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         await press(s.c, "Home");
         for (let i = 0; i < 20 && (await s.c.evaluate<string | null>(activeRow)) !== f.moved; i++) await press(s.c, "ArrowDown");
         expect(await s.c.evaluate<string | null>(activeRow)).toBe(f.moved);
-        const heading = `document.querySelector('[data-section=changedFiles] h3')?.textContent ?? null`;
-        await until<string | null>(s.c, "the Changed files heading", heading, (v) => v === "Changed files (2)", ACTION_WAIT_MS);
+        await until<string | null>(s.c, "the Changed files heading", CHANGED_HEADING, (v) => v === "Changed files (2)", ACTION_WAIT_MS);
         for (let i = 0; i < 6 && (await s.c.evaluate<Active>(ACTIVE)).section !== "changedFiles"; i++) await press(s.c, "F6");
         expect((await s.c.evaluate<Active>(ACTIVE)).section).toBe("changedFiles");
         const tree = `document.querySelector('[data-section=changedFiles] [role=tree]')`;

@@ -377,6 +377,18 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
     scrollTo(revealTop(reveal.item, box.top, rowHeight, list.current?.clientHeight ?? 0, total));
   }, [state.reveal, total]);
 
+  // A viewport height change keeps a fully visible active row in view (012 T090: the constrained list shrinks to one row on a commit selection).
+  // A row that a wheel or pointer scroll moved out of view stays out.
+  const shownHeight = useRef(0);
+  useLayoutEffect(() => {
+    const before = shownHeight.current;
+    shownHeight.current = box.height;
+    const top = active * rowHeight;
+    if (box.height === 0 || top < box.top || top + rowHeight > box.top + before) return;
+    const next = revealTop(active, box.top, rowHeight, box.height, total);
+    if (next !== box.top) scrollTo(next);
+  }, [box.height]);
+
   // The parent docks the panel of each new selection.
   const selectedId = state.selection?.id ?? null;
   const notified = useRef<string | null>(null);

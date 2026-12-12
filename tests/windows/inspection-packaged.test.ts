@@ -529,8 +529,16 @@ describe.skipIf(process.platform !== "win32")("T060 packaged inspection and file
         async function select(oid: string, name: string) {
           await focusOn(c, list, "the History list");
           await press(c, "Home");
-          for (let i = 0; i < 8 && (await c.evaluate<string | null>(activeRow)) !== oid; i++) await press(c, "ArrowDown");
-          expect(await c.evaluate<string | null>(activeRow)).toBe(oid);
+          const homeRow = `${list}.querySelector('[role=option][data-item="0"]')?.dataset.rowId ?? null`;
+          let at = await until<string | null>(c, "the active Working tree row after Home", `(() => { const a = ${activeRow}; return a !== null && a === ${homeRow} ? a : null; })()`, (v) => v !== null);
+          for (let i = 0; i < 8 && at !== oid; i++) {
+            const before = at;
+            await press(c, "ArrowDown");
+            // A null read is the T090 defect: the active option left the rendered rows.
+            at = await until<string | null>(c, `a new active row after ArrowDown ${i + 1} toward ${name}`, activeRow, (v) => v !== before);
+            if (at === null) throw new Error(`ArrowDown ${i + 1} toward ${name} left no active option in the History list`);
+          }
+          expect(at).toBe(oid);
           await until<boolean>(c, `the Changes tab of ${name}`, `!!(${tab("Changes")})`, (v) => v, ACTION_WAIT_MS);
           await c.evaluate(`(${tab("Changes")}).click(); true`);
           await until<boolean>(c, `the diff of ${name}`, `!!${scroller} && (${tab("Changes")}).getAttribute('aria-selected') === 'true'`, (v) => v, ACTION_WAIT_MS);

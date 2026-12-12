@@ -3,6 +3,7 @@
 
 //! Feature 027 contract Δ4: the named yield event of a background fetch.
 
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, SetLastError, WIN32_ERROR};
 use windows::Win32::System::Threading::{CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SetEvent};
 use windows::core::HSTRING;
 
@@ -13,12 +14,20 @@ pub fn event_name(suffix: &str) -> String {
     format!("Local\\Arbareto.FetchYield.{suffix}")
 }
 
-/// The holder creates the event before it takes the mutex. An event that exists already opens.
-pub fn create(name: &str) -> Option<Owned> {
-    // SAFETY: the name is a live HSTRING for the call. A manual-reset event stays set until its last handle closes.
-    unsafe { CreateEventW(None, true, false, &HSTRING::from(name)) }
-        .ok()
-        .map(Owned)
+/// The holder creates the event before it takes the mutex.
+/// `Ok(None)`: the event exists already (`ERROR_ALREADY_EXISTS`), so another instance keeps it open. The handle closes.
+pub fn create(name: &str) -> Result<Option<Owned>, ()> {
+    let name = HSTRING::from(name);
+    // SAFETY: `SetLastError` has no preconditions. `name` is a live HSTRING for the call.
+    // A manual-reset event stays set until its last handle closes.
+    let created = unsafe {
+        SetLastError(WIN32_ERROR(0));
+        CreateEventW(None, true, false, &name)
+    };
+    // SAFETY: no call comes between `CreateEventW` and this read of its last error.
+    let existed = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    let event = Owned(created.map_err(drop)?);
+    Ok((!existed).then_some(event))
 }
 
 /// A user mutation sets the event of the holder. False when no holder has the event open, or when the set fails.
@@ -65,13 +74,16 @@ pub(crate) mod tests {
         let name = unique();
         assert!(!set(&name), "no holder");
         assert_eq!(state(&name), None);
-        let holder = create(&name).expect("event");
+        let holder = create(&name).expect("event").expect("a new event");
         assert_eq!(state(&name), Some(false), "a new event is not set");
         assert!(set(&name));
         assert_eq!(state(&name), Some(true), "the set stays");
-        let second = create(&name).expect("the existing event opens");
+        assert!(
+            matches!(create(&name), Ok(None)),
+            "an existing event gives ERROR_ALREADY_EXISTS"
+        );
         assert_eq!(state(&name), Some(true), "one kernel object");
-        drop((holder, second));
+        drop(holder);
         assert_eq!(state(&name), None, "the last close removes the event");
         assert!(!set(&name));
     }

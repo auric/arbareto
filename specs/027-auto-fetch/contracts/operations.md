@@ -29,6 +29,11 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 - The holder shell waits on its own event. A set event sends `yield` to the service, which cancels the run through the 001 cancel path.
 - Wire form (2026-12-11): the `yield` signal carries the `operationId` of the holder. The `started` reply `busy` takes an optional `reason: "yield"`.
 - In the same service, a user mutation that finds the slot held by a background run causes the same cancel without the event.
+- Gap (2026-12-13): the `busy` reason `yield` proves only that the asking shell set the event and waited `BACKGROUND_YIELD_MS`. It does not prove that a background fetch held the mutex. A background take creates the event before it takes the mutex. When that take gets `busy`, the event stays open until the take closes it.
+- Set retry (2026-12-13, main session): a user take whose event set fails tries the take once more. The holder releases the mutex before it closes the event, so the mutex can be free. When the second take also fails, the shell replies `busy` without a reason.
+- Event create (2026-12-13, main session): an event create that reports `ERROR_ALREADY_EXISTS` gives `busy` without a reason. Any other create error gives `failure` `other`.
+- Full wait set (2026-12-13, main session): one shell wait covers at most `MAXIMUM_WAIT_OBJECTS` handles. When the set is full, a background take and a user take both get `busy` without a reason. Neither take creates or sets an event, and neither writes a marker.
+- Yield order (2026-12-13, main session): the `yield` signal can arrive after other frames. The service ignores a `yield` for an operation that has ended.
 
 ## Δ5 Environment policy and argv (001 §7, 003 Δ7)
 

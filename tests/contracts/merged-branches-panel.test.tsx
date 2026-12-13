@@ -79,7 +79,7 @@ const roots: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const unmount of roots.splice(0)) await unmount();
 });
-async function mount() {
+async function mount(askTrust?: MergedBranchesPanelProps["askTrust"]) {
   const double = createDouble();
   const ops: StatusOperation[] = [];
   const host = document.body.appendChild(document.createElement("div"));
@@ -96,6 +96,7 @@ async function mount() {
         onOperation={(op) => ops.push(op)}
         onEnded={() => {}}
         onClose={() => {}}
+        askTrust={askTrust}
       />,
     ),
   );
@@ -129,6 +130,13 @@ describe("Merged branches panel (T029, FR-030 to FR-039)", () => {
     expect(text(document.querySelector("h2")!)).toBe(G31);
     expect(text(panel())).toContain(G31b);
     expect(document.activeElement).toBe(panel());
+  });
+
+  test("a trust refusal asks for the workbench action branch (plan D9)", async () => {
+    const asked: string[] = [];
+    const { double } = await mount(async (action) => (asked.push(action), false));
+    await answer(double.pending("reviewWorkbench"), refused("TRUST_REQUIRED", { trustGate: "repository" }));
+    expect(asked).toEqual(["branch"]);
   });
 
   test("rows start as the plan checks them; the default row states G32; the worktree row is unavailable with the 004 reason (FR-031, FR-032)", async () => {

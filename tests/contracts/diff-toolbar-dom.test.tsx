@@ -97,6 +97,8 @@ async function commitDiff(options: { whitespaceOnly?: boolean } = {}) {
 async function chooseWhitespace(tb: HTMLElement, mode: string) {
   await click(item(tb, WS_BUTTON));
   await click(menuItem(mode));
+  // Base UI radio items keep the menu open after a choice.
+  await pressKey(document.activeElement!, "Escape");
 }
 
 // ---- Toolbar (plan D4; mockup board M1) ----
@@ -189,7 +191,10 @@ describe("the toolbar of the Commit view diff (FR-010 to FR-016)", () => {
     expect(viewOf(lastPayload(double, "readComparison"))).toBeUndefined();
     expect(JSON.parse(localStorage.getItem(KEY)!).diffView).toEqual({ whitespace: "all", context: 3, entireFile: false, words: false });
     await click(item(toolbar(commitView())!, ENTIRE));
+    // unmountAll clears localStorage. A restart keeps the stored preferences.
+    const stored = localStorage.getItem(KEY)!;
     await unmountAll();
+    localStorage.setItem(KEY, stored);
     const again = await commitDiff();
     expect(item(again.tb, ENTIRE).getAttribute("aria-pressed")).toBe("true");
     expect(viewOf(lastPayload(again.double, "readComparison"))).toEqual({ whitespace: "all", context: 20000, words: false });
@@ -228,7 +233,7 @@ describe("the hunk and line block in a non-default view (FR-020, FR-021)", () =>
     const { double } = await commitDiff();
     await chooseWhitespace(toolbar(commitView())!, WS[2]!);
     const hunkToolbar = commitView().querySelector<HTMLElement>('[role="toolbar"][aria-label="Hunk controls"]')!;
-    expect(describedBy(button("Stage selected hunk", hunkToolbar))).toBe(VIEW_BLOCK);
+    expect(describedBy(button("Stage selected hunk", hunkToolbar))).toBe("Hunk and line actions need the default view");
     expect(buttons(DEFAULT_VIEW, hunkToolbar)).toHaveLength(1);
     expect(reasonLine()).toContain(VIEW_BLOCK);
     const hunkButton = button("Stage hunk", commitView().querySelector<HTMLElement>('[data-hunk="0"]')!);

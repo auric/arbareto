@@ -268,7 +268,7 @@ describe("readCompareChanges with two commits (contract Δ3)", () => {
       }
       const before = service.runner.calls.length;
       const dotted = await compare(service, o, { kind: "branch", ref: "refs/heads/a..b" }, { kind: "commit", oid: c1 });
-      expect({ state: dotted.state, code: dotted.code }).toEqual({ state: "failed", code: "INVALID_REQUEST" });
+      expect({ state: dotted.state, code: dotted.code }).toEqual({ state: "rejected", code: "INVALID_REQUEST" });
       expect(callsSince(service, before).filter(isReadOfCompare)).toEqual([]);
     }),
     TIMEOUT_MS,

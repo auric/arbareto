@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { DIFF_WHITESPACE, type DiffView } from "../../contracts/diff-view";
+import type { DiffView } from "../../contracts/diff-view";
+import { DIFF_WHITESPACE } from "../../contracts/diff-view-values";
 import { DIFF_CONTEXT_DEFAULT, DIFF_CONTEXT_MAX } from "../../contracts/limits";
 import { dockBounds, FILE_LANE, metrics, SIDEBAR, type Density, type Profile } from "../layout/profiles";
 

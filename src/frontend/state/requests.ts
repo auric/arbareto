@@ -3,7 +3,8 @@
 
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
-import { DEFAULT_VIEW, isDefaultView, type DiffView } from "../../contracts/diff-view";
+import type { DiffView } from "../../contracts/diff-view";
+import { DEFAULT_VIEW, isDefaultView } from "../../contracts/diff-view-values";
 import type { ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { isObject } from "../lib/utils";

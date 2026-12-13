@@ -4,7 +4,8 @@
 import { ArrowDown01Icon, FileViewIcon, PilcrowIcon, RotateLeft01Icon, TextFontIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { createContext, useContext, useId, useState, type KeyboardEvent, type ReactNode } from "react";
-import { DIFF_WHITESPACE, isDefaultView, type DiffView } from "../../contracts/diff-view";
+import type { DiffView } from "../../contracts/diff-view";
+import { DIFF_WHITESPACE, isDefaultView } from "../../contracts/diff-view-values";
 import { DIFF_CONTEXT_DEFAULT, DIFF_CONTEXT_MAX } from "../../contracts/limits";
 import { MENU_CONTENT } from "../app/RepositoryMenu";
 import { Button } from "../components/ui/button";

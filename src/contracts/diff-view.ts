@@ -2,18 +2,15 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 // Feature 016 contract Δ1 and data-model §1: the view options of a diff read.
+// The renderer imports the runtime values from `diff-view-values.ts`, because this module loads `zod`.
 
 import { z } from "zod";
-import { DIFF_CONTEXT_DEFAULT, DIFF_CONTEXT_MAX } from "./limits";
+import { DIFF_WHITESPACE } from "./diff-view-values";
+import { DIFF_CONTEXT_MAX } from "./limits";
 
-export const DIFF_WHITESPACE = ["all", "eol", "change", "ignore-all"] as const;
+export { DEFAULT_VIEW, DIFF_WHITESPACE, isDefaultView } from "./diff-view-values";
 
 export const DiffView = z
   .strictObject({ whitespace: z.enum(DIFF_WHITESPACE), context: z.int().min(0).max(DIFF_CONTEXT_MAX), words: z.boolean() })
   .meta({ title: "DiffView" });
 export type DiffView = z.infer<typeof DiffView>;
-
-// Data-model §1: an absent `view` in a request means this view.
-export const DEFAULT_VIEW: DiffView = Object.freeze({ whitespace: "all", context: DIFF_CONTEXT_DEFAULT, words: false });
-
-export const isDefaultView = (v: DiffView): boolean => v.whitespace === "all" && v.context === DIFF_CONTEXT_DEFAULT && !v.words;

@@ -5,7 +5,8 @@ import type { z } from "zod";
 import type { Blame, CommitChanges, CommitFile, CompareChanges, Head as HeadSchema, HistoryViewRow, LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../contracts/envelope";
 import { COMPARE_UNKNOWN_CAUSES, type BlameUnavailableReason, type CompareUnknownCause } from "../../contracts/errors";
 import { filterText } from "../../contracts/filter-text";
-import { DEFAULT_VIEW, isDefaultView, type DiffView } from "../../contracts/diff-view";
+import type { DiffView } from "../../contracts/diff-view";
+import { DEFAULT_VIEW, isDefaultView } from "../../contracts/diff-view-values";
 import { FILTER_TEXT_BYTES, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
 

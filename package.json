@@ -16,7 +16,7 @@
     "build": "bun run build:notices && bun run build:frontend && bun run build:service",
     "typecheck": "bunx --bun tsc --noEmit",
     "export:schemas": "bun src/contracts/export-schemas.ts",
-    "test:contracts": "bun test tests/contracts",
+    "test:contracts": "bun test --isolate tests/contracts",
     "test:git": "bun test tests/git",
     "test:windows": "bun test tests/windows",
     "test:all": "bun tests/run.ts full",

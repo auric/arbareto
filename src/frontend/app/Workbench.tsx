@@ -1157,6 +1157,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [busyLine, setBusyLine] = useState<{ text: string } | null>(null);
   // Feature 013 data-model §10: the open diff tools of each running `openDifftool` by operation ID.
   const [difftools, setDifftools] = useState<Readonly<Record<string, number>>>({});
+  // Feature 013 plan.md D7 and D12 note of 2026-12-11: the saves that run without the status operation.
+  const [detachedSaves, setDetachedSaves] = useState(0);
   // The selected history row. A repository open clears it (FR-034), and a refresh keeps a commit while the new page holds it.
   const [row, setRow] = useState<{ repository: RequestState["repository"]; id: string | null; epoch: number }>({ repository: state.repository, id: null, epoch: 0 });
   // Feature 003 plan.md D12: the clone panel replaces the main area until it closes. The settings panel is the 004 Settings view (plan.md D15, O-7).
@@ -1892,6 +1894,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
 
   // The states that block mutations (plan.md "Required visible states": Busy, State unknown, Conflicted/unfinished operation, Limited output).
   const running = operation !== null && operation.response === null;
+  // Feature 013 plan.md D7: other Git actions and the repository switch wait during a save, also during a save without the status operation. The status bar and Cancel stay on `running`.
+  const waiting = running || detachedSaves > 0;
   const loading = workspace === null || state.entries.length < workspace.entryCount;
   // Spec FR-103 and SC-017: the dock names the conflicted count only in the states of the conflict row, and only from a complete read. Feature 010 plan.md D6 adds a cherry-pick and a revert.
   const conflictCount = loading || !IN_APP_STATES.includes(workspace.operationState) ? 0 : conflicted;
@@ -1899,7 +1903,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // A restarted service session stays State unknown until Refresh (plan.md "State unknown").
   const recoveryState = workspace?.recoveryState;
   const stateBlocked: Blocked = state.blocked ? (!state.sessionBlocked && (recoveryState === "refreshing" || recoveryState === "reconciling") ? recoveryState : "unknown") : workspace !== null ? operationBlock(workspace.operationState) : null;
-  const blocked: Blocked = running ? (operation.kind === "applyFile" ? "busy" : "running") : stateBlocked;
+  const blocked: Blocked = running ? (operation.kind === "applyFile" ? "busy" : "running") : waiting ? "running" : stateBlocked;
   const blockedReason = blocked === null ? null : BLOCKED_TEXT[blocked];
   const stagingBlocked: Blocked = blocked ?? (loading ? "loading" : workspace.completeness.state !== "complete" ? "incomplete" : null);
   const onEnded = (kind: "applyHunk" | "applyFile" | "commit" | "updateSubmodules" | "sync", response: BridgeResponse) => requests.mutationEnded(kind, response);
@@ -1914,11 +1918,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // The reason that blocks every sync action: a running mutation, an unknown state, or the reconcile read after a mutation.
   // The sync controls show the running and the reconcile reason only in the tooltip (plan.md D12).
   const stateReconciling = stateBlocked === "reconciling";
-  const stateSyncBlock = running ? BLOCKED_TEXT.running : stateReconciling ? RECONCILING_REASON : state.blocked ? BLOCKED_TEXT.unknown : null;
+  const stateSyncBlock = waiting ? BLOCKED_TEXT.running : stateReconciling ? RECONCILING_REASON : state.blocked ? BLOCKED_TEXT.unknown : null;
   const syncBlock = stateSyncBlock ?? (state.reconciling ? RECONCILING_REASON : null);
   // A running mutation or a state-unknown read comes first, so the reconcile reason then is no quiet reason.
-  const reconciling = !running && (stateReconciling || (state.reconciling && stateSyncBlock === null));
-  const quietSync = quietReason(running, reconciling);
+  const reconciling = !waiting && (stateReconciling || (state.reconciling && stateSyncBlock === null));
+  const quietSync = quietReason(waiting, reconciling);
   const upstreamState = currentEntry === null ? null : currentEntry.upstream === null ? "none" : "set";
   const reasons = syncReasons(currentHead, workspace?.operationState ?? null, upstreamState, syncBlock);
   // Commit and push waits for its own reconcile read before the push review, so the read does not block it.
@@ -1932,9 +1936,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (control === "pull" && main !== null && actionReason(reasons, main) === null) sync.run(pullAction(main).payload);
   };
   // Plan D15 running rule: a running mutation blocks the 004 actions with the 003 running reason.
-  const mutationReason = running ? RUNNING_REASON : blockedReason;
+  const mutationReason = waiting ? RUNNING_REASON : blockedReason;
   // 003 plan D12: the menus show the running and the reconcile reason only in the tooltip.
-  const quietMutation = running || stateBlocked === "reconciling";
+  const quietMutation = waiting || stateBlocked === "reconciling";
   const branches = useBranchActions({
     bridge,
     askTrust,
@@ -1996,7 +2000,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     start: panel === "details" && kept !== null ? kept : currentHead === null || currentHead.state === "unborn" ? null : currentHead.oid,
     blockedReason: mutationReason,
     blockedRunning: quietMutation,
-    running,
+    running: waiting,
     onOperation: setOperation,
     onNotice: setNotice,
     onOpen: (worktree) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path: worktree }).then(openedWorktree))),
@@ -2054,8 +2058,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     state.repository === null
       ? undefined
       : {
-          reason: running ? RUNNING_REASON : workspace === null ? BLOCKED_TEXT.loading : stagingBlocked !== null ? BLOCKED_TEXT[stagingBlocked] : deleteBlock(workspace.operationState, conflicted),
-          quiet: running,
+          reason: waiting ? RUNNING_REASON : workspace === null ? BLOCKED_TEXT.loading : stagingBlocked !== null ? BLOCKED_TEXT[stagingBlocked] : deleteBlock(workspace.operationState, conflicted),
+          quiet: waiting,
           review: async (payload, label, files, refusal) => {
             if (historyRepository === null || workspace === null) return null;
             setPaneStatus(null);
@@ -2158,7 +2162,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           open: (source, version, verb) => fileTools.open({ repositoryId: toolRepository, source, version, verb }, VERSION_LABEL[version][verb]),
           save: async (changesId, fileIds, path) => {
             // Tasks.md T108: the status bar holds one operation, so Save starts nothing while one runs (004 plan.md D15 running rule).
-            if (running) return;
+            if (waiting) return;
             setPaneStatus(null);
             setNotice(null);
             const name = path === null ? undefined : path.slice(path.lastIndexOf("/") + 1);
@@ -2172,13 +2176,21 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 const start: StatusOperation = { requestId: crypto.randomUUID(), kind: "runWorkbench", texts, running: text, progress: null, response: null };
                 // Plan.md D12 note of 2026-12-11: the first event decides. An operation that holds the status bar keeps it, and this save runs without Cancel.
                 let free: boolean | undefined;
-                const r = await bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }, (event) => {
-                  free ??= shownOperation.current?.response !== null;
-                  if (!free) return;
-                  clear();
-                  held.op = { ...(held.op ?? start), progress: event };
-                  staging.onOperation(held.op);
-                });
+                let r: BridgeResponse;
+                try {
+                  r = await bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }, (event) => {
+                    if (free === undefined) {
+                      free = shownOperation.current?.response !== null;
+                      if (!free) setDetachedSaves((n) => n + 1);
+                    }
+                    if (!free) return;
+                    clear();
+                    held.op = { ...(held.op ?? start), progress: event };
+                    staging.onOperation(held.op);
+                  });
+                } finally {
+                  if (free === false) setDetachedSaves((n) => n - 1);
+                }
                 // The service checks trust after `accepted`. The trust prompt runs without the operation, and a second request starts its own.
                 if (held.op !== null && needsTrust(r)) {
                   held.op = null;
@@ -2429,7 +2441,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             bridge={bridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             blockedReason={mutationReason}
-            operationRunning={running}
+            operationRunning={waiting}
             onOperation={setOperation}
             onEnded={(response) => store.ended("runWorkbench", response)}
             opener={stash.opener}
@@ -2445,7 +2457,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             bridge={bridge}
             target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
             blockedReason={mutationReason}
-            operationRunning={running}
+            operationRunning={waiting}
             onOperation={setOperation}
             onEnded={(response) => store.ended("runWorkbench", response)}
             opener={integrate.opener}
@@ -2528,7 +2540,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         <SubmodulesGroup
           update={submoduleUpdate}
           repository={state.repository?.worktreeKey ?? ""}
-          runningReason={running ? RUNNING_REASON : null}
+          runningReason={waiting ? RUNNING_REASON : null}
           blockedReason={stateBlocked === null ? null : BLOCKED_TEXT[stateBlocked]}
           onCancel={() => statusRegion.current?.requestCancel()}
           onTrustReads={() => void approveTrust("read")}
@@ -2679,7 +2691,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             <RepositorySwitcher
               bridge={bridge}
               worktreeRoot={path}
-              busy={running}
+              busy={waiting}
               open={switcherOpen}
               instant={switcherInstant}
               onOpenChange={(open, instant = false) => {
@@ -2864,10 +2876,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 recovery={recovery !== null && recovery.repositoryId === state.repository?.repositoryId ? recovery.statement : undefined}
                 pushRow={
                   sync.notice !== null ? (
-                    <PushNoticeRow notice={sync.notice} {...sync.noticeActions} reason={reasons.pullReason} fetchReason={reasons.fetchReason} running={running} reconciling={reconciling} bindControl={bindBandControl} />
+                    <PushNoticeRow notice={sync.notice} {...sync.noticeActions} reason={reasons.pullReason} fetchReason={reasons.fetchReason} running={waiting} reconciling={reconciling} bindControl={bindBandControl} />
                   ) : undefined
                 }
-                pullModeRow={sync.modeChoice ? <PullModeChoice onChoose={sync.chooseMode} onCancel={sync.cancelMode} reason={syncBlock} running={running} reconciling={reconciling} bindControl={bindBandControl} /> : undefined}
+                pullModeRow={sync.modeChoice ? <PullModeChoice onChoose={sync.chooseMode} onCancel={sync.cancelMode} reason={syncBlock} running={waiting} reconciling={reconciling} bindControl={bindBandControl} /> : undefined}
                 conflictRow={
                   IN_APP_STATES.includes(workspace.operationState) ? (
                     // A new operation state or HEAD is a new stop, so the row forgets the refusals of the last stop.
@@ -2876,7 +2888,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                       operationState={workspace.operationState as ConflictRowProps["operationState"]}
                       conflicted={conflicted}
                       reason={syncBlock}
-                      running={running}
+                      running={waiting}
                       reconciling={reconciling}
                       loading={loading}
                       onAction={sync.conflictAction}
@@ -2927,7 +2939,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 wslDistro={workspace?.location.kind === "wsl" ? workspace.location.distro : null}
                 spelling={spelling.store}
                 repository={worktreeKey === null ? null : { worktreeKey, proposals: keyProposals(trust?.report) }}
-                operationRunning={running}
+                operationRunning={waiting}
                 onOperation={setOperation}
                 onEnded={(response) => store.ended("runWorkbench", response)}
                 onSettings={(response) => setSyncSettings(settingsOf(response))}

@@ -508,6 +508,67 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
     expect(statusBar()).toContain("Arbareto saved src/a.txt.");
   });
 
+  // Plan D7: other Git actions wait during a save. A save that starts during a review collides with the run that the review starts.
+  const collide = async (m: Mounted, save: () => Promise<unknown>) => {
+    await rightClick(row("a.txt"));
+    await select("Stop tracking");
+    await save();
+    expect(m.sent("saveFiles").length).toBe(1);
+    await m.answer(m.pending("reviewWorkbench"), succeeded({ action: "stop-tracking", plan: { path: b64("src/a.txt") }, workbenchToken: TOKEN }));
+    expect(m.pending("runWorkbench")).toBeDefined();
+    return accepted(m);
+  };
+
+  test("a save without Cancel still blocks Git actions after the other operation ends, until its own response (plan D7)", async () => {
+    const m = await mounted();
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    // The repository switch waits too: the switcher entries stay disabled until the save response.
+    const switcherDisabled = async () => {
+      await clickWith(document.querySelector<HTMLElement>('header button[aria-keyshortcuts="Control+R"]')!);
+      await m.answer(m.pending("listRecentRepositories"), succeeded({ entries: [] }));
+      const option = document.querySelector<HTMLElement>('[role="listbox"][aria-label="Recent repositories"] [role="option"]')!;
+      const disabled = option.getAttribute("aria-disabled");
+      await key(option, "Escape");
+      return disabled;
+    };
+    expect(await switcherDisabled()).toBe("true");
+    await rightClick(row("c.txt"));
+    const reason = item("Stop tracking").querySelector<HTMLElement>('[data-slot="menu-reason"]');
+    expect(reason?.textContent).toBe(RUNNING);
+    expect(reason?.hidden).toBe(true);
+    await select("Stop tracking");
+    await key(await focusRow("c.txt"), "s", { ctrlKey: true });
+    expect({ reviews: m.sent("reviewWorkbench").length, saves: m.sent("saveFiles").length }).toEqual({ reviews: 1, saves: 1 });
+    // The Workbench `blocked` state: the Repository menu shows the 001 running reason on Update submodules.
+    const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
+    await act(async () => trigger.focus());
+    await clickWith(trigger);
+    const update = [...document.querySelectorAll<HTMLElement>('[data-slot="menubar-content"] [role="menuitem"]')].find((e) => e.textContent === "Update submodules")!;
+    expect(document.getElementById(update.getAttribute("aria-describedby") ?? "")?.textContent).toBe("A Git operation is running. Wait for its result, or select Cancel.");
+    await key(update, "Escape");
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(await switcherDisabled()).toBeNull();
+    await rightClick(row("c.txt"));
+    expect(item("Stop tracking").querySelector('[data-slot="menu-reason"]')).toBeNull();
+  });
+
+  test("an exists result of a save without Cancel leaves the other operation and its outcome in the status bar; the pane status gets the text", async () => {
+    const m = await mounted();
+    const call = await collide(m, async () => {
+      await clickWith(row("b.txt"));
+      await clickWith(row("c.txt"), { ctrlKey: true });
+      await key(await focusRow("b.txt"), "s", { ctrlKey: true });
+    });
+    await m.answer(call, failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: [b64("dst/b.txt"), b64("dst/c.txt")], more: 0 }));
+    expect(statusBar()).toContain("Stop tracking in ");
+    expect(statusBar()).toContain("These files exist already. Arbareto wrote nothing:");
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    expect(statusBar()).toContain("Git no longer tracks src/a.txt.");
+    expect(statusBar()).toContain("These files exist already. Arbareto wrote nothing:");
+  });
+
   test("a result text that cannot be read still ends the status operation with the 001 failure text", async () => {
     const m = await mounted();
     await clickWith(row("b.txt"));

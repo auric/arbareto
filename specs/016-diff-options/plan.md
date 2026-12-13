@@ -218,14 +218,14 @@ All texts follow ASD-STE100.
 | CMP_LIMIT | "This comparison holds more changed files than Arbareto shows. Arbareto shows the first <n>." (approved 2026-12-11) |
 | CMP_PANE | "Comparison" (pane heading while the read runs or fails; CMP_HEADER replaces it with the result) (approved 2026-12-12) |
 | CMP_FILES | "Changed files (<n>)" (005 heading, reused) (approved 2026-12-12) |
-| CMP_GONE | "<branch> no longer exists here. Select Close comparison." (`UNKNOWN_TARGET` of a request with a branch side) (approved 2026-12-12; not shown yet: the refusal does not name the failing side, see the note below) |
+| CMP_GONE | "<branch> no longer exists here. Select Close comparison." (`UNKNOWN_TARGET` with cause `branch-missing` on a branch side, contract Δ3) (approved 2026-12-12; see the note below) |
 | CMP_OUTPUT_LIMIT | "Git lists more than Arbareto reads for this comparison. Use Git in a terminal." (`OUTPUT_LIMIT`) (approved 2026-12-12) |
 | CMP_INVALID | "Arbareto cannot read the changed files: INVALID_REQUEST." (005 code form, reused) (approved 2026-12-12) |
 | WS_NAME | "Whitespace" in the default mode, else "Whitespace: <mode>" (accessible name of WS_BUTTON) (approved 2026-12-12) |
 | VIEW_BLOCK_R | "Revert hunk is unavailable." With selected lines: "Revert <n> lines is unavailable." or "Revert line is unavailable." Plus VIEW_BLOCK, after R in the Commit view in a non-default view (approved 2026-12-12) |
 | VIEW_BLOCK_HS / VIEW_BLOCK_HR | "Cherry-pick hunk is unavailable." / "Revert hunk is unavailable." plus VIEW_BLOCK, after S or R in History in a non-default view. With selected lines, the lead uses the 012 line item label, for example "Revert 3 lines" or "Cherry-pick line" (approved 2026-12-12) |
 
-CMP_GONE note: `readCompareChanges` gives `UNKNOWN_TARGET` for a missing branch ref, an unborn HEAD, and a missing commit object of any side. The refusal names no side, so the renderer keeps the 005 code form for `UNKNOWN_TARGET`. CMP_GONE needs a contract field that names the failing side.
+CMP_GONE note: the `UNKNOWN_TARGET` value of `readCompareChanges` names the failing side and its cause (contract Δ3, added 2026-12-12). Only the cause `branch-missing` on a branch side shows CMP_GONE, with the short branch name. The causes `not-commit`, `commit-missing`, and `unborn-head` keep the 005 code form.
 
 VIEW_BLOCK_R note: the Commit view lead uses the 008 item label (`revertLinesLabel`). For one line it gives "Revert 1 line is unavailable.", not "Revert line is unavailable." This one-word difference is open.
 

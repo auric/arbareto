@@ -342,7 +342,8 @@ describe("contract Δ9 reasons (data-model §7)", () => {
 
   test("STALE_REVIEW gains stash-changed, and UNKNOWN_TARGET gains missing-object", () => {
     expect(E.STALE_REVIEW_REASONS).toContain("stash-changed");
-    expect(E.UNKNOWN_TARGET_REASONS).toEqual(["absent", "missing-object"]);
+    // Feature 013 contract Δ7 adds `path`.
+    expect(E.UNKNOWN_TARGET_REASONS).toEqual(["absent", "path", "missing-object"]);
   });
 
   test("a review refusal names each stash reason", () => {

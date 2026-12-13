@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { HISTORY_LOAD_MARGIN } from "../../src/contracts/limits";
 import { printOrigin } from "../origin";
 import { fixtureDir, useFixtureRoot } from "./fixture-root";
-import { allRows, fold, git, gitPath, gitText, hiddenStashParents, isLoad, isSearch, load, opened, oracle, rows as readRows, search, waitFor, type OracleRow, type ViewRow } from "./history-view-harness";
+import { allRows, fold, git, gitPath, gitText, hiddenStashParents, isLoad, isSearch, load, opened, oracle, rows as readRows, search, waitFor, type OracleRow, type Searched, type ViewRow } from "./history-view-harness";
 import { caseTest, openService, type Service } from "./service-harness";
 
 printOrigin("../../src/git-service/history-view.ts", import.meta.dir);
@@ -109,6 +109,10 @@ async function expectRows(service: Service, s: Stashed, hidden: string[]): Promi
   return rows;
 }
 
+// These tests only read. They share one build. A test that writes refs or objects keeps its own build.
+let plain: Promise<Stashed> | null = null;
+const plainRepo = () => (plain ??= stashRepo("t036-shared"));
+
 describe("SC-006: stash rows in scope all (FR-026, FR-027)", () => {
   caseTest(
     TASK,
@@ -116,7 +120,7 @@ describe("SC-006: stash rows in scope all (FR-026, FR-027)", () => {
     SHELL,
     () =>
       withService("t036-plain", async (service) => {
-        const s = await stashRepo("t036-plain");
+        const s = await plainRepo();
         await expectRows(service, s, [s.i, s.u]);
         // T077: the walk line of W gives its raw parents, so no parents read runs (plan.md D9 step 2).
         expect(service.runner.calls.filter(isParentsRead).length).toBe(0);
@@ -204,7 +208,7 @@ describe("scope current, details, and failed reads (plan.md D9)", () => {
     SHELL,
     () =>
       withService("t036-target", async (service) => {
-        const s = await stashRepo("t036-target");
+        const s = await plainRepo();
         const v = await viewRows(service, s.repo);
         expect(v.rows.some((r) => r.oid === s.i)).toBe(false);
         for (const parent of [0, 1, 2]) {
@@ -242,12 +246,31 @@ describe("search (plan.md D9 step 7)", () => {
     SHELL,
     () =>
       withService("t036-search", async (service) => {
-        const s = await stashRepo("t036-search");
+        const s = await plainRepo();
         expect(gitText(s.repo, ["log", "-1", "--format=%s", s.i]).startsWith("index on")).toBe(true);
         const { repositoryId, generation } = await service.register(s.repo);
         const view = await opened(service, repositoryId, generation);
         const done = await search(service, repositoryId, view.viewId, "index on");
         expect({ state: done.state, code: done.code, result: done.result }).toEqual({ state: "succeeded", code: undefined, result: { matches: 0, shallow: false } });
+      }),
+    TIMEOUT_MS,
+  );
+
+  // Feature 014 contract Δ3: the unordered mode needs a row for each flag, so a hidden parent takes no flag.
+  caseTest(
+    TASK,
+    "a feature 014 path search ends without order and matches no hidden commit",
+    SHELL,
+    () =>
+      withService("t036-path", async (service) => {
+        const s = await plainRepo();
+        const walked = gitText(s.repo, ["rev-list", "--all", "--", "f.txt"]).split("\n").filter((l) => l !== "");
+        expect(walked).toContain(s.i);
+        const hidden = hiddenStashParents(s.repo);
+        const { repositoryId, generation } = await service.register(s.repo);
+        const view = await opened(service, repositoryId, generation);
+        const done = await service.request<Searched>("searchHistory", { viewId: view.viewId, paths: ["f.txt"] }, { repositoryId });
+        expect({ state: done.state, code: done.code, result: done.result }).toEqual({ state: "succeeded", code: undefined, result: { matches: walked.filter((oid) => !hidden.includes(oid)).length, shallow: false } });
       }),
     TIMEOUT_MS,
   );
@@ -273,7 +296,7 @@ describe("T077: the reads run in the first load or search (plan.md D9 steps 2, 3
     SHELL,
     () =>
       withService("t077-open", async (service) => {
-        const s = await stashRepo("t077-open");
+        const s = await plainRepo();
         const { repositoryId, generation } = await service.register(s.repo);
         const before = service.runner.calls.length;
         await opened(service, repositoryId, generation);
@@ -329,7 +352,7 @@ describe("T077: the reads run in the first load or search (plan.md D9 steps 2, 3
     SHELL,
     () =>
       withService("t077-held", async (service) => {
-        const s = await stashRepo("t077-held");
+        const s = await plainRepo();
         const { repositoryId, generation } = await service.register(s.repo);
         const view = await opened(service, repositoryId, generation);
         const before = service.runner.calls.length;
@@ -357,7 +380,7 @@ describe("T077: the reads run in the first load or search (plan.md D9 steps 2, 3
     SHELL,
     () =>
       withService("t077-paused", async (service) => {
-        const s = await stashRepo("t077-paused");
+        const s = await plainRepo();
         const { repositoryId, generation } = await service.register(s.repo);
         const view = await opened(service, repositoryId, generation);
         const before = service.runner.calls.length;
@@ -415,7 +438,7 @@ describe("T077: the reads run in the first load or search (plan.md D9 steps 2, 3
     SHELL,
     () =>
       withService("t077-exit", async (service) => {
-        const s = await stashRepo("t077-exit");
+        const s = await plainRepo();
         service.runner.inject.exit = (call) => (isReachRead(call) ? 128 : undefined);
         const { repositoryId, generation } = await service.register(s.repo);
         for (const need of [{ end: true }, { row: 0 }] as const) {
@@ -541,7 +564,7 @@ describe("T077 review: exact reads and failure paths (plan.md D9 steps 2, 3, 7, 
     SHELL,
     () =>
       withService("t077-search-exit", async (service) => {
-        const s = await stashRepo("t077-search-exit");
+        const s = await plainRepo();
         service.runner.inject.exit = (call) => (isReachRead(call) ? 128 : undefined);
         const { repositoryId, generation } = await service.register(s.repo);
         const view = await opened(service, repositoryId, generation);
@@ -560,7 +583,7 @@ describe("T077 review: exact reads and failure paths (plan.md D9 steps 2, 3, 7, 
     SHELL,
     () =>
       withService("t077-cancel-held", async (service) => {
-        const s = await stashRepo("t077-cancel-held");
+        const s = await plainRepo();
         const { repositoryId, generation } = await service.register(s.repo);
         const view = await opened(service, repositoryId, generation);
         const before = service.runner.calls.length;

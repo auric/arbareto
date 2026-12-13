@@ -80,6 +80,11 @@ export function statusArgs(): string[] {
   return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--find-renames", "--ignore-submodules=dirty");
 }
 
+// Feature 013 plan.md D8: `statusArgs` without rename detection. Git v2.55.0 `cmd_status` (builtin/commit.c): `--find-renames` wins over `--no-renames`.
+export function statusNoRenamesArgs(): string[] {
+  return read("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty");
+}
+
 // Contract §8 "Watcher hints": git-check-ignore(1) reads the paths on stdin and loads the index. It refuses `--literal-pathspecs` with exit 128
 // (builtin/check-ignore.c `parse_pathspec` allows no magic except `top`; feature 004 research R21 F1).
 export function hintIgnoreArgs(): string[] {
@@ -223,8 +228,11 @@ function searchArgs(patterns: readonly string[]): string[] {
   return read("-c", "i18n.logOutputEncoding=UTF-8", "rev-list", "--date-order", "--fixed-strings", "--regexp-ignore-case", ...greps, "--stdin");
 }
 
-export function historySearchArgs(text: string): string[] {
-  return searchArgs([text]);
+// Feature 014 contract Δ3 `searchHistory`: the grep items come only with text, and `-- <p>…` only with paths.
+// A path search never runs `--follow`, `--parents`, `--full-history`, or `--simplify-merges` (research.md R2).
+export function historySearchArgs(text: string | null, paths: readonly string[] | null = null): string[] {
+  const args = text === null ? read("rev-list", "--date-order", "--stdin") : searchArgs([text]);
+  return paths === null ? args : [...args, "--", ...pathItems(paths)];
 }
 
 // Feature 002 contract Δ3 "Matching probe": a new bare repository in `dir`, outside every repository. `--template=` copies no template file (research.md R4).
@@ -283,9 +291,10 @@ export function commitNumstatArgs(base: string, oid: string, objectFormat: Objec
   return read("diff-tree", ...NUMSTAT_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
-// Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, the object ID, and the size (git-ls-tree(1) `--long`).
-export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, path: string): string[] {
-  return read("ls-tree", "-z", "-l", "--full-tree", treeItem(oid, objectFormat), "--", pathItem(path));
+// Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, and the object ID.
+// No `-l`: with `--no-lazy-fetch`, Git prints the size `BAD` for a missing blob and exits 0 (014 research.md R2 P4).
+export function blameTreeArgs(oid: string, objectFormat: ObjectFormat, ...paths: string[]): string[] {
+  return read("ls-tree", "-z", "--full-tree", treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
 // Step 2: the binary fact (spec FR-061). `git diff` of two trees loads no index (builtin/diff.c `builtin_diff_tree`).
@@ -296,6 +305,16 @@ export function blameNumstatArgs(emptyTree: string, oid: string, objectFormat: O
 // Step 3: the blob bytes. It names no pathspec.
 export function blobArgs(oid: string, objectFormat: ObjectFormat): string[] {
   return [NO_LAZY_FETCH, "--no-optional-locks", "cat-file", "blob", treeItem(oid, objectFormat)];
+}
+
+// Feature 014 contract Δ3 `readTree`: one folder in the default record form. No pathspec, and no `-l` (research.md R2 P4).
+export function treeListArgs(oid: string, objectFormat: ObjectFormat): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "ls-tree", "-z", treeItem(oid, objectFormat)];
+}
+
+// Feature 014 contract Δ3 `readTreeFile` and `BlameTreeFile`: the blob size, with the object ID on stdin. It names no pathspec.
+export function blobSizeArgs(): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "cat-file", "--batch-check"];
 }
 
 // Step 4: every `blame.ignoreRevsFile` value, as `git_config_pathname` expands it (builtin/config.c, builtin/blame.c). Exit 1 means no value.
@@ -448,6 +467,18 @@ export function updateIndexInfoArgs(): string[] {
 // Contract §4 "Blob proof". Proof A writes the staged blob in working-tree form. Proof B reads the working-file stream on stdin. Without `-w`, Git writes no object.
 export function blobFilterProofArgs(path: string, oid: string, objectFormat: ObjectFormat): string[] {
   return read("cat-file", "--filters", `--path=${pathItem(path)}`, treeItem(oid, objectFormat));
+}
+
+// Feature 013 plan.md D3 table: one `git difftool` call per file. `--tool` and `--no-prompt` keep Git from choosing a tool or asking.
+// `revs` holds the base and the commit, or one of them. `cached` compares HEAD with the index. Only the unstaged Commit-view row takes neither, and no `-M`.
+export function difftoolArgs(tool: string, side: { revs: readonly string[] } | { cached: true } | null, paths: readonly string[]): string[] {
+  const form = side === null ? [] : "cached" in side ? ["--cached", "-M", "-l1000"] : ["-M", "-l1000", ...side.revs];
+  return read("difftool", `--tool=${tool}`, "--no-prompt", ...form, "--", ...pathItems(paths));
+}
+
+// Feature 013 plan.md D3 and git-diff(1) `--quiet`: exit 0 when the sides are equal, 1 when they differ.
+export function diffQuietArgs(rev: string, paths: readonly string[]): string[] {
+  return read("diff", "--quiet", "--no-ext-diff", "--no-textconv", "-M", "-l1000", rev, "--", ...pathItems(paths));
 }
 
 export function blobHashProofArgs(path: string): string[] {

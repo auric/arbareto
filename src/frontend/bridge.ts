@@ -163,6 +163,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
       call("readSubmoduleChange", target, payload, onProgress),
     readSubmoduleWork: <T extends Target<"readSubmoduleWork">>(target: Exact<"readSubmoduleWork", T>, payload: Payload<"readSubmoduleWork">, onProgress?: OnProgress) =>
       call("readSubmoduleWork", target, payload, onProgress),
+    // Feature 014 contract Δ1.
+    readTree: <T extends Target<"readTree">>(target: Exact<"readTree", T>, payload: Payload<"readTree">, onProgress?: OnProgress) => call("readTree", target, payload, onProgress),
+    readTreeFile: <T extends Target<"readTreeFile">>(target: Exact<"readTreeFile", T>, payload: Payload<"readTreeFile">, onProgress?: OnProgress) =>
+      call("readTreeFile", target, payload, onProgress),
     // Feature 006 contract Δ1.
     listDictionaries: (onProgress?: OnProgress) => call("listDictionaries", {}, {}, onProgress),
     readDictionary: (payload: Payload<"readDictionary">, onProgress?: OnProgress) => call("readDictionary", {}, payload, onProgress),
@@ -173,6 +177,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     openLicenceLink: (payload: Payload<"openLicenceLink">, onProgress?: OnProgress) => call("openLicenceLink", {}, payload, onProgress),
     // Feature 007 contracts/release.md §5.
     openReleaseLink: (payload: Payload<"openReleaseLink">, onProgress?: OnProgress) => call("openReleaseLink", {}, payload, onProgress),
+    // Feature 013 contract Δ1.
+    openDifftool: (payload: Payload<"openDifftool">, onProgress?: OnProgress) => call("openDifftool", {}, payload, onProgress),
+    openFile: (payload: Payload<"openFile">, onProgress?: OnProgress) => call("openFile", {}, payload, onProgress),
+    saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => call("saveFiles", {}, payload, onProgress),
     // Feature 015 contract Δ1.
     readStashes: <T extends Target<"readStashes">>(target: Exact<"readStashes", T>, onProgress?: OnProgress) => call("readStashes", target, {}, onProgress),
   };

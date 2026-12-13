@@ -8,6 +8,7 @@ import {
   buildWslRemedy,
   checkWslVersion,
   foreignGitReason,
+  linuxPathOf,
   routeWslPath,
   WSL_MINIMUM_GIT_VERSION,
   WSL_UNAVAILABLE_REASONS,
@@ -318,6 +319,30 @@ describe("clone destination identity form (feature 003 T054)", () => {
     for (const path of [unc("wsl$", "Ubuntu-24.04", "home", "user", "new"), unc("WSL.LOCALHOST", "ubuntu-24.04", "home", "user", "new"), "//wsl$/Ubuntu-24.04/home/user/new/"]) {
       const route = routeRegistration({ path, wslExecutable: ["C:", "Windows", "System32", "wsl.exe"].join(BS), listed: [...FACTS.listed], running: [...FACTS.listed], keys: [...FACTS.registry], saved: [] });
       expect({ path, route }).toMatchObject({ path, route: { kind: "wsl", distro: "Ubuntu-24.04", linuxPath: linux, identityPath: discovery } });
+    }
+  });
+});
+
+describe("linuxPathOf (feature 013 T023, plan.md D10)", () => {
+  test("it inverts wslIdentityPath for distro paths", () => {
+    for (const linux of ["/", "/home/u/repo", "/home/u/repo/src/a b.txt", "/srv/ünï/кіт.txt"]) {
+      const identity = wslIdentityPath("Ubuntu-26.04", linux);
+      expect({ linux, identity: identity !== null, back: identity === null ? null : linuxPathOf(identity) }).toEqual({ linux, identity: true, back: linux });
+    }
+  });
+
+  test("it refuses text that is no well-formed UTF-16, and every path that wslIdentityPath does not give", () => {
+    for (const path of [
+      `${BS}${BS}wsl.localhost${BS}Ubuntu-26.04${BS}home${BS}bad\uD800`,
+      `${BS}${BS}wsl$${BS}Ubuntu-26.04${BS}home`,
+      `C:${BS}repo`,
+      `${BS}${BS}wsl.localhost${BS}Ubuntu-26.04${BS}home${BS}${BS}u`,
+      `${BS}${BS}wsl.localhost${BS}Ubuntu-26.04${BS}home${BS}..${BS}u`,
+      `${BS}${BS}wsl.localhost${BS}Ubuntu-26.04${BS}a:b`,
+      `${BS}${BS}wsl.localhost${BS}Ubuntu-26.04${BS}home/u`,
+      `${BS}${BS}wsl.localhost`,
+    ]) {
+      expect({ path, linux: linuxPathOf(path) }).toEqual({ path, linux: null });
     }
   });
 });

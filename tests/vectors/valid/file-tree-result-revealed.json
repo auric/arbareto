@@ -1,0 +1,5 @@
+{
+  "schema": "read-tree-result",
+  "expected": "valid",
+  "text": "{\"treeId\":\"0f0f0f0f-0000-4000-8000-000000000005\",\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"folders\":[{\"folderId\":\"0f0f0f0f-0000-4000-8000-000000000006\",\"pathBytes\":\"\",\"entries\":[{\"record\":0,\"kind\":\"folder\",\"nameBytes\":\"c3Jj\"},{\"record\":1,\"kind\":\"file\",\"nameBytes\":\"UkVBRE1FLm1k\"}],\"completeness\":{\"state\":\"complete\"}},{\"folderId\":\"0f0f0f0f-0000-4000-8000-000000000007\",\"pathBytes\":\"c3Jj\",\"entries\":[{\"record\":0,\"kind\":\"executable\",\"nameBytes\":\"cnVuLnNo\"},{\"record\":1,\"kind\":\"link\",\"nameBytes\":\"Y3VycmVudA==\"},{\"record\":2,\"kind\":\"submodule\",\"nameBytes\":\"bGli\"}],\"completeness\":{\"state\":\"complete\"}}],\"revealed\":{\"folderId\":\"0f0f0f0f-0000-4000-8000-000000000007\",\"record\":0}}"
+}

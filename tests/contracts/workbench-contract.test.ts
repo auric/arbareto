@@ -50,7 +50,7 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 
 const NEW_RENDERER = ["readBranches", "readWorktrees", "readGitSettings", "reviewWorkbench", "runWorkbench", "applyFiles", "openWorktree", "revealPath"];
 const NEW_SHELL = ["setSwitchChoice", "chooseWorktreeFolder"];
-// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 015 T022 adds the stash actions.
+// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking. Feature 015 T022 adds the stash actions.
 const WORKBENCH_ACTIONS = [
   "switch",
   "create-branch",
@@ -79,6 +79,8 @@ const WORKBENCH_ACTIONS = [
   "history-cherry-pick-files",
   "history-reset-to-commit-files",
   "history-cherry-pick-lines",
+  "rename-file",
+  "stop-tracking",
   "stash-push",
   "stash-apply",
   "stash-pop",
@@ -113,6 +115,9 @@ const STARTED_ACTIONS = [
   "create-tag",
   "cherry-pick",
   "revert-commit",
+  // Feature 013 contract Δ2.
+  "rename-file",
+  "stop-tracking",
   // Feature 015 contract Δ1.
   "stash-push",
   "stash-apply",
@@ -253,6 +258,30 @@ describe("contract Δ9 codes", () => {
       // Feature 012 contract Δ9.
       "shallow",
       "merge-renormalize",
+      // Feature 013 contract Δ7.
+      "no-difftool",
+      "difftool-name",
+      "unknown-difftool",
+      "no-difference",
+      "added",
+      "deleted",
+      "link",
+      "type-changed",
+      "dangerous",
+      "no-edit-verb",
+      "absent",
+      "folder",
+      "name",
+      "exists",
+      "in-repository",
+      "index-flag",
+      "same-path",
+      "target-name",
+      "target-tracked",
+      "target-folder",
+      "target-exists",
+      "case-only",
+      "staged",
       // Feature 015 contract Δ9.
       "nothing-to-stash",
       "nothing-staged",
@@ -404,6 +433,9 @@ describe("contract Δ3 payloads", () => {
     { action: "history-cherry-pick-files", snapshotId: id(), changesId: id(), fileIds: [0, 3] },
     { action: "history-reset-to-commit-files", snapshotId: id(), changesId: id(), fileIds: [1] },
     { action: "history-cherry-pick-lines", snapshotId: id(), changesId: id(), fileId: 2, patchId: id(), hunk: 0 },
+    // Feature 013 contract Δ3.
+    { action: "rename-file", snapshotId: id(), changesId: id(), fileId: 2, to: b64("docs/b.txt") },
+    { action: "stop-tracking", snapshotId: id(), changesId: id(), fileId: 2 },
     // Feature 015 contract Δ3.
     { action: "stash-push", message: null, includeUntracked: true, keepIndex: false, staged: false },
     { action: "stash-apply", stash: OID, restoreIndex: true },
@@ -783,8 +815,8 @@ describe("contract Δ6 private requests", () => {
 
     test("the frame names the folders, the Git, the action, and the details", () => {
       expect(confirm(v2)).toBe(true);
-      // Feature 010 contract Δ6 adds reset, tag, cherry-pick, and revert. Feature 015 contract Δ7 adds stash.
-      const actions = ["commit", "read", "fetch", "pull", "push", "switch", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "submodules", "repository", "reset", "tag", "cherry-pick", "revert", "stash"];
+      // Feature 010 contract Δ6 adds reset, tag, cherry-pick, and revert. Feature 013 contract Δ2 adds difftool, revision, and open. Feature 015 contract Δ7 adds stash.
+      const actions = ["commit", "read", "fetch", "pull", "push", "switch", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "submodules", "repository", "reset", "tag", "cherry-pick", "revert", "difftool", "revision", "open", "stash"];
       expect<string[]>([...(P.TRUST_ACTIONS ?? [])]).toEqual(actions);
       for (const action of actions) expect(confirm({ ...v2, action })).toBe(true);
       expect(confirm({ ...v2, action: "clone" })).toBe(false);

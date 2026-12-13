@@ -8,10 +8,10 @@ export const PINS = {
   // https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/SHASUMS256.txt, line `bun-windows-x64.zip`.
   bunWindowsZipSha256: "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30",
   rust: "1.99.0",
-  tauriCli: "2.12.0",
-  // GitHub asset digest of `cargo-tauri-x86_64-pc-windows-msvc.zip` in release `tauri-cli-v2.12.0`. tauri-apps publishes no checksum file.
-  tauriCliWindowsZipSha256: "78785c9b574bbe4bbfe6cc3008422df068a0f661931a9fa9d13d08407604b6a9",
-  nsis: "v3.11",
+  tauriCli: "2.13.0",
+  // GitHub asset digest of `cargo-tauri-x86_64-pc-windows-msvc.zip` in release `tauri-cli-v2.13.0`. tauri-apps publishes no checksum file.
+  tauriCliWindowsZipSha256: "bc23ef46bd4fa12d8492a7b47c671b3da91aaff1599d127a39782d6fbd87d154",
+  nsis: "v3.13",
   runner: "windows-2025",
   hunspell: "edb619100791110d3e34f09ec35392ad327c1135",
   hunspellWasm: "8f755ef64e8b047b77b676f9698b3dfa5cb1887d",

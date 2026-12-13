@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
-import { BuildIdentity, DamagedMarker, decodedBytes, FILE_FACT_ERRORS, LinuxPath, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
 import {
   BLAME_UNAVAILABLE_REASONS,
@@ -23,6 +23,7 @@ import {
   SYNC_OUTPUT_LIMIT_REASONS,
   SYNC_UNAVAILABLE_REASONS,
   TERMINAL_STATES,
+  TREE_FILE_REASONS,
   UNKNOWN_TARGET_REASONS,
   UNSUPPORTED_FILTER_TEXT_REASONS,
   UNTRACKED_IN_WAY_REASONS,
@@ -43,7 +44,10 @@ import {
   DICTIONARY_CHUNK_BYTES,
   DICTIONARY_LANGUAGE_BYTES,
   FILE_FACT_ENTRIES,
+  FILE_TREE_RETAINED_RECORDS,
+  FILE_TREE_REVEAL_DEPTH,
   GRAPH_LANES,
+  HISTORY_FILTER_PATHS,
   HISTORY_PAGE_BYTES,
   HISTORY_PARENTS_PER_COMMIT,
   HISTORY_ROWS_PER_REQUEST,
@@ -85,6 +89,7 @@ import {
   PHASES,
   ProgressEvent,
   SHELL_ONLY,
+  tailLines,
   Text,
   TrackState,
   type OperationName,
@@ -170,7 +175,15 @@ const ReadHistoryRows = op(
     .refine((p) => (p.mode !== "filter" || p.searchId !== undefined) && (p.text !== "details" || p.count === 1)),
 );
 // Contract Δ3: the service refuses a nonempty text with UNSUPPORTED_FILTER_TEXT, so the schema takes any nonempty string.
-const SearchHistory = op("searchHistory", repository, z.strictObject({ viewId: Identifier, text: z.string().min(1) }));
+// Feature 014 data-model §1: the schema checks only the path count and the item type. The service checks the RepoPath form, repeats, and bytes.
+export const RepoPath = z.string();
+const SearchHistory = op(
+  "searchHistory",
+  repository,
+  z
+    .strictObject({ viewId: Identifier, text: z.string().min(1).optional(), paths: z.array(RepoPath).min(1).max(HISTORY_FILTER_PATHS).optional() })
+    .refine((p) => p.text !== undefined || p.paths !== undefined),
+);
 const CloseHistory = op("closeHistory", repository, z.strictObject({ viewId: Identifier }));
 const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier }));
 const ReadTrust = op("readTrust", repository, empty());
@@ -340,6 +353,19 @@ const TagName = z
 // Data-model §3 `mainline`: a parent number up to HISTORY_PARENTS_PER_COMMIT. The service checks it against the parent count.
 const Mainline = z.int().min(1).max(HISTORY_PARENTS_PER_COMMIT).nullable();
 
+// ---- Feature 013 payload parts (contract Δ3, data-model §1) ----
+
+// Data-model §1 `to`: base64 of 1 to RENAME_PATH_BYTES strict UTF-8 bytes. The service checks each component (`target-name`).
+const RenameTarget = z.base64().refine((data) => {
+  try {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    strictUtf8.decode(bytes);
+    return bytes.length >= 1 && bytes.length <= limits.RENAME_PATH_BYTES;
+  } catch {
+    return false;
+  }
+});
+
 const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
   z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("switch"), target: SwitchTarget, choice: z.enum(["keep", "stash", "discard"]) }).meta({ title: "ReviewSwitch" }),
@@ -402,6 +428,9 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z
       .strictObject({ action: z.literal("history-cherry-pick-lines"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId, patchId: Identifier, hunk: z.int().min(0), lines: LineOrdinals.optional() })
       .meta({ title: "ReviewHistoryCherryPickLines" }),
+    // Feature 013 data-model §1.
+    z.strictObject({ action: z.literal("rename-file"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId, to: RenameTarget }).meta({ title: "ReviewRenameFile" }),
+    z.strictObject({ action: z.literal("stop-tracking"), snapshotId: Identifier, changesId: Identifier, fileId: ListingFileId }).meta({ title: "ReviewStopTracking" }),
     // Feature 015 data-model §5. `stash` names the entry by its object ID only. The renderer sends no position, parent, or path.
     // Spec FR-012: Stash staged changes only clears and disables the two other options.
     z
@@ -442,7 +471,17 @@ const ApplyFiles = op("applyFiles", repository, ApplyFilesPayload);
 const OpenWorktree = op("openWorktree", {}, z.strictObject({ repositoryId: Identifier, path: Text.min(1) }));
 // Contract Δ3: the service maps the entry of its current read to a path and sends the private `reveal` request.
 // Feature 005 contract Δ3: `folder` holds the base64 bytes of a proper prefix of the entry path that a `/` follows. The service checks the prefix.
-const RevealPath = op("revealPath", {}, z.strictObject({ repositoryId: Identifier, entryId: Identifier, folder: z.base64().min(1).optional() }));
+// Feature 013 data-model §1: or a file of a retained History listing, never both.
+const RevealPath = op(
+  "revealPath",
+  {},
+  z.union([
+    z.strictObject({ repositoryId: Identifier, entryId: Identifier, folder: z.base64().min(1).optional() }).meta({ title: "RevealEntry" }),
+    z
+      .strictObject({ repositoryId: Identifier, source: z.strictObject({ changesId: Identifier, fileId: ListingFileId }).meta({ title: "RevealSource" }), folder: z.base64().min(1).optional() })
+      .meta({ title: "RevealHistoryFile" }),
+  ]),
+);
 // Data-model §13: `discard` is no stored choice (spec FR-010).
 const SwitchChoice = z.enum(["keep", "stash"]);
 const SetSwitchChoice = op("setSwitchChoice", {}, z.strictObject({ choice: SwitchChoice }));
@@ -455,11 +494,21 @@ const ChooseWorktreeFolder = op("chooseWorktreeFolder", {}, z.strictObject({ rep
 const changesFile = { changesId: Identifier, fileId: ListingFileId };
 const ReadCommitChanges = op("readCommitChanges", snapshot, z.strictObject({ viewId: Identifier, oid: ObjectId, parent: z.int().min(0).max(HISTORY_PARENTS_PER_COMMIT - 1) }));
 const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject(changesFile));
+// Feature 014 data-model §4.2: `record` is the index in the folder listing. Data-model §5: the service checks the reveal depth and gives OUTPUT_LIMIT.
+const treeEntry = { treeId: Identifier, folderId: Identifier, record: ListingFileId };
+const ReadTree = op(
+  "readTree",
+  snapshot,
+  z.union([z.strictObject({ viewId: Identifier, oid: ObjectId, reveal: RepoPath.optional() }).meta({ title: "ReadTreeCommit" }), z.strictObject(treeEntry).meta({ title: "ReadTreeFolder" })]),
+);
+const ReadTreeFile = op("readTreeFile", snapshot, z.strictObject(treeEntry));
 const BlameSource = z.union([
   z.strictObject(changesFile).meta({ title: "BlameCommitFile" }),
   z.strictObject({ snapshotId: Identifier, entryId: Identifier }).meta({ title: "BlameWorkingFile" }),
   z.strictObject({ blameId: Identifier, line: z.int().min(1).max(BLAME_FILE_LINES) }).meta({ title: "BlameBefore" }),
   z.strictObject({ blameId: Identifier }).meta({ title: "BlameRerun" }),
+  // Feature 014 data-model §7: an entry of a retained tree.
+  z.strictObject(treeEntry).meta({ title: "BlameTreeFile" }),
 ]);
 const BlameOptions = z.strictObject({ ignoreWhitespace: z.boolean(), detectMoves: z.boolean(), detectCopies: z.boolean(), ignoreList: z.boolean() }).meta({ title: "BlameOptions" });
 const ReadBlame = op("readBlame", snapshot, z.strictObject({ source: BlameSource, options: BlameOptions }));
@@ -502,6 +551,59 @@ const OpenLicenceLink = op("openLicenceLink", {}, language());
 const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
+
+// ---- Feature 013 operations (contract Δ1 to Δ3, data-model §1) ----
+
+const difftoolIds = <T extends z.ZodType>(item: T) => z.array(item).min(1).max(limits.DIFFTOOL_FILES_PER_ACTION).refine(uniqueIds);
+// Data-model §1: a History source takes a variant. A Commit-view source takes none.
+const OpenDifftool = op(
+  "openDifftool",
+  {},
+  z.union([
+    z
+      .strictObject({
+        repositoryId: Identifier,
+        source: z.strictObject({ changesId: Identifier, fileIds: difftoolIds(ListingFileId) }).meta({ title: "DifftoolHistorySource" }),
+        variant: z.enum(["parent-commit", "parent-working", "commit-working"]),
+      })
+      .meta({ title: "OpenDifftoolHistory" }),
+    z
+      .strictObject({
+        repositoryId: Identifier,
+        source: z.strictObject({ snapshotId: Identifier, entryIds: difftoolIds(Identifier), list: z.enum(["unstaged", "staged"]) }).meta({ title: "DifftoolCommitViewSource" }),
+      })
+      .meta({ title: "OpenDifftoolCommitView" }),
+  ]),
+);
+// Data-model §1: `edit` only with `working`, and `revision` only with a History source. The service resolves the path.
+const OpenFile = op(
+  "openFile",
+  {},
+  z
+    .strictObject({
+      repositoryId: Identifier,
+      source: z.union([z.strictObject(changesFile).meta({ title: "OpenHistoryFile" }), z.strictObject({ entryId: Identifier }).meta({ title: "OpenEntry" })]),
+      version: z.enum(["working", "revision"]),
+      verb: z.enum(["open", "openWith", "edit"]),
+    })
+    .refine((p) => (p.verb !== "edit" || p.version === "working") && (p.version !== "revision" || (typeof p.source === "object" && p.source !== null && "changesId" in p.source))),
+);
+const saveFiles = { repositoryId: Identifier, changesId: Identifier, fileIds: z.array(ListingFileId).min(1).max(limits.SAVE_FILES_PER_ACTION) };
+// Contract Δ3: the renderer sends no path. Native-first: the shell shows its dialog first.
+// `defaultName` only presets the Save dialog name. The shell ignores a name that fails the component rule.
+const SaveFiles = op(
+  "saveFiles",
+  {},
+  z.strictObject({ ...saveFiles, defaultName: z.string().min(1).max(limits.FILE_FACT_COMPONENT_UNITS).optional() }).refine((p) => uniqueIds(p.fileIds)),
+);
+// Contract Δ3: the shell adds `target` for one file, or `folder` for several files.
+const ForwardedSaveFiles = op(
+  "saveFiles",
+  {},
+  z
+    .strictObject({ ...saveFiles, target: ChannelPath.optional(), folder: ChannelPath.optional() })
+    .refine((p) => uniqueIds(p.fileIds) && (p.fileIds.length === 1 ? p.target !== undefined && p.folder === undefined : p.folder !== undefined && p.target === undefined)),
+);
 
 export const RendererEnvelope = z.discriminatedUnion("operation", [
   GetEnvironment,
@@ -571,6 +673,11 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   SetSpelling,
   OpenLicenceLink,
   OpenReleaseLink,
+  OpenDifftool,
+  OpenFile,
+  SaveFiles,
+  ReadTree,
+  ReadTreeFile,
   ReadStashes,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
@@ -605,6 +712,8 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   SetSpelling,
   OpenLicenceLink,
   OpenReleaseLink,
+  // Feature 013 contract Δ1.
+  SaveFiles,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -664,6 +773,14 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   // Feature 006 contract Δ3 `importDictionary`: `folder` is the channel path that the shell picker returned.
   op("importDictionary", {}, z.strictObject({ language: LanguageId, folder: ChannelPath })),
   RemoveDictionary,
+  // Feature 013 contract Δ1.
+  OpenDifftool,
+  OpenFile,
+  ForwardedSaveFiles,
+  // Feature 014 contract Δ1.
+  ReadTree,
+  ReadTreeFile,
+  // Feature 015 contract Δ1.
   ReadStashes,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
@@ -1755,9 +1872,7 @@ const ConfigSavePlan = z
   .meta({ title: "ConfigSavePlan" });
 // git-config(1) "EXIT STATUS" 1 to 6.
 export const CONFIG_EXIT_REASONS = ["invalid-key", "no-section-or-name", "invalid-file", "cannot-write", "nothing-set", "invalid-pattern"] as const;
-// Feature 005 contract Δ5 "Delete confirmation paths": 20 paths, plus a count. It is no output bound, so `limits.ts` does not list it.
-// Feature 008 data-model §9 and contract Δ3 "Refusal value" use the same count. The revert service cuts its file lists to it.
-export const DELETE_CONFIRMATION_PATHS = 20;
+export { DELETE_CONFIRMATION_PATHS };
 // Data-model §4 plan fields. `files.paths` holds the first confirmation paths in tree order, as base64 bytes. `tracked` counts the tracked files.
 const DeletePlan = z
   .strictObject({
@@ -1912,6 +2027,9 @@ export const ReviewWorkbenchResult = z
       reviewed("history-cherry-pick-files", HistoryRevertFilesPlan, "HistoryCherryPickFilesReviewed"),
       reviewed("history-reset-to-commit-files", HistoryResetCommitPlan, "HistoryResetToCommitFilesReviewed"),
       reviewed("history-cherry-pick-lines", HistoryRevertLinesPlan, "HistoryCherryPickLinesReviewed"),
+      // Feature 013 contract Δ7: the path bytes that the dialog shows.
+      reviewed("rename-file", z.strictObject({ from: z.base64().min(1), to: z.base64().min(1) }).meta({ title: "RenameFilePlan" }), "RenameFileReviewed"),
+      reviewed("stop-tracking", z.strictObject({ path: z.base64().min(1) }).meta({ title: "StopTrackingPlan" }), "StopTrackingReviewed"),
       reviewed("stash-push", StashPushPlan, "StashPushReviewed"),
       reviewed("stash-apply", StashApplyPlan, "StashApplyReviewed"),
       reviewed("stash-pop", StashApplyPlan, "StashPopReviewed"),
@@ -2178,6 +2296,8 @@ const RUN_ACTIONS = [
   "create-tag",
   ...PICK_ACTIONS,
   ...HISTORY_REVERT_ACTIONS,
+  "rename-file",
+  "stop-tracking",
   ...STASH_ACTIONS,
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
@@ -2332,6 +2452,24 @@ export const RunWorkbenchResult = z
     z
       .strictObject({ action: z.enum(PICK_ACTIONS), head: Head, refs: RefChanges, operationState: WorkspaceOperationState, unmerged: Count, outputTail: OutputTail.optional() })
       .meta({ title: "PickRun" }),
+    // Feature 013 contract Δ7 and data-model §9, from the fresh read. `index-only` carries exactly one of the `fileMove` refusal,
+    // its HRESULT, the POSIX code of the WSL move script, and the 001 code of a generic shell refusal. An `update-index` failure gives GIT_FAILED with `unchanged` and the output tail.
+    z
+      .strictObject({
+        action: z.literal("rename-file"),
+        outcome: z.enum(["renamed", "index-only", "both-names", "unchanged"]),
+        reason: z.enum(["target-exists", "identity", "case-only"]).optional(),
+        hresult: z.int().min(0).max(0xffff_ffff).optional(),
+        error: z.enum(["access-denied", "io-error", "other-error"]).optional(),
+        code: z.enum(REFUSED_CODES).optional(),
+        outputTail: OutputTail.optional(),
+      })
+      .refine((r) => [r.reason, r.hresult, r.error, r.code].filter((x) => x !== undefined).length === (r.outcome === "index-only" ? 1 : 0) && (r.outputTail === undefined || r.outcome === "unchanged"))
+      .meta({ title: "RenameFileRun" }),
+    z
+      .strictObject({ action: z.literal("stop-tracking"), outcome: z.enum(["untracked", "unchanged"]), outputTail: OutputTail.optional() })
+      .refine((r) => r.outputTail === undefined || r.outcome === "unchanged")
+      .meta({ title: "StopTrackingRun" }),
     // Feature 015 data-model §8.
     z
       .strictObject({
@@ -2567,6 +2705,70 @@ const BlameRefused = z
 export const ReadBlameResult = z.union([Blame, BlameRefused]).meta({ title: "ReadBlameResult" });
 export type Blame = z.infer<typeof Blame>;
 
+// ---- Feature 014 results (contract Δ3, data-model §4 to §6) ----
+
+// Data-model §4.2: the entry has no size and no OID, because the listing runs without `-l` (research.md R2 P4).
+const TreeEntry = z.strictObject({ record: ListingFileId, kind: z.enum(["folder", "file", "executable", "link", "submodule"]), nameBytes: PathBytes }).meta({ title: "TreeEntry" });
+// Plan.md D5: the folder bounds in their check order. FILE_TREE_REVEAL_DEPTH refuses the request, so it is no folder reason.
+const FILE_TREE_FOLDER_BOUNDS = ["STATUS_LISTING_BYTES", "STATUS_LISTING_RECORDS", "FILE_TREE_RETAINED_RECORDS", "COMMIT_CHANGES_RESULT_BYTES"] as const;
+// Data-model §4.1: the 005 `ChangesLimited` form. A limited folder holds no entries.
+const TreeFolder = z
+  .strictObject({
+    folderId: Identifier,
+    pathBytes: z.base64(),
+    entries: z.array(TreeEntry).max(STATUS_LISTING_RECORDS),
+    completeness: z
+      .discriminatedUnion("state", [
+        z.strictObject({ state: z.literal("complete") }).meta({ title: "FolderComplete" }),
+        z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(FILE_TREE_FOLDER_BOUNDS), shown: Count }).meta({ title: "FolderLimited" }),
+      ])
+      .meta({ title: "FolderCompleteness" }),
+  })
+  .refine((f) => !Array.isArray(f.entries) || f.completeness?.state !== "limited" || (f.entries.length === 0 && f.completeness.shown === 0))
+  .meta({ title: "TreeFolder" });
+// Data-model §5: `absent` is the bare string. A result without a `reveal` request has no `revealed`.
+const Revealed = z
+  .union([
+    z.strictObject({ folderId: Identifier, record: ListingFileId }).meta({ title: "RevealedEntry" }),
+    z.literal("absent"),
+    z.strictObject({ state: z.literal("limited"), folderId: Identifier }).meta({ title: "RevealedLimited" }),
+  ])
+  .meta({ title: "Revealed" });
+export const FileTree = z
+  .strictObject({ treeId: Identifier, oid: ObjectId, folders: z.array(TreeFolder).min(1).max(FILE_TREE_REVEAL_DEPTH + 1), revealed: Revealed.optional() })
+  .refine((t) => {
+    if (!Array.isArray(t.folders)) return false;
+    if (t.folders.reduce((sum, f) => sum + (f?.entries?.length ?? 0), 0) > FILE_TREE_RETAINED_RECORDS) return false;
+    const r = t.revealed;
+    if (r === undefined || r === "absent") return true;
+    const target = t.folders.find((f) => f?.folderId === r.folderId);
+    if (target === undefined) return false;
+    return "state" in r ? target.completeness?.state === "limited" : target.entries.some((e) => e?.record === r.record);
+  })
+  .meta({ title: "FileTree" });
+// Contract Δ3 `readTree` errors: the OBJECT_MISSING remedy, or the reveal depth refusal.
+const FileTreeRefused = z.strictObject({ reason: z.literal("FILE_TREE_REVEAL_DEPTH") }).meta({ title: "FileTreeRefused" });
+export const ReadTreeResult = z.union([FileTree, InspectionObjectMissing, FileTreeRefused]).meta({ title: "ReadTreeResult" });
+export type FileTree = z.infer<typeof FileTree>;
+
+// Data-model §6: `content` holds the stored blob bytes. A reason replaces the content and the line count.
+export const TreeFile = z
+  .strictObject({
+    commit: ObjectId,
+    pathBytes: PathBytes,
+    kind: z.enum(["file", "executable", "link", "submodule"]),
+    content: z
+      .base64()
+      .refine((data) => decodedBytes(data) <= BLAME_FILE_BYTES)
+      .optional(),
+    lines: Count.max(BLAME_FILE_LINES).optional(),
+    reason: z.enum(TREE_FILE_REASONS).optional(),
+  })
+  .refine((f) => (f.content !== undefined) === (f.lines !== undefined) && (f.content !== undefined) !== (f.reason !== undefined) && (f.kind === "submodule") === (f.reason === "submodule"))
+  .meta({ title: "TreeFile" });
+export const ReadTreeFileResult = z.union([TreeFile, InspectionObjectMissing]).meta({ title: "ReadTreeFileResult" });
+export type TreeFile = z.infer<typeof TreeFile>;
+
 // Contract Δ3 `openSubmodule`: the 001 `chooseRepository` result, or the SUBMODULE_UNAVAILABLE reason.
 export const OpenSubmoduleResult = z
   .union([RegistrationResult, z.strictObject({ reason: z.enum(SUBMODULE_UNAVAILABLE_REASONS) }).meta({ title: "SubmoduleRefused" })])
@@ -2630,4 +2832,39 @@ export const ReadSubmoduleWorkResult = z
 export type SubmoduleWork = z.infer<typeof ReadSubmoduleWorkResult>;
 
 // Contract Δ3 `revealPath`: the `reveal` reply `absent` gives UNKNOWN_TARGET with this reason. A shown path gives no value.
-export const RevealPathResult = z.strictObject({ reason: z.enum(["absent"]) }).meta({ title: "RevealPathResult" });
+// Feature 013 contract Δ7 adds `path`. The feature 015 reason `missing-object` is no reveal reason.
+export const RevealPathResult = z.strictObject({ reason: z.enum(["absent", "path"]) }).meta({ title: "RevealPathResult" });
+
+// ---- Feature 013 results (contract Δ7, data-model §8 and §9) ----
+
+// Each list is a subset of WORKBENCH_UNAVAILABLE_REASONS. The code is WORKBENCH_UNAVAILABLE.
+const DIFFTOOL_REFUSALS = ["no-difftool", "difftool-name", "unknown-difftool", "unreadable", "no-difference", "shallow", "added", "deleted", "submodule", "link", "type-changed", "untracked", "conflicted", "path", "limit"] as const satisfies readonly WorkbenchUnavailableReason[];
+const OPEN_FILE_REFUSALS = ["dangerous", "no-edit-verb", "absent", "folder", "path", "link", "name", "deleted", "submodule"] as const satisfies readonly WorkbenchUnavailableReason[];
+const SAVE_REFUSALS = ["in-repository", "unreadable", "name", "deleted", "submodule", "link", "path"] as const satisfies readonly WorkbenchUnavailableReason[];
+const DifftoolTail = Text.refine((tail) => new TextEncoder().encode(tail).length <= limits.DIFFTOOL_TAIL_BYTES && tailLines(tail) <= limits.DIFFTOOL_TAIL_LINES);
+// `exits` holds the Git exit code per file in request order. GIT_FAILED carries `outputTail`.
+export const OpenDifftoolResult = z
+  .union([
+    z.strictObject({ exits: z.array(z.int().min(0).max(limits.PROCESS_EXIT_CODE_MAX)).min(1).max(limits.DIFFTOOL_FILES_PER_ACTION) }).meta({ title: "DifftoolEnded" }),
+    z.strictObject({ reason: z.enum(DIFFTOOL_REFUSALS) }).meta({ title: "DifftoolRefused" }),
+    z.strictObject({ outputTail: DifftoolTail }).meta({ title: "DifftoolFailed" }),
+  ])
+  .meta({ title: "OpenDifftoolResult" });
+// A success gives no value. A failed shell call carries its HRESULT. A local write failure of the revision copy carries its REPLACE_ERRORS code.
+export const OpenFileResult = z
+  .union([
+    z.strictObject({ reason: z.enum(OPEN_FILE_REFUSALS) }).meta({ title: "OpenFileRefused" }),
+    z.strictObject({ hresult: z.int().min(0).max(0xffff_ffff) }).meta({ title: "OpenFileFailed" }),
+    z.strictObject({ error: z.enum(REPLACE_ERRORS) }).meta({ title: "OpenFileError" }),
+  ])
+  .meta({ title: "OpenFileResult" });
+// `removed` counts the files and empty folders that the shell removed after Cancel or a write error. Cancel after `saveClose done` gives `{saved}`.
+export const SaveFilesResult = z
+  .union([
+    z.strictObject({ saved: Count }).meta({ title: "FilesSaved" }),
+    z.strictObject({ removed: Count }).meta({ title: "SaveCanceled" }),
+    z.strictObject({ reason: z.enum(SAVE_REFUSALS) }).meta({ title: "SaveFilesRefused" }),
+    z.strictObject({ reason: z.enum(["exists"]), paths: z.array(z.base64().min(1)).min(1).max(DELETE_CONFIRMATION_PATHS), more: Count }).meta({ title: "SaveFilesExist" }),
+    z.strictObject({ error: z.enum(REPLACE_ERRORS), removed: Count }).meta({ title: "SaveFilesError" }),
+  ])
+  .meta({ title: "SaveFilesResult" });

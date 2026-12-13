@@ -58,6 +58,8 @@
     "allow-read-commit-changes",
     "allow-read-commit-file",
     "allow-read-blame",
+    "allow-read-tree",
+    "allow-read-tree-file",
     "allow-read-ignore-file",
     "allow-preview-ignore",
     "allow-open-submodule",
@@ -71,6 +73,9 @@
     "allow-set-spelling",
     "allow-open-licence-link",
     "allow-open-release-link",
+    "allow-open-difftool",
+    "allow-open-file",
+    "allow-save-files",
     "allow-read-stashes",
     "core:event:allow-listen"
   ]

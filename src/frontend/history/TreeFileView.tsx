@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useId, useMemo, useRef, useSyncExternalStore } from "react";
+import type { TreeFile } from "../../contracts/envelope";
+import type { TreeFileReason } from "../../contracts/errors";
+import { REFUSAL } from "../blame/BlameView";
+import { TextTooltip } from "../components/text-tooltip";
+import { Button } from "../components/ui/button";
+import type { CommitTree } from "../state/commit-tree";
+import { textOf, type Inspection } from "../state/history-view";
+import { readFailureText, TREE_LOADING } from "./TreeBrowser";
+
+// Feature 014 plan.md D5 "Content" and D9 texts, spec FR-026, FR-027, FR-034. The lines follow `BlameView.tsx`.
+
+/** Plan.md D9 "Content": the reason that replaces the content. A submodule has no text here: the contract carries no gitlink ID (report, contract gap). */
+const CONTENT_TEXT: Record<Exclude<TreeFileReason, "submodule">, string> = {
+  binary: "Binary file. Arbareto shows no content.",
+  size: "This file is larger than 4 MiB. Arbareto shows no content.",
+  lines: "This file has more than 100,000 lines. Arbareto shows no content.",
+  path: "This path name is not supported.",
+};
+const LINE_HEIGHT = 18;
+const VIRTUAL_MIN = 200;
+
+/** The content of the selected tree entry, with Blame (spec FR-027). */
+export function TreeFileView({ tree, inspection }: { tree: CommitTree; inspection: Pick<Inspection, "openBlame" | "subscribe" | "getState"> }) {
+  const state = useSyncExternalStore(tree.subscribe, tree.getState, tree.getState);
+  const reasonId = useId();
+  const selection = state.selection;
+  const file = state.file !== null && state.file.key === selection?.key ? state.file : null;
+  const loaded = file?.state === "loaded" ? file.result : null;
+  if (selection === null || selection.kind === "folder")
+    return <section aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col" />;
+  // Spec Edge Cases: a Blame result of this selection wins over the latest content read.
+  const blameReason = selection.blameReason ?? loaded?.reason ?? null;
+  const blameText = blameReason === null ? null : REFUSAL[blameReason]();
+  const body =
+    file === null ? null
+    // A second UNKNOWN_TARGET fails the tree and leaves the file read in the loading state.
+    : file.state === "loading" ? state.status === "loaded" ? <p className="p-2 text-muted-text">{TREE_LOADING}</p> : null
+    : file.state === "failed" ? <p className="p-2">{readFailureText("The file", file)}</p>
+    : file.result.reason !== undefined ? file.result.reason === "submodule" ? null : <p className="p-2">{CONTENT_TEXT[file.result.reason]}</p>
+    : <Lines result={file.result} />;
+  return (
+    <section aria-label="Content of the selected file" data-slot="tree-file" data-section="historyDiff" tabIndex={-1} aria-busy={file?.state === "loading" || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-divider px-2" style={{ minHeight: "var(--h-pane-heading)" }}>
+        <TextTooltip text={selection.display}>
+          <span className="min-w-0 truncate font-mono font-semibold">{selection.display}</span>
+        </TextTooltip>
+        <span className="ml-auto flex min-w-0 shrink items-center gap-2">
+          {blameText === null ? null : (
+            <span id={reasonId} className="min-w-0 text-muted-text">
+              {blameText}
+            </span>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            style={{ height: 24 }}
+            className="shrink-0"
+            aria-disabled={blameText !== null || undefined}
+            aria-describedby={blameText === null ? undefined : reasonId}
+            onClick={() => {
+              if (blameText === null) tree.blame(inspection);
+            }}
+          >
+            Blame
+          </Button>
+        </span>
+      </div>
+      {body}
+    </section>
+  );
+}
+
+/** Plain, selectable lines of the stored bytes (spec FR-026, FR-034). TanStack Virtual renders only the lines near the view. */
+function Lines({ result }: { result: TreeFile }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const text = useMemo(() => textOf(result.content!).split("\n"), [result]);
+  const count = result.lines!;
+  const virtual = count > VIRTUAL_MIN;
+  const virtualizer = useVirtualizer({ count, enabled: virtual, getScrollElement: () => scroller.current, estimateSize: () => LINE_HEIGHT, overscan: 16 });
+  const items = virtual ? virtualizer.getVirtualItems() : Array.from({ length: count }, (_, index) => ({ index, start: index * LINE_HEIGHT }));
+  const digits = String(count).length;
+  return (
+    // A scrolled region needs a Tab stop and a name, so a keyboard user can scroll it.
+    <div ref={scroller} role="region" aria-label="File content" tabIndex={0} data-slot="tree-content" className="min-h-0 flex-1 overflow-auto pt-1 font-mono">
+      <div className="relative" style={{ height: virtual ? virtualizer.getTotalSize() : count * LINE_HEIGHT }}>
+        {items.map(({ index, start }) => (
+          <div key={index} className="absolute left-0 flex min-w-full" style={{ top: 0, height: LINE_HEIGHT, transform: `translateY(${start}px)` }}>
+            <span aria-hidden="true" className="num shrink-0 pr-2 text-right text-muted-text select-none" style={{ width: `${digits + 2}ch` }}>
+              {index + 1}
+            </span>
+            <span className="whitespace-pre select-text">{text[index] ?? ""}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

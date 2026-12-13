@@ -38,12 +38,14 @@ import {
   MenubarSubTrigger,
   MenubarTrigger,
 } from "../components/ui/menubar";
-import { CommitChanges, HISTORY_PANES, type HistoryRevert } from "../history/CommitChanges";
+import { CommitChanges, HISTORY_PANES, type FileTools, type HistoryRevert, type PathTools } from "../history/CommitChanges";
+import { commitDifftoolReason } from "../history/file-menu";
+import { difftoolsOpen, difftoolText, openFileText, renameText, reviewRefusal as toolRefusal, saveText, stopText } from "../history/file-tools-text";
 import { runningText, unavailableText } from "../history/history-revert-text";
 import { DETAILS_WIDTH, ViewCommitDetails } from "../history/CommitDetails";
-import { HistoryList, type HistoryListProps } from "../history/HistoryList";
+import { HistoryList, SHOW_ALL_FILES, SHOW_ALL_FILES_KEYS, type HistoryListProps } from "../history/HistoryList";
 import { branchName, INDEX_ROW, WORKING_ROW } from "../history/HistoryView";
-import { createShortcutHandler, filterTarget, isEditable, nextSection, type Panel, type Section } from "../keyboard/shortcuts";
+import { createShortcutHandler, filterTarget, isEditable, nextSection, scopedAction, type Panel, type Section } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import {
   chooseProfile,
@@ -64,9 +66,10 @@ import {
 import { Splitter } from "../layout/Splitter";
 import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
 import { createHistoryView, createInspection, refsChanged, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
+import { createCommitTree } from "../state/commit-tree";
 import { createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
 import { metrics as densityMetrics } from "../layout/profiles";
-import { darkPaletteAttribute, DEFAULT_PREFERENCES, readPreferences, storePanes, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
+import { darkPaletteAttribute, DEFAULT_PREFERENCES, readHistoryOrder, readPreferences, storePanes, writeHistoryOrder, writePreferences, type DarkPalette, type Panes, type Preferences, type Theme } from "../state/preferences";
 import { createDrafts } from "../state/drafts";
 import { createSpellEngine, type Spelling } from "../spelling/engine";
 import { createSpellingStore } from "../spelling/store";
@@ -76,7 +79,7 @@ import { SubmoduleNotice } from "../submodules/SubmoduleNotice";
 import { INITIALIZE_FIRST, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
 import { ParentButton } from "./ParentButton";
-import { needsTrust, type AskTrust } from "../trust/ask";
+import { FILE_TOOL_TRUST, needsTrust, reviewWithTrust, type AskTrust } from "../trust/ask";
 import { isTrustReport, READS_TRUST_TEXT, ReadsTrustNotice, SaveFailedNotice, showsChip, stoppedText, trustBeforeReview, TrustChip, trustFailureCode, COMMIT_TRUST_TEXT, type TrustReport } from "../trust/TrustChip";
 import type { TrustAction } from "../../contracts/channel";
 import { blockingText, hasRecoveryRow, NoticeBand } from "./NoticeBand";
@@ -168,12 +171,18 @@ export type WorkbenchBridge = RequestBridge &
     | "runWorkbench"
     | "openWorktree"
     | "revealPath"
+    | "openDifftool"
+    | "openFile"
+    | "saveFiles"
+    | "cancel"
     | "readGitSettings"
     | "setSwitchChoice"
     | "chooseWorktreeFolder"
     | "readCommitChanges"
     | "readCommitFile"
     | "readBlame"
+    | "readTree"
+    | "readTreeFile"
     | "readIgnoreFile"
     | "previewIgnore"
     | "openSubmodule"
@@ -253,7 +262,17 @@ export type WorkbenchPaneProps = {
   commitActions?: CommitActions;
   /** Feature 005 plan.md D19: the preview reads, the work state of the shown snapshot, the change of the selected row, and the selected row with only local edits. */
   submodules?: SubmodulePane;
+  /** Feature 013 plan.md D11: the diff tool and Open calls of the Commit view rows and the comparison body. */
+  fileTools?: WorkbenchFileTools;
 };
+type ToolBridge = Bridge;
+/** Feature 013 data-model §1 payloads. Each call asks trust once and states its end in the status bar (plan.md D4, D12). */
+export type WorkbenchFileTools = {
+  difftool(payload: Parameters<ToolBridge["openDifftool"]>[0]): void;
+  open(payload: Parameters<ToolBridge["openFile"]>[0], label: string): void;
+};
+// Feature 013 plan.md D11 "Commit view rows".
+const COMMIT_OPEN_LABEL = { edit: "Edit file", open: "Open file", openWith: "Open file with…" } as const;
 /** `current` is "pending" while an earlier result of the same row stands in for `change` (feature 005 plan.md D20 "Preview equality"). */
 export type SubmodulePane = { reader: SubmoduleReader; work: WorkRead | null; change: ChangeRead | null; current: ChangeRead | null; extra: string | null; selectExtra(pathBytes: string | null): void };
 export type CommitActions = {
@@ -399,6 +418,7 @@ function TrackingCount({ label, upstream }: { label: TrackLabel; upstream: strin
 const completeRead = (workspace: WorkspaceSnapshot | null) => workspace !== null && workspace.completeness.state === "complete" && workspace.recoveryState === "ready";
 const responseCode = (response: BridgeResponse) => (response.code ?? response.state) as ErrorCode;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const utf8Base64 = (text: string) => btoa(Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join(""));
 
 /** The shown `Comparison` of the selected entry, and the staging target when the current capability binds that comparison (contract §8). */
 function shownComparison(state: RequestState, staging: Staging | undefined) {
@@ -455,7 +475,7 @@ function shownExtra(submodules: SubmodulePane | undefined, state: RequestState) 
 const isSubmoduleRow = (entry: ChangeEntry | null): entry is ChangeEntry => entry !== null && entry.category !== "conflicted" && entry.submodule?.startsWith("S") === true;
 
 /** The T133 changes pane on the T132 request state, with the T202 file controls in its stage bar. */
-export function ChangesPaneMount({ state, requests, profile, density, textScale, menuOpen, modalOpen, onStatus, staging, workbench, onTrustReads, filesFilterRef, commitActions, submodules }: WorkbenchPaneProps) {
+export function ChangesPaneMount({ state, requests, profile, density, textScale, menuOpen, modalOpen, onStatus, staging, workbench, onTrustReads, filesFilterRef, commitActions, submodules, fileTools }: WorkbenchPaneProps) {
   const workspace = state.workspace;
   const key = state.repository?.worktreeKey ?? "";
   const view = useSyncExternalStore(
@@ -556,6 +576,12 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
               return response.state === "succeeded";
             },
           },
+          ...(fileTools === undefined || repository === null
+            ? {}
+            : {
+                onDifftool: (entryIds: string[], list: "unstaged" | "staged") => fileTools.difftool({ repositoryId: repository.repositoryId, source: { snapshotId: workspace.snapshotId, entryIds, list } }),
+                onOpenFile: (entryId: string, verb: "open" | "openWith" | "edit") => fileTools.open({ repositoryId: repository.repositoryId, source: { entryId }, version: "working", verb }, COMMIT_OPEN_LABEL[verb]),
+              }),
           ...(commitActions === undefined
             ? {}
             : {
@@ -617,7 +643,7 @@ export function ChangesPaneMount({ state, requests, profile, density, textScale,
 const PatchPool = lazy(() => import("../changes/PatchPool"));
 
 /** The T134 comparison view of the selected entry, with the T145 hunk controls in its heading. */
-export function ComparisonViewMount({ state, requests, staging, workbench, onStatus, askTrust, submodules }: WorkbenchPaneProps) {
+export function ComparisonViewMount({ state, requests, staging, workbench, onStatus, askTrust, submodules, fileTools }: WorkbenchPaneProps) {
   const { entry, target, comparison } = shownComparison(state, staging);
   const response = entry !== null && state.comparison?.entryId === entry.entryId ? state.comparison : null;
   const file = entry === null ? null : `${entry.category}:${entry.pathBytes}`;
@@ -777,9 +803,23 @@ export function ComparisonViewMount({ state, requests, staging, workbench, onSta
     ) : (
       diff
     );
+  // Feature 013 plan.md D11: F3 in the comparison body opens the diff tool for the shown entry. A held key starts one tool.
+  const onDiffKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (fileTools === undefined || entry === null || state.workspace === null || state.repository === null || isEditable(target) || target.closest('[data-slot="diff-body"]') === null) return;
+    if (scopedAction(event.nativeEvent, "diff") !== "difftool") return;
+    event.preventDefault();
+    if (event.repeat) return;
+    const list = entry.category === "staged" ? "staged" : "unstaged";
+    const why = commitDifftoolReason(entry, list);
+    if (why !== null) return onStatus(why);
+    fileTools.difftool({ repositoryId: state.repository.repositoryId, source: { snapshotId: state.workspace.snapshotId, entryIds: [entry.entryId], list } });
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1">{view}</div>
+      <div className="min-h-0 flex-1" data-file-tools={fileTools === undefined ? undefined : ""} onKeyDown={onDiffKey}>
+        {view}
+      </div>
       {revert === null ? null : (
         <RevertConfirm plan={revert.plan} onConfirm={() => void runRevert()} onCancel={() => setRevert(null)} finalFocus={() => (revert.opener?.isConnected ? revert.opener : null)} />
       )}
@@ -903,7 +943,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (response.state === "canceled" && response.operationId !== undefined && response.operationId === canceledStart.current) setNotice(WSL_START_CANCELED_TEXT);
     return response;
   };
-  const [{ requests, historyView, store, inspection, stashInspections, ignore }] = useState(() => {
+  const [{ requests, historyView, store, inspection, stashInspections, ignore, commitTree }] = useState(() => {
     // The two stores refer to each other: the requests open the view, and the view's `openHistory` counts as a workspace read.
     let view: HistoryStore | null = null;
     const requests = createRequests({
@@ -974,7 +1014,17 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       onOperation: (op) => reportOperation.current(op),
       ended: (response) => store.ended("runWorkbench", response),
     });
-    return { requests, historyView: view, store, inspection, stashInspections, ignore };
+    // Feature 014 plan.md D5: the File tree of the selected commit.
+    const commitTree = createCommitTree(
+      {
+        readTree: (target, payload, onProgress) => bridge.readTree(target, payload, onProgress),
+        readTreeFile: (target, payload, onProgress) => bridge.readTreeFile(target, payload, onProgress),
+        cancel: (payload) => bridge.cancel(payload),
+      },
+      () => requests.target()!,
+      requests.readsSettled,
+    );
+    return { requests, historyView: view, store, inspection, stashInspections, ignore, commitTree };
   });
   const reportOperation = useRef<(op: StatusOperation) => void>(() => {});
   // The latest environment: the given one, or a later read after a dismissal or a `service-session` event.
@@ -998,7 +1048,14 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     await readEnvironment();
   }
   const state = useSyncExternalStore(requests.subscribe, requests.state, requests.state);
-  const historyState = useSyncExternalStore(historyView.subscribe, historyView.getState, historyView.getState);
+  // Each History row page makes a new state object. Only these values render the Workbench.
+  const historySelected = useSyncExternalStore(historyView.subscribe, () => historyView.getState().selection !== null, () => historyView.getState().selection !== null);
+  const openedSeq = useSyncExternalStore(historyView.subscribe, () => historyView.getState().openedSeq, () => historyView.getState().openedSeq);
+  const historyOpened = useSyncExternalStore(historyView.subscribe, () => historyView.getState().view, () => historyView.getState().view);
+  const historyScope = useSyncExternalStore(historyView.subscribe, () => historyView.getState().scope, () => historyView.getState().scope);
+  // Feature 014: the array changes only when the path filter changes, so page arrivals skip this render.
+  const historyPaths = useSyncExternalStore(historyView.subscribe, () => historyView.getState().filterPaths, () => historyView.getState().filterPaths);
+  const historyWindowReady = useSyncExternalStore(historyView.subscribe, historyView.windowReady, historyView.windowReady);
   const blameOpen = useSyncExternalStore(inspection.subscribe, () => inspection.getState().blame !== null, () => inspection.getState().blame !== null);
   const historyPatchShown = () => {
     const file = inspection.getState().file;
@@ -1067,7 +1124,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // Feature 005 plan.md D15 keyboard map: Ctrl+F focuses Filter files while the focus is in Changed files or in the History diff.
   const historyFilesRef = useRef<HTMLInputElement>(null);
   // The details width and the Changed files width and layout stay while the blame view replaces the dock content.
-  const [historyPanes, setHistoryPanes] = useState({ details: DETAILS_WIDTH, ...HISTORY_PANES });
+  // Feature 013 data-model §10: the order and the layout stay like the other preferences.
+  const [historyPanes, setHistoryPanes] = useState(() => {
+    const { key, layout } = typeof localStorage === "undefined" ? { key: "path" as const, layout: "tree" as const } : readHistoryOrder(localStorage);
+    return { details: DETAILS_WIDTH, ...HISTORY_PANES, order: key, layout };
+  });
   const [detailsTab, setDetailsTab] = useState("commit");
   const [preferences, setPreferences] = useState(storedPreferences);
   const client = useClientSize();
@@ -1092,6 +1153,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [paneStatus, setPaneStatus] = useState<string | null>(null);
+  // Feature 013 data-model §10: the open diff tools of each running `openDifftool` by operation ID.
+  const [difftools, setDifftools] = useState<Readonly<Record<string, number>>>({});
   // The selected history row. A repository open clears it (FR-034), and a refresh keeps a commit while the new page holds it.
   const [row, setRow] = useState<{ repository: RequestState["repository"]; id: string | null; epoch: number }>({ repository: state.repository, id: null, epoch: 0 });
   // Feature 003 plan.md D12: the clone panel replaces the main area until it closes. The settings panel is the 004 Settings view (plan.md D15, O-7).
@@ -1232,7 +1295,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [approvalEnds]);
 
   // An empty repository after Refresh selects no commit, so the dock shows its hint.
-  const kept = row.repository === state.repository && historyState.selection !== null ? row.id : null;
+  const kept = row.repository === state.repository && historySelected ? row.id : null;
   // The row epoch whose details read returned. The Details-ready mark waits for it.
   const [detailsRead, setDetailsRead] = useState(-1);
   if (row.repository !== state.repository) setRow({ repository: state.repository, id: null, epoch: row.epoch });
@@ -1322,6 +1385,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     // A service session also passes here: `requests.serviceSession` clears the repository first (requests.ts `serviceSession`).
     setDeclined(null);
     inspection.reset();
+    commitTree.reset();
     for (const stashInspection of Object.values(stashInspections)) stashInspection.reset();
     ignore.reset();
   }, [repositoryId]);
@@ -1426,7 +1490,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const marked = useRef({ history: 0, commit: -1, details: -1, refs: null as object | null });
   const readReady = completeRead(state.workspace) && !state.refreshing;
   // plan.md D7: the History-ready frame shows the visible rows with their text and cells.
-  const historyReady = historyView.windowReady() && readReady;
+  const historyReady = historyWindowReady && readReady;
   const detailsShown = panel === "details" && kept !== null && detailsRead === row.epoch;
   const marks: [boolean, () => boolean, () => void, string][] = [
     [historyReady, () => marked.current.history !== state.historyEpoch, () => void (marked.current.history = state.historyEpoch), "arbareto:history-painted"],
@@ -1621,7 +1685,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     const onKey = (event: KeyboardEvent) => {
       const { menuOpen, modalOpen, switcherOpen } = live.current;
       // The commit tray handles Ctrl+Enter.
-      const action = handle(event, { messageField: null, comparisonPane: comparisonPane.current, modalOpen, menuOpen: menuOpen !== null || switcherOpen, commitEnabled: false });
+      // Feature 014 spec FR-033: Ctrl+Shift+H acts only while the focus is in the History view.
+      const action = handle(event, { messageField: null, comparisonPane: comparisonPane.current, modalOpen, menuOpen: menuOpen !== null || switcherOpen, commitEnabled: false, historyFocused: live.current.view === "history" && live.current.repository !== null && document.activeElement?.closest('[data-view="history"]') != null });
       if (!action) return;
       if (action.type === "selectHunk") return void stepRef.current?.(action.direction);
       if (action.type === "focusMenuBar") menubar.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -1646,6 +1711,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       }
       else if (action.type === "sync") runSync.current(action.control);
       else if (action.type === "toggleScope" && live.current.repository !== null) void historyView.setScope(historyView.getState().scope === "current" ? "all" : "current");
+      else if (action.type === "clearPaths") void historyView.clearPaths();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
@@ -1785,8 +1851,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const submodules = workspace?.submoduleNotice.count ?? 0;
   // Feature 002 contract Δ8: a newer `readRefs.refsDigest` or `readWorkspace.head` than the view.
   // A read sent before the view opened can be older than the view, so it never shows the notice.
-  const openedSeq = historyState.openedSeq;
-  const refsNotice = refsChanged(historyState.view, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);
+  const refsNotice = refsChanged(historyOpened, state.refsSeq > openedSeq ? (state.refs?.refsDigest ?? null) : null, state.headRead !== null && state.headRead.seq > openedSeq ? state.headRead.head : null);
   const connectShown = connect !== null && connect.repositoryId === state.repository?.repositoryId;
   const recoveryShown = recovery !== null && recovery.repositoryId === state.repository?.repositoryId && hasRecoveryRow(recovery.statement);
   // plan.md "Overflow": the band reserves at most two rows and scrolls inside them. The conflict row replaces the blocking row.
@@ -1998,7 +2063,129 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             historyRepository === null ? null : trackRevertRun(staging, (operation, response) => store.ended(operation, response, action), historyRepository.repositoryId, token, label, outcome, runningText(action)),
           onStatus: setPaneStatus,
         };
+  const onHistoryPanes = (next: Partial<typeof historyPanes>) => {
+    setHistoryPanes((p) => ({ ...p, ...next }));
+    if (next.layout === undefined && next.order === undefined) return;
+    if (typeof localStorage !== "undefined") writeHistoryOrder(localStorage, { key: next.order ?? historyPanes.order, layout: next.layout ?? historyPanes.layout });
+  };
+  // Feature 013 plan.md D3: any `openDifftool` end starts a fresh status read. The tools may have changed working files.
+  const fileTools: WorkbenchFileTools = {
+    difftool: async (payload) => {
+      setPaneStatus(null);
+      let operationId: string | null = null;
+      const response = await reviewWithTrust(
+        () =>
+          bridge.openDifftool(payload, (event) => {
+            const open = event.phase === "difftool" ? event.counters?.open : undefined;
+            if (open === undefined || event.operationId === undefined) return;
+            const id = event.operationId;
+            operationId = id;
+            // The service starts every child before the first one ends, so `open` reaches 0 only after the last tool.
+            setDifftools(({ [id]: _, ...rest }) => (open === 0 ? rest : { ...rest, [id]: open }));
+          }),
+        FILE_TOOL_TRUST.openDifftool,
+        askTrust,
+      );
+      if (operationId !== null) {
+        const id: string = operationId;
+        setDifftools(({ [id]: _, ...rest }) => rest);
+      }
+      refresh();
+      const text = difftoolText(response, "Open with difftool");
+      if (text !== null) setPaneStatus(text);
+    },
+    open: async (payload, label) => {
+      setPaneStatus(null);
+      const response = await reviewWithTrust(() => bridge.openFile(payload), FILE_TOOL_TRUST.openFile, askTrust);
+      const text = openFileText(response, label, payload.version);
+      if (text !== null) setPaneStatus(text);
+    },
+  };
+  const toolRepository = state.repository?.repositoryId ?? null;
+  const VERSION_LABEL = { working: { edit: "Edit working file", open: "Open working file", openWith: "Open working file with…" }, revision: { edit: "Open this version", open: "Open this version", openWith: "Open this version with…" } } as const;
+  /** Feature 013 plan.md D8 and D9: a review, then the run, then the fresh read of `ended`. */
+  async function fileMutation(payload: Parameters<ToolBridge["reviewWorkbench"]>[1], label: string, refusal: (response: BridgeResponse) => string, outcome: (response: BridgeResponse) => string): Promise<string | null> {
+    if (historyRepository === null || staging === undefined) return null;
+    setPaneStatus(null);
+    const review = await bridge.reviewWorkbench(historyRepository, payload);
+    const result = review.result as { action?: unknown; workbenchToken?: unknown } | undefined;
+    if (review.state !== "succeeded" || result?.action !== payload.action || typeof result.workbenchToken !== "string") return refusal(review);
+    const token = result.workbenchToken;
+    const resume = staging.pausePolls();
+    try {
+      const response = await trackOperation("runWorkbench", undefined, (onProgress) => bridge.runWorkbench({ repositoryId: historyRepository.repositoryId }, { workbenchToken: token, start: true }, onProgress), (op) =>
+        staging.onOperation({ ...op, texts: [label, label, label], ...(op.response === null ? {} : { outcome: outcome(op.response) }) }),
+      );
+      store.ended("runWorkbench", response, payload.action);
+    } finally {
+      resume();
+    }
+    return null;
+  }
+  const historyTools: FileTools | undefined =
+    toolRepository === null || workspace === null
+      ? undefined
+      : {
+          wsl: workspace.location.kind === "wsl",
+          root: workspace.identity.worktreeRoot,
+          block: historyRevert?.reason ?? null,
+          quiet: historyRevert?.quiet ?? false,
+          difftool: (source, variant) => fileTools.difftool({ repositoryId: toolRepository, source, variant }),
+          open: (source, version, verb) => fileTools.open({ repositoryId: toolRepository, source, version, verb }, VERSION_LABEL[version][verb]),
+          save: async (changesId, fileIds, path) => {
+            setPaneStatus(null);
+            setNotice(null);
+            const name = path === null ? undefined : path.slice(path.lastIndexOf("/") + 1);
+            const response = await reviewWithTrust(() => bridge.saveFiles({ repositoryId: toolRepository, changesId, fileIds, ...(name ? { defaultName: name } : {}) }), FILE_TOOL_TRUST.saveFiles, askTrust);
+            const label = fileIds.length > 1 ? `Save ${fileIds.length.toLocaleString("en-US")} files…` : "Save as…";
+            const shown = saveText(response, label, path);
+            if (shown === null) return;
+            if (shown.paths === undefined) return setPaneStatus(shown.text);
+            // Plan D12 `exists` (board 14 d): the status bar holds one line, so the status area shows the text and the list.
+            staging.onOperation({ requestId: crypto.randomUUID(), kind: "runWorkbench", texts: [label, label, label], outcome: shown.text, lines: shown.paths, opens: true, progress: null, response });
+          },
+          reveal: async (source, path, folder) => {
+            setPaneStatus(null);
+            const response = await bridge.revealPath({ repositoryId: toolRepository, source, ...(folder === undefined ? {} : { folder }) });
+            if (response.state === "succeeded") return;
+            // The 005 texts of `fileActions().reveal`. The service already retried once with the parent folder (plan.md D10).
+            const reason = (response.result as { reason?: unknown } | undefined)?.reason;
+            setPaneStatus(response.code === "UNKNOWN_TARGET" && reason === "absent" ? `${path} does not exist. Select Refresh (F5).` : `Show in Explorer did not complete: ${response.code ?? response.state}`);
+          },
+          rename: (source, from, to) =>
+            fileMutation(
+              { action: "rename-file", snapshotId: workspace.snapshotId, ...source, to: utf8Base64(to) },
+              "Rename / move",
+              (r) => toolRefusal(r, "Rename / move", to),
+              (r) => renameText(r, "Rename / move", from, to),
+            ),
+          stopTracking: (source, path) =>
+            void fileMutation(
+              { action: "stop-tracking", snapshotId: workspace.snapshotId, ...source },
+              "Stop tracking",
+              (r) => toolRefusal(r, "Stop tracking"),
+              (r) => stopText(r, "Stop tracking", path),
+            ).then((refusal) => refusal !== null && setPaneStatus(refusal)),
+          onStatus: setPaneStatus,
+        };
+  // Feature 014: the path filter, the File tree, and the T, F, and H keys of the History file list.
+  const pathTools: PathTools | undefined =
+    state.repository === null
+      ? undefined
+      : {
+          filterPaths: historyPaths,
+          tree: commitTree,
+          onStatus: setPaneStatus,
+          onPaths: (paths, tool) => {
+            setPaneStatus(null);
+            void historyView.setPaths(paths);
+            // Spec FR-017: H moves the focus to the History list. F keeps it (spec FR-006).
+            if (tool === "fileHistory") sections.current?.querySelector<HTMLElement>("[data-history-list]")?.focus();
+          },
+          historyList: () => sections.current?.querySelector<HTMLElement>("[data-history-list]") ?? null,
+        };
   const pane: WorkbenchPaneProps = {
+    fileTools,
     state,
     requests,
     density: preferences.density,
@@ -2225,7 +2412,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           inspections={stashInspections}
           profile={profile}
           panes={historyPanes}
-          onPanes={(next) => setHistoryPanes((p) => ({ ...p, ...next }))}
+          onPanes={onHistoryPanes}
+          tools={historyTools === undefined ? undefined : { ...historyTools, stash: true }}
           onTrust={() => approveTrust("read")}
           onCommit={(oid) => {
             setStashShown(null);
@@ -2255,10 +2443,12 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 profile={profile}
                 filterRef={historyFilesRef}
                 panes={historyPanes}
-                onPanes={(next) => setHistoryPanes((p) => ({ ...p, ...next }))}
+                onPanes={onHistoryPanes}
                 onTrust={() => approveTrust("read")}
                 submodules={view === "history" ? submoduleReader : undefined}
                 revert={historyRevert}
+                tools={historyTools}
+                paths={pathTools}
                 onBlame={(request) => {
                   blameReturn.current = null;
                   inspection.openBlame(request);
@@ -2547,12 +2737,17 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                   {/* Feature 002 plan.md D6 "Branch scope": the approved mockup canvas puts it after Density. */}
                   <MenubarCheckboxItem
                     aria-keyshortcuts="Control+Shift+B"
-                    checked={historyState.scope === "current"}
+                    checked={historyScope === "current"}
                     disabled={state.repository === null}
                     onCheckedChange={(checked) => void historyView.setScope(checked ? "current" : "all")}
                   >
                     Current branch only<MenuKey>Ctrl+Shift+B</MenuKey>
                   </MenubarCheckboxItem>
+                  {/* Feature 014 spec FR-008 and board 16: below "Current branch only". */}
+                  <MenubarItem aria-keyshortcuts={SHOW_ALL_FILES_KEYS.aria} disabled={historyPaths.length === 0} onClick={() => void historyView.clearPaths()}>
+                    {SHOW_ALL_FILES}
+                    <MenuKey>{SHOW_ALL_FILES_KEYS.text}</MenuKey>
+                  </MenubarItem>
                   <MenubarSeparator />
                   <MenubarItem
                     onClick={() => {
@@ -2732,6 +2927,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           >
             {trust === null || state.repository === null || !showsChip(trust.report) ? null : (
               <TrustChip report={trust.report} running={running} onTrust={() => void approveTrust("repository")} onStop={(trustId) => void stopTrusting(trustId)} />
+            )}
+            {Object.keys(difftools).length === 0 ? null : (
+              // Feature 013 plan.md D12 (board 13): the open diff tools and Close. Close cancels each `openDifftool`.
+              <span className="flex items-center gap-1">
+                <span>{difftoolsOpen(Object.values(difftools).reduce((a, b) => a + b, 0))}</span>
+                <Button variant="outline" size="sm" onClick={() => Object.keys(difftools).forEach((operationId) => void bridge.cancel({ operationId }))}>
+                  Close
+                </Button>
+              </span>
             )}
             {gitVersion === null ? null : <GitSegment version={gitVersion} distro={wslGit === null ? null : distro} scope={environment?.platformScope} />}
           </OperationStatus>

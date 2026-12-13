@@ -68,7 +68,7 @@ Corrected because the design line named another symbol:
 | `src/git-service/history.ts` | 285-310 | 298 | `checkFailedRead` (285 is its input comment) |
 | `src/git-service/history-view.ts` | 898 | 896-898 | `HistoryLayout` parents |
 
-Added at b4a2aa2a: `WORKBENCH_ACTIONS` (`channel.ts:894`) also needs the 5 stash names, as 012 added its names at `channel.ts:919-925`. The 012 option `observeBefore: false` (`workbench-review.ts:108`, `:377`) skips the run re-observe; the stash actions do not set it. The 012 History actions take a listing by `changesId` (`history-revert.ts:506-507`); plan O-7.
+Added at b4a2aa2a: `WORKBENCH_ACTIONS` (`channel.ts:894`) also needs the 5 stash names, as 012 added its names at `channel.ts:919-925`. The 012 option `observeBefore: false` (`workbench-review.ts:108`, `:377`) skips the run re-observe; the stash actions do not set it. Correction (2026-12-10): the option skips only the `before` read after the run re-check (now `workbench-review.ts:397-398`). The run re-check at `:388` stays. `stash-push` and `stash-drop` set the option (plan.md D2, task T104). The 012 History actions take a listing by `changesId` (`history-revert.ts:506-507`); plan O-7.
 
 Checked by content and unchanged: `limits.ts:68`, `:111`, `:169`, `:171`; `workbench-commands.ts:12`, `:239`, `:275`, `:296`, `:305-308`, `:310`; `workbench-parsers.ts:157`, `:201`; `switch.ts:45`, `:63`, `:95`, `:139`, `:151-159`, `:164`, `:177-189`, `:226-246`, `:250`, `:260`, `:271`, `:301`, `:362`, `:387`; `commit-actions.ts:33`, `:65`, `:120`; `src/contracts/operations.ts:183`, `:215`, `:223`; `ipc.rs:757`; `dialogs.rs:439`, `:1702`; `schema.rs:2304` (phase list), `:2318`, `:2375`; `src/git-service/history-view.ts:788`, `:869-880`, `:1009-1015`; `history-topology.ts:212`; `history-search.ts:121`, `:143`; `watch.ts:109`; `branch-ops.ts:40-41`; `trust/ask.ts:47`; `commands.ts:210`; `errors.ts:63`; `envelope.ts:130`; `CommitActions.tsx:67` (`BLANK`), `:70`; `components/action-menu.tsx:53`; `components/confirm-popover.tsx:37`; `components/docked-panel.tsx:42`; `changes/RevertConfirm.tsx:63`; `WorktreesGroup.tsx:17`; `switch-check.ts:14`; the five D14 spec lines (001 `spec.md:474`, 002 `spec.md:221`, 002 `contracts/operations.md:163`, 004 `spec.md:374` and `:402`).
 
@@ -296,14 +296,14 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 
 ### R15 Group render
 
-- Status: Measured on app copy m4 (2026-12-10, task T060). The decision on virtualization is open with the user.
+- Status: Measured on app copy m4 (2026-12-10, task T060). User decision 2026-12-10: virtualize the Stashes group list (plan.md D10, task T108). T060 runs R15 again on a new app copy after T108.
 - Probe: 200 and 10,000 entries in plain rows. Record paint time and input stall.
 - Build: app copy m4 (SHA-256 prefix dba26905), built from 8e717f35 with Bun 1.4.5. Windows 11 Pro x64, packaged, `tests/windows/stash-perf.test.ts` case R15. Logs in local scratch.
 - Open paint of 200 rows: 260.5 ms, long tasks [76] ms, `read_stashes` 183 ms.
 - Open paint of 10,000 rows: 1914 ms, long tasks [1376, 1163] ms, `read_stashes` 520.6 ms.
 - B7-style updates at 10,000 entries (record only): median 2837 ms, max 3507 ms, cold 2404.7 ms, input latency p95 776 ms, long tasks max 1283 ms. This run misses the B7 values. B7 on 200 entries passed (median 122.9 ms in P2, 124.9 ms in the full run).
 - WSL open of 200 entries in `Ubuntu-26.04`: the two open `read_stashes` reads took 877.6 ms and 1395.1 ms.
-- Decides: virtualization (plan D10) against B7.
+- Decided: virtualization (plan D10, user decision 2026-12-10). The plain-row values above are the baseline.
 
 ### R16 Hooks
 
@@ -366,6 +366,15 @@ Code read (b4a2aa2a): `refExists` runs `show-ref --exists` (`branch-ops.ts:40-41
 - Fact 5: status shows no edit of a file with the assume-unchanged or the skip-worktree bit, but Git's merge checks the file (M2-i). Plan D6 step 5 keeps such a path out of R for Apply, Pop, and Create branch. Known limit: with a bit and no edit, Git's apply works, but the review refuses.
 - Not covered by R (same probe): without parent 3, an edited file with either bit that W changes passes the Create branch `local-changes` check. `git stash branch` then switches and exits 128 at the merge; the edit and the bit stay. The run reports the new branch as an effect with `kept-failed-apply`, as T043 does for an untracked file at a path that the entry adds (code read). Decided (2026-12-06): a known limit (spec FR-014). Arbareto follows Git exactly. A refusal for any path with a bit that the entry changes is rejected, because it refuses when the file is unchanged and Git exits 0.
 - Not run: WSL, Git 2.55, a sparse checkout, a real remote server, and the 2.55 support of `--diff-merges` in diff-tree.
+
+### R19 Trust and `--git-path` reads per request (T107, 2026-12-11)
+
+- Source: the `OBSERVATION T107` lines of `tests/git/stash-push.test.ts` "stash push trust and --git-path reads per observation (T107)". The test groups the recorded calls of one stash-push review and one run by operation ID.
+- Review: 1 trust listing (`config list --show-scope`). One read each of 9 `--git-path` names: `hooks`, `MERGE_HEAD`, `rebase-apply`, `rebase-apply/applying`, `rebase-merge`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `sequencer`, `refs/stash.lock`.
+- Run observation (the calls before the step): 1 trust listing. One read each of `hooks` and `refs/stash.lock`.
+- Outcome reads (the calls after the step): 0 trust listings and 0 `--git-path` reads.
+- No observation repeats a fact, so T107 changes no code.
+- Across requests, the review and the run re-check each run the listing and read `hooks` and `refs/stash.lock`. A reuse at the run re-check changes 004 contract Δ3 `runWorkbench` step 2. The user decides it.
 
 ## Open after the probe run
 

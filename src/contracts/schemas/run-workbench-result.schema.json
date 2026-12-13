@@ -1528,6 +1528,90 @@
       "properties": {
         "action": {
           "type": "string",
+          "const": "rename-file"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "renamed",
+            "index-only",
+            "both-names",
+            "unchanged"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "target-exists",
+            "identity",
+            "case-only"
+          ]
+        },
+        "hresult": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "error": {
+          "type": "string",
+          "enum": [
+            "access-denied",
+            "io-error",
+            "other-error"
+          ]
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "INVALID_REQUEST",
+            "UNKNOWN_TARGET",
+            "GIT_CHANGED",
+            "PROCESS_OWNERSHIP_FAILED"
+          ]
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "title": "RenameFileRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "stop-tracking"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "untracked",
+            "unchanged"
+          ]
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "title": "StopTrackingRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "const": "stash-push"
         },
         "created": {
@@ -2263,6 +2347,8 @@
             "history-cherry-pick-files",
             "history-reset-to-commit-files",
             "history-cherry-pick-lines",
+            "rename-file",
+            "stop-tracking",
             "stash-push",
             "stash-apply",
             "stash-pop",
@@ -2418,6 +2504,11 @@
             "setSpelling",
             "openLicenceLink",
             "openReleaseLink",
+            "openDifftool",
+            "openFile",
+            "saveFiles",
+            "readTree",
+            "readTreeFile",
             "readStashes"
           ]
         },
@@ -2485,6 +2576,7 @@
             "sync-cherry-pick",
             "sync-revert",
             "sync-delete-local",
+            "difftool",
             "stash-push",
             "stash-apply",
             "stash-drop"

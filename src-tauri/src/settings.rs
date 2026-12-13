@@ -1412,7 +1412,7 @@ fn mutex_thread(commands: Receiver<Command>) {
 }
 
 /// Takes the named mutex without waiting. `WAIT_ABANDONED` counts as taken. `Ok(None)` means that another owner holds it.
-fn take_mutex(name: &str) -> Result<Option<HANDLE>, ()> {
+pub(crate) fn take_mutex(name: &str) -> Result<Option<HANDLE>, ()> {
     // SAFETY: the name is a live HSTRING for the call.
     let handle = unsafe { CreateMutexW(None, false, &HSTRING::from(name)) }.map_err(drop)?;
     // SAFETY: `handle` is a live mutex handle.
@@ -1429,7 +1429,7 @@ fn take_mutex(name: &str) -> Result<Option<HANDLE>, ()> {
     }
 }
 
-fn release_mutex(handle: HANDLE) {
+pub(crate) fn release_mutex(handle: HANDLE) {
     // SAFETY: this thread owns the mutex, and `handle` is live until the close.
     unsafe {
         let _ = ReleaseMutex(handle);

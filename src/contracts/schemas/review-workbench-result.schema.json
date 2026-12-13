@@ -2738,6 +2738,90 @@
           "properties": {
             "action": {
               "type": "string",
+              "const": "rename-file"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "format": "base64",
+                  "contentEncoding": "base64",
+                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                },
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "format": "base64",
+                  "contentEncoding": "base64",
+                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false,
+              "title": "RenameFilePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "RenameFileReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "stop-tracking"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "format": "base64",
+                  "contentEncoding": "base64",
+                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false,
+              "title": "StopTrackingPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "StopTrackingReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
               "const": "stash-push"
             },
             "plan": {
@@ -3025,6 +3109,29 @@
             "not-merge",
             "shallow",
             "merge-renormalize",
+            "no-difftool",
+            "difftool-name",
+            "unknown-difftool",
+            "no-difference",
+            "added",
+            "deleted",
+            "link",
+            "type-changed",
+            "dangerous",
+            "no-edit-verb",
+            "absent",
+            "folder",
+            "name",
+            "exists",
+            "in-repository",
+            "index-flag",
+            "same-path",
+            "target-name",
+            "target-tracked",
+            "target-folder",
+            "target-exists",
+            "case-only",
+            "staged",
             "nothing-to-stash",
             "nothing-staged",
             "not-stash-like",
@@ -3039,7 +3146,6 @@
             "ignore-changed",
             "revert-changed",
             "stash-changed",
-            "absent",
             "missing-object",
             "binary",
             "encoding",
@@ -3052,7 +3158,6 @@
             "filter",
             "state",
             "line-endings",
-            "index-flag",
             "context-only",
             "deleted-file",
             "new-file",

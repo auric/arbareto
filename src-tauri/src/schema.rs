@@ -403,6 +403,8 @@ pub fn progress(value: &Value) -> bool {
             Some(P::Blame) => Some(&["blamed", "total"]),
             Some(P::Config) => Some(&["keyIndex", "keyCount"]),
             Some(P::Dictionary) => Some(&["received", "total"]),
+            // Feature 013 contract Δ2.
+            Some(P::Difftool) => Some(&["open"]),
             Some(
                 P::SwitchStash
                 | P::SwitchCheckout
@@ -1207,6 +1209,181 @@ pub mod reply {
         })
     }
 
+    fn shell_open_result(call_id: &str, result: p::ShellOpenResultResult) -> Value {
+        encode(p::ProcessReply::ShellOpenGroup(p::ShellOpenGroup::Result {
+            call_id: field(call_id),
+            result,
+            type_: "shellOpen".into(),
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: the walk found no entry.
+    pub fn shell_open_absent(call_id: &str) -> Value {
+        shell_open_result(call_id, p::ShellOpenResultResult::Absent)
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: a refusal of the walk or of the launch.
+    pub fn shell_open_refused(call_id: &str, reason: p::ShellOpenRefusedReason) -> Value {
+        encode(p::ProcessReply::ShellOpenGroup(
+            p::ShellOpenGroup::Refused {
+                call_id: field(call_id),
+                reason,
+                result: "refused".into(),
+                type_: "shellOpen".into(),
+            },
+        ))
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: the end of the launch.
+    pub fn shell_open(call_id: &str, launched: crate::process_requests::Launched) -> Value {
+        use crate::process_requests::Launched as L;
+        use p::ShellOpenRefusedReason as R;
+        match launched {
+            L::Opened => shell_open_result(call_id, p::ShellOpenResultResult::Opened),
+            L::Canceled => shell_open_result(call_id, p::ShellOpenResultResult::Canceled),
+            L::Dangerous => shell_open_refused(call_id, R::Dangerous),
+            L::NoEditVerb => shell_open_refused(call_id, R::NoEditVerb),
+            L::Failed(hresult) => {
+                encode(p::ProcessReply::ShellOpenGroup(p::ShellOpenGroup::Failed {
+                    call_id: field(call_id),
+                    hresult,
+                    result: "failed".into(),
+                    type_: "shellOpen".into(),
+                }))
+            }
+        }
+    }
+
+    /// Feature 013 contract Δ4 `fileMove`. A Git folder on a path is a field refusal, not a reply reason.
+    pub fn file_move(call_id: &str, result: crate::file_replace::MoveResult) -> Value {
+        use crate::file_replace::MoveResult as V;
+        use p::FileMoveRefusedReason as R;
+        let reason = |reason| p::FileMoveGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            type_: "fileMove".into(),
+        };
+        encode(p::ProcessReply::FileMoveGroup(match result {
+            V::Moved => p::FileMoveGroup::Moved {
+                call_id: field(call_id),
+                type_: "fileMove".into(),
+            },
+            V::TargetExists => reason(R::TargetExists),
+            V::Identity => reason(R::Identity),
+            V::CaseOnly => reason(R::CaseOnly),
+            V::Failed(hresult) => p::FileMoveGroup::Failed {
+                call_id: field(call_id),
+                hresult,
+                type_: "fileMove".into(),
+            },
+            V::Invalid => return refused(call_id, p::RefusedCode::InvalidRequest),
+        }))
+    }
+
+    /// Feature 013 contract Δ4 "WSL move script": the reply of the `move` record. `None`: the process ended without a
+    /// record, so the outcome is unknown. It gets the frame of the walk deadline, and a fresh read decides.
+    pub fn file_move_wsl(call_id: &str, moved: Option<crate::wsl::Moved>) -> Value {
+        use crate::wsl::Moved as M;
+        use p::FileMoveRefusedReason as R;
+        let reason = |reason| p::FileMoveGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            type_: "fileMove".into(),
+        };
+        encode(p::ProcessReply::FileMoveGroup(match moved {
+            Some(M::Moved) => p::FileMoveGroup::Moved {
+                call_id: field(call_id),
+                type_: "fileMove".into(),
+            },
+            Some(M::TargetExists) => reason(R::TargetExists),
+            Some(M::Identity) => reason(R::Identity),
+            Some(M::BothNames) => p::FileMoveGroup::BothNames {
+                call_id: field(call_id),
+                type_: "fileMove".into(),
+            },
+            Some(M::Error(code)) => p::FileMoveGroup::Error {
+                call_id: field(call_id),
+                code: field(code),
+                type_: "fileMove".into(),
+            },
+            None => return refused(call_id, p::RefusedCode::UnknownTarget),
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `saveOpen`: `ready`, or a refusal of the checks before any write.
+    pub fn save_open(call_id: &str, opened: Result<(), &crate::save_as::Refusal>) -> Value {
+        use crate::save_as::Refusal as F;
+        use p::SaveOpenRefusedReason as R;
+        let refused = |reason| p::SaveOpenGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            result: "refused".into(),
+            type_: "saveOpen".into(),
+        };
+        encode(p::ProcessReply::SaveOpenGroup(match opened {
+            Ok(()) => p::SaveOpenGroup::Ready {
+                call_id: field(call_id),
+                result: p::SaveOpenReadyResult::Ready,
+                type_: "saveOpen".into(),
+            },
+            Err(F::InRepository) => refused(R::InRepository),
+            Err(F::Unreadable) => refused(R::Unreadable),
+            Err(F::Name) => refused(R::Name),
+            Err(F::Exists { paths, more }) => p::SaveOpenGroup::Exists {
+                call_id: field(call_id),
+                more: count(*more),
+                paths: paths
+                    .iter()
+                    .map(|path| field(&encode_base64(path.as_bytes())))
+                    .collect(),
+                reason: p::SaveOpenExistsReason::Exists,
+                result: "refused".into(),
+                type_: "saveOpen".into(),
+            },
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `saveWrite`: `written`, `limit`, the plan.md D7 check of an opened folder, or the error code of the failed write.
+    pub fn save_write(call_id: &str, written: Result<(), crate::save_as::WriteEnd>) -> Value {
+        use crate::save_as::{Refusal as F, WriteEnd as E};
+        use p::SaveWriteRefusedReason as R;
+        let declined = |reason| p::SaveWriteGroup::Refused {
+            call_id: field(call_id),
+            reason,
+            type_: "saveWrite".into(),
+        };
+        encode(p::ProcessReply::SaveWriteGroup(match written {
+            Ok(()) => p::SaveWriteGroup::Written {
+                call_id: field(call_id),
+                type_: "saveWrite".into(),
+            },
+            Err(E::Limit) => declined(R::Limit),
+            Err(E::Refused(F::InRepository)) => declined(R::InRepository),
+            // `Rule::check` gives only `InRepository` and `Unreadable`.
+            Err(E::Refused(F::Unreadable | F::Name | F::Exists { .. })) => declined(R::Unreadable),
+            Err(E::Error(code)) => p::SaveWriteGroup::Error {
+                call_id: field(call_id),
+                code: field(&code.to_string()),
+                type_: "saveWrite".into(),
+            },
+            Err(E::Invalid) => return refused(call_id, p::RefusedCode::InvalidRequest),
+        }))
+    }
+
+    /// Feature 013 contract Δ4 `saveClose`: `saved` with the saved files, or `removed` with the removed files and folders.
+    pub fn save_close(call_id: &str, saved: bool, number: usize) -> Value {
+        encode(p::ProcessReply::SaveCloseReply {
+            call_id: field(call_id),
+            count: count(number),
+            result: if saved {
+                p::SaveCloseReplyResult::Saved
+            } else {
+                p::SaveCloseReplyResult::Removed
+            },
+            type_: "saveClose".into(),
+        })
+    }
+
     /// Feature 003 contract Δ6 `terminal`: the console started.
     pub fn terminal_started(call_id: &str) -> Value {
         encode(p::ProcessReply::TerminalGroup(p::TerminalGroup::Started {
@@ -1444,7 +1621,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 47] = [
+    const NOT_READ: [&str; 52] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1470,6 +1647,10 @@ mod tests {
         "sync-settings-result",
         "sync-result",
         "clone-result",
+        // Feature 013 contract Δ7. The shell forwards these results and never reads them.
+        "open-difftool-result",
+        "open-file-result",
+        "save-files-result",
         // Feature 004 contract Δ10.
         "read-branches-result",
         "read-worktrees-result",
@@ -1495,6 +1676,9 @@ mod tests {
         "open-licence-link-result",
         // Feature 007 contracts/release.md §5. The shell writes the `openReleaseLink` result and never reads it.
         "open-release-link-result",
+        // Feature 014 contract Δ10.
+        "read-tree-result",
+        "read-tree-file-result",
         // Feature 015 contract Δ1.
         "read-stashes-result",
     ];
@@ -1669,10 +1853,11 @@ mod tests {
         // Feature 010 T003 adds 5 `mutation-request` and 8 `progress` vectors (contract Δ10).
         // Feature 005 T115 adds the 2 `run` vectors of the `script` value `submoduleWork` (contract Δ10).
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
+        // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
         assert_eq!(
             checked,
-            if cfg!(windows) { 289 } else { 284 },
+            if cfg!(windows) { 293 } else { 288 },
             "shell-read vectors"
         );
     }

@@ -5,7 +5,8 @@
     "reason": {
       "type": "string",
       "enum": [
-        "absent"
+        "absent",
+        "path"
       ]
     }
   },

@@ -1,0 +1,5 @@
+{
+  "schema": "read-tree-file-result",
+  "expected": "valid",
+  "text": "{\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"pathBytes\":\"c3JjL2EudHM=\",\"kind\":\"submodule\",\"reason\":\"submodule\"}"
+}

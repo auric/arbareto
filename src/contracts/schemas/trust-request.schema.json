@@ -53,6 +53,9 @@
             "tag",
             "cherry-pick",
             "revert",
+            "difftool",
+            "revision",
+            "open",
             "stash"
           ]
         },

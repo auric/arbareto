@@ -1,0 +1,8 @@
+{
+  "schema": "read-tree-file-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"pathBytes\":\"c3JjL2EudHM=\",\"kind\":\"submodule\",\"content\":\"eA==\",\"lines\":1}",
+  "repair": {
+    "kind": "file"
+  }
+}

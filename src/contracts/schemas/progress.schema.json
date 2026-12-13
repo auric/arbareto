@@ -68,6 +68,7 @@
         "sync-cherry-pick",
         "sync-revert",
         "sync-delete-local",
+        "difftool",
         "stash-push",
         "stash-apply",
         "stash-drop"

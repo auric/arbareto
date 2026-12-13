@@ -22,7 +22,8 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+    FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_NOREADONLYRETURN, FOS_OVERWRITEPROMPT,
+    FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog,
     SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, PostMessageW};
@@ -128,6 +129,8 @@ pub trait Native {
     fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str>;
     /// The file picker of one `FileKind`. `Ok(None)` is Cancel. `Err` is a picker call failure.
     fn pick_file(&self, kind: FileKind) -> Result<Option<PathBuf>, &'static str>;
+    /// Feature 013 plan.md D7: the Save dialog with `name` preset. An empty `name` presets nothing. `Ok(None)` is Cancel.
+    fn pick_save_file(&self, name: &str) -> Result<Option<PathBuf>, &'static str>;
     /// The button ID that `TaskDialogIndirect` returns. `None` is a call failure.
     fn confirm(&self, confirmation: &Confirmation) -> Option<i32>;
     /// `SearchPathW` for `git.exe` with the shell `PATH` value as `lpPath`.
@@ -307,6 +310,29 @@ pub fn choose_worktree_folder(
     Ok(Some(text.to_string()))
 }
 
+/// Feature 013 plan.md D7: the title of the folder dialog of Save as for several files (pending the T003 text review).
+const SAVE_FOLDER_TITLE: &str = "Choose the folder for the saved files";
+
+/// Feature 013 contract Δ3 `saveFiles`: the target of one file, or the folder of several files, as a channel path.
+/// `default_name` presets the Save dialog of one file only (plan.md D7). The dialog result is the target. `Ok(None)` is Cancel.
+pub fn choose_save_target(
+    native: &dyn Native,
+    files: usize,
+    default_name: &str,
+) -> Result<Option<String>, &'static str> {
+    let picked = if files == 1 {
+        native.pick_save_file(default_name)?
+    } else {
+        native.pick_titled_folder(SAVE_FOLDER_TITLE)?
+    };
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let text = path.to_str().ok_or(INVALID)?;
+    native_path(text).map_err(|_| INVALID)?;
+    Ok(Some(text.to_string()))
+}
+
 /// Feature 006 contract Δ3 `importDictionary`: the picked folder as a channel path. `language` is the catalog name. `Ok(None)` is Cancel.
 /// The service reads a WSL folder through its UNC path (plan.md D6), so no route rule applies.
 pub fn choose_dictionary_folder(
@@ -456,6 +482,10 @@ fn action_sentence(action: &str) -> Option<&'static str> {
         "tag" => "Git runs them when you create a tag.",
         "cherry-pick" => "Git runs them when you cherry-pick a commit.",
         "revert" => "Git runs them when you revert a commit.",
+        // Feature 013 plan.md D4 and D12.
+        "difftool" => "Git runs them when you open a diff tool.",
+        "revision" => "Git runs them when it writes a file version.",
+        "open" => "Arbareto opens files of this repository with their Windows programs.",
         "stash" => {
             "Git runs them when you stash changes, apply, pop, or drop a stash, or create a branch from a stash."
         }
@@ -936,15 +966,28 @@ enum Picker {
     File(FileKind),
 }
 
+/// Feature 013 plan.md D7: the options that the Save dialog adds to its defaults.
+const SAVE_OPTIONS: FILEOPENDIALOGOPTIONS =
+    FILEOPENDIALOGOPTIONS(FOS_OVERWRITEPROMPT.0 | FOS_NOREADONLYRETURN.0 | FOS_FORCEFILESYSTEM.0);
+
 /// Shows an `IFileOpenDialog` on a new STA thread. `owner` is the raw `HWND`, because `HWND` is not `Send`.
 fn pick(owner: isize, picker: Picker) -> Result<Option<PathBuf>, &'static str> {
+    pick_with(owner, move |owner| show(owner, picker))
+}
+
+/// Runs one dialog on a new STA thread.
+fn pick_with(
+    owner: isize,
+    shown: impl FnOnce(HWND) -> Result<Option<PathBuf>, (&'static str, windows::core::Error)>
+    + Send
+    + 'static,
+) -> Result<Option<PathBuf>, &'static str> {
     std::thread::spawn(move || {
         // SAFETY: this new thread has no COM apartment yet. The dialog object needs an STA.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }
             .ok()
             .map_err(|error| failed("CoInitializeEx", error.code()))?;
-        let picked =
-            show(HWND(owner as _), picker).map_err(|(step, error)| failed(step, error.code()));
+        let picked = shown(HWND(owner as _)).map_err(|(step, error)| failed(step, error.code()));
         // SAFETY: `show` released every COM object, and the initialize call above succeeded.
         unsafe { CoUninitialize() };
         picked
@@ -1001,6 +1044,40 @@ fn show(
         // SAFETY: the dialog copies the title, and `picker` holds it until this call returns.
         unsafe { dialog.SetTitle(title) }.map_err(at("SetTitle"))?;
     }
+    result(&dialog, owner)
+}
+
+/// Feature 013 plan.md D7: the `IFileSaveDialog` of one file, with "All files" and an optional preset name.
+fn show_save(
+    owner: HWND,
+    name: &HSTRING,
+) -> Result<Option<PathBuf>, (&'static str, windows::core::Error)> {
+    // SAFETY: the calling thread is in an STA, and `FileSaveDialog` is an in-process class.
+    let dialog: IFileSaveDialog =
+        unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER) }
+            .map_err(at("CoCreateInstance"))?;
+    // SAFETY: `dialog` is a live interface on this thread.
+    let options = unsafe { dialog.GetOptions() }.map_err(at("GetOptions"))?;
+    // SAFETY: `dialog` is a live interface on this thread.
+    unsafe { dialog.SetOptions(options | SAVE_OPTIONS) }.map_err(at("SetOptions"))?;
+    let filter = [COMDLG_FILTERSPEC {
+        pszName: w!("All files"),
+        pszSpec: w!("*.*"),
+    }];
+    // SAFETY: the dialog copies the filter strings, which are static.
+    unsafe { dialog.SetFileTypes(&filter) }.map_err(at("SetFileTypes"))?;
+    if !name.is_empty() {
+        // SAFETY: the dialog copies the name, which lives until this call returns.
+        unsafe { dialog.SetFileName(name) }.map_err(at("SetFileName"))?;
+    }
+    result(&dialog, owner)
+}
+
+/// Shows the dialog and reads its one result item.
+fn result(
+    dialog: &IFileDialog,
+    owner: HWND,
+) -> Result<Option<PathBuf>, (&'static str, windows::core::Error)> {
     // SAFETY: `owner` is null or a window handle. A destroyed owner makes `Show` fail, and that failure is no memory access.
     if let Err(error) = unsafe { dialog.Show(Some(owner)) } {
         return if error.code() == ERROR_CANCELLED.to_hresult() {
@@ -1042,6 +1119,11 @@ impl Native for Dialogs {
 
     fn pick_file(&self, kind: FileKind) -> Result<Option<PathBuf>, &'static str> {
         pick(self.owner_hwnd(), Picker::File(kind))
+    }
+
+    fn pick_save_file(&self, name: &str) -> Result<Option<PathBuf>, &'static str> {
+        let name = HSTRING::from(name);
+        pick_with(self.owner_hwnd(), move |owner| show_save(owner, &name))
     }
 
     fn confirm(&self, confirmation: &Confirmation) -> Option<i32> {
@@ -1134,6 +1216,9 @@ pub(crate) mod tests {
         pub(crate) calls: RefCell<Vec<&'static str>>,
         /// The title of each `pick_titled_folder` call.
         pub(crate) titles: RefCell<Vec<String>>,
+        /// The answer of `pick_save_file`, and the preset name of each call.
+        pub(crate) save: Option<PathBuf>,
+        pub(crate) names: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -1171,6 +1256,12 @@ pub(crate) mod tests {
             self.calls.borrow_mut().push("pick_titled_folder");
             self.titles.borrow_mut().push(title.to_string());
             self.pick_failure.map_or(Ok(self.folder.clone()), Err)
+        }
+
+        fn pick_save_file(&self, name: &str) -> Result<Option<PathBuf>, &'static str> {
+            self.calls.borrow_mut().push("pick_save_file");
+            self.names.borrow_mut().push(name.to_string());
+            self.pick_failure.map_or(Ok(self.save.clone()), Err)
         }
 
         fn pick_file(&self, kind: FileKind) -> Result<Option<PathBuf>, &'static str> {
@@ -1709,6 +1800,13 @@ pub(crate) mod tests {
                 "Git runs them when you cherry-pick a commit.",
             ),
             ("revert", "Git runs them when you revert a commit."),
+            // Feature 013 plan.md D4 and D12.
+            ("difftool", "Git runs them when you open a diff tool."),
+            ("revision", "Git runs them when it writes a file version."),
+            (
+                "open",
+                "Arbareto opens files of this repository with their Windows programs.",
+            ),
             // Feature 015 contract Δ7 and plan.md D13.
             (
                 "stash",
@@ -2725,5 +2823,70 @@ pub(crate) mod tests {
                 "{name}: live 60 s after the call"
             );
         }
+    }
+
+    /// Feature 013 plan.md D7: the Save dialog prompts before an overwrite, refuses a read-only target, and returns only
+    /// file system items.
+    #[test]
+    fn the_save_dialog_options_hold_overwrite_prompt_no_read_only_return_and_force_file_system() {
+        for option in [
+            FOS_OVERWRITEPROMPT,
+            FOS_NOREADONLYRETURN,
+            FOS_FORCEFILESYSTEM,
+        ] {
+            assert_eq!(SAVE_OPTIONS.0 & option.0, option.0, "{option:?}");
+        }
+        assert_eq!(SAVE_OPTIONS.0 & FOS_PICKFOLDERS.0, 0);
+    }
+
+    /// Feature 013 contract Δ3 `saveFiles`: one file shows the Save dialog, several files the folder dialog.
+    /// `Some(path)` is the channel path, `None` is Cancel, and a dialog failure is `PICKER_FAILED`.
+    #[test]
+    fn save_as_shows_the_save_dialog_for_one_file_and_the_folder_dialog_for_several() {
+        let fixture = Fixture::new();
+        let target = fixture.path("out").join("a.txt");
+        let native = Fake {
+            save: Some(target.clone()),
+            ..Fake::default()
+        };
+        assert_eq!(
+            choose_save_target(&native, 1, ""),
+            Ok(Some(target.to_str().expect("UTF-8").to_string()))
+        );
+        assert_eq!(native.calls(), ["pick_save_file"]);
+        assert_eq!(*native.names.borrow(), [""], "no default name");
+        let native = Fake {
+            folder: Some(fixture.path("out")),
+            ..Fake::default()
+        };
+        assert_eq!(
+            choose_save_target(&native, 3, "a.txt"),
+            Ok(Some(
+                fixture.path("out").to_str().expect("UTF-8").to_string()
+            ))
+        );
+        assert_eq!(native.calls(), ["pick_titled_folder"]);
+        assert_eq!(*native.titles.borrow(), [SAVE_FOLDER_TITLE]);
+        for files in [1, 2] {
+            assert_eq!(
+                choose_save_target(&Fake::default(), files, ""),
+                Ok(None),
+                "Cancel"
+            );
+            let failing = Fake {
+                pick_failure: Some(PICKER_FAILED),
+                ..Fake::default()
+            };
+            assert_eq!(choose_save_target(&failing, files, ""), Err(PICKER_FAILED));
+        }
+        let relative = Fake {
+            save: Some(PathBuf::from("a.txt")),
+            ..Fake::default()
+        };
+        assert_eq!(
+            choose_save_target(&relative, 1, ""),
+            Err(INVALID),
+            "no channel path"
+        );
     }
 }

@@ -22,6 +22,7 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_IO_DEVICE, ERROR_SHARING_VIOLATION, HANDLE,
     WAIT_OBJECT_0, WIN32_ERROR,
 };
+use windows::Win32::Storage::FileSystem::ReadFile;
 use windows::Win32::System::IO::CancelSynchronousIo;
 use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::{
@@ -42,6 +43,7 @@ use crate::jobs::{Event, Supervisor, Tracker};
 use crate::putty;
 use crate::putty::Program;
 use crate::reveal;
+use crate::save_as;
 use crate::schema::mutation_request::StartedKind;
 use crate::schema::process_reply::{
     ActivityState, ExitDeadline, FileFactsReplyFactsItem as FactItem, OutputStream,
@@ -85,7 +87,7 @@ const CANDIDATE_PREFIX: &str = "arbareto-candidate-";
 const INACTIVE_OPERATIONS: usize = 256;
 /// The wait for a process handle after the shell closes its Job.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
-// ponytail: a silent child costs one pipe peek per stream every 10 ms. Blocking reads with CancelSynchronousIo remove it if T167 measures the wakeups.
+/// The retry period of `CancelSynchronousIo`. A cancel before the thread enters its I/O is lost.
 const POLL: Duration = Duration::from_millis(10);
 
 const INVALID: Code = Code::InvalidRequest;
@@ -167,6 +169,35 @@ pub type TerminalStart = Box<dyn Fn(&putty::Terminal) -> Result<(), SpawnError> 
 
 /// Shows one path in Explorer. False when the shell cannot show it. Without it, `reveal::show` runs. Tests inject it.
 pub type RevealShow = Box<dyn Fn(&Path) -> bool + Send + Sync>;
+
+/// Feature 013 contract Δ4 `shellOpen`: the end of one launch after the walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launched {
+    Opened,
+    Canceled,
+    Dangerous,
+    NoEditVerb,
+    /// The HRESULT of the failed call.
+    Failed(u32),
+}
+
+/// Feature 013 plan.md D5: opens one walked file with its Windows program. The WP4a `open_file.rs` gives it.
+/// Without it, `shellOpen` gets `PROCESS_OWNERSHIP_FAILED` before the walk. Tests inject it.
+pub type ShellLaunch = Box<dyn Fn(&Path, frame::ShellOpenVerb) -> Launched + Send + Sync>;
+
+/// Feature 013 plan.md D6: the folder below the launch directory that holds the revision copies of each session.
+const REVISIONS: &str = "revisions";
+
+/// Feature 013 data-model §5: the named mutex that a running session holds.
+fn revisions_mutex(session_id: &str) -> String {
+    format!("Local\\Arbareto-revisions-{session_id}")
+}
+
+/// Feature 013 data-model §5: the revisions folder of the running service session. The drop of `_hold` ends the mutex hold.
+struct Session {
+    root: PathBuf,
+    _hold: mpsc::Sender<()>,
+}
 
 /// The main window handle for the Recycle Bin `SetOwnerWindow` (feature 005 plan.md D7). `None` before the window exists.
 pub type OwnerWindow = Box<dyn Fn() -> Option<isize> + Send + Sync>;
@@ -366,6 +397,32 @@ struct State {
     clones: HashMap<String, Vec<String>>,
     /// Feature 005 contract Δ6: the shadow folder of each preview operation, by `shadowId`. The folder goes when the operation ends.
     shadows: HashMap<String, Shadow>,
+    /// Feature 013 contract Δ4: the steps of each Save as action, by `operationId`, from `saveOpen` to `saveClose`.
+    /// A `closeJob` or a service exit drops the sender, and the worker then removes what the action created.
+    saves: HashMap<String, SaveAction>,
+}
+
+/// Feature 013 contract Δ4: the frame side of one Save as action.
+struct SaveAction {
+    steps: mpsc::Sender<SaveStep>,
+    /// The `callId` of `saveOpen`. A `cancel` of it sets `stop`.
+    open_call: String,
+    /// Contract §6 "Walks": `cancel` and `closeJob` stop the layout walk of `saveOpen`, and no `saveOpen` reply follows.
+    stop: Arc<AtomicBool>,
+}
+
+/// Feature 013 contract Δ4: one `saveWrite` or `saveClose` frame for the worker of its action.
+enum SaveStep {
+    Write {
+        call_id: String,
+        item: usize,
+        data: Vec<u8>,
+        end: bool,
+    },
+    Close {
+        call_id: String,
+        done: bool,
+    },
 }
 
 /// Feature 005 contract Δ6: one shadow folder bound to a preview operation.
@@ -455,6 +512,11 @@ struct Drain {
     budget: [Option<u64>; 2],
     /// The stream forwarded its budget or reached end-of-file.
     done: [bool; 2],
+    /// The reader released the lock for `wait_for_data`. It does no other I/O until it takes the lock again.
+    /// A pipe peek waits while a read of that pipe is pending, so only the reader peeks a waiting stream.
+    waiting: [bool; 2],
+    /// The process handle signaled. A stream without a budget then takes the bytes of its next peek.
+    exited: bool,
     /// A WSL run read its first stdout byte, and that byte was the start byte.
     first: Option<bool>,
 }
@@ -482,6 +544,9 @@ pub struct ProcessRequests {
     /// Test hook: the thread that reads each stream of each call.
     #[cfg(test)]
     readers: Mutex<Vec<(String, usize, std::thread::ThreadId)>>,
+    /// Test hook: one entry for each wait of a stream reader on its empty pipe.
+    #[cfg(test)]
+    empty_waits: Mutex<Vec<(String, usize)>>,
     /// The stop of each WSL identity probe outside a walk. A service exit sets it and makes a new one.
     session_stop: Mutex<Option<Arc<WalkStop>>>,
     /// Without it, a `register` with `confirm: true` gets `declined`.
@@ -500,6 +565,9 @@ pub struct ProcessRequests {
     reveal_show: OnceLock<RevealShow>,
     /// Feature 005 plan.md D7: the main window handle for the Recycle Bin. Without it, the operation gets no owner window.
     owner_window: OnceLock<OwnerWindow>,
+    shell_launch: OnceLock<ShellLaunch>,
+    /// Feature 013: set while this shell holds the mutex of the service session. Without it, `shellOpen` has no revisions root.
+    session: Mutex<Option<Session>>,
 }
 
 impl ProcessRequests {
@@ -524,6 +592,8 @@ impl ProcessRequests {
             unsent_walk_events: AtomicUsize::new(0),
             #[cfg(test)]
             readers: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            empty_waits: Mutex::new(Vec::new()),
             session_stop: Mutex::new(WalkStop::new().map(Arc::new)),
             git_confirmation: OnceLock::new(),
             startup_git: OnceLock::new(),
@@ -536,7 +606,61 @@ impl ProcessRequests {
             terminal_start: OnceLock::new(),
             reveal_show: OnceLock::new(),
             owner_window: OnceLock::new(),
+            shell_launch: OnceLock::new(),
+            session: Mutex::new(None),
         })
+    }
+
+    pub fn set_shell_launch(&self, launch: ShellLaunch) {
+        let _ = self.shell_launch.set(launch);
+    }
+
+    /// Feature 013 data-model §5: holds the named mutex of the session that the handshake gave, until the next service exit.
+    /// A failed take sets no revisions root, so `shellOpen` refuses a revision copy that a later start could remove.
+    pub fn set_session(&self, session_id: &str) {
+        if !is_identifier(session_id) {
+            return;
+        }
+        let name = revisions_mutex(session_id);
+        let (taken, taken_reply) = mpsc::channel();
+        let (hold, held) = mpsc::channel::<()>();
+        // A Windows mutex belongs to the thread that takes it. This thread holds it until `hold` drops, and runs no cleanup.
+        let holder = std::thread::Builder::new().spawn(move || {
+            let handle = crate::settings::take_mutex(&name).ok().flatten();
+            let _ = taken.send(handle.is_some());
+            if let Some(handle) = handle {
+                let _ = held.recv();
+                crate::settings::release_mutex(handle);
+            }
+        });
+        if holder.is_ok() && taken_reply.recv() == Ok(true) {
+            *lock(&self.session) = Some(Session {
+                root: self
+                    .config
+                    .launch_directory
+                    .join(REVISIONS)
+                    .join(session_id),
+                _hold: hold,
+            });
+        }
+    }
+
+    /// Feature 013 contract Δ4: at shell start, removes `<launch>/revisions/<sessionId>` for each session whose mutex this
+    /// thread can take. A running session holds its mutex on its own thread, so its folder stays. A failed take keeps it too.
+    pub fn remove_ended_revisions(&self) {
+        let Ok(entries) = std::fs::read_dir(self.config.launch_directory.join(REVISIONS)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(id) = name.to_str().filter(|id| is_identifier(id)) else {
+                continue;
+            };
+            if let Ok(Some(handle)) = crate::settings::take_mutex(&revisions_mutex(id)) {
+                shadow::remove(&entry.path());
+                crate::settings::release_mutex(handle);
+            }
+        }
     }
 
     /// Feature 005 plan.md D7: binds the main window handle for the Recycle Bin operation.
@@ -739,11 +863,15 @@ impl ProcessRequests {
         self.state().confirmed.remove(git_id)
     }
 
-    /// Handles one `process` frame body. It never waits on a child pipe.
+    #[cfg(test)]
     pub fn handle(&self, body: &str) {
-        let Some(frame) = decode_strict(body) else {
-            return;
-        };
+        if let Some(frame) = decode_strict(body) {
+            self.handle_frame(&frame);
+        }
+    }
+
+    /// Handles the strict decode of one `process` frame body. It never waits on a child pipe.
+    pub fn handle_frame(&self, frame: &Value) {
         let Some(request) = frame.get("process").filter(|request| request.is_object()) else {
             return;
         };
@@ -812,6 +940,8 @@ impl ProcessRequests {
             .collect();
         *state = State::default();
         drop(state);
+        // Feature 013 data-model §5: the session ended, so its hold ends.
+        lock(&self.session).take();
         self.remove_shadows(shadows);
     }
 
@@ -846,6 +976,15 @@ impl ProcessRequests {
             .iter()
             .find(|(call, s, _)| call == call_id && *s == stream)
             .map(|(_, _, thread)| *thread)
+    }
+
+    /// Test hook: the waits of the reader of `stream` of the call on its empty pipe.
+    #[cfg(test)]
+    pub fn empty_waits(&self, call_id: &str, stream: usize) -> usize {
+        lock(&self.empty_waits)
+            .iter()
+            .filter(|(call, s)| call == call_id && *s == stream)
+            .count()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -952,6 +1091,12 @@ impl ProcessRequests {
             Some("tempRemove") => self.temp_remove(&typed(request).ok_or(INVALID)?, call()?),
             // 001 contract §6 "Index publication" (T424).
             Some("indexPublish") => self.index_publish(&typed(request).ok_or(INVALID)?, call()?),
+            // Feature 013 contract Δ4.
+            Some("shellOpen") => self.shell_open(&typed(request).ok_or(INVALID)?, call()?),
+            Some("fileMove") => self.file_move(&typed(request).ok_or(INVALID)?, call()?),
+            Some("saveOpen") => self.save_open(&typed(request).ok_or(INVALID)?, call()?),
+            Some("saveWrite") => self.save_write(&typed(request).ok_or(INVALID)?, call()?),
+            Some("saveClose") => self.save_close(&typed(request).ok_or(INVALID)?, call()?),
             _ => Err(INVALID),
         }
     }
@@ -1136,7 +1281,7 @@ impl ProcessRequests {
                         Some(key) => {
                             let base = &me.config.base_environment;
                             match putty::start_pageant(&plink, &key, base, putty::PAGEANT_READY) {
-                                Ok(()) => reply::pageant(&call, PageantResultResult::Ready),
+                                Ok(_) => reply::pageant(&call, PageantResultResult::Ready),
                                 Err(failed) => reply::pageant_failed(&call, &failed),
                             }
                         }
@@ -1237,46 +1382,73 @@ impl ProcessRequests {
         let call = call_id.to_string();
         let components = names.len();
         // A link counts only as the entry itself, because each folder on the way opened without a reparse point.
-        let shown = {
-            let me = Arc::clone(&me);
-            move |fact: Option<&FactItem>| -> Finish {
-                let inside = match fact {
-                    Some(FactItem::File { .. } | FactItem::Directory { .. }) => true,
-                    Some(FactItem::Link { component, .. }) => {
-                        usize::try_from(*component) == Ok(components)
-                    }
-                    _ => false,
-                };
-                // Feature 005 contract Δ6 (D5): a walk that finds no entry replies `absent`, not `refused`.
-                let absent = matches!(fact, Some(FactItem::Absent) | None);
-                Box::new(move || {
-                    Some(if inside && me.show(&path) {
-                        reply::reveal(&call)
-                    } else if absent {
-                        reply::reveal_absent(&call)
-                    } else {
-                        reply::refused(&call, UNKNOWN)
-                    })
+        let shown = move |fact: Option<&FactItem>| -> Finish {
+            let inside = match fact {
+                Some(FactItem::File { .. } | FactItem::Directory { .. }) => true,
+                Some(FactItem::Link { component, .. }) => {
+                    usize::try_from(*component) == Ok(components)
+                }
+                _ => false,
+            };
+            // Feature 005 contract Δ6 (D5): a walk that finds no entry replies `absent`, not `refused`.
+            let absent = matches!(fact, Some(FactItem::Absent) | None);
+            Box::new(move || {
+                Some(if inside && me.show(&path) {
+                    reply::reveal(&call)
+                } else if absent {
+                    reply::reveal_absent(&call)
+                } else {
+                    reply::refused(&call, UNKNOWN)
                 })
-            }
+            })
         };
+        let reply = Reply::Walk(reveal_deadline);
+        self.walk_entry(
+            &mut state,
+            reply,
+            call_id,
+            operation_id,
+            read_at,
+            root,
+            names,
+            installation,
+            shown,
+        )
+    }
+
+    /// The walk of `reveal` and `shellOpen`: the fact of one entry below `root`, then `finish` of that fact.
+    /// A Windows root walks without a reparse point. A WSL root walks through the distro.
+    #[allow(clippy::too_many_arguments)]
+    fn walk_entry(
+        &self,
+        state: &mut State,
+        reply: Reply,
+        call_id: &str,
+        operation_id: &str,
+        read_at: Instant,
+        root: PathBuf,
+        names: Vec<String>,
+        installation: Option<wsl::Installation>,
+        finish: impl FnOnce(Option<&FactItem>) -> Finish + Send + 'static,
+    ) -> Result<(), Code> {
         let Some(installation) = installation else {
             return self.spawn_walk(
-                &mut state,
-                Reply::Walk(reveal_deadline),
+                state,
+                reply,
                 call_id,
                 operation_id,
                 read_at,
                 move |stop| {
                     let facts =
                         file_facts::walk([&root, &root, &root], false, &[(0, names)], &stop.flag);
-                    shown(facts.first())
+                    finish(facts.first())
                 },
                 || {},
             );
         };
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
         let linux = wsl::linux_path(&root, &installation.distro).ok_or(UNKNOWN)?;
-        let unit = wsl::unit_name(operation_id, Self::next_unit(&mut state, operation_id))?;
+        let unit = wsl::unit_name(operation_id, Self::next_unit(state, operation_id))?;
         let entries = [wsl::FactEntry {
             root: 0,
             path: names,
@@ -1295,8 +1467,8 @@ impl ProcessRequests {
         self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
         let (operation, deadline) = (operation_id.to_string(), self.walk_bound());
         self.spawn_walk(
-            &mut state,
-            Reply::Walk(reveal_deadline),
+            state,
+            reply,
             call_id,
             operation_id,
             read_at,
@@ -1315,10 +1487,470 @@ impl ProcessRequests {
                     file_facts::Read::default(),
                     None,
                 );
-                shown(facts.first())
+                finish(facts.first())
             },
             || {},
         )
+    }
+
+    /// Feature 013 contract Δ4 `shellOpen`: opens a file that the reveal walk finds below its root (plan.md D5, data-model §4).
+    /// The root is the worktree root of `repositoryId`, else the revisions folder of this session.
+    /// The launch runs in the finish, so a dialog never meets the walk deadline. Field and state refusals come before any walk.
+    fn shell_open(&self, request: &frame::ShellOpen, call_id: &str) -> Result<(), Code> {
+        let read_at = Instant::now();
+        let operation_id = request.operation_id.as_str();
+        let path = native_path(&request.path)?;
+        let verb = request.verb;
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if self.shell_launch.get().is_none() {
+            return Err(OWNERSHIP);
+        }
+        let (root, installation) = match &request.repository_id {
+            Some(id) => {
+                let repository = state.repositories.get(id.as_str()).ok_or(UNKNOWN)?;
+                let root = repository.worktree_root.clone();
+                match state
+                    .gits
+                    .get(&repository.git_installation_id)
+                    .ok_or(UNKNOWN)?
+                {
+                    Git::Windows { .. } if file_facts::is_wsl_path(&root) => return Err(UNKNOWN),
+                    Git::Windows { .. } => (root, None),
+                    Git::Wsl(installation) => (root, Some(installation.clone())),
+                }
+            }
+            None => (
+                lock(&self.session)
+                    .as_ref()
+                    .map(|session| session.root.clone())
+                    .ok_or(UNKNOWN)?,
+                None,
+            ),
+        };
+        let names = file_facts::below(&root, &path).ok_or(UNKNOWN)?;
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let call = call_id.to_string();
+        let components = names.len();
+        // Spec FR-026: a link at a folder component and any other non-file fact on the way refuse `path`.
+        let opened = move |fact: Option<&FactItem>| -> Finish {
+            use schema::process_reply::ShellOpenRefusedReason as R;
+            let refusal = match fact {
+                Some(FactItem::File { .. }) => None,
+                None | Some(FactItem::Absent) => {
+                    return Box::new(move || Some(reply::shell_open_absent(&call)));
+                }
+                Some(FactItem::Error { .. }) => {
+                    return Box::new(move || Some(reply::refused(&call, UNKNOWN)));
+                }
+                Some(FactItem::Link { component, .. })
+                    if usize::try_from(*component) == Ok(components) =>
+                {
+                    Some(R::Link)
+                }
+                Some(FactItem::Directory { .. }) => Some(R::Folder),
+                Some(FactItem::Link { .. } | FactItem::Other) => Some(R::Path),
+            };
+            Box::new(move || {
+                Some(match (refusal, me.shell_launch.get()) {
+                    (Some(reason), _) => reply::shell_open_refused(&call, reason),
+                    (None, Some(launch)) => reply::shell_open(&call, launch(&path, verb)),
+                    (None, None) => reply::refused(&call, OWNERSHIP),
+                })
+            })
+        };
+        let reply = Reply::Frame("process", file_tool_deadline);
+        self.walk_entry(
+            &mut state,
+            reply,
+            call_id,
+            operation_id,
+            read_at,
+            root,
+            names,
+            installation,
+            opened,
+        )
+    }
+
+    /// Feature 013 contract Δ4 `fileMove`, under a `started` `rename-file` marker. Both paths lie below the worktree root
+    /// and outside the Git directory. A Windows Git outside WSL runs the check in the walk and the rename without replace
+    /// in the finish, so a deadline or a service exit moves nothing (plan.md D8). A WSL Git runs the move script (D13).
+    fn file_move(&self, request: &frame::FileMove, call_id: &str) -> Result<(), Code> {
+        let read_at = Instant::now();
+        let operation_id = request.operation_id.as_str();
+        let (from, to) = (native_path(&request.from)?, native_path(&request.to)?);
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if !matches!(state.started.get(operation_id), Some(Mutation::RenameFile)) {
+            return Err(INVALID);
+        }
+        let repository = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let root = repository.worktree_root.clone();
+        let git = [
+            repository.git_directory.clone(),
+            repository.common_directory.clone(),
+        ];
+        let installation = match state
+            .gits
+            .get(&repository.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Windows { .. }
+                if ![&root, &git[0], &git[1]]
+                    .iter()
+                    .any(|r| file_facts::is_wsl_path(r)) =>
+            {
+                None
+            }
+            Git::Wsl(installation) => Some(installation.clone()),
+            Git::Windows { .. } => return Err(INVALID),
+        };
+        // The twin rule (`tests/git/bun-runner.ts` `insideGit`): a first name `.git` in any ASCII letter case.
+        // It mirrors the `.git` component rule of Git `verify_path` (`verify_dotfile`, read-cache.c) for the first name.
+        // The identity guard of `check_move` and of the move script covers the other names of the Git folder.
+        let below = |path: &Path| {
+            file_facts::below(&root, path).filter(|names| !names[0].eq_ignore_ascii_case(".git"))
+        };
+        let (Some(from), Some(to)) = (below(&from), below(&to)) else {
+            return Err(INVALID);
+        };
+        let call = call_id.to_string();
+        if let Some(installation) = installation {
+            // Plan.md D13: the distro identity of the review and the bound size, in the distro of this Git.
+            let bound = match (&request.identity, request.size) {
+                (
+                    frame::FileMoveIdentity::WslIdentity {
+                        distro_guid, inode, ..
+                    },
+                    Some(size),
+                ) if distro_guid.to_string() == installation.guid => {
+                    // typify drops the `Count` minimum.
+                    (inode.to_string(), u64::try_from(size).map_err(|_| INVALID)?)
+                }
+                _ => return Err(INVALID),
+            };
+            let linux: [String; 3] = [&root, &git[0], &git[1]]
+                .map(|path| wsl::linux_path(path, &installation.distro).unwrap_or_default());
+            if linux.iter().any(String::is_empty) {
+                return Err(INVALID);
+            }
+            let unit = wsl::unit_name(operation_id, Self::next_unit(&mut state, operation_id))?;
+            let command = wsl::move_command(
+                &installation,
+                &unit,
+                &linux,
+                &from,
+                &to,
+                (&bound.0, bound.1),
+                &self.config.base_environment,
+            );
+            command_line(&command.program, &command.arguments).map_err(|_| INVALID)?;
+            self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
+            let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+            let (operation, deadline) = (operation_id.to_string(), self.walk_bound());
+            // The script links and unlinks inside the walk, so a stop can leave both names. A fresh read decides.
+            return self.spawn_walk(
+                &mut state,
+                Reply::Frame("process", file_tool_deadline),
+                call_id,
+                operation_id,
+                read_at,
+                move |stop| {
+                    let host = me.wsl_host(&operation);
+                    let ended =
+                        host.run_walk(&command, wsl::MOVE_OUTPUT_BYTES + 2, deadline, stop.event.0);
+                    reply_with(reply::file_move_wsl(&call, wsl::move_reply(ended.output)))
+                },
+                || {},
+            );
+        }
+        let identity = match (&request.identity, request.size) {
+            (
+                frame::FileMoveIdentity::FileIdentity {
+                    file_id,
+                    volume_serial,
+                },
+                None,
+            ) => (volume_serial.to_string(), file_id.to_string()),
+            _ => return Err(INVALID),
+        };
+        self.spawn_walk(
+            &mut state,
+            Reply::Frame("process", file_tool_deadline),
+            call_id,
+            operation_id,
+            read_at,
+            move |stop| {
+                let checked = file_replace::check_move(
+                    &root,
+                    &[&git[0], &git[1]],
+                    &from,
+                    &to,
+                    (&identity.0, &identity.1),
+                    &stop.flag,
+                );
+                Box::new(move || {
+                    let result =
+                        checked.map_or_else(|result| result, file_replace::MoveChecked::rename);
+                    Some(reply::file_move(&call, result))
+                })
+            },
+            || {},
+        )
+    }
+
+    /// Feature 013 contract Δ4 `saveOpen`: one Save as action per operation. A worker thread owns the kept folder handle
+    /// and handles the later frames in order, so no file system call runs on the frame reader.
+    fn save_open(&self, request: &frame::SaveOpen, call_id: &str) -> Result<(), Code> {
+        let operation_id = request.operation_id.as_str();
+        let mut state = self.state();
+        check_active(&state, operation_id)?;
+        if state.saves.contains_key(operation_id) {
+            return Err(INVALID);
+        }
+        let registered = state
+            .repositories
+            .get(request.repository_id.as_str())
+            .ok_or(UNKNOWN)?;
+        let paths = &request.repository;
+        let repository = [
+            native_path(&paths.worktree_root)?,
+            native_path(&paths.git_directory)?,
+            native_path(&paths.common_directory)?,
+        ];
+        // The service names the folders of the registered repository only.
+        if repository
+            != [
+                registered.worktree_root.clone(),
+                registered.git_directory.clone(),
+                registered.common_directory.clone(),
+            ]
+        {
+            return Err(INVALID);
+        }
+        // Plan.md D13: a WSL repository takes the distro rule with its three Linux roots.
+        let wsl = match state
+            .gits
+            .get(&registered.git_installation_id)
+            .ok_or(UNKNOWN)?
+        {
+            Git::Wsl(installation) => {
+                let roots = repository
+                    .clone()
+                    .map(|path| wsl::linux_path(&path, &installation.distro).unwrap_or_default());
+                if roots.iter().any(String::is_empty) {
+                    return Err(INVALID);
+                }
+                Some((installation.clone(), roots))
+            }
+            Git::Windows { .. } => None,
+        };
+        let (folder, place) = match (&request.target, &request.folder) {
+            (Some(target), None) if request.items.is_empty() => {
+                let target = native_path(target)?;
+                let name = target
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or(INVALID)?;
+                let place = save_as::Place::One(name.to_string());
+                (target.parent().ok_or(INVALID)?.to_path_buf(), place)
+            }
+            // Contract Δ4: 2 to `SAVE_FILES_PER_ACTION` items of at least one name. typify drops both bounds.
+            (None, Some(folder))
+                if (2..=save_as::SAVE_FILES_PER_ACTION).contains(&request.items.len())
+                    && request.items.iter().all(|item| !item.is_empty()) =>
+            {
+                let items = request
+                    .items
+                    .iter()
+                    .map(|item| item.iter().map(|name| name.to_string()).collect())
+                    .collect();
+                (native_path(folder)?, save_as::Place::Many(items))
+            }
+            _ => return Err(INVALID),
+        };
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        if wsl.is_some() {
+            self.jobs.open(operation_id).map_err(|_| OWNERSHIP)?;
+        }
+        let (steps, received) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        state.saves.insert(
+            operation_id.to_string(),
+            SaveAction {
+                steps,
+                open_call: call_id.to_string(),
+                stop: Arc::clone(&stop),
+            },
+        );
+        drop(state);
+        let (generation, call, operation) = (
+            self.current(),
+            call_id.to_string(),
+            operation_id.to_string(),
+        );
+        std::thread::spawn(move || {
+            let wsl = wsl
+                .as_ref()
+                .map(|(installation, roots)| (installation, roots));
+            me.save_worker(
+                generation,
+                &call,
+                &operation,
+                &folder,
+                place,
+                &repository,
+                wsl,
+                &received,
+                &stop,
+            );
+        });
+        Ok(())
+    }
+
+    /// Plan.md D13: the distro check of one Linux path on the share, in two units of the operation.
+    fn wsl_save_check(
+        &self,
+        installation: &wsl::Installation,
+        operation_id: &str,
+        roots: &[String; 3],
+        linux: &str,
+    ) -> Result<(), save_as::Refusal> {
+        let units = [(); 2].map(|()| Self::next_unit(&mut self.state(), operation_id));
+        let host = self.wsl_host(operation_id);
+        let base = &self.config.base_environment;
+        match wsl::save_check(
+            &*host,
+            installation,
+            operation_id,
+            units,
+            roots,
+            linux,
+            base,
+        ) {
+            Some(false) => Ok(()),
+            Some(true) => Err(save_as::Refusal::InRepository),
+            None => Err(save_as::Refusal::Unreadable),
+        }
+    }
+
+    /// Replies to `saveOpen`, then to each step until `saveClose`. A closed channel is a `closeJob` or a service exit:
+    /// the drop of the action then removes every file and folder that it created.
+    /// `wsl`: the Git and the three Linux roots of a WSL repository (plan.md D13).
+    #[allow(clippy::too_many_arguments)]
+    fn save_worker(
+        &self,
+        generation: u64,
+        call_id: &str,
+        operation_id: &str,
+        folder: &Path,
+        place: save_as::Place,
+        repository: &[PathBuf; 3],
+        wsl: Option<(&wsl::Installation, &[String; 3])>,
+        steps: &mpsc::Receiver<SaveStep>,
+        stop: &AtomicBool,
+    ) {
+        // The action keeps the rule until `saveClose`, because each write checks the folders that it opens.
+        let check;
+        let rule: Option<(&str, &dyn Fn(&str) -> Result<(), save_as::Refusal>)> = match wsl {
+            Some((installation, roots)) => {
+                check = |linux: &str| self.wsl_save_check(installation, operation_id, roots, linux);
+                Some((installation.distro.as_str(), &check))
+            }
+            None => None,
+        };
+        let opened = save_as::Save::open_for(folder, place, repository, rule, stop);
+        let mut save = None;
+        if !stop.load(Ordering::SeqCst) {
+            self.send(
+                generation,
+                reply::save_open(call_id, opened.as_ref().map(|_| ())),
+            );
+            save = opened.ok();
+        }
+        // The files and folders that a `limit` or an `error` reply removed, for the `saveClose` count.
+        let mut removed = 0;
+        while let Ok(step) = steps.recv() {
+            match step {
+                SaveStep::Write {
+                    call_id,
+                    item,
+                    data,
+                    end,
+                } => {
+                    let written = save
+                        .as_mut()
+                        .map_or(Err(save_as::WriteEnd::Invalid), |active| {
+                            active.write(item, &data, end)
+                        });
+                    if matches!(
+                        written,
+                        Err(save_as::WriteEnd::Limit
+                            | save_as::WriteEnd::Error(_)
+                            | save_as::WriteEnd::Refused(_))
+                    ) && let Some(mut ended) = save.take()
+                    {
+                        removed = ended.remove();
+                    }
+                    self.send(generation, reply::save_write(&call_id, written));
+                }
+                SaveStep::Close { call_id, done } => {
+                    let (saved, count) = save
+                        .take()
+                        .map_or((false, removed), |active| active.close(done));
+                    self.send(generation, reply::save_close(&call_id, saved, count));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Feature 013 contract Δ4 `saveWrite`: the shell, not the schema, bounds `data`, so the decode has no bound here.
+    fn save_write(&self, request: &frame::SaveWrite, call_id: &str) -> Result<(), Code> {
+        let data = STANDARD
+            .decode(request.data.as_str())
+            .map_err(|_| INVALID)?;
+        // The schema permits an empty `data` only in an `end` frame.
+        if data.is_empty() && !request.end {
+            return Err(INVALID);
+        }
+        let item = usize::try_from(request.item).map_err(|_| INVALID)?;
+        let state = self.state();
+        check_active(&state, request.operation_id.as_str())?;
+        let action = state
+            .saves
+            .get(request.operation_id.as_str())
+            .ok_or(INVALID)?;
+        action
+            .steps
+            .send(SaveStep::Write {
+                call_id: call_id.to_string(),
+                item,
+                data,
+                end: request.end,
+            })
+            .map_err(|_| INVALID)
+    }
+
+    /// Feature 013 contract Δ4 `saveClose`: the last frame of the action.
+    fn save_close(&self, request: &frame::SaveClose, call_id: &str) -> Result<(), Code> {
+        let mut state = self.state();
+        check_active(&state, request.operation_id.as_str())?;
+        let action = state
+            .saves
+            .remove(request.operation_id.as_str())
+            .ok_or(INVALID)?;
+        action
+            .steps
+            .send(SaveStep::Close {
+                call_id: call_id.to_string(),
+                done: matches!(request.end, frame::SaveCloseEnd::Done),
+            })
+            .map_err(|_| INVALID)
     }
 
     fn show(&self, path: &Path) -> bool {
@@ -2275,6 +2907,8 @@ impl ProcessRequests {
         }
         let scripted = script.is_some();
         let mutation = matches!(policy, EnvironmentPolicy::Mutation);
+        // Feature 013 spec FR-019: the close prompt counts the `git difftool` processes from start to exit.
+        let difftool = matches!(policy, EnvironmentPolicy::Difftool);
         // Contract §12: `network` serves only the update processes of the `updateSubmodules` mutation.
         // Feature 003 contract Δ3: `remote` and `integrate` serve only the steps of the `sync` mutation.
         // Feature 004 contract Δ6: `integrate` and `mergetool` also serve the steps of `runWorkbench` and `applyFiles`.
@@ -2297,6 +2931,7 @@ impl ProcessRequests {
                     | EnvironmentPolicy::Remote
                     | EnvironmentPolicy::Integrate
                     | EnvironmentPolicy::Mergetool
+                    | EnvironmentPolicy::Difftool
             ),
             Kind::Clone => matches!(policy, EnvironmentPolicy::Remote),
             Kind::GlobalConfig => {
@@ -2336,8 +2971,12 @@ impl ProcessRequests {
             (None, Some(total)) if total <= STREAMED_INPUT_BYTES => RunInput::Streamed(total),
             _ => return Err(INVALID),
         };
-        // Feature 004 contract Δ6: a `mergetool` child gets a closed stdin pipe.
-        if policy == EnvironmentPolicy::Mergetool && !matches!(input, RunInput::Closed) {
+        // Feature 004 contract Δ6: a `mergetool` child gets a closed stdin pipe. Feature 013 plan.md D3: a `difftool` child too.
+        if matches!(
+            policy,
+            EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool
+        ) && !matches!(input, RunInput::Closed)
+        {
             return Err(INVALID);
         }
         let index_file = match (transaction, index_file) {
@@ -2593,6 +3232,9 @@ impl ProcessRequests {
                     if let Some(entry) = me.state().calls.get_mut(&call) {
                         entry.process = Some(Arc::clone(&process));
                     }
+                    if let (true, Some(running)) = (difftool, me.running.get()) {
+                        running.tool_started(&call);
+                    }
                     let exited = Arc::new(Mutex::new(false));
                     if let (Some(declared), Some(stdin)) = (declared, stdin) {
                         Arc::clone(&me).write_input(
@@ -2623,12 +3265,12 @@ impl ProcessRequests {
                         wsl,
                         clone,
                     });
-                    for stream in 0..2 {
+                    let readers = [0, 1].map(|stream| {
                         let (me, run) = (Arc::clone(&me), Arc::clone(&run));
-                        std::thread::spawn(move || me.read_stream(&run, stream));
-                    }
+                        std::thread::spawn(move || me.read_stream(&run, stream))
+                    });
                     let wait = (limits.wait, limits.expiry);
-                    std::thread::spawn(move || me.watch(&run, (process, pid), wait));
+                    std::thread::spawn(move || me.watch(&run, (process, pid), wait, readers));
                     None
                 })
             },
@@ -2986,6 +3628,9 @@ impl ProcessRequests {
         }
         if let Some(walk) = state.walks.get(call_id).filter(|walk| walk.stoppable) {
             let _ = walk.events.send(WalkEvent::Stop);
+        }
+        if let Some(save) = state.saves.values().find(|save| save.open_call == call_id) {
+            save.stop.store(true, Ordering::SeqCst);
         }
         Ok(())
     }
@@ -3662,6 +4307,7 @@ impl ProcessRequests {
             EnvironmentPolicy::Remote => wsl::Mode::Remote,
             EnvironmentPolicy::Integrate => wsl::Mode::Integrate,
             EnvironmentPolicy::Mergetool => wsl::Mode::Mergetool,
+            EnvironmentPolicy::Difftool => wsl::Mode::Difftool,
         };
         let index = index_file
             .map(|file| wsl::linux_path(file, &installation.distro).ok_or(INVALID))
@@ -4350,6 +4996,10 @@ impl ProcessRequests {
             }
         }
         deactivate(&mut state, operation_id);
+        // Feature 013 contract Δ4: the worker of a Save as action removes what it created.
+        if let Some(save) = state.saves.remove(operation_id) {
+            save.stop.store(true, Ordering::SeqCst);
+        }
         // Feature 005 contract Δ6: a preview operation's shadow folder goes when the operation ends.
         let shadows = take_shadows_of(&mut state, operation_id);
         // Feature 003 contract Δ6: the end of a clone operation releases its contexts and its close prompt name.
@@ -4382,6 +5032,7 @@ impl ProcessRequests {
     }
 
     /// Reads one pipe. Every read runs under the drain lock, so the completion signal sees an exact pipe count.
+    /// An empty pipe blocks the reader in `wait_for_data` outside the lock.
     fn read_stream(&self, run: &Run, stream: usize) {
         #[cfg(test)]
         lock(&self.readers).push((run.call_id.clone(), stream, std::thread::current().id()));
@@ -4391,17 +5042,22 @@ impl ProcessRequests {
         let mut queued = 0;
         let mut drain = lock(&run.state);
         while let Some(available) = peek(pipe) {
+            if drain.exited && drain.budget[stream].is_none() {
+                drain.budget[stream] = Some(available as u64);
+            }
             let limit = match drain.budget[stream] {
                 Some(0) => break,
                 Some(budget) => budget.min(CHUNK_BYTES as u64) as usize,
                 None => CHUNK_BYTES,
             };
             if available == 0 {
-                drain = run
-                    .changed
-                    .wait_timeout(drain, POLL)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .0;
+                #[cfg(test)]
+                lock(&self.empty_waits).push((run.call_id.clone(), stream));
+                drain.waiting[stream] = true;
+                drop(drain);
+                wait_for_data(pipe);
+                drain = lock(&run.state);
+                drain.waiting[stream] = false;
                 continue;
             }
             // The pipe holds `available` bytes, so this read does not block.
@@ -4471,11 +5127,13 @@ impl ProcessRequests {
 
     /// Ends the run at its process handle signal, never at pipe end-of-file (contract §6 "Completion signal").
     /// `limit` is the deadline, or the ceiling of a `network` request. `reason` names it in the exit reply.
+    /// `readers` are the `read_stream` threads of stdout and stderr.
     fn watch(
         &self,
         run: &Run,
         (process, pid): (Arc<Owned>, u32),
         (limit, reason): (Duration, ExitDeadline),
+        readers: [JoinHandle<()>; 2],
     ) {
         let mut expired = None;
         if !wait(process.0, limit) {
@@ -4497,16 +5155,26 @@ impl ProcessRequests {
         drop(process);
 
         let mut drain = lock(&run.state);
+        drain.exited = true;
         for stream in 0..2 {
-            if !drain.done[stream] {
+            if !drain.done[stream] && !drain.waiting[stream] {
                 drain.budget[stream] = Some(peek(&run.pipes[stream]).unwrap_or(0) as u64);
             }
         }
-        run.changed.notify_all();
         while !drain.done.iter().all(|&done| done) {
+            let mut period = Duration::from_secs(1);
+            for (stream, reader) in readers.iter().enumerate() {
+                if drain.waiting[stream] {
+                    // A descendant can hold the empty pipe open, so only the cancel ends that wait.
+                    // SAFETY: `reader` keeps the thread handle open. A thread outside I/O gives `ERROR_NOT_FOUND`.
+                    let _ = unsafe { CancelSynchronousIo(HANDLE(reader.as_raw_handle())) };
+                    // A cancel before the reader enters `ReadFile` is lost, so it repeats.
+                    period = POLL;
+                }
+            }
             drain = run
                 .changed
-                .wait_timeout(drain, Duration::from_secs(1))
+                .wait_timeout(drain, period)
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .0;
         }
@@ -4521,6 +5189,9 @@ impl ProcessRequests {
         }
         // Removing the call drops its input channel, so later `input`, `cancel`, and `stop` frames are dropped.
         self.state().calls.remove(&run.call_id);
+        if let Some(running) = self.running.get() {
+            running.tool_exited(&run.call_id);
+        }
         *lock(&run.exited) = true;
         // Contract §11 "Process launch": a WSL process that ended by itself without the start byte did not start in its scope.
         let reply = if run.wsl && !started && exit_code.is_some() && expired.is_none() {
@@ -4606,6 +5277,21 @@ fn peek(pipe: &File) -> Option<usize> {
     Some(available as usize)
 }
 
+/// Blocks until the pipe holds a byte or reaches end-of-file, or until `CancelSynchronousIo` ends the read.
+/// A zero-byte `ReadFile` on a synchronous pipe takes no byte (libuv `uv_pipe_zero_readfile_thread_proc`).
+fn wait_for_data(pipe: &File) {
+    let (mut byte, mut read) = ([0u8; 1], 0u32);
+    // SAFETY: `pipe` keeps the handle open. The buffer is empty, and `read` is a live local.
+    let _ = unsafe {
+        ReadFile(
+            HANDLE(pipe.as_raw_handle()),
+            Some(&mut byte[..0]),
+            Some(&raw mut read),
+            None,
+        )
+    };
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -4666,11 +5352,13 @@ fn reverting(state: &State, operation_id: &str) -> bool {
 }
 
 /// 001 contract §6 "Index publication": a `started` marker of `applyHunk`, `applyFile`, `applyFiles`, or a revert action.
+/// Feature 013 contract Δ2 adds the actions `rename-file` and `stop-tracking`.
 fn publishing(state: &State, operation_id: &str) -> bool {
     use StartedKind::{ApplyFile, ApplyFiles, ApplyHunk};
     reverting(state, operation_id)
         || state.started.get(operation_id).is_some_and(|mutation| {
-            matches!(mutation.kind(), Some(ApplyHunk | ApplyFile | ApplyFiles))
+            matches!(mutation, Mutation::RenameFile | Mutation::StopTracking)
+                || matches!(mutation.kind(), Some(ApplyHunk | ApplyFile | ApplyFiles))
         })
 }
 
@@ -4780,7 +5468,10 @@ fn run_limits(
             })
         }
         Limits::Ceiling(ceiling)
-            if policy == EnvironmentPolicy::Mergetool && ceiling <= CEILING_MS =>
+            if matches!(
+                policy,
+                EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool
+            ) && ceiling <= CEILING_MS =>
         {
             Ok(RunLimits {
                 wait: Duration::from_millis(ceiling),
@@ -4789,7 +5480,13 @@ fn run_limits(
                 inactivity: None,
             })
         }
-        Limits::Deadline(ms, stall_ms) if !network && policy != EnvironmentPolicy::Mergetool => {
+        Limits::Deadline(ms, stall_ms)
+            if !network
+                && !matches!(
+                    policy,
+                    EnvironmentPolicy::Mergetool | EnvironmentPolicy::Difftool
+                ) =>
+        {
             let cap = match kind {
                 Kind::Bootstrap(_) => BOOTSTRAP_DEADLINE_MS,
                 Kind::Registered if size_rule => u64::MAX,
@@ -4911,6 +5608,12 @@ fn worktree_add_fits(arguments: &[String], path: &str) -> bool {
 
 /// Feature 004 contract Δ3 `revealPath`: an error, the deadline included, gives `UNKNOWN_TARGET`.
 fn reveal_deadline(call_id: &str) -> Value {
+    reply::refused(call_id, UNKNOWN)
+}
+
+/// Feature 013 contract Δ4 gives `shellOpen` and `fileMove` no deadline reply. The walk deadline comes before the launch
+/// or the rename, so nothing opened and nothing moved.
+fn file_tool_deadline(call_id: &str) -> Value {
     reply::refused(call_id, UNKNOWN)
 }
 
@@ -5271,6 +5974,7 @@ pub(crate) mod tests {
     use super::*;
 
     use std::io::{Read, Write};
+    use std::os::windows::io::FromRawHandle;
     use std::path::Path;
     use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -5284,6 +5988,7 @@ pub(crate) mod tests {
     };
     use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
     use windows::Win32::System::Ioctl::FSCTL_REQUEST_BATCH_OPLOCK;
+    use windows::Win32::System::Pipes::CreatePipe;
     use windows::Win32::System::Threading::CreateEventW;
 
     use crate::bootstrap::tests::Hold;
@@ -7180,6 +7885,121 @@ pub(crate) mod tests {
                 .ends_with(&vec![b'o'; 4_194_304]),
             "every byte arrives after the queue drains"
         );
+    }
+
+    /// A silent stdout costs one wait in `wait_for_data`. A reader that polls the pipe waits once per poll period.
+    #[test]
+    fn a_silent_pipe_costs_one_reader_wait_not_one_per_poll_period() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let call = harness.run(&uuid(), &workspace, &["late", "500"]);
+        harness.output_line(&call, "stdout", "PID");
+        let before = harness.requests.empty_waits(&call, 0);
+        assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
+        assert!(
+            String::from_utf8_lossy(&harness.output(&call, "stdout")).contains("LATE"),
+            "the line after the silence arrives"
+        );
+        let silent = harness.requests.empty_waits(&call, 0) - before;
+        // A 10 ms poll waits 30 to 50 times in 500 ms. Load only makes each poll wait longer.
+        assert!(
+            silent <= 3,
+            "{silent} empty-pipe waits in 500 ms of silence"
+        );
+    }
+
+    /// Contract §6 "Completion signal": a descendant that holds an empty pipe never delays the exit reply.
+    #[test]
+    fn a_silent_grandchild_that_holds_both_pipes_never_delays_the_exit_reply() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let result = harness.fixture.path("late-writer.txt");
+        let exit_file = harness.fixture.path("exit.txt");
+        let operation = uuid();
+        let mode = [
+            "pipe-holder",
+            "60000",
+            "0",
+            result.to_str().expect("path"),
+            exit_file.to_str().expect("path"),
+        ];
+        let call = harness.run(&operation, &workspace, &mode);
+        let grandchild = Proc::open(
+            harness
+                .output_line(&call, "stdout", "GRANDCHILD")
+                .parse()
+                .expect("pid"),
+        );
+        let exit = harness
+            .exit(&call, WAIT)
+            .expect("an exit reply while the grandchild holds the pipes")
+            .1;
+        assert_eq!(exit["exitCode"], 0);
+        assert_eq!(exit["activeDescendants"], 1);
+        assert!(
+            !grandchild.exits_within(Duration::ZERO),
+            "the grandchild still holds the pipes"
+        );
+        harness.send(json!({ "type": "closeJob", "operationId": operation }));
+        assert!(harness.settled(), "both readers end at the Job close");
+    }
+
+    /// A pipe pair from `CreatePipe`, as `spawn` creates the output pipes.
+    fn pipe_pair() -> (File, File) {
+        let (mut read, mut write) = (HANDLE::default(), HANDLE::default());
+        unsafe { CreatePipe(&mut read, &mut write, None, 0) }.expect("CreatePipe");
+        unsafe {
+            (
+                File::from_raw_handle(read.0),
+                File::from_raw_handle(write.0),
+            )
+        }
+    }
+
+    #[test]
+    fn a_zero_byte_read_waits_for_a_byte_takes_no_byte_and_ends_at_end_of_file() {
+        let (read, mut write) = pipe_pair();
+        let (sender, woke) = mpsc::channel();
+        let waiter = std::thread::spawn(move || {
+            for _ in 0..2 {
+                wait_for_data(&read);
+                let available = peek(&read);
+                if available == Some(1) {
+                    let _ = (&read).read(&mut [0u8; 1]);
+                }
+                let _ = sender.send(available);
+            }
+        });
+        assert!(
+            woke.recv_timeout(Duration::from_millis(200)).is_err(),
+            "an empty pipe blocks the read"
+        );
+        write.write_all(b"x").expect("write");
+        assert_eq!(
+            woke.recv_timeout(WAIT),
+            Ok(Some(1)),
+            "the byte ends the read and stays in the pipe"
+        );
+        drop(write);
+        assert_eq!(
+            woke.recv_timeout(WAIT),
+            Ok(None),
+            "end-of-file ends the read"
+        );
+        waiter.join().expect("waiter");
+    }
+
+    #[test]
+    fn cancel_synchronous_io_ends_a_zero_byte_read_on_an_open_empty_pipe() {
+        let (read, write) = pipe_pair();
+        let waiter = std::thread::spawn(move || wait_for_data(&read));
+        assert!(
+            !eventually(Duration::from_millis(200), || waiter.is_finished()),
+            "the read waits while the write end stays open"
+        );
+        cancel_io(&waiter);
+        assert!(waiter.is_finished(), "the cancel ended the read");
+        drop(write);
     }
 
     #[test]
@@ -12456,7 +13276,10 @@ pub(crate) mod tests {
             .wait_reply(Duration::from_secs(40), |v| v["callId"] == call.as_str())
             .expect("reply")
             .1;
-        assert_eq!(reply["reason"], "exit", "{reply}");
+        assert_eq!(
+            reply,
+            json!({ "type": "pageant", "callId": call, "result": "failed", "reason": "key-unreadable", "program": "pageant", "path": harness.fixture.path("missing.ppk") })
+        );
     }
 
     #[test]
@@ -13323,6 +14146,31 @@ pub(crate) mod tests {
         assert_eq!(exit["deadline"], "ceiling", "{exit}");
         assert_eq!(exit["exitCode"], Value::Null);
         assert!(at.duration_since(sent) >= Duration::from_millis(1000));
+    }
+
+    /// Feature 013 plan.md D3: `difftool` takes the `mergetool` limits, the ceiling alone, and no deadline or network limits.
+    #[test]
+    fn the_difftool_limits_are_the_ceiling_alone() {
+        let limits = run_limits(
+            Limits::Ceiling(CEILING_MS),
+            Kind::Registered,
+            EnvironmentPolicy::Difftool,
+            false,
+        )
+        .expect("difftool limits");
+        assert_eq!(limits.wait, Duration::from_millis(CEILING_MS));
+        assert_eq!(limits.expiry, ExitDeadline::Ceiling);
+        assert!(limits.stall.is_none(), "no stall notice");
+        assert!(limits.inactivity.is_none(), "no inactivity limit");
+        for limits in [
+            Limits::Ceiling(CEILING_MS + 1),
+            Limits::Network(1000, 1000, STALL_MS as f64),
+            Limits::Deadline(1000, None),
+        ] {
+            assert!(
+                run_limits(limits, Kind::Registered, EnvironmentPolicy::Difftool, false).is_err()
+            );
+        }
     }
 
     /// Feature 004 contract Δ6 and Δ14: `integrate` fits an operation of kind `sync`, `workbench`, or `applyFiles`.
@@ -15809,6 +16657,9 @@ pub(crate) mod tests {
             Mutation::RevertLines,
             Mutation::RevertFiles,
             Mutation::RevertUnstaged,
+            // Feature 013 contract Δ2 (T015 note of T044).
+            Mutation::RenameFile,
+            Mutation::StopTracking,
         ] {
             let (git, lock) = index_and_lock(&workspace);
             let operation = uuid();
@@ -15858,6 +16709,8 @@ pub(crate) mod tests {
             Mutation::DeleteFiles,
             Mutation::Reset,
             Mutation::Switch,
+            // Feature 013: a workbench action that publishes no index.
+            Mutation::MergeTool,
         ] {
             let operation = uuid();
             harness.started_as(&operation, mutation, &workspace);
@@ -16490,5 +17343,1125 @@ pub(crate) mod tests {
             std::fs::read(shadow.join("keep.txt")).expect("checked out"),
             b"probe\n"
         );
+    }
+
+    // ---- Feature 013 T044: `shellOpen`, `fileMove`, the `difftool` policy, and the revisions cleanup (contract Δ4) ----
+
+    type Launches = Arc<Mutex<Vec<(PathBuf, frame::ShellOpenVerb)>>>;
+
+    /// Records each launch and answers the value of `answer` at that time.
+    fn record_launches(harness: &Harness, answer: &Arc<Mutex<Launched>>) -> Launches {
+        let launches: Launches = Arc::default();
+        let (record, answer) = (Arc::clone(&launches), Arc::clone(answer));
+        harness
+            .requests
+            .set_shell_launch(Box::new(move |path: &Path, verb| {
+                record
+                    .lock()
+                    .expect("launches")
+                    .push((path.to_path_buf(), verb));
+                *answer.lock().expect("answer")
+            }));
+        launches
+    }
+
+    fn shell_open_body(call: &str, repository: Option<&str>, path: &Path, verb: &str) -> Value {
+        let mut body = json!({ "type": "shellOpen", "callId": call, "operationId": uuid(), "path": path, "verb": verb });
+        if let Some(repository) = repository {
+            body["repositoryId"] = json!(repository);
+        }
+        body
+    }
+
+    fn shell_open_reply(call: &str, fields: Value) -> Value {
+        let mut reply = json!({ "type": "shellOpen", "callId": call });
+        reply
+            .as_object_mut()
+            .expect("object")
+            .extend(fields.as_object().expect("fields").clone());
+        reply
+    }
+
+    /// Spec FR-026 and plan.md D5: `shellOpen` walks as reveal does. Only a file below the root reaches the launch.
+    #[test]
+    fn a_shell_open_walks_as_reveal_does_and_launches_only_a_file() {
+        use frame::ShellOpenVerb as V;
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let answer = Arc::new(Mutex::new(Launched::Opened));
+        let launches = record_launches(&harness, &answer);
+        let source = workspace.worktree.join("src");
+        let file = source.join("a.ts");
+        std::fs::create_dir_all(&source).expect("src");
+        std::fs::write(&file, "x").expect("file");
+        let outside = harness.fixture.path("outside");
+        std::fs::create_dir_all(&outside).expect("outside");
+        std::fs::write(outside.join("a.ts"), "x").expect("outside file");
+        let open = |path: &Path, verb: &str| {
+            let call = uuid();
+            harness.send(shell_open_body(
+                &call,
+                Some(&workspace.repository),
+                path,
+                verb,
+            ));
+            (call.clone(), harness.reply(&call))
+        };
+        for verb in ["open", "openWith", "edit"] {
+            let (call, reply) = open(&file, verb);
+            assert_eq!(
+                reply,
+                shell_open_reply(&call, json!({ "result": "opened" })),
+                "{verb}"
+            );
+        }
+        assert_eq!(
+            *launches.lock().expect("launches"),
+            vec![
+                (file.clone(), V::Open),
+                (file.clone(), V::OpenWith),
+                (file.clone(), V::Edit)
+            ]
+        );
+        let refusal = |reason: &str| json!({ "result": "refused", "reason": reason });
+        let mut cases = vec![
+            (source.clone(), refusal("folder")),
+            (
+                workspace.worktree.join("absent.ts"),
+                json!({ "result": "absent" }),
+            ),
+        ];
+        if junction(&workspace.worktree.join("linked"), &outside) {
+            cases.push((workspace.worktree.join("linked"), refusal("link")));
+            cases.push((
+                workspace.worktree.join("linked").join("a.ts"),
+                refusal("path"),
+            ));
+        } else {
+            println!("SKIP shellOpen junction: missing capability ntfs-junction (unverified)");
+        }
+        let (tagged_folder, tagged_file) = (
+            workspace.worktree.join("tagged"),
+            workspace.worktree.join("tagged.txt"),
+        );
+        std::fs::create_dir(&tagged_folder).expect("tagged folder");
+        std::fs::write(&tagged_file, "t").expect("tagged file");
+        let tagged = crate::file_facts::tests::set_private_tag(&tagged_folder)
+            && crate::file_facts::tests::set_private_tag(&tagged_file);
+        if tagged {
+            cases.push((tagged_folder.join("x.txt"), refusal("path")));
+        } else {
+            println!(
+                "SKIP shellOpen private reparse tag: missing capability reparse-tag (unverified)"
+            );
+        }
+        for (path, fields) in cases {
+            let (call, reply) = open(&path, "open");
+            assert_eq!(reply, shell_open_reply(&call, fields), "{}", path.display());
+        }
+        for path in [outside.join("a.ts"), workspace.worktree.clone()] {
+            let (call, reply) = open(&path, "open");
+            assert_eq!(
+                reply,
+                refused(&call, "UNKNOWN_TARGET"),
+                "{}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            launches.lock().expect("launches").len(),
+            3,
+            "no refused path launched"
+        );
+        // Spec FR-026: a tag without the name-surrogate bit at the final component gets the fact of its type.
+        if tagged {
+            let (call, reply) = open(&tagged_file, "open");
+            assert_eq!(
+                reply,
+                shell_open_reply(&call, json!({ "result": "opened" }))
+            );
+            assert_eq!(
+                launches.lock().expect("launches").last(),
+                Some(&(tagged_file.clone(), V::Open))
+            );
+        }
+        for (launched, fields) in [
+            (Launched::Canceled, json!({ "result": "canceled" })),
+            (Launched::Dangerous, refusal("dangerous")),
+            (Launched::NoEditVerb, refusal("no-edit-verb")),
+            (
+                Launched::Failed(0x8007_04C7),
+                json!({ "result": "failed", "hresult": 0x8007_04C7u32 }),
+            ),
+        ] {
+            *answer.lock().expect("answer") = launched;
+            let (call, reply) = open(&file, "open");
+            assert_eq!(reply, shell_open_reply(&call, fields), "{launched:?}");
+        }
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            Path::new(r"src\a.ts"),
+            "open",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "a relative path"
+        );
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            &file,
+            "run",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "contract Δ8: an unknown verb"
+        );
+        let call = uuid();
+        harness.send(shell_open_body(&call, Some(&uuid()), &file, "open"));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unknown repository"
+        );
+    }
+
+    /// Plan.md D6: without a launch, or without a held session, `shellOpen` refuses before the walk.
+    /// A held session gives the revisions root of that session only. A service exit ends it.
+    #[test]
+    fn a_shell_open_needs_a_launch_and_a_held_session_for_a_revision_copy() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        std::fs::write(workspace.worktree.join("a.txt"), "x").expect("file");
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            &workspace.worktree.join("a.txt"),
+            "open",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "PROCESS_OWNERSHIP_FAILED"),
+            "no launch"
+        );
+        let launches = record_launches(&harness, &Arc::new(Mutex::new(Launched::Opened)));
+        let revisions = harness.requests.config.launch_directory.join(REVISIONS);
+        let (session, other) = (uuid(), uuid());
+        let copy = revisions.join(&session).join(uuid()).join("a.txt");
+        let foreign = revisions.join(&other).join(uuid()).join("a.txt");
+        for path in [&copy, &foreign] {
+            std::fs::create_dir_all(path.parent().expect("folder")).expect("copy folder");
+            std::fs::write(path, "v").expect("copy");
+        }
+        let open = |path: &Path| {
+            let call = uuid();
+            harness.send(shell_open_body(&call, None, path, "open"));
+            (call.clone(), harness.reply(&call))
+        };
+        let (call, reply) = open(&copy);
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "no session");
+        harness.requests.set_session(&session);
+        let (call, reply) = open(&copy);
+        assert_eq!(
+            reply,
+            shell_open_reply(&call, json!({ "result": "opened" }))
+        );
+        let (call, reply) = open(&foreign);
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "another session");
+        harness.requests.service_exited();
+        let (call, reply) = open(&copy);
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "an ended session");
+        assert_eq!(
+            *launches.lock().expect("launches"),
+            vec![(copy, frame::ShellOpenVerb::Open)]
+        );
+    }
+
+    /// Feature 013 T037 and T040: the registered `open_file::launch` refuses a dangerous type below the worktree root
+    /// and below the revisions folder, with no `ShellExecuteExW` and no `SHOpenWithDialog` call. Edit still launches.
+    #[test]
+    fn the_open_file_launch_refuses_a_dangerous_type_below_both_roots() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let win32 = Arc::new(crate::open_file::tests::Recorder {
+            dangerous: true,
+            ..crate::open_file::tests::Recorder::new()
+        });
+        let shell = Arc::clone(&win32);
+        harness
+            .requests
+            .set_shell_launch(Box::new(move |path: &Path, verb| {
+                crate::open_file::launch(&*shell, 0, path, verb)
+            }));
+        let session = uuid();
+        harness.requests.set_session(&session);
+        let working = workspace.worktree.join("run.bat");
+        let copy = harness
+            .requests
+            .config
+            .launch_directory
+            .join(REVISIONS)
+            .join(&session)
+            .join(uuid())
+            .join("run.bat");
+        std::fs::create_dir_all(copy.parent().expect("folder")).expect("copy folder");
+        for path in [&working, &copy] {
+            std::fs::write(path, "@echo off\r\n").expect("file");
+        }
+        for (repository, path) in [
+            (Some(workspace.repository.as_str()), &working),
+            (None, &copy),
+        ] {
+            for verb in ["open", "openWith"] {
+                let call = uuid();
+                harness.send(shell_open_body(&call, repository, path, verb));
+                assert_eq!(
+                    harness.reply(&call),
+                    shell_open_reply(&call, json!({ "result": "refused", "reason": "dangerous" })),
+                    "{verb} {}",
+                    path.display()
+                );
+            }
+        }
+        let call = uuid();
+        harness.send(shell_open_body(
+            &call,
+            Some(&workspace.repository),
+            &working,
+            "edit",
+        ));
+        assert_eq!(
+            harness.reply(&call),
+            shell_open_reply(&call, json!({ "result": "opened" }))
+        );
+        let steps = win32.steps();
+        assert_eq!(
+            steps
+                .iter()
+                .filter(|step| step.starts_with("ShellExecuteExW")
+                    || step.starts_with("SHOpenWithDialog"))
+                .count(),
+            1,
+            "only Edit launches: {steps:?}"
+        );
+        harness.requests.service_exited();
+    }
+
+    // ---- Feature 013 T038: the Save as frames `saveOpen`, `saveWrite`, and `saveClose` (contract Δ4) ----
+
+    fn save_open_body(call: &str, operation: &str, workspace: &Workspace, place: Value) -> Value {
+        let git = workspace.worktree.join(".git");
+        let mut body = json!({
+            "type": "saveOpen", "callId": call, "operationId": operation, "repositoryId": workspace.repository,
+            "repository": { "worktreeRoot": workspace.worktree, "gitDirectory": git, "commonDirectory": git },
+        });
+        body.as_object_mut()
+            .expect("object")
+            .extend(place.as_object().expect("place").clone());
+        body
+    }
+
+    /// Sends one frame and returns its reply without `callId`.
+    fn save(harness: &Harness, body: Value) -> Value {
+        let call = body["callId"].as_str().expect("call").to_string();
+        harness.send(body);
+        let mut reply = harness.reply(&call);
+        reply.as_object_mut().expect("object").remove("callId");
+        reply
+    }
+
+    fn save_write(
+        harness: &Harness,
+        operation: &str,
+        item: usize,
+        data: &[u8],
+        end: bool,
+    ) -> Value {
+        save(
+            harness,
+            json!({ "type": "saveWrite", "callId": uuid(), "operationId": operation, "item": item, "data": encode_base64(data), "end": end }),
+        )
+    }
+
+    fn save_close(harness: &Harness, operation: &str, end: &str) -> Value {
+        save(
+            harness,
+            json!({ "type": "saveClose", "callId": uuid(), "operationId": operation, "end": end }),
+        )
+    }
+
+    fn ready() -> Value {
+        json!({ "type": "saveOpen", "result": "ready" })
+    }
+
+    fn written() -> Value {
+        json!({ "type": "saveWrite", "result": "written" })
+    }
+
+    fn closed(result: &str, count: usize) -> Value {
+        json!({ "type": "saveClose", "result": result, "count": count })
+    }
+
+    /// Contract Δ4: each frame gets exactly one reply before the next frame. The writes go below the chosen folder.
+    #[test]
+    fn a_save_writes_one_file_or_several_files_and_replies_to_each_frame() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(&out).expect("out");
+        std::fs::write(out.join("a.txt"), "old").expect("target");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "target": out.join("a.txt") }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        assert_eq!(
+            save_write(&harness, &operation, 0, b"hello ", false),
+            written()
+        );
+        assert_eq!(std::fs::read(out.join("a.txt")).expect("target"), b"old");
+        assert_eq!(
+            save_write(&harness, &operation, 0, b"world", true),
+            written()
+        );
+        assert_eq!(save_close(&harness, &operation, "done"), closed("saved", 1));
+        assert_eq!(
+            std::fs::read(out.join("a.txt")).expect("target"),
+            b"hello world"
+        );
+        let several = harness.fixture.path("several");
+        std::fs::create_dir_all(&several).expect("several");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": several, "items": [["a.txt"], ["sub", "b.txt"]] }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        assert_eq!(
+            save_write(&harness, &operation, 0, b"", true),
+            written(),
+            "an empty file"
+        );
+        assert_eq!(save_write(&harness, &operation, 1, b"b", true), written());
+        assert_eq!(save_close(&harness, &operation, "done"), closed("saved", 2));
+        assert_eq!(std::fs::read(several.join("a.txt")).expect("a"), b"");
+        assert_eq!(
+            std::fs::read(several.join("sub").join("b.txt")).expect("b"),
+            b"b"
+        );
+    }
+
+    /// Contract Δ4: after a `refused` reply to `saveOpen` or `saveWrite`, `saveClose cancel` gives `removed` with the count.
+    #[test]
+    fn a_refusal_or_a_limit_ends_the_action_and_save_close_cancel_counts_what_it_removed() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "target": workspace.worktree.join("a.txt") }),
+        );
+        assert_eq!(
+            save(&harness, body),
+            json!({ "type": "saveOpen", "result": "refused", "reason": "in-repository" })
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 0)
+        );
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(&out).expect("out");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": out, "items": [["sub", "a.txt"], ["b.txt"]] }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        assert_eq!(save_write(&harness, &operation, 0, b"a", true), written());
+        assert_eq!(
+            save_write(
+                &harness,
+                &operation,
+                1,
+                &vec![0; save_as::FRAME_BYTES + 1],
+                false
+            ),
+            json!({ "type": "saveWrite", "result": "refused", "reason": "limit" })
+        );
+        assert_eq!(
+            std::fs::read_dir(&out).expect("out").count(),
+            0,
+            "removed at once"
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 2)
+        );
+        std::fs::write(out.join("b.txt"), "x").expect("existing");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": out, "items": [["a.txt"], ["b.txt"]] }),
+        );
+        assert_eq!(
+            save(&harness, body),
+            json!({ "type": "saveOpen", "result": "refused", "reason": "exists", "paths": [encode_base64(b"b.txt")], "more": 0 })
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 0)
+        );
+        assert_eq!(std::fs::read(out.join("b.txt")).expect("kept"), b"x");
+    }
+
+    /// Plan.md D7 (T089): an existing folder that the write opens in the worktree refuses that `saveWrite` with
+    /// `in-repository`. The shell removes what the action created, and `saveClose cancel` counts it.
+    /// Windows refuses to rename a folder that holds a created file, so the chosen folder moves before the first write.
+    #[test]
+    fn a_layout_folder_in_the_worktree_at_write_time_refuses_the_write_and_removes_the_created_files()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(out.join("sub")).expect("sub");
+        let operation = uuid();
+        let body = save_open_body(
+            &uuid(),
+            &operation,
+            &workspace,
+            json!({ "folder": out, "items": [["a.txt"], ["sub", "b.txt"]] }),
+        );
+        assert_eq!(save(&harness, body), ready());
+        let inside = workspace.worktree.join("out");
+        std::fs::rename(&out, &inside).expect("the open folder moves into the worktree");
+        // The kept handle of the chosen folder takes the write (plan.md D7).
+        assert_eq!(save_write(&harness, &operation, 0, b"a", true), written());
+        assert_eq!(
+            save_write(&harness, &operation, 1, b"b", true),
+            json!({ "type": "saveWrite", "result": "refused", "reason": "in-repository" })
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 1)
+        );
+        let left: Vec<String> = std::fs::read_dir(&inside)
+            .expect("inside")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(left, ["sub"]);
+        assert_eq!(
+            std::fs::read_dir(inside.join("sub")).expect("sub").count(),
+            0
+        );
+    }
+
+    /// Contract Δ4: a `closeJob` of the operation and a service exit remove every file and empty folder of the action.
+    #[test]
+    fn close_job_and_a_service_exit_remove_what_the_action_created() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let (first, second) = (
+            harness.fixture.path("first"),
+            harness.fixture.path("second"),
+        );
+        for (folder, end) in [(&first, "closeJob"), (&second, "service exit")] {
+            std::fs::create_dir_all(folder).expect("folder");
+            let operation = uuid();
+            let body = save_open_body(
+                &uuid(),
+                &operation,
+                &workspace,
+                json!({ "folder": folder, "items": [["sub", "a.txt"], ["b.txt"]] }),
+            );
+            assert_eq!(save(&harness, body), ready(), "{end}");
+            assert_eq!(
+                save_write(&harness, &operation, 0, b"a", true),
+                written(),
+                "{end}"
+            );
+            assert_eq!(
+                save_write(&harness, &operation, 1, b"b", false),
+                written(),
+                "{end}"
+            );
+            assert!(folder.join("sub").join("a.txt").exists() && folder.join("b.txt").exists());
+            if end == "closeJob" {
+                harness.send(json!({ "type": "closeJob", "operationId": operation }));
+            } else {
+                harness.requests.service_exited();
+            }
+            assert!(
+                eventually(WAIT, || std::fs::read_dir(folder)
+                    .is_ok_and(|mut entries| entries.next().is_none())),
+                "{end}: every created file and folder goes"
+            );
+        }
+    }
+
+    /// The field rules: a registered repository with its own folders, one action per operation, and frames after `saveOpen`.
+    #[test]
+    fn a_save_frame_outside_its_rules_is_refused_before_any_file_access() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("out");
+        std::fs::create_dir_all(&out).expect("out");
+        let place = json!({ "target": out.join("a.txt") });
+        let call = uuid();
+        let mut unknown = save_open_body(&call, &uuid(), &workspace, place.clone());
+        unknown["repositoryId"] = json!(uuid());
+        harness.send(unknown);
+        assert_eq!(harness.reply(&call), refused(&call, "UNKNOWN_TARGET"));
+        let call = uuid();
+        let mut other = save_open_body(&call, &uuid(), &workspace, place.clone());
+        other["repository"]["commonDirectory"] = json!(out);
+        harness.send(other);
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "another common directory"
+        );
+        // Contract Δ4 `items`: 2 to `SAVE_FILES_PER_ACTION` arrays of at least one name. typify drops both bounds.
+        let names = |count: usize| -> Vec<Value> {
+            (0..count)
+                .map(|index| json!([format!("f{index}.txt")]))
+                .collect()
+        };
+        for (items, case) in [
+            (json!([[], ["a.txt"]]), "an empty item"),
+            (json!(names(1_001)), "1,001 items"),
+        ] {
+            let call = uuid();
+            harness.send(save_open_body(
+                &call,
+                &uuid(),
+                &workspace,
+                json!({ "folder": out, "items": items }),
+            ));
+            assert_eq!(
+                harness.reply(&call),
+                refused(&call, "INVALID_REQUEST"),
+                "{case}"
+            );
+        }
+        let operation = uuid();
+        let call = uuid();
+        harness.send(json!({ "type": "saveWrite", "callId": call, "operationId": operation, "item": 0, "data": "", "end": true }));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "no saveOpen"
+        );
+        assert_eq!(
+            save(
+                &harness,
+                save_open_body(&uuid(), &operation, &workspace, place.clone())
+            ),
+            ready()
+        );
+        let call = uuid();
+        harness.send(save_open_body(&call, &operation, &workspace, place));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "a second saveOpen"
+        );
+        // The schema permits an empty `data` only in an `end` frame.
+        let call = uuid();
+        harness.send(json!({ "type": "saveWrite", "callId": call, "operationId": operation, "item": 0, "data": "", "end": false }));
+        assert_eq!(
+            harness.reply(&call),
+            refused(&call, "INVALID_REQUEST"),
+            "an empty frame without end"
+        );
+        assert_eq!(
+            save_close(&harness, &operation, "cancel"),
+            closed("removed", 0)
+        );
+        assert_eq!(std::fs::read_dir(&out).expect("out").count(), 0);
+    }
+
+    /// Contract Δ4: the cleanup removes the folder of each session whose mutex it can take, an abandoned one included.
+    /// It keeps a held session, a folder with another name, and, after the hold ends, it removes that session too.
+    #[test]
+    fn the_revisions_cleanup_removes_a_folder_whose_mutex_it_can_take_and_keeps_a_held_one() {
+        let harness = Harness::child();
+        let revisions = harness.requests.config.launch_directory.join(REVISIONS);
+        let (ended, abandoned, held) = (uuid(), uuid(), uuid());
+        for name in [
+            ended.as_str(),
+            abandoned.as_str(),
+            held.as_str(),
+            "not-a-session",
+        ] {
+            let folder = revisions.join(name).join(uuid());
+            std::fs::create_dir_all(&folder).expect("revision folder");
+            std::fs::write(folder.join("a.txt"), "v").expect("revision copy");
+        }
+        // A thread that ends while it owns a mutex abandons it, as a shell process that ended does.
+        let name = revisions_mutex(&abandoned);
+        std::thread::spawn(move || {
+            crate::settings::take_mutex(&name)
+                .expect("take")
+                .expect("free");
+        })
+        .join()
+        .expect("abandoning thread");
+        harness.requests.set_session(&held);
+        harness.requests.remove_ended_revisions();
+        assert!(!revisions.join(&ended).exists(), "an ended session");
+        assert!(!revisions.join(&abandoned).exists(), "an abandoned mutex");
+        assert!(revisions.join(&held).exists(), "a held session");
+        assert!(revisions.join("not-a-session").exists(), "another name");
+        harness.requests.service_exited();
+        let until = Instant::now() + Duration::from_secs(5);
+        while revisions.join(&held).exists() && Instant::now() < until {
+            harness.requests.remove_ended_revisions();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !revisions.join(&held).exists(),
+            "the hold ended with the service"
+        );
+    }
+
+    fn file_move_body(
+        call: &str,
+        operation: &str,
+        repository: &str,
+        from: &Path,
+        to: &Path,
+        identity: &(String, String),
+    ) -> Value {
+        json!({
+            "type": "fileMove", "callId": call, "operationId": operation, "repositoryId": repository,
+            "from": from, "to": to, "identity": { "volumeSerial": identity.0, "fileId": identity.1 },
+        })
+    }
+
+    fn file_move_reply(call: &str, fields: Value) -> Value {
+        let mut reply = json!({ "type": "fileMove", "callId": call });
+        reply
+            .as_object_mut()
+            .expect("object")
+            .extend(fields.as_object().expect("fields").clone());
+        reply
+    }
+
+    /// Plan.md D8 step 4: under a `rename-file` marker, the shell moves the checked handle and never replaces a target.
+    #[test]
+    fn a_file_move_under_rename_file_moves_the_checked_file_without_replace() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let root = &workspace.worktree;
+        std::fs::create_dir(root.join("sub")).expect("sub");
+        std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+        std::fs::write(root.join("b.txt"), b"b").expect("b.txt");
+        let (a, b) = (
+            read_identity(&root.join("a.txt")).expect("a").hex(),
+            read_identity(&root.join("b.txt")).expect("b").hex(),
+        );
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::RenameFile, &workspace);
+        let send = |from: &str, to: &str, identity: &(String, String)| {
+            let call = uuid();
+            harness.send(file_move_body(
+                &call,
+                &operation,
+                &workspace.repository,
+                &root.join(from),
+                &root.join(to),
+                identity,
+            ));
+            (call.clone(), harness.reply(&call))
+        };
+        let refusal = |reason: &str| json!({ "result": "refused", "reason": reason });
+        for (from, to, identity, fields) in [
+            ("a.txt", "b.txt", &a, refusal("target-exists")),
+            ("a.txt", "sub", &a, refusal("target-exists")),
+            ("a.txt", "A.txt", &a, refusal("case-only")),
+            ("a.txt", "c.txt", &b, refusal("identity")),
+            ("absent.txt", "c.txt", &a, refusal("identity")),
+            (
+                "a.txt",
+                r"missing\c.txt",
+                &a,
+                json!({ "result": "failed", "hresult": 0x8007_0002u32 }),
+            ),
+        ] {
+            let (call, reply) = send(from, to, identity);
+            assert_eq!(reply, file_move_reply(&call, fields), "{from} to {to}");
+        }
+        assert_eq!(std::fs::read(root.join("a.txt")).expect("a.txt"), b"a");
+        assert_eq!(std::fs::read(root.join("b.txt")).expect("b.txt"), b"b");
+        assert_eq!(read_identity(&root.join("b.txt")).expect("b").hex(), b);
+        assert!(!root.join("c.txt").exists());
+        let (call, reply) = send("a.txt", r"sub\c.txt", &a);
+        assert_eq!(reply, file_move_reply(&call, json!({ "result": "moved" })));
+        assert!(!root.join("a.txt").exists());
+        assert_eq!(
+            read_identity(&root.join("sub").join("c.txt"))
+                .expect("moved")
+                .hex(),
+            a
+        );
+    }
+
+    /// Contract Δ4 `fileMove`: only a `rename-file` marker, a Windows repository, and two paths below the worktree root
+    /// outside the Git folder pass. Each refusal moves nothing.
+    #[test]
+    fn a_file_move_refuses_another_marker_a_wsl_root_and_a_path_outside_the_worktree_or_in_the_git_folder()
+     {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let root = &workspace.worktree;
+        std::fs::write(root.join("a.txt"), b"a").expect("a.txt");
+        std::fs::write(root.join(".git").join("x"), b"x").expect(".git/x");
+        let outside = harness.fixture.path("outside.txt");
+        let a = read_identity(&root.join("a.txt")).expect("a").hex();
+        let send = |operation: &str, repository: &str, from: &Path, to: &Path| {
+            let call = uuid();
+            harness.send(file_move_body(&call, operation, repository, from, to, &a));
+            (call.clone(), harness.reply(&call))
+        };
+        let (from, to) = (root.join("a.txt"), root.join("c.txt"));
+        let (call, reply) = send(&uuid(), &workspace.repository, &from, &to);
+        assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "no marker");
+        for mutation in [
+            Mutation::StopTracking,
+            Mutation::RevertFiles,
+            Mutation::Commit,
+        ] {
+            let operation = uuid();
+            harness.started_as(&operation, mutation, &workspace);
+            let (call, reply) = send(&operation, &workspace.repository, &from, &to);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{mutation:?}");
+        }
+        let operation = uuid();
+        harness.started_as(&operation, Mutation::RenameFile, &workspace);
+        let (call, reply) = send(&operation, &uuid(), &from, &to);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an unbound repository"
+        );
+        let wsl_root = r"\\wsl.localhost\Arbareto-No-Distro\home\u\repo";
+        let wsl_git = format!(r"{wsl_root}\.git");
+        let wsl_roots = register_roots(&harness, [wsl_root, &wsl_git, &wsl_git]);
+        let (call, reply) = send(&operation, &wsl_roots.repository, &from, &to);
+        assert_eq!(
+            reply,
+            refused(&call, "INVALID_REQUEST"),
+            "a Windows Git with WSL roots"
+        );
+        for (from, to, case) in [
+            (outside.clone(), to.clone(), "a source outside"),
+            (from.clone(), outside.clone(), "a target outside"),
+            (
+                from.clone(),
+                root.join(".git").join("y"),
+                "a target in .git",
+            ),
+            (
+                from.clone(),
+                root.join(".GIT").join("y"),
+                "a target in .GIT",
+            ),
+            (root.join(".git").join("x"), to.clone(), "a source in .git"),
+            (from.clone(), PathBuf::from("c.txt"), "a relative target"),
+            (from.clone(), root.clone(), "the worktree root"),
+        ] {
+            let (call, reply) = send(&operation, &workspace.repository, &from, &to);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{case}");
+        }
+        let inactive = uuid();
+        harness.started_as(&inactive, Mutation::RenameFile, &workspace);
+        harness.send(json!({ "type": "closeJob", "operationId": inactive }));
+        let (call, reply) = send(&inactive, &workspace.repository, &from, &to);
+        assert_eq!(
+            reply,
+            refused(&call, "UNKNOWN_TARGET"),
+            "an inactive operation"
+        );
+        assert_eq!(std::fs::read(root.join("a.txt")).expect("a.txt"), b"a");
+        assert!(!root.join("c.txt").exists() && !root.join(".git").join("y").exists());
+    }
+
+    /// Feature 013 plan.md D13: a WSL Git runs the `move` mode with the bound inode and size, and each record maps to
+    /// its reply. A broken record leaves the outcome unknown. A request that breaks a field rule starts no process.
+    #[test]
+    fn a_wsl_file_move_runs_the_move_script_and_maps_each_record() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let operation = uuid();
+        wsl.harness.requests.tag(
+            &operation,
+            Mutation::RenameFile,
+            PhysicalIdentity::Wsl(wsl::WslIdentity {
+                guid: WSL_GUID.to_string(),
+                file_system_id: "fedc9aa3bd65bc57".to_string(),
+                inode: "4242".to_string(),
+            }),
+        );
+        let identity =
+            json!({ "distroGuid": WSL_GUID, "fileSystemId": "fedc9aa3bd65bc57", "inode": "77" });
+        let send = |to: &str, identity: &Value, size: Option<u64>| {
+            let call = uuid();
+            let mut body = json!({
+                "type": "fileMove", "callId": call, "operationId": operation, "repositoryId": repository,
+                "from": format!(r"{WSL_PATH}\sub\a.txt"), "to": format!(r"{WSL_PATH}\{to}"), "identity": identity,
+            });
+            if let Some(size) = size {
+                body["size"] = json!(size);
+            }
+            wsl.harness.send(body);
+            (call.clone(), wsl.harness.reply(&call))
+        };
+        for (stdout, fields) in [
+            (&b"Smoved\0"[..], json!({ "result": "moved" })),
+            (b"Sboth-names\0", json!({ "result": "both-names" })),
+            (
+                b"Srefused\0target-exists\0",
+                json!({ "result": "refused", "reason": "target-exists" }),
+            ),
+            (
+                b"Srefused\0identity\0",
+                json!({ "result": "refused", "reason": "identity" }),
+            ),
+            (
+                b"Serror\0access-denied\0",
+                json!({ "result": "error", "code": "access-denied" }),
+            ),
+        ] {
+            wsl.host.push(0, stdout);
+            let (call, reply) = send("b.txt", &identity, Some(5));
+            assert_eq!(reply, file_move_reply(&call, fields.clone()), "{fields}");
+        }
+        let probe = wsl.host.commands().last().expect("move").clone();
+        assert_eq!(
+            stdin_of(&probe),
+            b"77\x005\x002\x00sub\x00a.txt\x001\x00b.txt\x00"
+        );
+        assert!(probe.arguments.iter().any(|a| a == "move"));
+        wsl.host.push(0, b"Smoved");
+        let (call, reply) = send("b.txt", &identity, Some(5));
+        assert_eq!(reply, refused(&call, "UNKNOWN_TARGET"), "a broken record");
+        let count = wsl.host.commands().len();
+        let windows = json!({ "volumeSerial": "0".repeat(16), "fileId": "0".repeat(32) });
+        let other = json!({ "distroGuid": "{8f51b15e-5f05-4b6d-8d78-5765530f558a}", "fileSystemId": "fedc9aa3bd65bc57", "inode": "77" });
+        for (to, identity, size) in [
+            ("b.txt", &windows, None),
+            ("b.txt", &identity, None),
+            ("b.txt", &other, Some(5)),
+            (r".git\x", &identity, Some(5)),
+        ] {
+            let (call, reply) = send(to, identity, size);
+            assert_eq!(reply, refused(&call, "INVALID_REQUEST"), "{to} {identity}");
+        }
+        assert_eq!(
+            wsl.host.commands().len(),
+            count,
+            "no process for a refused field"
+        );
+    }
+
+    /// Feature 013 analyze M3: a WSL `shellOpen` walks through the distro as reveal does, and only a file reaches the
+    /// launch, with its UNC path.
+    #[test]
+    fn a_wsl_shell_open_walks_through_the_distro_and_launches_only_a_file() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let answer = Arc::new(Mutex::new(Launched::Opened));
+        let launches = record_launches(&wsl.harness, &answer);
+        let path = PathBuf::from(format!(r"{WSL_PATH}\src\a.ts"));
+        let open = |stdout: &[u8]| {
+            wsl.host.push(0, stdout);
+            let call = uuid();
+            wsl.harness
+                .send(shell_open_body(&call, Some(&repository), &path, "open"));
+            (call.clone(), wsl.harness.reply(&call))
+        };
+        let (call, reply) = open(b"Sfile\x001\x001000000000\x000\x000\x00none\0");
+        assert_eq!(
+            reply,
+            shell_open_reply(&call, json!({ "result": "opened" }))
+        );
+        let probe = wsl.host.commands().last().expect("Perl probe").clone();
+        assert_eq!(stdin_of(&probe), b"0\x002\x00src\x00a.ts\x00");
+        let refusal = |reason: &str| json!({ "result": "refused", "reason": reason });
+        for (stdout, fields) in [
+            (&b"Sabsent\0"[..], json!({ "result": "absent" })),
+            (b"Sdirectory\x000\0", refusal("folder")),
+            (b"Slink\x002\x001\x00x", refusal("link")),
+            (b"Slink\x001\x001\x00x", refusal("path")),
+            (b"Sother\0", refusal("path")),
+        ] {
+            let (call, reply) = open(stdout);
+            assert_eq!(reply, shell_open_reply(&call, fields.clone()), "{fields}");
+        }
+        assert_eq!(
+            *launches.lock().expect("launches"),
+            vec![(path.clone(), frame::ShellOpenVerb::Open)]
+        );
+    }
+
+    /// Plan.md D13 (T072): a WSL repository takes the distro rule in `save_open`. A Windows folder lies outside it, so
+    /// the shell opens no repository folder over the share and starts no distro process.
+    #[test]
+    fn a_wsl_save_into_a_windows_folder_is_ready_without_a_distro_process() {
+        let wsl = wsl_harness(true);
+        let (_git, repository) = wsl_repository(&wsl);
+        let count = wsl.host.commands().len();
+        let out = wsl.harness.fixture.path("wsl-save-out");
+        std::fs::create_dir_all(&out).expect("out");
+        let (operation, git) = (uuid(), format!(r"{WSL_PATH}\.git"));
+        let open = json!({
+            "type": "saveOpen", "callId": uuid(), "operationId": operation, "repositoryId": repository,
+            "repository": { "worktreeRoot": WSL_PATH, "gitDirectory": git, "commonDirectory": git },
+            "target": out.join("a.txt"),
+        });
+        assert_eq!(
+            save(&wsl.harness, open),
+            json!({ "type": "saveOpen", "result": "ready" })
+        );
+        assert_eq!(wsl.host.commands().len(), count, "no distro process");
+        let close = json!({ "type": "saveClose", "callId": uuid(), "operationId": operation, "end": "cancel" });
+        assert_eq!(
+            save(&wsl.harness, close),
+            json!({ "type": "saveClose", "result": "removed", "count": 0 })
+        );
+    }
+
+    /// T093: a `cancel` or `closeJob` sets the stop of the action. A walk that ends stopped sends no `saveOpen` reply
+    /// (001 §6 "Walks"), and a later `saveClose cancel` gives `removed` 0.
+    #[test]
+    fn a_stopped_save_open_sends_no_reply_and_save_close_cancel_removes_nothing() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let out = harness.fixture.path("stopped-save-out");
+        std::fs::create_dir_all(out.join("sub")).expect("out");
+        let git = workspace.worktree.join(".git");
+        let repository = [workspace.worktree.clone(), git.clone(), git];
+        let place = save_as::Place::Many(vec![
+            vec!["sub".to_string(), "a.txt".to_string()],
+            vec!["b.txt".to_string()],
+        ]);
+        let (open, close) = (uuid(), uuid());
+        let (steps, received) = mpsc::channel();
+        steps
+            .send(SaveStep::Close {
+                call_id: close.clone(),
+                done: false,
+            })
+            .expect("queued");
+        let generation = harness.requests.current();
+        harness.requests.save_worker(
+            generation,
+            &open,
+            &uuid(),
+            &out,
+            place,
+            &repository,
+            None,
+            &received,
+            &AtomicBool::new(true),
+        );
+        let mut reply = harness.reply(&close);
+        reply.as_object_mut().expect("object").remove("callId");
+        assert_eq!(reply, closed("removed", 0));
+        assert!(
+            harness.replies_for(&open).is_empty(),
+            "a stopped saveOpen gets no reply"
+        );
+    }
+
+    /// Feature 013 plan.md D4: `policy_fits` admits `difftool` for a registered run and refuses it for a bootstrap run.
+    #[test]
+    fn the_difftool_policy_fits_a_registered_run_and_no_bootstrap_run() {
+        let harness = Harness::child();
+        let workspace = harness.child_workspace("repo");
+        let call = uuid();
+        harness.send(run_body(
+            &call,
+            &uuid(),
+            &workspace,
+            &["sleep", "10"],
+            "difftool",
+            ceiling(30_000),
+        ));
+        assert_eq!(harness.exit(&call, WAIT).expect("exit").1["exitCode"], 0);
+        let probe = |call: &str| {
+            let bootstrap = harness
+                .contexts
+                .create(ContextKind::GitProbe, &test_exe(), Instant::now())
+                .expect("context");
+            json!({
+                "type": "run", "callId": call, "operationId": uuid(), "contextKind": "gitProbe", "bootstrapId": bootstrap,
+                "arguments": ["version"], "environmentPolicy": "probe", "limits": { "deadlineMs": 30_000 },
+            })
+        };
+        let cases: Vec<(&str, Edit)> = vec![(
+            "probe with the difftool policy",
+            set("environmentPolicy", json!("difftool")),
+        )];
+        expect_refusals(&harness, probe, cases, "INVALID_REQUEST");
+    }
+
+    /// Feature 013 spec FR-019: the close prompt counts each `difftool` process from its start to its exit. Other runs do not count.
+    #[test]
+    fn a_difftool_run_counts_as_an_open_diff_tool_until_its_process_exits() {
+        let harness = Harness::child();
+        let running = Arc::new(crate::close::Running::default());
+        harness.requests.set_running(Arc::clone(&running));
+        let workspace = harness.child_workspace("repo");
+        let (tool, read) = (uuid(), uuid());
+        let operations = [uuid(), uuid()];
+        harness.send(run_body(
+            &tool,
+            &operations[0],
+            &workspace,
+            &["sleep", "60000"],
+            "difftool",
+            ceiling(120_000),
+        ));
+        harness.send(run_body(
+            &read,
+            &operations[1],
+            &workspace,
+            &["sleep", "60000"],
+            "read",
+            json!({ "deadlineMs": 120_000 }),
+        ));
+        assert!(eventually(WAIT, || running.tools() == 1), "one diff tool");
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(running.tools(), 1, "the read run does not count");
+        for operation in &operations {
+            harness.send(json!({ "type": "closeJob", "operationId": operation }));
+        }
+        assert!(harness.exit(&tool, WAIT).is_some(), "the tool exits");
+        assert!(harness.exit(&read, WAIT).is_some(), "the read exits");
+        assert_eq!(running.tools(), 0, "the exit ends the count");
     }
 }

@@ -601,6 +601,9 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
   // Plan.md D10 row menu (tests/windows/history-revert-packaged.test.ts `ITEM`).
   const FOCUSED_ITEM = `document.activeElement?.closest('[role=menuitem]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
   const MENU_ITEMS: Record<string, string> = { r: "Revert this commit's change…", s: "Cherry-pick this commit's change…" };
+  // 013 spec FR-049 and 014 spec FR-031: 17 tool items come first, then the four destructive items (src/frontend/history/file-menu.ts `historyFileMenu`).
+  const FIRST_ITEM = "Open with difftool";
+  const ROW_MENU_ITEMS = 21;
 
   test.skipIf(reason !== null)(
     `SC-010 B1, B2: the row menu items of actions 1 and 3 on 1 file show the busy state within 100 ms and the confirmation within 500 ms (median of ${RUNS})`,
@@ -619,8 +622,8 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
             await freshNetwork(s);
             await target(s, a.commit(w), 1);
             await press(s.c, "F10", MOD.Shift);
-            await until<string | null>(s.c, "the focus on the first menu item", FOCUSED_ITEM, (v) => v === "Copy path");
-            for (let i = 0; i < 12 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== item; i++) await press(s.c, "ArrowDown");
+            await until<string | null>(s.c, "the focus on the first menu item", FOCUSED_ITEM, (v) => v === FIRST_ITEM);
+            for (let i = 0; i < ROW_MENU_ITEMS && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== item; i++) await press(s.c, "ArrowDown");
             await until<string | null>(s.c, `the focus on ${item}`, FOCUSED_ITEM, (v) => v === item);
             const [busyMs, confirmMs] = await timed(s.c, `menu-${a.key}-to-review`, [busy, `!!(${dialog})`], () => press(s.c, "Enter"));
             const title = await s.c.evaluate<string | null>(`(${dialog}).querySelector('[data-slot=dialog-title]')?.textContent ?? null`);
@@ -928,8 +931,9 @@ describe.skipIf(process.platform !== "win32")("T046 packaged History revert budg
           for (let run = 0; run <= RUNS; run++) {
             step(`${a.key}-limit-cancel-${run}`);
             const runs = s.ipc.finished("run_workbench").length;
+            await s.c.send("Network.disable");
+            await target(s, a.commit(w), LIMIT_FILES, true);
             await freshNetwork(s);
-            await target(s, a.commit(w), LIMIT_FILES);
             await press(s.c, a.key);
             await until<boolean>(s.c, "the review", reviewed, (v) => v, LIMIT_RUN_MS);
             await focusOn(s.c, danger, "the danger button");

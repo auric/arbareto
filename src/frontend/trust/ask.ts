@@ -74,6 +74,9 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "history-cherry-pick-files": null,
   "history-reset-to-commit-files": null,
   "history-cherry-pick-lines": null,
+  // Feature 013 contract Δ2.
+  "rename-file": null,
+  "stop-tracking": null,
   // Feature 015 contract Δ7.
   "stash-push": "stash",
   "stash-apply": "stash",
@@ -81,6 +84,9 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-drop": "stash",
   "stash-branch": "stash",
 };
+
+/** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */
+export const FILE_TOOL_TRUST = { openDifftool: "difftool", openFile: "open", saveFiles: "revision" } as const satisfies Record<string, TrustAction>;
 
 /**
  * Runs `review`. A trust refusal asks once for `action`. After an approval and the full read, `review` runs once more and so takes a new token.

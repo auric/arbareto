@@ -522,3 +522,181 @@ describe("History open retry", () => {
     expect(view.getState().view?.viewId).toBe(viewIdOf(2));
   });
 });
+
+// Plan.md D6: a row read sized for the rows of a running load. The load ends during the read and a new window comes.
+describe("History row reads after a load end", () => {
+  const ticks = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  test("a read that returned every row it asked for starts the next read, so the window of a demand during the read loads", async () => {
+    const fake = createFake({ total: 400, loaded: 7, hold: { load: true } });
+    const view = createHistoryView(fake.bridge, TARGET);
+    await view.open("all", false);
+    await ticks();
+    const textReads = () => fake.of("readHistoryRows").filter((p) => p.text === "rows");
+    // The load reports 7 rows at once, so the first row read asks for 7.
+    view.demand(0, 9, false, 9);
+    expect(view.getState().viewRows).toBe(7);
+    fake.release();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(textReads().map((p) => p.count)).toEqual([7]);
+    // The load ended during the read. A demand comes before the read replies.
+    expect([view.getState().load, view.getState().viewRows]).toEqual([null, 400]);
+    view.demand(0, 20, false, 20);
+    await ticks();
+    expect(textReads().map((p) => (p.at as { row: number }).row)).toEqual([0, 0]);
+    expect(view.windowReady()).toBe(true);
+  });
+});
+
+// Data-model §8 and plan.md D6 "Cache": one row read in flight per view, and the latest request wins. Contract Δ8: a stale code makes the view stale. A `DEADLINE` does not.
+describe("History row reads after a failed or canceled read", () => {
+  const ticks = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  // `reply` gives the response of text row read n, or null for the fake response. The cap stops a read loop of a broken store.
+  function setup(reply: (n: number) => BridgeResponse | null) {
+    const fake = createFake({ total: 400, loaded: 400 });
+    let n = 0;
+    const bridge: typeof fake.bridge = {
+      ...fake.bridge,
+      readHistoryRows: (target, payload) => {
+        const response = payload.text === "rows" && "row" in payload.at && n < 20 ? reply(n++) : null;
+        if (response === null) return fake.bridge.readHistoryRows(target, payload);
+        fake.calls.push({ operation: "readHistoryRows", payload });
+        return new Promise((resolve) => setTimeout(() => resolve(response), 0));
+      },
+    };
+    const view = createHistoryView(bridge, TARGET);
+    const pageReads = () => fake.of("readHistoryRows").filter((p) => p.text === "rows" && "row" in (p.at as object)).map((p) => (p.at as { row: number }).row);
+    return { fake, view, pageReads };
+  }
+  const DEADLINE: BridgeResponse = { requestId: "r", state: "failed", code: "DEADLINE" };
+
+  test("a DEADLINE read with a demand for a new window during it starts a read for that window", async () => {
+    const { view, pageReads } = setup((n) => (n === 0 ? DEADLINE : null));
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await flush();
+    expect(pageReads()).toEqual([0]);
+    view.demand(130, 140, false, 140);
+    await ticks();
+    expect(pageReads()).toEqual([0, 128]);
+    expect(view.getState().stale).toBeNull();
+    expect(view.windowReady()).toBe(true);
+  });
+
+  test("a repeating DEADLINE starts no read without a new demand", async () => {
+    const { view, pageReads } = setup(() => DEADLINE);
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await flush();
+    view.demand(130, 140, false, 140);
+    await ticks();
+    // One read for the demand during the first read. Its failure starts no other read.
+    expect(pageReads()).toEqual([0, 128]);
+    await ticks();
+    expect(pageReads()).toEqual([0, 128]);
+  });
+
+  test("a read that has no rows yet, with a demand for a new window during it, starts a read for that window", async () => {
+    const { view, pageReads } = setup((n) => (n === 0 ? { requestId: "r", state: "succeeded", result: { target: "unknown", rowCount: 400, lanes: 1, complete: true, bytes: 0 } } : null));
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await flush();
+    view.demand(130, 140, false, 140);
+    await ticks();
+    expect(pageReads()).toEqual([0, 128]);
+    expect(view.windowReady()).toBe(true);
+  });
+
+  test("a GIT_FAILED read makes the view stale, and the demand during it starts no read", async () => {
+    const { view, pageReads } = setup(() => ({ requestId: "r", state: "failed", code: "GIT_FAILED", result: {} }));
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await flush();
+    view.demand(130, 140, false, 140);
+    await ticks();
+    expect(pageReads()).toEqual([0]);
+    expect(view.getState().stale?.code).toBe("GIT_FAILED");
+  });
+
+  test("a read that a newer text read cancels (contract Δ3) starts a read for the demand during it", async () => {
+    const { view, pageReads } = setup((n) => (n === 1 ? { requestId: "r", state: "canceled", code: "CANCELED" } : null));
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await ticks();
+    expect(view.getState().complete).toBe(true);
+    view.demand(130, 140, false, 140);
+    await flush();
+    expect(pageReads()).toEqual([0, 128]);
+    view.demand(260, 270, false, 270);
+    await ticks();
+    expect(pageReads()).toEqual([0, 128, 256]);
+    expect(view.getState().stale).toBeNull();
+    expect(view.windowReady()).toBe(true);
+  });
+
+  test("End during a page read selects the last commit and cancels no text read (spec FR-009, contract Δ3)", async () => {
+    const { fake, view } = setup(() => null);
+    await view.open("all", false);
+    await ticks();
+    view.demand(0, 9, false, 9);
+    await ticks();
+    view.demand(130, 140, false, 140);
+    await flush();
+    await view.end();
+    await ticks();
+    expect(view.getState().selection?.id).toBe(oid(399));
+    expect(fake.canceledTexts()).toBe(0);
+  });
+});
+
+// Contract Δ8 condition 4: a `failed` OUTPUT_LIMIT makes the view stale. A `limited` OUTPUT_LIMIT states the limit and keeps the view fresh.
+describe("OUTPUT_LIMIT by response state", () => {
+  const FAILED: BridgeResponse = { requestId: "r", state: "failed", code: "OUTPUT_LIMIT", result: {} };
+
+  test("a failed OUTPUT_LIMIT row read makes the view stale and shows Refresh", async () => {
+    const fake = createFake({ total: 400, loaded: 400 });
+    const bridge: typeof fake.bridge = {
+      ...fake.bridge,
+      readHistoryRows: (target, payload) => (payload.text === "rows" ? new Promise((resolve) => setTimeout(() => resolve(FAILED), 0)) : fake.bridge.readHistoryRows(target, payload)),
+    };
+    const view = createHistoryView(bridge, TARGET);
+    const host = await show(<HistoryList view={view} entries={[]} density="compact" profile="wide" dateFormat={UTC} onSelect={() => {}} onScope={() => {}} />);
+    await act(async () => void (await view.open("all", false)));
+    await settle();
+    expect(view.getState().stale?.code).toBe("OUTPUT_LIMIT");
+    expect(text(host)).toContain("Arbareto cannot continue this history list: OUTPUT_LIMIT.");
+    expect([...host.querySelectorAll("button")].some((b) => text(b) === "Refresh")).toBe(true);
+  });
+
+  test("a failed OUTPUT_LIMIT load makes the view stale and sets no limit", async () => {
+    const { view } = await mount({ total: 1_000_000, loaded: 0, loadResponse: () => ({ ...FAILED, result: { rows: 0, complete: false } }) });
+    await settle();
+    expect(view.getState()).toMatchObject({ stale: { code: "OUTPUT_LIMIT" }, limit: null, load: null });
+  });
+
+  test("a limited OUTPUT_LIMIT load sets the limit and keeps the view fresh", async () => {
+    const { view } = await mount({ total: 1_000_000, loaded: 0, loadResponse: () => ({ requestId: "r", state: "limited", code: "OUTPUT_LIMIT", result: { rows: 0, complete: false, reason: "HISTORY_VIEW_COMMITS" } }) });
+    await settle();
+    expect(view.getState()).toMatchObject({ stale: null, limit: { reason: "HISTORY_VIEW_COMMITS" }, load: null });
+  });
+
+  test("a limited OUTPUT_LIMIT search ends refused and keeps the view fresh", async () => {
+    const { view } = await mount({ total: 300, loaded: 300, matches: (i) => i % 10 === 5, searchResponse: () => ({ requestId: "r", state: "limited", code: "OUTPUT_LIMIT", result: { reason: "HISTORY_VIEW_COMMITS" } }) });
+    await act(async () => void (await view.search("Commit", "filter")));
+    await settle();
+    expect(view.getState().search?.state).toBe("refused");
+    expect(view.getState().stale).toBeNull();
+  });
+});

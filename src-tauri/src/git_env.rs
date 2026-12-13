@@ -145,7 +145,7 @@ mod tests {
         ("GCM_CREDENTIAL_STORE", "wincredman"),
     ];
 
-    const FIXED: [&str; 8] = [
+    const FIXED: [&str; 9] = [
         "probe",
         "read",
         "mutation",
@@ -154,6 +154,7 @@ mod tests {
         "remote",
         "integrate",
         "mergetool",
+        "difftool",
     ];
 
     fn policy_ids() -> Vec<String> {
@@ -456,6 +457,54 @@ mod tests {
         let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
         assert_eq!(
             child_environment("mergetool", &base(&[]), Some(&owned)),
+            Err("INVALID_REQUEST")
+        );
+    }
+
+    /// Feature 013 contract Δ6: `difftool` is the `mergetool` environment without each `GIT_DIFFTOOL_` variable,
+    /// `GIT_DIFF_TOOL`, `GIT_MERGETOOL_GUI`, and `GIT_EXTERNAL_DIFF`. Probe P8: `GIT_DIFFTOOL_EXTCMD` replaces the tool.
+    #[test]
+    fn difftool_is_the_mergetool_environment_without_the_diff_tool_variables() {
+        use crate::schema::process_request::EnvironmentPolicy;
+        let policy: EnvironmentPolicy = serde_json::from_value(serde_json::json!("difftool"))
+            .expect("the generated type holds the policy");
+        assert_eq!(policy.to_string(), "difftool");
+        let tool = [
+            ("GIT_DIFFTOOL_EXTCMD", r"C:\evil.exe"),
+            ("Git_DiffTool_Prompt", "true"),
+            ("GIT_DIFFTOOL_TRUST_EXIT_CODE", "true"),
+            ("GIT_DIFF_TOOL", "x"),
+            ("git_mergetool_gui", "true"),
+            ("GIT_EXTERNAL_DIFF", r"C:\evil.exe"),
+        ];
+        let mut extra = vec![("GIT_EDITOR", "code --wait"), ("GIT_TERMINAL_PROMPT", "1")];
+        extra.extend(tool);
+        let input = base(&extra);
+        let difftool = build("difftool", &input);
+        assert_eq!(values(&difftool, "GIT_EDITOR"), vec![":"]);
+        assert_eq!(values(&difftool, "GIT_TERMINAL_PROMPT"), vec!["0"]);
+        for (name, _) in tool {
+            assert!(
+                values(&difftool, name).is_empty(),
+                "{name} reaches the child"
+            );
+        }
+        let sorted = |mut environment: Vec<(OsString, OsString)>| {
+            environment.sort();
+            environment
+        };
+        let mergetool: Vec<_> = build("mergetool", &input)
+            .into_iter()
+            .filter(|(name, _)| {
+                !tool
+                    .iter()
+                    .any(|(removed, _)| name.eq_ignore_ascii_case(removed))
+            })
+            .collect();
+        assert_eq!(sorted(difftool), sorted(mergetool));
+        let owned = PathBuf::from(r"C:\repo\.git\arbareto-candidate-4567");
+        assert_eq!(
+            child_environment("difftool", &base(&[]), Some(&owned)),
             Err("INVALID_REQUEST")
         );
     }

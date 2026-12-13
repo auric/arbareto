@@ -294,6 +294,18 @@ describe("plan.md D6 load trigger", () => {
     expect(fake.of("loadHistory")[1]).toEqual({ viewId: viewIdOf(1), need: { end: true } });
   });
 
+  test("End after a scroll to the bottom selects the last commit (contract Δ3: End reads no text, so it cancels no page read)", async () => {
+    const { list, fake, host } = await mount({ total: 5000, loaded: 2100, hold: { load: true } });
+    await act(async () => fake.release());
+    await settle();
+    await scrollTo(list, maxScrollTop(list));
+    await act(async () => list.focus());
+    await key(list, "End");
+    await act(async () => fake.release());
+    await settle();
+    expect(item(host, 5001)?.getAttribute("aria-selected")).toBe("true");
+  });
+
   test("End shows progress with Cancel, and Cancel keeps the rows and the selection", async () => {
     const { list, fake, host, view } = await mount({ total: 1_000_000, hold: { load: true } });
     await act(async () => fake.release());

@@ -132,7 +132,7 @@ describe("contract Δ9 codes", () => {
       "remote-helper",
     ]);
     expect([...E.PUSH_REJECTED_REASONS]).toEqual(["rejected", "stale-lease", "remote-rejected", "remote-failure"]);
-    expect([...E.PUTTY_UNAVAILABLE_REASONS]).toEqual(["missing", "unreadable", "version", "exit", "not-ready"]);
+    expect([...E.PUTTY_UNAVAILABLE_REASONS]).toEqual(["missing", "unreadable", "version", "exit", "not-ready", "key-unreadable", "key-format", "key-not-loaded"]);
     expect([...E.DESTINATION_NOT_EMPTY_REASONS]).toEqual(["not-empty", "file", "other"]);
     expect([...E.PUTTY_PROGRAMS]).toEqual(["plink", "pageant", "puttygen"]);
   });

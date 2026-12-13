@@ -4,9 +4,9 @@
 // Feature 005 contract Δ3 `readCommitChanges` and `readCommitFile`, Δ5 bounds, Δ8 retained listings, data-model §1 and §2, plan.md D2 and D3.
 
 import type { ErrorCode } from "../contracts/errors";
-import { CANONICAL_DIFF_BYTES, COMMIT_CHANGES_RESULT_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
 import { windowsPathspecRefusal } from "../contracts/pathspec-name";
+import { CANONICAL_DIFF_BYTES, COMMIT_CHANGES_RESULT_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS } from "../contracts/limits";
 import { commitChangesArgs, commitNumstatArgs, commitPatchArgs, emptyTreeArgs, isObjectId, OID_HEX as OID, type ObjectFormat } from "./commands";
 import { parsePatch, unquote } from "./diff-parser";
 import { createCollector, exitKind, settleSteps, type Collector, type GitExit, type GitRunner } from "./git-runner";

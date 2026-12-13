@@ -2,6 +2,36 @@
 
 Each section lists the changes that a user of Arbareto sees in that release.
 
+## [0.1.7] - 2026-12-13
+
+A preview release for Windows 11 x64.
+
+### Added
+
+- In History, the file list of a commit has new file tools. "Open with difftool" (F3) opens the change in your diff tool. "Parent → working file" (Alt+F3) and "This commit → working file" (Shift+Alt+F3) compare a version with your working file.
+- "Open this version" (Ctrl+F3) and "Open this version with…" (Ctrl+Shift+F3) open the file as it is in the commit.
+- "Edit working file" (F4), "Open working file" (Shift+F4), and "Open working file with…" (Ctrl+Shift+F4) open your working copy of the file.
+- "Save as…" (Ctrl+S) saves the version of the commit to a file. With more files selected, the item is "Save N files…".
+- "Rename / move…" (F2) renames or moves a file. "Stop tracking" removes a file from Git and keeps the working file.
+- "Blame" (B) opens the blame of the file. "Copy path(s)" has "Copy relative path(s)", "Copy full path(s)", and, in WSL repositories, "Copy WSL path(s)". "Show in Explorer" opens the folder of the file.
+- "Find file…" (Ctrl+F) finds a file in the list. "Sort and group by" sorts the list as "Path, tree", "Path, flat", "Extension, tree", "Extension, flat", "Status, tree", or "Status, flat".
+- In the Commit view, the change lists have "Open with difftool" (F3), "Edit file" (F4), "Open file" (Shift+F4), and "Open file with…" (Ctrl+Shift+F4).
+- The files of a stash entry have "Open with difftool", the open items, "Save as…", and "Show in Explorer". "Rename / move…" and "Stop tracking" are not available there.
+- "Filter file in grid" (F) shows only the commits that change the selected files. A chip names the files. "Show all files" (Ctrl+Shift+H) removes the filter.
+- "File history" (H) shows only the commits that change one file. When you step through these commits, the file list keeps the same file selected.
+- The files of a commit have a "File tree" tab. It shows all files of the commit as a tree. Select a file to see its content.
+- "Show in File tree" (T) opens the selected file in the "File tree" tab.
+- The View menu has "Show all files" (Ctrl+Shift+H).
+- File history, the file filter, and the File tree also work in WSL repositories.
+
+### Fixed
+
+- When a stash read in a branch switch reaches its time limit, Arbareto now reports the time limit. Before, it reported a Git failure.
+- With Pageant, Arbareto now continues only when Pageant holds the key. Else it tells you that the key is not loaded.
+- Blame in a partial clone without file contents now tells you to download the missing objects. Before, it failed with no remedy.
+- History rows no longer stay at "Loading…" when the commit list finishes loading during a row read.
+- History End selects the last commit while rows load.
+
 ## [0.1.6] - 2026-12-10
 
 A preview release for Windows 11 x64.

@@ -83,6 +83,7 @@ describe("envelope schemas", () => {
     // Feature 005 contract Δ1: `openSubmodule` is native-first.
     // Feature 006 contract Δ1: `importDictionary` is native-first, and the shell answers `setSpelling` and `openLicenceLink`.
     // Feature 007 contracts/release.md §5: the shell answers `openReleaseLink`.
+    // Feature 013 contract Δ1: `saveFiles` is native-first.
     expect(names(NativeFirstEnvelope).toSorted()).toEqual([
       "chooseGit",
       "chooseRepository",
@@ -103,6 +104,7 @@ describe("envelope schemas", () => {
       "removeRecentRepository",
       "restoreWorkspace",
       "reviewWorkbench",
+      "saveFiles",
       "setDefaultPullAction",
       "setSpelling",
       "setSshClient",

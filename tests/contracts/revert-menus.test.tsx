@@ -193,7 +193,7 @@ describe("Revert file in the row menus (FR-018, FR-023, FR-045, boards Menu-chan
   test("the Changes row menu holds Revert file… (R) in its own group directly above the Delete from disk group", async () => {
     await openFiles(workbench, [entry("unstaged", "a.ts"), entry("unstaged", "b.ts"), entry("unstaged", "c.ts")]);
     await contextMenu(item("Changes", "a.ts"));
-    expect(menuLabels()).toEqual(["Stage file", "Blame", "Copy path", "Show in Explorer", "Revert file…", "Delete…", "Delete permanently…"]);
+    expect(menuLabels()).toEqual(["Stage file", "Blame", "Copy path", "Show in Explorer", "Open with difftool", "Edit file", "Open file", "Open file with…", "Revert file…", "Delete…", "Delete permanently…"]);
     const groups = menuGroups();
     const at = groups.findIndex((g) => g.items.includes("Revert file…"));
     expect(groups[at]).toEqual({ label: null, items: ["Revert file…"] });
@@ -233,7 +233,7 @@ describe("Revert file in the row menus (FR-018, FR-023, FR-045, boards Menu-chan
   test("the Staged row menu holds Revert file… (R) in a separate group after the 005 groups", async () => {
     await openFiles(workbench, [entry("staged", "b.ts")]);
     await contextMenu(item("Staged", "b.ts"));
-    expect(menuLabels()).toEqual(["Unstage file", "Blame", "Copy path", "Show in Explorer", "Revert file…"]);
+    expect(menuLabels()).toEqual(["Unstage file", "Blame", "Copy path", "Show in Explorer", "Open with difftool", "Edit file", "Open file", "Open file with…", "Revert file…"]);
     const groups = menuGroups();
     expect(groups.at(-1)).toEqual({ label: null, items: ["Revert file…"] });
     expect(groups.length).toBeGreaterThan(1);

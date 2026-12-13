@@ -257,7 +257,9 @@ const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 // Stdin of the text: the bound in bytes, then the entries and the mode fields, each ended by NUL.
 export function wslFilesInput(request: WslFilesCall): Uint8Array {
   const entry = (e: { root: (typeof ROOTS)[number]; path: readonly string[] }) => [String(ROOTS.indexOf(e.root)), String(e.path.length), ...e.path];
-  const tokens = [String(WSL_FILE_BOUNDS[request.bound])];
+  // Mode `tool` reads no file bytes. The shell sends the compared bound, and the text ignores it.
+  const tokens = [String(WSL_FILE_BOUNDS[request.mode === "tool" ? "COMPARED_RAW_VERSION_BYTES" : request.bound])];
+  if (request.mode === "tool") tokens.push(request.name);
   if (request.mode === "digest") tokens.push(...request.files.flatMap(entry));
   if (request.mode === "indexDigest" && request.sharedIndex !== undefined) tokens.push(request.sharedIndex);
   if (request.mode === "hashObject") tokens.push(...entry(request.files[0]!));
@@ -330,7 +332,7 @@ function entryRecord(r: Records, kind: string | null, components: number, bound:
   const changed = r.flag();
   const form = r.token();
   if (n === null || changed === null) return null;
-  if (form === "bound") return { kind, size: n, changed, bound: bound as WslFilesCall["bound"] & ("COMPARED_RAW_VERSION_BYTES" | "WHOLE_FILE_STAGE_INPUT_BYTES") };
+  if (form === "bound") return { kind, size: n, changed, bound: bound as "COMPARED_RAW_VERSION_BYTES" | "WHOLE_FILE_STAGE_INPUT_BYTES" };
   const sha256 = form === "sha256" ? matching(r.token(), HEX) : null;
   return sha256 === null ? null : { kind, size: n, changed, sha256 };
 }
@@ -386,6 +388,11 @@ function modeRecord(r: Records, request: WslFilesCall, i: number): WslFileResult
       if (kind === "error") return errorRecord(r, 0);
       const [n, sha256] = [count(r.number()), matching(r.token(), HEX)];
       return kind === "published" && n !== null && sha256 !== null ? { kind, size: n, sha256 } : null;
+    }
+    case "tool": {
+      if (kind === "error") return errorRecord(r, 0);
+      const regular = r.flag();
+      return kind === "toolFile" && regular !== null ? { kind, regular } : null;
     }
   }
 }

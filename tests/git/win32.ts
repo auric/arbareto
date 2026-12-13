@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { TRUST_DIGEST_FILE_BYTES, TRUST_DIGEST_TOTAL_BYTES } from "../../src/contracts/limits";
-import type { FileFact, FileFactsRequest, IndexPublishReply } from "../../src/git-service/git-runner";
+import type { FileFact, FileFactsRequest, FileMoveResult, IndexPublishReply } from "../../src/git-service/git-runner";
 
 const { ptr: P, u32, i32 } = FFIType;
 const open = () =>
@@ -181,6 +181,34 @@ export function publishIndexLock(gitDir: string, lock: { volumeSerial: string; f
     let error = renameHandle(handle, target, FILE_RENAME_INFO_EX_CLASS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS);
     if (RENAME_EX_UNSUPPORTED.includes(error)) error = renameHandle(handle, target, FILE_RENAME_INFO_CLASS, FILE_RENAME_FLAG_REPLACE_IF_EXISTS);
     return error === 0 ? { result: "published" } : replaceCode(error);
+  } finally {
+    kernel32().CloseHandle(handle);
+  }
+}
+
+// Microsoft Learn "System Error Codes": the rename target exists.
+const ERROR_FILE_EXISTS = 80;
+const ERROR_ALREADY_EXISTS = 183;
+const sameIdentity = (a: FileIdentity, b: { volumeSerial: string; fileId: string }) => "fileId" in a && a.volumeSerial === b.volumeSerial && a.fileId === b.fileId;
+
+// Feature 013 contract Δ4 `fileMove`, as the shell does it: open `from` without following a reparse point, check its `FILE_ID_INFO` against `identity`,
+// refuse a `to` that opens to the same file, and rename that handle to `to` without replace. A failed rename gives `HRESULT_FROM_WIN32` of its error.
+export function moveFile(from: string, to: string, identity: { volumeSerial: string; fileId: string }): FileMoveResult {
+  const handle = kernel32().CreateFileW(wide(from), DELETE | SYNCHRONIZE | FILE_READ_ATTRIBUTES, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, null);
+  if (!valid(handle)) return { result: "refused", reason: "identity" };
+  try {
+    const tag = new Uint8Array(8);
+    if (!kernel32().GetFileInformationByHandleEx(handle, FILE_ATTRIBUTE_TAG_INFO_CLASS, ptr(tag), tag.length)) return { result: "refused", reason: "identity" };
+    if ((new DataView(tag.buffer).getUint32(0, true) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !== 0) return { result: "refused", reason: "identity" };
+    const info = new Uint8Array(FILE_ID_INFO_BYTES);
+    if (!kernel32().GetFileInformationByHandleEx(handle, FILE_ID_INFO_CLASS, ptr(info), FILE_ID_INFO_BYTES)) return { result: "refused", reason: "identity" };
+    const volumeSerial = new DataView(info.buffer).getBigUint64(0, true).toString(16).padStart(16, "0");
+    if (volumeSerial !== identity.volumeSerial || info.subarray(8).toHex() !== identity.fileId) return { result: "refused", reason: "identity" };
+    if (sameIdentity(readIdentity(to), identity)) return { result: "refused", reason: "case-only" };
+    const error = renameHandle(handle, to, FILE_RENAME_INFO_CLASS, 0);
+    if (error === 0) return { result: "moved" };
+    if (error === ERROR_ALREADY_EXISTS || error === ERROR_FILE_EXISTS) return { result: "refused", reason: "target-exists" };
+    return { result: "failed", hresult: (0x8007_0000 | (error & 0xffff)) >>> 0 };
   } finally {
     kernel32().CloseHandle(handle);
   }

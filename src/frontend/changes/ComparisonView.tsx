@@ -11,7 +11,7 @@ import { IconButton } from "../components/icon-button";
 import { shrinkInOrder, type Part } from "../lib/fit";
 import { GIT_SEPARATORS, splitPath } from "../lib/path";
 import { isEditable, scopedAction } from "../keyboard/shortcuts";
-import { mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
+import { decodePatch, mapHunks, patchRows, stepRange, type HunkMapping, type LineRange, type Patch } from "./hunk-mapping";
 
 // plan.md "Long text" (comparison heading), "Required visible states", and "Selection, scroll, and stored context".
 
@@ -122,15 +122,6 @@ export type ComparisonViewProps = {
   notice?: ReactNode;
 };
 
-const decoder = new TextDecoder("utf-8", { fatal: true });
-function decode(base64: string): string | null {
-  try {
-    return decoder.decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
-  } catch {
-    return null;
-  }
-}
-
 /** Feature 004 plan.md D15 "Line selection": the line selection of the shown diff, its rows, and the S, U, and R actions that the hunk controls register. */
 export type LineState = {
   range: LineRange | null;
@@ -236,7 +227,7 @@ export function ComparisonView({ entry, response, selectedHunk, onRefresh, helpL
   // plan.md "Task flow and command placement": the surviving hunk with the same ordinal, or the last hunk when fewer remain.
   const anchored = anchor !== null && hunks !== null && patch !== anchor.patch && hunks.length > 0 ? Math.min(anchor.ordinal, hunks.length - 1) : null;
   const mapped = useMemo<Mapped>(() => {
-    const text = patch === null ? null : decode(patch);
+    const text = patch === null ? null : decodePatch(patch);
     return text === null ? null : { patch: text, mapping: mapHunks(text, hunks!) };
   }, [patch, hunks]);
   const rows = useMemo(() => (mapped === null || !mapped.mapping.ok ? null : patchRows(mapped.patch)), [mapped]);

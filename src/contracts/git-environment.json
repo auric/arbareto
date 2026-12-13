@@ -16,7 +16,11 @@
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
         "GIT_CONFIG",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C" },
@@ -39,7 +43,11 @@
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
         "GIT_CONFIG",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0" },
@@ -62,7 +70,11 @@
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
         "GIT_CONFIG",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C.UTF-8" },
@@ -84,7 +96,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0" },
@@ -106,7 +122,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_PROTOCOL_FROM_USER": "0" },
@@ -128,7 +148,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0" },
@@ -150,7 +174,11 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": ":" },
@@ -172,9 +200,42 @@
         "GIT_DEFAULT_HASH",
         "GIT_DEFAULT_REF_FORMAT",
         "GIT_REFERENCE_BACKEND",
-        "GIT_SMART_HTTP"
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS"
       ],
       "removePrefixes": ["GIT_TEST_"],
+      "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": ":" },
+      "indexFileVariable": null,
+      "preserve": ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"]
+    },
+    "difftool": {
+      "remove": [
+        "GIT_INDEX_FILE",
+        "GIT_INDEX_VERSION",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_NAMESPACE",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+        "GIT_COMMON_DIR",
+        "GIT_DEFAULT_HASH",
+        "GIT_DEFAULT_REF_FORMAT",
+        "GIT_REFERENCE_BACKEND",
+        "GIT_SMART_HTTP",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_DIFF_TOOL",
+        "GIT_MERGETOOL_GUI",
+        "GIT_EXTERNAL_DIFF"
+      ],
+      "removePrefixes": ["GIT_TEST_", "GIT_DIFFTOOL_"],
       "set": { "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": ":" },
       "indexFileVariable": null,
       "preserve": ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"]

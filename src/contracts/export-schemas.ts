@@ -43,6 +43,8 @@ import {
   ReadDictionaryResult,
   ReadIgnoreFileResult,
   ReadSubmoduleChangeResult,
+  ReadTreeFileResult,
+  ReadTreeResult,
   ReadSubmoduleWorkResult,
   ReadEntriesResult,
   ReadHistoryRowsResult,
@@ -62,6 +64,9 @@ import {
   ReviewWorkbenchResult,
   RevealPathResult,
   RevokeTrustResult,
+  OpenDifftoolResult,
+  OpenFileResult,
+  SaveFilesResult,
   RunWorkbenchResult,
   SearchHistoryResult,
   ServiceEnvelope,
@@ -122,6 +127,10 @@ export const EXPORTED = {
   "read-submodule-change-result": ReadSubmoduleChangeResult,
   "read-submodule-work-result": ReadSubmoduleWorkResult,
   "reveal-path-result": RevealPathResult,
+  // Feature 013 contract Δ7.
+  "open-difftool-result": OpenDifftoolResult,
+  "open-file-result": OpenFileResult,
+  "save-files-result": SaveFilesResult,
   // Feature 015 contract Δ3 and Δ10.
   "read-stashes-result": ReadStashesResult,
   // Feature 006 contract Δ3 and Δ10.
@@ -132,6 +141,9 @@ export const EXPORTED = {
   "open-licence-link-result": OpenLicenceLinkResult,
   // Feature 007 contracts/release.md §5.
   "open-release-link-result": OpenReleaseLinkResult,
+  // Feature 014 contract Δ3 and Δ10.
+  "read-tree-result": ReadTreeResult,
+  "read-tree-file-result": ReadTreeFileResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,

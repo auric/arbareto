@@ -231,6 +231,25 @@ describe("Connect in a terminal (FR-034, O-10)", () => {
     expect(text(band())).toContain("plink is not available: C:\\PuTTY\\plink.exe (missing)");
   });
 
+  test("contract Δ9: a key file refusal of Pageant names the key path, not the program", async () => {
+    for (const [reason, line] of [
+      ["key-unreadable", "Arbareto cannot read the key file C:\\keys\\id.ppk."],
+      ["key-format", "The file C:\\keys\\id.ppk is not a PuTTY private key (.ppk) file."],
+      ["key-not-loaded", "Pageant did not load the key file C:\\keys\\id.ppk."],
+    ]) {
+      const world = createWorld();
+      world.answers.readSyncSettings = () => succeeded({ ...settings("pull"), sshClient: "plink", ...WITH_PLINK });
+      const double = await mountWorkbench(workbench, world);
+      await click(button("Fetch"));
+      await answer(double.pending("reviewSync"), succeeded({ action: "fetch", plan: { remotes: ["origin"] }, syncReviewToken: fixtureId(0x101) }));
+      await answer(double.pending("sync"), { requestId: "r", operationId: fixtureId(0x219), state: "failed", code: "PUTTY_UNAVAILABLE", result: { action: "fetch", reason, program: "pageant", path: "C:\\keys\\id.ppk" } });
+      await settle();
+      expect(text(document.body)).toContain(line);
+      expect(text(document.body)).not.toContain("Pageant is not available");
+      await unmountAll();
+    }
+  });
+
   test("data-model §11: a failed network operation without connectTarget offers no Connect in a terminal, also under plink", async () => {
     await failedFetch("plink", { action: "fetch" });
     expect(buttons("Connect in a terminal").length).toBe(0);

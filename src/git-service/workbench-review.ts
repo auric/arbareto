@@ -14,7 +14,7 @@ import type { StallRemedy } from "../contracts/submodules";
 import type { CommitChanges } from "./commit-changes";
 import type { ComparisonReader } from "./comparison";
 import type { Exclusion } from "./exclusion";
-import { createCollector, PROCESS_LIMITS, RunnerRefusal, type GitExit } from "./git-runner";
+import { createCollector, PROCESS_LIMITS, RunnerRefusal, type FileMoveRequest, type FileMoveResult, type FileToolsRunner, type GitExit } from "./git-runner";
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { enterReconciling, isStop, settled, type Failure, type PublishContext, type Stop } from "./hunk-publish";
 import { reviewIgnoreSave, runIgnoreSave, type IgnoreSaveBound } from "./ignore";
@@ -97,6 +97,8 @@ export interface WorkbenchRun {
   unknown(f: Failure | Stop, result: unknown): void;
   // Contract §4 "Quoting rule": the remedy command, or null for a WSL Git or no selected Git.
   remedy(template: string, values: Record<string, RemedyValue>): string | null;
+  // Feature 013 contract Δ4: the shell passes `fileMove` only under a `started` `rename-file` marker.
+  fileMove(request: FileMoveRequest): Promise<FileMoveResult>;
 }
 
 export interface WorkbenchHandler<A extends WorkbenchAction, B> {
@@ -105,8 +107,9 @@ export interface WorkbenchHandler<A extends WorkbenchAction, B> {
   observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>>;
   // Contract Δ6: the `action` of the `started` frame.
   started(payload: PayloadOf<A>): NonNullable<MutationStarted["action"]>;
-  // Feature 005 plan.md D2: false for an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
-  // Its run reads no `before`.
+  // False: the frame skips the `before` read after the run observation, and the run reads no `before`. The run observation of contract Δ3 `runWorkbench` step 2 stays.
+  // Feature 005 plan.md D2: an action that runs no repository Git process before its reconcile read, because the run observation reads the index.
+  // Feature 015 plan.md D2: `stash-push` and `stash-drop`, because their outcomes compare only fresh reads with the bound.
   observeBefore?: false;
   run(r: WorkbenchRun, payload: PayloadOf<A>, bound: B): Promise<void>;
 }
@@ -140,7 +143,8 @@ export type HistoryAction = keyof typeof HISTORY_MARKERS;
 // Feature 012 contract Δ3: the History actions join the 008 frame, its stale reasons, and its fact refusals.
 const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged", ...(Object.keys(HISTORY_MARKERS) as HistoryAction[])] as const;
 const REVERTS: ReadonlySet<string> = new Set(REVERT_ACTIONS);
-const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS]);
+// Feature 013 contract Δ2: `rename-file` and `stop-tracking` run no repository program either.
+const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking"]);
 const classOf = (action: string): "workbench" | "mergetool" | null => (CLASSLESS.has(action) ? null : action === "mergetool" ? "mergetool" : "workbench");
 // Plan.md O-20: the result of a trust refusal by the trust listing of this repository.
 const REPOSITORY_GATE = { trustGate: "repository" } as const;
@@ -158,7 +162,8 @@ const STALE_REASONS: Readonly<Record<string, string>> = {
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.
 // It also keeps the run result in RunWorkbenchResult, which has no form for a review refusal value.
 const REVERT_FACTS: readonly ErrorCode[] = ["STALE_SELECTION", "WORKBENCH_UNAVAILABLE", "UNSUPPORTED_COMPARISON", "UNSUPPORTED_HUNK_PROFILE"];
-const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], ...Object.fromEntries(REVERT_ACTIONS.map((a) => [a, REVERT_FACTS])) };
+// Feature 013: `rename-file` and `stop-tracking` take the 008 review refusals, so LOCKED keeps its guidance at the run.
+const FACT_REFUSALS: Readonly<Record<string, readonly ErrorCode[]>> = { delete: ["STALE_SELECTION"], "ignore-save": ["STALE_REVIEW"], ...Object.fromEntries([...REVERT_ACTIONS, "rename-file", "stop-tracking"].map((a) => [a, REVERT_FACTS])) };
 
 // Contract §8: a step whose process was ended can leave `index.lock`, so the reconciliation read checks it.
 export const killed = (ends: readonly StepEnd[]): boolean => ends.some((end) => end.exit === null || end.exit.exitCode === null);
@@ -225,7 +230,7 @@ type Accepted = { ok: true; entry: Issued } | { ok: false; code: "UNKNOWN_TARGET
 type Full = { common: Common; bound: unknown; plan: Record<string, unknown>; token?: false };
 
 export interface WorkbenchOptions extends Pick<HistoryReaderOptions, "listingTuple"> {
-  runner: PublishContext["runner"];
+  runner: PublishContext["runner"] & Pick<FileToolsRunner, "fileMove">;
   trust: Trust;
   reader: WorkbenchContext["reader"];
   comparisons: WorkbenchContext["comparisons"];
@@ -382,6 +387,7 @@ export function createWorkbench(o: WorkbenchOptions) {
           registry.apply(operationId, "code" in f ? { type: "reconciliation-read-failed", code: f.code } : { type: "reconciliation-read-deadline" }, result, "code" in f ? f.code : "DEADLINE");
         },
         remedy,
+        fileMove: (request) => o.runner.fileMove(request),
       });
 
       // Contract Δ3 `runWorkbench` step 2: every bound value again, from an own trust listing.

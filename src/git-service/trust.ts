@@ -285,14 +285,15 @@ export function valueShown(p: KeyParts): boolean {
   if (section === "filter") return subsection !== null && (variable === "clean" || variable === "process" || variable === "smudge");
   if (section === "core") return subsection === null && ["fsmonitor", "hookspath", "sshcommand", "gitproxy", "askpass"].includes(variable);
   if (section === "hook") return subsection !== null && variable === "command";
-  if (section === "diff") return subsection === null ? variable === "external" : variable === "textconv" || variable === "command";
+  // Feature 013 contract Δ6 adds `diff.guitool`, `merge.guitool`, `difftool.<x>.cmd`, and `difftool.<x>.path`.
+  if (section === "diff") return subsection === null ? variable === "external" || variable === "guitool" : variable === "textconv" || variable === "command";
   if (section === "gpg") return variable === "program" || (subsection === "ssh" && variable === "defaultkeycommand");
   // Feature 003 contract Δ7: the transport programs and the PuTTY key proposal (O-8).
   if (section === "credential") return variable === "helper";
   if (section === "remote") return subsection !== null && ["uploadpack", "receivepack", "puttykeyfile", "vcs"].includes(variable);
   // Feature 004 contract Δ7: the merge driver keys and the merge tool keys.
-  if (section === "merge") return subsection === null ? variable === "tool" : variable === "driver" || variable === "recursive";
-  if (section === "mergetool") return subsection !== null && (variable === "cmd" || variable === "path");
+  if (section === "merge") return subsection === null ? variable === "tool" || variable === "guitool" : variable === "driver" || variable === "recursive";
+  if (section === "mergetool" || section === "difftool") return subsection !== null && (variable === "cmd" || variable === "path");
   return false;
 }
 
@@ -350,12 +351,21 @@ interface ProgramKey {
   sync: boolean;
   workbench: boolean;
   mergetool: boolean;
+  // Feature 013 plan.md D4.
+  difftool: boolean;
+  revision: boolean;
 }
 
+// Feature 013 plan.md D2: the keys that can name the diff tool, besides `merge.tool`.
+const DIFF_TOOL_KEYS: ReadonlySet<string> = new Set(["diff.guitool", "merge.guitool", "diff.tool"]);
+
 // The classes of a transport program: only `sync` (feature 003 plan.md D11).
-const TRANSPORT = { reads: false, commit: false, sync: true, workbench: false, mergetool: false } as const;
-// Feature 004 plan.md D12: a merge tool key takes only the class `mergetool`.
-const MERGE_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: true } as const;
+const TRANSPORT = { reads: false, commit: false, sync: true, workbench: false, mergetool: false, difftool: false, revision: false } as const;
+// Feature 004 plan.md D12: a merge tool key takes the class `mergetool`. Feature 013 plan.md D4: git-mergetool--lib reads `merge.tool` and falls back
+// to `mergetool.<x>.cmd` and `mergetool.<x>.path` in diff mode too (lib:283-292, :487-490), so they take the class `difftool` as well.
+const MERGE_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: true, difftool: true, revision: false } as const;
+// Feature 013 plan.md D4: a diff tool key takes only the class `difftool`.
+const DIFF_TOOL = { reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: true, revision: false } as const;
 
 // Contract §12 "Trust" and feature 003 plan.md D11: the transport programs that a fetch or a push can run (probe S6).
 // git-config(1): Git runs `core.sshCommand` and `remote.<name>.uploadpack` through the shell.
@@ -373,22 +383,30 @@ export function programKey(p: KeyParts): ProgramKey | null {
   // Feature 003 plan.md D11: fetch-pack.c `for_each_alternate_ref` runs it with `use_shell` (`fill_alternate_refs_command`). A probe saw no 001 read or commit run it.
   if (section === "core" && subsection === null && variable === "alternaterefscommand") return { form: "shell", ...TRANSPORT };
   // Feature 003 plan.md D11 and feature 004 plan.md D12: ll-merge.c `ll_ext_merge` runs a merge driver with `use_shell`, so a merge or a rebase can run it.
-  if (section === "merge" && subsection !== null && variable === "driver") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: false };
+  if (section === "merge" && subsection !== null && variable === "driver") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
   // Feature 004 plan.md D12: git-mergetool--lib runs a built-in tool program by a bare name, so the 001 §7 PATH rule takes the `merge.tool` value.
   // The script runs `mergetool.<tool>.cmd` with `eval`, and `mergetool.<tool>.path` as one quoted word (git-mergetool--lib, mergetools/*).
   if (section === "merge" && subsection === null && variable === "tool") return { form: "direct", ...MERGE_TOOL };
   if (section === "mergetool" && subsection !== null && variable === "cmd") return { form: "toolcmd", ...MERGE_TOOL };
   if (section === "mergetool" && subsection !== null && variable === "path") return { form: "direct", ...MERGE_TOOL };
+  // Feature 013 plan.md D2 and D4: the other keys of the tool name, and the tool keys of diff mode. The lib runs `difftool.<x>.cmd` as `mergetool.<x>.cmd`.
+  if (subsection === null && ((section === "diff" && (variable === "tool" || variable === "guitool")) || (section === "merge" && variable === "guitool"))) return { form: "direct", ...DIFF_TOOL };
+  if (section === "difftool" && subsection !== null && variable === "cmd") return { form: "toolcmd", ...DIFF_TOOL };
+  if (section === "difftool" && subsection !== null && variable === "path") return { form: "direct", ...DIFF_TOOL };
   // Research.md R9: the mergetool script runs `checkout-index` and `git add`, so each filter and the monitor can run there.
+  // Feature 013 plan.md D4: the diff tool sides run each filter and the monitor (R3 B4, probe P3). `cat-file --filters` runs smudge and process only.
   if (section === "filter" && subsection !== null) {
-    if (variable === "clean" || variable === "process") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true };
-    if (variable === "smudge") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: true };
+    if (variable === "clean") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false };
+    if (variable === "process") return { form: "shell", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: true };
+    if (variable === "smudge") return { form: "shell", reads: false, commit: false, sync: true, workbench: true, mergetool: true, difftool: true, revision: true };
   }
-  if (section === "core" && subsection === null && variable === "fsmonitor") return { form: "monitor", reads: true, commit: true, sync: true, workbench: true, mergetool: true };
-  if (section === "hook" && subsection !== null && variable === "command") return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false };
-  if (section === "diff" && (subsection === null ? variable === "external" : variable === "textconv" || variable === "command")) return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false };
-  if (section === "gpg" && variable === "program") return { form: "pathname", reads: false, commit: true, sync: true, workbench: true, mergetool: false };
-  if (section === "gpg" && subsection === "ssh" && variable === "defaultkeycommand") return { form: "split", reads: false, commit: true, sync: true, workbench: true, mergetool: false };
+  if (section === "core" && subsection === null && variable === "fsmonitor") return { form: "monitor", reads: true, commit: true, sync: true, workbench: true, mergetool: true, difftool: true, revision: false };
+  if (section === "hook" && subsection !== null && variable === "command") return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
+  // Feature 013 probe P1 (research.md R8): `git difftool` runs `diff.<x>.command` in place of the named tool.
+  if (section === "diff" && subsection !== null && variable === "command") return { form: "shell", ...DIFF_TOOL };
+  if (section === "diff" && (subsection === null ? variable === "external" : variable === "textconv")) return { form: "shell", reads: false, commit: false, sync: false, workbench: false, mergetool: false, difftool: false, revision: false };
+  if (section === "gpg" && variable === "program") return { form: "pathname", reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
+  if (section === "gpg" && subsection === "ssh" && variable === "defaultkeycommand") return { form: "split", reads: false, commit: true, sync: true, workbench: true, mergetool: false, difftool: false, revision: false };
   return null;
 }
 
@@ -1092,6 +1110,8 @@ export interface ProgramIntegration {
   sync: boolean;
   workbench: boolean;
   mergetool: boolean;
+  difftool: boolean;
+  revision: boolean;
 }
 
 export interface HookView {
@@ -1111,7 +1131,8 @@ export interface TrustListing {
   fingerprint: string;
   // Contract §5 "Effective configuration/trust input": overflow blocks approval, so reads and `commit` need an approval that cannot come.
   inputLimited: boolean;
-  approvalRequired: { reads: boolean; commit: boolean; sync: boolean; workbench: boolean; mergetool: boolean };
+  // Feature 013 plan.md D4: `difftool`, `revision`, and `open`. `open` depends on no key, so it is always true. `readTrust` shows only the first five.
+  approvalRequired: { reads: boolean; commit: boolean; sync: boolean; workbench: boolean; mergetool: boolean; difftool: boolean; revision: boolean; open: true };
   // Feature 004 data-model §10 `programs` and contract Δ6 `details`.
   programs: TrustDetails;
   changeFiles: ChangeFiles;
@@ -1263,7 +1284,11 @@ async function buildListing(
   const hooksPathControlled = hooksPath !== undefined && entryControlled(hooksPath);
   // Feature 004 plan.md D12: without a `mergetool.<tool>.path` value, git-mergetool--lib runs the program of `translate_merge_tool_path`.
   // No contract table names that program, so every `PATH` entry counts, not one file name.
-  const toolByPath = (entry: ConfigEntry, program: Program) => entry.key === "merge.tool" && program.kind === "bare" && !last.get(`mergetool.${program.name}.path`)?.value;
+  // Feature 013 plan.md D4: in diff mode, `get_merge_tool_path` reads `difftool.<tool>.path` when that key exists, else `mergetool.<tool>.path`.
+  const diffPath = (name: string) => last.get(`difftool.${name}.path`) ?? last.get(`mergetool.${name}.path`);
+  const toolByPath = (entry: ConfigEntry, program: Program) =>
+    program.kind === "bare" &&
+    ((entry.key === "merge.tool" && !last.get(`mergetool.${program.name}.path`)?.value) || ((DIFF_TOOL_KEYS.has(entry.key) || entry.key === "merge.tool") && !diffPath(program.name)?.value));
   const absoluteEntries = layout.pathEntries.filter((entry) => entry !== "" && rules.isAbsolute(entry)).map((entry) => resolveIn(layout, entry));
 
   // Contract §7 "Inside and outside": each protected path outside every root by text gets an identity request.
@@ -1288,6 +1313,8 @@ async function buildListing(
     sync: kind.sync,
     workbench: kind.workbench,
     mergetool: kind.mergetool,
+    difftool: kind.difftool,
+    revision: kind.revision,
   }));
   const programPlace = (i: number, at: string) => placeFor(at, programs[i]!.controlled);
 
@@ -1458,6 +1485,10 @@ async function buildListing(
     workbench: inputLimited || hooksPathControlled || folderUnlisted || activeHooks.some((h) => WORKBENCH_EVENTS.has(h.event) && h.repositoryControlled) || integrations.some((i) => i.workbench && i.repositoryControlled),
     // Feature 004 plan.md D12: the script runs `git add`, which can run `post-index-change` (research.md R9).
     mergetool: inputLimited || hooksPathControlled || folderUnlisted || activeHooks.some((h) => h.event === "post-index-change" && h.repositoryControlled) || integrations.some((i) => i.mergetool && i.repositoryControlled),
+    // Feature 013 plan.md D4: `git difftool` and `cat-file --filters` run no hook, and both pass `--no-optional-locks`, so no index write runs one.
+    difftool: inputLimited || integrations.some((i) => i.difftool && i.repositoryControlled),
+    revision: inputLimited || integrations.some((i) => i.revision && i.repositoryControlled),
+    open: true as const,
   };
   const config = configPaths(entries, roots, layout, configFiles);
   return {
@@ -1528,7 +1559,7 @@ function programNames(
     if ("path" in hook) add("hooks", { event: hook.event, folder: redactUrlUserInfo(hooksDirectory!) }, true);
     else if (hook.command !== null) add("hooks", { event: redactUrlUserInfo(hook.event), scope: hook.command.scope }, hook.eventExact);
   }
-  for (const { key, entry, repositoryControlled, reads, commit, sync, workbench } of integrations) {
+  for (const { key, entry, repositoryControlled, reads, commit, sync, workbench, difftool, revision } of integrations) {
     const p = keyParts(key);
     if (!repositoryControlled || p === null) continue;
     const { section, subsection, variable } = p;
@@ -1536,12 +1567,12 @@ function programNames(
     if (section === "filter") add("filters", { driver: redactUrlUserInfo(subsection!), scope }, exact);
     else if (section === "core" && variable === "fsmonitor") add("monitors", { scope }, exact);
     else if (section === "merge" && variable === "driver") add("mergeDrivers", { driver: redactUrlUserInfo(subsection!), scope }, exact);
-    // The tool name is the value of `merge.tool` and the subsection of `mergetool.<tool>.*`.
-    else if (section === "merge" && variable === "tool") add("mergeTools", { tool: redactUrlUserInfo(entry.value ?? ""), scope }, exact);
-    else if (section === "mergetool") add("mergeTools", { tool: redactUrlUserInfo(subsection!), scope }, exact);
+    // The tool name is the value of `merge.tool` and the subsection of `mergetool.<tool>.*`. Feature 013: the diff tool keys name tools the same way.
+    else if (subsection === null && (section === "merge" || section === "diff") && (variable === "tool" || variable === "guitool")) add("mergeTools", { tool: redactUrlUserInfo(entry.value ?? ""), scope }, exact);
+    else if (section === "mergetool" || section === "difftool") add("mergeTools", { tool: redactUrlUserInfo(subsection!), scope }, exact);
     else if (section === "gpg") add("signing", { key: redactUrlUserInfo(key), scope }, exact);
     // A `hook.<name>.command` program shows as its hooks. A program of no class needs no approval, such as `diff.<driver>.textconv`.
-    else if (section !== "hook" && (reads || commit || sync || workbench)) add("other", { key: redactUrlUserInfo(key), scope }, exact);
+    else if (section !== "hook" && (reads || commit || sync || workbench || difftool || revision)) add("other", { key: redactUrlUserInfo(key), scope }, exact);
   }
   for (const entry of keys) add("other", { key: redactUrlUserInfo(entry.key), scope: entry.scope }, entry.exact);
   const capped = <T>(items: T[]) => ({ names: items.slice(0, TRUST_DIALOG_NAMES), more: Math.max(0, items.length - TRUST_DIALOG_NAMES) });
@@ -1631,11 +1662,14 @@ export function createSharedListings() {
 
 export type TrustState = "untrusted" | "approved" | "changed" | "revoked";
 
+// Contract §3 `readTrust`: the five classes of the `approvalRequired` result.
+type ShownApproval = Pick<TrustListing["approvalRequired"], "reads" | "commit" | "sync" | "workbench" | "mergetool">;
+
 export interface TrustView {
   state: TrustState;
   trustId?: string;
   persistence: "stored" | "session";
-  approvalRequired: TrustListing["approvalRequired"];
+  approvalRequired: ShownApproval;
 }
 
 // The terminal result of a trust operation. `rejected` comes only from an acceptance check.
@@ -1655,7 +1689,7 @@ export interface ReadTrustValue {
   state: TrustState;
   persistence: "stored" | "session";
   trustId?: string;
-  approvalRequired: TrustListing["approvalRequired"];
+  approvalRequired: ShownApproval;
   inputLimited?: true;
   entries: ReturnType<typeof displayEntries>;
   hooks: ReturnType<typeof displayHooks>;
@@ -1752,7 +1786,8 @@ export function createTrust({ runner, environment, configFiles = () => undefined
   function view(w: Workspace, listing: Pick<TrustListing, "approvalRequired">, installation: ReadInstallation): TrustView {
     const { state, trustId, session } = stateOf(w, installation.selectedPath);
     // Contract §3 `readTrust` and feature 003 contract Δ7.
-    return { state, ...(trustId === undefined ? {} : { trustId }), persistence: session ? "session" : "stored", approvalRequired: { ...listing.approvalRequired } };
+    const { reads, commit, sync, workbench, mergetool } = listing.approvalRequired;
+    return { state, ...(trustId === undefined ? {} : { trustId }), persistence: session ? "session" : "stored", approvalRequired: { reads, commit, sync, workbench, mergetool } };
   }
 
   // Contract §7: the gate of reads, of `commit`, of feature 003 `sync`, and of feature 004 `workbench`. Null: the operation may run. An input-limited listing can never pass.

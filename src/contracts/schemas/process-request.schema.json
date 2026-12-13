@@ -2034,6 +2034,60 @@
           ],
           "additionalProperties": false,
           "title": "WslFilesRemove"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "wslFiles"
+            },
+            "callId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "operationId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "contextKind": {
+              "type": "string",
+              "const": "registeredOperation"
+            },
+            "gitInstallationId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "repositoryId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "mode": {
+              "type": "string",
+              "const": "tool"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "type",
+            "callId",
+            "operationId",
+            "contextKind",
+            "gitInstallationId",
+            "repositoryId",
+            "mode",
+            "name"
+          ],
+          "additionalProperties": false,
+          "title": "WslFilesTool"
         }
       ],
       "title": "WslFilesGroup"
@@ -2237,6 +2291,21 @@
       "$ref": "#/definitions/Reveal"
     },
     {
+      "$ref": "#/definitions/ShellOpen"
+    },
+    {
+      "$ref": "#/definitions/FileMove"
+    },
+    {
+      "$ref": "#/definitions/SaveOpen"
+    },
+    {
+      "$ref": "#/definitions/SaveWrite"
+    },
+    {
+      "$ref": "#/definitions/SaveClose"
+    },
+    {
       "$ref": "#/definitions/FileDelete"
     },
     {
@@ -2263,7 +2332,8 @@
         "search",
         "remote",
         "integrate",
-        "mergetool"
+        "mergetool",
+        "difftool"
       ]
     },
     "Input": {
@@ -2600,6 +2670,308 @@
       ],
       "additionalProperties": false,
       "title": "Reveal"
+    },
+    "ShellOpen": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "shellOpen"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "verb": {
+          "type": "string",
+          "enum": [
+            "open",
+            "openWith",
+            "edit"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "operationId",
+        "path",
+        "verb"
+      ],
+      "additionalProperties": false,
+      "title": "ShellOpen"
+    },
+    "FileMove": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "fileMove"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "volumeSerial": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{16}$"
+                },
+                "fileId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{32}$"
+                }
+              },
+              "required": [
+                "volumeSerial",
+                "fileId"
+              ],
+              "additionalProperties": false,
+              "title": "FileIdentity"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "distroGuid": {
+                  "type": "string",
+                  "pattern": "^\\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\}$"
+                },
+                "fileSystemId": {
+                  "type": "string",
+                  "pattern": "^[1-9a-f][0-9a-f]{0,15}$"
+                },
+                "inode": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                }
+              },
+              "required": [
+                "distroGuid",
+                "fileSystemId",
+                "inode"
+              ],
+              "additionalProperties": false,
+              "title": "WslIdentity"
+            }
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "operationId",
+        "repositoryId",
+        "from",
+        "to",
+        "identity"
+      ],
+      "additionalProperties": false,
+      "title": "FileMove"
+    },
+    "SaveOpen": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "saveOpen"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "repository": {
+          "type": "object",
+          "properties": {
+            "worktreeRoot": {
+              "type": "string",
+              "maxLength": 32767,
+              "pattern": "^[^\\u0000]*$"
+            },
+            "gitDirectory": {
+              "type": "string",
+              "maxLength": 32767,
+              "pattern": "^[^\\u0000]*$"
+            },
+            "commonDirectory": {
+              "type": "string",
+              "maxLength": 32767,
+              "pattern": "^[^\\u0000]*$"
+            }
+          },
+          "required": [
+            "worktreeRoot",
+            "gitDirectory",
+            "commonDirectory"
+          ],
+          "additionalProperties": false,
+          "title": "SaveRepositoryPaths"
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 32767,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "items": {
+          "minItems": 2,
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "operationId",
+        "repositoryId",
+        "repository"
+      ],
+      "additionalProperties": false,
+      "title": "SaveOpen"
+    },
+    "SaveWrite": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "saveWrite"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "item": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "data": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+        },
+        "end": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "operationId",
+        "item",
+        "data",
+        "end"
+      ],
+      "additionalProperties": false,
+      "title": "SaveWrite"
+    },
+    "SaveClose": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "saveClose"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "end": {
+          "type": "string",
+          "enum": [
+            "done",
+            "cancel"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "callId",
+        "operationId",
+        "end"
+      ],
+      "additionalProperties": false,
+      "title": "SaveClose"
     },
     "FileDelete": {
       "type": "object",

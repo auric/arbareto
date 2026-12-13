@@ -807,8 +807,6 @@ describe("programs (contract §12 \"Trust\")", () => {
     );
   };
 
-  reviewCase(`a modules walk above ${SUBMODULE_REVIEW_SUBMODULES} folders gives limit`, () => walkLimit("t222-programs-walk"));
-
   // Contract §5 "Ordinary read deadline": `reviewSubmodules` has no total read deadline.
   reviewCase(`T382: a modules walk above ${SUBMODULE_REVIEW_SUBMODULES} folders gives limit after the read deadline passes`, () => walkLimit("t382-programs-walk", 3_000));
 
@@ -2249,7 +2247,7 @@ describe("submodule bound (004 FR-115, contract Δ12 \"Submodule bound\")", () =
 // ---- Feature 004 FR-112, FR-115: the config total applies in row order (contract Δ12 "Parallel reads", "Submodule bound") ----
 
 describe("config total in row order (004 FR-112, FR-115)", () => {
-  const RUNS = 5;
+  const RUNS = process.env.ARBARETO_EVIDENCE_RUNS === "1" ? 5 : 1;
   const orderCase = (name: string, fn: () => Promise<void>) => caseTest("T159", name, SHELL, fn, 30 * 60_000);
   // Each listing then holds about 3.5 MB, so 20 rows pass 64 MiB and 19 rows do not (case f).
   const BLOCK = `[arbareto]\n${Array.from({ length: 35 }, (_, j) => `\tk${j} = ${"a".repeat(100_000)}\n`).join("")}`;
@@ -2312,11 +2310,11 @@ describe("config total in row order (004 FR-112, FR-115)", () => {
     expect(results).toEqual(Array.from({ length: RUNS }, () => ({ one: { state: "failed", code, peak: 1 }, eight: { state: "failed", code, result: undefined } })));
   }
 
-  orderCase("rows 0 to 19 pass 64 MiB at row 19, and row 20 fails first: OUTPUT_LIMIT with 1 lane and with 8 lanes, in each of 5 runs", () =>
+  orderCase(`rows 0 to 19 pass 64 MiB at row 19, and row 20 fails first: OUTPUT_LIMIT with 1 lane and with 8 lanes, in each of ${RUNS} runs`, () =>
     ordered("t159-order-limit", Array.from({ length: 20 }, (_, i) => i), 20, 19, "OUTPUT_LIMIT"),
   );
 
-  orderCase("row 17 fails before the rows pass 64 MiB, and the listing of row 16 ends last: GIT_FAILED with 1 lane and with 8 lanes, in each of 5 runs", () =>
+  orderCase(`row 17 fails before the rows pass 64 MiB, and the listing of row 16 ends last: GIT_FAILED with 1 lane and with 8 lanes, in each of ${RUNS} runs`, () =>
     ordered("t159-order-failed", Array.from({ length: 21 }, (_, i) => i).filter((i) => i !== 17), 17, 16, "GIT_FAILED"),
   );
 });

@@ -79,6 +79,8 @@
             "create-tag",
             "cherry-pick",
             "revert-commit",
+            "rename-file",
+            "stop-tracking",
             "stash-push",
             "stash-apply",
             "stash-pop",

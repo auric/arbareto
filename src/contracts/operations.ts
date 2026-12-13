@@ -80,6 +80,13 @@ export const OPERATION_NAMES = [
   "openLicenceLink",
   // Feature 007 contracts/release.md §5.
   "openReleaseLink",
+  // Feature 013 contract Δ1.
+  "openDifftool",
+  "openFile",
+  "saveFiles",
+  // Feature 014 contract Δ1.
+  "readTree",
+  "readTreeFile",
   // Feature 015 contract Δ1.
   "readStashes",
 ] as const;
@@ -213,6 +220,8 @@ export const PHASES = [
   "sync-revert",
   // Feature 011 contract Δ2: the local writes of the combined remote branch delete.
   "sync-delete-local",
+  // Feature 013 contract Δ2: `open` counts the running `git difftool` children.
+  "difftool",
   // Feature 015 contract Δ2. Create branch uses `branch`, and Pop runs `stash-apply` then `stash-drop`.
   "stash-push",
   "stash-apply",
@@ -235,6 +244,7 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   "delete-files": ["fileIndex", "fileCount"],
   dictionary: ["received", "total"],
   "revert-files": ["fileIndex", "fileCount"],
+  difftool: ["open"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.
@@ -274,5 +284,5 @@ export const ProgressEvent = ProgressFields.extend({ distro: DistroName.optional
 export type ProgressEvent = z.infer<typeof ProgressEvent>;
 
 // Contract §9 "Commit failure output": an output tail stays within 16 KiB and 100 lines.
-const tailLines = (tail: string) => (tail === "" ? 0 : tail.split("\n").length - (tail.endsWith("\n") ? 1 : 0));
+export const tailLines = (tail: string) => (tail === "" ? 0 : tail.split("\n").length - (tail.endsWith("\n") ? 1 : 0));
 export const OutputTail = Text.refine((tail) => new TextEncoder().encode(tail).length <= COMMIT_OUTPUT_TAIL_BYTES && tailLines(tail) <= COMMIT_OUTPUT_TAIL_LINES);

@@ -44,11 +44,17 @@ const NO_UNDO = "You cannot undo this.";
 const MORE_ACTIONS = "More actions";
 // 001 plan.md "History graph design": a short ID is the first 12 hex digits.
 const short = (oid: string) => oid.slice(0, 12);
-const COPY_PATH = "Copy path";
 const ITEM = { revert: "Revert this commit's change…", pick: "Cherry-pick this commit's change…", resetParent: "Reset file to the version before this commit…", resetCommit: "Reset file to the version in this commit…" };
-// Plan.md D10 row menu order and D12 keys (`KEYS` of src/frontend/keyboard/shortcuts.ts).
+const tool = (label: string, keys: string | null = null) => ({ label, danger: null, keys });
+// 013 spec FR-049 and plan.md D11 groups 1 to 4 replace the 012 "Copy path" group (012 plan.md D10). 014 spec FR-031 adds T, F, and H after "Find file…".
+// The labels and keys mirror tests/contracts/history-revert-menus.test.tsx `TOOLS_013` and `TOOL_KEYS_013` (src/frontend/history/file-menu.ts `historyFileMenu`).
+const FIRST_ITEM = "Open with difftool";
+// Plan.md D10 destructive group order and D12 keys (`KEYS` of src/frontend/keyboard/shortcuts.ts).
 const ROW_MENU = [
-  [{ label: COPY_PATH, danger: null, keys: null }],
+  [tool(FIRST_ITEM, "F3"), tool("Edit working file", "F4"), tool("Open working file", "Shift+F4"), tool("Open working file with…", "Control+Shift+F4"), tool("Open this version", "Control+F3"), tool("Open this version with…", "Control+Shift+F3"), tool("Save as…", "Control+S")],
+  [tool("Show in Explorer"), tool("Copy path(s)"), tool("Blame", "B"), tool("Find file…", "Control+F"), tool("Show in File tree", "T"), tool("Filter file in grid", "F"), tool("File history", "H")],
+  [tool("Rename / move…", "F2"), tool("Stop tracking")],
+  [tool("Sort and group by")],
   [
     { label: ITEM.revert, danger: "true", keys: "R" },
     { label: ITEM.pick, danger: "true", keys: "S" },
@@ -530,7 +536,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
   // ---- Menus: right-click, Shift+F10, the Menu key, and the hunk menu ----
 
   test.skipIf(reason !== null)(
-    "FR-022a, plan.md D10 and D12: a right-click, Shift+F10, and the Menu key open the row menu with Copy path, then the four actions with their keys; a key open focuses the first item; Escape returns the focus; the revert item opens the modal with Cancel focused; the hunk menu holds the revert and cherry-pick items",
+    "FR-022a, plan.md D10 and D12: a right-click, Shift+F10, and the Menu key open the row menu with the 013 and 014 tool groups, then the four actions with their keys; a key open focuses the first item; Escape returns the focus; the revert item opens the modal with Cancel focused; the hunk menu holds the revert and cherry-pick items",
     async () => {
       const w = build("menus");
       const before = state(w.repo);
@@ -543,7 +549,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
           console.log(`MENU ${TASK}: ${how} ${js(groups)}`);
           expect({ how, groups }).toEqual({ how, groups: ROW_MENU });
           expect(await unnamed(s.c, MENU)).toEqual([]);
-          if (byKey) await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === COPY_PATH);
+          if (byKey) await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === FIRST_ITEM);
           await press(s.c, "Escape");
           await until<boolean>(s.c, `the closed menu and the focus on the row after ${how}`, `${nothingOpen} && document.activeElement === (${row})`, (v) => v);
         };
@@ -553,11 +559,11 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
         await check("the Menu key", true);
         await uia(s.app.pid, "f.txt, modified", ControlType.TreeItem, (e) => expect(showContextMenu(e)).toBe(0));
         await check("a right-click", false);
-        // The revert item of a key-opened menu: Down from Copy path, then Enter.
+        // The revert item of a key-opened menu: Down from the first item, then Enter.
         await press(s.c, "F10", MOD.Shift);
-        await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === COPY_PATH);
+        await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === FIRST_ITEM);
         // As tests/windows/commit-menu-packaged.test.ts `toItem`: Down until the item has the focus.
-        for (let i = 0; i < 12 && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== ITEM.revert; i++) await press(s.c, "ArrowDown");
+        for (let i = 0; i < ROW_MENU.flat().length && (await s.c.evaluate<string | null>(FOCUSED_ITEM)) !== ITEM.revert; i++) await press(s.c, "ArrowDown");
         await until<string | null>(s.c, `the focus on ${ITEM.revert}`, FOCUSED_ITEM, (v) => v === ITEM.revert);
         await press(s.c, "Enter");
         await confirmOpen(s, `Revert the change of ${short(w.c1)} in f.txt?`, "Revert change");
@@ -766,7 +772,7 @@ describe.skipIf(process.platform !== "win32")("T045 packaged History revert", ()
           const geometry = `(() => { ${inside} const box = (e) => { const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; const half = 0.5 / devicePixelRatio; const m = ${MENU}; const p = box(m); const r = box(document.activeElement.closest('[role=menuitem]')); return { menu: inside(p), item: inside(r) && p.top - r.top <= half && r.bottom - p.bottom <= half, dpr: devicePixelRatio, popup: p, itemRect: r, row: box(${fileRow("f.txt", "modified")}), innerHeight, side: m.getAttribute('data-side'), scrollHeight: m.scrollHeight, clientHeight: m.clientHeight, scrollTop: m.scrollTop }; })()`;
           const highlighted = `(${MENU})?.querySelector('[role=menuitem][data-highlighted]')?.querySelector('[data-slot=menu-label]')?.textContent ?? null`;
           const outside: string[] = [];
-          await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === COPY_PATH);
+          await until<string | null>(s.c, "the focus on the first item", FOCUSED_ITEM, (v) => v === FIRST_ITEM);
           for (const [index, { label }] of ROW_MENU.flat().entries()) {
             // Base UI 1.9.0: a key-opened menu focuses its first item but highlights no item. The first ArrowDown highlights the first item.
             if (index > 0 || (await s.c.evaluate<string | null>(highlighted)) !== label) await press(s.c, "ArrowDown");

@@ -55,11 +55,11 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 
 ### `readBlame`
 
-- Payload: `{source, options}`. `source` is `{changesId, fileId}`, `{snapshotId, entryId}`, `{blameId, line}`, or `{blameId}`. `options` is `{ignoreWhitespace, detectMoves, detectCopies, ignoreList}`, all booleans. One read slot.
+- Payload: `{source, options}`. `source` is `{changesId, fileId}`, `{snapshotId, entryId}`, `{blameId, line}`, or `{blameId}`. `options` is `{ignoreWhitespace, detectMoves, detectCopies, ignoreList}`, all booleans. One read slot. Superseded in part by 014 (2026-11-25): `source` also takes `{treeId, folderId, record}` (`BlameTreeFile`, 014 contract Δ3 `readBlame`).
 - Target: `{changesId, fileId}` gives the commit and path of plan D12 (status D: the chosen parent and the old path). `{snapshotId, entryId}` gives the snapshot HEAD and the entry path. An unborn HEAD gives `BLAME_UNAVAILABLE` `no-history`. `{blameId, line}` gives the `previous` commit and path of the line's group, and `no-previous` without one. `{blameId}` gives the commit and path of the retained result (data-model §10 `commit`, `pathBytes`). Steps 1 to 6 run with the new options. `focusLine` is absent. The generation is not checked, as for `{blameId, line}`. An unknown ID gives `UNKNOWN_TARGET`.
 - No read gate: no command loads the index (plan D2).
 - Commands, in this order:
-  1. `--no-lazy-fetch --no-optional-locks --literal-pathspecs ls-tree -z -l --full-tree <oid> -- <path>`. Exactly one record `<mode> SP <type> SP <oid> SP <size> TAB <path> NUL` with the exact path. After `<oid>` and one SP, the size is right-aligned with spaces to a width of at least 7 (`%7s`, builtin/ls-tree.c:233). The size is `-` for a tree or a gitlink. Type `commit` gives `submodule`. No record gives `no-history`. A size above `BLAME_FILE_BYTES` gives `size`.
+  1. `--no-lazy-fetch --no-optional-locks --literal-pathspecs ls-tree -z --full-tree <oid> -- <path>`. Exactly one record `<mode> SP <type> SP <oid> TAB <path> NUL` with the exact path. Type `commit` gives `submodule`. No record gives `no-history`. For a blob, `--no-lazy-fetch --no-optional-locks cat-file --batch-check` with `<blob oid> LF` on stdin gives the size (014 contract Δ3 `BlameTreeFile`). A `missing` line takes the `hasPromisor` path. A size above `BLAME_FILE_BYTES` gives `size`. No `-l`: with `--no-lazy-fetch`, Git prints the size `BAD` for a missing blob and exits 0 (014 research.md R2 P4).
   2. `--no-lazy-fetch --no-optional-locks --literal-pathspecs diff --numstat -z --no-textconv --no-ext-diff --no-relative --no-renames <empty tree> <oid> -- <path>`. `-` and `-` give `binary`.
   3. `--no-lazy-fetch --no-optional-locks cat-file blob <blob oid>`. More than `BLAME_FILE_LINES` lines gives `lines`.
   4. `--no-lazy-fetch --no-optional-locks config get --all --type=path -z blame.ignoreRevsFile`, cwd the worktree root. Exit 1 gives an empty list (git-config(1) `get`). Any other non-zero exit gives `GIT_FAILED`. An empty value gives an empty `-z` record. The effective list is every non-empty value from every scope, as in Git, and an empty value resets nothing (plan D12 step 4, O-9). Then the file check of plan D12 step 4. A missing file gives `ignore-revs-file-missing` with `path`.
@@ -221,7 +221,7 @@ Every argument array starts with `--no-lazy-fetch`. Reads add `--no-optional-loc
 | Commit changes listing | 100,000 records and 32 MiB (`STATUS_LISTING_RECORDS`, `STATUS_LISTING_BYTES`) |
 | Commit changes result (`COMMIT_CHANGES_RESULT_BYTES`) | 8 MiB (`HISTORY_PAGE_BYTES`) |
 | Parent index | 0 to 63 (`HISTORY_PARENTS_PER_COMMIT` − 1) |
-| Retained commit listings | 1 per view |
+| Retained commit listings | 1 per view. Superseded in part by 014 (2026-11-25): each view also retains one tree of up to 100,000 records (`FILE_TREE_RETAINED_RECORDS`, 014 contract Δ5). |
 | Commit file patch | 4 MiB and 20,000 lines (`CANONICAL_DIFF_BYTES`, `CANONICAL_DIFF_LINES`) |
 | Blame file (`BLAME_FILE_BYTES`, `BLAME_FILE_LINES`) | 4 MiB and 100,000 lines |
 | Blame Git output (`BLAME_OUTPUT_BYTES`) | 32 MiB |

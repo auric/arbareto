@@ -16,10 +16,35 @@ import { isObject } from "../lib/utils";
 // Plan.md D12: the program names of `PUTTY_UNAVAILABLE` (contract Δ9 `PUTTY_PROGRAMS`).
 export const PUTTY_PROGRAM_NAMES: Record<string, string> = { plink: "plink", pageant: "Pageant", puttygen: "PuTTYgen" };
 
+// Plan.md D12: the texts of the key file reasons. Each text is the lead, then the key path, then the tail.
+const PUTTY_KEY_TEXTS: Record<string, [lead: string, tail: string]> = {
+  "key-unreadable": ["Arbareto cannot read the key file ", "."],
+  "key-format": ["The file ", " is not a PuTTY private key (.ppk) file."],
+  "key-not-loaded": ["Pageant did not load the key file ", "."],
+};
+
+/** Contract Δ9 `PUTTY_UNAVAILABLE` reasons `key-unreadable`, `key-format`, and `key-not-loaded`: the lead, the key path, and the tail. Another response gives null. */
+export function puttyKeyText(response: BridgeResponse): { lead: string; path: string; tail: string } | null {
+  const r = response.result;
+  if (response.code !== "PUTTY_UNAVAILABLE" || !isObject(r) || typeof r.reason !== "string" || !Object.hasOwn(PUTTY_KEY_TEXTS, r.reason) || typeof r.path !== "string") return null;
+  const [lead, tail] = PUTTY_KEY_TEXTS[r.reason]!;
+  return { lead, path: r.path, tail };
+}
+
 /** Contract Δ9 `PUTTY_UNAVAILABLE` names the program and the path (FR-037). Another response, or a result without these fields, gives null. */
 export function puttyUnavailableText(response: BridgeResponse): ReactNode {
   const r = response.result;
   if (response.code !== "PUTTY_UNAVAILABLE" || !isObject(r) || typeof r.program !== "string" || !Object.hasOwn(PUTTY_PROGRAM_NAMES, r.program) || typeof r.path !== "string" || typeof r.reason !== "string") return null;
+  const key = puttyKeyText(response);
+  if (key !== null) {
+    return (
+      <>
+        {key.lead}
+        <code className="break-all">{key.path}</code>
+        {key.tail}
+      </>
+    );
+  }
   return (
     <>
       {`${PUTTY_PROGRAM_NAMES[r.program]} is not available: `}

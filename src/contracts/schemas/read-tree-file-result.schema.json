@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "pathBytes": {
+          "type": "string",
+          "minLength": 1,
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "file",
+            "executable",
+            "link",
+            "submodule"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "binary",
+            "size",
+            "lines",
+            "path",
+            "submodule"
+          ]
+        }
+      },
+      "required": [
+        "commit",
+        "pathBytes",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "title": "TreeFile"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "remedy": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "remedy"
+      ],
+      "additionalProperties": false,
+      "title": "InspectionObjectMissing"
+    }
+  ],
+  "title": "ReadTreeFileResult"
+}

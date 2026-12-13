@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { getSingularPatch, setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange } from "@pierre/diffs";
+import { setLanguageOverride, type DiffLineAnnotation, type Hunk, type SelectedLineRange } from "@pierre/diffs";
 import { FileDiff, Virtualizer } from "@pierre/diffs/react";
 import { useMemo, useRef, type ReactNode } from "react";
 import { diffLanguage } from "../highlight/language";
+import { singularPatch } from "./hunk-mapping";
 import { DIFF_THEME } from "../highlight/set";
 import { PATCH_CSS } from "./patch-css";
 import PatchPool from "./PatchPool";
@@ -37,9 +38,9 @@ function hunkRange(h: Hunk): SelectedLineRange {
 type Mark = "selected" | "anchor" | { hunk: number; selected: boolean };
 
 export default function PatchView({ patch, selected, anchor = null, lines = null, onLines, hunkAction }: PatchViewProps) {
-  // PatchDiff does the same getSingularPatch call. FileDiff takes the parsed file, so the language override can apply.
+  // FileDiff takes the parsed file, so the language override can apply.
   const fileDiff = useMemo(() => {
-    const file = getSingularPatch(patch);
+    const file = singularPatch(patch);
     const lang = diffLanguage(file);
     return lang === undefined ? file : setLanguageOverride(file, lang);
   }, [patch]);

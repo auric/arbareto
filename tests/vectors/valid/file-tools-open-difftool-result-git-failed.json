@@ -1,0 +1,5 @@
+{
+  "schema": "open-difftool-result",
+  "expected": "valid",
+  "text": "{\"outputTail\":\"fatal: unknown tool\\n\"}"
+}

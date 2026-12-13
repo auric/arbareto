@@ -431,6 +431,9 @@
         "version",
         "exit",
         "not-ready",
+        "key-unreadable",
+        "key-format",
+        "key-not-loaded",
         "ff-only",
         "interactive-rebase",
         "upstream-gone"

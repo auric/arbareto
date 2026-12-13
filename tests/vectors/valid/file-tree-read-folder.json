@@ -1,0 +1,5 @@
+{
+  "schema": "renderer-envelope",
+  "expected": "valid",
+  "text": "{\"version\":1,\"sessionId\":\"0f0f0f0f-0000-4000-8000-000000000001\",\"requestId\":\"0f0f0f0f-0000-4000-8000-000000000002\",\"operation\":\"readTree\",\"repositoryId\":\"0f0f0f0f-0000-4000-8000-000000000004\",\"repositoryGeneration\":3,\"payload\":{\"treeId\":\"0f0f0f0f-0000-4000-8000-000000000005\",\"folderId\":\"0f0f0f0f-0000-4000-8000-000000000006\",\"record\":0}}"
+}

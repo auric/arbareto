@@ -76,6 +76,8 @@ pub struct Texts {
     pub probe: String,
     /// gaps.md W4: the identity probe, a `/bin/sh` text with `stat`, `perl`, and the paths as arguments.
     pub identity: String,
+    /// Feature 013 contract Δ6: the `/bin/sh` text with the pinned `realpath` and one Linux path as arguments.
+    pub canonical: String,
     /// gaps.md W3: the Perl `fileFacts` probe.
     pub file_facts: String,
     /// Contract §6 "WSL file work": the Perl `wslFiles` text.
@@ -108,6 +110,7 @@ pub fn texts() -> &'static Texts {
             anchor: text("anchor"),
             probe: text("probe"),
             identity: text("identity"),
+            canonical: text("canonical"),
             file_facts: perl("fileFacts"),
             wsl_files: perl("wslFiles"),
             matching_probe: text("matchingProbe"),
@@ -355,6 +358,8 @@ pub struct Installation {
     pub setsid: String,
     /// The approved `/usr/bin/sha256sum` target (contract §11 "Git per distro").
     pub sha256sum: String,
+    /// Feature 013 contract Δ6: the pinned `/usr/bin/realpath` target. Only the WSL Save as check needs it.
+    pub realpath: Option<String>,
     /// The probe fact `noexpand 0`: `systemd-run` accepts `--expand-environment=no` (systemd v254 and later).
     pub noexpand: bool,
 }
@@ -374,6 +379,8 @@ pub enum Mode {
     Integrate,
     /// Feature 004 contract Δ11: `GIT_EDITOR=:`.
     Mergetool,
+    /// Feature 013 contract Δ6: `GIT_EDITOR=:`.
+    Difftool,
 }
 
 impl Mode {
@@ -387,6 +394,7 @@ impl Mode {
             Mode::Remote => "remote",
             Mode::Integrate => "integrate",
             Mode::Mergetool => "mergetool",
+            Mode::Difftool => "difftool",
         }
     }
 }
@@ -877,6 +885,85 @@ pub fn identities(
         .collect()
 }
 
+/// Feature 013 contract Δ6: the `canonical` text through the wrapper in `probe` mode, in the unit `n`.
+/// `Some` only for exit 0 and the whole output `canon <path>` and one line end, with an absolute path.
+pub fn canonical(
+    host: &dyn Host,
+    installation: &Installation,
+    operation_id: &str,
+    n: u32,
+    path: &str,
+    base: &[(OsString, OsString)],
+) -> Option<String> {
+    let realpath = installation.realpath.as_deref()?;
+    // A path that starts with `-` would become an option.
+    if !path.starts_with('/') {
+        return None;
+    }
+    let unit = unit_name(operation_id, n).ok()?;
+    let arguments = strings(&["-c", &texts().canonical, "sh", realpath, path]);
+    let command = wrapped(
+        installation,
+        Mode::Probe,
+        &unit,
+        None,
+        "/bin/sh",
+        &arguments,
+        base,
+        Stdin::Closed,
+    );
+    let output = host.run(&command).filter(|out| out.exit_code == Some(0))?;
+    let text = std::str::from_utf8(started(&output.stdout)?).ok()?;
+    let path = text.strip_prefix("canon ")?.strip_suffix('\n')?;
+    (path.starts_with('/') && !path.contains(['\n', '\0'])).then(|| path.to_string())
+}
+
+/// Plan.md D13: whether one Linux path of the distro lies in the repository. `canonical` resolves it in unit `units[0]`.
+/// One identity probe in unit `units[1]` then reads the canonical path, each of its parents, and the three `roots`.
+/// `Some(true)`: one of them has the identity of a root. `mixed-location` and `no-fs-uuid` count as no match for that
+/// path (001 contracts/operations.md:1663). `None`: no pin, no canonical path, or another failed identity.
+pub fn save_check(
+    host: &dyn Host,
+    installation: &Installation,
+    operation_id: &str,
+    units: [u32; 2],
+    roots: &[String; 3],
+    linux: &str,
+    base: &[(OsString, OsString)],
+) -> Option<bool> {
+    let canonical = canonical(host, installation, operation_id, units[0], linux, base)?;
+    let mut paths = vec![canonical.clone()];
+    let mut at = canonical.as_str();
+    while at != "/" {
+        at = &at[..at.rfind('/')?.max(1)];
+        paths.push(at.to_string());
+    }
+    let chain = paths.len();
+    paths.extend(roots.iter().cloned());
+    let found = identities(
+        host,
+        installation,
+        operation_id,
+        units[1],
+        &paths,
+        base,
+        None,
+    );
+    let (chain, roots) = found.split_at(chain);
+    let roots: Vec<&WslIdentity> = roots
+        .iter()
+        .map(|root| root.as_ref().ok())
+        .collect::<Option<_>>()?;
+    for identity in chain {
+        match identity {
+            Ok(identity) if roots.contains(&identity) => return Some(true),
+            Ok(_) | Err(Refusal::NoFsUuid | Refusal::MixedLocation) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(false)
+}
+
 /// The identity of the Git file from the probe lines `gitfs` and `gitfile` (contract §11 "Git per distro").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitIdentity {
@@ -926,7 +1013,7 @@ pub struct Bound {
 }
 
 /// The programs that the probe of `src/contracts/wsl-process.json` resolves.
-const PROBED: [&str; 8] = [
+const PROBED: [&str; 9] = [
     "git",
     "systemd-run",
     "systemctl",
@@ -935,6 +1022,7 @@ const PROBED: [&str; 8] = [
     "env",
     "perl",
     "sha256sum",
+    "realpath",
 ];
 /// The other line kinds of that probe.
 const PROBE_FACTS: [&str; 11] = [
@@ -1023,7 +1111,9 @@ pub fn bind_probe(distro: &str, guid: &str, output: &[u8], identity: bool) -> Op
         env,
         perl,
         sha256sum,
+        realpath,
     ] = PROBED.map(program);
+    // Contract Δ6: `realpath` is no required program. Without it, only the WSL Save as check refuses.
     if stat.is_none()
         || env.is_none()
         || perl.is_none()
@@ -1065,6 +1155,7 @@ pub fn bind_probe(distro: &str, guid: &str, output: &[u8], identity: bool) -> Op
             systemctl: systemctl?,
             setsid: setsid?,
             sha256sum: sha256sum?,
+            realpath,
             noexpand,
         },
         version,
@@ -1605,6 +1696,9 @@ fn files_result(records: &mut Records, request: &FilesRequest, at: usize) -> Opt
         ("publish", "mismatch") => Some(FileResult::Mismatch),
         ("publish" | "remove", "notOwned") => Some(FileResult::NotOwned),
         ("remove", "removed") => Some(FileResult::Removed),
+        ("tool", "toolFile") => Some(FileResult::ToolFile {
+            regular: records.flag()?,
+        }),
         (_, "error") => error_result(records, 0),
         _ => None,
     }
@@ -2107,6 +2201,65 @@ fn files_perl(
         base,
         Stdin::Bytes(input),
     )
+}
+
+// ---- Feature 013 `fileMove` (plan.md D8, D13) ----
+
+/// The stdout cap of a `move` request after the start byte: one short record.
+pub const MOVE_OUTPUT_BYTES: usize = 64;
+
+/// The end of one WSL move (contract Δ4 "WSL move script").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moved {
+    Moved,
+    TargetExists,
+    Identity,
+    /// The link exists, and the old name stays.
+    BothNames,
+    /// Nothing moved. A code of `FACT_ERRORS`.
+    Error(&'static str),
+}
+
+/// The `wslFiles` text in mode `move` through the wrapper. Stdin holds the bound inode and size, then the source and the
+/// target components below the worktree root.
+pub fn move_command(
+    installation: &Installation,
+    unit: &str,
+    roots: &[String; 3],
+    from: &[String],
+    to: &[String],
+    bound: (&str, u64),
+    base: &[(OsString, OsString)],
+) -> Command {
+    let mut tokens = vec![
+        bound.0.to_string(),
+        bound.1.to_string(),
+        from.len().to_string(),
+    ];
+    tokens.extend(from.iter().cloned());
+    tokens.push(to.len().to_string());
+    tokens.extend(to.iter().cloned());
+    files_perl(installation, unit, "move", roots, tokens, base)
+}
+
+/// The one record of mode `move`. The process links and unlinks, so an exit status other than 0, no start byte, or
+/// another form gives `None`: the outcome is unknown, and a fresh read decides it. The shell never parses stderr.
+pub fn move_reply(output: Option<Output>) -> Option<Moved> {
+    let out = output.filter(|out| out.exit_code == Some(0))?;
+    let bytes = started(&out.stdout).filter(|b| b.len() <= MOVE_OUTPUT_BYTES)?;
+    let mut records = Records { bytes, at: 0 };
+    let moved = match records.token()? {
+        "moved" => Moved::Moved,
+        "both-names" => Moved::BothNames,
+        "refused" => match records.token()? {
+            "target-exists" => Moved::TargetExists,
+            "identity" => Moved::Identity,
+            _ => return None,
+        },
+        "error" => Moved::Error(code_token(&mut records)?),
+        _ => return None,
+    };
+    (records.at == bytes.len()).then_some(moved)
 }
 
 // ---- The mutation anchor ----
@@ -2729,6 +2882,7 @@ mod tests {
             systemctl: "/usr/bin/systemctl".to_string(),
             setsid: "/usr/bin/setsid".to_string(),
             sha256sum: "/usr/bin/sha256sum".to_string(),
+            realpath: Some("/usr/bin/realpath".to_string()),
             noexpand: true,
         }
     }
@@ -4012,6 +4166,7 @@ mod tests {
             (Mode::Remote, "remote"),
             (Mode::Integrate, "integrate"),
             (Mode::Mergetool, "mergetool"),
+            (Mode::Difftool, "difftool"),
         ] {
             let command = git_command(
                 &inst,
@@ -4777,6 +4932,240 @@ mod tests {
             eventually(WAIT, || !mutation.anchor_running()),
             "the anchor exits"
         );
+    }
+
+    // ---- Feature 013 `canonical` and `move` (contract Δ4, Δ6) ----
+
+    /// Contract Δ6: `canonical` gives a path only for exit 0 and exactly one `canon` line with an absolute path.
+    #[test]
+    fn canonical_takes_only_one_canon_line_with_an_absolute_path() {
+        let inst = installation();
+        let run = |out: Option<Output>| {
+            let host = FakeHost::new(vec![out], Vec::new());
+            let found = canonical(&host, &inst, OPERATION, 3, "/home/u/wt/", &base());
+            (found, host.commands.borrow().clone())
+        };
+        let (found, commands) = run(output(0, "Scanon /home/u/wt\n"));
+        assert_eq!(found.as_deref(), Some("/home/u/wt"));
+        let arguments = strings(&[
+            "-c",
+            &json_text("canonical"),
+            "sh",
+            "/usr/bin/realpath",
+            "/home/u/wt/",
+        ]);
+        let expected = wrapped(
+            &inst,
+            Mode::Probe,
+            &unit_name(OPERATION, 3).expect("unit"),
+            None,
+            "/bin/sh",
+            &arguments,
+            &base(),
+            Stdin::Closed,
+        );
+        assert_eq!(commands[0].arguments, expected.arguments);
+        for text in [
+            "Scanon /a\ncanon /b\n",
+            "Scanon /a",
+            "Scanon a\n",
+            "Scanon \n",
+            "Scanon /a\0b\n",
+            "S/a\n",
+            "canon /a\n",
+        ] {
+            assert_eq!(run(output(0, text)).0, None, "{text:?}");
+        }
+        assert_eq!(run(output(1, "Scanon /a\n")).0, None);
+        assert_eq!(run(None).0, None);
+        // Without the pin, or for a path that would become an option, no process starts.
+        let host = FakeHost::new(Vec::new(), Vec::new());
+        let unpinned = Installation {
+            realpath: None,
+            ..installation()
+        };
+        assert_eq!(
+            canonical(&host, &unpinned, OPERATION, 3, "/a", &base()),
+            None
+        );
+        assert_eq!(canonical(&host, &inst, OPERATION, 3, "-a", &base()), None);
+        assert!(host.commands.borrow().is_empty());
+    }
+
+    /// Plan.md D13: one identity probe reads the canonical path, each parent, and then the three roots.
+    /// A root identity anywhere in the chain is a match; `no-fs-uuid` and `mixed-location` are no match for their path.
+    #[test]
+    fn the_save_check_compares_the_canonical_path_and_its_parents_with_the_roots() {
+        let inst = installation();
+        let roots: [String; 3] = strings(&["/w/lw", "/w/wt/.git/worktrees/lw", "/w/wt/.git"])
+            .try_into()
+            .expect("roots");
+        let id = |inode: &str| format!("id {inode} ef53:fedc9aa3bd65bc57\n");
+        let tail = format!("{}{}{}", id("10"), id("11"), id("12"));
+        let check = |canon: Option<Output>, chain: &str| {
+            let probe = output(0, &format!("S{chain}{tail}"));
+            let host = FakeHost::new(vec![canon, probe], Vec::new());
+            let found = save_check(
+                &host,
+                &inst,
+                OPERATION,
+                [4, 5],
+                &roots,
+                "/w/lw/sub/",
+                &base(),
+            );
+            (found, host.commands.borrow().clone())
+        };
+        let canon = || output(0, "Scanon /w/lw/sub\n");
+        let (found, commands) = check(canon(), &[id("20"), id("10"), id("3"), id("2")].concat());
+        assert_eq!(found, Some(true));
+        let probed: Vec<&str> = commands[1]
+            .arguments
+            .iter()
+            .rev()
+            .take(7)
+            .rev()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            probed,
+            [
+                "/w/lw/sub",
+                "/w/lw",
+                "/w",
+                "/",
+                "/w/lw",
+                "/w/wt/.git/worktrees/lw",
+                "/w/wt/.git"
+            ]
+        );
+        assert!(
+            commands[1]
+                .arguments
+                .contains(&unit_name(OPERATION, 5).expect("unit"))
+        );
+        let outside = [id("20"), id("21"), id("3"), id("2")].concat();
+        assert_eq!(check(canon(), &outside).0, Some(false));
+        // A tmpfs below the worktree root: no match for the path itself, and its parent matches.
+        let tmpfs = [
+            "id 30 1021994:abc\n".to_string(),
+            id("10"),
+            id("3"),
+            id("2"),
+        ]
+        .concat();
+        assert_eq!(check(canon(), &tmpfs).0, Some(true));
+        let windows = [
+            "id 31 1021997:abc\n".to_string(),
+            id("21"),
+            id("3"),
+            id("2"),
+        ]
+        .concat();
+        assert_eq!(check(canon(), &windows).0, Some(false));
+        for broken in [
+            ["absent\n".to_string(), id("21"), id("3"), id("2")].concat(),
+            [id("20"), "fail\n".to_string(), id("3"), id("2")].concat(),
+            [id("20"), id("21"), id("3")].concat(),
+        ] {
+            assert_eq!(check(canon(), &broken).0, None, "{broken:?}");
+        }
+        // A root without an identity, and a failed `canonical`, give no answer.
+        let host = FakeHost::new(
+            vec![
+                canon(),
+                output(0, &format!("S{outside}absent\n{}{}", id("11"), id("12"))),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(
+            save_check(&host, &inst, OPERATION, [4, 5], &roots, "/w/x", &base()),
+            None
+        );
+        let host = FakeHost::new(vec![output(1, "S")], Vec::new());
+        assert_eq!(
+            save_check(&host, &inst, OPERATION, [4, 5], &roots, "/w/x", &base()),
+            None
+        );
+        assert_eq!(
+            host.commands.borrow().len(),
+            1,
+            "no identity probe after a failed canonical"
+        );
+    }
+
+    /// Contract Δ6: the probe pins `realpath` as it pins `stat`, but no §11 rule needs it.
+    #[test]
+    fn the_probe_pins_an_elf_realpath_and_binds_without_one() {
+        let elf = [
+            ("path realpath", Some("/usr/bin/realpath")),
+            ("magic realpath", Some("ELF")),
+        ];
+        let pinned = bound(&elf).expect("bound").installation.realpath;
+        assert_eq!(pinned.as_deref(), Some("/usr/bin/realpath"));
+        for change in [
+            vec![("absent", Some("realpath"))],
+            vec![elf[0], ("magic realpath", Some("MZ"))],
+            vec![elf[0], ("magic realpath", Some("-"))],
+        ] {
+            let found = bound(&change).expect("bound without a pin");
+            assert_eq!(found.installation.realpath, None, "{change:?}");
+            assert_eq!(found.version, "2.55.0");
+        }
+        // As for each probed program, an `absent` line beside a `path` line binds nothing.
+        assert!(bound(&[elf[0], elf[1], ("absent", Some("realpath"))]).is_none());
+    }
+
+    /// Contract Δ4 "WSL move script": the stdin tokens of mode `move` and its one record.
+    #[test]
+    fn the_move_command_sends_the_bound_and_both_paths_and_the_reply_takes_one_record() {
+        let roots: [String; 3] = strings(&["/home/u/wt", "/home/u/wt/.git", "/home/u/wt/.git"])
+            .try_into()
+            .expect("roots");
+        let command = move_command(
+            &installation(),
+            "arbareto-op-1.scope",
+            &roots,
+            &strings(&["a", "b.txt"]),
+            &strings(&["c.txt"]),
+            ("4242", 7),
+            &base(),
+        );
+        let mode = command
+            .arguments
+            .iter()
+            .position(|a| a == "--")
+            .expect("--");
+        assert_eq!(command.arguments[mode + 1], "move");
+        let Stdin::Bytes(input) = &command.stdin else {
+            panic!("stdin bytes");
+        };
+        assert_eq!(
+            input.as_slice(),
+            b"4242\x007\x002\x00a\x00b.txt\x001\x00c.txt\x00"
+        );
+        let reply = |code, text: &str| move_reply(output(code, text));
+        assert_eq!(reply(0, "Smoved\0"), Some(Moved::Moved));
+        assert_eq!(reply(0, "Sboth-names\0"), Some(Moved::BothNames));
+        assert_eq!(
+            reply(0, "Srefused\0target-exists\0"),
+            Some(Moved::TargetExists)
+        );
+        assert_eq!(reply(0, "Srefused\0identity\0"), Some(Moved::Identity));
+        assert_eq!(
+            reply(0, "Serror\0access-denied\0"),
+            Some(Moved::Error("access-denied"))
+        );
+        for text in [
+            "Smoved\0moved\0",
+            "Srefused\0case-only\0",
+            "Serror\0disk-full\0",
+            "Smoved",
+            "moved\0",
+        ] {
+            assert_eq!(reply(0, text), None, "{text:?}");
+        }
+        assert_eq!(reply(1, "Smoved\0"), None);
     }
 
     // ---- Identity requests (gaps.md W2 and W4) ----
@@ -5640,6 +6029,7 @@ mod tests {
             sha256sum: probe_fact(&text, "path sha256sum ")
                 .expect("sha256sum")
                 .to_string(),
+            realpath: probe_fact(&text, "path realpath ").map(str::to_string),
             noexpand: probe_fact(&text, "noexpand ") == Some("0"),
         })
     }
@@ -5756,6 +6146,7 @@ mod tests {
                 systemctl: "/usr/bin/systemctl".to_string(),
                 setsid: "/usr/bin/setsid".to_string(),
                 sha256sum: "/usr/bin/sha256sum".to_string(),
+                realpath: None,
                 noexpand: true,
             }
         );
@@ -6606,6 +6997,341 @@ mod tests {
             );
         }
         assert_eq!(shell(9, "rm -rf -- \"$1\""), Some(0));
+    }
+
+    /// Feature 013 plan.md D13 on the real share: the shell opens each chosen folder, selects the distro rule from its DOS
+    /// final path, and `canonical` and the identity probe decide. The fixtures live in an owned folder of the distro home,
+    /// because only `ef53` gives a root identity. The tmpfs case mounts as the distro root and skips without it.
+    /// The test writes into the distro and mounts as root, so it runs only in the distro of `ARBARETO_WSL_DISTRO` (T091).
+    #[test]
+    fn the_real_save_as_check_selects_the_distro_rule_and_refuses_the_repository_folders() {
+        use crate::save_as::{Place, Refusal as F, Save, WriteEnd};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        /// Runs its step once: at `done`, or at its drop, also on a panic.
+        struct Undo<S: FnMut() -> bool>(Option<S>);
+        impl<S: FnMut() -> bool> Undo<S> {
+            fn done(mut self) -> bool {
+                self.0.take().is_some_and(|mut step| step())
+            }
+        }
+        impl<S: FnMut() -> bool> Drop for Undo<S> {
+            fn drop(&mut self) {
+                if let Some(mut step) = self.0.take() {
+                    step();
+                }
+            }
+        }
+        if std::env::var_os("ARBARETO_WSL_DISTRO").is_none() {
+            skip("named-test-distro");
+            return;
+        }
+        let Some(reference) = reference() else {
+            return;
+        };
+        let Some(inst) = probed(&reference) else {
+            return;
+        };
+        if inst.realpath.is_none() {
+            skip("realpath");
+            return;
+        }
+        let environment: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+        let operation = format!("0f0f0f0f-0000-4000-8013-{:012x}", std::process::id());
+        let host = reference.host();
+        let n = std::cell::Cell::new(0u32);
+        let unit = || {
+            n.set(n.get() + 1);
+            n.get()
+        };
+        let shell = |script: &str, args: &[&str]| -> Option<Vec<u8>> {
+            let mut arguments = strings(&["-c", script, "sh"]);
+            arguments.extend(strings(args));
+            let unit = unit_name(&operation, unit()).expect("unit");
+            let command = wrapped(
+                &inst,
+                Mode::Read,
+                &unit,
+                None,
+                "/bin/sh",
+                &arguments,
+                &environment,
+                Stdin::Closed,
+            );
+            let out = host.run(&command).filter(|out| out.exit_code == Some(0))?;
+            started(&out.stdout).map(<[u8]>::to_vec)
+        };
+        let as_root = |program: &str, args: &[&str]| {
+            let mut arguments = strings(&["--distribution", &reference.distro, "--user", "root"]);
+            arguments.extend(strings(&["--cd", "/", "--exec", program]));
+            arguments.extend(strings(args));
+            let command = Command {
+                program: wsl_program(),
+                arguments,
+                environment: environment.clone(),
+                stdin: Stdin::Closed,
+            };
+            host.run(&command).and_then(|out| out.exit_code) == Some(0)
+        };
+        let home =
+            String::from_utf8(shell("printf %s \"$HOME\"", &[]).expect("home")).expect("UTF-8");
+        let root = format!("{home}/arbareto-save-{}", std::process::id());
+        let made = concat!(
+            "set -e; r=$1 git=$2; rm -rf -- \"$r\"; mkdir -p -- \"$r\"; cd -- \"$r\"; ",
+            "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; \"$git\" init -q wt; ",
+            "\"$git\" -C wt -c user.name=a -c user.email=a@a commit -q --allow-empty -m a; ",
+            "\"$git\" -C wt worktree add -q ../lw; mkdir lw/sub lw/mnt other; ln -s lw rel; ln -s \"$r/lw\" abs; ",
+            "mkdir -p other/d/e moving/sub staying/sub leaving/sub"
+        );
+        // The guards drop in reverse order, so an unmount runs before this removal.
+        let cleanup = Undo(Some(|| shell("rm -rf -- \"$1\"", &[&root]).is_some()));
+        assert!(shell(made, &[&root, &inst.git]).is_some(), "fixture");
+        let share = format!(r"\\wsl.localhost\{}", reference.distro);
+        let unc = |linux: &str| PathBuf::from(format!("{share}{}", linux.replace('/', r"\")));
+        let roots: [String; 3] = [
+            format!("{root}/lw"),
+            format!("{root}/wt/.git/worktrees/lw"),
+            format!("{root}/wt/.git"),
+        ];
+        let repository = roots.clone().map(|path| unc(&path));
+        let check = |installation: &Installation, linux: &str| {
+            let units = [unit(), unit()];
+            match save_check(
+                &host,
+                installation,
+                &operation,
+                units,
+                &roots,
+                linux,
+                &environment,
+            ) {
+                Some(false) => Ok(()),
+                Some(true) => Err(F::InRepository),
+                None => Err(F::Unreadable),
+            }
+        };
+        let open_in = |installation: &Installation, folder: &Path, place: Place| {
+            let check = |linux: &str| check(installation, linux);
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((installation.distro.as_str(), &check));
+            Save::open_for(folder, place, &repository, wsl, &AtomicBool::new(false)).err()
+        };
+        let open = |installation: &Installation, folder: &Path| {
+            open_in(installation, folder, Place::One("a.txt".to_string()))
+        };
+        let temp = std::env::temp_dir();
+        let mut found: Vec<(String, Option<F>, Option<F>)> = Vec::new();
+        let mut symlinks: Vec<(String, bool)> = Vec::new();
+        let inside = Some(F::InRepository);
+        for (name, expected) in [
+            ("lw", inside.clone()),
+            ("lw/sub", inside.clone()),
+            ("wt/.git/worktrees/lw", inside.clone()),
+            ("wt/.git", inside.clone()),
+            ("wt/.git/refs", inside.clone()),
+            ("wt", None),
+            ("other", None),
+            // P11: Windows does not open a path through a distro symlink.
+            ("rel", Some(F::Unreadable)),
+            ("abs", Some(F::Unreadable)),
+        ] {
+            let units = n.get();
+            let got = open(&inst, &unc(&format!("{root}/{name}")));
+            found.push((name.to_string(), got, expected));
+            // A path that Windows does not open runs no `canonical` and no identity script.
+            symlinks.push((name.to_string(), n.get() == units));
+        }
+        found.push(("windows".to_string(), open(&inst, &temp), None));
+        // T089: the layout walk on the share. An absent folder passes, and an existing Git directory refuses.
+        let layout = |first: &[&str]| {
+            Place::Many(vec![
+                first.iter().map(|name| name.to_string()).collect(),
+                vec!["b.txt".to_string()],
+            ])
+        };
+        found.push((
+            "other layout absent".to_string(),
+            open_in(
+                &inst,
+                &unc(&format!("{root}/other")),
+                layout(&["new", "a.txt"]),
+            ),
+            None,
+        ));
+        found.push((
+            "wt layout .git".to_string(),
+            open_in(
+                &inst,
+                &unc(&format!("{root}/wt")),
+                layout(&[".git", "new", "a.txt"]),
+            ),
+            inside.clone(),
+        ));
+        // T093: one rule check per layout folder path. `stop_at` sets the stop in that check, as `cancel` or `closeJob` does.
+        let counted = |stop_at: Option<u32>| {
+            let (calls, stop) = (std::cell::Cell::new(0u32), AtomicBool::new(false));
+            let check = |linux: &str| {
+                calls.set(calls.get() + 1);
+                if stop_at == Some(calls.get()) {
+                    stop.store(true, Ordering::SeqCst);
+                }
+                check(&inst, linux)
+            };
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((inst.distro.as_str(), &check));
+            let items = [&["d", "a.txt"][..], &["d", "b.txt"], &["d", "e", "c.txt"]];
+            let place = Place::Many(
+                items
+                    .iter()
+                    .map(|item| item.iter().map(|name| name.to_string()).collect())
+                    .collect(),
+            );
+            let folder = unc(&format!("{root}/other"));
+            let got = Save::open_for(&folder, place, &repository, wsl, &stop).err();
+            (got, calls.get())
+        };
+        let dedupe = counted(None);
+        let stopped = counted(Some(2));
+        // T096: the write runs the `Rule::Wsl` check again on each existing folder that it opens. The chosen folder moves
+        // into the worktree over the share after `saveOpen`, while the action holds its handle.
+        // The twin: the same layout into an existing share folder that does not move writes both files.
+        let staying = {
+            let place = Place::Many(vec![
+                vec!["sub".to_string(), "a.txt".to_string()],
+                vec!["b.txt".to_string()],
+            ]);
+            let check = |linux: &str| check(&inst, linux);
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((inst.distro.as_str(), &check));
+            let folder = unc(&format!("{root}/staying"));
+            let stop = AtomicBool::new(false);
+            let mut save = Save::open_for(&folder, place, &repository, wsl, &stop).expect("ready");
+            let written = [save.write(0, b"a", true), save.write(1, b"b", true)];
+            (written, save.remove())
+        };
+        let move_to = |from: &str, to: &str| {
+            let place = Place::Many(vec![
+                vec!["sub".to_string(), "a.txt".to_string()],
+                vec!["b.txt".to_string()],
+            ]);
+            let check = |linux: &str| check(&inst, linux);
+            let wsl: Option<(&str, &dyn Fn(&str) -> Result<(), F>)> =
+                Some((inst.distro.as_str(), &check));
+            let folder = unc(&format!("{root}/{from}"));
+            let stop = AtomicBool::new(false);
+            let mut save = Save::open_for(&folder, place, &repository, wsl, &stop).expect("ready");
+            // A move inside the distro fails the relative open of the write with STATUS_OBJECT_PATH_NOT_FOUND (research R8).
+            std::fs::rename(&folder, unc(&format!("{root}/{to}"))).expect("move over the share");
+            let written = save.write(0, b"a", true);
+            let removed = save.remove();
+            drop(save);
+            let left = shell("find \"$1/$2\" -mindepth 1 -printf '%P\n'", &[&root, to])
+                .map(|out| String::from_utf8_lossy(&out).into_owned());
+            (written, removed, left)
+        };
+        let moved = move_to("moving", "lw/moved");
+        let left_out = move_to("leaving", "other/left");
+        let unpinned = Installation {
+            realpath: None,
+            ..inst.clone()
+        };
+        let sub = unc(&format!("{root}/lw/sub"));
+        found.push((
+            "unpinned".to_string(),
+            open(&unpinned, &sub),
+            Some(F::Unreadable),
+        ));
+        found.push(("unpinned windows".to_string(), open(&unpinned, &temp), None));
+        // P11: a Windows directory symlink to the share root resolves to the share root. The link lives in a test-owned
+        // folder, and its guard removes the link itself before the folder goes.
+        let owned = crate::jobs::tests::Fixture::new();
+        let link = owned.path("share");
+        match std::os::windows::fs::symlink_dir(format!(r"{share}\"), &link) {
+            Ok(()) => {
+                let unlink = Undo(Some(|| std::fs::remove_dir(&link).is_ok()));
+                let below = link.join(
+                    format!("{root}/lw")
+                        .trim_start_matches('/')
+                        .replace('/', r"\"),
+                );
+                found.push((
+                    "windows symlink".to_string(),
+                    open(&inst, &below),
+                    inside.clone(),
+                ));
+                assert!(unlink.done(), "remove the symlink");
+            }
+            Err(error) => {
+                println!("OBSERVATION T070: windows symlink not created: {error}");
+                skip("windows-symlink");
+            }
+        }
+        // 001 contracts/operations.md:1663: a tmpfs below the worktree root is no match itself, and its parents compare.
+        let mount = format!("{root}/lw/mnt");
+        if as_root("/usr/bin/mount", &["-t", "tmpfs", "tmpfs", &mount]) {
+            let unmount = Undo(Some(|| as_root("/usr/bin/umount", &[&mount])));
+            found.push((
+                "tmpfs".to_string(),
+                open(&inst, &unc(&mount)),
+                inside.clone(),
+            ));
+            assert!(unmount.done(), "umount");
+        } else {
+            skip("distro-root");
+        }
+        assert!(cleanup.done(), "cleanup");
+        for (name, got, expected) in &found {
+            println!("OBSERVATION T070: save-as {name} {got:?}");
+            assert_eq!(got, expected, "{name}");
+        }
+        println!("OBSERVATION T093: save-as dedupe {dedupe:?} stopped {stopped:?}");
+        assert_eq!(
+            dedupe,
+            (None, 3),
+            "the chosen folder, d, and d/e run one check each"
+        );
+        assert_eq!(
+            stopped,
+            (Some(F::Unreadable), 2),
+            "the stop fails the next open"
+        );
+        println!(
+            "OBSERVATION T096: save-as staying {staying:?} moved {moved:?} outside {left_out:?}"
+        );
+        assert_eq!(
+            staying,
+            ([Ok(()), Ok(())], 2),
+            "an existing share folder takes the write"
+        );
+        assert!(
+            matches!(
+                moved.0,
+                Err(WriteEnd::Refused(F::InRepository | F::Unreadable))
+            ),
+            "the write refuses the moved folder"
+        );
+        assert_eq!(
+            left_out,
+            (
+                Err(WriteEnd::Refused(F::Unreadable)),
+                0,
+                Some("sub\n".to_string())
+            ),
+            "a move outside the repository also fails closed"
+        );
+        assert_eq!(
+            (moved.1, moved.2.as_deref()),
+            (0, Some("sub\n")),
+            "nothing is written"
+        );
+        let quiet: Vec<&(String, bool)> = symlinks
+            .iter()
+            .filter(|(name, _)| name == "rel" || name == "abs")
+            .collect();
+        assert_eq!(
+            quiet,
+            [&("rel".to_string(), true), &("abs".to_string(), true)],
+            "no distro script for a distro symlink"
+        );
     }
 
     /// Feature 005 contract Δ6 `content` through the real wrapper and Perl text: the reply bytes equal the bytes of the distro file.

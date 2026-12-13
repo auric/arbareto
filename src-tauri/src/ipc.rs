@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 68] = [
+pub const OPERATIONS: [&str; 73] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -96,13 +96,20 @@ pub const OPERATIONS: [&str; 68] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 013 contract Δ1.
+    "openDifftool",
+    "openFile",
+    "saveFiles",
+    // Feature 014 contract Δ1.
+    "readTree",
+    "readTreeFile",
     // Feature 015 contract Δ1.
     "readStashes",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 23] = [
+const NATIVE_FIRST: [&str; 24] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -131,6 +138,8 @@ const NATIVE_FIRST: [&str; 23] = [
     "openLicenceLink",
     // Feature 007 contracts/release.md §5.
     "openReleaseLink",
+    // Feature 013 contract Δ1.
+    "saveFiles",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
@@ -324,7 +333,7 @@ impl Ipc {
         let without_id = |code: &str| {
             Submitted::Answer(json!({ "requestId": null, "state": "rejected", "code": code }))
         };
-        // Pinned Tauri parses a JSON body before command code runs (tauri-2.12.1 ipc/protocol.rs:520-530).
+        // Pinned Tauri parses a JSON body before command code runs (tauri-2.13.0 ipc/protocol.rs:520-530).
         // The postMessage fallback sends a `Uint8Array` as a JSON number array (protocol.rs:294).
         let InvokeBody::Raw(bytes) = body else {
             return without_id(INVALID);
@@ -506,8 +515,9 @@ fn is_local(url: &str) -> bool {
 
 /// The renderer message of a service frame. A `process`, `mutation`, `trust`, or `handshake` frame gives `None`.
 /// A progress event outside the contract §2 shape gives `None` too.
-pub fn renderer_message(frame_body: &str) -> Option<ToRenderer> {
-    let Value::Object(mut frame) = decode_strict(frame_body)? else {
+/// `frame` is the strict decode of the frame body.
+pub fn renderer_frame(frame: Value) -> Option<ToRenderer> {
+    let Value::Object(mut frame) = frame else {
         return None;
     };
     if frame.len() != 2 || frame.get("kind").and_then(Value::as_str) != Some("public") {
@@ -520,6 +530,11 @@ pub fn renderer_message(frame_body: &str) -> Option<ToRenderer> {
         }
         _ => None,
     }
+}
+
+#[cfg(test)]
+pub fn renderer_message(frame_body: &str) -> Option<ToRenderer> {
+    renderer_frame(decode_strict(frame_body)?)
 }
 
 const DENIED: &str = "denied";
@@ -1129,6 +1144,24 @@ pub async fn read_blame(
 }
 
 #[tauri::command]
+pub async fn read_tree(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readTree", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_tree_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readTreeFile", request.body().clone()).await
+}
+
+#[tauri::command]
 pub async fn read_ignore_file(
     webview: Webview,
     ipc: State<'_, Arc<Ipc>>,
@@ -1244,6 +1277,33 @@ pub async fn open_release_link(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "openReleaseLink", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_difftool(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openDifftool", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn open_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "openFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn save_files(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "saveFiles", request.body().clone()).await
 }
 
 #[tauri::command]

@@ -6,7 +6,13 @@
 import { parseArgs } from "node:util";
 
 const TAG = /^v(\d+\.\d+\.\d+)$/;
-const SIGNPATH_NAMES = ["SIGNPATH_ORGANIZATION_ID", "SIGNPATH_PROJECT_SLUG", "SIGNPATH_POLICY_SLUG"] as const;
+const SIGNPATH_NAMES = [
+  "SIGNPATH_ORGANIZATION_ID",
+  "SIGNPATH_PROJECT_SLUG",
+  "SIGNPATH_POLICY_SLUG",
+  "SIGNPATH_ARTIFACT_CONFIG_EXECUTABLES",
+  "SIGNPATH_ARTIFACT_CONFIG_INSTALLER",
+] as const;
 // Tauri merges the platform file and the --config overlay into tauri.conf.json, so none of them can set `version`.
 const TAURI_CONFIGS = ["src-tauri/tauri.conf.json", "src-tauri/tauri.windows.conf.json", "src-tauri/tauri.preview.conf.json"] as const;
 const PROCESS_TIMEOUT_MS = 120_000;

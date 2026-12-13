@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "dangerous",
+            "no-edit-verb",
+            "absent",
+            "folder",
+            "path",
+            "link",
+            "name",
+            "deleted",
+            "submodule"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "OpenFileRefused"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hresult": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "hresult"
+      ],
+      "additionalProperties": false,
+      "title": "OpenFileFailed"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "enum": [
+            "access-denied",
+            "sharing-violation",
+            "io-error",
+            "other-error",
+            "disk-full",
+            "read-only-volume"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false,
+      "title": "OpenFileError"
+    }
+  ],
+  "title": "OpenFileResult"
+}

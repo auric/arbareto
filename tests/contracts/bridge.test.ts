@@ -93,6 +93,9 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   openSubmodule: (b) => b.openSubmodule({ repositoryId: id(), path: "lib/core" }),
   readSubmoduleChange: (b) => b.readSubmoduleChange(gen(), { source: { kind: "workspace", snapshotId: id(), entryId: id() } }),
   readSubmoduleWork: (b) => b.readSubmoduleWork(gen(), { snapshotId: id(), page: 1 }),
+  // Feature 014 contract Δ1.
+  readTree: (b) => b.readTree(gen(), { viewId: id(), oid: "0123456789abcdef0123456789abcdef01234567", reveal: "src/a.ts" }),
+  readTreeFile: (b) => b.readTreeFile(gen(), { treeId: id(), folderId: id(), record: 3 }),
   // Feature 006 contract Δ1.
   listDictionaries: (b) => b.listDictionaries(),
   readDictionary: (b) => b.readDictionary({ language: "uk", file: "index.dic", offset: 1_048_576 }),
@@ -103,6 +106,10 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   openLicenceLink: (b) => b.openLicenceLink({ language: "en" }),
   // Feature 007 contracts/release.md §5.
   openReleaseLink: (b) => b.openReleaseLink({ target: "hunspell-source" }),
+  // Feature 013 contract Δ1.
+  openDifftool: (b) => b.openDifftool({ repositoryId: id(), source: { changesId: id(), fileIds: [0] }, variant: "parent-commit" }),
+  openFile: (b) => b.openFile({ repositoryId: id(), source: { entryId: id() }, version: "working", verb: "open" }),
+  saveFiles: (b) => b.saveFiles({ repositoryId: id(), changesId: id(), fileIds: [0, 1] }),
   // Feature 015 contract Δ1.
   readStashes: (b) => b.readStashes(gen()),
 };

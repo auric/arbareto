@@ -110,6 +110,14 @@ describe("read builders (contract §7)", () => {
     expect(commands.hintCaseArgs(["build/KEEP.txt", ":a"])).toEqual(["--no-lazy-fetch", "--no-optional-locks", "--icase-pathspecs", "ls-files", "-z", "--cached", "--", ":(literal)build/KEEP.txt", ":(literal):a"]);
   });
 
+  // Feature 014 contract Δ3: the tree listing and the size step name no pathspec, so they carry no `--literal-pathspecs`. The listing has no `-l`.
+  test("treeListArgs and blobSizeArgs are the exact tree arrays", () => {
+    expect(commands.treeListArgs(SHA1, "sha1")).toEqual(["--no-lazy-fetch", "--no-optional-locks", "ls-tree", "-z", SHA1]);
+    expect(commands.treeListArgs(SHA256, "sha256")).toEqual(["--no-lazy-fetch", "--no-optional-locks", "ls-tree", "-z", SHA256]);
+    expect(() => commands.treeListArgs(SHA256, "sha1")).toThrow();
+    expect(commands.blobSizeArgs()).toEqual(["--no-lazy-fetch", "--no-optional-locks", "cat-file", "--batch-check"]);
+  });
+
   test("hooksPathArgs is the exact rev-parse --git-path array", () => {
     expect(hooksPathArgs()).toEqual([...R, "rev-parse", "--git-path", "hooks"]);
   });
@@ -117,6 +125,11 @@ describe("read builders (contract §7)", () => {
   test("statusArgs is the exact porcelain v2 read and carries --ignore-submodules=dirty", () => {
     expect(statusArgs()).toEqual([...R, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--find-renames", "--ignore-submodules=dirty"]);
     expect(statusArgs()).toContain("--ignore-submodules=dirty");
+  });
+
+  // Feature 013 T085: `--find-renames` wins over `--no-renames` (Git v2.55.0 builtin/commit.c `cmd_status`), so the array holds only `--no-renames`.
+  test("statusNoRenamesArgs is statusArgs with --no-renames in place of --find-renames", () => {
+    expect(commands.statusNoRenamesArgs()).toEqual([...R, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"]);
   });
 
   test("indexListArgs is exact, and indexFlagArgs reads the whole index without -- or a path", () => {

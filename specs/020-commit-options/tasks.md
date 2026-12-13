@@ -158,6 +158,8 @@
 - [ ] T038 Add the new test files to `tests/groups.json` and run `bun run test:contracts` and `bun run test:git`. Depends on T037, T031.
   - Open (2026-12-11): the new test files are not in `tests/groups.json`. The batch test queue ran single files, not `test:contracts` and `test:git`.
   - Update (2026-12-11): the four renderer test files of T022, T025, T028, and T034 are in `tests/groups.json` ("parallel"). The earlier 020 contract and Git test files are in it already. The `test:contracts` and `test:git` runs are still open.
+- [x] T044 Update the earlier test files that 020 makes stale. `tests/contracts/commit-tray.test.tsx` and `workbench-amend.test.tsx` answer the tray reads of `readCommitIdentity`, `readCommitTemplate`, and `readEarlierMessages` outside `calls` (FR-025). `bridge.test.ts` samples the four new reads (contract Δ4 to Δ7). `commit-and-push.test.tsx` expects the two icon buttons before Commit (plan.md D8) and accepts the three tray reads. `workbench-commit.test.tsx` accepts the tray reads at open (FR-025). `service-boundary.test.ts` adds the contract Δ8 codes to the §9 list. It follows the code of T016 (5bcc7ef1) and T037 (ccce6030); both tasks stay open for their own records.
+  - Done (2026-12-13): commits 5bcc7ef1 (`commit-tray.test.tsx`, `workbench-amend.test.tsx`, `bridge.test.ts`) and 676ec1ae (`commit-and-push.test.tsx`, `workbench-commit.test.tsx`, `service-boundary.test.ts`). `bun run test:contracts` passes on 676ec1ae (7,904 pass, 0 fail, 37 skip, local scratch). `ORIGIN` lines name the checkout under test.
 
 ---
 

@@ -66,10 +66,11 @@ description: "Task list for the Bisect feature"
   - Open (2026-12-11): no case covers scope `bisect` or the three label kinds. The other cases pass in run r1 (2,799 pass, 37 skip, 0 fail), and control c1 (accept a short object ID) turned red.
   - Update (analyze 2026-12-11): scope `bisect` is dropped, so only the three-label-kinds case is missing.
   - Decision 2026-12-11 (H3): the code `UNSUPPORTED_BISECT` is removed (contract Δ5, data-model §6). The test asserts the six reasons of the `readBisect` state field `reason` (data-model §2) and the absence of `UNSUPPORTED_BISECT`.
-- [ ] T021 Implement contracts Δ1 to Δ5 in `src/contracts/envelope.ts`, `errors.ts`, `operations.ts`, and regenerate `src/contracts/schemas/`. Depends on T020.
+- [x] T021 Implement contracts Δ1 to Δ5 in `src/contracts/envelope.ts`, `errors.ts`, `operations.ts`, and regenerate `src/contracts/schemas/`. Depends on T020.
   - Open (2026-12-11): T020 is open.
   - Dropped part (user decision 2026-12-11): contract Δ4 scope `bisect`. Remove scope `bisect` and `range-unavailable` from `src/contracts/envelope.ts` and `src/contracts/errors.ts`, and regenerate the schemas.
   - Decision 2026-12-11 (H3): in the same change, remove the code `UNSUPPORTED_BISECT` and `UNSUPPORTED_BISECT_REASONS` from `src/contracts/errors.ts`. Keep `BISECT_SHAPE_REASONS` for the `readBisect` field `reason`. T051 removes the only other `src` use (the scope refusal in `src/git-service/session.ts`).
+  - Done (2026-12-13): commit 4dbd151c added Δ1 to Δ5. Commit 20594ac8 removed scope `bisect`, `range-unavailable`, `UNSUPPORTED_BISECT`, and `UNSUPPORTED_BISECT_REASONS`, and regenerated the schemas. `tests/contracts/bisect-contract.test.ts` and `tests/contracts/workbench-contract.test.ts` pass in `test:contracts` on 20594ac8 (7,879 pass, 0 fail, 38 skip, local scratch). `ORIGIN` names the checkout under test. T020 stays open only for the three-label-kinds case, which T021 does not change.
 
 ## Phase 4: WP2 — bisect fact and readBisect
 
@@ -116,9 +117,10 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 - [ ] T050 [P] [US2] Write failing tests in `tests/git/bisect-history.test.ts`: labels equal `for-each-ref refs/bisect/` (SC-002); labels add no start point in scope `all`; scope `bisect` rows equal `rev-list <bad> --not <good>...` across pages; the `range-unavailable` refusal. Control mutation: add the bisect refs to `starts`. Depends on T013.
   - Dropped part (user decision 2026-12-11): the case "scope `bisect` rows equal `rev-list`", the `range-unavailable` refusal case, and the dependency on T013 (spec FR-021). The label cases stay.
   - Open (2026-12-11): the case "scope `bisect` rows equal `rev-list`" did not run, because scope `bisect` refuses with `range-unavailable` (research.md O-1). The other cases pass in run r2, and controls c7 (add the bisect refs to `starts`) and c10 turned red.
-- [ ] T051 [US2] Implement plan.md D5 in `src/git-service/history-view.ts`. Depends on T021, T050.
+- [x] T051 [US2] Implement plan.md D5 in `src/git-service/history-view.ts`. Depends on T021, T050.
   - Open (2026-12-11): T050 is open.
   - Dropped part (user decision 2026-12-11): the D5 scope `bisect`. Remove the scope `bisect` refusal from `src/git-service/session.ts`.
+  - Done (2026-12-13): commit 4dbd151c added the `refs/bisect/` capture and the three label kinds (`src/git-service/commands.ts`, `src/git-service/refs-parser.ts`). The label cases of `tests/git/bisect-history.test.ts` pass in run r2. Commit 20594ac8 removed the scope `bisect` refusal from `src/git-service/session.ts`. `tests/contracts/bisect-contract.test.ts` checks that `openHistory` rejects scope `bisect`, and passes in `test:contracts` on 20594ac8 (7,879 pass, 0 fail, local scratch). `tests/git/bisect-history.test.ts` did not run on 20594ac8. T050 stays open.
 
 ## Phase 7: WP5 — frontend (gated by T005)
 

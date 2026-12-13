@@ -578,7 +578,7 @@ describe("submodule update mount", () => {
       const double = await mount(succeeded(REGISTRATION));
       await serveHistory(double);
       await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
-      const groupButton = () => document.querySelector<HTMLElement>('[data-slot="submodules-group"] [data-slot="group-header"] button:not([aria-expanded])')!;
+      const groupButton = () => document.querySelector<HTMLElement>('[data-submodules-update]')!;
       await act(async () => groupButton().focus());
       await act(async () => groupButton().click());
       await settle();

@@ -95,7 +95,10 @@ const programFields = {
   program: Text,
   digest: z.union([Fingerprint, z.enum(["absent", "unchecked"])]),
 };
-export const SubmoduleProgram = z.union([z.strictObject({ rowId: Identifier, ...programFields }), z.strictObject({ gitDirectory: Text, ...programFields })]);
+export const SubmoduleProgram = z.union([
+  z.strictObject({ rowId: Identifier, ...programFields }).meta({ title: "SubmoduleRowProgram" }),
+  z.strictObject({ gitDirectory: Text, ...programFields }).meta({ title: "SubmoduleKeptProgram" }),
+]);
 export type SubmoduleProgram = z.infer<typeof SubmoduleProgram>;
 
 // A remedy without a command keeps its text (contract §12 "Remedies").
@@ -598,7 +601,7 @@ export const SubmoduleSyncRow = z
     path: Text.min(1),
     urlModules: Text.nullable(),
     urlSettings: Text.nullable(),
-    remote: z.strictObject({ name: Text.min(1), url: Text.nullable() }).nullable(),
+    remote: z.strictObject({ name: Text.min(1), url: Text.nullable() }).meta({ title: "SubmoduleSyncRemote" }).nullable(),
     state: z.enum(SUBMODULE_SYNC_STATES),
   })
   .meta({ title: "SubmoduleSyncRow" });

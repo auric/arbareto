@@ -3153,7 +3153,8 @@
                               "name",
                               "url"
                             ],
-                            "additionalProperties": false
+                            "additionalProperties": false,
+                            "title": "SubmoduleSyncRemote"
                           },
                           {
                             "type": "null"
@@ -3233,7 +3234,8 @@
                           "program",
                           "digest"
                         ],
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "title": "SubmoduleRowProgram"
                       },
                       {
                         "type": "object",
@@ -3282,7 +3284,8 @@
                           "program",
                           "digest"
                         ],
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "title": "SubmoduleKeptProgram"
                       }
                     ]
                   }
@@ -3595,7 +3598,8 @@
                           "program",
                           "digest"
                         ],
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "title": "SubmoduleRowProgram"
                       },
                       {
                         "type": "object",
@@ -3644,7 +3648,8 @@
                           "program",
                           "digest"
                         ],
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "title": "SubmoduleKeptProgram"
                       }
                     ]
                   }

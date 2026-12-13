@@ -50,7 +50,7 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 
 const NEW_RENDERER = ["readBranches", "readWorktrees", "readGitSettings", "reviewWorkbench", "runWorkbench", "applyFiles", "openWorktree", "revealPath"];
 const NEW_SHELL = ["setSwitchChoice", "chooseWorktreeFolder"];
-// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking. Feature 015 T022 adds the stash actions.
+// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking. Feature 015 T022 adds the stash actions. Feature 025 contract Δ1 adds the submodule actions.
 const WORKBENCH_ACTIONS = [
   "switch",
   "create-branch",
@@ -86,6 +86,11 @@ const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "submodule-leftovers",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -124,6 +129,12 @@ const STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 025 contract Δ1.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
+  "submodule-leftovers",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -442,6 +453,12 @@ describe("contract Δ3 payloads", () => {
     { action: "stash-pop", stash: OID, restoreIndex: false },
     { action: "stash-drop", stash: OID },
     { action: "stash-branch", stash: OID, name: "topic" },
+    // Feature 025 contract Δ2.
+    { action: "submodule-add", url: "https://example.com/lib.git", path: "lib", branch: null },
+    { action: "submodule-sync", path: null },
+    { action: "submodule-init", path: "lib" },
+    { action: "submodule-remove", path: "lib" },
+    { action: "submodule-leftovers", addReviewToken: id() },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

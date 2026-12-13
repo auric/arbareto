@@ -49,7 +49,8 @@ describe("plan.md D15 keyboard map", () => {
 
   test("each key acts only in its scope", () => {
     for (const [action, aria, , scopes] of D15) {
-      for (const scope of SCOPES) expect([action, scope, scopedAction(event(keyOf(aria)), scope)]).toEqual([action, scope, scopes.includes(scope) ? action : null]);
+      // Feature 019 plan.md D11 gives Alt+Up and Alt+Down to the History list. history-nav-keys.test.tsx checks them.
+      for (const scope of SCOPES) expect([action, scope, scopedAction(event(keyOf(aria)), scope) === action]).toEqual([action, scope, scopes.includes(scope)]);
     }
   });
 

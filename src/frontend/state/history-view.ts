@@ -537,7 +537,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     // Contract Δ3: a finished search and an empty repository give a complete view.
     const loaded = state.complete ? null : await runLoad({ oid }, "oid");
     if (mine !== epoch) return;
-    if (loaded === null || loaded.state === "succeeded") {
+    // Feature 002 contract: the loaded rows stay after an `OUTPUT_LIMIT` end, so the read finds a kept commit that they hold.
+    if (loaded === null || loaded.state === "succeeded" || loaded.code === "OUTPUT_LIMIT") {
       const found = await readAt({ oid }, "full", "none");
       if (state.selection !== kept) return;
       if (found?.target === "found") return select(oid, found.rows[0]!.index, "full", true, "store");
@@ -754,7 +755,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (state.load !== null && state.load.kind !== "scroll") return target;
     await settleLoad();
     const loaded = await runLoad({ oid }, "oid");
-    if (loaded?.state !== "succeeded") return target;
+    if (loaded?.state !== "succeeded" && loaded?.code !== "OUTPUT_LIMIT") return target;
     const found = await readAt({ oid }, "full", "none");
     if (found?.target === "found") select(oid, found.rows[0]!.index, "full", true, source);
     return found?.target ?? null;

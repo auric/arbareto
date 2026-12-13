@@ -665,9 +665,6 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadHistoryRows,
   SearchHistory,
   CloseHistory,
-  // Feature 019 contract Δ3 and Δ5.
-  ResolveRevision,
-  FindHistoryRow,
   ReadRefs,
   ReadComparison,
   ReadTrust,
@@ -727,6 +724,9 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  // Feature 019 contract Δ3 and Δ5.
+  ResolveRevision,
+  FindHistoryRow,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -777,9 +777,6 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadHistoryRows,
   SearchHistory,
   CloseHistory,
-  // Feature 019 contract Δ3 and Δ5.
-  ResolveRevision,
-  FindHistoryRow,
   ReadRefs,
   ReadComparison,
   ReadTrust,
@@ -833,6 +830,9 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 019 contract Δ3 and Δ5.
+  ResolveRevision,
+  FindHistoryRow,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 

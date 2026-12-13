@@ -278,6 +278,19 @@ describe("Back and Forward targets (FR-024, FR-025)", () => {
     expect(view.getState().notice).toEqual({ kind: "missing", oid: oid(500), causes: [], limit: true });
   });
 
+  test("a Refresh whose keep load ends at the limit before the kept commit selects the checkout commit", async () => {
+    let limit = false;
+    const limited: BridgeResponse = { requestId: "r", state: "rejected", code: "OUTPUT_LIMIT", result: { rows: 10, complete: false, reason: "HISTORY_VIEW_COMMITS" } };
+    const { view } = await opened({ total: 1000, loaded: 10, loadResponse: (need) => (limit && "oid" in need ? limited : null) });
+    await view.goToOid(oid(500));
+    expect(selected(view)).toBe(oid(500));
+    limit = true;
+    await view.refresh();
+    await settle();
+    expect(view.getState().limit).not.toBeNull();
+    expect(selected(view)).toBe(oid(0));
+  });
+
   test("a stale view selects nothing and keeps the position", async () => {
     const { view } = await opened();
     view.select(oid(1), 1);

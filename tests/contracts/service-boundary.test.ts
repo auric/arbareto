@@ -22,7 +22,7 @@ const TEST_TIMEOUT_MS = 30_000;
 const MIB = 1024 * 1024;
 const FRAME_KINDS = ["public", "process", "mutation", "trust", "handshake"];
 const TERMINAL = ["succeeded", "limited", "failed", "canceled", "completed-with-effects", "failed-with-effects", "unknown", "rejected"];
-// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, and the feature 007 contracts/release.md §5 codes.
+// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, the feature 007 contracts/release.md §5 codes, and the feature 019 contract codes.
 const ERROR_CODES = new Set(
   (
     "HISTORY_CHANGED UNSUPPORTED_FILTER_TEXT SEARCH_UNSUPPORTED " +
@@ -31,6 +31,7 @@ const ERROR_CODES = new Set(
     "BLAME_UNAVAILABLE SUBMODULE_UNAVAILABLE " +
     "DICTIONARY_UNAVAILABLE " +
     "RELEASE_LINK_UNAVAILABLE RELEASE_LINK_OPEN_FAILED " +
+    "REVISION_NOT_RESOLVED INVALID_REVISION_TEXT DATE_FILTER_UNSUPPORTED " +
     "INVALID_REQUEST PROTOCOL_VERSION UNKNOWN_OPERATION UNKNOWN_TARGET FRAME_LIMIT BUSY WORKSPACE_LIMIT " +
     "GIT_UNAVAILABLE GIT_CHANGED GIT_UNSUPPORTED WEBVIEW_UNAVAILABLE WEBVIEW_UNSUPPORTED WSL_UNAVAILABLE " +
     "REPOSITORY_UNAVAILABLE REPOSITORY_CHANGED UNSUPPORTED_REPOSITORY " +

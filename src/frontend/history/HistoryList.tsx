@@ -806,7 +806,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   // Feature 019 FR-014 and FR-024: the notice shows in the notes area until the next selection.
   if (state.notice !== null && notice !== null)
     notes.push(
-      <p key="nav-notice" className="flex flex-wrap items-center gap-2">
+      <p key="nav-notice" data-slot="nav-notice" className="flex flex-wrap items-center gap-2">
         <WarningIcon />
         <span>{notice}</span>
         {state.notice.kind === "missing"

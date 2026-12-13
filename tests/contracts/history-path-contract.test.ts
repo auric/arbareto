@@ -35,8 +35,9 @@ describe("contract Δ5 bounds", () => {
 });
 
 describe("contract Δ9 reasons", () => {
+  // Feature 019 contract Δ6 adds date-range.
   test("UNSUPPORTED_FILTER_TEXT gains path and path-repeat", () => {
-    expect([...(E.UNSUPPORTED_FILTER_TEXT_REASONS ?? [])]).toEqual(["line-break", "nul", "quote-end", "length", "path", "path-repeat"]);
+    expect([...(E.UNSUPPORTED_FILTER_TEXT_REASONS ?? [])]).toEqual(["line-break", "nul", "quote-end", "length", "path", "path-repeat", "date-range"]);
   });
 
   test("a searchHistory result takes the new reasons", () => {

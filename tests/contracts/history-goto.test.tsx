@@ -25,6 +25,11 @@ const popup = () => document.querySelector<HTMLElement>('[data-slot="go-to-commi
 const field = () => popup()?.querySelector<HTMLInputElement>("input") ?? null;
 const rejected = (code: string, result: Record<string, unknown> = {}): BridgeResponse => ({ requestId: "r", state: "rejected", code: code as BridgeResponse["code"], result });
 const notes = (host: HTMLElement) => text(host);
+// The scope chip of the heading also has a Show all branches button.
+const noticeButton = (host: HTMLElement, name: string) => {
+  const notice = host.querySelector('[data-slot="nav-notice"]');
+  return notice === null ? null : button(notice, name);
+};
 
 async function openPopover(host: HTMLElement) {
   await click(button(host, "Go to commit")!);
@@ -137,10 +142,10 @@ describe("FR-014 and FR-024: the notice and its actions", () => {
     await goTo("c");
     expect(selected(view)).toBe(oid(2));
     expect(notes(host)).toContain(`Commit ${oid(12).slice(0, 12)} is not in the shown history.`);
-    expect(button(host, "Show all parents")).toBeNull();
-    expect(button(host, "Clear filter")).toBeNull();
+    expect(noticeButton(host, "Show all parents")).toBeNull();
+    expect(noticeButton(host, "Clear filter")).toBeNull();
     const opens = fake.of("openHistory").length;
-    await click(button(host, "Show all branches")!);
+    await click(noticeButton(host, "Show all branches")!);
     expect(fake.of("openHistory").slice(opens)).toEqual([{ scope: "all" }]);
     // Plan.md D3: after the change, Go to runs again with the same commit ID.
     expect(fake.of("readHistoryRows").at(-1)).toMatchObject({ at: { oid: oid(12) } });
@@ -154,25 +159,25 @@ describe("FR-014 and FR-024: the notice and its actions", () => {
     const opens = fake.of("openHistory").length;
     await openPopover(host);
     await goTo("c");
-    expect(button(host, "Show all parents")).not.toBeNull();
-    expect(button(host, "Clear filter")).not.toBeNull();
-    expect(button(host, "Show all branches")).toBeNull();
+    expect(noticeButton(host, "Show all parents")).not.toBeNull();
+    expect(noticeButton(host, "Clear filter")).not.toBeNull();
+    expect(noticeButton(host, "Show all branches")).toBeNull();
     expect(fake.of("openHistory")).toHaveLength(opens);
   });
 
   test("a view stopped at its commit limit states the limit and offers no action", async () => {
     const limited: BridgeResponse = { requestId: "r", state: "rejected", code: "OUTPUT_LIMIT", result: { rows: 10, complete: false, reason: "HISTORY_VIEW_COMMITS" } };
-    const { view, host } = await mountNav({ total: 1000, loaded: 10, loadResponse: (need) => ("oid" in need ? limited : null) });
+    const { view, host } = await mountNav({ total: 1000, loaded: 10, loadResponse: () => limited });
     await view.setScope("current");
     await settle();
     await openPopover(host);
     await goTo("1f4");
     expect(notes(host)).toContain(`The history stopped at its limit before commit ${oid(500).slice(0, 12)}.`);
-    expect(button(host, "Show all branches")).toBeNull();
+    expect(noticeButton(host, "Show all branches")).toBeNull();
   });
 
   test("filter mode with a running search states that the search still runs", async () => {
-    const { view, host } = await mountNav({ total: 20, loaded: 10, matches: () => true, hold: { search: true } });
+    const { view, host } = await mountNav({ total: 20, loaded: 10, matches: () => true, hold: { search: true, load: true } });
     void view.search("Commit", "filter");
     await settle();
     await openPopover(host);

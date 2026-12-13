@@ -122,6 +122,8 @@ description: "Task list for feature 017 tags and branch commands"
   - Open 2026-12-11: frontend work is not built. It needs T002.
   - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
   - Note 2026-12-11 (late batch): the panel also uses the approved texts G31a, G31b, G33d, G33e, G34a, G34b, and G35a (plan.md D12, D5).
+- [ ] T052 [US4] Add a renderer test that opens the merged branches panel from the G20 item of src/frontend/branches/BranchActions.tsx and checks that the panel review asks for trust through the `askTrust` of BranchActions. Control mutation: drop `askTrust` from the panel props in BranchActions.tsx. Confirm that the test turns red. Restore.
+  - Open 2026-12-13: gap. `tests/contracts/merged-branches-panel.test.tsx` passes `askTrust` to the panel directly. `tests/contracts/workbench-branches.test.tsx` opens the panel through BranchActions, but its review needs no trust. No test checks that BranchActions passes `askTrust` to the panel.
 
 ## Phase 7: User Story 5 - Set or remove upstream (Priority: P2)
 

@@ -20,7 +20,7 @@ import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { trackedChanges } from "./merge-rebase";
 import { isMissing } from "./read-steps";
-import { markerPlan, planFor, readBounded } from "./rebase-state";
+import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import type { Head, OperationState } from "./snapshot";
 import { fetchUrlArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, syncRefsArgs } from "./sync-commands";
@@ -79,8 +79,8 @@ export interface SyncBinding {
   skippedCommit?: { objectId: string; subject: string | null };
   // `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file.
   todo?: string | null;
-  // Feature 023 plan.md D9: the plan ID of an own rebase with its plan. The run uses the `rebase` policy with it.
-  plan?: string;
+  // Feature 023 plan.md D9: the plan of an own rebase. The run uses the `rebase` policy with its ID. D8 decides with its branch and old tip.
+  plan?: { id: string } & PlanMeta;
   // `pull` and `integrate`: the last value of each `MODE_KEYS` key. A key without an entry is absent.
   modeConfig?: Record<string, string | null>;
   // Feature 011 data-model §2, combined delete: the local branch facts. `worktrees` is the digest of the worktree listing.
@@ -399,12 +399,16 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     if (facts.sequencer) return unavailable("sequence");
   }
   // Feature 023 plan.md D9: an own rebase binds its plan. Without the plan, Continue and Skip refuse, and Abort works.
-  let plan: { plan: string } | Record<string, never> = {};
+  let plan: Pick<SyncBinding, "plan"> = {};
   if (state === "rebasing") {
     const marker = await gitPathOf(ctx, "rebase-merge/arbareto-plan");
     if (!("value" in marker)) return marker;
-    const planId = markerPlan(await readBounded(marker.value, REBASE_STATE_LINE_BYTES));
-    if (planId !== null && (await planFor(ctx.rebasePlans, planId, ctx.workspace.gitDirectory))) plan = { plan: planId };
+    const own = markerPlan(await readBounded(marker.value, REBASE_STATE_LINE_BYTES));
+    // An unreadable marker gives no ownership fact, so Continue and Skip refuse. Abort needs no plan.
+    if (!("value" in own) && action !== "abort") return own;
+    const planId = "value" in own ? own.value : null;
+    const meta = planId === null ? null : await planFor(ctx.rebasePlans, planId, ctx.workspace);
+    if (planId !== null && meta !== null) plan = { plan: { id: planId, ...meta } };
     else if (planId !== null && action !== "abort") return unavailable("rebase-plan-missing");
   }
   // Repository content is untrusted, so a remaining `exec` line refuses Continue and Skip. Abort runs no todo line.

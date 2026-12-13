@@ -17,6 +17,111 @@
         "delete-remote-branch"
       ]
     },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "done",
+        "unchanged",
+        "stopped"
+      ]
+    },
+    "oldTip": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "newTip": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "tip": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "rebase": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "conflict",
+            "edit",
+            "stopped"
+          ]
+        },
+        "stopped": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "oid",
+                "title"
+              ],
+              "additionalProperties": false,
+              "title": "RebaseStoppedCommit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "m": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "n",
+                "m"
+              ],
+              "additionalProperties": false,
+              "title": "RebaseStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "own": {
+          "type": "boolean"
+        },
+        "planPresent": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "stopped",
+        "step",
+        "own",
+        "planPresent"
+      ],
+      "additionalProperties": false,
+      "title": "RebaseFacts"
+    },
+    "outputTail": {
+      "type": "string",
+      "pattern": "^[^\\u0000]*$"
+    },
     "fetch": {
       "type": "object",
       "properties": {

@@ -283,7 +283,6 @@ registerWorkbenchAction<typeof ACTION, RebaseBound>(ACTION, {
     const reconciled = await r.reconcile([end]);
     if (reconciled === null) return r.unknown({ code: "GIT_FAILED" }, { action: ACTION });
     const decided = await startOutcome(q, plans, planId, bound, end, reconciled.canceled);
-    if (decided.result.outcome !== "stopped") await removePlan(plans, planId);
     if ("unknown" in decided) return r.unknown(decided.unknown, { action: ACTION });
     r.finish(decided.event, decided.result);
   },
@@ -304,6 +303,8 @@ async function startOutcome(q: WorkbenchContext, plans: string, planId: string, 
   }
   if (o.value.state !== "normal") return { unknown: { code: "GIT_FAILED" }, result: {} };
   const result = await readBounded(join(plans, planId, "result"), REBASE_STATE_LINE_BYTES);
+  // Plan.md D5 "Removal": only a fresh read without `rebase-merge` removes the plan. A failed read or an `unknown` state keeps it.
+  await removePlan(plans, planId);
   const text = result instanceof Uint8Array ? Buffer.from(result).toString("latin1") : null;
   if (text === "stale\n") return { event: { type: "no-effects", observed: "failed", code: "STALE_REVIEW" }, result: { action: ACTION, reason: "range-changed" } };
   if (text !== "written\n") {

@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// T026 and T059: Continue and Skip of a rebase (plan.md D8 Continue and Skip table, D9), and the Edit-stop staging of plan.md D10.
+// T026 and T059: Continue and Skip of a rebase (plan.md D8 Continue and Skip table, D9), the Edit-stop staging of plan.md D10, and the plan removal of plan.md D5.
 
 import { describe, expect } from "bun:test";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stopKind, sweepPlans } from "../../src/git-service/rebase-state";
 import { printOrigin } from "../origin";
-import { useFixtureRoot } from "./fixture-root";
+import { fixtureDir, useFixtureRoot } from "./fixture-root";
 import { applyHunk, blobOf, compare, git, gitText, outcome, readOk, selectHunks, SUCCEEDED, withService } from "./hunk-harness";
-import { commitsAfter, ownRebase, startRebase, twin, type Row } from "./rebase-oracle";
+import { commitsAfter, ownRebase, reviewRebase, sendRun, startRebase, twin, type Row } from "./rebase-oracle";
 import { caseTest, type RegistrationResult, type Service, type ServiceResponse } from "./service-harness";
-import { reviewed, reviewSync, sendSync } from "./sync-harness";
+import { reviewed, reviewSync, sendSync, until } from "./sync-harness";
 
 for (const module of ["interactive-rebase", "rebase-state", "sync-review", "sync-integrate", "file-publish", "hunk-publish", "commit-review"]) printOrigin(`../../src/git-service/${module}.ts`, import.meta.dir);
 
@@ -143,6 +144,43 @@ describe("Edit-stop staging (plan.md D10, FR-043)", () => {
     TIMEOUT_MS,
   );
 
+  caseTest(TASK, "at an Edit stop, file and hunk unstaging work", SHELL, () =>
+    withService({ name: "f023-edit-unstage" }, async (service) => {
+      const t = twin("edit-unstage", files(["a", "b", "c"]));
+      const [a, b, c] = t.ids as [string, string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]))).toBe("edit");
+      writeFileSync(join(t.app, "a.txt"), "a\nA2\n");
+      writeFileSync(join(t.app, "b.txt"), "b\nB2\n");
+      git(t.app, ["add", "--", "a.txt", "b.txt"]);
+      const { repositoryId } = await service.register(t.app);
+      const hash = (text: string) => gitText(t.app, ["hash-object", "--stdin"], { input: Buffer.from(text) }).trim();
+
+      const file = await compare(service, repositoryId, "a.txt", "staged");
+      expect(outcome(await service.request("applyFile", { comparisonId: file.comparisonId, snapshotId: file.read.snapshotId, direction: "unstage" }, { repositoryId, repositoryGeneration: file.read.generation }))).toEqual(SUCCEEDED);
+      expect(blobOf(t.app, "a.txt")).toBe(hash("a\n"));
+
+      const hunk = await selectHunks(service, repositoryId, "b.txt", "staged");
+      expect(outcome(await applyHunk(service, repositoryId, hunk, hunk.hunkIds[0]!, "unstage"))).toEqual(SUCCEEDED);
+      expect(blobOf(t.app, "b.txt")).toBe(hash("b\n"));
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D8 "Stop kind": an unreadable `amend` or `done` gives a typed failure, never `stopped`.
+  caseTest(TASK, "an unreadable rebase-merge/amend or done gives GIT_FAILED in place of a stop kind", SHELL, async () => {
+    const oid = "0".repeat(39) + "1";
+    const kinds: Record<string, unknown> = {};
+    for (const broken of ["none", "amend", "done"]) {
+      const dir = fixtureDir(`f023-kind-${broken}`);
+      for (const [entry, text] of [["amend", `${oid}\n`], ["done", `edit ${oid} b\n`]] as const) {
+        if (entry === broken) mkdirSync(join(dir, entry));
+        else writeFileSync(join(dir, entry), text);
+      }
+      kinds[broken] = await stopKind(dir, false);
+    }
+    expect(kinds).toEqual({ none: { value: "edit" }, amend: { code: "GIT_FAILED" }, done: { code: "GIT_FAILED" } });
+  });
+
   // Plan.md D10: the kind is part of the staging bound. Without `rebase-merge/amend`, the D8 kind is `stopped`.
   caseTest(TASK, "a kind change between the selection and the stage gives STALE_SELECTION", SHELL, () =>
     withService({ name: "f023-edit-kind" }, async (service) => {
@@ -155,6 +193,45 @@ describe("Edit-stop staging (plan.md D10, FR-043)", () => {
       rmSync(join(gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim(), "amend"));
       const before = blobOf(t.app, "a.txt");
       expect(outcome(await applyHunk(service, repositoryId, hunk, hunk.hunkIds[0]!, "stage"))).toEqual({ state: "failed", code: "STALE_SELECTION" });
+      expect(blobOf(t.app, "a.txt")).toBe(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest(TASK, "a kind change between the file selection and the file stage gives STALE_SELECTION", SHELL, () =>
+    withService({ name: "f023-edit-kind-file" }, async (service) => {
+      const t = twin("edit-kind-file", files(["a", "b", "c"]));
+      const [a, b, c] = t.ids as [string, string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "pick" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]))).toBe("edit");
+      writeFileSync(join(t.app, "a.txt"), "a\nA2\n");
+      const { repositoryId } = await service.register(t.app);
+      const file = await compare(service, repositoryId, "a.txt", "unstaged");
+      rmSync(join(gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim(), "amend"));
+      const before = blobOf(t.app, "a.txt");
+      expect(outcome(await service.request("applyFile", { comparisonId: file.comparisonId, snapshotId: file.read.snapshotId, direction: "stage" }, { repositoryId, repositoryGeneration: file.read.generation }))).toEqual({ state: "failed", code: "STALE_SELECTION" });
+      expect(blobOf(t.app, "a.txt")).toBe(before);
+    }),
+    TIMEOUT_MS,
+  );
+
+  // Plan.md D8: a `break` stop writes no `rebase-merge/amend`, so its kind is `stopped`, and D10 keeps staging refused.
+  caseTest(TASK, "at a break stop, file and hunk staging refuse OPERATION_IN_PROGRESS", SHELL, () =>
+    withService({ name: "f023-break-stage" }, async (service) => {
+      const t = twin("break-stage", files(["a", "b"]));
+      const [a, b] = t.ids as [string, string];
+      const seq = join(t.app, "..", "break-seq");
+      mkdirSync(seq, { recursive: true });
+      writeFileSync(join(seq, "todo"), `pick ${a}\nbreak\npick ${b}\n`);
+      writeFileSync(join(seq, "seq.sh"), `cp "${join(seq, "todo").replaceAll("\\", "/")}" "$1"\n`);
+      git(t.app, ["rebase", "--interactive", "--no-autosquash", "--no-update-refs", "--no-autostash", "--end-of-options", t.base], { env: { GIT_SEQUENCE_EDITOR: `sh "${join(seq, "seq.sh").replaceAll("\\", "/")}"` } });
+      expect(rebasing(t.app)).toBe(true);
+      writeFileSync(join(t.app, "a.txt"), "a\nA2\n");
+      const { repositoryId } = await service.register(t.app);
+      const before = blobOf(t.app, "a.txt");
+      const file = await compare(service, repositoryId, "a.txt", "unstaged");
+      expect(outcome(await service.request("applyFile", { comparisonId: file.comparisonId, snapshotId: file.read.snapshotId, direction: "stage" }, { repositoryId, repositoryGeneration: file.read.generation }))).toEqual({ state: "rejected", code: "OPERATION_IN_PROGRESS" });
+      const hunk = await selectHunks(service, repositoryId, "a.txt", "unstaged");
+      expect(outcome(await applyHunk(service, repositoryId, hunk, hunk.hunkIds[0]!, "stage"))).toEqual({ state: "rejected", code: "OPERATION_IN_PROGRESS" });
       expect(blobOf(t.app, "a.txt")).toBe(before);
     }),
     TIMEOUT_MS,
@@ -206,9 +283,121 @@ describe("Continue and Skip outcomes of an own rebase (plan.md D8, T059)", () =>
       const [a, b, c] = t.ids as [string, string, string];
       expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "edit" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]))).toBe("edit");
       const again = await act(service, t.app, "continue");
-      const result = again.result as { outcome?: string; rebase?: unknown };
-      expect({ outcome: result.outcome, rebase: result.rebase }).toEqual({ outcome: "stopped", rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true } });
+      const result = again.result as { outcome?: string; rebase?: unknown; integration?: unknown };
+      // Plan.md D8 operation events: `stopped` gives failed with effects, also at an Edit stop.
+      expect({ state: again.state, code: again.code, outcome: result.outcome, rebase: result.rebase, integration: result.integration }).toEqual({
+        state: "failed-with-effects",
+        code: "FAILED_WITH_EFFECTS",
+        outcome: "stopped",
+        rebase: { kind: "edit", stopped: { oid: b, title: "b" }, step: { n: 2, m: 3 }, own: true, planPresent: true },
+        integration: undefined,
+      });
+      expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
     }),
     TIMEOUT_MS,
   );
+
+  // Constitution I: an unknown state is no end of the rebase. `rebase-apply/applying` gives the state `unknown` (status.ts `stateOf`).
+  caseTest("T059", "an unknown state after Continue keeps the plan, so the next Continue review binds it", SHELL, () =>
+    withService({ name: "f023-unknown-keep" }, async (service) => {
+      const t = twin("unknown-keep", files(["a", "b", "c"]));
+      const [a, b, c] = t.ids as [string, string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "edit" }, { oid: b, action: "edit" }, { oid: c, action: "pick" }]))).toBe("edit");
+      const r = await target(service, t.app);
+      const token = (await reviewed(service, r, { action: "continue" })).syncReviewToken;
+      const apply = gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-apply"]).trim();
+      const isContinue = (call: { arguments: readonly string[] }) => call.arguments.includes("--continue");
+      const from = service.runner.calls.length;
+      const release = service.runner.holdExit(isContinue);
+      let held: ServiceResponse<Record<string, unknown>>;
+      try {
+        const requestId = sendSync(service, r, token);
+        await until(() => service.runner.calls.slice(from).some((call) => isContinue(call) && call.exit !== undefined), "the held Continue exit", 60_000);
+        mkdirSync(apply, { recursive: true });
+        writeFileSync(join(apply, "applying"), "");
+        release();
+        held = await service.response<Record<string, unknown>>(requestId);
+      } finally {
+        release();
+      }
+      expect({ state: held.state, code: held.code, result: held.result }).toEqual({ state: "unknown", code: "STATE_UNKNOWN", result: { action: "continue" } });
+      expect(rebasing(t.app)).toBe(true);
+      expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
+      rmSync(apply, { recursive: true });
+      // A removed plan gives `rebase-plan-missing` here (plan.md D5). The recovery gate keeps the next mutation at STATE_UNKNOWN (001 contract §8).
+      const review = await reviewSync(service, await target(service, t.app), { action: "continue" });
+      expect({ state: review.state, code: review.code, reason: (review.result as { reason?: string } | undefined)?.reason }).toEqual({ state: "succeeded", code: undefined, reason: undefined });
+    }),
+    TIMEOUT_MS,
+  );
+});
+
+// Plan.md D5 "Removal" and "Marker": only a read that shows no `rebase-merge`, or no marker with the plan ID, removes a plan.
+describe("Plan removal keeps the plan without a fact (plan.md D5)", () => {
+  caseTest("T059", "an unknown state after Start keeps the plan", SHELL, () =>
+    withService({ name: "f023-start-unknown" }, async (service) => {
+      const t = twin("start-unknown", files(["a", "b"]));
+      const [a, b] = t.ids as [string, string];
+      const { repositoryId, review } = await reviewRebase(service, t.app, t.base, [{ oid: a, action: "edit" }, { oid: b, action: "pick" }]);
+      expect(review.state).toBe("succeeded");
+      const apply = gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-apply"]).trim();
+      const isRebase = (call: { arguments: readonly string[] }) => call.arguments.includes("--interactive");
+      const from = service.runner.calls.length;
+      const release = service.runner.holdExit(isRebase);
+      let held: ServiceResponse<Record<string, unknown>>;
+      try {
+        const requestId = sendRun(service, repositoryId, review);
+        await until(() => service.runner.calls.slice(from).some((call) => isRebase(call) && call.exit !== undefined), "the held rebase exit", 60_000);
+        mkdirSync(apply, { recursive: true });
+        writeFileSync(join(apply, "applying"), "");
+        release();
+        held = await service.response<Record<string, unknown>>(requestId);
+      } finally {
+        release();
+      }
+      expect({ state: held.state, code: held.code }).toEqual({ state: "unknown", code: "STATE_UNKNOWN" });
+      expect(rebasing(t.app)).toBe(true);
+      expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T059", "an unreadable plan marker refuses the Continue and Skip reviews with GIT_FAILED, and the Abort review works", SHELL, () =>
+    withService({ name: "f023-marker-unreadable" }, async (service) => {
+      const t = twin("marker-unreadable", files(["a", "b"]));
+      const [a, b] = t.ids as [string, string];
+      expect(stopOf(await startRebase(service, t.app, t.base, [{ oid: a, action: "edit" }, { oid: b, action: "pick" }]))).toBe("edit");
+      const marker = join(gitText(t.app, ["rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"]).trim(), "arbareto-plan");
+      rmSync(marker);
+      mkdirSync(marker);
+      const r = await target(service, t.app);
+      for (const action of ["continue", "skip"]) {
+        const review = await reviewSync(service, r, { action });
+        expect({ action, state: review.state, code: review.code }).toEqual({ action, state: "failed", code: "GIT_FAILED" });
+      }
+      expect((await reviewSync(service, r, { action: "abort" })).state).toBe("succeeded");
+      expect(readdirSync(service.runner.rebasePlans).length).toBe(1);
+    }),
+    TIMEOUT_MS,
+  );
+
+  caseTest("T059", "the start sweep keeps a plan with an unreadable plan marker or meta.json, and removes a plan without a marker", SHELL, async () => {
+    const root = fixtureDir("f023-sweep");
+    const plans = join(root, "plans");
+    const ids = { unreadable: crypto.randomUUID(), gone: crypto.randomUUID(), own: crypto.randomUUID(), meta: crypto.randomUUID() };
+    for (const [name, id] of Object.entries(ids)) {
+      const gitDirectory = join(root, `git-${name}`);
+      const rebaseDir = join(gitDirectory, "rebase-merge");
+      mkdirSync(join(plans, id), { recursive: true });
+      if (name === "meta") mkdirSync(join(plans, id, "meta.json"));
+      else writeFileSync(join(plans, id, "meta.json"), JSON.stringify({ planId: id, gitDirectory }));
+      if (name === "unreadable") mkdirSync(join(rebaseDir, "arbareto-plan"), { recursive: true });
+      if (name === "own") {
+        mkdirSync(rebaseDir, { recursive: true });
+        writeFileSync(join(rebaseDir, "arbareto-plan"), `${id}\n`);
+      }
+    }
+    await sweepPlans(plans);
+    expect(readdirSync(plans).sort()).toEqual([ids.unreadable, ids.own, ids.meta].sort());
+  });
 });

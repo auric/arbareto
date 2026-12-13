@@ -1656,10 +1656,28 @@ const PUSHING: readonly string[] = ["push", "force-push", "delete-remote-branch"
 const INTEGRATING: readonly string[] = ["pull", "integrate", "abort", "continue", "skip"];
 // Contract Δ3 "Results and states": the `SYNC_UNAVAILABLE` reasons that a pull or integrate result holds after the fetch or the count.
 const PULL_REFUSAL_REASONS = ["ff-only", "interactive-rebase", "upstream-gone"] as const;
+// Feature 023 data-model §8 and plan.md D8: the outcome fields of an own rebase. Each outcome holds only its own fields.
+const rebaseOutcome = {
+  oldTip: ObjectId.optional(),
+  newTip: ObjectId.optional(),
+  tip: ObjectId.optional(),
+  rebase: RebaseFacts.optional(),
+  outputTail: OutputTail.optional(),
+};
+type RebaseOutcomeFields = { outcome?: string; oldTip?: string; newTip?: string; tip?: string; rebase?: unknown; outputTail?: string };
+const rebaseOutcomeFits = (r: RebaseOutcomeFields): boolean =>
+  (r.outcome === "done") === (r.oldTip !== undefined && r.newTip !== undefined) &&
+  (r.outcome === "done" || (r.oldTip === undefined && r.newTip === undefined)) &&
+  (r.outcome === "unchanged") === (r.tip !== undefined) &&
+  (r.outcome === "stopped") === (r.rebase !== undefined) &&
+  (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started");
 // Data-model §4 to §8: the parts of the action. The response state holds the outcome.
+// Feature 023 plan.md D8: Continue and Skip of an own rebase give `outcome` and its fields in place of `integration`.
 export const SyncResult = z
   .strictObject({
     action: SyncAction,
+    outcome: z.enum(["done", "unchanged", "stopped"]).optional(),
+    ...rebaseOutcome,
     fetch: FetchResult.optional(),
     push: PushResult.optional(),
     counts: z.strictObject({ ahead: Count, behind: Count }).meta({ title: "SyncCounts" }).optional(),
@@ -1685,6 +1703,8 @@ export const SyncResult = z
       ((r.remoteGone === undefined && r.localNotDeleted === undefined) || r.action === "delete-remote-branch") &&
       (r.push === undefined || PUSHING.includes(r.action)) &&
       (r.integration === undefined || INTEGRATING.includes(r.action)) &&
+      (r.outcome === undefined || ((r.action === "continue" || r.action === "skip") && r.integration === undefined)) &&
+      rebaseOutcomeFits(r) &&
       ((r.counts === undefined && r.modeSource === undefined) || r.action === "pull" || r.action === "integrate") &&
       (!(PULL_REFUSAL_REASONS as readonly string[]).includes(r.reason ?? "") || r.action === "pull" || r.action === "integrate") &&
       (!(PUSH_REJECTED_REASONS as readonly string[]).includes(r.reason ?? "") || PUSHING.includes(r.action)) &&
@@ -2601,20 +2621,9 @@ export const RunWorkbenchResult = z
       .strictObject({
         action: z.literal("interactive-rebase"),
         outcome: z.enum(["done", "unchanged", "stopped", "not-started"]),
-        oldTip: ObjectId.optional(),
-        newTip: ObjectId.optional(),
-        tip: ObjectId.optional(),
-        rebase: RebaseFacts.optional(),
-        outputTail: OutputTail.optional(),
+        ...rebaseOutcome,
       })
-      .refine(
-        (r) =>
-          (r.outcome === "done") === (r.oldTip !== undefined && r.newTip !== undefined) &&
-          (r.outcome === "done" || (r.oldTip === undefined && r.newTip === undefined)) &&
-          (r.outcome === "unchanged") === (r.tip !== undefined) &&
-          (r.outcome === "stopped") === (r.rebase !== undefined) &&
-          (r.outputTail === undefined || r.outcome === "stopped" || r.outcome === "not-started"),
-      )
+      .refine(rebaseOutcomeFits)
       .meta({ title: "InteractiveRebaseRun" }),
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z

@@ -28,7 +28,8 @@ Deltas to the 001 contract (`specs/001-desktop-qualification/contracts/`), the 0
 
 ### `reviewSync` and `sync` (003 Δ3) — `continue`, `skip`, `abort`
 
-- While rebasing, the review reads the own-rebase marker (plan.md D5). With an own plan, the bound gains `plan: <plan ID>`, and `sync` runs with the `rebase` policy and that plan. Without the plan: `continue` and `skip` refuse `rebase-plan-missing`.
+- While rebasing, the review reads the own-rebase marker (plan.md D5). With an own plan, the bound gains `plan: {id, branch, oldTip}` from the plan ID and its `meta.json`, and `sync` runs with the `rebase` policy and that plan. Without the plan: `continue` and `skip` refuse `rebase-plan-missing`.
+- `continue` and `skip` of an own rebase give the data-model §8 outcome `done`, `unchanged`, or `stopped` in place of `integration` (plan.md D8).
 - `continue` refuses `unstaged-changes` during every rebase (plan.md D9).
 - `abort` is unchanged.
 

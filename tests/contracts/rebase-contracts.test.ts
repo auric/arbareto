@@ -183,6 +183,36 @@ describe("runWorkbench interactive-rebase", () => {
   });
 });
 
+describe("sync Continue and Skip of an own rebase (plan.md D8, T059)", () => {
+  const schema = () => SCHEMAS["sync-result"];
+  const sync = (action: string, fields: Record<string, unknown>) => ({ action, ...fields });
+
+  test("Continue and Skip give the plan.md D8 outcomes", () => {
+    for (const action of ["continue", "skip"]) {
+      expect(ok(schema(), sync(action, { outcome: "done", oldTip: B, newTip: C }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "unchanged", tip: B }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "stopped", rebase: facts, outputTail: "x" }))).toBe(true);
+      expect(ok(schema(), sync(action, { outcome: "stopped", rebase: facts }))).toBe(true);
+    }
+  });
+
+  test("each outcome holds only its own fields, and no outcome holds `integration`", () => {
+    expect(ok(schema(), sync("continue", { outcome: "done", oldTip: B }))).toBe(false);
+    expect(ok(schema(), sync("continue", { outcome: "unchanged" }))).toBe(false);
+    expect(ok(schema(), sync("continue", { outcome: "stopped" }))).toBe(false);
+    expect(ok(schema(), sync("continue", { outcome: "unchanged", tip: B, outputTail: "x" }))).toBe(false);
+    expect(ok(schema(), sync("continue", { outcome: "not-started", outputTail: "x" }))).toBe(false);
+    expect(ok(schema(), sync("continue", { outcome: "done", oldTip: B, newTip: C, integration: { state: "done" } }))).toBe(false);
+    expect(ok(schema(), sync("continue", { tip: B }))).toBe(false);
+  });
+
+  test("other actions hold no outcome, and the 003 shape stays", () => {
+    for (const action of ["abort", "pull", "push"]) expect(ok(schema(), sync(action, { outcome: "unchanged", tip: B }))).toBe(false);
+    expect(ok(schema(), sync("continue", { integration: { state: "done" } }))).toBe(true);
+    expect(ok(schema(), sync("abort", { integration: { state: "done" } }))).toBe(true);
+  });
+});
+
 describe("readWorkspace rebase facts", () => {
   test("the data-model §7 object", () => {
     expect(envelope.RebaseFacts.safeParse(facts).success).toBe(true);

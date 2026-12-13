@@ -7,6 +7,7 @@
 import type { ChangeEntry } from "../contracts/envelope";
 import { APPROVAL_LIFETIME_MS } from "../contracts/limits";
 import type { PhysicalIdentity } from "./identity";
+import type { StopKind } from "./rebase-state";
 import type { Head, IndexFingerprint, OperationState, TrustApproval, WorkingVersion } from "./snapshot";
 import type { SyncBinding } from "./sync-review";
 
@@ -31,6 +32,8 @@ export interface ComparisonBinding {
   // Data-model §4: effective configuration, trust approval, and Git installation identity.
   policyFingerprint: string;
   operationState: OperationState;
+  // Feature 023 plan.md D10: the stop kind of the snapshot while `operationState` is `rebasing`.
+  rebaseKind?: StopKind;
 }
 
 // Contract §4 list, last item: the canonical service diff and the selected hunk identity.

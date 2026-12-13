@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { z } from "zod";
 import type { RebaseFacts as RebaseFactsSchema } from "../contracts/envelope";
 import { REBASE_STATE_LINE_BYTES, SYNC_REBASE_TODO_BYTES } from "../contracts/limits";
+import { isObjectId, isRefName, type ObjectFormat } from "./commands";
 import { PLAN_ID } from "./git-runner";
 import type { Fact, ObserveContext } from "./hunk-publish";
 import { gitPathOf, rebaseHead } from "./sync-review";
@@ -53,40 +54,62 @@ function stepOf(msgnum: Uint8Array | null | "unreadable", end: Uint8Array | null
   return n === null || m === null || n > m ? null : { n, m };
 }
 
-// Data-model §4: `meta.json` of a plan names the worktree Git directory of its rebase.
-export async function planFor(plans: string | undefined, planId: string, gitDirectory: string): Promise<boolean> {
-  if (plans === undefined || !PLAN_ID.test(planId)) return false;
+export type StopKind = RebaseFacts["kind"];
+export type PlanMeta = { branch: string; oldTip: string };
+
+// Data-model §4: `meta.json` of a plan names the worktree Git directory of its rebase, the branch, and the old tip (plan.md D8). Null: no such plan.
+export async function planFor(plans: string | undefined, planId: string, w: { gitDirectory: string; objectFormat: ObjectFormat }): Promise<PlanMeta | null> {
+  if (plans === undefined || !PLAN_ID.test(planId)) return null;
   const meta = await readBounded(join(plans, planId, "meta.json"), REBASE_STATE_LINE_BYTES * 64);
-  if (!(meta instanceof Uint8Array)) return false;
+  if (!(meta instanceof Uint8Array)) return null;
   try {
-    const value = JSON.parse(Buffer.from(meta).toString("utf8")) as { planId?: unknown; gitDirectory?: unknown };
-    return value.planId === planId && value.gitDirectory === gitDirectory;
+    const value = JSON.parse(Buffer.from(meta).toString("utf8")) as { planId?: unknown; gitDirectory?: unknown; branch?: unknown; oldTip?: unknown };
+    const { branch, oldTip } = value;
+    if (value.planId !== planId || value.gitDirectory !== w.gitDirectory || typeof branch !== "string" || typeof oldTip !== "string") return null;
+    return branch.startsWith("refs/heads/") && isRefName(branch) && isObjectId(oldTip, w.objectFormat) ? { branch, oldTip } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-// Plan.md D5: the plan ID of the marker `rebase-merge/arbareto-plan`, or null when no marker names a plan.
-export function markerPlan(marker: Uint8Array | null | "unreadable"): string | null {
-  if (!(marker instanceof Uint8Array)) return null;
+// Plan.md D8 "Stop kind". `dir` is the absolute `rebase-merge` path. `unmerged`: at least one `u` record. An unreadable `amend` or `done` gives no kind.
+export async function stopKind(dir: string, unmerged: boolean): Promise<Fact<StopKind>> {
+  if (unmerged) return { value: "conflict" };
+  const [amend, done] = await Promise.all([readBounded(join(dir, "amend"), REBASE_STATE_LINE_BYTES), readBounded(join(dir, "done"), SYNC_REBASE_TODO_BYTES)]);
+  if (amend === "unreadable" || done === "unreadable") return { code: "GIT_FAILED" };
+  const command = done === null ? null : lastCommand(done);
+  return { value: amend !== null && (command === "edit" || command === "e") ? "edit" : "stopped" };
+}
+
+// The stop kind of the current rebase, for the plan.md D10 staging checkpoints.
+export async function stopKindOf(ctx: ObserveContext, unmerged: boolean): Promise<Fact<StopKind>> {
+  const dir = await gitPathOf(ctx, "rebase-merge");
+  return "value" in dir ? stopKind(dir.value, unmerged) : dir;
+}
+
+// Plan.md D5 "Marker": the plan ID of `rebase-merge/arbareto-plan`, or null when no marker names a plan. An unreadable marker gives no fact.
+export function markerPlan(marker: Uint8Array | null | "unreadable"): Fact<string | null> {
+  if (marker === "unreadable") return { code: "GIT_FAILED" };
+  if (marker === null) return { value: null };
   const text = Buffer.from(marker).toString("latin1");
-  return text.endsWith("\n") && PLAN_ID.test(text.slice(0, -1)) ? text.slice(0, -1) : null;
+  return { value: text.endsWith("\n") && PLAN_ID.test(text.slice(0, -1)) ? text.slice(0, -1) : null };
 }
 
 // Plan.md D8 "Stop kind" and the stop facts while the state is `rebasing`. `unmerged` comes from the caller's index read.
 export async function rebaseFacts(ctx: ObserveContext, unmerged: number, plans: string | undefined): Promise<Fact<RebaseFacts & { planId: string | null }>> {
   const dir = await gitPathOf(ctx, "rebase-merge");
   if (!("value" in dir)) return dir;
-  const read = (name: string, max = REBASE_STATE_LINE_BYTES) => readBounded(join(dir.value, name), max);
-  const [amend, done, msgnum, end, marker] = await Promise.all([read("amend"), read("done", SYNC_REBASE_TODO_BYTES), read("msgnum"), read("end"), read("arbareto-plan")]);
-  const command = done instanceof Uint8Array ? lastCommand(done) : null;
-  const kind = unmerged > 0 ? "conflict" : amend instanceof Uint8Array && (command === "edit" || command === "e") ? "edit" : "stopped";
+  const read = (name: string) => readBounded(join(dir.value, name), REBASE_STATE_LINE_BYTES);
+  const [kind, msgnum, end, marker] = await Promise.all([stopKind(dir.value, unmerged > 0), read("msgnum"), read("end"), read("arbareto-plan")]);
+  if (!("value" in kind)) return kind;
   const head = await rebaseHead(ctx);
   if (!("value" in head) && !("refused" in head)) return head;
   const stopped = "value" in head ? { oid: head.value.objectId, title: head.value.subject ?? "" } : null;
-  const planId = markerPlan(marker);
-  const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace.gitDirectory));
-  return { value: { kind, stopped, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
+  const own = markerPlan(marker);
+  if (!("value" in own)) return own;
+  const planId = own.value;
+  const planPresent = planId !== null && (await planFor(plans, planId, ctx.workspace)) !== null;
+  return { value: { kind: kind.value, stopped, step: stepOf(msgnum, end), own: planId !== null, planPresent, planId } };
 }
 
 // Plan.md D5 "Removal" at service start: a plan stays only while its worktree holds a marker with its ID. Only UUID-named children of `plans` go.
@@ -104,8 +127,9 @@ export async function sweepPlans(plans: string): Promise<void> {
     try {
       gitDirectory = meta instanceof Uint8Array ? (JSON.parse(Buffer.from(meta).toString("utf8")) as { gitDirectory?: unknown }).gitDirectory : null;
     } catch {}
-    const marker = typeof gitDirectory === "string" ? markerPlan(await readBounded(join(gitDirectory, "rebase-merge", "arbareto-plan"), REBASE_STATE_LINE_BYTES)) : null;
-    if (marker !== name) await removePlan(plans, name);
+    const marker = typeof gitDirectory === "string" ? markerPlan(await readBounded(join(gitDirectory, "rebase-merge", "arbareto-plan"), REBASE_STATE_LINE_BYTES)) : { value: null };
+    // An unreadable `meta.json` or marker gives no fact, so the plan stays.
+    if (meta !== "unreadable" && "value" in marker && marker.value !== name) await removePlan(plans, name);
   }
 }
 

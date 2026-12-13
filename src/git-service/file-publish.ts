@@ -28,6 +28,7 @@ import {
   checkpointRefusal,
   comparisonBinding,
   differs,
+  editStop,
   isStop,
   missingObject,
   observePolicy,
@@ -258,7 +259,7 @@ export function createFilePublisher(o: FilePublisherOptions) {
     // Contract Δ4: `resolve` checks the bound state for equality at the checkpoints instead.
     const state = approval.binding.operationState;
     if (action.direction !== "resolve" && state === "conflicted") return { code: "CONFLICTED" };
-    if (action.direction !== "resolve" && state !== "normal" && state !== "unknown") return { code: "OPERATION_IN_PROGRESS" };
+    if (action.direction !== "resolve" && state !== "normal" && state !== "unknown" && !editStop(approval.binding)) return { code: "OPERATION_IN_PROGRESS" };
     return { approval, comparison: c, action };
   }
 
@@ -278,7 +279,7 @@ export function createFilePublisher(o: FilePublisherOptions) {
     const checkpoint = async (): Promise<Refusal | Stop | null> => {
       const policy = await observePolicy(ctx, path);
       if ("listing" in policy) run.listing = policy.listing;
-      const refused = checkpointRefusal({ ...binding, working: version }, policy, await observeState(ctx, path, version !== null, canonicalIndex(ctx, binding.index, resolve)), w.objectFormat, w.wsl !== undefined, resolve);
+      const refused = checkpointRefusal({ ...binding, working: version }, policy, await observeState(ctx, path, version !== null, canonicalIndex(ctx, binding.index, resolve), editStop(binding)), w.objectFormat, w.wsl !== undefined, resolve);
       if (refused !== null || action.direction === "unstage") return refused;
       if (head !== null) return sameHead(ctx, path, head);
       const read = differs(binding.working, await settled(signal, wholeWorking(ctx, path)));

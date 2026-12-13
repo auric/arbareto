@@ -368,3 +368,101 @@ describe("default push remote and Clear push URL (FR-007, FR-023)", () => {
     expect(payloadOf(double).change).toEqual({ kind: "clear-push-url" });
   });
 });
+
+// Feature 022 T024, plan.md D16: a References sidebar item opens the page with a start.
+describe("start from the References sidebar (plan.md D16)", () => {
+  const counter = () => {
+    let n = 0;
+    return { onStarted: () => void (n += 1), count: () => n };
+  };
+  const selected = () => [...page().querySelectorAll<HTMLElement>('[role="option"][aria-selected="true"]')].map((o) => o.querySelector('[data-slot="remote-name"]')?.textContent);
+
+  test("Prune… on origin sends one prune check after the read and calls onStarted once", async () => {
+    const double = createRemotesDouble(THREE());
+    const started = counter();
+    await mountPage(RemotesPage, double, { start: { action: "prune", remote: "origin" }, onStarted: started.onStarted });
+    expect(double.of("reviewSync").length).toBe(1);
+    expect(payloadOf(double, "reviewSync")).toEqual({ action: "prune-check", remote: "origin" });
+    expect(text(page())).toContain("Checking origin…");
+    expect(started.count()).toBe(1);
+  });
+
+  test("the start waits for the page read", async () => {
+    const double = createRemotesDouble(null);
+    const started = counter();
+    await mountPage(RemotesPage, double, { start: { action: "prune", remote: "origin" }, onStarted: started.onStarted });
+    expect(started.count()).toBe(1);
+    expect(double.of("reviewSync")).toEqual([]);
+    await answer(double.pending("listRemotes"), succeeded(THREE()));
+    expect(double.of("reviewSync").length).toBe(1);
+  });
+
+  test("Rename… selects the remote and opens its form, or the page refusal of a remote with custom fetch settings", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double, { start: { action: "rename", remote: "mirror" } });
+    expect(selected()).toEqual(["mirror"]);
+    expect(text(page())).toContain("Rename is not available. The remote has fetch settings that Git does not rename. Use the command in a terminal.");
+    const double2 = createRemotesDouble(view([remote("backup"), ORIGIN]));
+    await fake.unmountPages();
+    await mountPage(RemotesPage, double2, { start: { action: "rename", remote: "origin" } });
+    expect(selected()).toEqual(["origin"]);
+    expect(field("New name")).toBeDefined();
+  });
+
+  test("Remove… reviews the removal of the remote", async () => {
+    const double = createRemotesDouble(view([remote("backup"), ORIGIN]));
+    await mountPage(RemotesPage, double, { start: { action: "remove", remote: "origin" } });
+    expect(double.of("reviewWorkbench").length).toBe(1);
+    expect(payloadOf(double)).toEqual({ action: "remote-change", remote: "origin", token: ORIGIN.token, change: { kind: "remove" } });
+  });
+
+  test("Manage remotes… on mirror selects mirror and starts nothing", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double, { start: { action: "manage", remote: "mirror" } });
+    expect(selected()).toEqual(["mirror"]);
+    expect(double.of("reviewWorkbench")).toEqual([]);
+    expect(double.of("reviewSync")).toEqual([]);
+  });
+
+  test("a remote that left the list shows This remote no longer exists.", async () => {
+    const double = createRemotesDouble(THREE());
+    const started = counter();
+    await mountPage(RemotesPage, double, { start: { action: "prune", remote: "gone" }, onStarted: started.onStarted });
+    expect(text(page())).toContain("This remote no longer exists.");
+    expect(double.of("reviewSync")).toEqual([]);
+    expect(started.count()).toBe(1);
+  });
+
+  test("an item with a page reason starts nothing: Rename… on a read-only remote, Prune… while an operation runs", async () => {
+    const double = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, double, { start: { action: "rename", remote: "upstream" } });
+    expect(selected()).toEqual(["upstream"]);
+    expect(page().querySelector('[data-slot="remote-form"]')).toBeNull();
+    await fake.unmountPages();
+    const busy = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, busy, { start: { action: "prune", remote: "origin" }, operationRunning: true });
+    expect(selected()).toEqual(["origin"]);
+    expect(busy.of("reviewSync")).toEqual([]);
+    expect(text(page())).not.toContain("Checking origin…");
+    await fake.unmountPages();
+    const renaming = createRemotesDouble(THREE());
+    await mountPage(RemotesPage, renaming, { start: { action: "rename", remote: "origin" }, operationRunning: true });
+    expect(page().querySelector('[data-slot="remote-form"]')).toBeNull();
+  });
+
+  test("a failed page read starts nothing and shows no missing text", async () => {
+    const double = createRemotesDouble(null);
+    await mountPage(RemotesPage, double, { start: { action: "prune", remote: "origin" } });
+    await answer(double.pending("listRemotes"), refused("REPOSITORY_UNAVAILABLE"));
+    expect(text(page())).toContain("Arbareto cannot read the remotes.");
+    expect(text(page())).not.toContain("This remote no longer exists.");
+    expect(double.of("reviewSync")).toEqual([]);
+  });
+
+  test("an over-bound view starts nothing and shows no missing text", async () => {
+    const double = createRemotesDouble(view([], { overBound: { count: 300 } }));
+    await mountPage(RemotesPage, double, { start: { action: "prune", remote: "origin" } });
+    expect(text(page())).not.toContain("This remote no longer exists.");
+    expect(double.of("reviewSync")).toEqual([]);
+  });
+});

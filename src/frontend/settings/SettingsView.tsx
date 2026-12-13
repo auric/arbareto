@@ -20,6 +20,7 @@ import type { SpellingStore } from "../spelling/store";
 import { CloneFolderSettings, KeyFileSettings, SshClientSettings, syncSettingsOf, type Change, type KeyProposal, type SettingsBridge, type SyncSettings } from "./SettingsDialog";
 import { SpellingPage, type SpellingBridge } from "./SpellingPage";
 import { RemotesPage, type RemotesBridge } from "./RemotesPage";
+import type { RemoteStart } from "./remote-texts";
 
 // Feature 004 plan.md D15 "Views", "Settings", and the F6 order, O-7. Spec FR-058 to FR-068. Contract Δ3 `readGitSettings`, `config-save`, `setSwitchChoice`, Δ14.
 // Feature 006 plan.md D15: "Spelling" follows "Branch switch".
@@ -46,6 +47,9 @@ export type SettingsViewProps = {
   onSettings?(response: BridgeResponse): void;
   /** The page to open on, such as "Editor and tools" (spec FR-093). Without it, the view opens on its D15 first page. */
   page?: string;
+  /** Feature 022 plan.md D16: the References sidebar item that the page "Remotes" starts. */
+  remoteStart?: RemoteStart | null;
+  onRemoteStarted?(): void;
   /** Returns to the earlier view without a write (FR-068). */
   onClose(): void;
 };
@@ -77,7 +81,7 @@ function AppChoice<T extends string>({ slot, heading, note, options, value, onCh
 }
 
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
@@ -174,6 +178,8 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
           onOperation={onOperation}
           onEnded={onEnded}
           onKeyFile={() => setPage("SSH")}
+          start={remoteStart}
+          onStarted={onRemoteStarted}
         />
       );
     if (name === "Pull and push")

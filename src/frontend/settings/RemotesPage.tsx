@@ -17,6 +17,7 @@ import { RUNNING_REASON, RunningTooltip } from "../components/running-tooltip";
 import { Button } from "../components/ui/button";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { isObject } from "../lib/utils";
+import { itemReasons, readOnlyReason, readOnlyText, type RemoteStart } from "./remote-texts";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, SYNC_TRUST, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 
@@ -48,10 +49,6 @@ const T = {
   changeKeyFile: "Change key file…",
   helper: (helper: string) => `Git runs the program git-remote-${helper} for this remote.`,
   rewrite: (n: number) => `${count(n)} URL rewrite rules exist. Git can use another URL than the URL shown.`,
-  outside: (scope: string) => `Defined in the ${scope} Git configuration. Arbareto changes only this repository's configuration.`,
-  included: "Defined in an included file. Arbareto changes only this repository's configuration.",
-  outsideOther: "Defined outside this repository's configuration. Change it in a terminal.",
-  legacy: "Defined in a legacy remotes file. Change it in a terminal.",
   multiple: "This key has several values. Change it in a terminal.",
   overBound: (n: number) => `This repository has ${count(n)} remotes. Arbareto shows and changes up to 256.`,
   readError: "Arbareto cannot read the remotes.",
@@ -131,6 +128,10 @@ export type RemotesPageProps = {
   /** Opens the key file setting (FR-024). */
   onKeyFile(): void;
   askTrust?: AskTrust;
+  /** A References sidebar item (plan.md D16). The page reads it at mount only and starts it once, after the first settled read. */
+  start?: RemoteStart | null;
+  /** Called once at mount when `start` is set. */
+  onStarted?(): void;
 };
 
 type Read = { state: "loading" } | { state: "ready"; view: View } | { state: "failed"; output: string | null };
@@ -155,16 +156,6 @@ const tokenOf = (response: BridgeResponse): string | null => {
   return response.state === "succeeded" && typeof token === "string" ? token : null;
 };
 
-type ReadOnly = Exclude<Row["editable"], true>;
-/** The read-only reason (FR-004) from the contract `editable.source` (022 plan.md "Texts approved with text pack 3"). */
-function readOnlyReason(editable: ReadOnly): string {
-  if (editable.reason === "legacy-remote") return T.legacy;
-  if (editable.source === "include") return T.included;
-  if (editable.source === "other") return T.outsideOther;
-  return T.outside(editable.source);
-}
-export const readOnlyText = (row: Row): string | null => (row.editable === true ? null : readOnlyReason(row.editable));
-
 /** Spec FR-012: the existing name M with N = M + "/" + text or M = N + "/" + text. `except` is the remote that a rename changes (service `overlaps`). */
 const overlapOf = (names: readonly string[], name: string, except: string | undefined) => names.find((m) => m !== except && (name.startsWith(`${m}/`) || m.startsWith(`${name}/`))) ?? null;
 
@@ -186,7 +177,7 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
     // The service gives `invalid-url` only for an empty URL or a URL with NUL, CR, or LF (`urlRefusal`).
     if (reason === "invalid-url" && url === "") return T.enterUrl;
     if (reason === "invalid-url" && url !== undefined && /[\0\r\n]/.test(url)) return T.urlControl;
-    if (reason === "legacy-remote") return T.legacy;
+    if (reason === "legacy-remote") return readOnlyReason({ reason });
     const source = resultOf(response).source;
     if (reason === "remote-outside-repository-config" && REMOTE_SOURCES.includes(source as RemoteSource)) return readOnlyReason({ reason, source: source as RemoteSource });
   }
@@ -194,7 +185,7 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
 }
 
 /** The Settings view page "Remotes" (FR-001). Actions apply at once and never wait for Save. */
-export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRunning, onOperation, onEnded, onKeyFile, askTrust }: RemotesPageProps) {
+export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRunning, onOperation, onEnded, onKeyFile, askTrust, start: initialStart = null, onStarted }: RemotesPageProps) {
   const ids = { heading: useId(), list: useId() };
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
@@ -224,6 +215,22 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
     return () => void (current = false);
   };
   useEffect(load, [bridge, repositoryId, generation]);
+
+  // Plan.md D16. Refs guard both one-shot steps: a StrictMode remount keeps refs and runs the effects again.
+  const [start] = useState(initialStart);
+  const told = useRef(false);
+  const consumed = useRef(false);
+  const runStart = useRef<(view: View) => void>(() => {});
+  useEffect(() => {
+    if (start === null || told.current) return;
+    told.current = true;
+    onStarted?.();
+  }, [start, onStarted]);
+  useEffect(() => {
+    if (start === null || consumed.current || read.state === "loading") return;
+    consumed.current = true;
+    if (read.state === "ready") runStart.current(read.view);
+  }, [start, read]);
 
   if (target === null)
     return (
@@ -410,20 +417,28 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
 
   type Action = { label: string; icon?: IconSvgElement; reason: string | null; danger?: boolean; start(anchor: HTMLElement | null): void };
   function actionsOf(r: Row): Record<"changeUrl" | "setPushUrl" | "clearPushUrl" | "pushDefault" | "rename" | "prune" | "remove", Action> {
-    const running = operationRunning ? RUNNING_REASON : null;
-    const config = running ?? readOnlyText(r);
+    const config = (operationRunning ? RUNNING_REASON : null) ?? readOnlyText(r);
+    const items = itemReasons(r, operationRunning);
     const stop = usesPushDefault(r);
     return {
       changeUrl: { label: T.changeUrl, icon: PencilEdit01Icon, reason: config, start: () => openForm("set-url", r) },
       setPushUrl: { label: T.setPushUrl, reason: config, start: () => openForm("set-push-url", r) },
       clearPushUrl: { label: T.clearPushUrl, reason: config ?? (r.pushUrls.length === 0 ? T.noPushUrl : null), start: () => void direct(r, { kind: "clear-push-url" }) },
       pushDefault: { label: stop ? T.stopPushDefault : T.usePushDefault, reason: config ?? (multiple ? T.multiple : null), start: () => void direct(r, { kind: "push-default", value: !stop }) },
-      rename: { label: T.rename, reason: config, start: () => openForm("rename", r) },
-      // Plan.md D12: Prune changes no configuration, so a read-only remote keeps it.
-      prune: { label: T.prune, icon: Scissor01Icon, reason: running, start: () => void startPrune(r) },
-      remove: { label: T.remove, icon: Delete02Icon, reason: config, danger: true, start: () => void startRemove(r) },
+      rename: { label: T.rename, reason: items.rename, start: () => openForm("rename", r) },
+      prune: { label: T.prune, icon: Scissor01Icon, reason: items.prune, start: () => void startPrune(r) },
+      remove: { label: T.remove, icon: Delete02Icon, reason: items.remove, danger: true, start: () => void startRemove(r) },
     };
   }
+  runStart.current = (current) => {
+    if (start === null || current.overBound !== null) return;
+    const r = current.rows.find((c) => c.name === start.remote);
+    if (r === undefined) return setNotice({ remote: null, text: T.missing });
+    setSelected(r.name);
+    if (start.action === "manage") return;
+    const action = actionsOf(r)[start.action];
+    if (action.reason === null) action.start(null);
+  };
   const menuItem = (a: Action): ActionItem => ({ label: a.label, icon: a.icon, reason: a.reason, running: a.reason !== null && a.reason === RUNNING_REASON, danger: a.danger, onSelect: () => (setMenu(null), a.start(null)) });
 
   const select = (index: number) => {

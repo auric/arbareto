@@ -19,6 +19,9 @@ printOrigin("../../src/frontend/refs/ReferencesSidebar.tsx", import.meta.dir);
 registerDom();
 const { createRoot } = await import("react-dom/client");
 const { ReferencesSidebar } = await import("../../src/frontend/refs/ReferencesSidebar");
+const { view, remote } = await import("./remotes-fake");
+// Feature 022 plan.md D15: the remote nodes come from the `listRemotes` rows.
+const REMOTES = view([remote("origin"), remote("upstream")]);
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -85,7 +88,7 @@ async function sidebar(props: Props = {}) {
   // A new repository key for each mount, unless a case passes one: the expansion lasts per repository.
   const repository = props.repository ?? `repository-${++repositories}`;
   const shown = await show(
-    <ReferencesSidebar refs={REFS} failure={null} onSelectCommit={async (oid: string) => (LOADED.has(oid) ? (selected.push(oid), "found" as const) : "unknown" as const)} onRefresh={() => void refreshes.push(1)} repository={repository} {...props} />,
+    <ReferencesSidebar refs={REFS} failure={null} onSelectCommit={async (oid: string) => (LOADED.has(oid) ? (selected.push(oid), "found" as const) : "unknown" as const)} onRefresh={() => void refreshes.push(1)} repository={repository} remotes={REMOTES} {...props} />,
   );
   return { ...shown, selected, refreshes, repository };
 }
@@ -165,7 +168,7 @@ describe("groups and folders", () => {
     expect(item(host, "release/2.0,").getAttribute("aria-current")).toBe("true");
   });
 
-  test("remote folders come from the name segments only: the first segment is a folder like any other", async () => {
+  test("each remote is one node with its full name; only the branch names below it split at / (feature 022 plan.md D11, D15)", async () => {
     const { host } = await sidebar();
     await click(item(host, "Remotes"));
     expect(names(host).filter((n) => n.includes("folder")).slice(2)).toEqual(["origin, folder, 3", "upstream, folder, 1"]);

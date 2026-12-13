@@ -6,13 +6,15 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
 import type { RefEntry, RefsResult } from "../../contracts/envelope";
-import { compareKeys, treeKey } from "../../contracts/tree-order";
+import { compareKeys, compareNames, treeKey } from "../../contracts/tree-order";
 import { unknownReadText } from "../app/RepositoryStates";
 import { BranchCard, GoneMark, isCut, UPSTREAM_GONE_NAME, type CardFacts } from "../branches/BranchCard";
 import type { BridgeResponse } from "../bridge";
 import type { BranchEntry } from "../state/workbench";
-import { ActionMenu } from "../components/action-menu";
+import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
 import { IconButton } from "../components/icon-button";
+import { RUNNING_REASON } from "../components/running-tooltip";
+import { itemReasons, type RemoteAction, type RemoteRow } from "../settings/remote-texts";
 import { TextTooltip } from "../components/text-tooltip";
 import { Button } from "../components/ui/button";
 import { COUNTS_TOOLTIP, type TrackLabel } from "../state/tracking";
@@ -42,8 +44,11 @@ const REFUSAL: Record<string, string> = {
   REF_LISTING_BYTES: "The reference list is larger than this version can show.",
 };
 export const SHOW_BRANCH_HISTORY = "Show only this branch's history";
-// Feature 022 plan.md "Visible texts".
+// Feature 022 plan.md "Visible texts", Buttons.
 const MANAGE_REMOTES = "Manage remotes…";
+const PRUNE = "Prune…";
+const RENAME = "Rename…";
+const REMOVE = "Remove…";
 // ponytail: plain rows up to this count, as ChangesPane does. TanStack Virtual takes larger trees.
 const VIRTUAL_MIN = 200;
 // The compact row height (plan.md density table). The parent passes the row height of the density.
@@ -103,15 +108,19 @@ export type ReferencesSidebarProps = {
   toggleRef?: Ref<HTMLButtonElement>;
   /** Feature 005 spec FR-066: the newest `readBranches` entries, for the worktree line of the branch card. Without them, the card leaves out that line. Null means that the read has not answered or failed: the branch menu then stays closed. */
   branches?: readonly BranchEntry[] | null;
-  /** Feature 022 FR-025: the "Remotes" group menu item "Manage remotes…" opens the Remotes page. Without it, the group has no menu. */
-  onRemoteAction?: (action: "manage", remote: null) => void;
+  /** Feature 022 plan.md D15: the newest `listRemotes` view. Null or absent: each remote-tracking ref is one row with its full name. */
+  remotes?: { readonly rows: readonly RemoteRow[] } | null;
+  /** Feature 022 plan.md D16: the busy state, read when a remote node menu opens. A getter, so a change does not render the sidebar. */
+  operationRunning?: () => boolean;
+  /** Feature 022 FR-025, plan.md D16: a remote item. The group item "Manage remotes…" gives a null remote. Without it, no remote menu opens. */
+  onRemoteAction?: (action: RemoteAction, remote: string | null) => void;
 };
 
 // plan.md "Keyboard and focus", References sidebar row: the expansion lasts for the window session per repository and is not stored.
 const sessionExpansion = new Map<string, ReadonlySet<string>>();
 
-/** One tree node: a group, a folder of one `/` level, or an entry. Keys are unique within the tree. */
-type Tree = { key: string; label: string; count: number; children: Tree[]; entry?: RefEntry };
+/** One tree node: a group, a folder of one `/` level, a remote node (022 plan.md D15), or an entry. Keys are unique within the tree. */
+type Tree = { key: string; label: string; count: number; children: Tree[]; entry?: RefEntry; remote?: RemoteRow };
 /** `pos` and `size` are the WAI-ARIA tree position among the shown siblings. */
 type Row = { node: Tree; level: number; kind: Kind; parent: number; pos: number; size: number };
 
@@ -122,16 +131,44 @@ const utf8 = new TextEncoder();
 // Feature 005 contract Δ3 (001 §3): a name that is not valid UTF-8 carries its raw bytes in `nameBytes`.
 const nameBytesOf = (entry: RefEntry) => (entry.nameBytes === undefined ? utf8.encode(entry.name) : Uint8Array.from(atob(entry.nameBytes), (c) => c.charCodeAt(0)));
 /** Git's reference hierarchy (git-check-ref-format(1)): each `/` of a name starts one level. Feature 005 spec FR-015: the entries sort first, so each level shows its folders first. */
-function buildGroup(kind: Kind, label: string, entries: readonly RefEntry[]): Tree {
+function buildGroup(kind: Kind, label: string, entries: readonly RefEntry[], rows: readonly RemoteRow[] = []): Tree {
   const root: Tree = { key: groupKey(kind), label, count: 0, children: [] };
   const folders = new Map<string, Tree>();
+  // Feature 022 plan.md D15: one node per row with `tracking.prefix`, in name order. The service refuses overlapping prefixes (remotes.ts), so at most one prefix holds a ref.
+  const owners = new Map<string, Tree>();
+  if (kind === "remote") {
+    for (const row of rows.toSorted((a, b) => compareNames(utf8.encode(a.name), utf8.encode(b.name)))) {
+      if (!("prefix" in row.tracking)) continue;
+      const node: Tree = { key: folderKey(kind, row.name), label: row.name, count: 0, children: [], remote: row };
+      owners.set(row.tracking.prefix, node);
+      root.children.push(node);
+    }
+  }
+  const flat: Tree[] = [];
   const sorted = entries.map((entry) => ({ entry, key: treeKey(nameBytesOf(entry)) })).sort((a, b) => compareKeys(a.key, b.key));
   for (const { entry } of sorted) {
-    const segments = entry.name.split("/");
-    let at = root;
     root.count++;
+    let at = root;
+    let name = entry.name;
+    let base = "";
+    if (kind === "remote") {
+      // Contract §3: a remote entry name drops `refs/remotes/`. A name that is not valid UTF-8 maps to no row.
+      const full = `refs/remotes/${entry.name}`;
+      let cut = full.indexOf("/", "refs/remotes/".length);
+      while (cut !== -1 && !owners.has(full.slice(0, cut + 1))) cut = full.indexOf("/", cut + 1);
+      const owner = entry.invalidUtf8 || cut === -1 ? undefined : owners.get(full.slice(0, cut + 1));
+      if (owner === undefined) {
+        flat.push({ key: `entry:${kind}:${entry.name}`, label: entry.name, count: 1, children: [], entry });
+        continue;
+      }
+      owner.count++;
+      at = owner;
+      base = `${owner.label}/`;
+      name = full.slice(cut + 1);
+    }
+    const segments = name.split("/");
     for (let i = 0; i < segments.length - 1; i++) {
-      const key = folderKey(kind, segments.slice(0, i + 1).join("/"));
+      const key = folderKey(kind, base + segments.slice(0, i + 1).join("/"));
       let folder = folders.get(key);
       if (folder === undefined) {
         folder = { key, label: segments[i]!, count: 0, children: [] };
@@ -143,6 +180,8 @@ function buildGroup(kind: Kind, label: string, entries: readonly RefEntry[]): Tr
     }
     at.children.push({ key: `entry:${kind}:${entry.name}`, label: segments.at(-1)!, count: 1, children: [], entry });
   }
+  // A flat row has no folder level, so the full names sort in Git's byte order.
+  root.children.push(...flat.sort((a, b) => compareNames(nameBytesOf(a.entry!), nameBytesOf(b.entry!))));
   return root;
 }
 
@@ -163,7 +202,7 @@ function matchingPaths(tree: Tree, matches: (entry: RefEntry) => boolean, open: 
   return any;
 }
 
-export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, onRemoteAction }: ReferencesSidebarProps) {
+export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
   const ids = { heading: useId(), node: useId(), none: useId(), unknown: useId(), empty: useId(), card: useId(), counts: useId() };
   // Feature 005 plan.md D13: one branch card at a time, by row key.
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
@@ -180,8 +219,8 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
   const [ownShown, setOwnShown] = useState(!collapsible);
   const shown = expanded ?? ownShown;
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  // The row whose context menu is open, and whether Shift+F10 or the Menu key opened it.
-  const [menu, setMenu] = useState<{ key: string; byKey: boolean } | null>(null);
+  // The row whose context menu is open, and whether Shift+F10 or the Menu key opened it. A remote node menu keeps its row and the busy state at the opening.
+  const [menu, setMenu] = useState<{ key: string; byKey: boolean; remote?: RemoteRow; running?: boolean } | null>(null);
   // The commits whose last selection gave no row, with the read target.
   const [missing, setMissing] = useState<ReadonlyMap<string, "none" | "unknown">>(new Map());
   const elements = useRef(new Map<string, HTMLElement>());
@@ -193,7 +232,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
 
   const needle = query.toLowerCase();
   const matches = (entry: RefEntry) => entry.name.toLowerCase().includes(needle);
-  const groups = useMemo(() => GROUPS.map((g) => ({ ...g, tree: buildGroup(g.kind, g.label, refs?.refs.filter((r) => r.kind === g.kind) ?? []) })), [refs]);
+  const groups = useMemo(() => GROUPS.map((g) => ({ ...g, tree: buildGroup(g.kind, g.label, refs?.refs.filter((r) => r.kind === g.kind) ?? [], remotes?.rows) })), [refs, remotes]);
   const filterOpen = useMemo(() => {
     if (needle === "") return null;
     const open = new Set<string>();
@@ -297,9 +336,11 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     if (element !== undefined) onBranchAction!(row.node.entry!, action, element, byKey);
   };
   const remotesGroup = (row: Row) => onRemoteAction !== undefined && row.node.key === groupKey("remote");
+  const remoteNode = (row: Row) => onRemoteAction !== undefined && row.node.remote !== undefined;
   // Spec FR-049: the item shows only on the current branch, so no other row opens a menu.
   const openMenu = (row: Row, byKey = false) => {
     if (remotesGroup(row)) setMenu({ key: row.node.key, byKey });
+    else if (remoteNode(row)) setMenu({ key: row.node.key, byKey, remote: row.node.remote, running: operationRunning?.() === true });
     else if (actionable(row)) branchAction(row, "menu", byKey);
     else if (onShowBranchHistory !== undefined && isCurrent(row)) setMenu({ key: row.node.key, byKey });
     else if (branchRow(row)) branchAction(row, "menu", byKey);
@@ -374,7 +415,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           aria-expanded={expanded}
           aria-label={group ? `${node.label}, ${node.count}` : `${node.label}, folder, ${node.count}`}
           aria-describedby={group && node.count === 0 ? emptyId(kind) : undefined}
-          aria-haspopup={remotesGroup(row) ? "menu" : undefined}
+          aria-haspopup={remotesGroup(row) || remoteNode(row) ? "menu" : undefined}
           className={`list-row flex min-w-0 items-center gap-1 pr-2 ${sticky} ${group ? "bg-surface font-semibold" : ""}`}
         >
           <HugeiconsIcon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} strokeWidth={2} aria-hidden="true" className="size-(--icon-size) shrink-0" />
@@ -556,6 +597,12 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     );
   };
 
+  // Plan.md D16: the page reasons (D12), and Rename… stays available on a rename-blocked row, so the page states the refusal.
+  const remoteGroups = (row: RemoteRow, running: boolean): ActionGroup[] => {
+    const reasons = itemReasons(row, running);
+    const item = (action: RemoteAction, label: string, reason: string | null, danger?: boolean): ActionItem => ({ label, reason, running: reason === RUNNING_REASON, danger, onSelect: () => (setMenu(null), onRemoteAction!(action, row.name)) });
+    return [[item("manage", MANAGE_REMOTES, null)], [item("prune", PRUNE, reasons.prune), item("rename", RENAME, reasons.rename), item("remove", REMOVE, reasons.remove, true)]];
+  };
   const anchor = menu === null ? undefined : elements.current.get(menu.key);
   return (
     <section aria-labelledby={ids.heading} className="flex h-full min-h-0 flex-col">
@@ -596,6 +643,18 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           key="remotes"
           label="Actions for Remotes"
           groups={[[{ label: MANAGE_REMOTES, onSelect: () => (setMenu(null), onRemoteAction("manage", null)) }]]}
+          open={anchor !== undefined}
+          onOpenChange={(next) => void (next || setMenu(null))}
+          anchor={anchor}
+          byKey={menu.byKey}
+          finalFocus={{ current: anchor ?? null }}
+        />
+      ) : menu?.remote !== undefined && onRemoteAction !== undefined ? (
+        // Plan.md "Texts approved with the mockup": the accessible name is "Actions for <remote>".
+        <ActionMenu
+          key="remote"
+          label={`Actions for ${menu.remote.name}`}
+          groups={remoteGroups(menu.remote, menu.running === true)}
           open={anchor !== undefined}
           onOpenChange={(next) => void (next || setMenu(null))}
           anchor={anchor}

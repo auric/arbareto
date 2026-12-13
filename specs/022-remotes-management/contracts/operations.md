@@ -20,6 +20,8 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 
 `L` stands for `--no-lazy-fetch`. Reads add `--no-optional-locks`.
 
+Error codes (data-model §5): the 12 `REMOTE_REASONS` are `WORKBENCH_UNAVAILABLE` reasons, and a `remote-change` review refusal gives `WORKBENCH_UNAVAILABLE` with its reason. `prune-check` gives `prune-outside-remote-tracking` and `prune-too-many` only in its `prune` result `{ state: "refused" }`, with no error code. `stale-remote` and `prune-stale` are `STALE_REVIEW` reasons.
+
 ### `listRemotes`
 
 - Payload: `{ repositoryId }`.

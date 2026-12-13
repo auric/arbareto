@@ -32,7 +32,7 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   skip: "pull",
   // Feature 011 plan.md D9: the trust ask names the push.
   "delete-remote-branch": "push",
-  // Feature 022 research.md R6: the check is a fetch.
+  // Feature 022 contract Δ1: `prune-check` asks through the 003 "fetch" trust action.
   "prune-check": "fetch",
 };
 

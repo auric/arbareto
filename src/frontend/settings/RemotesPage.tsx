@@ -35,7 +35,7 @@ const T = {
   loading: "Reading remotes…",
   empty: "This repository has no remotes. Select Add remote to add one.",
   noRepository: "Open a repository to manage its remotes.",
-  fetch: "Fetch:",
+  fetchLabel: "Fetch:",
   push: "Push:",
   pushSame: "Push: same as fetch",
   pushDefault: "Default push remote",
@@ -698,7 +698,7 @@ function RemoteRow({ id, row, selected, busy, keyFile, onKeyFile, onSelect, onMe
           </span>
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          {row.fetchUrls.map((u, i) => url(u, T.fetch, `f${i}`))}
+          {row.fetchUrls.map((u, i) => url(u, T.fetchLabel, `f${i}`))}
           {row.pushUrls.length === 0 ? <span className="text-muted-text">{T.pushSame}</span> : row.pushUrls.map((u, i) => url(u, T.push, `p${i}`))}
           {busy === null ? null : <span className="text-muted-text">{busy}</span>}
         </div>

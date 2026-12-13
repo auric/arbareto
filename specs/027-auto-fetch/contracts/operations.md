@@ -33,7 +33,7 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 - Set retry (2026-12-13, main session): a user take whose event set fails tries the take once more. The holder releases the mutex before it closes the event, so the mutex can be free. When the second take also fails, the shell replies `busy` without a reason.
 - Event create (2026-12-13, main session): an event create that reports `ERROR_ALREADY_EXISTS` gives `busy` without a reason. Any other create error gives `failure` `other`.
 - Full wait set (2026-12-13, main session): one shell wait covers at most `MAXIMUM_WAIT_OBJECTS` handles. When the set is full, a background take and a user take both get `busy` without a reason. Neither take creates or sets an event, and neither writes a marker.
-- Yield order (2026-12-13, main session): the `yield` signal can arrive after other frames. The service ignores a `yield` for an operation that has ended.
+- Yield order (2026-12-13, main session): the `yield` signal can arrive after other frames. The service ignores a `yield` for an operation that has ended. The `yield` signal can also arrive before the `started` reply. The slot that `enter` reserved before `started` takes it. The 001 cancel row for a mutation in `accepted` applies.
 
 ## Δ5 Environment policy and argv (001 §7, 003 Δ7)
 

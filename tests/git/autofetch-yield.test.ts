@@ -8,6 +8,11 @@ import { describe, expect, test } from "bun:test";
 import { createExclusion, CROSS_INSTANCE_REMEDY, YIELD_TIMEOUT_TEXT, type MutationEntry } from "../../src/git-service/exclusion";
 import type { MutationStarted } from "../../src/git-service/git-runner";
 import type { BackgroundResult, NetworkFacts } from "../../src/git-service/background-fetch";
+import type { ObserveContext } from "../../src/git-service/hunk-publish";
+import { createSessionLog } from "../../src/git-service/log";
+import { createOperationRegistry } from "../../src/git-service/operations";
+import { runMarked } from "../../src/git-service/sync";
+import type { Response } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { gitOut, gitRun, refMap, type GitHost } from "./remote-fixtures";
@@ -17,6 +22,7 @@ import { gitExe, hostFor, native, register, reviewed, sendSync, until, withSync 
 printOrigin("../../src/git-service/exclusion.ts", import.meta.dir);
 printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
+printOrigin("../../src/git-service/operations.ts", import.meta.dir);
 
 useFixtureRoot();
 
@@ -102,6 +108,28 @@ describe("`yield` signal and busy reason (contract Δ4, plan step 5)", () => {
     held.end(false);
     expect(exclusion.yield(entry.operationId)).toBe(false);
     expect(canceled).toBe(1);
+  });
+
+  test("a `yield` before the `started` reply cancels the `sync` in `accepted`; no process runs and the slot frees", async () => {
+    const responses: Response[] = [];
+    const ops = createOperationRegistry((r) => void responses.push(r), () => {}, createSessionLog(), { closeJob() {}, ended() {} });
+    let reply!: (value: { markerId: string }) => void;
+    const exclusion = createExclusion({ started: () => new Promise((resolve) => (reply = resolve)), ended() {}, closeJob() {} });
+    const { operationId, signal } = ops.start("sync", crypto.randomUUID());
+    let processRan = false;
+    const entry: MutationEntry = { operationId, kind: "sync", action: "fetch", workspace, background: { cancel: () => void ops.cancel(operationId) } };
+    const run = runMarked({ registry: ops, exclusion, runner: { resolved() {} } }, entry, { signal } as unknown as ObserveContext, async ({ refuse }) => {
+      if (signal.aborted) return refuse({ stop: "canceled" });
+      processRan = true;
+    });
+    expect(exclusion.yield(operationId)).toBe(true);
+    expect(ops.get(operationId)?.state).toBe("cancel-requested");
+    expect(signal.aborted).toBe(true);
+    reply({ markerId: MARKER });
+    await run;
+    expect(responses).toMatchObject([{ operationId, state: "canceled" }]);
+    expect(processRan).toBe(false);
+    expect(exclusion.running(COMMON)).toEqual([]);
   });
 
   test("a `yield` for a user mutation or an unknown operation ID cancels nothing", async () => {

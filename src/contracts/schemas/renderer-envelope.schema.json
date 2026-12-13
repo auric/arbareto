@@ -452,8 +452,7 @@
               "type": "string",
               "enum": [
                 "all",
-                "current",
-                "bisect"
+                "current"
               ]
             }
           },

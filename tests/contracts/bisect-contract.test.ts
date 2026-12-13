@@ -91,10 +91,20 @@ describe("contract Δ2 and data-model §1 to §3: the fact and the state", () =>
 });
 
 describe("contract Δ4 and Δ5: refusals and stale reasons", () => {
-  test("UNSUPPORTED_BISECT, the new WORKBENCH_UNAVAILABLE reasons, and STALE_REVIEW bisect-changed", () => {
-    expect<readonly string[]>(errors.ERROR_CODES_BY_CATEGORY.repositoryState).toContain("UNSUPPORTED_BISECT");
+  test("no UNSUPPORTED_BISECT code and no scope bisect (decision H3), the readBisect reasons, the new WORKBENCH_UNAVAILABLE reasons, and STALE_REVIEW bisect-changed", () => {
+    expect<readonly string[]>(Object.values(errors.ERROR_CODES_BY_CATEGORY).flat()).not.toContain("UNSUPPORTED_BISECT");
+    expect(check("openHistory", { scope: "bisect" })).toBe("INVALID_REQUEST");
     expect<readonly string[]>(errors.WORKBENCH_UNAVAILABLE_REASONS).toEqual(expect.arrayContaining(["already-marked", "needs-both-marks", "not-markable", "not-testing", "bisect-active", "no-bisect", "dirty-tree"]));
     expect<readonly string[]>(errors.STALE_REVIEW_REASONS).toContain("bisect-changed");
-    expect<readonly string[]>(errors.UNSUPPORTED_BISECT_REASONS).toEqual(expect.arrayContaining(["custom-terms", "path-filter", "first-parent", "no-checkout", "reset-when-found", "range-unavailable"]));
+    const reasons: [string, boolean][] = [
+      ["custom-terms", true],
+      ["path-filter", true],
+      ["first-parent", true],
+      ["no-checkout", true],
+      ["reset-when-found", true],
+      ["too-many-marks", true],
+      ["range-unavailable", false],
+    ];
+    for (const [reason, valid] of reasons) expect({ reason, valid: ok(envelope.BisectState, state({ state: "unsupported", reason: reason as never })) }).toEqual({ reason, valid });
   });
 });

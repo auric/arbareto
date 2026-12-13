@@ -13,8 +13,7 @@
           "type": "string",
           "enum": [
             "all",
-            "current",
-            "bisect"
+            "current"
           ]
         },
         "generation": {
@@ -120,7 +119,6 @@
         "reason": {
           "type": "string",
           "enum": [
-            "range-unavailable",
             "order",
             "topology",
             "line-break",

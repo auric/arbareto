@@ -147,8 +147,7 @@ const ReadEntries = op("readEntries", snapshot, z.strictObject({ snapshotId: Ide
 // Contract §3 `readRefs`: no renderer ref, pattern, or format.
 const ReadRefs = op("readRefs", snapshot, empty());
 // Feature 002 contract Δ2 and Δ3. `viewId` and `searchId` are §2 identifiers that the service issues. The service checks the object format of an `oid`.
-// Feature 024 contract Δ4 adds scope `bisect`.
-const OpenHistory = op("openHistory", snapshot, z.strictObject({ scope: z.enum(["all", "current", "bisect"]) }));
+const OpenHistory = op("openHistory", snapshot, z.strictObject({ scope: z.enum(["all", "current"]) }));
 const HistoryNeed = z.union([
   z.strictObject({ row: z.int().min(0).max(HISTORY_VIEW_COMMITS) }).meta({ title: "NeedRow" }),
   z.strictObject({ oid: ObjectId }).meta({ title: "NeedOid" }),
@@ -1281,8 +1280,6 @@ export type RefsRefusal = z.infer<typeof RefsRefusal>;
 const ViewRemedy = z.strictObject({ text: z.string().min(1), command: z.string().nullable() }).meta({ title: "ViewRemedy" });
 // The reason of the response code (contract Δ8, Δ9). An `OUTPUT_LIMIT` reason is the export name of its `limits.ts` bound.
 const ViewReason = z.enum([
-  // Feature 024 contract Δ4: scope `bisect` without a page rule (research.md O-1).
-  "range-unavailable",
   ...HISTORY_CHANGED_REASONS,
   ...UNSUPPORTED_FILTER_TEXT_REASONS,
   ...SEARCH_UNSUPPORTED_REASONS,
@@ -1300,7 +1297,7 @@ export const OpenHistoryResult = z
     z
       .strictObject({
         viewId: Identifier,
-        scope: z.enum(["all", "current", "bisect"]),
+        scope: z.enum(["all", "current"]),
         generation: Generation,
         head: Head,
         startCount: Count.max(REF_LISTING_RECORDS + 1),

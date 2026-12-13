@@ -180,7 +180,6 @@
         "CONFLICTED",
         "LOCKED",
         "UNSUPPORTED_SUBMODULE",
-        "UNSUPPORTED_BISECT",
         "TRUST_REQUIRED",
         "TRUST_CHANGED",
         "STALE_SELECTION",

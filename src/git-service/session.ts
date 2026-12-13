@@ -582,12 +582,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     scheduleRead(
       request,
-      // Feature 024 research.md O-1: the 002 page reader fails a load whose rows name parents outside the rows, so scope `bisect` has no page rule.
-      (t) => {
-        const scope = request.payload.scope;
-        if (scope === "bisect") return Promise.resolve({ result: "failed", code: "UNSUPPORTED_BISECT", value: { reason: "range-unavailable" } } as const);
-        return views.open({ ...t, installation, workspace, generation: request.repositoryGeneration }, scope);
-      },
+      (t) => views.open({ ...t, installation, workspace, generation: request.repositoryGeneration }, request.payload.scope),
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE", value: {} }),
       { result: "failed", code: "GIT_FAILED", value: {} },
     );

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// T050: bisect labels in the history view and the `bisect` scope (feature 024 contract Δ6, spec FR-016, FR-017, research.md O-1).
+// T050: bisect labels in the history view and the dropped `bisect` scope (feature 024 contract Δ6, spec FR-016, FR-017, FR-021).
 // Control: add the bisect refs to the start points; the "no extra rows" case must fail.
 
 import { expect } from "bun:test";
@@ -54,14 +54,14 @@ describeGit("bisect labels and scope (T050)", () => {
     });
   }, TIMEOUT_MS);
 
-  caseTest(TASK, "research.md O-1: openHistory with scope bisect refuses with UNSUPPORTED_BISECT range-unavailable", SHELL, async () => {
+  caseTest(TASK, "spec FR-021: openHistory rejects scope bisect as an invalid request", SHELL, async () => {
     const h = hostFor("t050-scope");
     const f = linear(h, "l8", 8, 5);
     gitRun(h, f.repo, ["bisect", "start", f.tip, f.root]);
     await withSync("t050-scope", async (service) => {
       const r = await register(service, f.repo);
       const response = await service.request("openHistory", { scope: "bisect" }, { repositoryId: r.repositoryId, repositoryGeneration: r.generation });
-      expect({ state: response.state, code: response.code, result: response.result }).toEqual({ state: "failed", code: "UNSUPPORTED_BISECT", result: { reason: "range-unavailable" } as never });
+      expect({ state: response.state, code: response.code }).toEqual({ state: "rejected", code: "INVALID_REQUEST" });
     });
   }, TIMEOUT_MS);
 

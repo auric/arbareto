@@ -26,7 +26,6 @@
         "reason": {
           "type": "string",
           "enum": [
-            "range-unavailable",
             "order",
             "topology",
             "line-break",

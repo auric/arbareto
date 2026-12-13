@@ -1173,7 +1173,8 @@
               "required": [
                 "target"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "ReleaseLinkSourceTarget"
             },
             {
               "type": "object",
@@ -1191,7 +1192,8 @@
                 "target",
                 "version"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "title": "ReleaseLinkTagTarget"
             }
           ],
           "title": "OpenReleaseLinkPayload"

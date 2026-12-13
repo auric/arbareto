@@ -65,8 +65,8 @@ export const SaveTextFilePayload = z
 // `failed.code`: the Windows error of the write. Null: the OS error has no code.
 export const SaveTextFileResult = z
   .discriminatedUnion("result", [
-    z.strictObject({ result: z.literal("saved"), path: ChannelPath }),
-    z.strictObject({ result: z.literal("canceled") }),
-    z.strictObject({ result: z.literal("failed"), code: z.int().nullable() }),
+    z.strictObject({ result: z.literal("saved"), path: ChannelPath }).meta({ title: "SaveTextFileSaved" }),
+    z.strictObject({ result: z.literal("canceled") }).meta({ title: "SaveTextFileCanceled" }),
+    z.strictObject({ result: z.literal("failed"), code: z.int().nullable() }).meta({ title: "SaveTextFileFailed" }),
   ])
   .meta({ title: "SaveTextFileResult" });

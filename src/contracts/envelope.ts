@@ -554,7 +554,10 @@ const OpenLicenceLink = op("openLicenceLink", {}, language());
 const OpenReleaseLink = op(
   "openReleaseLink",
   {},
-  z.union([z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }), z.strictObject({ target: z.literal("tag"), version: z.string().regex(VERSION_PATTERN) })]),
+  z.union([
+    z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }).meta({ title: "ReleaseLinkSourceTarget" }),
+    z.strictObject({ target: z.literal("tag"), version: z.string().regex(VERSION_PATTERN) }).meta({ title: "ReleaseLinkTagTarget" }),
+  ]),
 );
 // Feature 018 contract Δ3: the renderer sends no build facts. The shell adds them before the forward.
 const CheckForUpdate = op("checkForUpdate", {}, empty());

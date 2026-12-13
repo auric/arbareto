@@ -18,7 +18,8 @@
         "result",
         "path"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "title": "SaveTextFileSaved"
     },
     {
       "type": "object",
@@ -31,7 +32,8 @@
       "required": [
         "result"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "title": "SaveTextFileCanceled"
     },
     {
       "type": "object",
@@ -57,7 +59,8 @@
         "result",
         "code"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "title": "SaveTextFileFailed"
     }
   ],
   "title": "SaveTextFileResult"

@@ -171,6 +171,7 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
 - Later 014 fix, not reviewed: 4e8163be. The File tree takes the focus once per request. A pending tree read keeps the revealed path, so two fast commit steps still reveal it.
 - History fixes on the same trunk, outside this review: bf8e0461 (a load that ends during a row read starts the next read), 9a2dc2a3 (a row read that ends with a time limit or a short result serves the requested window), and 671780bf (End selects the last commit during a row read; a failed `OUTPUT_LIMIT` shows the stale notice with Refresh). bf8e0461 names 015 T060 and T066; the other two name 015. No review round is recorded for them.
 - Not covered: the WP7 and WP8 diff. T042 stays open.
+- Part 2 (2026-12-13, local scratch `014-T042-part2.md`): it read `git diff a18e372f fa555840 -- src` (2d1b3422, d0b1ed90, 4e8163be, 68b80eaa, and the 015 History hunks) and the changed contract tests. Verdict: no must-fix finding; findings 1 to 4 are fixed, each with a test that fails without the fix. New: A (content pane live region and `aria-busy`, T057), D (no test for `reloaded` in the reveal-depth chain, T058), and nit B (focus rule for a too-large root on a commit step, a user question). The two part 1 suspicions stay unverified. The product code review passed; the WP7 and WP8 test-file review moves to 0.1.8, and T042 stays open.
 
 ### 2026-12-03: Ctrl+Shift+H delivery through CDP (T049)
 

@@ -208,10 +208,10 @@ description: "Task list for the File History and File Tree feature"
 | FR-012, FR-015, SC-005 (searching state, order, Cancel) | T014, T018, T019, T032 |
 | FR-016 (shallow, partial clone) | T014, T019 |
 | FR-017 to FR-021, SC-003 (H, sticky file, rename notice) | T014, T032, T035 |
-| FR-022 to FR-030, SC-006 (File tree, reveal states, FR-030 recovery) | T007, T021, T023, T024, T028, T029, T032, T035, T041 |
+| FR-022 to FR-030, SC-006 (File tree, reveal states, FR-030 recovery) | T007, T021, T023, T024, T028, T029, T032, T035, T041, T055 |
 | FR-031 to FR-034 (menu, keys, IME, selectable content) | T005, T028, T031, T035, T049, T037, T039, T050, T053, T043 |
 | FR-035, SC-009 (WSL) | T041, T044, T051 |
-| FR-036, SC-007 (budgets, CPU, memory, responsiveness) | T047, T038, T037, T040, T043 |
+| FR-036, SC-007 (budgets, CPU, memory, responsiveness) | T047, T038, T037, T040, T043, T054 |
 | Edge cases (merge and root commit, submodule path, 002 commit bound, another repository, reveal depth, treeless clone) | T014, T021, T028, T032, T041 |
 | FR-037 (logs) | T014, T021, T042 |
 | SC-008 (keyboard, contrast, text size) | T028, T031, T039, T043 |
@@ -220,3 +220,8 @@ description: "Task list for the File History and File Tree feature"
 
 - No separate MVP: WP6 needs WP3 to WP5, so US1 (F) ships with US2 (H) and US3 (T). US4 follows in WP8.
 - Keep the 002 and 005 suites green at every step. The unordered merge in WP2 is the main risk.
+
+## Phase 11: Convergence
+
+- [ ] T054 HIGH Bring the T040 measurements on the packaged build inside plan.md "Budgets", then rerun `tests/windows/history-path-perf.test.ts` and `tests/windows/file-tree-perf.test.ts` on a new app copy. App copy c4 (2026-12-12) misses: B1 memory on H200KP (219.8 MiB to 264.3 MiB); B2 time and memory on H1MP (F cold 12003 ms against 10156.1 ms without a commit-graph, 7787.6 ms against 5782.8 ms with one; memory 485.8 MiB to 530.6 MiB); B3 memory on H1MP (373.4 MiB and 448.8 MiB); B5 memory on the 1,000-entry root (64.9 MiB in run 7); B6, B8, and B10 memory and the B8 content time on the 100,000-entry root. The user waived the misses for 0.1.7 (plan.md "Budgets" Release 0.1.7), B3 included (waived on 2026-12-13). The budgets stay unchanged. Per SC-007 (partial)
+- [ ] T055 MEDIUM After a commit where the T reveal gives `absent`, the next commit loads the tree root without a `reveal` (`currentPath` in `src/frontend/state/commit-tree.ts`), so a later commit that holds the path does not reveal it. Ask the user the open question of 007 research.md "v0.1.7 user decisions (2026-12-11)", then align the code or the spec. Per FR-025 (partial)

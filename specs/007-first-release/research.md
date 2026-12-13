@@ -2082,3 +2082,41 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 
 - Waiver: the user renewed the 001 T425 waiver for v0.1.7. It covers `s5-inspection-perf` and `s5-spelling-perf`, red since WebView2 158, as for v0.1.5 (User decisions of 2026-12-02). The cause stays open in 001 T425. No budget changes, and no retry is added.
 - Waiver: the user waived the 015 B4 miss on packaged app copy c2 for v0.1.7: Stash median 2283 ms and Create branch median 1944 ms against the 1500 ms median. The speed-ups are 0.1.8 work. Record: 015 plan.md "Budgets" Release 0.1.7 and 015 tasks.md T066.
+- Waiver (recorded on 2026-12-13): on 2026-12-11 the user moved the 013 T069 and 014 T040 budget misses to 0.1.8. They are the 013 B1, B6, and B8 misses and the 014 B1 memory, File tree B6, B8, and B10 memory, and B8 content time misses. Record: 013 plan.md and 014 plan.md "Budgets" Release 0.1.7, with the c4 values.
+
+### v0.1.7 user decisions (2026-12-13)
+
+- Source: the 0.1.7 gate logs on app copy c4, in local scratch.
+- Decision A, waiver: the G1 budget misses below move to 0.1.8. The budgets stay unchanged.
+  - 015 P4 Apply and P4 Pop B3: medians 318.2 ms and 318.3 ms in the full run, then 320.4 ms and 318.8 ms, then 315.3 ms and 316.5 ms in two reruns, against 300 ms. 0.1.6 shipped with the same miss. Record: 015 plan.md "Budgets" and 015 tasks.md T066.
+  - 014 File tree B5 on the root of 1,000 entries: run 7 added 64.9 MiB against 64 MiB. The times pass. Record: 014 plan.md "Budgets".
+  - 014 B2 on H1MP: time and memory, with and without a commit-graph. Record: 014 plan.md "Budgets".
+- Decision B, waiver: 0.1.7 ships with the 012 T088 case not green on c4. It failed in both full-file runs and passed in 3 of 5 targeted runs. The case checks the active History row after the list shrinks in a constrained window. From the orchestrator's report, the bug exists since v0.1.6. The fix 15fcefe4 goes to 0.1.8. Record: 012 research.md R7 "0.1.7 gate records and user decisions (2026-12-13)".
+- Decision D: the B6 harness fix e6affbd7 of `tests/windows/history-revert-perf.test.ts` is merged. The full file on c4 gave 12 pass, 0 fail. The product fix goes to 0.1.8: `latestRead` cancels reads that were not accepted. Record: 012 research.md R7, same section.
+- Decision (user, 2026-12-13, about 12:20), waiver: the 015 P7 M B8 miss of the full stash-perf run moves to 0.1.8. The run gave max 183.5 ms against 100 ms, with median 19.4 ms. Two reruns passed with max 69.3 ms and 79.5 ms. The budget stays unchanged. Record: 015 plan.md "Budgets" and 015 tasks.md T066.
+- Decision (user, 2026-12-13, about 12:20), waiver: the 014 B3 memory miss in the same H1MP cases moves to 0.1.8. The folder filter on d17 added 373.4 MiB without and 448.8 MiB with a commit-graph, against 128 MiB. The budget stays unchanged. Record: 014 plan.md "Budgets".
+
+### v0.1.7 pre-tag verification (2026-12-13, l3 fa555840)
+
+- Source: the gate logs in local scratch (`v017-gate`) and read-only Git commands. The v0.1.6 records hold no pre-tag section, so this record follows the v0.1.5 record.
+- Package: app copy c4, `arbareto.exe` SHA-256 c35a6c7677c32bf7e75d20401a00c0333acdde574caf7308bdc021afe13a5e75. From the orchestrator's report: c4 was built from 14cd41d6. Every app `ORIGIN` line of the gate runs names app copy c4.
+- Tag-tree delta: fa555840 differs from 14cd41d6 only in four test files, +29 −19. `git diff --quiet 14cd41d6 fa555840 -- src src-tauri scripts package.json bun.lock` exit 0.
+  - `tests/windows/history-revert-packaged.test.ts` and `tests/windows/inspection-packaged.test.ts` (2de1df73): rerun on c4 at 2de1df73. The test blobs equal the blobs at fa555840. History revert: 13 pass, 3 skip, 0 fail. Inspection: 11 pass, 1 skip, 1 fail; the fail is the T088 case (decision B).
+  - `tests/windows/inspection-perf.test.ts` (2de1df73): run in G4 at 346a1f96. The blob equals the blob at fa555840. 9 pass, 1 skip, 1 fail; the fail is the waived Q32 Delete case (001 T425).
+  - `tests/windows/history-revert-perf.test.ts` (2de1df73, e6affbd7): rerun on c4 at e6affbd7. The blob equals the blob at fa555840. 12 pass, 0 fail (decision D).
+- Post-merge check at fa555840: `bun run typecheck` exit 0, `bun run export:schemas --check` exit 0, `tests/contracts/groups.test.ts` 1 pass, 0 fail. The `ORIGIN` line names l3.
+- G1, new 0.1.7 packaged and perf files (2026-12-12, l3 14cd41d6):
+  - Green: `stash-packaged` 14 pass, 3 skip; `file-tools-packaged` 11 pass, 5 skip; `file-tools-facts` 8 pass, 1 skip; `file-tree-packaged` 7 pass, 2 skip; `history-path-packaged` 8 pass, 2 skip; `stash-perf-start` 13 pass.
+  - `stash-perf`: 13 pass, 5 fail. B4 Stash and Create branch: waived 2026-12-11. B3 Apply and Pop: decision A. P7 M B8: waived 2026-12-13; the reruns passed.
+  - `file-tools-perf`: 3 pass, 5 fail, 2 skip. The fails are the waived 013 misses.
+  - `file-tree-perf`: 2 fail. The 100,000-entry case is waived (2026-12-11). The B5 case: decision A.
+  - `history-path-perf`: the H200KP cases fail on B1 memory only (waived 2026-12-11). The two H1MP cases fail on B2 (decision A) and B3 (waived 2026-12-13). B9 passed.
+  - Skips: the 150% and 225% text-size and contrast-theme cases (waiver 2026-12-11), the OS-input cases (agents never send OS input), and the Sandbox-only T067 cases.
+- G2: `bun run test:all` started 2026-12-11 17:35Z in l3, after merge 14cd41d6 at 16:34Z. The log names no commit. 381 of 381 files, 12161 tests. Parallel group: 319 files, 10943 tests, exit 0. Serial group: 62 files, 1218 tests (1190 pass, 28 skip, 0 fail), exit 0. All 3260 `ORIGIN` lines name l3. `test:all` runs no `tests/windows` file, so the tag-tree delta does not change it.
+- G3, old functional packaged files (2026-12-12, l3 14cd41d6): 29 files. Green except five cases of the two files that 2de1df73 changed. The rerun at 2de1df73 above replaces them: four cases pass there, and the T088 case stays red (decision B). SC-018 passed at 20, 256, and 1024 rows.
+- G4, old perf files (2026-12-12, l3 346a1f96): `sync-perf`, `remote-delete-perf`, `commit-menu-perf`, and `revert-perf` green. `inspection-perf` and `spelling-perf` red only in the 001 T425 cases (waiver 2026-12-11). `history-revert-perf` red in B6; the rerun at e6affbd7 replaces it. `history-git-memory` skipped in G4; a separate run at 346a1f96 gave 2 pass (records only, no budget).
+- 007 T041 Linux check: README "Linux check (WSL)" `cargo check --locked` in Ubuntu-26.04 on 2026-12-12. Source: a clone of a bundle of 14cd41d6. The check finished in 1 min 05 s. A second call finished in 0.90 s with exit 0. The first call has no exit code line. Tools: rustc 1.99.0, cargo 1.99.0. Since 14cd41d6, `src-tauri` is unchanged.
+- 007 T041 packaged reruns: every file of the "Tauri 2.13 dependency review" list ran on c4. Every file is green or red only in waived cases (see "v0.1.7 user decisions (2026-12-13)").
+- OPEN: Sandbox T030 and T039 on the dry-run installer and on the release installer. 007 T041 also needs an upgrade over the v0.1.6 release installer and an uninstall.
+- OPEN: T026 local rehearsal of the build job. The last record is the eighth run at 807813e4 (v0.1.5). The v0.1.6 records hold no T026 run.
+- `OBSERVATION v0.1.7 pre-tag: fa555840 differs from 14cd41d6 in four tests/windows files only, each rerun on c4 with an equal blob; post-merge check exit 0; G1 to G4 green or red only in waived cases; G2 381 of 381 files, exit 0; Linux check exit 0; Sandbox T030 and T039 open; T026 open`

@@ -1967,6 +1967,23 @@ Result: 150% and the contrast theme were green. 225% was red at `history-revert-
 - Host: Windows 11 Pro 10.0.26300 (UBR 9974), 64-bit (`AMD64`). Git for Windows 2.56.0.windows.2 (x86_64), Bun 1.4.4. The logs do not print the Windows build. A CIM query after the run gave it. The last boot was on 2026-11-11, before all m5 runs.
 - T045 SC-012 on copy m5: t045-150d (150%), t045-225e (225%), and t045-contrastc (Windows contrast theme, `HCF_HIGHCONTRASTON` on, no emulation) are green. Logs: local scratch `t045-user`.
 
+### 0.1.7 gate records and user decisions (2026-12-13)
+
+- Source: the 0.1.7 gate logs in local scratch. App copy c4: `arbareto.exe` SHA-256 c35a6c7677c32bf7e75d20401a00c0333acdde574caf7308bdc021afe13a5e75, built from 14cd41d6. Every app `ORIGIN` line names app copy c4.
+- T088 case of `tests/windows/inspection-packaged.test.ts` ("012 T088, spec FR-005: in the constrained profile …"): the active History row after the list shrinks in a constrained window.
+  - Full file at 14cd41d6 (G3): fail at `inspection-packaged.test.ts:533`. Expected 79c2d646…, received 6af26253….
+  - Full file at 2de1df73 (the test blob of the tag tree): 11 pass, 1 skip, 1 fail. The T088 case failed: expected c7f2e989…, received null.
+  - Five targeted runs of the case at 2de1df73: 3 pass, 2 fail.
+  - From the orchestrator's report: this is a product bug since v0.1.6 (T087 to T090), not a 0.1.7 regression. The fix is 15fcefe4 for 0.1.8.
+  - Decision (user, 2026-12-13): 0.1.7 ships with this bug. The fix goes to 0.1.8.
+- T046 B6 Cancel loop of `tests/windows/history-revert-perf.test.ts` (action 3, 10,000 files):
+  - Full file at 346a1f96 on c4: 11 pass, 1 fail, 225.6 min. Action 3 failed with `CDP Runtime.evaluate gave no reply within 10000 ms`. The G4 run of 2026-12-12 hit the same error in action 1 and then the 120 min cap.
+  - Cause (diagnosis runs, local scratch `b6-diag`): the loop marked the range with 9,999 Shift+Down presses. Each press sends one `readCommitFile`, and `latestRead` cancels the previous read. So one walk sends 10,000 reads and 9,999 cancels. The first `Runtime.evaluate` after the walk waited 6,622 ms to 8,926 ms in 33 of 33 walks. The CDP bound is 10 s.
+  - A local build of tag v0.1.6 (not the release exe) gave 6,856 ms to 8,499 ms in 11 of 11 walks. So the wait is not a 0.1.7 regression.
+  - Harness fix e6affbd7: the B6 loop marks the 10,000-file range with one Shift+Click, as the run loop does. The B6 measurement stays the same.
+  - Full file at e6affbd7 on c4: 12 pass, 0 fail, 205.6 min. B6 action 1: stop median 20.1 ms (budget 1000 ms), outcome 30.0 ms to 39.9 ms (budget 5000 ms), 11 of 11 canceled. B6 action 3: stop median 19.6 ms, outcome 29.8 ms to 42.4 ms, 11 of 11 canceled. One Shift+R B1 run took 167.3 ms; its median of 10.6 ms passes. The test blob at HEAD equals the blob of e6affbd7.
+  - Decision (user, 2026-12-13): the harness fix is merged for 0.1.7. The product fix goes to 0.1.8: `latestRead` cancels reads that were not accepted.
+
 ## R8 Windows path names (005 research R19)
 
 - Source: 005 research R19 holds the Git for Windows facts. A tree entry from `git mktree` can carry `\`, a drive prefix, or a `.` or `..` component. Git for Windows resolves such a pathspec item on disk before it refuses it, also with `--literal-pathspecs`.

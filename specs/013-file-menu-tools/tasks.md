@@ -314,7 +314,7 @@ T065 (budgets) and T066 (probe P7) moved to Phase 1; their IDs stay.
 | FR-043 to FR-047 (reused items) | T023, T028, T058, T063 |
 | FR-049, FR-051, FR-053, FR-054, SC-012 (menus, accessibility) | T003, T051, T052, T055, T056, T058, T063, T068 |
 | FR-055 to FR-057, SC-011 (WSL) | T070 to T073, T076 |
-| FR-058, SC-010 (budgets) | T065 (WP0), T069, T075 |
+| FR-058, SC-010 (budgets) | T065 (WP0), T069, T075, T102 |
 | FR-060 (Windows path names, 005 contract Δ3) | T081 |
 | FR-061 (stash entry listings) | T099 |
 | FR-062 (stash entry row menu) | T003, T100, T101 |
@@ -323,3 +323,7 @@ T065 (budgets) and T066 (probe P7) moved to Phase 1; their IDs stay.
 
 - MVP: US1 (F3 in History and the Commit view) through WP0, WP1, WP2 (T018 to T020, T025, T026), WP4a (T039, T042), WP4b (the policy), WP5a, and the F3 parts of WP5b. Then US2 and US3, then US4 to US7.
 - Keep the 008 and 012 suites green at every step. WP4b (the path walk and the handle rename) and WP3 (the publication order) are the main risks.
+
+## Phase 12: Convergence
+
+- [ ] T102 HIGH Bring the T069 measurements on the packaged build inside plan.md "Budgets" B1, B6, and B8, then rerun `tests/windows/file-tools-perf.test.ts` on a new app copy. App copy c4 (2026-12-12): B1 medians Shift+Alt+F3 126.7 ms, Ctrl+F3 on 1 MiB 136.4 ms, Ctrl+F3 on 512 MiB 4282.4 ms, Ctrl+S on 1,000 files 600 ms, Stop tracking 157.9 ms (budget 100 ms); B6 53721 ms (budget 20 s); B8 up to 82.6 MiB over all runs (budget 64 MiB). The user waived these misses for 0.1.7 and moved them to 0.1.8 (plan.md "Budgets" Release 0.1.7). The budgets stay unchanged. Per SC-010 (partial)

@@ -369,7 +369,7 @@ describe("Find a setting (plan D15)", () => {
     expect(pageNames()).toEqual([]);
     expect(text(content())).toContain("No setting matches the filter.");
     await type(find(), "");
-    expect(pageNames().length).toBe(12);
+    expect(pageNames().length).toBe(13);
   });
 
   test("the filter takes the text literally", async () => {

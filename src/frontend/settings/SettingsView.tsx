@@ -19,7 +19,7 @@ import { TEXTS, type Scope } from "./git/texts";
 import type { SpellingStore } from "../spelling/store";
 import { CloneFolderSettings, KeyFileSettings, SshClientSettings, syncSettingsOf, type Change, type KeyProposal, type SettingsBridge, type SyncSettings } from "./SettingsDialog";
 import { SpellingPage, type SpellingBridge } from "./SpellingPage";
-import { RemotesPage, type RemotesBridge } from "./RemotesPage";
+import { RemotesPage, type RemotesBridge, type RemotesPageProps } from "./RemotesPage";
 import type { RemoteStart } from "./remote-texts";
 
 // Feature 004 plan.md D15 "Views", "Settings", and the F6 order, O-7. Spec FR-058 to FR-068. Contract Δ3 `readGitSettings`, `config-save`, `setSwitchChoice`, Δ14.
@@ -50,6 +50,11 @@ export type SettingsViewProps = {
   /** Feature 022 plan.md D16: the References sidebar item that the page "Remotes" starts. */
   remoteStart?: RemoteStart | null;
   onRemoteStarted?(): void;
+  /** A new value mounts the page "Remotes" again, so that it takes `remoteStart`. No other page mounts again. */
+  remoteRound?: number;
+  /** A new value shows `page` and clears the find query. */
+  pageRequest?: number;
+  onRemotesRead?: RemotesPageProps["onRemotesRead"];
   /** Returns to the earlier view without a write (FR-068). */
   onClose(): void;
 };
@@ -81,11 +86,17 @@ function AppChoice<T extends string>({ slot, heading, note, options, value, onCh
 }
 
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
   const [query, setQuery] = useState("");
+  const [request, setRequest] = useState(pageRequest);
+  if (request !== pageRequest) {
+    setRequest(pageRequest);
+    if (initialPage !== undefined) setPage(initialPage);
+    setQuery("");
+  }
   const git = useGitSettings({ bridge, target, operationRunning, onOperation, onEnded });
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [failure, setFailure] = useState<ReactNode>(null);
@@ -170,6 +181,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
     if (name === "Remotes")
       return (
         <RemotesPage
+          key={remoteRound}
           bridge={bridge}
           target={target}
           keyFiles={wslDistro === null && read.state === "loaded" ? read.value.remoteKeyFiles : null}
@@ -180,6 +192,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
           onKeyFile={() => setPage("SSH")}
           start={remoteStart}
           onStarted={onRemoteStarted}
+          onRemotesRead={onRemotesRead}
         />
       );
     if (name === "Pull and push")

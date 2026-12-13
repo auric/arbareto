@@ -9,12 +9,13 @@ import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
-import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, refList, settle, succeeded, unmountAll, type World } from "./sync-fake";
+import { answer, button, click, createWorld, menuItem, mountWorkbench, oid, press, refList, settle, succeeded, text, unmountAll, type World } from "./sync-fake";
 
 printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 printOrigin("../../src/frontend/state/workbench.ts", import.meta.dir);
 printOrigin("../../src/frontend/refs/ReferencesSidebar.tsx", import.meta.dir);
 printOrigin("../../src/frontend/settings/RemotesPage.tsx", import.meta.dir);
+printOrigin("../../src/frontend/settings/SettingsView.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
@@ -147,5 +148,88 @@ describe("sidebar items open the page Remotes (plan.md D16)", () => {
     expect(fake.field("New name")).toBeDefined();
     expect(fake.option("upstream").getAttribute("aria-selected")).toBe("true");
     expect(double.count("reviewSync")).toBe(1);
+  });
+});
+
+// Plan.md D14 and D16: the page and the sidebar share one read selection (contract §5), Settings keeps pending Git settings, and the tree keyboard rules.
+const MIRROR = remote("mirror");
+const settingsTab = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-section="pageList"] [role="tab"]')].find((t) => text(t) === name);
+const settingRow = (key: string) => document.querySelector<HTMLElement>(`[data-section="pageContent"] [data-key="${key}"]`);
+const configValue = (key: string) => ({ key, type: { kind: "text" }, entries: [], effective: null, scopes: { system: [], global: [], local: [], worktree: [], command: [] }, readOnly: { local: null, global: null } });
+const GIT_SETTINGS = succeeded({ values: [configValue("user.name"), configValue("user.email")], files: { local: "repo/.git/config", global: "home/.gitconfig", system: null } });
+async function groupItem() {
+  await shiftF10(await row("Remotes,"));
+  await act(async () => menuItem("Manage remotes…").click());
+  await settle();
+}
+
+describe("shared remotes read, Settings page switch, and tree keys (D14, D16)", () => {
+  test("the page reads again after its own canceled read, and the sidebar gets the page view", async () => {
+    let reads = 0;
+    const world = remotesWorld({ answers: { listRemotes: () => (++reads === 2 ? { requestId: null, state: "canceled" } : succeeded(view(reads >= 3 ? [MIRROR, ORIGIN, UPSTREAM] : [ORIGIN, UPSTREAM]))) } });
+    const double = await mountWorkbench(workbench, world);
+    expect(double.count("listRemotes")).toBe(1);
+    await groupItem();
+    await until(() => page()?.querySelector('[role="option"]') != null);
+    console.log("page re-read: listRemotes", double.count("listRemotes"), "page", text(page()!).slice(0, 80));
+    expect(double.count("listRemotes")).toBe(3);
+    expect(text(page()!)).not.toContain("Arbareto cannot read the remotes.");
+    expect(fake.option("mirror")).toBeDefined();
+    // The store sent no read after the first one, so the node comes from the page view.
+    await row("mirror, folder, 0");
+  });
+
+  test("a sidebar remote item keeps a pending Git setting on page User", async () => {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])), readGitSettings: () => GIT_SETTINGS } });
+    const double = await mountWorkbench(workbench, world);
+    await groupItem();
+    await until(() => settingsTab("User") !== undefined);
+    await click(settingsTab("User")!);
+    await until(() => settingRow("user.name") !== null);
+    const input = () => settingRow("user.name")!.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "Bob");
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect(text(settingRow("user.name")!)).toContain("Changed");
+    await item("origin", "Prune…");
+    await until(() => double.count("reviewSync") > 0);
+    expect(page()).not.toBeNull();
+    await click(settingsTab("User")!);
+    console.log("pending setting after the sidebar item:", input().value, text(settingRow("user.name")!).includes("Changed"));
+    expect(input().value).toBe("Bob");
+    expect(text(settingRow("user.name")!)).toContain("Changed");
+  });
+
+  test("the group item switches an open Settings view to Remotes and does not mount the page again", async () => {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([ORIGIN, UPSTREAM])) } });
+    const double = await mountWorkbench(workbench, world);
+    await groupItem();
+    await until(() => page()?.querySelector('[role="option"]') != null);
+    const shown = page();
+    const reads = double.count("listRemotes");
+    await groupItem();
+    expect(page()).toBe(shown);
+    expect(double.count("listRemotes")).toBe(reads);
+    await click(settingsTab("SSH")!);
+    expect(page()).toBeNull();
+    await groupItem();
+    await until(() => page()?.querySelector('[role="option"]') != null);
+    console.log("group item while SSH shows: Remotes page", page() !== null, "selected tab", text(document.querySelector('[data-section="pageList"] [aria-selected="true"]')!));
+    expect(page()).not.toBeNull();
+  });
+
+  test("ArrowRight on an open remote node without a child keeps the focus", async () => {
+    const world = remotesWorld({ answers: { listRemotes: () => succeeded(view([MIRROR, ORIGIN, UPSTREAM])) } });
+    await mountWorkbench(workbench, world);
+    const node = await row("mirror, folder, 0");
+    await act(async () => node.focus());
+    await press(node, "ArrowRight");
+    const opened = await row("mirror, folder, 0");
+    expect(opened.getAttribute("aria-expanded")).toBe("true");
+    await press(opened, "ArrowRight");
+    console.log("focus after ArrowRight:", document.activeElement?.getAttribute("aria-label"));
+    expect(document.activeElement?.getAttribute("aria-label") ?? "").toStartWith("mirror, folder, 0");
   });
 });

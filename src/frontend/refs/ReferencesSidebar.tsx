@@ -373,7 +373,8 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
       ArrowUp: () => focusRow(index - 1),
       Home: () => focusRow(0),
       End: () => focusRow(rows.length - 1),
-      ArrowRight: () => (!branch ? undefined : isOpen ? focusRow(index + 1) : toggle(row.node.key, true)),
+      // WAI-ARIA tree: an open node without a child keeps the focus.
+      ArrowRight: () => (!branch ? undefined : !isOpen ? toggle(row.node.key, true) : rows[index + 1]?.parent === index ? focusRow(index + 1) : undefined),
       ArrowLeft: () => (isOpen ? toggle(row.node.key, false) : row.parent >= 0 ? focusRow(row.parent) : undefined),
       Enter: () => activate(row),
     };

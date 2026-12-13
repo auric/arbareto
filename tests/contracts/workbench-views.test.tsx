@@ -804,6 +804,72 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     expect(store.getState().remotes?.view).toBeNull();
   });
 
+  // Feature 022 plan.md D14: contract §5 cancels an older `listRemotes` read of the same repository, and contract §2 refuses an older generation.
+  test("readRemotes keeps the view on a canceled answer and on REPOSITORY_CHANGED, and reads once more when the generation moved", async () => {
+    const pending: ((response: unknown) => void)[] = [];
+    let target = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
+    const store = createWorkbench({
+      bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise((resolve) => pending.push(resolve as never)) as never }),
+      target: () => target,
+      mutationEnded: async () => {},
+      refreshHistory: () => {},
+    });
+    const remotesView = (name: string) => ({ rows: [{ name, fetchUrls: [], pushUrls: [], trackingCount: 0, tracking: { prefix: `refs/remotes/${name}/` }, pushDefault: [], editable: true, renameBlocked: null, token: "f".repeat(64) }], overBound: null, rewriteRules: 0, pushDefaultMultiple: [], legacyNames: [] });
+    store.readRemotes();
+    pending[0]!(succeeded(remotesView("origin")));
+    await settle();
+    const kept = store.getState().remotes;
+    expect(kept?.view?.rows.map((r) => r.name)).toEqual(["origin"]);
+    store.readRemotes();
+    pending[1]!({ requestId: null, state: "canceled" });
+    await settle();
+    expect(store.getState().remotes).toBe(kept);
+    expect(pending.length).toBe(2);
+    // The same generation: no new read.
+    store.readRemotes();
+    pending[2]!({ requestId: fixtureId(0x5fd), state: "rejected", code: "REPOSITORY_CHANGED", repositoryGeneration: 1 });
+    await settle();
+    expect(store.getState().remotes).toBe(kept);
+    expect(pending.length).toBe(3);
+    // A newer generation: one new read with it, and no second one.
+    store.readRemotes();
+    target = { repositoryId: fixtureId(1), repositoryGeneration: 2 };
+    pending[3]!({ requestId: fixtureId(0x5fc), state: "rejected", code: "REPOSITORY_CHANGED", repositoryGeneration: 2 });
+    await settle();
+    expect(store.getState().remotes).toBe(kept);
+    expect(pending.length).toBe(5);
+    target = { repositoryId: fixtureId(1), repositoryGeneration: 3 };
+    pending[4]!({ requestId: fixtureId(0x5fb), state: "rejected", code: "REPOSITORY_CHANGED", repositoryGeneration: 3 });
+    await settle();
+    expect(store.getState().remotes).toBe(kept);
+    expect(pending.length).toBe(5);
+    console.log("readRemotes canceled/REPOSITORY_CHANGED: reads", pending.length, "view", store.getState().remotes?.view?.rows.map((r) => r.name));
+  });
+
+  test("acceptRemotes takes the page view of the open repository, and a store read sent before it still applies its answer", async () => {
+    const pending: ((response: unknown) => void)[] = [];
+    let target = { repositoryId: fixtureId(1), repositoryGeneration: 1 };
+    const store = createWorkbench({
+      bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise((resolve) => pending.push(resolve as never)) as never }),
+      target: () => target,
+      mutationEnded: async () => {},
+      refreshHistory: () => {},
+    });
+    const remotesView = (name: string) => ({ rows: [{ name, fetchUrls: [], pushUrls: [], trackingCount: 0, tracking: { prefix: `refs/remotes/${name}/` }, pushDefault: [], editable: true, renameBlocked: null, token: "f".repeat(64) }], overBound: null, rewriteRules: 0, pushDefaultMultiple: [], legacyNames: [] });
+    store.acceptRemotes(fixtureId(1), remotesView("page") as never);
+    expect(store.getState().remotes?.view?.rows.map((r) => r.name)).toEqual(["page"]);
+    // A store read that the service did not cancel started after the page read ended. The page view can arrive after it was sent.
+    store.readRemotes();
+    store.acceptRemotes(fixtureId(1), remotesView("page") as never);
+    pending[0]!(succeeded(remotesView("renamed")));
+    await settle();
+    console.log("acceptRemotes then a later store read:", store.getState().remotes?.view?.rows.map((r) => r.name));
+    expect(store.getState().remotes?.view?.rows.map((r) => r.name)).toEqual(["renamed"]);
+    target = { repositoryId: fixtureId(2), repositoryGeneration: 1 };
+    store.acceptRemotes(fixtureId(1), remotesView("closed") as never);
+    expect(store.getState().remotes?.view?.rows.map((r) => r.name)).toEqual(["renamed"]);
+  });
+
   // Feature 022 plan.md D16: a sidebar item opens Settings "Remotes" with a start. Each item gives a new round, also while Settings shows.
   test("setView keeps the start of a Settings open until the next setView or clearSettingsStart", () => {
     const store = createWorkbench({ bridge: contractChecked({ readBranches: () => new Promise(() => {}), listRemotes: () => new Promise(() => {}) }), target: () => null, mutationEnded: async () => {}, refreshHistory: () => {} });
@@ -824,10 +890,15 @@ describe("refresh after a 004 outcome (contract Δ8, 002 FR-005 change)", () => 
     expect(store.settingsStart("a")).toBe(rename);
     expect(store.settingsRound("a")).not.toBe(first);
     const second = store.settingsRound("a");
-    // A Settings open without a start changes nothing while Settings shows.
+    // A Settings open without a start keeps the start and the round while Settings shows. A page in it gives a new page request.
+    const request = store.settingsRequest("a");
+    store.setView("a", "settings");
+    expect(store.settingsRequest("a")).toBe(request);
     store.setView("a", "settings", { page: "Remotes" });
     expect(store.settingsStart("a")).toBe(rename);
     expect(store.settingsRound("a")).toBe(second);
+    expect(store.settingsPage("a")).toBe("Remotes");
+    expect(store.settingsRequest("a")).not.toBe(request);
     store.closeSettings("a");
     expect(store.view("a")).toBe("commit");
     expect(store.settingsStart("a")).toBeNull();

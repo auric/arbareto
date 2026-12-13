@@ -148,6 +148,7 @@
     "tests/contracts/remotes-actions.test.tsx",
     "tests/contracts/remotes-page.test.tsx",
     "tests/contracts/remotes-sidebar.test.tsx",
+    "tests/contracts/remotes-sidebar-workbench.test.tsx",
     "tests/contracts/references-sidebar.test.tsx",
     "tests/contracts/release-files.test.ts",
     "tests/contracts/release-pins.test.ts",

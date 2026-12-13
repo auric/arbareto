@@ -1019,6 +1019,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const parents = useSyncExternalStore(store.subscribe, () => store.getState().parents, () => store.getState().parents);
   const remotes = useSyncExternalStore(store.subscribe, () => store.getState().remotes, () => store.getState().remotes);
   const remoteStart = useSyncExternalStore(store.subscribe, () => store.settingsStart(viewKey), () => store.settingsStart(viewKey));
+  const settingsRequest = useSyncExternalStore(store.subscribe, () => store.settingsRequest(viewKey), () => store.settingsRequest(viewKey));
   const ignoreState = useSyncExternalStore(ignore.subscribe, ignore.getState, ignore.getState);
   // Feature 005 plan.md D19 and contract Δ3 `readSubmoduleWork`: a committed snapshot object is a complete `readWorkspace` result.
   const readWork = useLatest((t: { repositoryId: string; repositoryGeneration: number; snapshotId: string }, page: number = 0) => bridge.readSubmoduleWork({ repositoryId: t.repositoryId, repositoryGeneration: t.repositoryGeneration }, { snapshotId: t.snapshotId, page }));
@@ -2688,7 +2689,6 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           {mainPanel === null && view === "settings" ? (
             <Suspense fallback={null}>
               <SettingsView
-                key={store.settingsRound(viewKey)}
                 bridge={bridge}
                 target={state.repository !== null && workspace !== null ? { repositoryId: state.repository.repositoryId, repositoryGeneration: workspace.generation } : null}
                 wslDistro={workspace?.location.kind === "wsl" ? workspace.location.distro : null}
@@ -2704,6 +2704,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 page={store.settingsPage(viewKey)}
                 remoteStart={remoteStart}
                 onRemoteStarted={() => store.clearSettingsStart(viewKey)}
+                remoteRound={store.settingsRound(viewKey)}
+                pageRequest={settingsRequest}
+                onRemotesRead={store.acceptRemotes}
                 onClose={() => store.closeSettings(viewKey)}
               />
             </Suspense>

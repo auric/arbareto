@@ -32,7 +32,7 @@ const KEEPS_HISTORY: ReadonlySet<string> = new Set<HistoryAction>(["history-reve
 export type Parent = { entryId: string | null; name: string; path: string };
 export type WorkbenchState = {
   /** Per worktree key: the shown view, the view that Settings returns to, and the Settings page that the view opens on. Feature 022 plan.md D16: `start` is the sidebar item that the page "Remotes" starts, and each `setView` with a start takes a new `round`. */
-  views: Readonly<Record<string, { view: View; before: View; page?: string; start?: RemoteStart | null; round?: number }>>;
+  views: Readonly<Record<string, { view: View; before: View; page?: string; start?: RemoteStart | null; round?: number; request?: number }>>;
   branches: Branches | null;
   remotes: Remotes | null;
   commit: Readonly<Record<string, CommitViewState>>;
@@ -63,15 +63,20 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
   let branchAnswered = 0;
   let remoteSeq = 0;
   let rounds = 0;
+  let requests = 0;
   const shown = (key: string) => state.views[key] ?? { view: "history" as View, before: "history" as View };
 
   /** `page` names the Settings page to open on, such as "Editor and tools" (spec FR-093). Without it, Settings opens on its first page. `start` also applies while Settings shows; a later `setView` drops it. */
   function setView(key: string, view: View, options: { page?: string; start?: RemoteStart } = {}) {
     const current = shown(key);
-    if (current.view === view && options.start === undefined) return;
+    if (current.view === view && options.start === undefined) {
+      // Feature 022 plan.md D16: a page switches an open Settings view to that page and keeps its start and round.
+      if (view === "settings" && options.page !== undefined) set({ views: { ...state.views, [key]: { ...current, page: options.page, request: ++requests } } });
+      return;
+    }
     const before = view !== "settings" || current.view === "settings" ? current.before : current.view;
     const start = options.start === undefined ? {} : { start: options.start, round: ++rounds };
-    set({ views: { ...state.views, [key]: { view, before, ...(options.page === undefined ? {} : { page: options.page }), ...start } } });
+    set({ views: { ...state.views, [key]: { view, before, ...(options.page === undefined ? {} : { page: options.page }), ...start, request: ++requests } } });
   }
 
   function readBranches() {
@@ -89,7 +94,7 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     });
   }
 
-  function readRemotes() {
+  function readRemotes(retried = false) {
     const t = target();
     if (t === null) return;
     const seq = ++remoteSeq;
@@ -97,6 +102,10 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
       const now = target();
       // Latest wins, and a response for another repository is dropped. A working-tree change does not drop it (plan.md D14).
       if (seq !== remoteSeq || now === null || now.repositoryId !== t.repositoryId) return;
+      // Contract §5: a newer `listRemotes` read of the same repository cancels this one. The newer read gives the view.
+      if (response.state === "canceled") return;
+      // Contract §2: the service refuses a request of an older generation. One new read per request uses the newer generation.
+      if (response.code === "REPOSITORY_CHANGED") return void (!retried && now.repositoryGeneration > t.repositoryGeneration && readRemotes(true));
       const result = response.result as { rows?: unknown } | undefined;
       const view = response.state === "succeeded" && Array.isArray(result?.rows) ? (result as { rows: RemoteRow[] }) : null;
       set({ remotes: { repositoryId: t.repositoryId, view } });
@@ -116,6 +125,8 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
     settingsStart: (key: string) => shown(key).start ?? null,
     /** Changes with each `setView` that gives a start. */
     settingsRound: (key: string) => shown(key).round ?? 0,
+    /** Changes with each `setView` that shows Settings or switches its page. */
+    settingsRequest: (key: string) => shown(key).request ?? 0,
     clearSettingsStart(key: string) {
       const current = state.views[key];
       if (current?.start == null) return;
@@ -127,7 +138,13 @@ export function createWorkbench({ bridge, target, mutationEnded, refreshHistory 
       if (shown(key).view === "settings") setView(key, shown(key).before);
     },
     readBranches,
-    readRemotes,
+    readRemotes: () => readRemotes(),
+    /** Feature 022 plan.md D14: a `listRemotes` view that the page "Remotes" read. */
+    acceptRemotes(repositoryId: string, view: { rows: RemoteRow[] }) {
+      if (target()?.repositoryId !== repositoryId) return;
+      // Contract §5: the page read cancels each older store read. A store read that is not canceled started later, so its answer is newer.
+      set({ remotes: { repositoryId, view } });
+    },
     /** True while the newest `readBranches` has no answer. */
     branchesPending: () => branchAnswered !== branchSeq,
     /** Feature 005 data-model §9 "Transitions": Open submodule pushes, Open parent repository pops, and every other open clears. */

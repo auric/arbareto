@@ -132,6 +132,8 @@ export type RemotesPageProps = {
   start?: RemoteStart | null;
   /** Called once at mount when `start` is set. */
   onStarted?(): void;
+  /** Each `listRemotes` view that the page reads (plan.md D14). */
+  onRemotesRead?(repositoryId: string, view: View): void;
 };
 
 type Read = { state: "loading" } | { state: "ready"; view: View } | { state: "failed"; output: string | null };
@@ -185,7 +187,7 @@ function refusalOf(response: BridgeResponse, names: readonly string[], name: str
 }
 
 /** The Settings view page "Remotes" (FR-001). Actions apply at once and never wait for Save. */
-export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRunning, onOperation, onEnded, onKeyFile, askTrust, start: initialStart = null, onStarted }: RemotesPageProps) {
+export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRunning, onOperation, onEnded, onKeyFile, askTrust, start: initialStart = null, onStarted, onRemotesRead }: RemotesPageProps) {
   const ids = { heading: useId(), list: useId() };
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
@@ -206,12 +208,18 @@ export function RemotesPage({ bridge, target, keyFiles, worktreeKey, operationRu
   const load = () => {
     if (repositoryId === null || generation === null) return () => {};
     let current = true;
-    void bridge.listRemotes({ repositoryId, repositoryGeneration: generation }).then((response) => {
-      if (!current) return;
-      const view = response.state === "succeeded" && isObject(response.result) && Array.isArray(response.result.rows) ? (response.result as View) : null;
-      const output = resultOf(response).outputTail;
-      setRead(view !== null ? { state: "ready", view } : { state: "failed", output: typeof output === "string" && output !== "" ? output : null });
-    });
+    const send = () =>
+      void bridge.listRemotes({ repositoryId, repositoryGeneration: generation }).then((response) => {
+        const view = response.state === "succeeded" && isObject(response.result) && Array.isArray(response.result.rows) ? (response.result as View) : null;
+        // This read can cancel the sidebar read (contract §5), so the store takes the view also after an unmount.
+        if (view !== null) onRemotesRead?.(repositoryId, view);
+        if (!current) return;
+        // Contract §5: a sidebar read of the workbench cancels this read. The workbench does not read again on a cancel.
+        if (response.state === "canceled") return send();
+        const output = resultOf(response).outputTail;
+        setRead(view !== null ? { state: "ready", view } : { state: "failed", output: typeof output === "string" && output !== "" ? output : null });
+      });
+    send();
     return () => void (current = false);
   };
   useEffect(load, [bridge, repositoryId, generation]);

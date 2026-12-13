@@ -74,10 +74,11 @@ description: "Task list for the History Navigation feature"
 
 - [x] T012 Write failing contract tests in `tests/contracts/history-nav-contract.test.ts` and vectors `tests/vectors/valid/history-nav-*.json` and `tests/vectors/invalid/history-nav-*.json` (contract Δ1 to Δ6): `openHistory` with each scope and `firstParent`; `selected` with 0, 1, and 10,001 refs, a repeated ref, a ref outside the three namespaces, a ref with NUL; `searchHistory` with each field alone and combined, no field, `since` above the maximum, a non-integer `since`; `resolveRevision` text bounds; `findHistoryRow` prefix bounds and `from`; the new codes, the `date-range` reason, and the `field` value. Add the file to `tests/groups.json` `parallel`. Depends on T011.
   - Evidence 2026-12-11: batch test queue (local scratch), tree 72395639. Run r1: exit 1, 2427 pass, 2 fail. The 2 fails are the knownRed `bridge.test.ts` build.rs checks of T013. All `history-nav-contract.test.ts` tests and the `history-nav-*` vectors passed. ORIGIN lines name files in the worktree under test. Control c6 turned red.
-- [ ] T013 Implement the contracts in `src/contracts/envelope.ts`, `operations.ts`, `limits.ts`, and `errors.ts`. Run `bun run export:schemas`. Register `resolveRevision` and `findHistoryRow` in `src-tauri/src/` (`Local: Rust`) and `src/frontend/bridge.ts`. Depends on T012.
-  - Open 2026-12-11: the Rust registration of `resolveRevision` and `findHistoryRow` in `src-tauri/build.rs` is missing. The two `bridge.test.ts` checks failed in run r1 (knownRed).
+- [x] T013 Implement the contracts in `src/contracts/envelope.ts`, `operations.ts`, `limits.ts`, and `errors.ts`. Run `bun run export:schemas`. Register `resolveRevision` and `findHistoryRow` in `src-tauri/src/` (`Local: Rust`) and `src/frontend/bridge.ts`. Depends on T012.
+  - Evidence 2026-12-13: commit 72395639 adds the contracts. Commit 7a1f5b7c registers `resolveRevision` and `findHistoryRow` in `src-tauri/build.rs`, `ipc.rs`, `lib.rs`, and `src/frontend/bridge.ts`. Commit 7cef656e fixes the envelope union order and regenerates the schemas. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. `tests/contracts/history-nav-contract.test.ts` and the two `bridge.test.ts` build.rs checks pass. ORIGIN lines name files in the worktree under test. No cargo run on 7cef656e is recorded. T014 holds it.
 - [ ] T014 WP1 verification: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:contracts`, `bun run test:fast`, `bun run build`, and `cargo check --locked --manifest-path src-tauri/Cargo.toml` (`Local: Rust`). Control mutation: raise the `refs` maximum to 10,001; `test:contracts` turns red. Depends on T013.
-  - Open 2026-12-11: needs the Rust shell (`Local: Rust`), `test:fast`, and `bun run build`. The queue did not run them.
+  - Done part 2026-12-13: `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
+  - Open 2026-12-13: `bun run typecheck`, `bun run export:schemas --check`, `bun run test:fast`, `bun run build`, `cargo check`, and the `refs` 10,001 control have no recorded run on 7cef656e.
 
 ---
 
@@ -130,14 +131,14 @@ description: "Task list for the History Navigation feature"
 - [ ] T027 [P] [US2] Write failing tests in `tests/contracts/history-navigation-model.test.ts` for `src/frontend/state/navigation.ts` (data-model §3): the 150-step script of SC-002, the bound of 100, the step replace rule, the forward discard, and `clear`. Depends on T026.
   - Open 2026-12-11: the test file does not exist.
   - Update 2026-12-11: commits f1e9b852 and e89f387d add the file with 7 tests: the SC-002 150-step script, the bound of 100, the forward discard, the same-entry rule, the step replace rule on the current entry, Back and Forward at the ends, and `clear`. The gated test run is pending, so the task stays open.
-- [ ] T028 [P] [US1] [US2] [US4] [US5] Write failing DOM tests in `tests/contracts/history-nav-state.test.tsx` for `history-view.ts`: the `source` of each selection, and no entry from the store's own selections (view open, Refresh keep and fallback, mode-switch move, switch keep); Go to and Back with targets found, not in the list, not loaded, and beyond the view limit; the FR-014 causes for each scope, first parent, and filter; the filter-mode running-search notice; scope `selected` transitions of data-model §1; a first-parent switch keeps the selection and runs the search again; the filter fields keep through Refresh, a scope switch, and a first-parent switch; the navigation list stays through them and clears on a repository switch (FR-026); "Current branch only" stays unchecked in the `selected` scope, and checking it selects `current` (FR-054); a stale view selects nothing on Go to and Back. Depends on T026.
-  - Open 2026-12-11: the test file does not exist.
-- [ ] T029 Implement `navigation.ts` and the `history-view.ts` changes (plan.md D3, D4, D7 renderer part, D8, D9). Depends on T027 and T028.
-  - Open 2026-12-11: frontend work is not built.
+- [x] T028 [P] [US1] [US2] [US4] [US5] Write failing DOM tests in `tests/contracts/history-nav-state.test.tsx` for `history-view.ts`: the `source` of each selection, and no entry from the store's own selections (view open, Refresh keep and fallback, mode-switch move, switch keep); Go to and Back with targets found, not in the list, not loaded, and beyond the view limit; the FR-014 causes for each scope, first parent, and filter; the filter-mode running-search notice; scope `selected` transitions of data-model §1; a first-parent switch keeps the selection and runs the search again; the filter fields keep through Refresh, a scope switch, and a first-parent switch; the navigation list stays through them and clears on a repository switch (FR-026); "Current branch only" stays unchecked in the `selected` scope, and checking it selects `current` (FR-054); a stale view selects nothing on Go to and Back. Depends on T026.
+  - Evidence 2026-12-13: commit 7a1f5b7c adds `tests/contracts/history-nav-state.test.tsx` with every case of this task. Commit 7cef656e adds the Refresh case at the load limit. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test. T026 stays open for its WP2 runs, which this file does not use.
+- [x] T029 Implement `navigation.ts` and the `history-view.ts` changes (plan.md D3, D4, D7 renderer part, D8, D9). Depends on T027 and T028.
   - Decided 2026-12-11: the user approved T004 decision 1 (plan.md "User decisions" 1, FR-021). The step replace rule of `src/frontend/state/navigation.ts` can now be built.
-  - Model part 2026-12-11: commit e89f387d builds the step replace rule in `src/frontend/state/navigation.ts`: a step selection replaces the current entry when that entry is a step entry (FR-021, data-model §3). The 7 tests of T027 cover it. The gated run is pending. The `history-view.ts` changes are not built.
+  - Model part 2026-12-11: commit e89f387d builds the step replace rule in `src/frontend/state/navigation.ts`: a step selection replaces the current entry when that entry is a step entry (FR-021, data-model §3). The 7 tests of T027 cover it.
+  - Evidence 2026-12-13: commit 7a1f5b7c builds the `history-view.ts` parts for Back, Forward, Go to, the date bounds, the first-parent switch, and scope `selected`. Commit 7cef656e keeps a loaded commit on Refresh and Go to after the load limit. The T027 tests (`tests/contracts/history-navigation-model.test.ts`) and the T028 tests pass. T027 is not ticked yet, but its tests pass in the same run. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
 - [ ] T030 WP3 verification: `bun run typecheck`, `bun run test:fast`. Control mutation: remove the step replace rule; T027 turns red. Depends on T029.
-  - Open 2026-12-11: frontend work is not built.
+  - Open 2026-12-13: the WP3 code is built (7a1f5b7c, 7cef656e). `bun run typecheck`, `bun run test:fast`, and the step replace control have no recorded run.
 
 ---
 
@@ -145,23 +146,24 @@ description: "Task list for the History Navigation feature"
 
 **Agent**: frontend-implementer with `arbareto-ux`, `vercel-react-best-practices`, and `web-design-guidelines`. Every visible text comes from plan.md "Texts". Blocked by T006. Update 2026-12-11 (late batch): T006 is done; T031 to T033 now wait only for T030.
 
-- [ ] T031 [P] [US1] Write failing DOM tests in `tests/contracts/history-goto.test.tsx`: Ctrl+Shift+G opens the popover with focus in the field; Enter resolves; a refusal keeps the popover and the text; Escape closes it; the notice actions; `aria-keyshortcuts`. Depends on T006 and T030.
-  - Open 2026-12-11: the DOM test file does not exist. It needs T006.
+- [x] T031 [P] [US1] Write failing DOM tests in `tests/contracts/history-goto.test.tsx`: Ctrl+Shift+G opens the popover with focus in the field; Enter resolves; a refusal keeps the popover and the text; Escape closes it; the notice actions; `aria-keyshortcuts`. Depends on T006 and T030.
   - Update 2026-12-11 (late batch): T006 is done. It still needs T030.
+  - Evidence 2026-12-13: commit 9a096064 adds `tests/contracts/history-goto.test.tsx` with every case of this task. Commit 7cef656e fixes the button lookup and the setup of three cases. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test. T030 has no recorded run.
 - [ ] T032 [P] [US2] [US6] Write failing DOM tests in `tests/contracts/history-nav-keys.test.tsx`: Alt+Left, Alt+Right, and the mouse buttons 3 and 4 call `preventDefault` and run Back and Forward in the FR-023 regions; the Blame list keeps its Alt+Left; the Back and Forward buttons are unavailable at the ends; find text input, Space rule, Backspace, the Escape precedence of plan.md D11, other keys, pointer selection, and focus leave; Alt+Up and Alt+Down; the live region texts; no single-letter key of 002 to 015 changes meaning. Depends on T006 and T030.
-  - Open 2026-12-11: the DOM test file does not exist. It needs T006.
+  - Update 2026-12-13: commit 9a096064 adds `tests/contracts/history-nav-keys.test.tsx`. It passes in `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. Nobody checked it against each case of this task yet.
   - Update 2026-12-11 (late batch): T006 is done. It still needs T030 and the T040 probe for T035.
 - [ ] T033 [P] [US3] [US4] [US5] Write failing DOM tests in `tests/contracts/history-filter-options.test.tsx`: the Filter options popover fields, Apply, Clear, the date refusal, the chips and their ✕, the merge mark name, the View menu checkbox, the sidebar menu items of FR-051 for each row kind, the "Branches" chip tooltip with a missing ref, and the empty state. Depends on T006 and T030.
-  - Open 2026-12-11: the DOM test file does not exist. It needs T006.
+  - Update 2026-12-13: commit 9a096064 adds `tests/contracts/history-filter-options.test.tsx`. It passes in `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. Nobody checked it against each case of this task yet.
   - Update 2026-12-11 (late batch): T006 is done. It still needs T030.
-- [ ] T034 [US1] Implement `GoToCommit.tsx`, the heading button, and the notice band. Depends on T031.
-  - Open 2026-12-11: frontend work is not built.
-- [ ] T035 [US2] [US6] Implement the keys and buttons of plan.md D11 in `HistoryList.tsx`, the details pane, the changed-file list, and `shortcuts.ts`, and the find indicator. Depends on T032 and T040.
-  - Open 2026-12-11: frontend work is not built. It needs T040.
+- [x] T034 [US1] Implement `GoToCommit.tsx`, the heading button, and the notice band. Depends on T031.
+  - Evidence 2026-12-13: commit 9a096064 adds `src/frontend/history/GoToCommit.tsx`, the heading button, and the notice band. The T031 tests pass. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
+- [x] T035 [US2] [US6] Implement the keys and buttons of plan.md D11 in `HistoryList.tsx`, the details pane, the changed-file list, and `shortcuts.ts`, and the find indicator. Depends on T032 and T040.
+  - Evidence 2026-12-13: commit 9a096064 adds the D11 keys and mouse buttons (`src/frontend/views/HistoryView.tsx`), the Back and Forward buttons, the `KEYS` entries in `src/frontend/keyboard/shortcuts.ts`, and the find indicator. Commit 7cef656e lets F6 skip a disabled History button. `tests/contracts/history-nav-keys.test.tsx` passes. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test. T032 is not ticked yet, but its test file passes in the same run. The T040 probe is open, so no packaged run checks the WebView2 keys and mouse buttons yet.
 - [ ] T036 [US3] [US4] [US5] Implement `FilterOptions.tsx`, the chips, the View menu checkbox, the merge mark, and the `ReferencesSidebar.tsx` items. Depends on T033.
-  - Open 2026-12-11: frontend work is not built.
+  - Update 2026-12-13: commit 9a096064 adds `src/frontend/history/FilterOptions.tsx` and the chips. Commit 04eadf70 fixes a stopped or removed Apply. Nobody checked the task parts one by one yet.
 - [ ] T037 WP4 verification: `bun run typecheck`, `bun run test:fast`, `bun run build`. Control mutation: drop `preventDefault` on Alt+Left; T032 turns red. Depends on T034 to T036.
-  - Open 2026-12-11: frontend work is not built.
+  - Done part 2026-12-13: commits 9a096064 and 7cef656e build the WP4 code. `test:contracts` on 7cef656e (local scratch): exit 0, 7920 pass, 37 skip, 0 fail. ORIGIN lines name files in the worktree under test.
+  - Open 2026-12-13: `bun run typecheck`, `bun run test:fast`, `bun run build`, and the Alt+Left `preventDefault` control have no recorded run on 7cef656e.
 
 ---
 

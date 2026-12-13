@@ -28,6 +28,7 @@ Error codes (data-model §5): the 12 `REMOTE_REASONS` are `WORKBENCH_UNAVAILABLE
 - Git: `L config list --show-scope --show-origin -z`, `L remote`, `L for-each-ref --format=%(refname)%00%(objectname)%00%(symref) refs/remotes/`. When a local entry exists, also `L config list --local --no-includes --show-scope --show-origin -z` (spec FR-004).
 - Result: `RemotesView` (data-model §2). Every URL is redacted. No raw configuration value leaves the service.
 - Note (main session, 2026-12-11): each row holds `tracking` (data-model §1). The renderer maps a remote-tracking ref to a remote only by `prefix`. It never splits a ref name at "/" (plan.md D11).
+- Note (main session, 2026-12-13): the workbench store also reads `listRemotes` for the References sidebar (plan.md D14). A ref that maps to no row shows with its full name (plan.md D15).
 
 ### `reviewWorkbench` and `runWorkbench` action `remote-change`
 

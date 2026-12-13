@@ -53,7 +53,12 @@ The user reviewed the batched decision pack (local scratch). The mockup boards (
   - Q: Does the PuTTY key file need a new setting? → A: No. The 003 per-remote key file stays correct across Rename and Remove (FR-024).
   - Q: Does a merge, rebase, cherry-pick, or revert in progress block remote changes? → A: Yes, with `OPERATION_IN_PROGRESS` (001 FR-016, 003).
   - Q: Which wording do the seven texts without drawn wording get? → A: The wording pack texts, with the own Prune check failure text (plan.md "Visible texts").
-- Decision 2026-12-11 (main session): Q: Which fixture is the base of the idle-memory budget B8? → A: Fixture M, so the limit is 500 MiB. The Remotes page reads Git configuration only (SC-008, plan.md "Budgets"). This unblocks T025.
+- Decision 2026-12-11 (main session): Q: Which fixture is the base of the idle-memory budget B8? → A: Fixture M, so the limit is 500 MiB. The Remotes page reads only the Git configuration, the `git remote` list, and the `refs/remotes/` refs (SC-008, plan.md "Budgets"). This unblocks T025.
+
+### Session 2026-12-13
+
+- Decision 2026-12-13 (main session, technical default under the user's delegation): Q: How does the sidebar show refs that map to no remote node? → A: One row each below "Remotes", with the full name. A remote with a `refused` tracking map gets no node (plan.md D15, FR-025).
+- Decision 2026-12-13 (main session, technical default under the user's delegation): Q: When does the sidebar read the remotes? → A: After the first reference list, after a change of the remote-tracking names, after Refresh, and after each Settings run (plan.md D14).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -225,7 +230,7 @@ These earlier texts stay unchanged in their own specs until the doc pass (tasks.
 
 #### Sidebar and keyboard
 
-- **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page. Note (user decision 2026-12-11): the sidebar MUST NOT split a remote name at "/". It splits only the branch names below a remote (plan.md D11).
+- **FR-025**: The References sidebar "Remotes" group and each remote row MUST offer "Manage remotes…". Each remote row MUST also offer Prune…, Rename…, and Remove…, with the same availability and reasons as the page. Note (user decision 2026-12-11): the sidebar MUST NOT split a remote name at "/". It splits only the branch names below a remote (plan.md D11). Note 2026-12-13: plan.md D15 and D16 define the remote nodes, the flat rows for refs that map to no node, and the item reasons.
 - **FR-026**: The page MUST be one list with roving focus and one Tab stop. Each row action MUST be reachable from the keyboard and from the row context menu. Status MUST NOT depend on color alone. Note (user decision 2026-12-11): the page MUST also offer a toolbar for the selected remote, plus a "More actions" menu (plan.md D10). Decision 2026-12-11 (main session): the page MUST have two Tab stops: one for the remotes list and one for the page toolbar. This replaces "one Tab stop" above.
 
 ### Key Entities

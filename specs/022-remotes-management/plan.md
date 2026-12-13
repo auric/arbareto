@@ -38,7 +38,7 @@ Add a Remotes page to the 004 Settings view and remote row actions to the Refere
 | IV. Real Git State | Pass | Oracle tests on copies (SC-001), external-change and interruption tests (T010, T014, T017). |
 | V. Untrusted Repos, Credentials | Pass | Redaction at the service boundary (FR-003, contracts Δ4). Helper URLs named (FR-005, FR-008). Trust for the Prune check, and workbench trust for Rename, Remove, and the Prune apply step (R6). Names and URLs render as plain text. |
 | VI. Platform Evidence | Pass | Packaged tasks T025 to T030. WSL tasks T031, T032. |
-| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B10 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). |
+| VII. Accessible, Measured | Pass | Roving focus, Cancel first focus, non-color status (FR-026). Budgets SC-008 before tests (T025). Decision 2026-12-11 (main session): "Budgets" B1 to B11 cover input latency, UI stalls, cold and warm timings, CPU, and process-tree memory, fixed before T025 runs. The page has two Tab stops (FR-026, D10). Note (2026-12-13): B11 records the sidebar `listRemotes` read (D14). |
 | VIII. Locked Dependencies | Pass | No dependency change. |
 | IX. One Process | Pass | Spec Kit artifacts only. |
 
@@ -59,6 +59,10 @@ Post-design re-check: no violation. Complexity Tracking stays empty.
 - **D11 Sidebar names** (user decision 2026-12-11): The References sidebar never splits a remote name at "/". It splits only the branch names below a remote (FR-025).
 - **D12 Prune on a read-only remote** (user decision 2026-12-11, mockup board Remotes-Sidebar): Prune… is available on a read-only remote, for example a remote from the global configuration. Prune deletes remote-tracking branches and changes no configuration (FR-004, FR-018).
 - **D13 Clear push URL** (user decision 2026-12-11): When the remote has no push URL, "Clear push URL" shows as unavailable with the reason "no push URL". Keyboard users can find the action and its reason (FR-007, FR-026).
+- **D14 Sidebar remotes read** (main-session technical default 2026-12-13): The workbench store reads `listRemotes` for the References sidebar, beside `readBranches`. It reads after the first `readRefs` list of a repository. It reads again when the names of the remote-tracking refs change. It also reads after Refresh (F5) and after each Settings run outcome. Only the newest response of the open repository and generation counts. A failed read gives no view. The read does not delay the References-ready frame (001 plan.md "Measurements and budgets").
+- **D15 Sidebar tree** (main-session technical default 2026-12-13): The "Remotes" group shows one node for each `listRemotes` row with `tracking.prefix`, in name order. The node shows the full remote name and the count of its refs. A ref below the prefix goes below its node, and only the rest of its name splits at "/". Each other remote-tracking ref is one row below "Remotes", after the nodes, with its full name. This includes the refs of a `refused` row and refs below no prefix. It also includes names that are not valid UTF-8 and every ref while no view exists. A `refused` row gets no node. The group item "Manage remotes…" opens its page row (FR-025, D11).
+- **D16 Sidebar items** (main-session technical default 2026-12-13): Each node offers "Manage remotes…", then Prune…, Rename…, and Remove… with the page reasons (FR-025, D12). The busy reason comes from the state when the menu opens. An item opens the Settings page "Remotes" with the remote selected. Prune…, Rename…, and Remove… then start once, after the page read. A remote that left the list gives "This remote no longer exists.". An item with a page reason starts nothing.
+- **Merge order** (2026-12-13, tasks.md code gate): `main` (11d447aa) has no change to `ReferencesSidebar.tsx`, `SettingsView.tsx`, or `state/workbench.ts` after the 022 merge base. Branch 017 (0fa2582e, af2dd3bc) changes `ReferencesSidebar.tsx`. Branch 019 (9a096064) changes `ReferencesSidebar.tsx` and `Workbench.tsx`. The branch that merges second rebases and resolves the props line and `openMenu`.
 - **Shell note** (2026-12-11): Commit 34162862 changed the Tauri shell. It forwards and grants `listRemotes`, and it adds the close-prompt names of the three new actions (tasks.md T006). This supersedes "no change expected" in Technical Context and "No shell change" in Constitution Check row II.
 
 ## Product questions for the user
@@ -122,6 +126,7 @@ Texts approved with the mockup (user decision 2026-12-11, exactly as drawn):
 - Rename refusal `custom-fetch-refspec` command: "git remote rename -- <name> <new name>", with the icon button "Copy". The board shows it with the sample name `fork`.
 - Prune refusal `prune-too-many` command: "git remote prune -- <remote>", with the icon button "Copy". The board shows it with the sample name `origin`.
 - Close-prompt names (`src-tauri/src/close.rs`, commit 34162862): `remote-change` "Change remote", `remote-prune` "Prune branches", `prune-check` "Prune".
+- Remote row menu name in the References sidebar (mockup board Remotes-Sidebar, as drawn): "Actions for <remote>".
 
 Texts approved with the wording pack (user decision 2026-12-11, late batch, local scratch wording pack):
 
@@ -183,10 +188,11 @@ Packaged Windows build on the reference host. B5 to B10 apply during each SC-008
 | B8 | Idle memory | 001 row "Idle memory": p95 private bytes at most 500 MiB on M and 750 MiB on L. Decision 2026-12-11: base fixture M, so at most 500 MiB |
 | B9 | Idle CPU | 001 row "Idle CPU": mean at most 1% of machine CPU over the 60-second idle interval |
 | B10 | Active CPU | 001 row "Active CPU and package size": CPU-seconds and peak usage are reported; the 001 row sets no threshold |
+| B11 | Sidebar `listRemotes` read (D14) | recorded only: Git process count, wall time of each process, and response bytes, as the 001 row "Git processes per read" records a read kind. The 001 rows "References after an open" and "Idle CPU" still apply. |
 
 Open (2026-12-11): SC-008 names no M or L base fixture, so B8 has no selected ceiling. The base fixture needs a decision before T025 runs.
 
-Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB. The Remotes page reads Git configuration only. This closes the open B8 item and unblocks T025.
+Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB. The Remotes page reads only the Git configuration, the `git remote` list, and the `refs/remotes/` refs. This closes the open B8 item and unblocks T025.
 
 A missed budget stays a failure unless an explicit product trade-off approves a changed target (constitution VII).
 
@@ -233,7 +239,9 @@ specs/022-remotes-management/
 ```text
 src/contracts/          envelope.ts (listRemotes, workbench and sync actions), limits.ts (D6), errors.ts (codes)
 src/git-service/        remotes.ts (new: list, change), remotes-prune.ts (new), remotes-commands.ts (new: argument arrays)
-src/frontend/settings/  RemotesPage.tsx (new), SettingsView.tsx (page entry)
+src/frontend/settings/  RemotesPage.tsx (new), SettingsView.tsx (page entry), remote-texts.ts (new: read-only reasons, item reasons)
+src/frontend/state/     workbench.ts (D14 read, D16 start)
+src/frontend/app/       Workbench.tsx (D14 triggers, sidebar props)
 src/frontend/refs/      ReferencesSidebar.tsx (menus)
 tests/contracts/        remotes-contract.test.ts
 tests/git/              remotes.test.ts, remotes-prune.test.ts

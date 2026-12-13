@@ -123,9 +123,11 @@ description: "Task list for the Remotes Management feature"
 - [ ] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover plan.md D11 (no split of a remote name at "/") and D12 (Prune… on a read-only remote).
+  - Note (2026-12-13): the tests also cover plan.md D15 and D16: no view, a `refused` row, a ref below no prefix, a remote without refs, a name that is not valid UTF-8, the busy reason, and the menu name. Control mutation: split a ref below no prefix at "/".
 - [ ] T024 [WP5, frontend-implementer] Implement the sidebar items in `src/frontend/refs/ReferencesSidebar.tsx`. Depends on T022, T023.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T022 and T023.
+  - Note (2026-12-13): T024 also adds the D14 read in `state/workbench.ts` and `Workbench.tsx`, the D16 start in `SettingsView.tsx` and `RemotesPage.tsx`, and `settings/remote-texts.ts`. It updates `references-sidebar.test.tsx` and `inspection-card.test.tsx`, which expect a split of remote names. plan.md records the merge order. Open: T022.
 
 ## Phase 8: Packaged Windows qualification (WP6)
 
@@ -133,6 +135,7 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs a packaged run.
   - Note (2026-12-11): T025 does not run before plan.md "Budgets" is fixed (Decision 2026-12-11). The base fixture of B8 is still open.
   - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). The budgets are fixed. Open: T024 and a packaged run.
+  - Note (2026-12-13): T025 also records B11 for the sidebar `listRemotes` read on fixture M.
 - [ ] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
   - Open (2026-12-11): needs a packaged run.
 - [ ] T027 [WP6, scout, Local: package] Packaged redaction run: after list, Add refusal, Change URL, and a failed Prune check against `https://user:secret@example.invalid/r.git`, search the WebView2 accessible tree, the service log, and the diagnostics bundle for `secret`. Expect no hit. Control mutation: log the raw argument array. FR-003, SC-002.

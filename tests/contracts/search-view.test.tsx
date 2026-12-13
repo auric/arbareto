@@ -265,7 +265,7 @@ describe("026 search view: run, Cancel, and results (plan.md D8 states 2, 3, 5)"
   ])("a limited result %s shows the limit text and the shown count", async (reason, limitText) => {
     const m = await mount();
     await done(m, succeeded(result(COMMIT, THREE, { kind: "limited", reason })));
-    expect(status(m.host)).toBe(`${limitText} 3 matches in 2 files are shown.`);
+    expect([...m.host.querySelectorAll('[role="status"] p')].map(text)).toEqual([limitText, "3 matches in 2 files are shown."]);
   });
 
   test("stderr: the notice and the Git output control", async () => {

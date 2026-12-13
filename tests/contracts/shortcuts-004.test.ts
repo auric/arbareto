@@ -116,7 +116,8 @@ describe("Ctrl+F per view (FR-101, plan D15 keyboard map, T092)", () => {
   test("Ctrl+F acts in the window and in an editable field, so it leaves the message field for the filter", () => {
     for (const path of [[body], [row, body], [input, body], [textarea, body]]) expect(pageAction({ key: "f", ctrlKey: true }, path)).toEqual({ type: "focusFilter" });
     expect(pageAction({ key: "F", ctrlKey: true }, [body])).toEqual({ type: "focusFilter" });
-    for (const modifier of ["shiftKey", "altKey", "metaKey"] as const) expect(pageAction({ key: "f", ctrlKey: true, [modifier]: true }, [body])).toBeNull();
+    for (const modifier of ["altKey", "metaKey"] as const) expect(pageAction({ key: "f", ctrlKey: true, [modifier]: true }, [body])).toBeNull();
+    expect(pageAction({ key: "f", ctrlKey: true, shiftKey: true }, [body])).toEqual({ type: "findInFiles" });
   });
 });
 

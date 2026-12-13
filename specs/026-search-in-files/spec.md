@@ -195,6 +195,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **005 FR-056 and the blame view**: Blame can open at a given line (FR-022).
 - **013 Scope Boundaries and FR-050; 013 plan D11 `commitFileList` reserved keys; 013 tasks T050**: Ctrl+Shift+F becomes a rendered item "Find in files…" with its key.
 - **010 FR-011**: The commit menu gets "Find in files…" (FR-002). The plan places it.
+- **010 FR-012 and 010 plan D1 "Availability"**: "Find in files…" joins the items that stay available in every state, as Copy commit ID does. Every 026 operation only reads.
 - **012 FR-022 and FR-045**: "Find in files…" joins the History file-list row menu in the 013 group 2, and Ctrl+Shift+F joins the file-list key scope.
 - **014 Scope Boundaries ("Find in commit files with git-grep")**: The exclusion goes for feature 026.
 - **014 FR-024 and FR-026**: The File tree reveal can also come from a search match. The content can scroll to a given line and mark it (FR-021).

@@ -225,7 +225,7 @@ describe("availability (FR-014, plan D1)", () => {
     test(`${operationState} blocks all but Copy with the operation reason`, async () => {
       await mountWorkbench(workbench, menuWorld({ operationState, ...(operationState === "rebasing" ? { head: { state: "detached", oid: A } } : {}) }));
       await keyMenu(B);
-      for (const label of groups().flat().filter((l) => l !== "Copy commit ID")) expect(describedBy(menuItem(label))).toBe(OPERATION);
+      for (const label of groups().flat().filter((l) => l !== "Copy commit ID" && l !== "Find in files…")) expect(describedBy(menuItem(label))).toBe(OPERATION);
       expect(describedBy(menuItem("Copy commit ID"))).toBe("");
     });
   }
@@ -250,6 +250,7 @@ describe("availability (FR-014, plan D1)", () => {
       "Revert commit…": DETACHED,
       "Reset current branch to here…": DETACHED,
       "Copy commit ID": null,
+      "Find in files…": null,
     });
   });
 

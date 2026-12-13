@@ -2810,9 +2810,9 @@ const SearchMatch = z
 const SearchGroup = z.strictObject({ pathBytes: PathBytes, pathText: z.string().nullable(), matches: z.array(SearchMatch).min(1) }).meta({ title: "SearchGroup" });
 const SearchState = z
   .union([
-    z.strictObject({ kind: z.literal("complete") }),
-    z.strictObject({ kind: z.literal("limited"), reason: z.enum(["SEARCH_MATCHES", "SEARCH_OUTPUT_BYTES", "SEARCH_RESULT_BYTES"]) }),
-    z.strictObject({ kind: z.literal("noMatches") }),
+    z.strictObject({ kind: z.literal("complete") }).meta({ title: "SearchComplete" }),
+    z.strictObject({ kind: z.literal("limited"), reason: z.enum(["SEARCH_MATCHES", "SEARCH_OUTPUT_BYTES", "SEARCH_RESULT_BYTES"]) }).meta({ title: "SearchLimited" }),
+    z.strictObject({ kind: z.literal("noMatches") }).meta({ title: "SearchNoMatches" }),
   ])
   .meta({ title: "SearchState" });
 const StderrText = z.string().max(limits.SEARCH_STDERR_BYTES).nullable();

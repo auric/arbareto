@@ -189,17 +189,13 @@ const OWN_SCOPES: readonly string[] = ["global", "system", "command"];
 const SCOPES: readonly string[] = ["system", "global", "local", "worktree", "command", "submodule", "unknown"];
 // Contract Δ6 `ShownPath`.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-// Microsoft Learn "File path formats on Windows systems": `\\.\` and `\\?\` name devices. A device such as a pipe can block a read without end.
-const DEVICE = /^[\\/]{2}[.?][\\/]/;
-// Win32 file namespace: `\\?\<drive>:\` and `\\?\UNC\` name ordinary files.
-const FILE_NAMESPACE = /^\\\\\?\\(?:[A-Za-z]:\\|UNC\\)/i;
 
 export type TemplateOpener = (path: string) => Promise<FileHandle>;
 const openTemplate: TemplateOpener = (path) => fsOpen(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
 
 // Research.md R7 on one handle: the type and the size from `fstat`, a bounded read, then the size again. Git follows a link, so the handle does too.
 async function templateFile(path: string, opener: TemplateOpener): Promise<{ text: string } | { reason: Extract<TemplateValue, { state: "refused" }>["reason"]; errno?: string }> {
-  if (DEVICE.test(path) && !FILE_NAMESPACE.test(path)) return { reason: "TEMPLATE_NOT_FILE" };
+  if (NATIVE.isDevice(path)) return { reason: "TEMPLATE_NOT_FILE" };
   let handle: FileHandle;
   try {
     handle = await opener(path);

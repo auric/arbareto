@@ -22,9 +22,10 @@ const TEST_TIMEOUT_MS = 30_000;
 const MIB = 1024 * 1024;
 const FRAME_KINDS = ["public", "process", "mutation", "trust", "handshake"];
 const TERMINAL = ["succeeded", "limited", "failed", "canceled", "completed-with-effects", "failed-with-effects", "unknown", "rejected"];
-// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, and the feature 007 contracts/release.md §5 codes.
+// Contract §9 codes, the feature 002 to 006 contract Δ9 codes, the feature 007 contracts/release.md §5 codes, and the feature 020 contract Δ8 codes.
 const ERROR_CODES = new Set(
   (
+    "AMEND_PUSH_REFUSED FIXUP_NOT_CONTAINED IDENTITY_MISSING " +
     "HISTORY_CHANGED UNSUPPORTED_FILTER_TEXT SEARCH_UNSUPPORTED " +
     "SYNC_UNAVAILABLE PUSH_REJECTED PUTTY_UNAVAILABLE DESTINATION_NOT_EMPTY " +
     "WORKBENCH_UNAVAILABLE UNTRACKED_IN_WAY STASH_KEPT " +

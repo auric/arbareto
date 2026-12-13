@@ -222,7 +222,15 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 
 **Agent**: scout for runs and records. This phase gates the first release with Tauri 2.13.
 
-- [ ] T041 Rerun the packaged checks after the Tauri 2.13 update (constitution VIII). `Local: package`. Build the installer with `bun run package:preview:exes` and `bun run package:preview:bundle`, and install it on an app copy. Run the `tests/windows` files of research.md R7 "Tauri 2.13 dependency review (2026-12-10, branch tauri-2.13)". Then run Sandbox T030 and T039 with this installer: a clean install, an upgrade over the v0.1.6 release installer, and an uninstall. Run README "Linux check (WSL)" in Ubuntu-26.04 and record the result. Pass condition: every file is green, each Sandbox step passes as T030 and T039, and the Linux check exits 0. Record the tool versions, the installer SHA-256, and each result in that research.md record. Spec: FR-011, FR-016, SC-001, SC-004. Depends on the Tauri 2.13 commits on the release branch.
+- [ ] T041 Rerun the packaged checks after the Tauri 2.13 update (constitution VIII). `Local: package`. Build the installer with `bun run package:preview:exes` and `bun run package:preview:bundle`, and install it on an app copy. Run the `tests/windows` files of research.md R7 "Tauri 2.13 dependency review (2026-12-10, branch tauri-2.13)". Then run Sandbox T030 and T039 with this installer: a clean install, an upgrade over the v0.1.6 release installer, and an uninstall. Run README "Linux check (WSL)" in Ubuntu-26.04 and record the result. Pass condition: every file is green, each Sandbox step passes as T030 and T039, and the Linux check exits 0. Record the tool versions, the installer SHA-256, and each result in that research.md record. Spec: FR-011, FR-016, SC-001, SC-004. Depends on the Tauri 2.13 commits on the release branch. Note (2026-12-13): v0.1.7 shipped on 74aecb8b (research.md R7 "v0.1.7 pre-tag verification", "v0.1.7 release", "v0.1.7 Sandbox runs"). Done: every listed file ran on app copy c4; the Linux check exit 0; Sandbox T030 14 of 14, T039 34 of 34, and the upgrade from the v0.1.6 release installer with the uninstall 32 of 32 on the dry-run installer; T030 and T039 on the release installer passed too. Open for the tick: some files are red in cases that the user waived for 0.1.7 (research.md R7 "v0.1.7 user decisions"). A waiver does not make a file green (constitution VII). The misses are 0.1.8 work.
+
+---
+
+## Phase 11: v0.1.7 follow-ups
+
+**Agent**: implementer for the kit, scout for the run.
+
+- [ ] T042 Close the Sandbox kit gap of the v0.1.7 runs (research.md R7 "v0.1.7 Sandbox runs"). `Local: package`. After each run, Windows started a new idle `WindowsSandboxServer` within 2 s, with an empty `wsb list`. The local Sandbox driver `drive.ps1` (not in the repository; `scripts/windows` holds only `clean-install.wsb` and its prepare script) refuses to start while any `WindowsSandbox*` process runs (exit 10). Give the driver an exact rule for a server that started after its own stop while `wsb list` is empty, from a documented `wsb` output or OS process facts. If no exact rule exists, the release runbook stops that server before the next run and records its PID. Pass condition: two T030 runs in a row start with no manual step, or the runbook holds the stop step. Spec: SC-001, SC-004. Depends on nothing.
 
 ---
 
@@ -234,7 +242,8 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 - Batch 3: T029, T030, T032, and T033 in order. T031 runs any time after the public switch and before T032. T031 needs the user's public switch. T032 needs 005, 006, 008 (`008-discard-changes`), 010 (`010-commit-menu`), 011 (`011-remote-branch-delete`), and the 004 Submodules tree (004 User Story 12) on `main` and this feature merged. The `v0.1.0` tag waits for 008, 010, 011, and the 004 Submodules tree (user decisions 2026-10-27, 2026-11-04, 2026-11-06, 2026-11-03, and 2026-11-07).
 - Phase 8 after T032 and the SignPath approval.
 - Phase 9 after T033, with the v0.1.1 release. The `v0.1.1` tag waits for the T040 release dry run (plan.md "Steps (riskiest proof first)": P6 dry run before the P7 tag; quickstart.md Q5 before Q6).
-- Phase 10: T041 after the Tauri 2.13 commits and before the next release tag.
+- Phase 10: T041 after the Tauri 2.13 commits and before the next release tag. Exception (2026-12-13): v0.1.7 shipped with T041 open. The open part is the user-waived misses (research.md R7 "v0.1.7 user decisions").
+- Phase 11: T042 before the Sandbox runs of the next release.
 
 ### Parallel examples
 
@@ -262,7 +271,7 @@ description: "Task list for the First Release (Preview v0.1.0) feature"
 | FR-033, FR-034 | T002, T003, T014, T017 |
 | FR-040 to FR-043 | T024, T025, T036, T037 |
 | FR-044 to FR-046 | T022, T034, T035 |
-| SC-001, SC-004 | T017, T030, T032, T039 (SC-001), T041 |
+| SC-001, SC-004 | T017, T030, T032, T039 (SC-001), T041, T042 |
 | SC-002, SC-003 | T018, T020, T032, T039 (SC-002) |
 | SC-005 | T007, T010, T017, T024, T033 (wrong version and dirty identity: local T007 and T026 Q3; outside `main`: GitHub T033; pin mismatch: static workflow check T024 and T040, no run) |
 | SC-006 | T029, T032 (times recorded), T040 |

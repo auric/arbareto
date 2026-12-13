@@ -2119,6 +2119,48 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - 007 T041 Linux check: README "Linux check (WSL)" `cargo check --locked` in Ubuntu-26.04 on 2026-12-12. Source: a clone of a bundle of 14cd41d6. The check finished in 1 min 05 s. A second call finished in 0.90 s with exit 0. The first call has no exit code line. Tools: rustc 1.99.0, cargo 1.99.0. Since 14cd41d6, `src-tauri` is unchanged.
 - 007 T041 packaged reruns: every file of the "Tauri 2.13 dependency review" list ran on c4. Every file is green or red only in waived cases (see "v0.1.7 user decisions (2026-12-13)").
 - Release dry run (2026-12-13): run 49095244823 built M 6ba59e39 and passed. Sandbox runs of the dry-run installer, logs in local scratch (`v017-dryrun`, `v017-t030-dry`, `v017-t039-dry`, `v017-upgrade-dry`): T030 passed 14 of 14 checks; T039 passed 34 of 34; the upgrade from the v0.1.6 release installer with the uninstall passed 32 of 32. About showed `Build: 0.1.7 6ba59e3910abe4b35c8a9aece7840954f48de8e9`.
-- OPEN: Sandbox T030 and T039 on the release installer.
+- Sandbox T030 and T039 on the release installer: passed on 2026-12-13, see "v0.1.7 Sandbox runs".
 - T026 did not run for 0.1.7, as for 0.1.6. The Actions dry-run build of M from a clean checkout is the build evidence. The last T026 record is the eighth run at 807813e4 (v0.1.5).
-- `OBSERVATION v0.1.7 pre-tag: fa555840 differs from 14cd41d6 in four tests/windows files only, each rerun on c4 with an equal blob; post-merge check exit 0; G1 to G4 green or red only in waived cases; G2 381 of 381 files, exit 0; Linux check exit 0; dry run 49095244823 at 6ba59e39 passed, dry-run installer T030 14 of 14, T039 34 of 34, upgrade and uninstall 32 of 32; T026 not run, the dry-run build is the build evidence; 014 row VI passes, the T042 product code review passed; the T042 test-file part moves to 0.1.8, the other open 014 tasks moved to 0.1.8 by user decision; Sandbox T030 and T039 on the release installer open`
+- `OBSERVATION v0.1.7 pre-tag: fa555840 differs from 14cd41d6 in four tests/windows files only, each rerun on c4 with an equal blob; post-merge check exit 0; G1 to G4 green or red only in waived cases; G2 381 of 381 files, exit 0; Linux check exit 0; dry run 49095244823 at 6ba59e39 passed, dry-run installer T030 14 of 14, T039 34 of 34, upgrade and uninstall 32 of 32; T026 not run, the dry-run build is the build evidence; 014 row VI passes, the T042 product code review passed; the T042 test-file part moves to 0.1.8, the other open 014 tasks moved to 0.1.8 by user decision; Sandbox T030 and T039 on the release installer passed (v0.1.7 Sandbox runs)`
+
+### v0.1.7 release (2026-12-13, GitHub, tag commit 74aecb8b)
+
+- Logs in local scratch (`v017-release`).
+- The annotated tag `v0.1.7` (tag object 4d922385) points to 74aecb8bc50a7b84c6d343c7e82b106d2e1a6039. 74aecb8b is the head of `origin/main`.
+- Run https://github.com/auric/arbareto/actions/runs/49110828561, attempt 1, head 74aecb8b.
+- `build`: 12:41:39Z to 12:50:31Z, 8 min 52 s. The SC-006 limit is 90 min.
+- The user `auric` approved the `publish` job. `publish`: 12:51:20Z to 12:51:59Z.
+- Release "Arbareto Preview v0.1.7": published 2026-12-13T12:51:55Z, `isDraft` false, `isPrerelease` true, `isImmutable` true. The release was published 35 s after the publish job start. The approval came after the build end and before the publish start, so approval to published took at most 84 s (12:50:31Z to 12:51:55Z). The SC-006 limit is 15 min.
+- `releases/latest` gives HTTP 404. So no release is latest.
+- The release body starts with the CHANGELOG `[0.1.7]` section. It holds `--signer-workflow` and the Smart App Control sentence.
+- Release files, size in bytes, and SHA-256 (API digest):
+  - `Arbareto_0.1.7_x64-setup.exe`: 46,532,343, `a4706a646567623a62b3e220af2c6be4acf1314aa23e5a9119b8fea66e4cf736`.
+  - `arbareto-0.1.7-hunspell-source.tar.gz`: 2,211,102, `15b95dfbdc57e954923d76c7c4366c4773bbcef4209a6c74e675af853f60cacc`.
+  - `arbareto-0.1.7-third-party-notices.txt`: 650,553, `fb44124538c2b08f4791b92e362ce14a028180a0f1d799172adcac4469e41eeb`.
+  - `SHA256SUMS.txt`: 304, `2d1d97873e88ba3094d5a68e6b2b4202a24ea33d2921d3cda9b89d4184b9910f`.
+- The four downloads without a token have the SHA-256 of the API digests.
+- From the orchestrator's report: `sha256sum --check SHA256SUMS.txt` exit 0 with OK for the three listed files, and `sums.ts verify` exit 0.
+- `gh attestation verify` on each of the four files exit 0 (orchestrator's report). Each attestation record names the signer `release.yml@refs/tags/v0.1.7` and the source digest 74aecb8bc50a7b84c6d343c7e82b106d2e1a6039.
+- The release installer hash differs from the dry-run hash. The two are separate builds.
+- T026 did not run for 0.1.7, as for 0.1.6. The dry-run Actions build is the build evidence (pre-tag record).
+- `OBSERVATION v0.1.7 release: v0.1.7 at 74aecb8b (tag object 4d922385), prerelease, immutable, not latest, four files; build 8 min 52 s; publish approved by the user, published 35 s after the publish start, at most 84 s after the approval; downloads equal the API digests; sha256sum and sums verify OK; attestation exit 0 on four files with the release.yml signer`
+
+### v0.1.7 Sandbox runs (2026-12-13, reference host)
+
+- Source: `drive.log` and `out` of `v017-t030-rel` and `v017-t039-rel`, in local scratch.
+- Each run compares the installer SHA-256 on the host with its source file. Each comparison is equal.
+- The host ran WebView2 158.0.4370.61. Each Sandbox run used the mapped runtime 158.0.4370.61.
+- T030 on the release installer (`a4706a64…`): 14 of 14 checks pass, driver exit 0.
+  - HKCU: `DisplayVersion=0.1.7`, `Publisher=Ihor Lifanov`. No HKLM entry and no `consent.exe`.
+  - About: `Build: 0.1.7 74aecb8bc50a7b84c6d343c7e82b106d2e1a6039` and `Preview`. Uninstall exit 0, and the key, the folder, and the shortcut are absent.
+- T039 on the release installer, networking on: 34 of 34 checks pass, no failed check, driver exit 0.
+  - App owner `arbstd`. The HKCU version check passes.
+  - About holds `Corresponding Source: https://github.com/auric/arbareto at commit 74aecb8bc50a7b84c6d343c7e82b106d2e1a6039`.
+  - About holds `Hunspell source (LGPL-2.1): https://github.com/auric/arbareto/releases (release 0.1.7)`.
+  - "Source at this commit": the URL equals `https://github.com/auric/arbareto/tree/74aecb8bc50a7b84c6d343c7e82b106d2e1a6039`. HTTP 200.
+  - "Hunspell source": the URL equals `https://github.com/auric/arbareto/releases/download/v0.1.7/arbareto-0.1.7-hunspell-source.tar.gz`. HTTP 200.
+  - Control for each URL: a copy with a changed last character gives `mismatch`.
+  - Uninstall as `arbstd`: exit 0. The key, the folder, and the shortcut are absent.
+- Kit gap (from the orchestrator's report): after each run, Windows started a new idle `WindowsSandboxServer` within 2 s, and `wsb list` was empty. The driver refuses to start while any `WindowsSandbox*` process runs (exit 10). The orchestrator stopped each server before the next run. Task T042 holds the fix.
+- `OBSERVATION T030 v0.1.7: release installer a4706a64…, 14 of 14 checks; About Build: 0.1.7 74aecb8b, Preview; DisplayVersion 0.1.7; uninstall exit 0`
+- `OBSERVATION T039 v0.1.7: a4706a646567623a62b3e220af2c6be4acf1314aa23e5a9119b8fea66e4cf736; 34 of 34; app owner arbstd; About source and Hunspell lines equal; tag-source URL equal, HTTP 200; hunspell-source URL equal, HTTP 200; uninstall exit 0`

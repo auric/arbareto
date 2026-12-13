@@ -44,6 +44,8 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
   const [fields, setFields] = useState<SearchFields>({});
   // True from Apply until the search starts or the renderer refuses it.
   const [applied, setApplied] = useState(false);
+  // The search at Apply. The store can start the new search after the first render.
+  const appliedFrom = useRef<SearchState | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const ids = { title: useId(), refusal: useId(), field: useId() };
@@ -56,7 +58,8 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
       setApplied(false);
       setOpen(false);
     } else if (search?.state === "refused" || search?.state === "failed") setApplied(false);
-  }, [applied, search?.state]);
+    else if (search !== appliedFrom.current && (search === null || search.state === "stopped")) setApplied(false);
+  }, [applied, search]);
 
   function change(next: boolean) {
     if (next) setFields(search?.fields ?? {});
@@ -64,6 +67,7 @@ export function FilterOptions({ search, unavailable, refusal, onApply }: FilterO
     setOpen(next);
   }
   function apply() {
+    appliedFrom.current = search;
     setApplied(true);
     onApply(fields);
   }

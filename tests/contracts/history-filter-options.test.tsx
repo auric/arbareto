@@ -106,6 +106,57 @@ describe("FR-030 to FR-033: the Filter options popover", () => {
       process.env.TZ = zone;
     }
   });
+
+  // Plan.md D12: only the search of Apply closes the popover. A stopped or removed search ends that wait.
+  const textSearch = async (fake: { release(): void }, host: HTMLElement) => {
+    await type(filterBox(host), "Commit");
+    await press(filterBox(host), "Enter");
+    await act(async () => fake.release());
+    await settle();
+  };
+
+  test("a canceled Apply search keeps the popover open after a later 002 search", async () => {
+    const { fake, view, host } = await mountNav({ ...BASE, hold: { search: true } });
+    await click(button(host, "Filter options")!);
+    await type(input("Author"), "Ann");
+    await click(button(popup()!, "Apply")!);
+    expect(view.getState().search?.state).toBe("running");
+    // A pointer click on the load row Cancel is an outside press, which closes the popover. The store call stops the search without it.
+    await act(async () => view.cancelSearch());
+    await settle();
+    expect(view.getState().search).toMatchObject({ state: "stopped", fields: { author: "Ann" } });
+    expect(popup()).not.toBeNull();
+    await textSearch(fake, host);
+    expect(view.getState().search).toMatchObject({ text: "Commit", state: "finished" });
+    expect(popup()).not.toBeNull();
+  });
+
+  test("an Apply that removes the search keeps the popover open after a later 002 search", async () => {
+    const { fake, view, host } = await mountNav({ ...BASE, hold: { search: true } });
+    await click(button(host, "Filter options")!);
+    await type(input("Author"), "Ann");
+    await click(button(popup()!, "Apply")!);
+    await click(button(popup()!, "Clear")!);
+    await click(button(popup()!, "Apply")!);
+    expect(view.getState().search).toBeNull();
+    expect(popup()).not.toBeNull();
+    await textSearch(fake, host);
+    expect(view.getState().search).toMatchObject({ text: "Commit", state: "finished" });
+    expect(popup()).not.toBeNull();
+  });
+
+  test("Apply after a stopped search closes the popover when its search finishes", async () => {
+    const { view, host } = await mountNav(BASE);
+    await act(async () => void (await view.search("Commit", "filter", { author: "Ann" })));
+    await settle();
+    await type(filterBox(host), "C");
+    await type(filterBox(host), "");
+    expect(view.getState().search?.state).toBe("stopped");
+    await click(button(host, "Filter options")!);
+    await click(button(popup()!, "Apply")!);
+    expect(view.getState().search).toMatchObject({ state: "finished", fields: { author: "Ann" } });
+    expect(popup()).toBeNull();
+  });
 });
 
 describe("FR-036 and FR-037: text and fields together", () => {

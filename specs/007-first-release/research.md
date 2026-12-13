@@ -2095,7 +2095,7 @@ No finding blocks v0.1.0. The release is a prerelease, immutable, and not latest
 - Decision D: the B6 harness fix e6affbd7 of `tests/windows/history-revert-perf.test.ts` is merged. The full file on c4 gave 12 pass, 0 fail. The product fix goes to 0.1.8: `latestRead` cancels reads that were not accepted. Record: 012 research.md R7, same section.
 - Decision (user, 2026-12-13, about 12:20), waiver: the 015 P7 M B8 miss of the full stash-perf run moves to 0.1.8. The run gave max 183.5 ms against 100 ms, with median 19.4 ms. Two reruns passed with max 69.3 ms and 79.5 ms. The budget stays unchanged. Record: 015 plan.md "Budgets" and 015 tasks.md T066.
 - Decision (user, 2026-12-13, about 12:20), waiver: the 014 B3 memory miss in the same H1MP cases moves to 0.1.8. The folder filter on d17 added 373.4 MiB without and 448.8 MiB with a commit-graph, against 128 MiB. The budget stays unchanged. Record: 014 plan.md "Budgets".
-- Decision (user, 2026-12-13, about 13:30): 014 T036, T037, T041, T043, T044, T045, and T046 move to 0.1.8. No 0.1.7 release gate depends on them. 014 plan.md row VI passes (T039, T050, and T053 records). In 014, the T042 product code review passed; the T042 test-file part moves to 0.1.8. Record: 014 tasks.md.
+- Decision (user, 2026-12-13, about 13:30): 014 T036, T037, T041, T043, T044, T045, and T046 move to 0.1.8. No 0.1.7 release gate depends on them. 014 plan.md row VI passes (T039, T050, and T053 records). In 014, the T042 product code review passed. The user decision names seven tasks. The T042 test-file review moves to 0.1.8 by the same rule (release lead call, 2026-12-13). Record: 014 tasks.md.
 
 ### v0.1.7 pre-tag verification (2026-12-13, l3 fa555840)
 

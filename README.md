@@ -22,7 +22,7 @@ Arbareto is a desktop Git client inspired by Git Extensions. It covers the full 
 - Windows 11 x64 is the first platform that the project qualifies.
 - Linux comes next. macOS comes later, because no Mac test hardware is available yet.
 - WSL repositories work from the Windows app.
-- The current installer release is [Arbareto Preview v0.1.6](https://github.com/auric/arbareto/releases/tag/v0.1.6). A preview is not a qualified release. See [Download](#download).
+- The current installer release is [Arbareto Preview v0.1.7](https://github.com/auric/arbareto/releases/tag/v0.1.7). A preview is not a qualified release. See [Download](#download).
 
 ## Features
 
@@ -43,6 +43,11 @@ These features work on the `main` branch today.
 - Delete a remote branch from its menu, after a confirmation. The local branch Delete dialog can also delete its remote branch. Git refuses the delete when the remote branch changed since the last fetch.
 - A commit menu in History: check out a commit, create a branch or a tag, and copy the commit ID. Reset the current branch to a commit: Soft, Mixed, or Hard. Hard asks for a confirmation first. Cherry-pick a commit or revert it. Abort or continue a stopped cherry-pick or revert.
 - File actions in History: "Revert this commit's change…" and "Cherry-pick this commit's change…" act on the selected files, a hunk, or selected lines. "Reset file to the version before this commit…" and "Reset file to the version in this commit…" set the selected files to that version. The confirmation names each file whose local edits get lost.
+- File tools in History: the file list of a commit opens a change in your diff tool, compares a version with your working file, and opens or saves the version of the commit. It also edits or opens the working file, renames or moves a file, stops tracking a file, opens the blame, copies paths, and shows the file in Explorer. "Find file…" finds a file in the list. "Sort and group by" sorts the list by path, extension, or status, as a tree or flat.
+- In the Commit view, the change lists open a change in your diff tool and open the file. The files of a stash entry open in your diff tool, open, save, and show in Explorer.
+- "File history" (H) shows only the commits that change one file. "Filter file in grid" (F) shows only the commits that change the selected files. "Show all files" (Ctrl+Shift+H) removes the filter.
+- The files of a commit have a "File tree" tab. It shows all files of the commit as a tree and the content of the selected file. "Show in File tree" (T) opens the selected file there.
+- File history, the file filter, and the File tree also work in WSL repositories.
 - Stash: stash the current changes, with or without untracked files, or only the staged changes. The Stashes group lists the entries and shows the changes of each entry. Apply, pop, or drop an entry, or create a branch from it. Drop asks for a confirmation first.
 - A sidebar with branches, remote-tracking branches, tags, worktrees, and submodules. Add and remove worktrees. Update submodules.
 - Submodules show as a folder tree. Each checked-out submodule shows its branch, or "no branch" for a detached HEAD. A branch with an upstream shows its ahead and behind counts. Update submodules works with up to 1,024 submodules. Open a submodule as a repository, and go back to its parent. A changed submodule shows its new and removed commits in the preview, and its local edits in the Commit view.
@@ -60,7 +65,7 @@ These features work on the `main` branch today.
 
 ## Download
 
-The installer is on the [Arbareto Preview v0.1.6](https://github.com/auric/arbareto/releases/tag/v0.1.6) release page. All releases are on the [Releases](https://github.com/auric/arbareto/releases) page. The installer installs Arbareto for the current user and needs no administrator rights. Prerequisites (details in [Requirements](#requirements)):
+The installer is on the [Arbareto Preview v0.1.7](https://github.com/auric/arbareto/releases/tag/v0.1.7) release page. All releases are on the [Releases](https://github.com/auric/arbareto/releases) page. The installer installs Arbareto for the current user and needs no administrator rights. Prerequisites (details in [Requirements](#requirements)):
 
 - Windows 11 x64. Windows 10 x64 runs, but Arbareto shows it as an unqualified platform.
 - Git for Windows `2.55.0.windows.3` or later.
@@ -97,7 +102,13 @@ Arbareto has applied for free code signing by [SignPath Foundation](https://sign
 ## Known issues
 
 - With WebView2 Runtime version 158, the first inputs after some large actions can respond late. The packaged tests saw 104 to 304 ms on version 158, against 24 to 80 ms on version 157.0.4341.60. The target is 100 ms. Arbareto 0.1.4 shows the same delay. A start without test automation is not measured.
-- In a very large repository, some stash actions are slower than their targets. The packaged tests used a repository with 10,000 files and 100 changed files. Stash, Apply, and Pop took 330 to 440 ms to show their review. The target is 300 ms. Stash took about 2.7 s and Create branch about 2.3 s to finish. The target is 1.5 s. A later release addresses this.
+- In a very large repository, some stash actions are slower than their targets. The packaged tests used a repository with 10,000 files and 100 changed files. Apply and Pop took up to 320 ms to show their review. The target is 300 ms. Stash took about 2.3 s and Create branch about 1.9 s to finish. The target is 1.5 s. A later release addresses this.
+- In a repository with a stash, one History open in the packaged tests took 184 ms longer than without the stash. The target is at most 100 ms longer. The median was 19 ms. Two more runs stayed below 80 ms.
+- In one packaged test run, the File tree of a root folder with 1,000 entries added 64.9 MiB of memory. The target is 64 MiB.
+- In a history of 1,000,000 commits, "File history" and "Filter file in grid" are slower than their targets and use more memory. A filter on a folder adds up to 449 MiB of memory. The target is 128 MiB. A later release addresses this.
+- "Save as…" of 1,000 files (100 MiB) takes about 54 s. The target is 20 s. "Open this version" (Ctrl+F3) of a 512 MiB file adds up to 82.6 MiB of memory. The target is 64 MiB. Some file tool keys show their busy state later than 100 ms. A later release addresses this.
+- In a history of 200,000 commits, "File history" and "Filter file in grid" add up to 264.3 MiB of memory. The target is 128 MiB. The File tree of a root folder with 100,000 entries adds up to 711 MiB. The target is 64 MiB. It shows a file in 677.1 ms. The target is 321 ms. A later release addresses this.
+- In a small window, a click from Working tree or Index to a commit in History can scroll the selected commit out of view. The next arrow key fixes it.
 
 ## Requirements
 

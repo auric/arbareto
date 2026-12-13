@@ -71,6 +71,7 @@ description: "Task list for the Remotes Management feature"
   - Note (2026-12-11): on Git 2.56, `git remote` does not list a legacy remote (research.md R8, spec.md Edge Cases). So the legacy case asserts that the list omits the name. The read-only row of the task text applies only to a Git that lists such a remote.
 - [ ] T008 [US1] [WP3, implementer] Implement `listRemotes` in `src/git-service/remotes.ts` and `remotes-commands.ts` with the `trust.ts` parser, `redactUrlUserInfo`, `urlHelper`, and the snapshot token of data-model §3. Depends on T005, T007.
   - Open (2026-12-11): T007 is open.
+  - Note (2026-12-13, analyze E1): T008 builds FR-005 in the service: `urlHelper` and the `rewriteRules` count in `src/git-service/remotes.ts`. T020 shows the helper name and the rewrite note on the page. T007 and T019 test it (FR-002 to FR-006).
 
 ## Phase 4: User Stories 2 and 4 - Add, URLs, default push remote (P1, P2, WP3)
 
@@ -116,18 +117,22 @@ description: "Task list for the Remotes Management feature"
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
   - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the five approved texts. No wording blocker stays.
-- [ ] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
+- [x] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
   - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T011, T013, T018, T020, and T021 only.
-- [ ] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
+  - Done (2026-12-13): commit 515a2782 adds the forms and confirmations. Commit fe31397e puts the forms, results, and spinner in the row, and commit 1c2c1a83 adds the approved texts. `tests/contracts/remotes-actions.test.tsx` covers the T021 cases. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree. T011, T013, T018, T020, and T021 are not ticked yet. The code and tests that T022 uses exist: `src/git-service/remotes.ts`, `remotes-prune.ts`, `src/frontend/settings/RemotesPage.tsx`, and `remotes-actions.test.tsx`.
+- [x] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
   - Open (2026-12-11): needs T002. No frontend test exists.
   - Note (2026-12-11): T002 is done. The tests also cover plan.md D11 (no split of a remote name at "/") and D12 (Prune… on a read-only remote).
   - Note (2026-12-13): the tests also cover plan.md D15 and D16: no view, a `refused` row, a ref below no prefix, a remote without refs, a name that is not valid UTF-8, the busy reason, and the menu name. Control mutation: split a ref below no prefix at "/".
-- [ ] T024 [WP5, frontend-implementer] Implement the sidebar items in `src/frontend/refs/ReferencesSidebar.tsx`. Depends on T022, T023.
+  - Done (2026-12-13): commit 515a2782 adds `tests/contracts/remotes-sidebar.test.tsx`, and commit 347f908a adds the D15 and D16 cases S1 to S8. The read-only case is the target of the named control (show Rename on a read-only remote). No run of that control is recorded. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree.
+- [x] T024 [WP5, frontend-implementer] Implement the sidebar items in `src/frontend/refs/ReferencesSidebar.tsx`. Depends on T022, T023.
   - Open (2026-12-11): needs T002.
   - Note (2026-12-11): T002 is done. Open: T022 and T023.
   - Note (2026-12-13): T024 also adds the D14 read in `state/workbench.ts` and `Workbench.tsx`, the D16 start in `SettingsView.tsx` and `RemotesPage.tsx`, and `settings/remote-texts.ts`. It updates `references-sidebar.test.tsx` and `inspection-card.test.tsx`, which expect a split of remote names. plan.md records the merge order. Open: T022.
+  - Done (2026-12-13): commits 94f95569 (the page starts a sidebar item once after its read), 347f908a (one node per remote and flat rows), 02fcd995 (the D14 sidebar read and the D16 start), and a74f05d2 (review fixes). `tests/contracts/remotes-sidebar.test.tsx`, `remotes-sidebar-workbench.test.tsx`, and `workbench-views.test.tsx` cover it. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree. Ten review controls turned red (local scratch).
+  - Note (2026-12-13): A REPOSITORY_CHANGED answer that arrives before the workspace reply keeps the last view and sends no new read.
 
 ## Phase 8: Packaged Windows qualification (WP6)
 

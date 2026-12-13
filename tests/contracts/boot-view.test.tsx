@@ -269,9 +269,10 @@ describe("no network request", () => {
   test("no frontend source opens a network API", async () => {
     // A network API used as an identifier or by bracket access. A quote, a hyphen, or a word character next to a bare name marks a contract string or another name.
     // Feature 003 FR-022 and FR-025 texts say "the last fetch". Feature 011 plan.md D13 X15 says "fetch refspec".
-    const network = /(?<![\w"'`-])(?<!last )(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)(?![\w"'`-])(?! refspec)|\[\s*["'`](fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)["'`]\s*\]/;
+    // Feature 017 plan.md G21b: "The fetch settings of <remote>" is an approved text.
+    const network = /(?<![\w"'`-])(?<!last )(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)(?![\w"'`-])(?! refspec)(?! settings)|\[\s*["'`](fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)["'`]\s*\]/;
     for (const source of ["fetch(url)", "window.fetch(url)", "const f = fetch;", "new WebSocket(u)", 'globalThis["fetch"]', "window['fetch']", "self[`fetch`]"]) expect({ source, hit: network.test(source) }).toEqual({ source, hit: true });
-    for (const source of ['"fetch"', "'fetch-checkout'", "--no-lazy-fetch", "since the last fetch.", "No fetch refspec of exactly one remote"]) expect({ source, hit: network.test(source) }).toEqual({ source, hit: false });
+    for (const source of ['"fetch"', "'fetch-checkout'", "--no-lazy-fetch", "since the last fetch.", "No fetch refspec of exactly one remote", "The fetch settings of origin map this tag"]) expect({ source, hit: network.test(source) }).toEqual({ source, hit: false });
     const sources = await Array.fromAsync(new Bun.Glob("src/frontend/**/*.{ts,tsx,html}").scan({ cwd: `${import.meta.dir}/../..` }));
     expect(sources.length).toBeGreaterThan(0);
     for (const path of sources) expect({ path, hit: network.exec(await Bun.file(`${import.meta.dir}/../../${path}`).text())?.[0] }).toEqual({ path, hit: undefined });

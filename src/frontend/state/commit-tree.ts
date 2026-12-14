@@ -184,7 +184,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     if (revealed === undefined) return;
     if (revealed === "absent") return set({ notice: { kind: "missing", path: reveal ?? "" } });
     if ("state" in revealed) {
-      if (revealed.folderId === root.folderId) return set({ focus: { key: noteKey(root.folderId), seq: ++focusSeq } });
+      if (revealed.folderId === root.folderId) return focus ? set({ focus: { key: noteKey(root.folderId), seq: ++focusSeq } }) : undefined;
       const key = [...children].find(([, id]) => id === revealed.folderId)?.[0];
       if (key !== undefined) choose(key, focus);
       return set({ notice: { kind: "stopped", path: reveal ?? "" } });

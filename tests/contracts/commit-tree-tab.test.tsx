@@ -98,6 +98,14 @@ function treeResult(oid: string, reveal: boolean, treeId = fixtureId(0x4000 + ++
   expect(ReadTreeResult.safeParse(value).success).toBe(true);
   return value;
 }
+const TREE_LIMIT = "This folder is too large for Arbareto to show.";
+// A reveal that stops at a `limited` root (data-model §5).
+function limitedRoot(oid: string): BridgeResponse {
+  const root = fixtureId(0x6000 + ++seq);
+  const value = { treeId: fixtureId(0x4000 + ++seq), oid, folders: [{ folderId: root, pathBytes: "", entries: [], completeness: { state: "limited", code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_RECORDS", shown: 0 } }], revealed: { state: "limited", folderId: root } };
+  expect(ReadTreeResult.safeParse(value).success).toBe(true);
+  return { requestId: crypto.randomUUID(), state: "limited", code: "OUTPUT_LIMIT", result: value } as BridgeResponse;
+}
 const fileText = (oid: string) => {
   const value = { commit: oid, pathBytes: b64("src/app.ts"), kind: "file", content: b64("x\n"), lines: 1 };
   expect(ReadTreeFileResult.safeParse(value).success).toBe(true);
@@ -209,6 +217,31 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     await answer(m.d.last("readTree"), ok(treeResult(fakeOid(3), true)));
     expect(m.host.querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("app.ts");
     expect(document.activeElement).toBe(list);
+  });
+
+  test("a new commit whose root is too large shows the Tree limit text; the History list keeps the focus (tasks.md T059)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), ok(treeResult(fakeOid(2), true)));
+    await answer(m.d.last("readTreeFile"), ok(fileText(fakeOid(2))));
+    const list = document.body.appendChild(document.createElement("div"));
+    unmounts.push(async () => list.remove());
+    list.tabIndex = 0;
+    await act(async () => list.focus());
+    await m.select(fakeOid(3));
+    await answer(m.d.last("readTree"), limitedRoot(fakeOid(3)));
+    expect(treeItems(m.host)).toEqual([TREE_LIMIT]);
+    expect(document.activeElement).toBe(list);
+  });
+
+  test("T on a commit whose root is too large moves the focus to the Tree limit row (spec FR-024, tasks.md T059)", async () => {
+    const m = await mount();
+    await listed(m);
+    await key(fileRow(m.host, "app.ts"), "t");
+    await answer(m.d.last("readTree"), limitedRoot(fakeOid(2)));
+    expect(treeItems(m.host)).toEqual([TREE_LIMIT]);
+    expect(document.activeElement?.getAttribute("aria-label") ?? text(document.activeElement)).toBe(TREE_LIMIT);
   });
 
   test("the tabs name their panel; Home and End move between the tabs", async () => {

@@ -62,7 +62,8 @@ specs/027-auto-fetch/
 src/contracts/            # operations, envelope, channel, limits, git-environment.json
 src/git-service/          # background-fetch.ts (schedule, gate), sync-commands.ts (argv)
 src/frontend/settings/    # BackgroundFetchPage.tsx
-src/frontend/app/         # status line of the background result
+src/frontend/status/      # status line of the background result (OperationStatus.tsx, the 004 FR-048 status bar)
+src/frontend/app/         # Workbench.tsx: setBackgroundTarget caller (T058)
 src-tauri/src/            # settings.rs, git_env.rs, close.rs, network.rs (cost, window state), yield event
 tests/git/, tests/contracts/, tests/dom/, tests/windows/, tests/wsl/
 ```
@@ -79,6 +80,10 @@ The service keeps one data-model §2 entry for the active repository. One servic
 
 User decision 2026-12-14: approved. A 022 prune-check (`fetch --prune --dry-run`) does not reset the background schedule. A dry run changes nothing. FR-004 and data-model §2 state this rule.
 
+User decision 2026-12-14: approved. A cross-instance `BUSY` ends the attempt without a line, and the next interval counts from the attempt end (FR-007).
+
+Orchestrator default 2026-12-14: the shell sends `windowShown` only when the operating system window state changes from not shown to shown. The shell reads the start state from the operating system when the window handle binds. Without this sender, one `hidden` pause stops the schedule until the target changes (tasks.md T055).
+
 ### D3 Gate rules (FR-008, FR-012 to FR-015)
 
 1. One `config list -z --show-scope --show-origin --includes` read. Helper rule R3. The remote list of R7 (Default remote, or the 003 fetch-all list).
@@ -92,6 +97,10 @@ Per remote: `sync` with the review token, `background: true`, policy `background
 
 User decision 2026-12-14: approved. The 018 command log records the Git processes of a background fetch under policy `background`, with no credential (FR-027).
 
+User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. The count is the sum of the changed remote-tracking references of all remotes, over every porcelain line, not over the bounded 003 listing. A failed remote makes the attempt a failure. Details name each failed remote. The 003 `FetchRemote` result gets the Git exit code of each remote (contract gap G4). The wire form for several failed remotes is open (contract gap G7).
+
+Orchestrator default 2026-12-14 (Q3 of 2026-12-14): a deadline or a cancel has no Git exit code. The result then carries no exit code, and Details leave out the Git exit code.
+
 ### D5 Yield (FR-018 to FR-020a)
 
 Same instance: the service mutation entry checks the slot holder. A background holder gets the 001 cancel. The entry waits for the `ended` frame for at most `BACKGROUND_YIELD_MS`, then runs the 003 Δ8 re-read and continues. Other instance: Δ4 named event. The asking shell waits on the mutex with the same bound. A timeout gives `BUSY` reason `yield`. Stop trusting, `openSubmodule`, and a registration that releases the workspace use the same cancel and wait (spec Q3, contract gap G6). Their timeout gives plain `BUSY`. A 022 prune-check is a `sync` mutation, so the mutation-entry rule applies to it (FR-020a).
@@ -100,9 +109,13 @@ Same instance: the service mutation entry checks the slot holder. A background h
 
 `src-tauri/src/network.rs`: `NetworkInformation::GetInternetConnectionProfile`, then `GetConnectionCost` (`NetworkCostType`, `Roaming`, `OverDataLimit`, `BackgroundDataUsageRestricted`). Window state from the Tauri window (`is_minimized`, `is_visible`). Tests inject the facts through a trait. Non-Windows builds reply `unsupported`.
 
+Finish plan design 2026-12-14: the reader calls `GetInternetConnectionProfile`, then `GetConnectionCost`. A null profile gives `profile: false` (research R8). Another error and an unknown `NetworkCostType` value give `failed`. The window facts come from Win32 `IsIconic` and `IsWindowVisible` on the window handle of the shell. No handle reads as not visible. Tests inject the facts through a seam, as for the owner window. The `backgroundSettings` signal sends `enabled` as `enabled && NETWORK_FACTS` (FR-023, spec Q6 of 2026-12-14).
+
 ### D7 Settings page and status line (FR-001 to FR-005, FR-024 to FR-026)
 
-A new app page "Background fetch" follows "SSH" in `APP_PAGES`. It holds the switch, the minutes field, and the Remotes radio group. The controls under the switch are unavailable while it is off. The status line is a text area of the 004 FR-048 status bar. It holds the latest background line in a `role="status"` region. Details opens the 003 output view with the bounded output. No focus move.
+A new app page "Background fetch" follows "SSH" in `APP_PAGES`. It holds the checkbox, the minutes field, and the Remotes radio group. The controls under the checkbox are unavailable while it is off. The status line is a text area of the 004 FR-048 status bar. It holds the latest background line in a `role="status"` region. Details opens the 003 output view with the bounded output. No focus move.
+
+User decision 2026-12-11 (T004 mockup review, recorded 2026-12-14): the page uses a checkbox, not a switch, as the other settings pages do. The background line has its own area to the right of the operation line. Each outcome has an icon: the warning colour for a pause and a skip, red for a failure. The running line has no Cancel; any user action makes the fetch yield. The time shows as a short local time, for example 14:32.
 
 ### D8 Earlier spec notes
 
@@ -150,6 +163,8 @@ Each has a recommended answer. The orchestrator used it as the default. The user
 
 The mockup task (T004) gates every UI task. Sample data only, marked as sample.
 
+User decision 2026-12-11: the user approved boards B1 and B2 (local scratch mockup files). The mockup gate is open.
+
 - **B1** Settings > Background fetch: off (default), on with 15 minutes and Default remote, an out-of-range value, and the unavailable platform state.
 - **B2** Status line: fetched with changes, no change, failed with Details, each skip and pause line, stopped for a user action; the Details view; forced colors and both densities.
 
@@ -160,7 +175,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 ### Settings > Background fetch
 
 - Page name: "Background fetch"
-- Switch: "Fetch in the background"
+- Checkbox: "Fetch in the background" (a checkbox, not a switch: user decision 2026-12-11, T004 mockup review)
+- Scope note: "Arbareto setting for all repositories. Not stored in Git configuration." (user decision 2026-12-11, T004 mockup review)
 - Help: "Arbareto fetches the active repository at this interval. It never asks for a password, a passphrase, or a trust approval in the background. It does not fetch on a metered connection or while the window is minimized. Programs from your SSH configuration can still wait for input."
 - Minutes field: "Interval (minutes)"
 - Range refusal: "Type a whole number from 5 to 1,440."
@@ -169,12 +185,15 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 
 ### Status line
 
+- Time format: `{time}` is a short local time, for example "14:32" (user decision 2026-12-11, T004 mockup review).
 - Running: "Fetching {remote} in the background…"
 - Fetched: "Background fetch at {time}: {n} references changed." For one: "Background fetch at {time}: 1 reference changed."
 - No change: "Background fetch at {time}: no change."
 - Failed: "Background fetch of {remote} failed at {time}." Button: "Details"
 - Details heading: "Background fetch of {remote}, Git exit code {code}"
-- Stopped: "Background fetch stopped for {action}."
+  - Orchestrator default 2026-12-14 (Q3 of 2026-12-14): without a Git exit code, Details leave out ", Git exit code {code}". Contract gap G7: no approved heading text exists for this case.
+- Details close button: "Hide details" (user decision 2026-12-11, T004 mockup review)
+- Stopped: "Background fetch stopped for another Git action." (user decision 2026-12-14, Q1 of 2026-12-14)
 - Skip `trust`: "Background fetch skipped. This repository needs a trust approval. Select Fetch to approve."
 - Skip `review`: "Background fetch skipped. Select Fetch to see the reason."
 - Skip `helper`: "Background fetch skipped. The credential helper {helper} can open a sign-in window."
@@ -189,6 +208,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Yield timeout (`BUSY` reason `yield`), same instance: "The background fetch did not stop in 5 seconds. Try again."
 - Yield timeout (`BUSY` reason `yield`), other instance (`started` reply `busy` reason `yield`): "Another Arbareto window did not release this repository in 5 seconds. Try again."
 - Recovery name (001 marker): "Background fetch"
+  - Orchestrator default 2026-12-14 (Q4 of 2026-12-14): recovery does not show this name. It shows the generic marker of an interrupted fetch. The close rule keeps the mutation name `BackgroundFetch`.
+- Pause `unsupported`: no text. Orchestrator default 2026-12-14 (Q6 of 2026-12-14): the shell never turns the setting on without network facts.
 
 ## Complexity Tracking
 
@@ -199,4 +220,5 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 
 ## Open items
 
-- User decision 2026-12-14: finish 027 for 0.1.8. The 0.1.8 release waits for 027. A separate planning step adds the implementation tasks.
+- User decision 2026-12-14: finish 027 for 0.1.8. The 0.1.8 release waits for 027. Note 2026-12-14: tasks.md T055 to T059 add the implementation tasks. Land the shell first (T054, T055, T056), then the service (T052, T057), then the frontend (T058).
+- Open 2026-12-14: contract gap G7 (wire form and texts for several failed remotes, Details without an exit code, a `helper` line without a value). The Details part of T057 and T039 needs a user decision first.

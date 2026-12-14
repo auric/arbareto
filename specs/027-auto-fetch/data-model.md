@@ -23,8 +23,8 @@ One entry for the active repository of the application window: `repositoryId`, `
 | A 022 prune-check (`fetch --prune --dry-run`) ends | No change. A prune-check is no fetch end (plan.md D2, user decision 2026-12-14). |
 | Skip, or pause `offline`, `cost-unknown`, `metered` | `due = now + interval` |
 | Slot held in this instance (`silent`) | `waitSlot = true`; the attempt runs when the slot becomes free |
-| Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`; no line (contract gap G1) |
-| Pause `hidden` | `waitVisible = true`; the attempt runs when the window is visible and not minimized |
+| Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`, counted from the attempt end; no line (contract gap G1, user decision 2026-12-14) |
+| Pause `hidden` | `waitVisible = true`; the attempt runs at the next `windowShown` signal (contracts/operations.md Δ3, orchestrator default 2026-12-14) |
 
 Order: a fetch end counts only when the fetch entered the exclusion. The fetch end is recorded before its slot frees. So a waiting attempt sees `waitSlot = false` and keeps `due = end + interval`. A run refused with `BUSY` before any process is no fetch end.
 
@@ -50,9 +50,16 @@ Order: a fetch end counts only when the fetch entered the exclusion. The fetch e
 
 A `skip` with `remote` skips that remote only. Without `remote` it skips the repository. A line repeats at each attempt with the same text; it replaces the earlier line.
 
+Orchestrator default 2026-12-14 (Q6 of 2026-12-14): the service does not reach the reason `unsupported` in a shipped build, so it needs no status text. The shell sends `enabled` as `enabled && NETWORK_FACTS`, so the service gets `enabled: false` on a build without network facts.
+
 ## 4 Background result (service → renderer event, FR-024 to FR-026)
 
 `{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason?, value? (the redacted helper of reason `helper`) }`. The renderer keeps the latest one. It is never written to disk. `running` goes out only when the run reaches the phase `preflight`, after it entered the exclusion.
+
+Rules (2026-12-14):
+- User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. `changed` is the sum over all remotes of the attempt, counted over every porcelain line. A failed remote makes the outcome `failed`, and Details name each failed remote. Contract gap G7: the fields for several failed remotes are open.
+- Orchestrator default 2026-12-14 (Q3 of 2026-12-14): a deadline or a cancel has no Git exit code. The event then has no `exitCode`.
+- Orchestrator default 2026-12-14 (Q5 of 2026-12-14): a `helper` skip whose helper value Git does not give has no `value` field. The service never sends `value: null`.
 
 ## 5 Network facts (shell → service reply, FR-021, FR-022)
 
@@ -61,4 +68,5 @@ A `skip` with `remote` skips that remote only. Without `remote` it skips the rep
 Rules (2026-12-11):
 - Without an internet connection profile, the shell sends `profile: false`, `costType: "unknown"`, and `roaming`, `overDataLimit`, and `backgroundRestricted` as `false`. The service reads `profile` first.
 - The shell sends facts only. The service decides the reason of §3.
+- Finish plan design 2026-12-14: an unknown `NetworkCostType` value and every call error other than the null profile give `{ failed: true }`. No window handle reads as `visible: false`.
 - The service bounds the call with `READ_DEADLINE_MS` of `src/contracts/limits.ts`. A call without a reply in that time reads as `{ failed: true }`.

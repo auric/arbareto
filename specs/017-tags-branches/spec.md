@@ -247,7 +247,7 @@ The same actions work with the WSL Git selection with the same results (006).
 - **FR-012**: The remote choice MUST list the configured remotes from Git's configuration read. The preselected remote MUST be the remote of the current branch's upstream. Without one, a single remote MUST be preselected. Otherwise no remote is preselected, and Push MUST stay unavailable until the user picks one.
 - **FR-013**: The review MUST apply the 011 refusals for the chosen remote: several push URLs, a mirror remote, and a remote helper. The review MUST NOT use the network.
 - **FR-014**: The outcome MUST come from the push porcelain flag of the tag ref and the exit code. Flag `*` gives pushed. Flag `=` gives "already on the remote". Flag `!` gives refused. Git message text MUST NOT decide the outcome.
-- **FR-015**: Push MUST use trust class `sync`. Network use MUST follow 003 FR-041.
+- **FR-015**: Push MUST use trust class `sync`. Network use MUST follow 003 FR-041. Note 2026-12-14 (user decision E, constitution 4.2.0 principle V): a remote URL can be a local path or a `file://` URL. Then `git push` runs the hooks of the target repository on this PC: `pre-receive`, `update`, and `post-receive`. These hooks belong to the remote. The trust gate covers only the hooks, filters, previews, and tools of the open repository. It does not ask for these hooks. Only the user's own local configuration can set such a URL. A clone cannot carry it.
 - **FR-016**: A branch push MUST keep `--no-follow-tags` (003 FR-014). A branch push MUST NOT send a tag.
 - **FR-017**: Tag push and remote tag delete MUST NOT be refused for an operation in progress. They MUST be refused while another mutation runs (001 FR-015).
 

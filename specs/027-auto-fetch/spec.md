@@ -38,6 +38,7 @@ The user was not available. The orchestrator chose each answer from research (re
 - Q5 (2026-12-14): A `credential.helper` key has no value that Git gives. → Orchestrator default 2026-12-14: the gate skips the attempt with reason `helper`, and the event carries no `value` (FR-012, data-model §4).
 - Q6 (2026-12-14): Does the pause reason `unsupported` need a status text? → Orchestrator default 2026-12-14: no. The shell sends `enabled` as `enabled && NETWORK_FACTS`, so a build without network facts never turns the setting on (FR-023).
 - Orchestrator default 2026-12-14: the shell sends `windowShown` when the operating system window state changes from not shown to shown (FR-022, tasks.md T055).
+- User decision 2026-12-14 (contract gap G7): 2 or more failed remotes show "Background fetch failed for {n} remotes.". Details list each failed remote with its Git exit code and output. The Q5 line is "Background fetch skipped: a credential.helper setting has no value.". The Details button name is "Background fetch details". The orchestrator chose the wire form `failures` (data-model §4).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -143,7 +144,7 @@ A user on a metered connection, or with the window minimized, wants no backgroun
 - **FR-010**: This amends 001 FR-051 for the background fetch only. The background fetch MUST pass `-c credential.interactive=never` before the Git command. Its environment MUST add `GCM_INTERACTIVE=never` and `SSH_ASKPASS_REQUIRE=never` to the 003 `remote` policy. It MUST NOT set, change, or remove any other credential, SSH, or transport value.
 - **FR-011**: The background fetch MUST NOT send the 003 `pageant` request and MUST NOT start Pageant.
 - **FR-012**: Before each background fetch, the service MUST read every `credential.helper` and `credential.<url>.helper` value of every scope. Each non-empty value MUST be one of `manager`, `store`, or `cache`. Else the background fetch MUST skip the repository, and the line MUST name the first other value, redacted by the 001 §7 rule.
-  - Orchestrator default 2026-12-14 (Q5 of 2026-12-14): a helper key whose value Git does not give also skips the attempt with reason `helper`. The event then carries no `value`.
+  - Orchestrator default 2026-12-14 (Q5 of 2026-12-14): a helper key whose value Git does not give also skips the attempt with reason `helper`. The event then carries no `value`. User decision 2026-12-14: the line is "Background fetch skipped: a credential.helper setting has no value."
 - **FR-013**: The service MUST read the fetch URL of each selected remote with `ls-remote --get-url -- <remote>`. It MUST classify the URL by the Git URL rules (research R4). A remote with `remote.<name>.vcs`, a `<transport>::<address>` URL, or a URL scheme other than `http`, `https`, `git`, `file`, `ssh`, `git+ssh`, and `ssh+git` MUST be skipped with its reason line.
 - **FR-014**: An SSH remote MUST be fetched only when Git uses its default `ssh` program: the service environment holds neither `GIT_SSH` nor `GIT_SSH_COMMAND`, the configuration holds no `core.sshCommand`, and the SSH client setting of 003 is not PuTTY (plink). Else the remote MUST be skipped with its reason line.
 - **FR-015**: A `git` URL MUST be fetched only when the service environment holds no `GIT_PROXY_COMMAND` and the configuration holds no `core.gitProxy` (connect.c `git_use_proxy`). A WSL Git reads the distro environment, so its `git` URL MUST be skipped (contract gap G3). Else the remote MUST be skipped with its reason line.
@@ -168,9 +169,10 @@ A user on a metered connection, or with the window minimized, wants no backgroun
 **Status line**
 
 - **FR-024**: Each background fetch result MUST show one line in the status line, a text area of the 004 FR-048 status bar, from plan.md "Texts". The line MUST NOT move focus, open a dialog, or show a notice band. A new line replaces the earlier background line.
-  - User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end, also for "All remotes". The result line covers all remotes of the attempt. Contract gap G7 states the open wire form and texts.
+  - User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end, also for "All remotes". The result line covers all remotes of the attempt (data-model §4, contracts/operations.md Δ1).
 - **FR-025**: A failed background fetch MUST show the failure line with Details. Details MUST show the remote, the Git exit code, and the bounded output of 003 FR-006. The line MUST NOT name a cause from Git's output text.
   - User decision 2026-12-14 (Q2 of 2026-12-14): one failed remote makes the whole attempt a failure line. Details name each failed remote.
+  - User decision 2026-12-14 (G7): with 2 or more failed remotes, the line is "Background fetch failed for {n} remotes." (plan.md "Texts"). Details list each failed remote with its Git exit code and its output. The Details button has the accessible name "Background fetch details".
   - Orchestrator default 2026-12-14 (Q3 of 2026-12-14): a deadline or a cancel has no Git exit code. Details then leave out the Git exit code.
 - **FR-026**: A successful background fetch MUST refresh the history and the references as 003 contract Δ8 states for Fetch. The line MUST state the count of changed remote-tracking references from Git's porcelain output (003 FR-012). The count excludes the flags `=` (up to date) and `!` (rejected). Git exits 1 after a rejected update, so such a run ends as a failure.
   - User decision 2026-12-14 (Q2 of 2026-12-14): the count is the sum over all remotes of the attempt. It counts every porcelain line, not only the listed references of the 003 result bound.

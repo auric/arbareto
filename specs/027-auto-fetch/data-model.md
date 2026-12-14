@@ -25,6 +25,7 @@ One entry for the active repository of the application window: `repositoryId`, `
 | Slot held in this instance (`silent`) | `waitSlot = true`; the attempt runs when the slot becomes free |
 | Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`, counted from the attempt end; no line (contract gap G1, user decision 2026-12-14) |
 | Pause `hidden` | `waitVisible = true`; the attempt runs at the next `windowShown` signal (contracts/operations.md Δ3, orchestrator default 2026-12-14) |
+| `windowShown` arrives while an attempt runs | The service remembers it. When that attempt ends with pause `hidden`, the schedule arms at once and `waitVisible` stays false (rule 2026-12-14, from the shell work) |
 
 Order: a fetch end counts only when the fetch entered the exclusion. The fetch end is recorded before its slot frees. So a waiting attempt sees `waitSlot = false` and keeps `due = end + interval`. A run refused with `BUSY` before any process is no fetch end.
 
@@ -57,9 +58,12 @@ Orchestrator default 2026-12-14 (Q6 of 2026-12-14): the service does not reach t
 `{ repositoryId, at (wall-clock ISO time), outcome: "running" | "fetched" | "failed" | "stopped" | "skipped" | "paused", remote?, changed? (count), exitCode?, output? (003 FR-006 bounded), reason?, value? (the redacted helper of reason `helper`) }`. The renderer keeps the latest one. It is never written to disk. `running` goes out only when the run reaches the phase `preflight`, after it entered the exclusion.
 
 Rules (2026-12-14):
-- User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. `changed` is the sum over all remotes of the attempt, counted over every porcelain line. A failed remote makes the outcome `failed`, and Details name each failed remote. Contract gap G7: the fields for several failed remotes are open.
+- User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. `changed` is the sum over all remotes of the attempt, counted over every porcelain line. A failed remote makes the outcome `failed`, and Details name each failed remote.
+- Wire form (orchestrator decision on the user decision 2026-12-14, contract gap G7 closed): a `failed` event always carries `failures: [{ remote, exitCode?, output }]`. It holds 1 to `SYNC_REMOTES` entries, one per failed remote, in fetch order. The top-level `remote`, `exitCode`, and `output` equal `failures[0]`. The outputs of all entries together stay within the existing event output bound (`OutputTail`). An event with another outcome has no `failures`.
+- `exitCode` of an entry comes from `FetchRemote.exitCode` of the 003 `sync` result: an integer, or null when no exit code exists. A null value gives an entry without `exitCode`.
+- User decision 2026-12-14: one failed remote shows the Failed line of plan.md "Texts"; 2 or more show "Background fetch failed for {n} remotes.". `{n}` is the length of `failures`.
 - Orchestrator default 2026-12-14 (Q3 of 2026-12-14): a deadline or a cancel has no Git exit code. The event then has no `exitCode`.
-- Orchestrator default 2026-12-14 (Q5 of 2026-12-14): a `helper` skip whose helper value Git does not give has no `value` field. The service never sends `value: null`.
+- Orchestrator default 2026-12-14 (Q5 of 2026-12-14): a `helper` skip whose helper value Git does not give has no `value` field. The service never sends `value: null`. User decision 2026-12-14: its line is "Background fetch skipped: a credential.helper setting has no value."
 
 ## 5 Network facts (shell → service reply, FR-021, FR-022)
 

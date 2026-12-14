@@ -267,6 +267,7 @@ Reused: `REPOSITORY_UNAVAILABLE` (`clone` steps 2 and 5), `OPERATION_IN_PROGRESS
 - New wrapper modes in `wsl-process.json`: `remote` (no export) and `integrate` (`export GIT_EDITOR=:`).
 - New `wslFiles` mode `destination`: `lstat`, then one `readdir` entry check.
 - PuTTY never applies. The settings say that the distro's SSH setup applies.
+- Note (2026-12-14, feature 027 contract Δ6): the new wrapper mode `background` exports `GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never SSH_ASKPASS_REQUIRE=never`. Only the background fetch of feature 027 uses it. The other modes keep their exports.
 - Clone into a WSL path uses the §11 route, distro start, and Git-per-distro approval first.
 
 ## Δ12 Submodules (001 §12)

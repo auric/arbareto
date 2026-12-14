@@ -42,6 +42,8 @@ const REPLACE_FOLDERS: usize = 64;
 /// Feature 027 data-model §4 `output`: `src/contracts/limits.ts` `COMMIT_OUTPUT_TAIL_BYTES` and `COMMIT_OUTPUT_TAIL_LINES`.
 const OUTPUT_TAIL_BYTES: usize = 16 * 1024;
 const OUTPUT_TAIL_LINES: usize = 100;
+/// `src/contracts/limits.ts` `SYNC_REMOTES`: the most entries of the event list `failures`.
+const SYNC_REMOTES: usize = 256;
 
 macro_rules! generated {
     ($($module:ident),*) => {
@@ -510,7 +512,47 @@ pub fn event(value: &Value) -> bool {
             && event.output.as_deref().is_none_or(|output| {
                 output.len() <= OUTPUT_TAIL_BYTES && tail_lines(output) <= OUTPUT_TAIL_LINES
             })
+            && failures_valid(value, tail_lines)
+            && skipped_valid(value)
     })
+}
+
+/// User decision 2026-12-14 (G8): a `fetched` or `failed` end event can carry `skipped` with 1 to `SYNC_REMOTES` entries.
+/// A `skipped` end event carries 2 or more, and its top-level `remote` and `reason` equal the first entry.
+fn skipped_valid(value: &Value) -> bool {
+    let Some(skipped) = value.get("skipped") else {
+        return true;
+    };
+    let Some(list) = skipped.as_array() else {
+        return false;
+    };
+    !list.is_empty()
+        && list.len() <= SYNC_REMOTES
+        && list.iter().all(|s| s["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && (value["outcome"] == "fetched"
+            || value["outcome"] == "failed"
+            || (value["outcome"] == "skipped"
+                && list.len() >= 2
+                && ["remote", "reason"].iter().all(|key| value.get(key) == list[0].get(key))))
+}
+
+/// User decision 2026-12-14 (G7): only `failed` carries `failures`, with 1 to `SYNC_REMOTES` entries.
+/// All outputs together keep the `output` bound. The top-level `remote`, `exitCode`, and `output` equal the first entry.
+fn failures_valid(value: &Value, tail_lines: impl Fn(&str) -> usize) -> bool {
+    let Some(failures) = value.get("failures") else {
+        return value["outcome"] != "failed";
+    };
+    let Some(list) = failures.as_array() else {
+        return false;
+    };
+    let outputs = || list.iter().map(|f| f["output"].as_str().unwrap_or(""));
+    value["outcome"] == "failed"
+        && !list.is_empty()
+        && list.len() <= SYNC_REMOTES
+        && list.iter().all(|f| f["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && outputs().map(str::len).sum::<usize>() <= OUTPUT_TAIL_BYTES
+        && outputs().map(&tail_lines).sum::<usize>() <= OUTPUT_TAIL_LINES
+        && ["remote", "exitCode", "output"].iter().all(|key| value.get(key) == list[0].get(key))
 }
 
 /// The `process`, `mutation`, and `trust` refused codes are one contract §6 list. typify gives each schema its own enum.
@@ -1989,9 +2031,10 @@ mod tests {
         // Feature 022 T013 adds 5 `keyFiles` request vectors (contract Δ5).
         // Feature 027 T011 adds 4 `native-first-envelope`, 3 `mutation-request`, 2 `networkFacts`, and 5 `event` vectors (contract Δ1 to Δ4).
         // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
+        // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
         assert_eq!(
             checked,
-            if cfg!(windows) { 322 } else { 317 },
+            if cfg!(windows) { 329 } else { 324 },
             "shell-read vectors"
         );
     }

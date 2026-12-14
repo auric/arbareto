@@ -70,6 +70,7 @@ export interface FetchRemote {
   updates: { flag: string; oldObjectId: string; newObjectId: string; ref: string }[];
   counts: Record<string, number>;
   outputTail: string;
+  exitCode: number | null;
 }
 
 export interface SyncResult {

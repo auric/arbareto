@@ -223,6 +223,18 @@
               "outputTail": {
                 "type": "string",
                 "pattern": "^[^\\u0000]*$"
+              },
+              "exitCode": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -230,7 +242,8 @@
               "state",
               "updates",
               "counts",
-              "outputTail"
+              "outputTail",
+              "exitCode"
             ],
             "additionalProperties": false,
             "title": "FetchRemote"

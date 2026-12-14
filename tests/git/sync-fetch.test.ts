@@ -306,6 +306,23 @@ describeGit("sync fetch and fetch-all (T033)", () => {
     });
   }, TIMEOUT_MS);
 
+  caseTest("T052", "027 G4: a failed fetch carries Git's exit code, and a fetched remote carries 0", SHELL, async () => {
+    const h = hostFor("t052-exit-code");
+    const { clone } = behindClone(h, "exit-code");
+    await withSync("t052-exit-code", async (service) => {
+      const r = await register(service, clone);
+      const fetched = await run(service, r, { action: "fetch" });
+      expect(fetched.result!.fetch!.remotes.map((x) => x.exitCode)).toEqual([0]);
+      gitRun(h, clone, ["remote", "set-url", "origin", "http://127.0.0.1:1/none.git"]);
+      const response = await run(service, r, { action: "fetch" });
+      expect(outcome(response)).toEqual({ state: "failed", code: "GIT_FAILED" });
+      const exit = callsOf(service, response.operationId!).find(isFetch)!.exit!.exitCode;
+      expect(exit).not.toBeNull();
+      expect(exit).not.toBe(0);
+      expect(response.result!.fetch!.remotes.map((x) => [x.state, x.exitCode])).toEqual([["failed", exit]]);
+    });
+  }, TIMEOUT_MS);
+
   caseTest(TASK, "FR-001: a second mutation during a fetch gives BUSY, and reads stay available", SHELL, async () => {
     const h = hostFor("t033-busy");
     const { clone } = behindClone(h, "busy");
@@ -385,7 +402,8 @@ describeGit("sync fetch and fetch-all (T033)", () => {
         expect(outcome(response)).toEqual({ state: "failed", code: "DEADLINE" });
         expect(fetch.exit?.deadline).toBe("inactivity");
         expect(service.responseAt.get(requestId)! - (fetch.at + fetch.durationMs!)).toBeLessThanOrEqual(RECONCILIATION_TARGET_MS);
-        expect(response.result!.fetch!.remotes.map((x) => x.state)).toEqual(["deadline"]);
+        // 027 default 2026-12-14: a deadline has no Git exit code.
+        expect(response.result!.fetch!.remotes.map((x) => [x.state, x.exitCode])).toEqual([["deadline", null]]);
         service.runner.inject.limits = {};
         server.resume();
       }, { environment });

@@ -6,6 +6,7 @@
 // 127.0.0.1, and the gate skips them before any transport starts. Each case asserts its typed reason and the started `fetch` processes.
 
 import { expect, test } from "bun:test";
+import { SYNC_FETCH_LISTED_REFS } from "../../src/contracts/limits";
 import { RunnerRefusal, type MutationStarted, type StartedReply } from "../../src/git-service/git-runner";
 import type { BackgroundResult, BackgroundSettings, NetworkFacts } from "../../src/git-service/background-fetch";
 import { createNativeRunner } from "../../src/git-service/native-runner";
@@ -185,16 +186,70 @@ caseTest(TASK, "T015: All remotes fetches each remote of 003 Fetch all remotes, 
       settings: { remotes: "all" },
       setup: (h, clone) => {
         gitRun(h, clone, ["remote", "add", "up", native(`${h.root}/repo-origin.git`)]);
+        // git-config(1) `remote.<name>.followRemoteHEAD`: no `refs/remotes/up/HEAD` write, so `up` gives one porcelain line.
+        gitRun(h, clone, ["config", "remote.up.followRemoteHEAD", "never"]);
         gitRun(h, clone, ["remote", "add", "skipped", native(`${h.root}/repo-origin.git`)]);
         gitRun(h, clone, ["config", "remote.skipped.skipFetchAll", "true"]);
       },
     },
-    async ({ results }) => {
-      await until(() => results.filter((x) => x.outcome !== "running").length === 2, "two remotes", 60_000);
-      expect(results.filter((x) => x.outcome !== "running").map((x) => [x.outcome, x.remote])).toEqual([
-        ["fetched", "origin"],
-        ["fetched", "up"],
+    async ({ results, fetches }) => {
+      // User decision 2026-12-14: one result event per attempt with the sum over all remotes.
+      // `origin/main` moves (1) and `up/main` is new (1).
+      expect(fetches.map((args) => args.at(-1))).toEqual(["origin", "up"]);
+      expect(results.map((x) => [x.outcome, x.remote ?? null])).toEqual([
+        ["running", "origin"],
+        ["running", "up"],
+        ["fetched", null],
       ]);
+      expect(results.at(-1)!.changed).toBe(2);
+    },
+  );
+}, 120_000);
+
+caseTest(TASK, "decision 2026-12-14: with All remotes, a failed remote makes the one result a failure that lists each failed remote with its exit code and output",["shell-double"], async () => {
+  await gateCase(
+    "t027-all-failed",
+    {
+      settings: { remotes: "all" },
+      setup: (h, clone) => {
+        for (const name of ["bad1", "bad2"]) gitRun(h, clone, ["remote", "add", name, "http://127.0.0.1:1/none.git"]);
+      },
+    },
+    async ({ results, service }) => {
+      const runs = service.runner.calls.filter((x) => x.environmentPolicy === "background");
+      const exits = new Map(runs.map((x) => [x.arguments.at(-1)!, x.exit?.exitCode ?? null]));
+      const failed = runs.map((x) => x.arguments.at(-1)!).filter((name) => exits.get(name) !== 0);
+      expect([...exits.keys()].sort()).toEqual(["bad1", "bad2", "origin"]);
+      expect(failed.sort()).toEqual(["bad1", "bad2"]);
+      const ends = results.filter((x) => x.outcome !== "running");
+      expect(ends).toHaveLength(1);
+      const end = ends[0]!;
+      expect(end.outcome).toBe("failed");
+      // G7 (user decision 2026-12-14): each failed remote in fetch order, with its Git exit code and output.
+      const order = runs.map((x) => x.arguments.at(-1)!).filter((name) => name !== "origin");
+      expect(end.failures!.map((f) => [f.remote, f.exitCode])).toEqual(order.map((name) => [name, exits.get(name)!]));
+      for (const f of end.failures!) expect(f.output).not.toBe("");
+      expect(end.failures![0] as object).toEqual({ remote: end.remote, exitCode: end.exitCode, output: end.output });
+      expect(end.changed).toBeUndefined();
+    },
+  );
+}, 120_000);
+
+caseTest(TASK, `FR-026: the count covers every porcelain line, also above the ${SYNC_FETCH_LISTED_REFS} listed lines`, ["shell-double"], async () => {
+  await gateCase(
+    "t027-many-lines",
+    {
+      setup: (h) => {
+        const origin = `${h.root}/repo-origin.git`;
+        const base = revParse(h, origin, "refs/heads/main");
+        const lines = Array.from({ length: SYNC_FETCH_LISTED_REFS + 1 }, (_, i) => `create refs/heads/n${String(i).padStart(4, "0")} ${base}\n`).join("");
+        gitRun(h, origin, ["update-ref", "--stdin"], { input: Buffer.from(lines) });
+      },
+    },
+    ({ results }) => {
+      expect(outcomes(results)).toEqual([["fetched", null]]);
+      // `origin/main` moves, and each new branch gives one `*` line.
+      expect(results.at(-1)!.changed).toBe(SYNC_FETCH_LISTED_REFS + 2);
     },
   );
 }, 120_000);
@@ -211,6 +266,32 @@ caseTest(TASK, "T015: All remotes shows the skip line of a remote whose URL skip
         ["fetched", "origin", null],
       ]);
       expect(service.runner.calls.filter((x) => x.environmentPolicy === "background")).toHaveLength(1);
+      // G8 (user decision 2026-12-14): the end event lists the skipped remote, so the fetched line does not hide it.
+      expect(results.at(-1)).toMatchObject({ outcome: "fetched", remote: "origin", skipped: [{ remote: "ftp", reason: "scheme" }] });
+      expect("value" in results.at(-1)!.skipped![0]!).toBe(false);
+    },
+  );
+}, 120_000);
+
+caseTest(TASK, "G8: when 2 remotes of All remotes skip, one end event follows the skip lines and lists both in fetch order", ["shell-double"], async () => {
+  await gateCase(
+    "t027-all-skipped",
+    {
+      settings: { remotes: "all" },
+      setup: (h, clone) => {
+        gitRun(h, clone, ["remote", "set-url", "origin", "ftp://127.0.0.1:1/o.git"]);
+        gitRun(h, clone, ["remote", "add", "ftp", "ftp://127.0.0.1:1/r.git"]);
+      },
+    },
+    async ({ results, fetches }) => {
+      await until(() => results.length === 3, "two skip lines and the end event", 60_000);
+      await Bun.sleep(200);
+      const lines = results.slice(0, 2).map((x) => ({ remote: x.remote!, reason: x.reason! }));
+      expect(results.slice(0, 2).map((x) => x.outcome)).toEqual(["skipped", "skipped"]);
+      expect(lines.map((x) => x.remote).sort()).toEqual(["ftp", "origin"]);
+      expect(results).toHaveLength(3);
+      expect(results[2]).toMatchObject({ outcome: "skipped", ...lines[0], skipped: lines });
+      expect(fetches).toEqual([]);
     },
   );
 }, 120_000);
@@ -251,13 +332,17 @@ caseTest(TASK, "FR-026: a rejected update (`!`) makes Git exit 1, so the run fai
     ({ results }) => {
       expect(outcomes(results)).toEqual([["failed", null]]);
       expect(results.at(-1)!.changed).toBeUndefined();
+      // 027 G4: the event carries Git's exit code.
+      const end = results.at(-1)!;
+      expect(end).toMatchObject({ remote: "origin", exitCode: 1 });
+      expect(end.failures).toEqual([{ remote: "origin", exitCode: 1, output: end.output! }]);
     },
   );
 }, 120_000);
 
 // ---- T024 and T025: gate reasons ----
 
-const noFetch = (reason: string, value?: string | null) => (ran: Ran) => {
+const noFetch = (reason: string, value?: string) => (ran: Ran) => {
   expect(outcomes(ran.results)).toEqual([["skipped", reason]]);
   if (value !== undefined) expect(ran.results.at(-1)!.value).toBe(value);
   expect(ran.fetches).toEqual([]);
@@ -278,6 +363,14 @@ caseTest(TASK, "`helper`: a path, arguments, a shell snippet, and a URL section 
   });
   await gateCase("t027-helper-url", { global: '[credential "https://h.example"]\n\thelper = osxkeychain\n' }, noFetch("helper", "osxkeychain"));
 }, 240_000);
+
+caseTest(TASK, "default 2026-12-14: a `credential.helper` key without a value skips with `helper` and the event has no value", ["shell-double"], async () => {
+  // git-config(1): a key without `=` is a boolean true. The listing gives it no value.
+  await gateCase("t027-helper-novalue", { global: "[credential]\n\thelper\n" }, (ran) => {
+    noFetch("helper")(ran);
+    expect("value" in ran.results.at(-1)!).toBe(false);
+  });
+}, 120_000);
 
 caseTest(TASK, "allowed helpers `manager`, `store`, and `cache` pass", ["shell-double"], async () => {
   await gateCase("t027-helper-ok", { global: "[credential]\n\thelper = manager\n\thelper = store\n\thelper = cache\n\thelper =\n" }, ({ results, fetches }) => {
@@ -331,6 +424,53 @@ caseTest(TASK, "T035: a pause starts no Git process; `hidden` shows no line and 
     { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => facts, emit: (x) => void results.push(x) } },
   );
 }, 240_000);
+
+caseTest(TASK, "T035: a `windowShown` during the facts read of a `hidden` attempt runs the entry at once", ["shell-double"], async () => {
+  const h = hostFor("t027-shown-during");
+  const { clone } = fixture(h, "repo");
+  const clock = fakeClock();
+  const results: BackgroundResult[] = [];
+  let service: Service | undefined;
+  let reads = 0;
+  const networkFacts = async (): Promise<NetworkFacts> => {
+    reads++;
+    if (reads > 1) return FACTS;
+    // The shell restores the window while the first read waits for its reply.
+    service!.background!.windowShown();
+    return { ...FACTS, minimized: true };
+  };
+  await withSync(
+    "t027-shown-during",
+    async (s) => {
+      service = s;
+      const r = await register(s, clone);
+      s.background!.configure(ON);
+      s.background!.setTarget(r.repositoryId);
+      clock.advance(5 * MIN);
+      await until(() => results.some((x) => x.outcome !== "running"), "run after the restore", 60_000);
+      expect([reads, outcomes(results), s.background!.entry?.waitVisible]).toEqual([2, [["fetched", null]], false]);
+    },
+    { background: { now: clock.now, setTimer: clock.setTimer, networkFacts, emit: (x) => void results.push(x) } },
+  );
+}, 120_000);
+
+// ---- T052: command log (FR-027, plan.md D4) ----
+
+caseTest("T052", "FR-027: each background Git process gives a command record with policy `background` and no credential", ["shell-double"], async () => {
+  const SECRET = "s3cr3t-pw";
+  await gateCase(
+    "t052-command-log",
+    { setup: (h, clone) => gitRun(h, clone, ["remote", "set-url", "origin", `http://user:${SECRET}@127.0.0.1:1/none.git`]) },
+    async ({ results, service }) => {
+      expect(outcomes(results)).toEqual([["failed", null]]);
+      const log = await service.request<{ records: { arguments: string[]; policy: string }[] }>("readCommandLog", { after: 0 });
+      expect(log.state).toBe("succeeded");
+      const records = log.result!.records;
+      expect(records.filter((x) => x.policy === "background").map((x) => x.arguments)).toEqual([BACKGROUND_ARGV]);
+      expect(JSON.stringify([records, results])).not.toContain(SECRET);
+    },
+  );
+}, 120_000);
 
 // ---- T019: `setBackgroundTarget` (contract Δ1) ----
 

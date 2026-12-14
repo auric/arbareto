@@ -5,8 +5,10 @@
 // The gate decides only from the configuration listing, the `ls-remote --get-url` output, the service environment, and the shell facts.
 
 import { hasDosDrivePrefix } from "../contracts/drive-prefix";
-import { BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN } from "../contracts/limits";
-import { redactUrlUserInfo } from "../contracts/submodules";
+import { BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES } from "../contracts/limits";
+import { tailLines } from "../contracts/operations";
+import { redactUrlUserInfo, tailWithin } from "../contracts/submodules";
+import type { FrameWriter } from "./transport";
 import { displayValue, environmentValue, keyParts, type ConfigEntry, type ServiceEnvironment } from "./trust";
 
 // Data-model §1, and the 003 `sshClient` that the shell forwards with it (contract Δ2, contract gap G1).
@@ -128,7 +130,45 @@ export interface BackgroundResult {
   exitCode?: number;
   output?: string;
   reason?: SkipReason | PauseReason;
-  value?: string | null;
+  // Default 2026-12-14: a helper key without a value gives no `value`. ServiceEvent `value` is never null.
+  value?: string;
+  failures?: BackgroundFailure[];
+  // User decision 2026-12-14 (G8): the skipped remotes of the attempt, in fetch order. Entries carry no `value`.
+  skipped?: { remote: string; reason: SkipReason }[];
+}
+
+// User decision 2026-12-14 (G7): one failed remote of an attempt. `exitCode` is absent when no exit code exists.
+export interface BackgroundFailure {
+  remote: string;
+  exitCode?: number;
+  output: string;
+}
+
+// G7: all outputs together keep the bound of one output. The cut keeps the end of the list, as one output keeps its end.
+export function boundFailures(failures: readonly BackgroundFailure[]): BackgroundFailure[] {
+  let lines = COMMIT_OUTPUT_TAIL_LINES;
+  let bytes = COMMIT_OUTPUT_TAIL_BYTES;
+  const kept = [...failures].reverse().map((f) => {
+    const output = tailWithin(f.output, lines, bytes);
+    lines -= tailLines(output);
+    bytes -= new TextEncoder().encode(output).length;
+    return { ...f, output };
+  });
+  return kept.reverse();
+}
+
+// T052: the production seams of `createSession` option `background`. Each result goes out as the public event frame of contract Δ1.
+export function backgroundSeams(runner: { networkFacts(): Promise<NetworkFacts> }, writer: Pick<FrameWriter, "write">) {
+  return {
+    now: () => performance.now(),
+    setTimer(run: () => void, ms: number): () => void {
+      // setTimeout runs at once above 2^31 - 1 ms. The schedule asks at most the interval maximum.
+      const timer = setTimeout(run, Math.min(ms, BACKGROUND_MINUTES_MAX * 60_000));
+      return () => clearTimeout(timer);
+    },
+    networkFacts: () => runner.networkFacts(),
+    emit: (result: BackgroundResult) => writer.write({ kind: "public", event: { type: "backgroundFetch", ...result } }),
+  };
 }
 
 // `silent`: the slot was held (FR-007). `hidden`: the window was hidden or minimized. `done`: any other end.
@@ -146,6 +186,8 @@ export function createBackgroundSchedule(o: ScheduleOptions) {
   let target: string | null = null;
   let entry: { repositoryId: string; base: number; waitSlot: boolean; waitVisible: boolean; fetched: boolean } | null = null;
   let running = false;
+  // A `windowShown` during the running attempt. A `hidden` end of that attempt then runs again at once.
+  let shownDuring = false;
   let clear: (() => void) | null = null;
 
   const disarm = () => {
@@ -171,6 +213,7 @@ export function createBackgroundSchedule(o: ScheduleOptions) {
     current.waitVisible = false;
     current.fetched = false;
     running = true;
+    shownDuring = false;
     let end: AttemptEnd = "done";
     try {
       end = await o.attempt(current.repositoryId, settings);
@@ -183,6 +226,7 @@ export function createBackgroundSchedule(o: ScheduleOptions) {
     // A fetch end inside the attempt already moved `base` (data-model §2).
     else if (!current.fetched) current.base = o.now();
     current.fetched = false;
+    if (current.waitVisible && shownDuring) return run();
     arm();
   }
 
@@ -213,7 +257,8 @@ export function createBackgroundSchedule(o: ScheduleOptions) {
       if (entry?.waitSlot && !running) void run();
     },
     windowShown(): void {
-      if (entry?.waitVisible && !running) void run();
+      if (running) shownDuring = true;
+      else if (entry?.waitVisible) void run();
     },
     // Test view of data-model §2.
     get entry() {

@@ -66,6 +66,70 @@
     "value": {
       "type": "string",
       "pattern": "^[^\\u0000]*$"
+    },
+    "failures": {
+      "minItems": 1,
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$"
+          },
+          "exitCode": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "output": {
+            "type": "string",
+            "pattern": "^[^\\u0000]*$"
+          }
+        },
+        "required": [
+          "remote",
+          "output"
+        ],
+        "additionalProperties": false,
+        "title": "BackgroundFailure"
+      }
+    },
+    "skipped": {
+      "minItems": 1,
+      "maxItems": 256,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "trust",
+              "review",
+              "helper",
+              "remote-helper",
+              "scheme",
+              "ssh-program",
+              "putty",
+              "git-proxy"
+            ]
+          }
+        },
+        "required": [
+          "remote",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "title": "BackgroundSkip"
+      }
     }
   },
   "required": [

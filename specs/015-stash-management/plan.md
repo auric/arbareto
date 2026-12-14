@@ -841,7 +841,7 @@ A `ref-kept` item with a command shows the approved lead `To store it again, run
 - O-27 Closed (main-session decision, 2026-12-05; T032 gaps): `STASH_LISTING_BYTES` bounds the list read and its result (D3). A non-stash-like entry has no part, and a `staged` OID under two parent-1 commits refuses (D5). Only a succeeded read replaces the served list (D5). Tasks T079, T080, T028, T029, and T032. Resolved by these tasks (all done).
 - Known limit (2026-12-04): the position-0 race of D8. With the reviewed entry at position 0, a push inside the window loses the new entry, and `removed` stays empty. Spec FR-020 states the limit. Drop, Pop, and Create branch then give failed-with-effects with an empty `removed` (O-28; decision 2026-12-05). No task: accepted limit (spec FR-020).
 - O-28 Closed (main-session decision, 2026-12-06; texts approved by the user 2026-12-06). Each D8 step 4 cell maps from the result fields only. The texts state only what the reads prove: the reviewed entry and every step-1 entry are still in the list. They do not state that Git removed an unread entry (spec "no heuristics"). Resolved by T057 (note of 2026-12-06).
-- Push outcome selector (2026-12-04): no plan field holds it. The renderer takes `%gd` from the next `readStashes` result (D4, D11). Replaced in 0.1.8 (user decision 2026-12-11): the run result `selector` holds it (D4). Open: T109.
+- Push outcome selector (2026-12-04): no plan field holds it. The renderer takes `%gd` from the next `readStashes` result (D4, D11). Replaced in 0.1.8 (user decision 2026-12-11): the run result `selector` holds it (D4). Open: T120.
 
 ## Left out (smallest design)
 

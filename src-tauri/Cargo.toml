@@ -33,6 +33,8 @@ windows-core = "0.62.2"
 version = "0.62.0"
 features = [
   "Foundation",
+  # Feature 027 research R8 `networkFacts`: the internet connection profile and its connection cost.
+  "Networking_Connectivity",
   "UI_ViewManagement",
   "Win32_Foundation",
   "Win32_Security",

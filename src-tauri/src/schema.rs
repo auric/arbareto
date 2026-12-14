@@ -591,6 +591,7 @@ pub mod reply {
 
     use super::{mutation_reply as m, process_reply as p, trust_reply as t, typed};
     use crate::bootstrap::PhysicalIdentity;
+    use crate::network::{CostType, Facts};
     use crate::process_requests::{Destination, encode_base64};
     use crate::putty::Unavailable;
     use crate::settings::{hex, sha256};
@@ -1630,6 +1631,52 @@ pub mod reply {
         json!({ "type": "backgroundSettings", "enabled": enabled, "minutes": minutes, "remotes": remotes, "sshClient": ssh_client })
     }
 
+    /// Feature 027 contract Δ3: the `windowShown` signal.
+    pub fn window_shown() -> Value {
+        json!({ "type": "windowShown" })
+    }
+
+    /// Feature 027 contract Δ3 `networkFacts`: the reply group of data-model §5.
+    /// typify drops the `const: true` of `unsupported` and `failed`, so the builder sets both.
+    pub fn network_facts(call_id: &str, facts: Facts) -> Value {
+        encode(p::ProcessReply::NetworkFactsGroup(match facts {
+            Facts::Result {
+                profile,
+                cost_type,
+                roaming,
+                over_data_limit,
+                background_restricted,
+                visible,
+                minimized,
+            } => p::NetworkFactsGroup::Result {
+                background_restricted,
+                call_id: field(call_id),
+                cost_type: match cost_type {
+                    CostType::Unrestricted => p::NetworkFactsResultCostType::Unrestricted,
+                    CostType::Fixed => p::NetworkFactsResultCostType::Fixed,
+                    CostType::Variable => p::NetworkFactsResultCostType::Variable,
+                    CostType::Unknown => p::NetworkFactsResultCostType::Unknown,
+                },
+                minimized,
+                over_data_limit,
+                profile,
+                roaming,
+                type_: "networkFacts".into(),
+                visible,
+            },
+            Facts::Unsupported => p::NetworkFactsGroup::Unsupported {
+                call_id: field(call_id),
+                type_: "networkFacts".into(),
+                unsupported: true,
+            },
+            Facts::Failed => p::NetworkFactsGroup::Failed {
+                call_id: field(call_id),
+                failed: true,
+                type_: "networkFacts".into(),
+            },
+        }))
+    }
+
     /// `folder` is the `recovery` folder.
     pub fn started_failure(
         call_id: &str,
@@ -2049,6 +2096,8 @@ mod tests {
         };
         use trust_reply::ConfirmRunReplyResult;
 
+        use crate::network::{CostType, Facts};
+
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/vectors/valid");
         println!("ORIGIN {}", root.display());
         let vector = |name: &str| -> Value {
@@ -2115,6 +2164,17 @@ mod tests {
             Fact::Other,
             reply::error_fact(1, FileFactErrorCode::AccessDenied),
         ];
+        // Feature 027: the `networkFacts` vectors use this call ID.
+        let network_call = "0f0f0f0f-0000-4000-8000-000000000003";
+        let offline = Facts::Result {
+            profile: false,
+            cost_type: CostType::Unknown,
+            roaming: false,
+            over_data_limit: false,
+            background_restricted: false,
+            visible: true,
+            minimized: false,
+        };
         let cases = [
             (
                 reply::output(call, OutputStream::Stderr, "YWJj"),
@@ -2374,6 +2434,22 @@ mod tests {
                 json!({ "type": "backgroundSettings", "enabled": true, "minutes": 15, "remotes": "all", "sshClient": "plink" }),
             ),
             (
+                reply::network_facts(network_call, offline),
+                vector("background-network-facts-reply.json"),
+            ),
+            (
+                reply::network_facts(network_call, Facts::Unsupported),
+                vector("background-network-facts-reply-unsupported.json"),
+            ),
+            (
+                reply::network_facts(network_call, Facts::Failed),
+                vector("background-network-facts-reply-failed.json"),
+            ),
+            (
+                reply::window_shown(),
+                vector("background-signal-window-shown.json"),
+            ),
+            (
                 reply::started_failure(
                     call,
                     mutation_reply::StartedFailureFailure::DiskFull,
@@ -2432,6 +2508,25 @@ mod tests {
         }
         let built = reply::yield_signal(call);
         assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
+        let built = reply::window_shown();
+        assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
+        // Feature 027 contract Δ3: each `networkFacts` reply reads through the generated reply group.
+        let metered = Facts::Result {
+            profile: true,
+            cost_type: CostType::Fixed,
+            roaming: true,
+            over_data_limit: true,
+            background_restricted: true,
+            visible: false,
+            minimized: true,
+        };
+        for facts in [offline, metered, Facts::Unsupported, Facts::Failed] {
+            let built = reply::network_facts(call, facts);
+            assert!(
+                typed::<process_reply::NetworkFactsGroup>(&built).is_some(),
+                "{built}"
+            );
+        }
         assert_eq!(deadline("identity"), vector("identity-reply-deadline.json"));
         for (built, expected) in cases {
             assert!(

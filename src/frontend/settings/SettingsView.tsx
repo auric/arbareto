@@ -127,7 +127,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
     };
   }, []);
 
-  const change: Change = async (send) => {
+  const change: Change = async (send, refusals) => {
     if (busy.current) return null;
     busy.current = true;
     try {
@@ -135,7 +135,8 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
       if (response.state === "canceled") return null;
       const next = syncSettingsOf(response);
       if (next === null) {
-        setFailure(puttyUnavailableText(response) ?? (response.state === "succeeded" ? unknownFormText("The setting change") : `${TEXTS.appFailed}${response.code ?? response.state}.`));
+        const refusal = response.state === "rejected" && response.code !== undefined ? refusals?.[response.code] : undefined;
+        setFailure(puttyUnavailableText(response) ?? refusal ?? (response.state === "succeeded" ? unknownFormText("The setting change") : `${TEXTS.appFailed}${response.code ?? response.state}.`));
         return null;
       }
       setFailure(null);

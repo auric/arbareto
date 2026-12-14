@@ -42,8 +42,10 @@ export function syncSettingsOf(response: BridgeResponse): SyncSettings | null {
   return { sshClient: r.sshClient, defaultPullAction: r.defaultPullAction, switchChoice: r.switchChoice, plinkPath: r.plinkPath, programs: r.programs, remoteKeyFiles: r.remoteKeyFiles, defaultCloneFolder: r.defaultCloneFolder } as SyncSettings;
 }
 
-/** Sends one settings operation. It gives the new settings, or null after a canceled picker or a failure. */
-export type Change = (send: () => Promise<BridgeResponse>) => Promise<SyncSettings | null>;
+/** Sends one settings operation. It gives the new settings, or null after a canceled picker or a failure. `refusals` holds the text of a `rejected` code that this operation defines. */
+export type Change = (send: () => Promise<BridgeResponse>, refusals?: Readonly<Record<string, string>>) => Promise<SyncSettings | null>;
+/** Feature 022 plan.md "Visible texts" and contract Δ5 note: the only `UNKNOWN_TARGET` of a `remoteKey` pick. */
+export const KEY_PICK_REFUSALS = { UNKNOWN_TARGET: "The remote changed while the file picker was open. Choose the key file again." };
 type SectionProps = { settings: SyncSettings; change: Change; bridge: SettingsBridge };
 
 const Path = ({ value }: { value: string | null }) => (value === null ? <span className="text-muted-text">Not set</span> : <code className="break-all">{value}</code>);
@@ -165,7 +167,7 @@ export function KeyFileSettings({ settings, change, bridge, repository }: Sectio
   const saved = new Map(settings.remoteKeyFiles.filter((k) => k.worktreeKey === worktreeKey).map((k) => [k.remote, k.path]));
   const proposed = new Map(repository.proposals.map((p) => [p.remote, p.path]));
   const remotes = [...new Set([...saved.keys(), ...proposed.keys()])];
-  const choose = (name: string) => change(() => bridge.chooseSyncPath({ target: "remoteKey", worktreeKey, remote: name }));
+  const choose = (name: string) => change(() => bridge.chooseSyncPath({ target: "remoteKey", worktreeKey, remote: name }), KEY_PICK_REFUSALS);
   const addReason = remote === "" ? "Enter the remote name." : null;
   return (
     <section aria-labelledby={ids.heading} className="flex flex-col gap-2">

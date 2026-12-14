@@ -90,6 +90,8 @@
     "allow-read-bisect",
     "allow-read-rebase-range",
     "allow-list-remotes",
+    "allow-set-background-target",
+    "allow-set-background-fetch",
     "core:event:allow-listen"
   ]
 }

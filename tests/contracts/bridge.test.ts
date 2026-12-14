@@ -130,6 +130,9 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   readRebaseRange: (b) => b.readRebaseRange(gen(), { base: "0123456789abcdef0123456789abcdef01234567" }),
   // Feature 022 contract Δ3.
   listRemotes: (b) => b.listRemotes(gen()),
+  // Feature 027 contract Δ1 and Δ2.
+  setBackgroundTarget: (b) => b.setBackgroundTarget({ repositoryId: null }),
+  setBackgroundFetch: (b) => b.setBackgroundFetch({ enabled: true, minutes: 15, remotes: "default" }),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.

@@ -22,7 +22,7 @@ import type { Workspace } from "./registration";
 import type { Head, OperationState, ReadInstallation } from "./snapshot";
 import { trackStall } from "./stall";
 import { stepStderr } from "./submodule-update";
-import { fetchArgs, lsRemoteArgs, pushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
+import { backgroundFetchArgs, fetchArgs, lsRemoteArgs, pushArgs, trackingDeleteArgs, upstreamArgs } from "./sync-commands";
 import { runIntegration, type StepPhase } from "./sync-integrate";
 import { createFetchParser, FETCH_FLAGS, parseLsRemote, parsePushPorcelain, trackingOf, type FetchFlag, type FetchList, type FetchUpdate, type PushStatus } from "./sync-parsers";
 import { lastValue, listRefs, observeSync, refKey, refText, type Observation, type SyncBinding, type SyncContext } from "./sync-review";
@@ -67,6 +67,8 @@ export interface SyncerOptions {
   respond: (response: Response) => unknown;
   // Feature 023 plan.md D5: `<launch directory>/rebase-plans`.
   rebasePlans?: string;
+  // Feature 027 data-model §2: the end of any fetch of a repository, also of a pull.
+  fetchEnded?: (repositoryId: string) => void;
 }
 
 // One network step. `exit` is null when the step started no process or the runner refused it after the start request.
@@ -207,13 +209,19 @@ export function createSyncer(o: SyncerOptions) {
   const owners = new Map<string, string>();
   const connectTargets = new Map<string, ConnectTarget>();
 
-  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview): Promise<void> {
+  async function execute(w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, approval: SyncReview, background: boolean): Promise<void> {
     const b = approval.binding;
     const context: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId, signal, workspace: w, installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
-    await runMarked(o, { operationId, kind: "sync", action: b.payload.action, workspace: w }, context, (m) => steps(m, w, installation, operationId, signal, key, b));
+    const yielding = background ? { background: { cancel: () => void registry.cancel(operationId) } } : {};
+    const fetches = b.payload.action === "fetch" || b.payload.action === "fetch-all" || b.payload.action === "pull";
+    // Feature 027 data-model §2: only an entered run counts as a fetch end, and it counts before its slot frees.
+    await runMarked(o, { operationId, kind: "sync", action: b.payload.action, workspace: w, ...yielding }, context, (m) =>
+      steps(m, w, installation, operationId, signal, key, b, background).finally(() => fetches && o.fetchEnded?.(w.repositoryId)),
+    );
   }
 
-  async function steps({ ctx, q, refuse, resolved }: Marked<SyncContext>, w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, b: SyncBinding): Promise<void> {
+  // Feature 027 contract Δ4: a `background` run has no `pageant` step, no stall notice, the `background` policy, and the Δ5 argv.
+  async function steps({ ctx, q, refuse, resolved }: Marked<SyncContext>, w: Workspace, installation: ReadInstallation, operationId: string, signal: AbortSignal, key: ApprovalKey, b: SyncBinding, background: boolean): Promise<void> {
     let lastDescendants = 0;
     // The `pageant` replies of this operation. A reply other than `git` keeps a connect target for a failure (data-model §11).
     const replies: PageantReply["result"][] = [];
@@ -228,7 +236,7 @@ export function createSyncer(o: SyncerOptions) {
 
     // Contract Δ3 `sync` step 3. Null: a WSL Git or a non-Windows service sends no `pageant`.
     const pageant = async (remote: string, counters: Record<string, number>): Promise<PageantReply | null> => {
-      if (!isWindows || w.wsl !== undefined) return null;
+      if (!isWindows || w.wsl !== undefined || background) return null;
       registry.progress(operationId, "pageant", counters);
       const reply = await o.runner.pageant({ operationId, repositoryId: w.repositoryId, remote });
       replies.push(reply.result);
@@ -256,7 +264,7 @@ export function createSyncer(o: SyncerOptions) {
     const stallOf = (remedy: Remedy): StallRemedy => (remedy.command === null ? { text: remedy.text } : { command: remedy.command, text: remedy.text });
 
     // One `remote` or `integrate` policy process with the 001 §12 network limits (contract Δ5, plan.md D2).
-    const networkStep = async (args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: ReturnType<typeof createCollector>, policy: "remote" | "integrate" = "remote", rebasePlan?: string): Promise<StepEnd> => {
+    const networkStep = async (args: string[], phase: StepPhase, counters: Record<string, number>, remedy: Remedy, stdout: ReturnType<typeof createCollector>, policy: "remote" | "integrate" | "background" = "remote", rebasePlan?: string): Promise<StepEnd> => {
       let percent: number | undefined;
       const report = () => {
         const state = registry.get(operationId)?.state;
@@ -268,17 +276,17 @@ export function createSyncer(o: SyncerOptions) {
         percent = next;
         report();
       });
-      const stall = trackStall(registry, operationId, report, () => stallOf(remedy));
+      const stall = policy === "background" ? null : trackStall(registry, operationId, report, () => stallOf(remedy));
       let exit: GitExit | null = null;
       let refused: ErrorCode | null = null;
       try {
-        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, ...(rebasePlan === undefined ? {} : { rebasePlan }), limits: PROCESS_LIMITS.network, stdout, stderr, signal, onActivity: stall.onActivity });
+        exit = await o.runner.run({ operationId, context: contextOf(w), arguments: args, environmentPolicy: policy, ...(rebasePlan === undefined ? {} : { rebasePlan }), limits: PROCESS_LIMITS.network, stdout, stderr, signal, ...(stall === null ? {} : { onActivity: stall.onActivity }) });
         lastDescendants = exit.activeDescendants ?? 0;
       } catch (error) {
         if (!signal.aborted && !(error instanceof RunnerRefusal)) throw error;
         if (!signal.aborted) refused = (error as RunnerRefusal).code;
       } finally {
-        stall.end();
+        stall?.end();
       }
       return { exit, canceled: signal.aborted && (exit === null || exit.exitCode === null), refused, outputTail: stderr.outputTail() };
     };
@@ -340,7 +348,9 @@ export function createSyncer(o: SyncerOptions) {
       if (reply !== null && reply.result === "failed") return { ...none, putty: reply };
       if (signal.aborted) return none;
       const out = createCollector({ maxBytes: SYNC_REFS_BYTES });
-      const end = await networkStep(fetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out);
+      const end = background
+        ? await networkStep(backgroundFetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out, "background")
+        : await networkStep(fetchArgs(remote.name), "sync-fetch", counters, fetchRemedy(entries, remote.name), out);
       remote.outputTail = end.outputTail;
       const lines = end.exit === null || out.limited ? null : fetchLines(out.take(), w.objectFormat);
       if (lines !== null) {
@@ -688,7 +698,8 @@ export function createSyncer(o: SyncerOptions) {
   }
 
   // Contract Δ3 `sync`. `installation` is the Git of the workspace.
-  function sync(request: SyncRequest, w: Workspace, installation: ReadInstallation): void {
+  // Feature 027 contract Δ4: only the service starts a `background` run, and only for one-remote `fetch`.
+  function sync(request: SyncRequest, w: Workspace, installation: ReadInstallation, background = false): void {
     const key: ApprovalKey = { kind: "sync", reviewToken: request.payload.syncReviewToken };
     // Contract §2: a consumed token answers a repeat with its operation, without an accepted event or a process.
     const peek = approvals.accept(key);
@@ -700,11 +711,12 @@ export function createSyncer(o: SyncerOptions) {
     if (!accepted.ok) return void registry.apply(operationId, { type: "invalid-approval", code: "code" in accepted ? accepted.code : "UNKNOWN_TARGET" });
     const approval = accepted.approval;
     if (approval.kind !== "sync" || approval.repositoryId !== request.repositoryId) return void registry.apply(operationId, { type: "invalid-approval", code: "UNKNOWN_TARGET" });
+    if (background && (approval.binding.payload.action !== "fetch" || approval.binding.remotes.length !== 1)) return void registry.apply(operationId, { type: "invalid-approval", code: "INVALID_REQUEST" });
     // Contract Δ7 "Mutation trust": the reviewed listing decides before any process.
     const t = approval.binding.trust;
     const gate = o.trust.gate(w, { approvalRequired: { sync: t.sync }, inputLimited: false }, installation, "sync");
     if (gate !== null) return void registry.apply(operationId, { type: "invalid-approval", code: gate });
-    void execute(w, installation, operationId, signal, key, approval);
+    void execute(w, installation, operationId, signal, key, approval, background);
   }
 
   return {

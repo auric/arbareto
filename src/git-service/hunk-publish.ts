@@ -612,7 +612,7 @@ export interface PublicationRun {
 export function notEntered(registry: OperationRegistry, operationId: string, n: NotEntered): void {
   if (n.code === "BUSY") {
     if (n.remedy === undefined) return void registry.apply(operationId, { type: "exclusion-unavailable", code: "BUSY" });
-    return void registry.apply(operationId, { type: "marker-refused", code: "BUSY" }, { remedy: n.remedy });
+    return void registry.apply(operationId, { type: "marker-refused", code: "BUSY" }, { ...(n.reason === undefined ? {} : { reason: n.reason }), remedy: n.remedy });
   }
   if (n.code === "RECOVERY_MARKER_FAILED") return void registry.apply(operationId, { type: "marker-refused", code: n.code }, { failure: n.failure, path: n.folder, remedy: n.remedy });
   if (n.code === "DEADLINE") return void registry.apply(operationId, { type: "started-deadline" }, undefined, "DEADLINE");

@@ -79,7 +79,8 @@ export type RegisterRequest = RegisterRequestBase | RegisterWslCall;
 export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicySchema>;
 
 // Feature 003 contract Δ6: these policies take the network limits, and each process counts its own diagnostic bytes.
-const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate"]);
+// Feature 027 contract Δ5: `background` is a `remote` policy.
+const NETWORK_POLICIES: ReadonlySet<string> = new Set(["network", "remote", "integrate", "background"]);
 
 // Contract §6 "Byte caps": only a `run` with one of these policies gets `stop` at a full stdout collector. A run of another policy can still run hooks.
 export const stopsAtBound = (policy: EnvironmentPolicy): boolean => policy === "probe" || policy === "read" || policy === "search";
@@ -164,7 +165,8 @@ export interface GitExit {
 }
 
 // The parsed `started` reply without `type` and `callId`. `folder` is the `recovery` folder path.
-export type StartedReply = { markerId: string } | { busy: true } | { failure: MarkerFailure; folder: string };
+// Feature 027 contract Δ4: `reason` `yield` is a background fetch that did not yield within BACKGROUND_YIELD_MS.
+export type StartedReply = { markerId: string } | { busy: true; reason?: "yield" } | { failure: MarkerFailure; folder: string };
 
 // `confirm` replies `declined` or `approved` with `stored`. `confirmRun` replies `result` only. `revoke` replies `endedProcesses`.
 export type TrustReply =
@@ -453,7 +455,7 @@ export function workScriptUnits(ctx: { operationId: string; workspace: Pick<Work
 const CONTEXT_POLICIES: Record<ProcessContext["contextKind"], readonly EnvironmentPolicy[]> = {
   gitProbe: ["probe"],
   repositoryDiscovery: ["probe"],
-  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool"],
+  registeredOperation: ["read", "mutation", "network", "search", "remote", "integrate", "mergetool", "difftool", "background"],
   clone: ["remote"],
   globalConfig: ["read", "integrate"],
   worktreeAdd: ["integrate"],
@@ -676,7 +678,7 @@ export function checkTrust(request: TrustRequest): void {
 
 // Feature 003 and feature 004 contract Δ6. The `type` literal selects the frame schema. A request that holds `type` or `callId` breaks the field set.
 export function checkSyncRequest(
-  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles",
+  type: "pageant" | "destinationFacts" | "terminal" | "reveal" | "fileDelete" | "fileReplace" | "tempRemove" | "shadow" | "indexPublish" | "shellOpen" | "saveOpen" | "saveWrite" | "saveClose" | "fileMove" | "keyFiles" | "networkFacts",
   request: object,
 ): void {
   const valid = typeof request === "object" && request !== null && !("type" in request) && !("callId" in request);

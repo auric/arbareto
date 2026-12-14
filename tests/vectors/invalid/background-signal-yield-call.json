@@ -1,0 +1,5 @@
+{
+  "schema": "signal",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"type\":\"yield\",\"operationId\":\"0f0f0f0f-0000-4000-8000-000000000004\",\"callId\":\"0f0f0f0f-0000-4000-8000-000000000003\"}"
+}

@@ -40,6 +40,8 @@ export interface RegistrationOptions {
   runner: GitRunner;
   // Contract §6 "Registration reuse and release": true while a mutation of that workspace is `running`, `cancel-requested`, or `reconciling`.
   unfinishedMutation(repositoryId: string): boolean;
+  // Feature 027 spec Q3: a background fetch of a released workspace yields before the `unfinishedMutation` check.
+  yieldBackground?(repositoryIds: string[]): Promise<unknown>;
   // Data-model §4 "Status snapshot retention": a workspace release releases its retained state.
   // `replaced`: another worktree of the same repository took the place of the workspace (contract §6).
   onRelease?(workspace: Workspace, replaced: boolean): void;
@@ -160,7 +162,7 @@ export async function dismissWslMarker(
   }
 }
 
-export function createRegistrations({ runner, unfinishedMutation, onRelease, onRegister, fail }: RegistrationOptions) {
+export function createRegistrations({ runner, unfinishedMutation, yieldBackground, onRelease, onRegister, fail }: RegistrationOptions) {
   const workspaces = new Map<string, Workspace>();
   // Contract §6 "Registration reuse and release": the replaced workspaces that wait for the end of their unfinished mutation.
   const leaving = new Set<string>();
@@ -203,6 +205,8 @@ export function createRegistrations({ runner, unfinishedMutation, onRelease, onR
       return registered(same);
     }
     const released = all.filter((w) => !sameIdentity(w.commonIdentity, commonIdentity));
+    await yieldBackground?.(released.map((w) => w.repositoryId));
+    if (target.signal.aborted) return canceled;
     if (released.some((w) => unfinishedMutation(w.repositoryId))) return { ok: false, code: "BUSY" };
     if (all.length - released.length >= REGISTERED_WORKSPACES) return { ok: false, code: "WORKSPACE_LIMIT", result: { limit: REGISTERED_WORKSPACES } };
 

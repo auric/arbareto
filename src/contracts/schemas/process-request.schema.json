@@ -2322,6 +2322,9 @@
     },
     {
       "$ref": "#/definitions/IndexPublish"
+    },
+    {
+      "$ref": "#/definitions/NetworkFacts"
     }
   ],
   "definitions": {
@@ -2336,7 +2339,8 @@
         "remote",
         "integrate",
         "mergetool",
-        "difftool"
+        "difftool",
+        "background"
       ]
     },
     "Input": {
@@ -3556,6 +3560,26 @@
       ],
       "additionalProperties": false,
       "title": "IndexPublish"
+    },
+    "NetworkFacts": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "networkFacts"
+        },
+        "callId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "type",
+        "callId"
+      ],
+      "additionalProperties": false,
+      "title": "NetworkFacts"
     }
   },
   "title": "ProcessRequest"

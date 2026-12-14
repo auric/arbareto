@@ -177,6 +177,9 @@ const PAYLOADS: Record<string, { renderer?: () => Json; service?: () => Json }> 
   readRebaseRange: { renderer: () => ({ base: "0123456789abcdef0123456789abcdef01234567" }), service: () => ({ base: "0123456789abcdef0123456789abcdef01234567" }) },
   // Feature 022 contract Δ1.
   listRemotes: { renderer: () => ({}), service: () => ({}) },
+  // Feature 027 contract Δ1 and Δ2.
+  setBackgroundTarget: { renderer: () => ({ repositoryId: id() }), service: () => ({ repositoryId: null }) },
+  setBackgroundFetch: { renderer: () => ({ enabled: true, minutes: 15, remotes: "all" }) },
 };
 
 const NAMES = Object.keys(PAYLOADS);
@@ -308,9 +311,9 @@ const sidesOf = (name: string) =>
 
 describe("operation list", () => {
   // Feature 002 plan.md P7 retires the contract §3 `readHistory`.
-  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, and the feature 022 listRemotes", () => {
+  test("holds exactly the 25 remaining contract §3 operations, the 5 feature 002 contract Δ3 operations, the 11 feature 003 contract Δ1 operations, the 10 feature 004 contract Δ1 operations, the 8 feature 005 contract Δ1 operations, the 7 feature 006 contract Δ1 operations, the feature 007 openReleaseLink, the 3 feature 013 contract Δ1 operations, the 2 feature 014 contract Δ1 operations, the feature 015 readStashes, the 4 feature 018 contract Δ3 operations, the 2 feature 018 contract Δ1 command log operations, the 4 feature 020 contract Δ4 to Δ7 reads, the feature 024 readBisect, the feature 023 readRebaseRange, the feature 022 listRemotes, and the 2 feature 027 contract Δ1 and Δ2 operations", () => {
     expect([...OPERATIONS].sort()).toEqual([...NAMES].sort());
-    expect(OPERATIONS.length).toBe(86);
+    expect(OPERATIONS.length).toBe(88);
   });
 
   for (const name of NAMES) {

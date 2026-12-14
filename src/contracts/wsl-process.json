@@ -13,6 +13,7 @@
     "integrate) export GIT_EDITOR=: ;;",
     "mergetool) export GIT_EDITOR=: ;;",
     "difftool) export GIT_EDITOR=: ;;",
+    "background) export GCM_INTERACTIVE=never SSH_ASKPASS_REQUIRE=never ;;",
     "*) exit 125 ;;",
     "esac",
     "[ -z \"$index\" ] || export GIT_INDEX_FILE=\"$index\"",

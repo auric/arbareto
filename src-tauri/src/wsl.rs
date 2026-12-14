@@ -381,6 +381,8 @@ pub enum Mode {
     Mergetool,
     /// Feature 013 contract Δ6: `GIT_EDITOR=:`.
     Difftool,
+    /// Feature 027 contract Δ6: `GCM_INTERACTIVE=never SSH_ASKPASS_REQUIRE=never`.
+    Background,
 }
 
 impl Mode {
@@ -395,6 +397,7 @@ impl Mode {
             Mode::Integrate => "integrate",
             Mode::Mergetool => "mergetool",
             Mode::Difftool => "difftool",
+            Mode::Background => "background",
         }
     }
 }
@@ -4167,6 +4170,7 @@ mod tests {
             (Mode::Integrate, "integrate"),
             (Mode::Mergetool, "mergetool"),
             (Mode::Difftool, "difftool"),
+            (Mode::Background, "background"),
         ] {
             let command = git_command(
                 &inst,
@@ -4205,6 +4209,7 @@ mod tests {
             Mode::Remote,
             Mode::Integrate,
             Mode::Mergetool,
+            Mode::Background,
         ] {
             assert_eq!(
                 git_command(

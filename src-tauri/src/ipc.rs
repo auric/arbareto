@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 86] = [
+pub const OPERATIONS: [&str; 88] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -124,11 +124,14 @@ pub const OPERATIONS: [&str; 86] = [
     "readRebaseRange",
     // Feature 022 contract Δ3.
     "listRemotes",
+    // Feature 027 contract Δ1 and Δ2.
+    "setBackgroundTarget",
+    "setBackgroundFetch",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
 /// Feature 004 contract Δ1: only the `worktree-add` form of `reviewWorkbench` is native-first, so `submit` decides it by its action.
-const NATIVE_FIRST: [&str; 28] = [
+const NATIVE_FIRST: [&str; 29] = [
     "requestClose",
     "chooseGit",
     "chooseRepository",
@@ -164,10 +167,12 @@ const NATIVE_FIRST: [&str; 28] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    // Feature 027 contract Δ2.
+    "setBackgroundFetch",
 ];
 
 /// Contract §3 "Recent repositories" and feature 003, 004, and 006 contract Δ1: the shell answers these itself and never forwards them.
-const NATIVE_ANSWERS: [&str; 16] = [
+const NATIVE_ANSWERS: [&str; 17] = [
     "listRecentRepositories",
     "removeRecentRepository",
     "readSyncSettings",
@@ -186,6 +191,8 @@ const NATIVE_ANSWERS: [&str; 16] = [
     "readUpdateStatus",
     "setUpdateCheck",
     "saveTextFile",
+    // Feature 027 contract Δ2.
+    "setBackgroundFetch",
 ];
 
 /// Feature 004 contract Δ1: the `reviewWorkbench` action whose path the shell binds first.
@@ -221,6 +228,8 @@ pub enum Outcome {
 pub enum ToRenderer {
     Response(serde_json::Value),
     Progress(serde_json::Value),
+    /// Feature 027 contract Δ1: the `backgroundFetch` event.
+    Event(serde_json::Value),
 }
 
 /// Writes one frame body to the service. False means that the service did not get the whole frame.
@@ -562,7 +571,7 @@ fn is_local(url: &str) -> bool {
 }
 
 /// The renderer message of a service frame. A `process`, `mutation`, `trust`, or `handshake` frame gives `None`.
-/// A progress event outside the contract §2 shape gives `None` too.
+/// A progress event outside the contract §2 shape, or an event outside the feature 027 contract Δ1 shape, gives `None` too.
 /// `frame` is the strict decode of the frame body.
 pub fn renderer_frame(frame: Value) -> Option<ToRenderer> {
     let Value::Object(mut frame) = frame else {
@@ -571,11 +580,16 @@ pub fn renderer_frame(frame: Value) -> Option<ToRenderer> {
     if frame.len() != 2 || frame.get("kind").and_then(Value::as_str) != Some("public") {
         return None;
     }
-    match (frame.remove("response"), frame.remove("progress")) {
-        (Some(response @ Value::Object(_)), None) => Some(ToRenderer::Response(response)),
-        (None, Some(progress)) if schema::progress(&progress) => {
+    match (
+        frame.remove("response"),
+        frame.remove("progress"),
+        frame.remove("event"),
+    ) {
+        (Some(response @ Value::Object(_)), None, None) => Some(ToRenderer::Response(response)),
+        (None, Some(progress), None) if schema::progress(&progress) => {
             Some(ToRenderer::Progress(progress))
         }
+        (None, None, Some(event)) if schema::event(&event) => Some(ToRenderer::Event(event)),
         _ => None,
     }
 }
@@ -1478,6 +1492,24 @@ pub async fn save_text_file(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "saveTextFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_background_target(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setBackgroundTarget", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn set_background_fetch(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "setBackgroundFetch", request.body().clone()).await
 }
 
 #[cfg(test)]
@@ -3040,6 +3072,87 @@ mod tests {
             renderer_message(&json!({ "kind": "public", "progress": progress }).to_string()),
             Some(ToRenderer::Progress(progress))
         );
+    }
+
+    /// Feature 027 contract Δ1: only an event of the contract shape reaches the renderer.
+    #[test]
+    fn a_background_fetch_event_reaches_the_renderer_only_in_the_contract_shape() {
+        let event = json!({ "type": "backgroundFetch", "repositoryId": REQUEST_ID, "at": "2026-12-11T10:00:00Z", "outcome": "skipped", "remote": "origin", "reason": "helper", "value": "manager" });
+        assert_eq!(
+            renderer_message(&json!({ "kind": "public", "event": event }).to_string()),
+            Some(ToRenderer::Event(event.clone()))
+        );
+        let with = |key: &str, value: Value| {
+            let mut changed = event.clone();
+            changed[key] = value;
+            changed
+        };
+        for wrong in [
+            with("type", json!("progress")),
+            with("outcome", json!("silent")),
+            with("changed", json!(-1)),
+            with("at", json!("yesterday")),
+            with("command", json!("git fetch")),
+        ] {
+            assert_eq!(
+                renderer_message(&json!({ "kind": "public", "event": wrong }).to_string()),
+                None,
+                "{wrong}"
+            );
+        }
+        let response = json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": {} });
+        assert_eq!(
+            renderer_message(
+                &json!({ "kind": "public", "event": event, "response": response }).to_string()
+            ),
+            None
+        );
+    }
+
+    /// Feature 027 contract Δ1 and Δ2: `setBackgroundTarget` reaches the service byte for byte.
+    /// The shell answers `setBackgroundFetch` itself, also without a service session.
+    #[test]
+    fn set_background_target_is_forwarded_and_set_background_fetch_is_answered_natively() {
+        assert!(!NATIVE_FIRST.contains(&"setBackgroundTarget"));
+        for payload in [json!({ "repositoryId": OPERATION_ID }), json!({ "repositoryId": null })] {
+            let (ipc, frames, _) = connected(Box::new(|| Ok(None)));
+            let body = request("setBackgroundTarget", payload).to_string();
+            assert_eq!(
+                ipc.handle(MAIN_WINDOW, LOCAL, &raw(&body), "setBackgroundTarget"),
+                Outcome::Forwarded
+            );
+            assert_eq!(*frames.lock().expect("frames"), vec![frame_of(&body)]);
+        }
+        let (ipc, frames, native) = connected(Box::new(|| Ok(None)));
+        assert!(NATIVE_FIRST.contains(&"setBackgroundFetch"));
+        assert!(NATIVE_ANSWERS.contains(&"setBackgroundFetch"));
+        let set = request(
+            "setBackgroundFetch",
+            json!({ "enabled": true, "minutes": 15, "remotes": "all" }),
+        );
+        for session in [Some(SESSION_ID.to_string()), None] {
+            ipc.set_session(session);
+            assert_eq!(
+                send(&ipc, &set),
+                Outcome::Answer(
+                    json!({ "requestId": REQUEST_ID, "state": "succeeded", "result": { "operation": "setBackgroundFetch", "entries": [] } })
+                )
+            );
+        }
+        for payload in [
+            json!({ "enabled": true, "minutes": 4, "remotes": "all" }),
+            json!({ "enabled": true, "minutes": 1_441, "remotes": "all" }),
+            json!({ "enabled": true, "minutes": 15, "remotes": "origin" }),
+            json!({ "enabled": true, "minutes": 15 }),
+        ] {
+            assert_eq!(
+                send(&ipc, &request("setBackgroundFetch", payload.clone())),
+                rejected("INVALID_REQUEST"),
+                "{payload}"
+            );
+        }
+        assert_eq!(*native.prepares.lock().expect("prepares"), 2);
+        assert!(frames.lock().expect("frames").is_empty());
     }
 
     #[test]

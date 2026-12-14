@@ -11,7 +11,9 @@ use serde_json::Value;
 
 use crate::close::Mutation;
 use crate::process_requests::{Code, path};
-use crate::settings::{TRUST_RECORD_BYTES, utc_time};
+use crate::settings::{
+    BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN, TRUST_RECORD_BYTES, utc_time,
+};
 use crate::wsl::WslIdentity;
 
 const INVALID: Code = Code::InvalidRequest;
@@ -37,6 +39,9 @@ const REMOTE_BRANCH_PREFIX: &str = "refs/remotes/";
 pub(crate) const REVERT_FILE_BYTES: usize = 2_117_152;
 /// Contract §5 `FILE_FACT_ENTRIES`: the most folder names of one `fileReplace` `working` frame.
 const REPLACE_FOLDERS: usize = 64;
+/// Feature 027 data-model §4 `output`: `src/contracts/limits.ts` `COMMIT_OUTPUT_TAIL_BYTES` and `COMMIT_OUTPUT_TAIL_LINES`.
+const OUTPUT_TAIL_BYTES: usize = 16 * 1024;
+const OUTPUT_TAIL_LINES: usize = 100;
 
 macro_rules! generated {
     ($($module:ident),*) => {
@@ -60,7 +65,9 @@ generated!(
     process_request,
     process_reply,
     mutation_reply,
-    trust_reply
+    trust_reply,
+    signal,
+    event
 );
 
 /// serde also reads a struct from a JSON array, but the schema permits only an object there.
@@ -145,6 +152,13 @@ pub fn native_first(
         Some("openSubmodule") => payload["path"]
             .as_str()
             .is_some_and(|path| path.split('/').all(crate::file_facts::is_component)),
+        // Feature 027 data-model §1: typify drops the integer range of `minutes`.
+        Some("setBackgroundFetch") => payload["minutes"]
+            .as_u64()
+            .is_some_and(|minutes| {
+                (u64::from(BACKGROUND_MINUTES_MIN)..=u64::from(BACKGROUND_MINUTES_MAX))
+                    .contains(&minutes)
+            }),
         // Feature 006 data-model §8: typify drops the item bound and the repeat rule of `languages`.
         Some("setSpelling") => payload["languages"].as_array().is_some_and(|ids| {
             ids.len() <= SPELLING_LANGUAGES
@@ -179,10 +193,11 @@ pub fn mutation_request(
         kind,
         direction,
         action,
+        background,
         ..
     } = &request
     {
-        Mutation::of(*kind, *direction, *action).ok_or(INVALID)?;
+        Mutation::of(*kind, *direction, *action, *background).ok_or(INVALID)?;
     }
     Ok(request)
 }
@@ -469,6 +484,27 @@ pub fn progress(value: &Value) -> bool {
                     .counters
                     .keys()
                     .all(|key| allowed.contains(&key.as_str()))
+            })
+    })
+}
+
+/// Feature 027 contract Δ1 and data-model §4: the `backgroundFetch` event. typify drops the `type` constant,
+/// the date rule of `at`, and the bytes and lines bound of `output`.
+pub fn event(value: &Value) -> bool {
+    let tail_lines = |tail: &str| {
+        if tail.is_empty() {
+            0
+        } else {
+            tail.matches('\n').count() + usize::from(!tail.ends_with('\n'))
+        }
+    };
+    typed::<event::ServiceEvent>(value).is_some_and(|event| {
+        value["type"] == "backgroundFetch"
+            && value.get("changed").is_none_or(|changed| changed.as_u64().is_some())
+            && utc_time(&event.at).is_some()
+            && event.remote.as_deref().is_none_or(|remote| !remote.is_empty())
+            && event.output.as_deref().is_none_or(|output| {
+                output.len() <= OUTPUT_TAIL_BYTES && tail_lines(output) <= OUTPUT_TAIL_LINES
             })
     })
 }
@@ -1523,12 +1559,29 @@ pub mod reply {
         }))
     }
 
-    pub fn started_busy(call_id: &str) -> Value {
+    /// Feature 027 contract Δ4: reason `yield` after a yield wait of `BACKGROUND_YIELD_MS`.
+    pub fn started_busy(call_id: &str, reason: Option<m::StartedBusyReason>) -> Value {
         encode(m::MutationReply::StartedGroup(m::StartedGroup::Busy {
             busy: true,
             call_id: field(call_id),
+            reason,
             type_: "started".into(),
         }))
+    }
+
+    /// Feature 027 contract Δ4: the `yield` signal with the `operationId` of the background fetch.
+    pub fn yield_signal(operation_id: &str) -> Value {
+        json!({ "type": "yield", "operationId": operation_id })
+    }
+
+    /// Feature 027 contract Δ2 and Δ3: the `backgroundSettings` signal. `remotes` and `ssh_client` are contract enum texts.
+    pub fn background_settings(
+        enabled: bool,
+        minutes: u32,
+        remotes: &str,
+        ssh_client: &str,
+    ) -> Value {
+        json!({ "type": "backgroundSettings", "enabled": enabled, "minutes": minutes, "remotes": remotes, "sshClient": ssh_client })
     }
 
     /// `folder` is the `recovery` folder.
@@ -1664,7 +1717,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 60] = [
+    const NOT_READ: [&str; 61] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1736,6 +1789,8 @@ mod tests {
         "read-rebase-range-result",
         // Feature 022 contract Δ3.
         "list-remotes-result",
+        // Feature 027 contract Δ3. The shell writes signals and never reads them.
+        "signal",
     ];
 
     /// The result of the shell code path for one vector. `None`: the shell reads no value of that schema.
@@ -1772,6 +1827,8 @@ mod tests {
             "handshake" => strict(text)
                 .and_then(|value| handshake(&value).map(drop).map_err(|code| text_of(&code))),
             "progress" => strict(text).and_then(|value| valid(progress(&value))),
+            // Feature 027 contract Δ1: `renderer_message` reads the event through `event`.
+            "event" => strict(text).and_then(|value| valid(event(&value))),
             "wsl-request" => strict(text)
                 .and_then(|value| wsl_request(&value).map(drop).map_err(|code| text_of(&code))),
             // `ProcessRequests::dispatch` reads the `type` value, then its generated type (contract §6 "Channel frames").
@@ -1792,6 +1849,7 @@ mod tests {
                                 | "terminal"
                                 | "shadow"
                                 | "indexPublish"
+                                | "networkFacts"
                         )
                     ) =>
                 {
@@ -1917,9 +1975,10 @@ mod tests {
         // Feature 018 T018 adds 2 `native-first-envelope` vectors for `saveTextFile` (contract Δ3).
         // Feature 025 T047 adds 4 `confirmRun` vectors of the `action` field (contract Δ4).
         // Feature 022 T013 adds 5 `keyFiles` request vectors (contract Δ5).
+        // Feature 027 T011 adds 4 `native-first-envelope`, 3 `mutation-request`, 2 `networkFacts`, and 5 `event` vectors (contract Δ1 to Δ4).
         assert_eq!(
             checked,
-            if cfg!(windows) { 304 } else { 299 },
+            if cfg!(windows) { 318 } else { 313 },
             "shell-read vectors"
         );
     }
@@ -2240,8 +2299,23 @@ mod tests {
                 json!({ "type": "started", "callId": call, "markerId": other }),
             ),
             (
-                reply::started_busy(call),
+                reply::started_busy(call, None),
                 json!({ "type": "started", "callId": call, "busy": true }),
+            ),
+            (
+                reply::started_busy(
+                    "0f0f0f0f-0000-4000-8000-000000000003",
+                    Some(mutation_reply::StartedBusyReason::Yield),
+                ),
+                vector("background-started-reply-busy-yield.json"),
+            ),
+            (
+                reply::yield_signal("0f0f0f0f-0000-4000-8000-000000000004"),
+                vector("background-signal-yield.json"),
+            ),
+            (
+                reply::background_settings(true, 15, "all", "plink"),
+                json!({ "type": "backgroundSettings", "enabled": true, "minutes": 15, "remotes": "all", "sshClient": "plink" }),
             ),
             (
                 reply::started_failure(
@@ -2293,6 +2367,15 @@ mod tests {
             let built = reply::output(call, OutputStream::Stdout, data);
             assert!(typed::<process_reply::Output>(&built).is_some(), "{built}");
         }
+        // Feature 027: `reply::background_settings` builds its form by hand, so the generated signal type checks it here.
+        for (enabled, minutes, remotes, client) in
+            [(false, 5, "default", "git"), (true, 1_440, "all", "plink")]
+        {
+            let built = reply::background_settings(enabled, minutes, remotes, client);
+            assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
+        }
+        let built = reply::yield_signal(call);
+        assert!(typed::<signal::ShellSignal>(&built).is_some(), "{built}");
         assert_eq!(deadline("identity"), vector("identity-reply-deadline.json"));
         for (built, expected) in cases {
             assert!(

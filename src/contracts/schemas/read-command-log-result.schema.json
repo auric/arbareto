@@ -157,7 +157,8 @@
         "remote",
         "integrate",
         "mergetool",
-        "difftool"
+        "difftool",
+        "background"
       ]
     }
   }

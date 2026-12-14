@@ -203,6 +203,9 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
       call("readRebaseRange", target, payload, onProgress),
     // Feature 022 contract Δ3.
     listRemotes: <T extends Target<"listRemotes">>(target: Exact<"listRemotes", T>, onProgress?: OnProgress) => call("listRemotes", target, {}, onProgress),
+    // Feature 027 contract Δ1 and Δ2.
+    setBackgroundTarget: (payload: Payload<"setBackgroundTarget">, onProgress?: OnProgress) => call("setBackgroundTarget", {}, payload, onProgress),
+    setBackgroundFetch: (payload: Payload<"setBackgroundFetch">, onProgress?: OnProgress) => call("setBackgroundFetch", {}, payload, onProgress),
   };
 }
 

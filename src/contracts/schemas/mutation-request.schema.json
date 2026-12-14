@@ -110,6 +110,10 @@
           "type": "string",
           "maxLength": 32767,
           "pattern": "^[^\\u0000]*$"
+        },
+        "background": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [

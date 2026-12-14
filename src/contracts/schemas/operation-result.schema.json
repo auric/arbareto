@@ -95,7 +95,9 @@
         "readFixupTarget",
         "readBisect",
         "readRebaseRange",
-        "listRemotes"
+        "listRemotes",
+        "setBackgroundTarget",
+        "setBackgroundFetch"
       ]
     },
     "state": {

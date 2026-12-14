@@ -37,8 +37,8 @@ use crate::schema::mutation_request::MutationRequest;
 use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
-    self, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit, Settings, Spelling, Started,
-    StartedReply, SwitchChoice, SyncSettings, Trust,
+    self, BackgroundFetch, BackgroundRemotes, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit,
+    Settings, Spelling, SshClient, Started, StartedReply, SwitchChoice, SyncSettings, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::update_check::{self, Step};
@@ -51,6 +51,11 @@ const SIDECAR: &str = "arbareto-git.exe";
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 /// The progress event of the main window. Contract §2 names no channel for progress events.
 const PROGRESS_EVENT: &str = "operation-progress";
+/// Feature 027 contract Δ1: the window event of the `backgroundFetch` event.
+const BACKGROUND_FETCH_EVENT: &str = "background-fetch";
+/// Feature 027 FR-023 and data-model §1 `available`: only the Windows build has the qualified network-cost fact of research R8.
+/// T034 and T037 build `network.rs` on this same constant.
+pub(crate) const NETWORK_FACTS: bool = cfg!(windows);
 
 const INVALID: &str = "INVALID_REQUEST";
 const UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
@@ -149,6 +154,8 @@ pub struct Service {
     relaunch: AtomicBool,
     /// Feature 018 data-model §4: the update check result of this application start.
     update: update_check::Status,
+    /// Feature 027 contract Δ2: the last `backgroundSettings` signal of this service session.
+    background: Mutex<Option<Value>>,
 }
 
 impl Service {
@@ -216,6 +223,7 @@ impl Service {
             closing: AtomicBool::new(false),
             relaunch: AtomicBool::new(false),
             update: update_check::Status::default(),
+            background: Mutex::new(None),
         });
         let native: Weak<Service> = Arc::downgrade(&service);
         let native: Weak<dyn NativeFirst> = native;
@@ -334,9 +342,16 @@ impl Service {
     }
 
     /// Sends the startup handshake and waits for its reply. An error means that no service session runs (contract §2).
-    pub fn connect(&self, facts: Facts, stores: Stores) -> Result<(), Event> {
+    pub fn connect(self: &Arc<Self>, facts: Facts, stores: Stores) -> Result<(), Event> {
         self.facts.get_or_init(|| facts);
-        self.stores.get_or_init(|| stores);
+        let stores = self.stores.get_or_init(|| stores);
+        // Feature 027 contract Δ4: a set yield event sends `yield` with the `operationId` of the background fetch.
+        let me = Arc::downgrade(self);
+        stores.markers.set_yield(Box::new(move |operation_id| {
+            if let Some(me) = me.upgrade() {
+                me.signal(reply::yield_signal(operation_id));
+            }
+        }));
         self.open_session(false)
     }
 
@@ -359,6 +374,12 @@ impl Service {
                 *connected = true;
                 self.requests.set_session(&session_id);
                 self.ipc.set_session(Some(session_id));
+                drop(connected);
+                // Feature 027 contract Δ2: each new service session gets the stored values.
+                let mut sent = lock(&self.background);
+                *sent = None;
+                let signal = background_signal(&lock(&stores.settings));
+                push_background(signal, &mut sent, &|signal| self.signal(signal));
                 return Ok(());
             }
         }
@@ -432,6 +453,9 @@ impl Service {
             Some(Routed::Renderer(ToRenderer::Progress(progress))) => {
                 let _ = self.app.emit_to(MAIN_WINDOW, PROGRESS_EVENT, progress);
             }
+            Some(Routed::Renderer(ToRenderer::Event(event))) => {
+                let _ = self.app.emit_to(MAIN_WINDOW, BACKGROUND_FETCH_EVENT, event);
+            }
             Some(Routed::Process(frame)) => self.requests.handle_frame(&frame),
             Some(Routed::Handshake(frame)) => {
                 let _ = handshake.send(session_id(&frame));
@@ -448,6 +472,13 @@ impl Service {
         frame.insert("kind".to_string(), json!(kind));
         frame.insert(kind.to_string(), body);
         write(&self.stdin, &Value::Object(frame).to_string());
+    }
+
+    /// Feature 027 contract Δ3: a `signal` frame goes only to a service with a completed handshake.
+    fn signal(&self, signal: Value) {
+        if *lock(&self.connected) {
+            self.send("signal", signal);
+        }
     }
 
     /// The `mutation` frames of contract §6 "Channel frames".
@@ -785,10 +816,12 @@ impl NativeFirst for Service {
             let _ = settings::save(&stores.settings_path, &settings);
             return Ok(Some(json!({ "ok": true })));
         }
-        answer(
+        native_answer(
             stores,
             &*self.dialogs,
             &self.environment,
+            &self.background,
+            &|signal| self.signal(signal),
             operation,
             payload,
         )
@@ -888,6 +921,43 @@ fn registered_root(operation: &str, response: &Value) -> Option<PathBuf> {
         .flatten()
 }
 
+/// Feature 027 contract Δ2: the native answer, then the `backgroundSettings` signal when one of its four values changed.
+fn native_answer(
+    stores: &Stores,
+    native: &dyn Native,
+    environment: &[(OsString, OsString)],
+    sent: &Mutex<Option<Value>>,
+    write: &dyn Fn(Value),
+    operation: &str,
+    payload: &Value,
+) -> Result<Option<Value>, Ended> {
+    let answered = answer(stores, native, environment, operation, payload);
+    // `sent` first, so two answers write their signals in the order of their settings reads.
+    let mut sent = lock(sent);
+    let signal = background_signal(&lock(&stores.settings));
+    push_background(signal, &mut sent, write);
+    answered
+}
+
+/// Feature 027 contract Δ2: the `backgroundSettings` signal of the stored values.
+fn background_signal(settings: &Settings) -> Value {
+    let fetch = settings.background_fetch;
+    let client = match settings.sync.ssh_client {
+        SshClient::Git => "git",
+        SshClient::Plink => "plink",
+    };
+    reply::background_settings(fetch.enabled, fetch.minutes, fetch.remotes.text(), client)
+}
+
+/// Feature 027 contract Δ2: writes `signal` when it differs from the last sent one.
+/// The caller holds `sent` over the write, so an older signal never arrives last.
+fn push_background(signal: Value, sent: &mut Option<Value>, write: &dyn Fn(Value)) {
+    if sent.as_ref() != Some(&signal) {
+        write(signal.clone());
+        *sent = Some(signal);
+    }
+}
+
 /// The native answer of `listRecentRepositories` and `removeRecentRepository` (contract §3). No folder check and no process.
 /// Feature 003 contract Δ3: the six settings operations. `Ok(None)` is a canceled picker.
 /// Feature 004 contract Δ3: `setSwitchChoice` stores data-model §13 `switchChoice` and answers the same settings result.
@@ -906,6 +976,24 @@ fn answer(
         };
         let mut settings = lock(&stores.settings);
         settings.switch_choice = choice;
+        let _ = settings::save(&stores.settings_path, &settings);
+        return Ok(Some(settings_result(&settings)));
+    }
+    // Feature 027 contract Δ2 `setBackgroundFetch`: data-model §1. A value outside its range writes nothing.
+    if operation == "setBackgroundFetch" {
+        let remotes = match payload["remotes"].as_str() {
+            Some("default") => BackgroundRemotes::Default,
+            Some("all") => BackgroundRemotes::All,
+            _ => return Err(INVALID.into()),
+        };
+        let minutes = payload["minutes"]
+            .as_u64()
+            .and_then(|minutes| u32::try_from(minutes).ok())
+            .ok_or(INVALID)?;
+        let enabled = payload["enabled"].as_bool().ok_or(INVALID)?;
+        let fetch = BackgroundFetch::new(enabled, minutes, remotes)?;
+        let mut settings = lock(&stores.settings);
+        settings.background_fetch = fetch;
         let _ = settings::save(&stores.settings_path, &settings);
         return Ok(Some(settings_result(&settings)));
     }
@@ -1038,10 +1126,18 @@ fn release_link(
 }
 
 /// The `readSyncSettings` result (feature 003 contract Δ3) with `switchChoice` (feature 004 contract Δ14) and `spelling` (feature 006 contract Δ12).
+/// Feature 027 contract Δ2 adds `backgroundFetch`.
 fn settings_result(settings: &Settings) -> Value {
     let mut result = putty::settings_result(&settings.sync);
     result["switchChoice"] = json!(settings.switch_choice.text());
     result["spelling"] = settings.spelling.to_json();
+    let fetch = settings.background_fetch;
+    result["backgroundFetch"] = json!({
+        "enabled": fetch.enabled,
+        "minutes": fetch.minutes,
+        "remotes": fetch.remotes.text(),
+        "available": NETWORK_FACTS,
+    });
     result
 }
 
@@ -1415,13 +1511,14 @@ fn mutation(
             kind,
             direction,
             action,
+            background,
             worktree_root,
             common_directory,
             ..
         } => {
             let call_id = call_id.ok_or(MutationCode::InvalidRequest)?;
-            let mutation =
-                Mutation::of(kind, direction, action).ok_or(MutationCode::InvalidRequest)?;
+            let mutation = Mutation::of(kind, direction, action, background)
+                .ok_or(MutationCode::InvalidRequest)?;
             let common = PathBuf::from(common_directory.as_str());
             // A service exit after the frame read changes the epoch, and the late finish then takes no mutex.
             let epoch = markers.epoch();
@@ -1444,6 +1541,7 @@ fn mutation(
                         kind: &kind,
                         worktree_root: &worktree,
                         common_directory: &common,
+                        background: mutation == Mutation::BackgroundFetch,
                     };
                     let (reply, marked) = self::started(
                         &markers, requests, &started, mutation, &call, epoch, identity,
@@ -2668,6 +2766,83 @@ mod tests {
         assert!(shell.running.mutations().is_empty(), "ended");
     }
 
+    /// Feature 027 contract Δ4: `background: true` fits only a `sync` fetch. The run takes its marker but no close prompt entry.
+    #[test]
+    fn a_background_fetch_takes_a_marker_and_stays_out_of_the_close_list() {
+        let shell = Shell::new();
+        let worktree = shell.folder("repo");
+        shell.folder("repo\\.git");
+        let mut frame = started_frame(CALL, FIRST, &worktree);
+        frame["background"] = json!(true);
+        assert_eq!(
+            shell.mutation(frame.clone()),
+            Some(reply::mutation_refused(CALL, MutationCode::InvalidRequest)),
+            "kind commit"
+        );
+        frame["kind"] = json!("sync");
+        frame["action"] = json!("fetch");
+        frame["background"] = json!(false);
+        assert_eq!(
+            shell.mutation(frame.clone()),
+            Some(reply::mutation_refused(CALL, MutationCode::InvalidRequest)),
+            "background false"
+        );
+        frame["background"] = json!(true);
+        let returned = shell.mutation(frame);
+        assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
+        assert!(shell.running.mutations().is_empty());
+        assert_eq!(shell.ended(FIRST), None);
+    }
+
+    /// Feature 027 contract Δ4: a background `started` frame keeps the yield event.
+    /// A user take of another instance sets it, the frame owner gets one `yield`, and the take follows the release.
+    #[test]
+    fn a_background_started_frame_yields_once_to_a_user_take_of_another_instance() {
+        let shell = Shell::new();
+        let worktree = shell.folder("repo");
+        let common = shell.folder("repo\\.git");
+        let (sender, yields) = mpsc::channel();
+        shell
+            .stores
+            .markers
+            .set_yield(Box::new(move |operation_id| {
+                let _ = sender.send(operation_id.to_string());
+            }));
+        let mut frame = started_frame(CALL, FIRST, &worktree);
+        frame["kind"] = json!("sync");
+        frame["action"] = json!("fetch");
+        frame["background"] = json!(true);
+        let returned = shell.mutation(frame);
+        assert!(shell.answer("mutation", CALL, returned).expect("reply")["markerId"].is_string());
+        let other = Markers::open(&shell.folder("other"));
+        let identity = |path: &Path| {
+            crate::bootstrap::read_identity(path)
+                .ok()
+                .map(PhysicalIdentity::Windows)
+        };
+        let (reply, (yielded, yields)) = std::thread::scope(|scope| {
+            let holder = &shell;
+            let service = scope.spawn(move || {
+                let yielded = yields.recv_timeout(Duration::from_secs(10)).expect("yield");
+                assert_eq!(holder.ended(&yielded), None);
+                (yielded, yields)
+            });
+            let started = Started {
+                operation_id: SECOND,
+                kind: "commit",
+                worktree_root: &worktree,
+                common_directory: &common,
+                background: false,
+            };
+            let reply = other.started_with(&started, other.epoch(), &identity);
+            (reply, service.join().expect("service"))
+        });
+        assert_eq!(yielded, FIRST);
+        assert!(matches!(reply, StartedReply::Marker { .. }), "{reply:?}");
+        assert_eq!(yields.try_iter().count(), 0, "one yield");
+        other.ended(SECOND);
+    }
+
     /// T339 (d): the close prompt names an unstage by the direction of the `started` frame (contract §6 "Mutation frames").
     #[test]
     fn a_hunk_action_counts_as_running_with_its_direction_and_needs_one() {
@@ -2904,6 +3079,7 @@ mod tests {
                 "sshClient": "git", "defaultPullAction": "pull", "switchChoice": "keep", "plinkPath": null, "programs": [],
                 "remoteKeyFiles": [], "defaultCloneFolder": null, "lastCloneParent": null,
                 "spelling": { "enabled": true, "languages": ["en"] },
+                "backgroundFetch": { "enabled": false, "minutes": 15, "remotes": "default", "available": NETWORK_FACTS },
             })))
         );
         assert_eq!(
@@ -3259,6 +3435,143 @@ mod tests {
             ),
             Err(Ended::Rejected("INVALID_REQUEST"))
         );
+    }
+
+    // ---- Feature 027 native steps (contract Δ2, data-model §1) ----
+
+    /// Feature 027 contract Δ2: `setBackgroundFetch` stores data-model §1 and answers the `readSyncSettings` result.
+    /// `minutes` 4 or 1,441, or unknown remotes, give `INVALID_REQUEST` and write nothing.
+    #[test]
+    fn set_background_fetch_stores_the_setting_and_answers_the_settings_result() {
+        let shell = Shell::new();
+        let send = |operation: &str, payload: Value| {
+            answer(&shell.stores, &Fake::default(), &[], operation, &payload)
+        };
+        let read = send("readSyncSettings", json!({})).expect("answer").expect("settings");
+        assert_eq!(
+            read["backgroundFetch"],
+            json!({ "enabled": false, "minutes": 15, "remotes": "default", "available": NETWORK_FACTS })
+        );
+        let set = send(
+            "setBackgroundFetch",
+            json!({ "enabled": true, "minutes": 1_440, "remotes": "all" }),
+        );
+        assert_eq!(set, send("readSyncSettings", json!({})));
+        assert_eq!(
+            set.expect("answer").expect("settings")["backgroundFetch"],
+            json!({ "enabled": true, "minutes": 1_440, "remotes": "all", "available": NETWORK_FACTS })
+        );
+        let stored = settings::load(&shell.stores.settings_path).background_fetch;
+        assert_eq!(
+            stored,
+            BackgroundFetch::new(true, 1_440, BackgroundRemotes::All).expect("valid")
+        );
+        for payload in [
+            json!({ "enabled": false, "minutes": 4, "remotes": "default" }),
+            json!({ "enabled": false, "minutes": 1_441, "remotes": "default" }),
+            json!({ "enabled": false, "minutes": 15, "remotes": "origin" }),
+            json!({ "enabled": false, "minutes": 15 }),
+            json!({ "enabled": "no", "minutes": 15, "remotes": "default" }),
+        ] {
+            assert_eq!(
+                send("setBackgroundFetch", payload.clone()),
+                Err(Ended::Rejected("INVALID_REQUEST")),
+                "{payload}"
+            );
+            assert_eq!(
+                settings::load(&shell.stores.settings_path).background_fetch,
+                stored,
+                "{payload}"
+            );
+        }
+    }
+
+    /// The signals that `push_background` writes.
+    fn recorder() -> (Arc<Mutex<Vec<Value>>>, impl Fn(Value)) {
+        let frames: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = Arc::clone(&frames);
+        (frames, move |signal| {
+            sink.lock().expect("signals").push(signal);
+        })
+    }
+
+    /// Feature 027 contract Δ2: a new session gets one signal. `setBackgroundFetch` sends one signal for each change.
+    /// `setSpelling` and an unchanged value send none.
+    #[test]
+    fn a_session_and_each_background_fetch_change_send_one_signal_and_other_settings_none() {
+        let shell = Shell::new();
+        let sent = Mutex::new(None);
+        let (frames, write) = recorder();
+        // `open_session` clears `sent` first.
+        let signal = background_signal(&lock(&shell.stores.settings));
+        push_background(signal, &mut lock(&sent), &write);
+        assert_eq!(
+            *frames.lock().expect("signals"),
+            vec![
+                json!({ "type": "backgroundSettings", "enabled": false, "minutes": 15, "remotes": "default", "sshClient": "git" })
+            ]
+        );
+        let set = |operation: &str, payload: Value| {
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                operation,
+                &payload,
+            )
+            .expect("answer");
+        };
+        let on = json!({ "enabled": true, "minutes": 30, "remotes": "all" });
+        set("setBackgroundFetch", on.clone());
+        set("setBackgroundFetch", on);
+        set("setSpelling", json!({ "enabled": false, "languages": [] }));
+        set("readSyncSettings", json!({}));
+        assert_eq!(
+            frames.lock().expect("signals")[1..],
+            [
+                json!({ "type": "backgroundSettings", "enabled": true, "minutes": 30, "remotes": "all", "sshClient": "git" })
+            ]
+        );
+        // A refused value sends nothing.
+        assert!(
+            native_answer(
+                &shell.stores,
+                &Fake::default(),
+                &[],
+                &sent,
+                &write,
+                "setBackgroundFetch",
+                &json!({ "enabled": true, "minutes": 4, "remotes": "all" }),
+            )
+            .is_err()
+        );
+        assert_eq!(frames.lock().expect("signals").len(), 2);
+    }
+
+    /// Feature 027 contract Δ2 and contract gap G3: `setSshClient` sends a signal with the new `sshClient`.
+    #[test]
+    fn set_ssh_client_sends_one_signal_with_the_new_ssh_client() {
+        let shell = Shell::new();
+        lock(&shell.stores.settings).sync.plink_path = Some(shell.fixture.path("plink.exe"));
+        let sent = Mutex::new(None);
+        let (frames, write) = recorder();
+        let signal = background_signal(&lock(&shell.stores.settings));
+        push_background(signal, &mut lock(&sent), &write);
+        native_answer(
+            &shell.stores,
+            &Fake::default(),
+            &[],
+            &sent,
+            &write,
+            "setSshClient",
+            &json!({ "kind": "plink" }),
+        )
+        .expect("answer");
+        let frames = frames.lock().expect("signals");
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(frames[1]["sshClient"], json!("plink"));
     }
 
     // ---- Feature 006 native steps (contract Δ3, Δ12, data-model §8) ----

@@ -83,6 +83,16 @@ export function fetchArgs(remote: string): string[] {
   return [L, "fetch", "--porcelain", "--progress", "--no-recurse-submodules", "--", item(remote)];
 }
 
+// Feature 027 contract Δ5: the FR-006 argv of a background fetch.
+export function backgroundFetchArgs(remote: string): string[] {
+  return [L, "-c", "credential.interactive=never", "fetch", "--porcelain", "--progress", "--no-recurse-submodules", "--no-auto-maintenance", "--", item(remote)];
+}
+
+// Feature 027 research R4: git-ls-remote(1) `--get-url` applies `insteadOf` and contacts no remote.
+export function remoteUrlArgs(remote: string): string[] {
+  return read("ls-remote", "--get-url", "--", item(remote));
+}
+
 // Plan.md D4 and D5. `lease` is the expected OID of `dst`. Without a lease, the push never forces.
 // Feature 011 plan.md D5: a null `branch` deletes `dst`. Without the lease Git deletes a moved or an absent branch (research.md R2 P2, P11).
 export function pushArgs(remote: string, branch: string | null, dst: string, lease: string | null, objectFormat: ObjectFormat): string[] {

@@ -266,3 +266,9 @@ export const PRUNE_CANDIDATES = 5_000;
 export const REMOTE_URL_BYTES = 8 * KIB;
 // UTF-8 bytes of a remote name in `remote-change`.
 export const REMOTE_NAME_BYTES = 255;
+// Feature 027 contract Δ7: the longest wait of a user mutation for a background fetch to end.
+export const BACKGROUND_YIELD_MS = 5_000;
+// Feature 027 contract Δ7 and data-model §1: the background fetch interval in minutes. Plan.md P3: no authoritative source gives the bounds.
+export const BACKGROUND_MINUTES_MIN = 5;
+export const BACKGROUND_MINUTES_MAX = 1_440;
+export const BACKGROUND_MINUTES_DEFAULT = 15;

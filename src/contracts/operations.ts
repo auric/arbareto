@@ -108,6 +108,9 @@ export const OPERATION_NAMES = [
   "readRebaseRange",
   // Feature 022 contract Δ1.
   "listRemotes",
+  // Feature 027 contract Δ1 and Δ2.
+  "setBackgroundTarget",
+  "setBackgroundFetch",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -152,6 +155,8 @@ export const SHELL_ONLY: readonly OperationName[] = [
   "readUpdateStatus",
   "setUpdateCheck",
   "saveTextFile",
+  // Feature 027 contract Δ2.
+  "setBackgroundFetch",
 ];
 
 // Contract §2: UUID-shaped ASCII identifiers.

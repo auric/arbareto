@@ -2426,6 +2426,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            background_fetch: Default::default(),
         };
         assert_eq!(
             restore_workspace(&settings, &contexts, Instant::now()),
@@ -2459,6 +2460,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
         let bootstrap_id = saved_git["bootstrapId"].as_str().expect("bootstrapId");
@@ -2491,6 +2493,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            background_fetch: Default::default(),
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
         let bootstrap_id = saved_git["bootstrapId"].as_str().expect("bootstrapId");
@@ -2524,6 +2527,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            background_fetch: Default::default(),
         };
         assert_eq!(
             startup_context(&settings, &contexts, Instant::now()),
@@ -2547,6 +2551,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            background_fetch: Default::default(),
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
     }
@@ -2566,6 +2571,7 @@ pub(crate) mod tests {
             switch_choice: Default::default(),
             spelling: Default::default(),
             update_check: false,
+            background_fetch: Default::default(),
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());
         assert_eq!(

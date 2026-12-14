@@ -264,6 +264,28 @@ describe("golden vectors", () => {
     expect(new Set(texts("valid", "save-text-file-result").map((t) => t.result))).toEqual(new Set(["saved", "canceled", "failed"]));
   });
 
+  // Feature 027 contract Δ1 to Δ4: the operations, the signal, the busy reason, `networkFacts`, the event, and `backgroundFetch` in the settings result.
+  test("each feature 027 operation, frame, and setting has its vectors", () => {
+    const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
+    const operations = (kind: string, schema: string) => texts(kind, schema).map((t) => t.operation);
+    for (const schema of ["renderer-envelope", "service-envelope"]) for (const kind of ["valid", "invalid"]) expect(operations(kind, schema)).toContain("setBackgroundTarget");
+    expect(operations("invalid", "service-envelope")).toContain("setBackgroundFetch");
+    for (const kind of ["valid", "invalid"]) expect(operations(kind, "native-first-envelope")).toContain("setBackgroundFetch");
+    const minutes = texts("invalid", "native-first-envelope").filter((t) => t.operation === "setBackgroundFetch").map((t) => (t.payload as { minutes: number }).minutes);
+    expect(minutes).toEqual(expect.arrayContaining([4, 1_441]));
+    const background = (kind: string) => texts(kind, "mutation-request").filter((t) => "background" in t).map((t) => `${String(t.action)}:${String(t.background)}`);
+    expect(background("valid")).toEqual(["fetch:true"]);
+    expect(background("invalid")).toEqual(expect.arrayContaining(["push:true", "fetch:false"]));
+    for (const kind of ["valid", "invalid"]) {
+      expect(texts(kind, "signal").map((t) => t.type)).toEqual(expect.arrayContaining(["yield", "windowShown", "backgroundSettings"]));
+      expect(texts(kind, "process-request").map((t) => t.type)).toContain("networkFacts");
+      expect(texts(kind, "process-reply").map((t) => t.type)).toContain("networkFacts");
+      expect(texts(kind, "mutation-reply").some((t) => "reason" in t)).toBe(true);
+      expect(texts(kind, "event").length).toBeGreaterThan(0);
+      expect(texts(kind, "sync-settings-result").some((t) => "backgroundFetch" in t)).toBe(true);
+    }
+  });
+
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));
   test("each invalid vector of a fault schema carries its repair", () => {
     expect(faulted.filter(({ vector }) => vector.repair === undefined).map(({ name }) => name)).toEqual([]);

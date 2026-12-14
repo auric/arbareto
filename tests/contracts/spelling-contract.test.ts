@@ -297,6 +297,8 @@ describe("data-model §8 and contract Δ12 spelling setting", () => {
     remoteKeyFiles: [],
     defaultCloneFolder: null,
     lastCloneParent: null,
+    // Feature 027 contract Δ2.
+    backgroundFetch: { enabled: false, minutes: 15, remotes: "default", available: true },
   };
   test("readSyncSettings carries spelling with enabled and 0 to 3 unique languages", () => {
     const S = envelope.SyncSettingsResult;

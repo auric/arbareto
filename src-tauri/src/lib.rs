@@ -13,6 +13,8 @@ mod dialogs;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod env_sanitize;
 #[cfg(windows)]
+mod fetch_yield;
+#[cfg(windows)]
 mod file_delete;
 #[cfg(windows)]
 mod file_facts;
@@ -190,6 +192,8 @@ pub fn run() {
             ipc::read_bisect,
             ipc::read_rebase_range,
             ipc::list_remotes,
+            ipc::set_background_target,
+            ipc::set_background_fetch,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

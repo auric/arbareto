@@ -1,0 +1,5 @@
+{
+  "schema": "sync-settings-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"sshClient\":\"git\",\"defaultPullAction\":\"pull\",\"switchChoice\":\"keep\",\"plinkPath\":null,\"programs\":[],\"remoteKeyFiles\":[],\"defaultCloneFolder\":null,\"lastCloneParent\":null,\"spelling\":{\"enabled\":false,\"languages\":[\"uk\",\"en\"]},\"backgroundFetch\":{\"enabled\":false,\"minutes\":4,\"remotes\":\"default\",\"available\":true}}"
+}

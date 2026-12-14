@@ -710,12 +710,13 @@ export function gitmodulesListArgs(): string[] {
 
 // Contract §12 "Review reads": the fallback sources after the worktree `.gitmodules`. Git `submodule.h` names them `GITMODULES_INDEX` and `GITMODULES_HEAD`.
 // Contract §7: `:.gitmodules` loads the index, so the index source is the stage-0 object ID.
+// Git `submodule-config.c` reads `.gitmodules` without `include.*`. A `--blob` read follows `include.path` without `--no-includes`.
 export function gitmodulesIndexArgs(oid: string, objectFormat: ObjectFormat): string[] {
-  return read("config", "--blob", treeItem(oid, objectFormat), "--null", "--list");
+  return read("config", "--blob", treeItem(oid, objectFormat), "--no-includes", "--null", "--list");
 }
 
 export function gitmodulesHeadArgs(): string[] {
-  return read("config", "--blob", "HEAD:.gitmodules", "--null", "--list");
+  return read("config", "--blob", "HEAD:.gitmodules", "--no-includes", "--null", "--list");
 }
 
 // Contract §12 "Review reads": the folder of the kept submodule Git directories. A linked worktree keeps its own folder. Git prints one absolute path.
@@ -859,7 +860,7 @@ export function submoduleTreeArgs(location: SubmoduleLocation, commit: string, o
 }
 
 export function submoduleGitmodulesBlobArgs(location: SubmoduleLocation, commit: string, objectFormat: ObjectFormat): string[] {
-  return submoduleRead(location, "config", "--blob", `${treeItem(commit, objectFormat)}:.gitmodules`, "--null", "--list");
+  return submoduleRead(location, "config", "--blob", `${treeItem(commit, objectFormat)}:.gitmodules`, "--no-includes", "--null", "--list");
 }
 
 // Contract §12 "Update protocol" step 5: the fallback fetch reads the rewritten remote URLs. `--` keeps the remote name literal.

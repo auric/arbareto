@@ -167,7 +167,7 @@ const REVIEW_READS: string[][] = [
   ["cat-file", "--batch-check"],
   ["rev-list", "-n", "1", "<oid>", "--not", "--all"],
   ["ls-tree", "-r", "-z", "--full-tree", "<oid>"],
-  ["config", "--blob", "<oid>:.gitmodules", "--null", "--list"],
+  ["config", "--blob", "<oid>:.gitmodules", "--no-includes", "--null", "--list"],
   // Feature 004 contract Δ12 "Branch marks": the 003 tracking format for the HEAD branch.
   ["for-each-ref", TRACKING_FORMAT, "<branch>"],
 ];

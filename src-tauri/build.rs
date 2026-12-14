@@ -94,6 +94,7 @@ const COMMANDS: &[&str] = &[
     "read_fixup_target",
     "read_bisect",
     "read_rebase_range",
+    "list_remotes",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

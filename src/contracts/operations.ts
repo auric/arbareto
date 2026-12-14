@@ -106,6 +106,8 @@ export const OPERATION_NAMES = [
   "readBisect",
   // Feature 023 contract Δ1.
   "readRebaseRange",
+  // Feature 022 contract Δ1.
+  "listRemotes",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];

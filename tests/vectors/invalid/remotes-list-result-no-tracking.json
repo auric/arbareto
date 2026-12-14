@@ -1,0 +1,5 @@
+{
+  "schema": "list-remotes-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"rows\":[{\"name\":\"a\",\"fetchUrls\":[{\"text\":\"https://example.invalid/a.git\",\"hasUserInfo\":false,\"helper\":null,\"scope\":\"local\"}],\"pushUrls\":[],\"trackingCount\":0,\"pushDefault\":[],\"editable\":true,\"renameBlocked\":null,\"token\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}],\"overBound\":null,\"rewriteRules\":0,\"pushDefaultMultiple\":[],\"legacyNames\":[]}"
+}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
@@ -36,8 +37,8 @@ use crate::schema::mutation_request::MutationRequest;
 use crate::schema::trust_reply::ConfirmRunReplyResult;
 use crate::schema::{self, reply, trust_request::TrustRequest};
 use crate::settings::{
-    self, Confirm, Damaged, Marker, Markers, SavedGit, Settings, Spelling, Started, StartedReply,
-    SwitchChoice, SyncSettings, Trust,
+    self, Confirm, Damaged, KeyFile, Marker, Markers, SavedGit, Settings, Spelling, Started,
+    StartedReply, SwitchChoice, SyncSettings, Trust,
 };
 use crate::spawn::{Input, SpawnRequest, spawn};
 use crate::update_check::{self, Step};
@@ -70,6 +71,53 @@ pub struct Stores {
     pub trust: Arc<Trust>,
     /// The `worktreeKey` of the last succeeded registration. `None` without an open workspace.
     pub current: Mutex<Option<String>>,
+    /// Lock order: `settings` first, then `key_moves`.
+    pub key_moves: Mutex<KeyMoves>,
+}
+
+/// The most `keyFiles` moves that the shell keeps. A pick that an older move can overlap refuses.
+const KEY_MOVES: usize = 256;
+
+/// The `keyFiles` moves of this shell run (022 contract Δ5): the count of all moves, and the last `KEY_MOVES` worktree keys and old remote names.
+#[derive(Default)]
+pub struct KeyMoves {
+    total: u64,
+    recent: VecDeque<(Vec<String>, String)>,
+}
+
+impl KeyMoves {
+    fn record(&mut self, keys: &[&str], remote: &str) {
+        if self.recent.len() == KEY_MOVES {
+            self.recent.pop_front();
+        }
+        let keys = keys.iter().map(|key| key.to_string()).collect();
+        self.recent.push_back((keys, remote.to_string()));
+        self.total += 1;
+    }
+
+    /// True when a move after `since` renamed or removed `remote` for `key`, or when the log no longer holds every move after `since`.
+    fn moved(&self, since: u64, key: &str, remote: &str) -> bool {
+        let count = self.total - since;
+        count > self.recent.len() as u64
+            || self
+                .recent
+                .iter()
+                .rev()
+                .take(count as usize)
+                .any(|(keys, moved)| moved == remote && keys.iter().any(|saved| saved == key))
+    }
+}
+
+/// Feature 022 contract Δ5 `keyFiles`. The move counts before the write: Git has already renamed or removed the remote.
+fn write_key_files(
+    stores: &Stores,
+    keys: &[&str],
+    remote: &str,
+    to: Option<&str>,
+) -> Option<usize> {
+    let mut saved = lock(&stores.settings);
+    lock(&stores.key_moves).record(keys, remote);
+    settings::save_key_files(&stores.settings_path, &mut saved, keys, remote, to)
 }
 
 /// The compiled Git service, its Job, and the frame routes of its pipes (contract §1 and §6).
@@ -219,6 +267,13 @@ impl Service {
                 .map(|stores| lock(&stores.settings).sync.clone())
                 .unwrap_or_default()
         }));
+        let me = Arc::downgrade(&service);
+        service
+            .requests
+            .set_key_files_write(Box::new(move |keys, remote, to| {
+                let me = me.upgrade()?;
+                write_key_files(me.stores.get()?, keys, remote, to)
+            }));
         service.requests.set_running(Arc::clone(&service.running));
         let me = Arc::downgrade(&service);
         service.requests.set_startup_git(Box::new(move |git| {
@@ -874,12 +929,23 @@ fn answer(
         "listRecentRepositories" | "removeRecentRepository"
     ) {
         // A picker shows without the settings lock, so no `remote` run waits for it. Only the changed fields go back.
-        let before = lock(&stores.settings).sync.clone();
+        let (before, since) = {
+            let settings = lock(&stores.settings);
+            (settings.sync.clone(), lock(&stores.key_moves).total)
+        };
         let mut after = before.clone();
         if !putty::settings_operation(&mut after, native, environment, operation, payload)? {
             return Ok(None);
         }
         let mut settings = lock(&stores.settings);
+        // 022 contract Δ5: a Rename or Remove of the picked remote ran during the pick, so the picked name is gone.
+        let text = |key: &str| payload[key].as_str().unwrap_or_default();
+        if operation == "chooseSyncPath"
+            && text("target") == "remoteKey"
+            && lock(&stores.key_moves).moved(since, text("worktreeKey"), text("remote"))
+        {
+            return Err("UNKNOWN_TARGET".into());
+        }
         if after != before {
             merge(&mut settings.sync, &before, after);
             let _ = settings::save(&stores.settings_path, &settings);
@@ -990,8 +1056,17 @@ fn merge(current: &mut SyncSettings, before: &SyncSettings, after: SyncSettings)
     if after.plink_path != before.plink_path {
         current.plink_path = after.plink_path;
     }
-    if after.remote_key_files != before.remote_key_files {
-        current.remote_key_files = after.remote_key_files;
+    // Only the changed entries go back. A `keyFiles` move during an open picker keeps its entries.
+    let same = |a: &KeyFile, b: &KeyFile| a.worktree_key == b.worktree_key && a.remote == b.remote;
+    for file in &before.remote_key_files {
+        if !after.remote_key_files.iter().any(|kept| same(kept, file)) {
+            current.remote_key_files.retain(|saved| !same(saved, file));
+        }
+    }
+    for file in after.remote_key_files {
+        if !before.remote_key_files.contains(&file) {
+            settings::set_key_file(current, file);
+        }
     }
     if after.default_clone_folder != before.default_clone_folder {
         current.default_clone_folder = after.default_clone_folder;
@@ -1544,6 +1619,153 @@ mod tests {
     const SECOND: &str = "0f0f0f0f-0000-4000-8000-0000000000e2";
     const THIRD: &str = "0f0f0f0f-0000-4000-8000-0000000000e3";
 
+    /// A key file picker that a `keyFiles` move overlaps: the move runs while the dialog is open.
+    struct MoveDuringPick<'a> {
+        fake: Fake,
+        stores: &'a Stores,
+        remote: &'a str,
+        to: Option<&'a str>,
+    }
+
+    impl Native for MoveDuringPick<'_> {
+        fn pick_executable(&self) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_executable()
+        }
+        fn pick_folder(&self) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_folder()
+        }
+        fn pick_parent_folder(&self) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_parent_folder()
+        }
+        fn pick_titled_folder(&self, title: &str) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_titled_folder(title)
+        }
+        fn pick_file(&self, kind: dialogs::FileKind) -> Result<Option<PathBuf>, &'static str> {
+            let key = "k".repeat(64);
+            assert!(write_key_files(self.stores, &[key.as_str()], self.remote, self.to).is_some());
+            self.fake.pick_file(kind)
+        }
+        fn pick_save_file(&self, name: &str) -> Result<Option<PathBuf>, &'static str> {
+            self.fake.pick_save_file(name)
+        }
+        fn confirm(&self, confirmation: &dialogs::Confirmation) -> Option<i32> {
+            self.fake.confirm(confirmation)
+        }
+        fn search_path(&self) -> Option<PathBuf> {
+            self.fake.search_path()
+        }
+        fn program_files(&self) -> Option<PathBuf> {
+            self.fake.program_files()
+        }
+    }
+
+    #[test]
+    fn a_key_file_pick_refuses_when_its_remote_is_renamed_or_removed_during_the_pick() {
+        let fixture = Fixture::new();
+        let stores = Stores {
+            settings_path: fixture.path("settings.json"),
+            settings: Mutex::new(Settings::default()),
+            markers: Arc::new(Markers::open(&fixture.path("recovery"))),
+            trust: Arc::new(Trust::open(&fixture.path("trust"))),
+            current: Mutex::new(None),
+            key_moves: Mutex::default(),
+        };
+        let key = "k".repeat(64);
+        let pick = |remote: &str, moved: &str, to: Option<&str>| {
+            let native = MoveDuringPick {
+                fake: Fake {
+                    file: Some(PathBuf::from(r"C:\keys\new.ppk")),
+                    ..Fake::default()
+                },
+                stores: &stores,
+                remote: moved,
+                to,
+            };
+            let payload = json!({ "target": "remoteKey", "worktreeKey": key, "remote": remote });
+            answer(&stores, &native, &[], "chooseSyncPath", &payload)
+        };
+        let saved = |stores: &Stores| lock(&stores.settings).sync.remote_key_files.clone();
+        // A Rename of `origin` to `upstream` during the pick: the pick writes no entry under the old name.
+        assert!(matches!(
+            pick("origin", "origin", Some("upstream")),
+            Err(Ended::Rejected("UNKNOWN_TARGET"))
+        ));
+        assert_eq!(saved(&stores), Vec::<KeyFile>::new());
+        // A Remove of `origin` during the pick refuses the same way.
+        assert!(matches!(
+            pick("origin", "origin", None),
+            Err(Ended::Rejected("UNKNOWN_TARGET"))
+        ));
+        // A move of another remote leaves the pick of `fork` in place.
+        assert!(pick("fork", "origin", Some("upstream")).is_ok());
+        assert_eq!(
+            saved(&stores)
+                .iter()
+                .map(|file| file.remote.as_str())
+                .collect::<Vec<_>>(),
+            ["fork"]
+        );
+    }
+
+    #[test]
+    fn key_moves_cover_each_move_after_the_snapshot_and_refuse_past_the_bound() {
+        let mut moves = KeyMoves::default();
+        moves.record(&["a"], "origin");
+        assert!(!moves.moved(1, "a", "origin"));
+        assert!(moves.moved(0, "a", "origin"));
+        assert!(!moves.moved(0, "b", "origin"));
+        for _ in 0..KEY_MOVES {
+            moves.record(&["b"], "fork");
+        }
+        // The log lost the `origin` move, so a pick from before it cannot be checked.
+        assert!(moves.moved(0, "c", "other"));
+        assert!(!moves.moved(1, "c", "other"));
+    }
+
+    #[test]
+    fn merge_keeps_a_key_file_move_during_an_open_picker() {
+        let file = |remote: &str, path: &str| KeyFile {
+            worktree_key: "k".repeat(64),
+            remote: remote.to_string(),
+            path: PathBuf::from(path),
+        };
+        let mut current = SyncSettings {
+            remote_key_files: vec![file("origin", "a.ppk"), file("fork", "b.ppk")],
+            ..SyncSettings::default()
+        };
+        // The picker of `fork` opens on this copy.
+        let before = current.clone();
+        let mut after = before.clone();
+        assert!(settings::set_key_file(&mut after, file("fork", "c.ppk")));
+        // A rename of `origin` to `upstream` moves its entry while the picker is open.
+        let worktree_key = "k".repeat(64);
+        assert_eq!(
+            settings::move_key_files(
+                &mut current,
+                &[worktree_key.as_str()],
+                "origin",
+                Some("upstream")
+            ),
+            1
+        );
+        merge(&mut current, &before, after);
+        assert_eq!(
+            current.remote_key_files,
+            vec![file("upstream", "a.ppk"), file("fork", "c.ppk")]
+        );
+        // A stale clear of `fork` removes only `fork`.
+        let before = SyncSettings {
+            remote_key_files: vec![file("origin", "a.ppk"), file("fork", "c.ppk")],
+            ..SyncSettings::default()
+        };
+        let mut after = before.clone();
+        after
+            .remote_key_files
+            .retain(|saved| saved.remote != "fork");
+        merge(&mut current, &before, after);
+        assert_eq!(current.remote_key_files, vec![file("upstream", "a.ppk")]);
+    }
+
     /// The frames that the process requests of a test shell send.
     type Sent = Arc<(Mutex<Vec<Value>>, std::sync::Condvar)>;
 
@@ -1598,6 +1820,7 @@ mod tests {
                     markers: Arc::new(Markers::open(&fixture.path("recovery"))),
                     trust: Arc::new(Trust::open(&fixture.path("trust"))),
                     current: Mutex::new(None),
+                    key_moves: Mutex::default(),
                 },
                 contexts,
                 requests,

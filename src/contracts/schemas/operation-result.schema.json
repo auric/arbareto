@@ -94,7 +94,8 @@
         "readCommitTemplate",
         "readFixupTarget",
         "readBisect",
-        "readRebaseRange"
+        "readRebaseRange",
+        "listRemotes"
       ]
     },
     "state": {

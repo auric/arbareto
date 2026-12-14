@@ -534,6 +534,8 @@ export async function observeSync(ctx: SyncContext, payload: ReviewPayload, list
   if (payload.action === "abort" || payload.action === "continue" || payload.action === "skip") return observeConflictAction(ctx, payload.action, state, bound);
   if (payload.action === "pull" || payload.action === "integrate") return observePull(ctx, payload, { head, state, remotes: remotes.value, entries, branch }, bound);
   if (payload.action === "delete-remote-branch") return observeRemoteDelete(ctx, payload, { head, state, remotes: remotes.value, entries }, bound);
+  // Feature 022 contract Δ3 `prune-check`: a remote that `git remote` names. The check runs in any operation state, as a fetch does.
+  if (payload.action === "prune-check") return remotes.value.includes(payload.remote) ? bound({ remotes: [payload.remote], destination: null, lease: null }) : unavailable("remote-missing");
 
   if (head.state === "unborn") return unavailable("unborn");
   if (head.state === "detached" || branch === null) return unavailable("detached");

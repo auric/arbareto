@@ -16,7 +16,8 @@
             "abort",
             "continue",
             "skip",
-            "delete-remote-branch"
+            "delete-remote-branch",
+            "prune-check"
           ]
         },
         "plan": {

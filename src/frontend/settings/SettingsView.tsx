@@ -19,15 +19,18 @@ import { TEXTS, type Scope } from "./git/texts";
 import type { SpellingStore } from "../spelling/store";
 import { CloneFolderSettings, KeyFileSettings, SshClientSettings, syncSettingsOf, type Change, type KeyProposal, type SettingsBridge, type SyncSettings } from "./SettingsDialog";
 import { SpellingPage, type SpellingBridge } from "./SpellingPage";
+import { RemotesPage, type RemotesBridge, type RemotesPageProps } from "./RemotesPage";
+import type { RemoteStart } from "./remote-texts";
 
 // Feature 004 plan.md D15 "Views", "Settings", and the F6 order, O-7. Spec FR-058 to FR-068. Contract Δ3 `readGitSettings`, `config-save`, `setSwitchChoice`, Δ14.
 // Feature 006 plan.md D15: "Spelling" follows "Branch switch".
 
 const APP_PAGES = ["SSH", "Clone", "Branch switch", "Spelling"];
-const PAGES = [...GIT_PAGES.map((p) => p.name), ...APP_PAGES];
+// Feature 022 plan.md D2: "Remotes" follows the Git pages.
+const PAGES = [...GIT_PAGES.map((p) => p.name), "Remotes", ...APP_PAGES];
 
 export type SettingsViewProps = {
-  bridge: SettingsBridge & GitBridge & SpellingBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
+  bridge: SettingsBridge & GitBridge & SpellingBridge & RemotesBridge & Pick<ReturnType<typeof createBridge>, "setDefaultPullAction" | "setSwitchChoice">;
   /** The open repository and its generation, or null. Without it, the Git pages need an open repository (plan D15). */
   target: { repositoryId: string; repositoryGeneration: number } | null;
   /** The distro of a WSL workspace (`location.distro`), else null. The editor and tool presets are Windows commands (004 plan D15). On WSL, Global follows Git's `--global` rule (006 plan D13). */
@@ -44,6 +47,14 @@ export type SettingsViewProps = {
   onSettings?(response: BridgeResponse): void;
   /** The page to open on, such as "Editor and tools" (spec FR-093). Without it, the view opens on its D15 first page. */
   page?: string;
+  /** Feature 022 plan.md D16: the References sidebar item that the page "Remotes" starts. */
+  remoteStart?: RemoteStart | null;
+  onRemoteStarted?(): void;
+  /** A new value mounts the page "Remotes" again, so that it takes `remoteStart`. No other page mounts again. */
+  remoteRound?: number;
+  /** A new value shows `page` and clears the find query. */
+  pageRequest?: number;
+  onRemotesRead?: RemotesPageProps["onRemotesRead"];
   /** Returns to the earlier view without a write (FR-068). */
   onClose(): void;
 };
@@ -75,11 +86,17 @@ function AppChoice<T extends string>({ slot, heading, note, options, value, onCh
 }
 
 /** The Settings view, a full view inside the main window (FR-068). It holds the Git configuration pages and the app pages. */
-export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, onClose }: SettingsViewProps) {
+export function SettingsView({ bridge, target, wslDistro, spelling, repository, operationRunning, onOperation, onEnded, onSettings, page: initialPage, remoteStart, onRemoteStarted, remoteRound, pageRequest, onRemotesRead, onClose }: SettingsViewProps) {
   const heading = useId();
   const [page, setPage] = useState(initialPage ?? (target === null ? "SSH" : "User"));
   const [scope, setScope] = useState<Scope>("local");
   const [query, setQuery] = useState("");
+  const [request, setRequest] = useState(pageRequest);
+  if (request !== pageRequest) {
+    setRequest(pageRequest);
+    if (initialPage !== undefined) setPage(initialPage);
+    setQuery("");
+  }
   const git = useGitSettings({ bridge, target, operationRunning, onOperation, onEnded });
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [failure, setFailure] = useState<ReactNode>(null);
@@ -110,7 +127,7 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
     };
   }, []);
 
-  const change: Change = async (send) => {
+  const change: Change = async (send, refusals) => {
     if (busy.current) return null;
     busy.current = true;
     try {
@@ -118,7 +135,8 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
       if (response.state === "canceled") return null;
       const next = syncSettingsOf(response);
       if (next === null) {
-        setFailure(puttyUnavailableText(response) ?? (response.state === "succeeded" ? unknownFormText("The setting change") : `${TEXTS.appFailed}${response.code ?? response.state}.`));
+        const refusal = response.state === "rejected" && response.code !== undefined ? refusals?.[response.code] : undefined;
+        setFailure(puttyUnavailableText(response) ?? refusal ?? (response.state === "succeeded" ? unknownFormText("The setting change") : `${TEXTS.appFailed}${response.code ?? response.state}.`));
         return null;
       }
       setFailure(null);
@@ -161,6 +179,23 @@ export function SettingsView({ bridge, target, wslDistro, spelling, repository, 
         />
       ));
     if (name === "Spelling") return app(() => <SpellingPage bridge={bridge} store={spelling} change={change} />);
+    if (name === "Remotes")
+      return (
+        <RemotesPage
+          key={remoteRound}
+          bridge={bridge}
+          target={target}
+          keyFiles={wslDistro === null && read.state === "loaded" ? read.value.remoteKeyFiles : null}
+          worktreeKey={repository?.worktreeKey ?? null}
+          operationRunning={operationRunning}
+          onOperation={onOperation}
+          onEnded={onEnded}
+          onKeyFile={() => setPage("SSH")}
+          start={remoteStart}
+          onStarted={onRemoteStarted}
+          onRemotesRead={onRemotesRead}
+        />
+      );
     if (name === "Pull and push")
       return (
         <>

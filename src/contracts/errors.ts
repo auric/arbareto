@@ -170,6 +170,26 @@ export const FILE_TOOL_REASONS = [
 ] as const;
 export type FileToolReason = (typeof FILE_TOOL_REASONS)[number];
 
+// Feature 022 data-model §5: the reasons of `remote-change`, `prune-check`, and `remote-prune`. `stale-remote` and `prune-stale` are STALE_REVIEW reasons.
+export const REMOTE_REASONS = [
+  "remote-missing",
+  "remote-exists",
+  "remote-name-overlap",
+  "invalid-remote-name",
+  "invalid-url",
+  "credentials-in-url",
+  "multiple-values",
+  "custom-fetch-refspec",
+  "remote-outside-repository-config",
+  "legacy-remote",
+  "prune-outside-remote-tracking",
+  "prune-too-many",
+] as const;
+export type RemoteReason = (typeof REMOTE_REASONS)[number];
+// Feature 022 `editable.source` of `remote-outside-repository-config` (022 plan.md "Texts approved with text pack 3"). `include`: the origin file is not a file of its scope itself. `other`: the command or unknown scope.
+export const REMOTE_SOURCES = ["global", "system", "worktree", "include", "other"] as const;
+export type RemoteSource = (typeof REMOTE_SOURCES)[number];
+
 // Feature 004 contract Δ9: the reasons of the new codes.
 export const WORKBENCH_UNAVAILABLE_REASONS = [
   "detached",
@@ -266,6 +286,8 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "merges-rules",
   "published-unconfirmed",
   "nothing-to-change",
+  // Feature 022 data-model §5.
+  ...REMOTE_REASONS,
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -279,7 +301,8 @@ export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-in
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
 // Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`. Feature 024 contract Δ5 adds `bisect-changed`.
 // Feature 023 contract Δ9 adds `range-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "bisect-changed", "range-changed"] as const;
+// Feature 022 data-model §5 adds `stale-remote` and `prune-stale`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "bisect-changed", "range-changed", "stale-remote", "prune-stale"] as const;
 
 // Feature 024 data-model §2: the session shapes that Arbareto does not continue.
 export const BISECT_SHAPE_REASONS = ["custom-terms", "path-filter", "first-parent", "no-checkout", "reset-when-found"] as const;

@@ -57,6 +57,7 @@ import {
   ReadCommitTemplateResult,
   ReadFixupTargetResult,
   ReadRebaseRangeResult,
+  ListRemotesResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -151,6 +152,8 @@ export const EXPORTED = {
   // Feature 020 contract Δ3: one entry of `result.changed` of a `commit` response.
   "commit-changed-result": ChangedResult,
   "read-rebase-range-result": ReadRebaseRangeResult,
+  // Feature 022 contract Δ3.
+  "list-remotes-result": ListRemotesResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

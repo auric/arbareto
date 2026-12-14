@@ -149,6 +149,10 @@ pub enum Mutation {
     SubmoduleInit,
     SubmoduleRemove,
     SubmoduleLeftovers,
+    // Feature 022 contract Δ1.
+    PruneCheck,
+    ChangeRemote,
+    PruneBranches,
 }
 
 impl Mutation {
@@ -183,6 +187,7 @@ impl Mutation {
                 A::Continue => Mutation::Continue,
                 A::Skip => Mutation::Skip,
                 A::DeleteRemoteBranch => Mutation::DeleteRemoteBranch,
+                A::PruneCheck => Mutation::PruneCheck,
                 _ => return None,
             },
             (StartedKind::Workbench, None, Some(action)) => match action {
@@ -225,6 +230,8 @@ impl Mutation {
                 A::SubmoduleInit => Mutation::SubmoduleInit,
                 A::SubmoduleRemove => Mutation::SubmoduleRemove,
                 A::SubmoduleLeftovers => Mutation::SubmoduleLeftovers,
+                A::RemoteChange => Mutation::ChangeRemote,
+                A::RemotePrune => Mutation::PruneBranches,
                 _ => return None,
             },
             _ => return None,
@@ -247,7 +254,8 @@ impl Mutation {
             | M::Abort
             | M::Continue
             | M::Skip
-            | M::DeleteRemoteBranch => StartedKind::Sync,
+            | M::DeleteRemoteBranch
+            | M::PruneCheck => StartedKind::Sync,
             M::Switch
             | M::CreateBranch
             | M::RenameBranch
@@ -286,7 +294,9 @@ impl Mutation {
             | M::SubmoduleSync
             | M::SubmoduleInit
             | M::SubmoduleRemove
-            | M::SubmoduleLeftovers => StartedKind::Workbench,
+            | M::SubmoduleLeftovers
+            | M::ChangeRemote
+            | M::PruneBranches => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -354,6 +364,9 @@ impl Mutation {
             Mutation::SubmoduleInit => "Initialize submodule",
             Mutation::SubmoduleRemove => "Remove submodule",
             Mutation::SubmoduleLeftovers => "Remove leftovers",
+            Mutation::PruneCheck => "Prune",
+            Mutation::ChangeRemote => "Change remote",
+            Mutation::PruneBranches => "Prune branches",
         }
     }
 }
@@ -854,6 +867,8 @@ mod tests {
                 Some(A::DeleteRemoteBranch),
                 "Delete remote branch",
             ),
+            // Feature 022 contract Δ1.
+            (StartedKind::Sync, None, Some(A::PruneCheck), "Prune"),
         ] {
             let mutation = Mutation::of(kind, direction, action).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
@@ -939,6 +954,9 @@ mod tests {
             (A::SubmoduleInit, "Initialize submodule"),
             (A::SubmoduleRemove, "Remove submodule"),
             (A::SubmoduleLeftovers, "Remove leftovers"),
+            // Feature 022 contract Δ1.
+            (A::RemoteChange, "Change remote"),
+            (A::RemotePrune, "Prune branches"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))
@@ -991,6 +1009,10 @@ mod tests {
             (StartedKind::Sync, None, Some(A::Mergetool)),
             // Feature 011 plan.md D9.
             (StartedKind::Workbench, None, Some(A::DeleteRemoteBranch)),
+            // Feature 022 contract Δ1.
+            (StartedKind::Workbench, None, Some(A::PruneCheck)),
+            (StartedKind::Sync, None, Some(A::RemoteChange)),
+            (StartedKind::Sync, None, Some(A::RemotePrune)),
             (StartedKind::ApplyFiles, None, None),
             (StartedKind::ApplyFiles, Some(Resolve), None),
             (StartedKind::ApplyFiles, Some(Stage), Some(A::Switch)),

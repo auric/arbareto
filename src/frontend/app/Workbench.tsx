@@ -65,6 +65,7 @@ import {
 } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
 import { ReferencesSidebar, type ReferencesSidebarProps } from "../refs/ReferencesSidebar";
+import type { RemoteAction } from "../settings/remote-texts";
 import { createHistoryView, createInspection, refsChanged, type HistoryBridge, type HistoryView as HistoryStore } from "../state/history-view";
 import { createCommitTree } from "../state/commit-tree";
 import { browserClock, createRequests, isRegistration, wslDistro, type Clock, type RequestBridge, type Requests, type RequestState } from "../state/requests";
@@ -155,6 +156,7 @@ export type WorkbenchBridge = RequestBridge &
     | "reviewSync"
     | "sync"
     | "readSyncSettings"
+    | "listRemotes"
     | "readDictionary"
     | "listDictionaries"
     | "downloadDictionary"
@@ -996,7 +998,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       requests.readsSettled,
     );
     const store = createWorkbench({
-      bridge: { readBranches: (target, onProgress) => bridge.readBranches(target, onProgress) },
+      bridge: { readBranches: (target, onProgress) => bridge.readBranches(target, onProgress), listRemotes: (target, onProgress) => bridge.listRemotes(target, onProgress) },
       target: requests.target,
       mutationEnded: requests.mutationEnded,
       refreshHistory: () => void view!.refresh(),
@@ -1088,6 +1090,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const view: View = useSyncExternalStore(store.subscribe, () => store.view(viewKey), () => store.view(viewKey));
   const commitState = useSyncExternalStore(store.subscribe, () => store.commitView(viewKey), () => store.commitView(viewKey));
   const parents = useSyncExternalStore(store.subscribe, () => store.getState().parents, () => store.getState().parents);
+  const remotes = useSyncExternalStore(store.subscribe, () => store.getState().remotes, () => store.getState().remotes);
+  const remoteStart = useSyncExternalStore(store.subscribe, () => store.settingsStart(viewKey), () => store.settingsStart(viewKey));
+  const settingsRequest = useSyncExternalStore(store.subscribe, () => store.settingsRequest(viewKey), () => store.settingsRequest(viewKey));
   const ignoreState = useSyncExternalStore(ignore.subscribe, ignore.getState, ignore.getState);
   // Feature 005 plan.md D19 and contract Δ3 `readSubmoduleWork`: a committed snapshot object is a complete `readWorkspace` result.
   const readWork = useLatest((t: { repositoryId: string; repositoryGeneration: number; snapshotId: string }, page: number = 0) => bridge.readSubmoduleWork({ repositoryId: t.repositoryId, repositoryGeneration: t.repositoryGeneration }, { snapshotId: t.snapshotId, page }));
@@ -1351,11 +1356,17 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const refresh = useLatest(() => {
     submoduleUpdate.refreshed();
     requests.refresh();
+    store.readRemotes();
   });
   const selectCommit = useLatest((oid: string) => historyView.selectOid(oid));
   const showBranchHistory = useLatest(() => void historyView.setScope("current"));
   const trustReads = useLatest(() => void approveTrust("read"));
   const referencesElement = useLatest(() => referencesSection.current);
+  // Feature 022 FR-025, plan.md D16: a sidebar item opens the Settings page "Remotes". An item of one remote also gives the page its start.
+  const onRemoteAction = useLatest((action: RemoteAction, remote: string | null) => {
+    setMainPanel(null);
+    store.setView(viewKey, "settings", remote === null ? { page: "Remotes" } : { page: "Remotes", start: { action, remote } });
+  });
   const onBranchAction = useLatest((...[entry, action, anchor, byKey]: Parameters<NonNullable<ReferencesSidebarProps["onBranchAction"]>>) => branches.onRef(entry.kind as "branch" | "remote", entry.name, action, anchor, byKey));
 
   const statusStop = operation !== null || starting !== null;
@@ -1468,6 +1479,11 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   useEffect(() => {
     if (refsDigest !== null) readTracking();
   }, [repositoryId, refsDigest, upstreams]);
+  // Feature 022 plan.md D14: the sidebar remotes read follows the first refs list and each list with other remote-tracking ref names.
+  const remoteNames = useMemo(() => (state.refs === null ? null : JSON.stringify(state.refs.refs.flatMap((r) => (r.kind === "remote" ? [r.name] : [])))), [state.refs]);
+  useEffect(() => {
+    if (remoteNames !== null) store.readRemotes();
+  }, [repositoryId, remoteNames]);
   useEffect(() => {
     if (repositoryId === null) return;
     const onFocus = () => readTracking();
@@ -1928,6 +1944,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const running = operation !== null && operation.response === null;
   // Feature 013 plan.md D7: other Git actions and the repository switch wait during a save, also during a save without the status operation. The status bar and Cancel stay on `running`.
   const waiting = running || detachedSaves > 0;
+  // 005 SC-009: the sidebar reads the busy state through a getter, so a run does not render it.
+  const operationRunning = useLatest(() => waiting);
   const loading = workspace === null || state.entries.length < workspace.entryCount;
   // Spec FR-103 and SC-017: the dock names the conflicted count only in the states of the conflict row, and only from a complete read. Feature 010 plan.md D6 adds a cherry-pick and a revert.
   const conflictCount = loading || !IN_APP_STATES.includes(workspace.operationState) ? 0 : conflicted;
@@ -2675,6 +2693,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         tracking={labels}
         onBranchAction={onBranchAction}
         branches={branches.entries}
+        remotes={remotes !== null && remotes.repositoryId === repositoryId ? remotes.view : null}
+        operationRunning={operationRunning}
+        onRemoteAction={onRemoteAction}
         after={SIDEBAR_AFTER}
       />
     </SidebarAfter>
@@ -3034,9 +3055,17 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 repository={worktreeKey === null ? null : { worktreeKey, proposals: keyProposals(trust?.report) }}
                 operationRunning={waiting}
                 onOperation={setOperation}
-                onEnded={(response) => store.ended("runWorkbench", response)}
+                onEnded={(response) => {
+                  store.ended("runWorkbench", response);
+                  store.readRemotes();
+                }}
                 onSettings={(response) => setSyncSettings(settingsOf(response))}
                 page={store.settingsPage(viewKey)}
+                remoteStart={remoteStart}
+                onRemoteStarted={() => store.clearSettingsStart(viewKey)}
+                remoteRound={store.settingsRound(viewKey)}
+                pageRequest={settingsRequest}
+                onRemotesRead={store.acceptRemotes}
                 onClose={() => store.closeSettings(viewKey)}
               />
             </Suspense>

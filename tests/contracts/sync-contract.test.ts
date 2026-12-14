@@ -719,8 +719,8 @@ describe("contract Δ6 private requests", () => {
   test("a started frame of kind sync carries its action and no direction, and only applyFile carries resolve", () => {
     const started = { type: "started", callId: id(), operationId: id(), repositoryId: id(), worktreeRoot: REPO, commonDirectory: `${REPO}${isWindows ? "\\" : "/"}.git` };
     for (const action of C.SYNC_ACTIONS ?? []) expect(ok(channel.MutationRequest, { ...started, kind: "sync", action })).toBe(true);
-    // Feature 011 contract Δ1 adds delete-remote-branch.
-    expect([...(C.SYNC_ACTIONS ?? [])]).toEqual(["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch"]);
+    // Feature 011 contract Δ1 adds delete-remote-branch. Feature 022 contract Δ1 adds prune-check.
+    expect([...(C.SYNC_ACTIONS ?? [])]).toEqual(["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch", "prune-check"]);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync" })).toBe(false);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync", action: "prune" })).toBe(false);
     expect(ok(channel.MutationRequest, { ...started, kind: "sync", action: "push", direction: "stage" })).toBe(false);

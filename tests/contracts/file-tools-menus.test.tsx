@@ -25,7 +25,9 @@ const { mountHistory, row, files, key, clickWith, menu, menuItems, historyBody, 
 const workbench = await import("../../src/frontend/app/Workbench");
 const { openFiles, shownDiff, diffBody } = await import("./revert-fake");
 const { entry } = await import("./commit-fake");
-const { unmountAll, mountWorkbench, click: clickFake } = await import("./sync-fake");
+const { unmountAll, mountWorkbench, click: clickFake, createWorld, refList, menuItem: syncMenuItem } = await import("./sync-fake");
+const { view: remotesView, remote: remoteRow } = await import("./remotes-fake");
+const { RUNNING_REASON } = await import("../../src/frontend/components/running-tooltip");
 const { menuWorld, A, B, C } = await import("./commit-menu-fake");
 const { fixtureId } = await import("./bridge-contract");
 
@@ -552,6 +554,34 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
     expect(await switcherDisabled()).toBeNull();
     await rightClick(row("c.txt"));
     expect(item("Stop tracking").querySelector('[data-slot="menu-reason"]')).toBeNull();
+  });
+
+  // Feature 022 plan.md D16: the remote node menu takes its busy reason from the Workbench getter. Plan D7 makes a save without Cancel a running state.
+  test("a save without Cancel keeps the 022 remote node items unavailable after the other operation ends, until its own response (plan D7, 022 plan.md D16)", async () => {
+    const m = await mounted();
+    await m.answer(m.pending("readRefs"), succeeded(refList(createWorld())));
+    await m.answer(m.pending("listRemotes"), succeeded(remotesView([remoteRow("origin")])));
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await clickWith(toggle);
+    const tree = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const group = tree().find((i) => (i.getAttribute("aria-label") ?? "").startsWith("Remotes,"))!;
+    if (group.getAttribute("aria-expanded") !== "true") await clickWith(group);
+    const node = () => tree().find((i) => (i.getAttribute("aria-label") ?? "").startsWith("origin, folder,"))!;
+    const reasons = async () => {
+      await key(node(), "F10", { shiftKey: true });
+      const shown = ["Manage remotes…", "Prune…", "Rename…", "Remove…"].map((label) => {
+        const found = syncMenuItem(label);
+        return found.getAttribute("aria-disabled") === "true" ? document.getElementById(found.getAttribute("aria-describedby") ?? "")?.textContent : null;
+      });
+      await key(menu()!, "Escape");
+      return shown;
+    };
+    expect(await reasons()).toEqual([null, RUNNING_REASON, RUNNING_REASON, RUNNING_REASON]);
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(await reasons()).toEqual([null, null, null, null]);
   });
 
   test("an exists result of a save without Cancel leaves the other operation and its outcome in the status bar; the pane status gets the text", async () => {

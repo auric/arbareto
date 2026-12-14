@@ -257,3 +257,12 @@ export const REBASE_RANGE_BYTES = 4 * MIB;
 export const REBASE_PLAN_BYTES = 8 * MIB;
 // `head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, the marker, and the program `result`.
 export const REBASE_STATE_LINE_BYTES = KIB;
+// Feature 022 plan.md D6 "Bounds". The 001 to 015 bounds above stay in force.
+// Remotes of one `listRemotes` view. Above it, the view gives the count and no rows.
+export const MAX_REMOTES = 256;
+// Candidates of one prune check. Above it, the check refuses with `prune-too-many`.
+export const PRUNE_CANDIDATES = 5_000;
+// UTF-8 bytes of a URL in `remote-change`.
+export const REMOTE_URL_BYTES = 8 * KIB;
+// UTF-8 bytes of a remote name in `remote-change`.
+export const REMOTE_NAME_BYTES = 255;

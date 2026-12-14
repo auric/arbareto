@@ -128,6 +128,8 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   // Feature 024 contract Δ2.
   readBisect: (b) => b.readBisect(gen()),
   readRebaseRange: (b) => b.readRebaseRange(gen(), { base: "0123456789abcdef0123456789abcdef01234567" }),
+  // Feature 022 contract Δ3.
+  listRemotes: (b) => b.listRemotes(gen()),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.

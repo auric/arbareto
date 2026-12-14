@@ -50,7 +50,7 @@ const b64 = (text: string) => Buffer.from(text).toString("base64");
 
 const NEW_RENDERER = ["readBranches", "readWorktrees", "readGitSettings", "reviewWorkbench", "runWorkbench", "applyFiles", "openWorktree", "revealPath"];
 const NEW_SHELL = ["setSwitchChoice", "chooseWorktreeFolder"];
-// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking. Feature 015 T022 adds the stash actions. Feature 025 contract Δ1 adds the submodule actions.
+// Feature 005 T057 removes the action `ignore` and its markers `ignore-gitignore` and `ignore-exclude`. Feature 008 T006 adds the revert actions. Feature 010 T003 adds the commit actions. Feature 012 T006 adds the History revert actions, and T056 the forward actions. Feature 013 T015 adds rename-file and stop-tracking. Feature 015 T022 adds the stash actions. Feature 025 contract Δ1 adds the submodule actions. Feature 022 T005 adds the remote actions.
 const WORKBENCH_ACTIONS = [
   "switch",
   "create-branch",
@@ -98,6 +98,8 @@ const WORKBENCH_ACTIONS = [
   "submodule-leftovers",
   // Feature 023 contract Δ3.
   "interactive-rebase",
+  "remote-change",
+  "remote-prune",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -149,6 +151,9 @@ const STARTED_ACTIONS = [
   "submodule-leftovers",
   // Feature 023 contract Δ3.
   "interactive-rebase",
+  // Feature 022 contract Δ1.
+  "remote-change",
+  "remote-prune",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -336,6 +341,19 @@ describe("contract Δ9 codes", () => {
       "merges-rules",
       "published-unconfirmed",
       "nothing-to-change",
+      // Feature 022 data-model §5.
+      "remote-missing",
+      "remote-exists",
+      "remote-name-overlap",
+      "invalid-remote-name",
+      "invalid-url",
+      "credentials-in-url",
+      "multiple-values",
+      "custom-fetch-refspec",
+      "remote-outside-repository-config",
+      "legacy-remote",
+      "prune-outside-remote-tracking",
+      "prune-too-many",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -501,6 +519,10 @@ describe("contract Δ3 payloads", () => {
     { action: "submodule-remove", path: "lib" },
     { action: "submodule-leftovers", addReviewToken: id() },
     { action: "interactive-rebase", base: OID, digest: DIGEST, rows: [{ oid: OID, action: "pick" }], messages: [], rebaseMerges: false, confirmPublished: false },
+    // Feature 022 contract Δ3.
+    { action: "remote-change", change: { kind: "add", name: "upstream", url: "https://git.example.invalid/r.git" } },
+    { action: "remote-change", remote: "origin", token: DIGEST, change: { kind: "set-url", url: "https://git.example.invalid/r.git" } },
+    { action: "remote-prune", planId: id(), count: 2 },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

@@ -70,7 +70,7 @@ async function identities(ctx: ObserveContext, context: ProcessContext, paths: r
   return { value: found };
 }
 
-async function locate(ctx: ObserveContext, records: readonly WorktreeRecord[]): Promise<Fact<Located[]>> {
+export async function locate(ctx: ObserveContext, records: readonly WorktreeRecord[]): Promise<Fact<Located[]>> {
   const paths = records.map((r) => identityPath(ctx, r));
   if (paths.some((p) => p === null)) return { code: "UNSUPPORTED_REPOSITORY" };
   return identities(ctx, contextOf(ctx.workspace), paths as string[]);

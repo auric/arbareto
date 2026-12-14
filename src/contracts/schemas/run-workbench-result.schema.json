@@ -2957,6 +2957,761 @@
       "properties": {
         "action": {
           "type": "string",
+          "const": "remote-change"
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  },
+                  "fetchUrls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        "hasUserInfo": {
+                          "type": "boolean"
+                        },
+                        "helper": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "^[^\\u0000]*$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "system",
+                            "global",
+                            "local",
+                            "worktree",
+                            "command",
+                            "submodule",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "hasUserInfo",
+                        "helper",
+                        "scope"
+                      ],
+                      "additionalProperties": false,
+                      "title": "RemoteUrlEntry"
+                    }
+                  },
+                  "pushUrls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        "hasUserInfo": {
+                          "type": "boolean"
+                        },
+                        "helper": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "^[^\\u0000]*$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "system",
+                            "global",
+                            "local",
+                            "worktree",
+                            "command",
+                            "submodule",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "hasUserInfo",
+                        "helper",
+                        "scope"
+                      ],
+                      "additionalProperties": false,
+                      "title": "RemoteUrlEntry"
+                    }
+                  },
+                  "trackingCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "tracking": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "prefix": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          }
+                        },
+                        "required": [
+                          "prefix"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingPrefix"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "refused": {
+                            "type": "string",
+                            "enum": [
+                              "custom-destination",
+                              "shared-destination"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "refused"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingRefused"
+                      }
+                    ]
+                  },
+                  "pushDefault": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "system",
+                            "global",
+                            "local",
+                            "worktree",
+                            "command",
+                            "submodule",
+                            "unknown"
+                          ]
+                        },
+                        "effective": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "scope",
+                        "effective"
+                      ],
+                      "additionalProperties": false,
+                      "title": "RemotePushDefault"
+                    }
+                  },
+                  "editable": {
+                    "anyOf": [
+                      {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "const": "remote-outside-repository-config"
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "global",
+                              "system",
+                              "worktree",
+                              "include",
+                              "other"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "source"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteReadOnly"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "const": "legacy-remote"
+                          }
+                        },
+                        "required": [
+                          "reason"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteLegacy"
+                      }
+                    ]
+                  },
+                  "renameBlocked": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "custom-fetch-refspec"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "fetchUrls",
+                  "pushUrls",
+                  "trackingCount",
+                  "tracking",
+                  "pushDefault",
+                  "editable",
+                  "renameBlocked",
+                  "token"
+                ],
+                "additionalProperties": false,
+                "title": "RemoteRow"
+              }
+            },
+            "overBound": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "count"
+                  ],
+                  "additionalProperties": false,
+                  "title": "RemotesOverBound"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rewriteRules": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pushDefaultMultiple": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\u0000]*$"
+              }
+            },
+            "legacyNames": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "rows",
+            "overBound",
+            "rewriteRules",
+            "pushDefaultMultiple",
+            "legacyNames"
+          ],
+          "additionalProperties": false,
+          "title": "RemotesView"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "remote-missing",
+            "remote-exists",
+            "stale-remote"
+          ]
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "keyFiles": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "save-failed"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "INVALID_REQUEST",
+                "PROTOCOL_VERSION",
+                "UNKNOWN_OPERATION",
+                "UNKNOWN_TARGET",
+                "FRAME_LIMIT",
+                "BUSY",
+                "WORKSPACE_LIMIT",
+                "GIT_UNAVAILABLE",
+                "GIT_CHANGED",
+                "GIT_UNSUPPORTED",
+                "WEBVIEW_UNAVAILABLE",
+                "WEBVIEW_UNSUPPORTED",
+                "WSL_UNAVAILABLE",
+                "REPOSITORY_UNAVAILABLE",
+                "REPOSITORY_CHANGED",
+                "UNSUPPORTED_REPOSITORY",
+                "OPERATION_IN_PROGRESS",
+                "CONFLICTED",
+                "LOCKED",
+                "UNSUPPORTED_SUBMODULE",
+                "TRUST_REQUIRED",
+                "TRUST_CHANGED",
+                "STALE_SELECTION",
+                "STALE_REVIEW",
+                "APPROVAL_EXPIRED",
+                "UNSUPPORTED_HUNK_PROFILE",
+                "MALFORMED_GIT_OUTPUT",
+                "OUTPUT_LIMIT",
+                "OBJECT_MISSING",
+                "UNSUPPORTED_COMPARISON",
+                "DISPLAY_MAPPING_FAILED",
+                "GRAPH_LAYOUT_LIMITED",
+                "WORKTREE_CHANGING",
+                "IDENTITY_REQUIRED",
+                "HOOK_FAILED",
+                "SIGNING_FAILED",
+                "GIT_FAILED",
+                "PROCESS_OWNERSHIP_FAILED",
+                "PICKER_FAILED",
+                "DEADLINE",
+                "CANCELED",
+                "COMMIT_ENCODING_UNSUPPORTED",
+                "COMPLETED_WITH_EFFECTS",
+                "FAILED_WITH_EFFECTS",
+                "STATE_UNKNOWN",
+                "SERVICE_UNAVAILABLE",
+                "RECOVERY_MARKER_FAILED",
+                "HISTORY_CHANGED",
+                "UNSUPPORTED_FILTER_TEXT",
+                "SEARCH_UNSUPPORTED",
+                "SYNC_UNAVAILABLE",
+                "PUSH_REJECTED",
+                "PUTTY_UNAVAILABLE",
+                "DESTINATION_NOT_EMPTY",
+                "WORKBENCH_UNAVAILABLE",
+                "UNTRACKED_IN_WAY",
+                "STASH_KEPT",
+                "BLAME_UNAVAILABLE",
+                "SUBMODULE_UNAVAILABLE",
+                "DICTIONARY_UNAVAILABLE",
+                "RELEASE_LINK_UNAVAILABLE",
+                "RELEASE_LINK_OPEN_FAILED",
+                "UNAVAILABLE_LOCAL_BUILD",
+                "AMEND_PUSH_REFUSED",
+                "FIXUP_NOT_CONTAINED",
+                "IDENTITY_MISSING"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "view"
+      ],
+      "additionalProperties": false,
+      "title": "RemoteChangeRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "remote-prune"
+        },
+        "deleted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  },
+                  "fetchUrls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        "hasUserInfo": {
+                          "type": "boolean"
+                        },
+                        "helper": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "^[^\\u0000]*$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "system",
+                            "global",
+                            "local",
+                            "worktree",
+                            "command",
+                            "submodule",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "hasUserInfo",
+                        "helper",
+                        "scope"
+                      ],
+                      "additionalProperties": false,
+                      "title": "RemoteUrlEntry"
+                    }
+                  },
+                  "pushUrls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        "hasUserInfo": {
+                          "type": "boolean"
+                        },
+                        "helper": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "^[^\\u0000]*$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "system",
+                            "global",
+                            "local",
+                            "worktree",
+                            "command",
+                            "submodule",
+                            "unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "hasUserInfo",
+                        "helper",
+                        "scope"
+                      ],
+                      "additionalProperties": false,
+                      "title": "RemoteUrlEntry"
+                    }
+                  },
+                  "trackingCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "tracking": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "prefix": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^[^\\u0000]*$"
+                          }
+                        },
+                        "required": [
+                          "prefix"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingPrefix"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "refused": {
+                            "type": "string",
+                            "enum": [
+                              "custom-destination",
+                              "shared-destination"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "refused"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteTrackingRefused"
+                      }
+                    ]
+                  },
+                  "pushDefault": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "scope": {
+                          "type": "string",
+                          "enum": [
+                            "system",
+                            "global",
+                            "local",
+                            "worktree",
+                            "command",
+                            "submodule",
+                            "unknown"
+                          ]
+                        },
+                        "effective": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "scope",
+                        "effective"
+                      ],
+                      "additionalProperties": false,
+                      "title": "RemotePushDefault"
+                    }
+                  },
+                  "editable": {
+                    "anyOf": [
+                      {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "const": "remote-outside-repository-config"
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "global",
+                              "system",
+                              "worktree",
+                              "include",
+                              "other"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "reason",
+                          "source"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteReadOnly"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "reason": {
+                            "type": "string",
+                            "const": "legacy-remote"
+                          }
+                        },
+                        "required": [
+                          "reason"
+                        ],
+                        "additionalProperties": false,
+                        "title": "RemoteLegacy"
+                      }
+                    ]
+                  },
+                  "renameBlocked": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "custom-fetch-refspec"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "fetchUrls",
+                  "pushUrls",
+                  "trackingCount",
+                  "tracking",
+                  "pushDefault",
+                  "editable",
+                  "renameBlocked",
+                  "token"
+                ],
+                "additionalProperties": false,
+                "title": "RemoteRow"
+              }
+            },
+            "overBound": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "count"
+                  ],
+                  "additionalProperties": false,
+                  "title": "RemotesOverBound"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rewriteRules": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pushDefaultMultiple": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[^\\u0000]*$"
+              }
+            },
+            "legacyNames": {
+              "maxItems": 256,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            }
+          },
+          "required": [
+            "rows",
+            "overBound",
+            "rewriteRules",
+            "pushDefaultMultiple",
+            "legacyNames"
+          ],
+          "additionalProperties": false,
+          "title": "RemotesView"
+        },
+        "reason": {
+          "type": "string",
+          "const": "prune-stale"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "deleted",
+        "view"
+      ],
+      "additionalProperties": false,
+      "title": "RemotePruneRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "enum": [
             "delete",
             "ignore-save",
@@ -2978,7 +3733,9 @@
             "bisect-mark",
             "bisect-next",
             "bisect-stop",
-            "interactive-rebase"
+            "interactive-rebase",
+            "remote-change",
+            "remote-prune"
           ]
         },
         "reason": {
@@ -2989,7 +3746,9 @@
             "revert-changed",
             "stash-changed",
             "bisect-changed",
-            "range-changed"
+            "range-changed",
+            "stale-remote",
+            "prune-stale"
           ]
         }
       },
@@ -3072,7 +3831,9 @@
             "submodule-sync",
             "submodule-init",
             "submodule-remove",
-            "interactive-rebase"
+            "interactive-rebase",
+            "remote-change",
+            "remote-prune"
           ]
         }
       },
@@ -3240,7 +4001,8 @@
             "readCommitTemplate",
             "readFixupTarget",
             "readBisect",
-            "readRebaseRange"
+            "readRebaseRange",
+            "listRemotes"
           ]
         },
         "state": {

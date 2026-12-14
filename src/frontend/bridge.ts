@@ -201,6 +201,8 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     readBisect: <T extends Target<"readBisect">>(target: Exact<"readBisect", T>, onProgress?: OnProgress) => call("readBisect", target, {}, onProgress),
     readRebaseRange: <T extends Target<"readRebaseRange">>(target: Exact<"readRebaseRange", T>, payload: Payload<"readRebaseRange">, onProgress?: OnProgress) =>
       call("readRebaseRange", target, payload, onProgress),
+    // Feature 022 contract Δ3.
+    listRemotes: <T extends Target<"listRemotes">>(target: Exact<"listRemotes", T>, onProgress?: OnProgress) => call("listRemotes", target, {}, onProgress),
   };
 }
 

@@ -15,6 +15,7 @@ import {
   IdentityListReply,
   IndexPublishReply as IndexPublishReplySchema,
   InputWrittenReply,
+  KeyFilesReply,
   LingeringCountReply,
   OutputReply,
   PageantReply as PageantReplySchema,
@@ -619,6 +620,17 @@ export function createNativeRunner(writer: FrameWriter): GitRunner & WslRunner &
       checkSyncRequest("fileMove", request);
       return ask("process", { type: "fileMove", ...structuredClone(request) }, (r) => {
         const reply = FileMoveReply.safeParse(r);
+        if (!reply.success) return undefined;
+        const { type: _type, callId: _callId, ...result } = reply.data;
+        return result;
+      });
+    },
+
+    // Feature 022 contract Δ5 `keyFiles`: one settings write, so the call waits for its one reply and has no cancel.
+    async keyFiles(request) {
+      checkSyncRequest("keyFiles", request);
+      return ask("process", { type: "keyFiles", ...structuredClone(request) }, (r) => {
+        const reply = KeyFilesReply.safeParse(r);
         if (!reply.success) return undefined;
         const { type: _type, callId: _callId, ...result } = reply.data;
         return result;

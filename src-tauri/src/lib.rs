@@ -189,6 +189,7 @@ pub fn run() {
             ipc::read_fixup_target,
             ipc::read_bisect,
             ipc::read_rebase_range,
+            ipc::list_remotes,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {
@@ -275,6 +276,7 @@ fn start(app: &mut App, root: Option<&Path>) -> Result<(), Box<dyn std::error::E
                 markers: Arc::new(Markers::open(&data.join("recovery"))),
                 trust: Arc::new(Trust::open(&data.join("trust"))),
                 current: Mutex::new(None),
+                key_moves: Mutex::default(),
             },
         ),
         None => Err(lifecycle::Event::StartFailed),

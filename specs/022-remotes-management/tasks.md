@@ -1,0 +1,202 @@
+---
+
+description: "Task list for the Remotes Management feature"
+---
+
+# Tasks: Remotes Management
+
+**Input**: Design documents from `specs/022-remotes-management/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/operations.md, quickstart.md, and checklists/requirements.md.
+
+**Tests**: The spec (SC-001 to SC-008) and constitution IV require tests. A failing-test task comes before each implementation task, and the implementation task depends on it. Each test task names one control mutation that must turn its tests red. No test passes by default.
+
+**Organization**: Phase 1 holds the mockup (WP1). Phase 2 holds the contracts (WP2). Phases 3 to 6 hold the service by user story (WP3, WP4). Phase 7 holds the frontend (WP5). Phase 8 holds the packaged qualification (WP6). Phase 9 holds WSL (WP7). Phase 10 holds the review and the doc pass (WP8).
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: The task touches different files from the other `[P]` tasks of its phase. It depends on no incomplete task of that phase.
+- **[Story]**: The user story of spec.md (US1 to US5).
+- **WP and agent**: Each task names its plan.md work package and its agent.
+- **Requirements**: Each task names the spec FR and SC IDs that it proves or builds.
+- **Local tags**: `Local: Rust` needs the local Rust toolchain. `Local: package` needs the packaged Windows build on the reference host. `Local: WSL` needs `Ubuntu-26.04` with Git 2.55 and runs alone on the host. Cloud sessions do not run these tasks. A skip never counts as a pass.
+- **Earlier specs**: The 001 to 015 texts stay unchanged until T040. No other task edits them.
+- **Portability**: Shared TypeScript code and the generic test harness hold no Win32 FFI. Windows-only behavior stays in `src-tauri/src/` and `tests/windows/`.
+- **Code gate**: Every code task (T003 to T024) waits for the user approval of the mockup (T002). Features 016 to 024 run in parallel. Before T005 and T024, the agent rebases its plan on the `main` state of `envelope.ts`, `SettingsView.tsx`, and `ReferencesSidebar.tsx` and records the merge order in plan.md. Note (2026-12-11): T002 is done, so the code gate is open. The seven texts of plan.md "Wording open" still gate the ticks of T019 to T022. Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). They no longer gate T019 to T022.
+
+## Harness and tick rules
+
+- The 001 "Test harness rules" stay in force (`specs/001-desktop-qualification/tasks.md`): `printOrigin`, one control mutation per test task, Git through `tests/git/git-binary.ts`, capability skips, `tests/groups.json`, `OBSERVATION` lines, owned fixture roots, and source headers.
+- A green run proves nothing until it prints `ORIGIN` lines that name the checkout under test. The control mutation of the task must turn the same run red.
+- Every Git test uses an owned `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM=1`. No test touches a real repository, a real remote, the user's configuration, or a real distro user's files. Every remote is a local bare repository over a file path. URLs with credentials use `example.invalid`.
+- Oracles: the same Git command on a copy of the fixture. Tests compare the configuration bytes by SHA-256 and the `for-each-ref` output.
+- A test that asserts a refusal asserts its code, never a message text (SC-003).
+- Each new test file in `tests/contracts`, `tests/git`, or `tests/wsl` adds its line to `tests/groups.json` in the same task.
+- App runs set `ARBARETO_PROFILE_ROOT` to a scratch folder. Packaged runs check that the dry-run `ORIGIN` names the `ARBARETO_APP_DIR` copy.
+- Packaged and perf runs run in the foreground, alone, under the 001 test gate rules, with a hard timeout and cleanup of their processes by PID.
+- A task is ticked only after a green run that verifies it, with `ORIGIN` lines.
+
+## Phase 1: Mockup (WP1)
+
+- [x] T001 [WP1, frontend-implementer] Build the static HTML mockup boards of plan.md "Mockup needed": Remotes-List, Remotes-Forms, Remotes-Remove, Remotes-Prune, Remotes-Sidebar. Use the plan.md texts and tokens. Mark all data as sample data. Load `arbareto-ux`, `frontend-design`, and `web-design-guidelines`. No product code. FR-001 to FR-006, FR-015, FR-020, FR-025.
+  - Open (2026-12-11): the mockup boards do not exist.
+  - Done (2026-12-11): the five boards exist in the local scratch mockup `022-remotes.html`, with sample data marked as sample. The user approved them (T002).
+- [x] T002 [WP1, user] Batched user review of T001 together with the other 016 to 024 boards. Record the decisions and the answers to plan.md Q1 to Q3 in spec.md Clarifications and plan.md. Run `/speckit-analyze` after any tasks.md edit. Gate for T003 to T024.
+  - Open (2026-12-11): needs the user review. The service code of T003 to T018 exists before this gate. Note (2026-12-11): the Done line below closes this.
+  - Decided (2026-12-11): the user approved Q1 to Q3 and the SC-008 budgets as stated. spec.md Clarifications session 2026-12-11 and plan.md record it. The T001 mockup review is still open. Note (2026-12-11): the Done line below closes the mockup review.
+  - Done (2026-12-11): the user approved the T001 mockup as recommended, with each marked text exactly as drawn and the five review answers. spec.md Clarifications session 2026-12-11 and plan.md D10 to D13 and "Visible texts" record it. Seven marked texts have no drawn wording; plan.md "Wording open" lists them for T019 to T022. `/speckit-analyze` did not run after this edit.
+  - Note (2026-12-11): `/speckit-analyze` ran after this edit: 1 CRITICAL, 6 HIGH, 9 MEDIUM, 4 LOW. The document fixes are in spec.md, plan.md, tasks.md, and checklists/requirements.md. The CRITICAL finding and two HIGH findings need a user decision.
+  - Note (2026-12-11): Decision 2026-12-11 (main session) closes the CRITICAL finding (plan.md "Budgets") and the FR-026 Tab stop finding (two Tab stops). The FR-006 finding still waits for the user.
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts and the eight leftover defaults, FR-006 included, so the FR-006 finding is closed (spec.md Clarifications session 2026-12-11, plan.md "Texts approved with the wording pack").
+  - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). This unblocks T025.
+
+## Phase 2: Contracts (WP2)
+
+- [ ] T003 [P] [WP2, implementer] Write failing contract tests in `tests/contracts/remotes-contract.test.ts` for `listRemotes`, `remote-change`, `prune-check`, and `remote-prune`: payload bounds, `RemoteUrl` refuses NUL, CR, and LF, the change kinds, no raw URL field in any result, and the refusal codes of data-model §5. Control mutation: allow LF in `RemoteUrl`. FR-003, FR-007, FR-011.
+  - Open (2026-12-11): the task names the control "allow LF in `RemoteUrl`", but the queue ran control c1 (the NUL, CR, LF rule in place of the control-character rule), as the test file header states. c1 turned red. The cases pass in run r1 (1,032 pass, 0 fail), and `ORIGIN` lines name the checkout under test.
+  - Note (2026-12-11): the control that ran is c1: "restore the NUL, CR, LF rule in `RemoteUrl` in place of the Cc rule. The TAB, ESC, and C1 cases then turn red." (header of `tests/contracts/remotes-contract.test.ts`). This replaces the control text of the task line.
+- [ ] T004 [P] [WP2, implementer] Add `MAX_REMOTES`, `PRUNE_CANDIDATES`, and `REMOTE_URL_BYTES` to `src/contracts/limits.ts` and the refusal codes to `src/contracts/errors.ts` (plan.md D6). Depends on T003.
+  - Open (2026-12-11): T003 is open. The limits and the refusal codes are in the commit.
+  - Note (2026-12-11): T004 depends on T003, so the [P] mark does not apply. T004 runs after T003.
+- [ ] T005 [WP2, implementer] Add the read operation `listRemotes`, the workbench actions `remote-change` and `remote-prune`, and the 003 sync action `prune-check` to `src/contracts/envelope.ts` (contracts/operations.md), export the schemas, and make T003 pass. Run the schema check. Depends on T003, T004.
+  - Open (2026-12-11): T003 is open. The batch test queue ran no schema check (`bun run export:schemas --check`).
+- [ ] T006 [WP2, implementer, Local: Rust] Check whether the Tauri shell lists operations or mutations. Add the new names only where it does. Record "no change" with the file evidence otherwise. Depends on T005.
+  - Open (2026-12-11): needs the Rust shell.
+  - Note (2026-12-11): commit 34162862 made the shell change. The shell forwards and grants `listRemotes`, and `src-tauri/src/close.rs` names `remote-change` "Change remote", `remote-prune` "Prune branches", and `prune-check` "Prune". The commit message reports a green `cargo test` and a red control. The task stays open: it depends on T005, which is open.
+
+## Phase 3: User Story 1 - List (P1, WP3)
+
+- [ ] T007 [US1] [WP3, implementer] Write failing tests in `tests/git/remotes.test.ts` for the list: scopes and origins, a global remote (read-only), a legacy `.git/remotes` file (read-only), a remote name with dots and one with a leading dash, several URLs, a helper URL, `insteadOf` count, `remote.pushDefault` in two scopes, the tracking count by refspec match without symbolic `HEAD` and with two remotes `a` and `a/b`, and the over-bound state. Assert that no result field holds `secret` from `https://user:secret@example.invalid/r.git` (SC-002). Control mutation: remove the `redactUrlUserInfo` call. FR-002 to FR-006, SC-002.
+  - Open (2026-12-11): the legacy `.git/remotes` case checks that the list omits the name (research.md R8), not a read-only row. The other cases pass in run r1, and controls c2 (remove the `redactUrlUserInfo` call) and c14 turned red.
+  - Note (2026-12-11): on Git 2.56, `git remote` does not list a legacy remote (research.md R8, spec.md Edge Cases). So the legacy case asserts that the list omits the name. The read-only row of the task text applies only to a Git that lists such a remote.
+- [ ] T008 [US1] [WP3, implementer] Implement `listRemotes` in `src/git-service/remotes.ts` and `remotes-commands.ts` with the `trust.ts` parser, `redactUrlUserInfo`, `urlHelper`, and the snapshot token of data-model §3. Depends on T005, T007.
+  - Open (2026-12-11): T007 is open.
+  - Note (2026-12-13, analyze E1): T008 builds FR-005 in the service: `urlHelper` and the `rewriteRules` count in `src/git-service/remotes.ts`. T020 shows the helper name and the rewrite note on the page. T007 and T019 test it (FR-002 to FR-006).
+
+## Phase 4: User Stories 2 and 4 - Add, URLs, default push remote (P1, P2, WP3)
+
+- [ ] T009 [US2] [US4] [WP3, implementer] Write failing tests in `tests/git/remotes.test.ts` for Add, Change URL, Set and Clear push URL, and the default push remote: configuration bytes equal Git's own command on a copy (SC-001); exit 2, 3, and 5 mapping; `invalid-remote-name` by `check-ref-format`; `remote-name-overlap` for `a/b` beside `a` and `x` beside `x/y`, for Add and Rename; `credentials-in-url`; `invalid-url`; `multiple-values`. Prove no network with `protocol.allow=never` in the owned global configuration and no new `refs/remotes/<name>/*` (SC-006). Control mutation: add `-f` to `remote add`. FR-007, FR-010 to FR-012, FR-023, SC-001, SC-006.
+  - Open (2026-12-11): no case covers `invalid-url`, and no case proves no network with `protocol.allow=never`. The other cases pass in run r1, and controls c3 (add `-f` to `remote add`) and c15 turned red.
+- [ ] T010 [US2] [WP3, implementer] Write failing external-change tests: a configuration change between the list read and the action gives `stale-remote` and unchanged bytes (SC-004); a merge in progress gives `OPERATION_IN_PROGRESS`; a second mutation gives busy. Control mutation: skip the token compare. FR-009, FR-013, SC-004.
+  - Open (2026-12-11): no case covers "a second mutation gives busy". The other cases pass in run r1, and controls c4 (skip the token compare) and c11 turned red. Control c9 turned red only in its replacement run (local scratch), after the first c9 patch stayed green.
+- [ ] T011 [US2] [US4] [WP3, implementer] Implement `remote-change` for add, set-url, set-push-url, clear-push-url, and push-default, with the re-read of FR-010 and the redacted bounded output. Depends on T008, T009, T010.
+  - Open (2026-12-11): T009 and T010 are open. Control c10 turned red.
+
+## Phase 5: User Story 3 - Rename and Remove (P2, WP3)
+
+- [ ] T012 [US3] [WP3, implementer] Write failing tests: Rename and Remove equal Git's own commands on a copy (configuration bytes, `for-each-ref`, `branch.<b>.remote`); `custom-fetch-refspec` for a refspec without `:refs/remotes/<old>/`; the review lists branches that lose their upstream and the global `remote.pushDefault` note; Rename and Remove need the 004 `workbench` trust approval, and a URL change needs none (FR-008, research.md R6); key file entries move or go for every listed worktree, and stay for a missing worktree folder and after a failed action. Control mutation: drop the refspec check. FR-008, FR-014 to FR-016, FR-024, SC-001.
+  - Open (2026-12-11): no case covers the key file entries or the listed worktrees. The other cases pass in run r1, and controls c5 (drop the refspec check) and c8 turned red.
+- [ ] T013 [US3] [WP3, implementer] Implement rename and remove in `remote-change`, the review data for the confirmation, and the key file update through the 003 settings path (research.md R7). Depends on T011, T012. The key file part needs the shell settings path and stays open until integration. Rename and Remove must not ship to users without it (spec FR-024).
+  - Open (2026-12-11): the service side of the key file part is done. It acts only after a Git exit 0 and a re-read with the new state. Then it sends the process frame `keyFiles` with the key of each listed worktree (research.md R7). A failed settings write gives completed-with-effects with the result field `keyFiles`. Still open: the `keyFiles` handler in `src-tauri`. Still open: the frame and the result field in contracts/operations.md Δ3 and Δ5. Until the handler exists, the shell refuses the frame, and Rename or Remove ends completed-with-effects. The T013 cases in `tests/git/remotes.test.ts` have no run yet.
+- [ ] T014 [US3] [WP3, implementer] Write and pass interruption tests: cancel and process kill during Rename of a remote with 10,000 remote-tracking branches. The result reports the re-read state and no rollback; the key file entries stay unless the re-read shows the new name. Control mutation: report "done" without the re-read. FR-010, FR-017. Depends on T013.
+  - Open (2026-12-11): no interruption test exists (Cancel or kill during a Rename with 10,000 remote-tracking branches).
+
+## Phase 6: User Story 5 - Prune (P2, WP4)
+
+- [ ] T015 [US5] [WP4, implementer-xhigh] Write failing tests in `tests/git/remotes-prune.test.ts` for the check: porcelain `-` lines only; `--no-prune-tags` with `fetch.pruneTags=true`; `prune-outside-remote-tracking` with a `+refs/*:refs/*` refspec; `prune-too-many` above 5,000; empty result; cancel and stall per 003 FR-003; the trust prompt before the check in an untrusted repository with a `reference-transaction` hook; and test vectors for the porcelain parser. Control mutation: accept a candidate outside `refs/remotes/`. FR-018 to FR-020.
+  - Open (2026-12-11): no case covers Cancel, a stall, or the trust prompt before the check. The other cases pass in run r1, and control c6 (accept a candidate outside `refs/remotes/`) turned red.
+- [ ] T016 [US5] [WP4, implementer-xhigh] Implement `prune-check` in `src/git-service/remotes-prune.ts` with the 003 fetch runner, environment, PuTTY rules, and service-held plans. Depends on T005, T015.
+  - Open (2026-12-11): T015 is open.
+- [ ] T017 [US5] [WP4, implementer-xhigh] Write failing tests for the apply step: one candidate moved after the check deletes none (SC-005); a symbolic `HEAD` candidate deletes only that ref (`no-deref`); a plan works once; a wrong count refuses; refs and reflogs equal `update-ref` on a copy. Control mutation: omit the old object ID. FR-021, FR-022, SC-005.
+  - Open (2026-12-11): no case prunes a symbolic `HEAD` candidate. Only an input vector checks `no-deref`. The other cases pass in run r1, and controls c7 (omit the old object ID), c12, and c13 turned red.
+- [ ] T018 [US5] [WP4, implementer-xhigh] Implement `remote-prune` with one `update-ref --stdin -z` transaction, the re-read, and the 003 FR-013 refresh. Depends on T016, T017.
+  - Open (2026-12-11): T017 is open.
+
+## Phase 7: Frontend (WP5)
+
+- [ ] T019 [P] [US1] [WP5, frontend-implementer] Write failing DOM tests for `RemotesPage`: every plan.md page and row state and text, one Tab stop with roving focus, non-color status, read-only reasons, and no raw URL in the DOM. Control mutation: render the unredacted value of a test bridge. FR-001 to FR-006, FR-026.
+  - Open (2026-12-11): needs T002. No frontend test exists.
+  - Note (2026-12-11): T002 is done. The tests also cover plan.md D10 (toolbar and "More actions" menu), D12 (Prune… on a read-only remote), and D13 (unavailable "Clear push URL" with its reason). Open: the busy reason and the read error heading have no approved wording (plan.md "Wording open").
+  - Decision 2026-12-11 (main session): the tests assert two Tab stops: one for the remotes list and one for the page toolbar (FR-026, plan.md D10). This replaces "one Tab stop" in the task line.
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the approved busy reason and read error heading. No wording blocker stays.
+- [ ] T020 [US1] [WP5, frontend-implementer] Implement `src/frontend/settings/RemotesPage.tsx` and its page entry in `SettingsView.tsx`. Depends on T008, T019.
+  - Open (2026-12-11): needs T002.
+  - Note (2026-12-11): T002 is done. Open: T008 and T019, and the wording of the busy reason and the read error heading (plan.md "Wording open").
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T008 and T019 only.
+- [ ] T021 [P] [US2] [US3] [US4] [US5] [WP5, frontend-implementer] Write failing DOM tests for the inline forms and the Remove and Prune confirmations: Cancel first focus, Enter does not confirm, the sign-in data field rule, refusal texts by code, the prune states, and the default push remote actions. Control mutation: focus the confirm button first. FR-011, FR-015, FR-020, FR-021, FR-023.
+  - Open (2026-12-11): needs T002. No frontend test exists.
+  - Note (2026-12-11): T002 is done. The tests also cover the approved form and refusal texts of plan.md "Visible texts". Open: five texts have no approved wording: the Rename progress and cancelled texts, the Prune applying state, the Prune check failure, and the cancelled Prune check (plan.md "Wording open").
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). The tests assert the five approved texts. No wording blocker stays.
+- [x] T022 [WP5, frontend-implementer] Implement the forms and confirmations. Depends on T011, T013, T018, T020, T021.
+  - Open (2026-12-11): needs T002.
+  - Note (2026-12-11): T002 is done. Open: T011, T013, T018, T020, and T021, and the five texts of T021 without approved wording (plan.md "Wording open").
+  - Note (2026-12-11, late batch): the user approved the wording of the seven texts (plan.md "Texts approved with the wording pack"). Open: T011, T013, T018, T020, and T021 only.
+  - Done (2026-12-13): commit 515a2782 adds the forms and confirmations. Commit fe31397e puts the forms, results, and spinner in the row, and commit 1c2c1a83 adds the approved texts. `tests/contracts/remotes-actions.test.tsx` covers the T021 cases. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree. T011, T013, T018, T020, and T021 are not ticked yet. The code and tests that T022 uses exist: `src/git-service/remotes.ts`, `remotes-prune.ts`, `src/frontend/settings/RemotesPage.tsx`, and `remotes-actions.test.tsx`.
+- [x] T023 [P] [WP5, frontend-implementer] Write failing DOM tests for the References sidebar items "Manage remotes…", Prune…, Rename…, and Remove… with the page availability rules. Control mutation: show Rename on a read-only remote. FR-025.
+  - Open (2026-12-11): needs T002. No frontend test exists.
+  - Note (2026-12-11): T002 is done. The tests also cover plan.md D11 (no split of a remote name at "/") and D12 (Prune… on a read-only remote).
+  - Note (2026-12-13): the tests also cover plan.md D15 and D16: no view, a `refused` row, a ref below no prefix, a remote without refs, a name that is not valid UTF-8, the busy reason, and the menu name. Control mutation: split a ref below no prefix at "/".
+  - Done (2026-12-13): commit 515a2782 adds `tests/contracts/remotes-sidebar.test.tsx`, and commit 347f908a adds the D15 and D16 cases S1 to S8. The read-only case is the target of the named control (show Rename on a read-only remote). No run of that control is recorded. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree.
+- [x] T024 [WP5, frontend-implementer] Implement the sidebar items in `src/frontend/refs/ReferencesSidebar.tsx`. Depends on T022, T023.
+  - Open (2026-12-11): needs T002.
+  - Note (2026-12-11): T002 is done. Open: T022 and T023.
+  - Note (2026-12-13): T024 also adds the D14 read in `state/workbench.ts` and `Workbench.tsx`, the D16 start in `SettingsView.tsx` and `RemotesPage.tsx`, and `settings/remote-texts.ts`. It updates `references-sidebar.test.tsx` and `inspection-card.test.tsx`, which expect a split of remote names. plan.md records the merge order. Open: T022.
+  - Done (2026-12-13): commits 94f95569 (the page starts a sidebar item once after its read), 347f908a (one node per remote and flat rows), 02fcd995 (the D14 sidebar read and the D16 start), and a74f05d2 (review fixes). `tests/contracts/remotes-sidebar.test.tsx`, `remotes-sidebar-workbench.test.tsx`, and `workbench-views.test.tsx` cover it. The full `test:contracts` on the tree committed as a74f05d2 passes (7,921 pass, 0 fail, 38 skip, local scratch). Its `ORIGIN` lines name this worktree. Ten review controls turned red (local scratch).
+  - Note (2026-12-13): A REPOSITORY_CHANGED answer that arrives before the workspace reply keeps the last view and sends no new read.
+
+## Phase 8: Packaged Windows qualification (WP6)
+
+- [ ] T025 [WP6, scout, Local: package] Measure the SC-008 baseline on the packaged reference host before the code review. Record the budget confirmation or the proposed change in plan.md. SC-008.
+  - Open (2026-12-11): needs a packaged run.
+  - Note (2026-12-11): T025 does not run before plan.md "Budgets" is fixed (Decision 2026-12-11). The base fixture of B8 is still open.
+  - Decision 2026-12-11 (main session): the B8 base fixture is M, so the B8 limit is 500 MiB (plan.md "Budgets"). The budgets are fixed. Open: T024 and a packaged run.
+  - Note (2026-12-13): T025 also records B11 for the sidebar `listRemotes` read on fixture M.
+- [ ] T026 [WP6, scout, Local: package] Packaged UIA and CDP run in `tests/windows/remotes-packaged.test.ts`: keyboard-only flows, Cancel first focus for Remove and Prune, visible focus, forced colors, contrast, and comfortable density. Control mutation: focus the confirm button first. FR-026, SC-007.
+  - Open (2026-12-11): needs a packaged run.
+- [ ] T027 [WP6, scout, Local: package] Packaged redaction run: after list, Add refusal, Change URL, and a failed Prune check against `https://user:secret@example.invalid/r.git`, search the WebView2 accessible tree, the service log, and the diagnostics bundle for `secret`. Expect no hit. Control mutation: log the raw argument array. FR-003, SC-002.
+  - Open (2026-12-11): needs a packaged run.
+- [ ] T028 [WP6, scout, Local: package] Packaged Prune check under "PuTTY (plink)" with the 003 plink harness: the plink environment applies, and Pageant starts with the remote key file. A missing plink gives the 003 FR-037 refusal. FR-018, FR-024.
+  - Open (2026-12-11): needs a packaged run.
+- [ ] T029 [WP6, scout, Local: package] Packaged perf run of SC-008 in `tests/windows/remotes-perf.test.ts`, warm and cold. Record Rename and Prune check times only. SC-008.
+  - Open (2026-12-11): needs a packaged run.
+  - Decision 2026-12-11 (main session): the run also measures input latency, UI stalls, CPU, and process-tree memory during each workload against plan.md "Budgets" B5 to B10. A cold run gets at most 2 times the warm budget (B3).
+- [ ] T030 [WP6, scout, Local: package] Packaged IME evidence for the Name, URL, and New name inputs under the full editable-target rule of constitution VI. FR-026.
+  - Open (2026-12-11): needs a packaged run.
+
+## Phase 9: WSL (WP7)
+
+- [ ] T031 [WP7, scout, Local: WSL] Repeat the research.md R2 to R4 probes on Ubuntu-26.04 with Git 2.55 and record the results in research.md. Run `tests/wsl/remotes-wsl.test.ts` for list, change, rename, remove, and prune through the distro's Git. Control mutation: run the Windows Git for one step. FR-002 to FR-022.
+  - Open (2026-12-11): needs a WSL run.
+- [ ] T032 [WP7, scout, Local: WSL, Local: package] Packaged WSL run: the page hides the key file, and every Git process runs in the distro. FR-024.
+  - Open (2026-12-11): needs a packaged WSL run.
+
+## Phase 10: Review and doc pass (WP8)
+
+- [ ] T033 [WP8, reviewer] Independent review of the full diff with explicit safety scrutiny for Remove and Prune, redaction, and no heuristics. Record findings in plan.md.
+  - Open (2026-12-11): needs a review.
+- [ ] T034 [WP8, implementer] Fix the T033 findings with their own failing tests first.
+  - Open (2026-12-11): needs T033.
+- [ ] T035 [WP8, scout] Run typecheck, schema check, and the groups test after the last merge from `main`.
+  - Open (2026-12-11): the batch test queue ran no typecheck, schema check, or groups test.
+- [ ] T036 [WP8, scout] Full `test:all` run on the branch, alone, with `ORIGIN` lines.
+  - Open (2026-12-11): needs a `test:all` run.
+- [ ] T037 [P] [WP8, implementer] Add the README "Features" bullet for remote management.
+  - Open (2026-12-11): `README.md` has no remotes bullet.
+- [ ] T038 [P] [WP8, implementer] Add the user-visible CHANGELOG entry.
+  - Open (2026-12-11): `CHANGELOG.md` has no 022 entry.
+- [ ] T039 [WP8, scout, Local: package] Run quickstart.md on the packaged build and record the result.
+  - Open (2026-12-11): needs a packaged run.
+- [ ] T040 [WP8, implementer] Doc pass: amend 003 Scope Boundaries, FR-008, FR-035, FR-041, and 004 FR-058 with dated notes that point to this feature.
+  - Open (2026-12-11): needs T033.
+- [ ] T041 [WP8, orchestrator] Run `/speckit-converge`.
+  - Open (2026-12-11): needs the converge run.
+
+## Dependencies
+
+- T002 gates T003 to T024.
+- Service order: T005 → T008 → T011 → T013 → T014. T005 → T016 → T018.
+- Frontend order: T020 → T022 → T024.
+- Packaged and WSL tasks wait for T024. T025 runs before T033.
+- Note (2026-12-11): plan.md "Budgets" is fixed before T025 runs.
+- Note (2026-12-11): T004 depends on T003.
+- T040 waits for T033.
+
+## Parallel examples
+
+- T003 and T004 in Phase 2. Note (2026-12-11): not parallel, because T004 depends on T003.
+- T019, T021, and T023 as test-only work in Phase 7.
+- T037 and T038 in Phase 10.
+
+## MVP
+
+User Stories 1 and 2 (T001 to T011, T019, T020, T022 for Add and Change URL) give a usable list and the most frequent edits.

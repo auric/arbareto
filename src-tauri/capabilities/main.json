@@ -89,6 +89,7 @@
     "allow-read-fixup-target",
     "allow-read-bisect",
     "allow-read-rebase-range",
+    "allow-list-remotes",
     "core:event:allow-listen"
   ]
 }

@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 85] = [
+pub const OPERATIONS: [&str; 86] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -122,6 +122,8 @@ pub const OPERATIONS: [&str; 85] = [
     "readBisect",
     // Feature 023 contract Δ1.
     "readRebaseRange",
+    // Feature 022 contract Δ3.
+    "listRemotes",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -881,6 +883,15 @@ pub async fn read_rebase_range(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readRebaseRange", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn list_remotes(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "listRemotes", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2626,6 +2637,14 @@ mod tests {
         assert!(OPERATIONS.contains(&"readRebaseRange"));
         assert!(!NATIVE_FIRST.contains(&"readRebaseRange"));
         assert!(!NATIVE_ANSWERS.contains(&"readRebaseRange"));
+    }
+
+    /// Feature 022 contract Δ3: `listRemotes` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_list_remotes() {
+        assert!(OPERATIONS.contains(&"listRemotes"));
+        assert!(!NATIVE_FIRST.contains(&"listRemotes"));
+        assert!(!NATIVE_ANSWERS.contains(&"listRemotes"));
     }
 
     #[test]

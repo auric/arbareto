@@ -67,6 +67,10 @@ The user approved these items on 2026-12-11, about 23:30, as recommended. Each d
 - Q: How do texts with a count of 1 read? → A: In the singular form, for example "1 branch stays." (FR-074, plan D12).
 - Q: Does a cherry-pick sequence that stopped between two commits offer Continue (research.md Q-US6-1)? → A: No. A `sequencer-active` state without `CHERRY_PICK_HEAD` keeps the `no-operation` refusal. Only the undocumented `.git/sequencer/opts` names the sequence kind (FR-062, research.md Q-US6-1).
 
+### User decision 2026-12-14
+
+- Q: Is Copy tag name available for a tag name that is not valid UTF-8? → A: No. The item is unavailable with the reason "The tag name is not valid UTF-8, so Arbareto cannot use it." The name has no exact UTF-8 text to copy (FR-002, plan D12 G4b).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Feature 010 creates tags but cannot delete or push them. 010 FR-034 forbids a tag push. Feature 004 deletes one branch at a time and sets an upstream only through the 003 first push. Feature 010 cherry-picks one commit. Git Extensions offers each of these actions. Today the user must leave Arbareto for them.
@@ -231,7 +235,7 @@ The same actions work with the WSL Git selection with the same results (006).
 #### Tag menu
 
 - **FR-001**: A tag row in the References sidebar and a tag label in History MUST open a tag menu by right-click, Shift+F10, and the Menu key. The items are, in this order: "Push tag…", "Delete tag…" (Del), "Delete tag on remote…", "Copy tag name". Both delete items MUST use the danger style. An unavailable item MUST stay focusable and state its reason. The menu MUST follow 010 FR-014 for focus, names, and display rules.
-- **FR-002**: Copy tag name MUST copy the short tag name. It MUST always be available.
+- **FR-002**: Copy tag name MUST copy the short tag name. It MUST be available for every tag whose name is valid UTF-8. For a tag name that is not valid UTF-8, it MUST be unavailable with the reason G4b (plan D12; user decision 2026-12-14).
 
 #### Delete tag
 

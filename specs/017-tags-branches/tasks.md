@@ -45,6 +45,7 @@ description: "Task list for feature 017 tags and branch commands"
 - [ ] T009 Add the six started actions and progress phases to src-tauri/src/schema.rs and the `Mutation` names to src-tauri/src/close.rs. Add the trust sentences of plan D9 to src-tauri/src/dialogs.rs `action_sentence`.
   - Open 2026-12-11: needs the Rust shell (`Local: Rust`).
 - [ ] T010 Add the tag menu shell in src/frontend/tags/TagMenu.tsx with G1 to G4 and the Del key on a focused tag row in src/frontend/refs/ReferencesSidebar.tsx and on a History tag label. Depends on T002.
+  - Update 2026-12-14 (user decision): G4 is unavailable with G4b for a tag name that is not valid UTF-8 (spec FR-002). `tests/contracts/tag-menu.test.tsx` checks G4 unavailable with G4b for such a name and available for a valid name. Control: G4 reason set to `null` in TagMenu.tsx turns the test red.
   - Open 2026-12-11: frontend work is not built. It needs T002.
   - Note 2026-12-11 (late batch): T002 is done. The task is no longer blocked by the mockup. The approved texts are in plan.md D12.
   - Note 2026-12-11 (late batch): the menu also uses G4a as its accessible name and G56 as the reason while another Git action runs (plan.md D12). G56 waits for the open text choice (research.md "Mockup review (T002)").

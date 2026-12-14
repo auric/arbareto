@@ -20,6 +20,7 @@ One entry for the active repository of the application window: `repositoryId`, `
 |---|---|
 | Repository becomes active, or setting turns on | `due = now + interval` |
 | Any fetch of the repository ends (user or background, any outcome) | `due = end + interval`; `waitSlot = false` |
+| A 022 prune-check (`fetch --prune --dry-run`) ends | No change. A prune-check is no fetch end (plan.md D2, user decision 2026-12-14). |
 | Skip, or pause `offline`, `cost-unknown`, `metered` | `due = now + interval` |
 | Slot held in this instance (`silent`) | `waitSlot = true`; the attempt runs when the slot becomes free |
 | Slot held by another instance (cross-instance `BUSY`) | `due = now + interval`; no line (contract gap G1) |

@@ -171,6 +171,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 - T005 gates Phase 7. T010 to T012 gate the tests that cite them. Note (2026-12-11): T013 is dropped (spec FR-021); the old text was "T010 to T013".
 - Contracts (T021) come before every service task.
 - Phases 4 to 6 can run before T005. Note (2026-12-11): moot. T005 is done.
+- T092 (Phase 11) depends on T063 (the commit menu group) and comes before T091.
 
 ## Requirement coverage
 
@@ -180,7 +181,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 | FR-002, FR-007 | T041, T043 |
 | FR-003, FR-004, FR-008, FR-009 | T040, T042, T043, T044 |
 | FR-005, FR-006 | T040, T042 |
-| FR-010 to FR-015 | T040, T043, T061, T063 |
+| FR-010 to FR-015 | T040, T043, T061, T063, T092 |
 | FR-020, FR-023 to FR-026 | T031, T033, T060, T062, T065 |
 | FR-021 | dropped by user decision 2026-12-11 (no task) |
 | FR-022 | T050, T051, T064, T070 |
@@ -191,3 +192,7 @@ Note (2026-12-11): the scope `bisect` part of this phase is dropped by user deci
 | SC-007 | T071 |
 | SC-008 | T080 |
 | SC-009 | T070 |
+
+## Phase 11: Follow-up (user decision 2026-12-14)
+
+- [ ] T092 [US1] Hide the Bisect group on a History stash row (user decision 2026-12-14; 015 FR-005). In `src/frontend/history/CommitActions.tsx`, the bisect group is empty when `stash` is set, for every bisect fact, with the same pattern as the 016 `compareGroup` filter. "Create tag here…" and "Create branch here…" stay. Test first in `tests/contracts/bisect-menu.test.tsx`: a stash row menu shows no Bisect item for the facts `none`, `active`, and `unknown`; a commit row still shows the group. Control mutation: drop the `stash` check; the stash case turns red. Agent: frontend-implementer. Per FR-010, FR-011

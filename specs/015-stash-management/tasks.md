@@ -306,7 +306,7 @@ description: "Task list for the Stash Management feature"
   - Done (2026-12-10): `bun test ./tests/windows/stash-perf.test.ts -t "P2: B7:"` gave 1 pass on app copy m4 (arbareto.exe SHA-256 prefix dba26905, arbareto-git.exe 7be6f53f), built from the `arbareto-l11` checkout at 8e717f35 with Bun 1.4.5. B7 group update: median 122.9 ms, p95 229 ms, max 229 ms, cold 126.9 ms, verdict pass (budget median 150 ms, max 300 ms, cold 300 ms). The full file run (T066 note) prints every record of this task: input latency, long tasks, cold and warm timings, CPU seconds, private bytes, and the `read_stashes` reads of the B7, B8, and WSL runs. Its 4 failures are P4 budget misses, and T066 holds them. Plan.md D15 names no control mutation for the perf file. The B7 start rule has its own control: `stash-perf-start.test.ts` turns red (commit 635008ec). Logs in local scratch.
 - [x] T065 Run `bun run test:windows` for `tests/windows/stash-packaged.test.ts` (T061 to T063) on the app copy. Each run prints `ORIGIN` with the app SHA-256. Depends on T061, T062, T063, T088.
   - Done (2026-12-10): `bun test ./tests/windows/stash-packaged.test.ts` on app copy m4 (SHA-256 prefix dba26905) gave 14 pass, 3 skip, 0 fail in 181.6 s. K16 in WSL `Ubuntu-26.04` passed. Every app `ORIGIN` line names app copy m4, and every source `ORIGIN` line names `arbareto-l11` at 8e717f35. K11, K13, and K14 skip, because they need user Windows settings. They passed on app copy m2 on 2026-12-09 (T061 notes). After m2, `src/frontend` changed only through the T101 dependency update. The user decided on 2026-12-09 that K11, K13, and K14 need no run on m4. Controls: plan.md D15 mutations 9, 52, 53, 54, and 55 turned K5, K8, K9a, K9b, and K15 red on 2026-12-09 (T061, T062, T063, T067 notes). They ran on mutated copies of the m2 source, not on m4. Logs in local scratch.
-- [ ] T066 Set `ARBARETO_APP_DIR` to the app copy, and run `bun run test:windows` for `tests/windows/stash-perf.test.ts`: run T064 on the agreed hardware: 10 warm runs and 1 warm-up run per budget, plus one cold run each. Record the WSL times of B3 and B4 with no budget. A miss stays a failure unless the user approves a trade-off. Depends on T064, T099, T100, T102 to T108.
+- [ ] T066 Set `ARBARETO_APP_DIR` to the app copy, and run `bun run test:windows` for `tests/windows/stash-perf.test.ts`: run T064 on the agreed hardware: 10 warm runs and 1 warm-up run per budget, plus one cold run each. Record the WSL times of B3 and B4 with no budget. A miss stays a failure unless the user approves a trade-off. Depends on T064, T099, T100, T102 to T108, T109, T119, T120, and T121.
   - Run (2026-12-10): `bun test ./tests/windows/stash-perf.test.ts` on app copy m4 (SHA-256 prefix dba26905) gave 14 pass, 4 fail in 2940 s. Every app `ORIGIN` line names app copy m4, and every source `ORIGIN` line names `arbareto-l11` at 8e717f35. Logs in local scratch.
   - Misses (P4, fixture M): B3 Stash median 326.9 ms (budget 300 ms). B3 Apply median 437.4 ms. B3 Pop median 439.7 ms, cold 602.5 ms (budget 600 ms). B4 Stash median 2743.8 ms (budget 1500 ms), max 3006.1 ms (budget 3000 ms). B4 Create branch median 2258.3 ms.
   - Pass: B1 all five actions 4.7 to 9.5 ms. B2 23.1 ms. B3 Drop 162.6 ms, Create branch 8.8 ms. B4 Apply 1296.4 ms, Pop 1473.5 ms, Drop 564.1 ms. B5 list 132.8 ms, first diff 0 ms. B6 all cases. B7 124.9 ms (cold 133.8 ms). B8 M 1.5 ms. SC-009e input p95 16 to 64 ms and max 24 to 80 ms in every run.
@@ -343,7 +343,7 @@ description: "Task list for the Stash Management feature"
   - Done (2026-12-10): README "Features" has the Stash bullet (commit 502ee09a). T065 and T069 are done.
 - [x] T071 Add one CHANGELOG section for the release that ships 015 (user-visible change only). Depends on T070.
   - Done (2026-12-10): CHANGELOG.md section [0.1.6] lists the stash changes (commit 502ee09a).
-- [ ] T072 Record the T065, T066, and T069 evidence in `specs/015-stash-management/quickstart.md` and the requirement tick map below. Each record names the build, OS version, architecture, prerequisites, scenarios, and results (constitution VI); untested behavior stays marked unverified. Depends on T065, T066, T069, T108, T120, T110, T111, T112, T113.
+- [ ] T072 Record the T065, T066, and T069 evidence in `specs/015-stash-management/quickstart.md` and the requirement tick map below. Each record names the build, OS version, architecture, prerequisites, scenarios, and results (constitution VI); untested behavior stays marked unverified. Depends on T065, T066, T069, and T108 to T121.
 - [ ] T073 Run `/speckit-analyze` for 015. Fix every CRITICAL and HIGH finding. Depends on T072.
 - [ ] T074 Run `/speckit-converge` for 015. Depends on T073.
 
@@ -361,8 +361,8 @@ description: "Task list for the Stash Management feature"
 - Phase 12: T088 after T056 and T087. T065 waits for T088, so the packaged runs test the changed Stash panel.
 - Phase 15: T093 after T057. T066 waits for T093, so the B1 run measures the Drop busy state.
 - Phase 17: T099 → T100. Both change `stash.ts` and `tests/git/stash-list.test.ts`. The B7 run of T066 waits for both.
-- Phase 19: T104 → T102 → T103; T105 and T106 after T102; T107 after T103 and T105. T102, T103, T104, and T107 change `stash.ts`, so they run in sequence. Phase 20: T108 needs no Phase 19 task. T060 waits for T108. T066 waits for T102 to T108 and a new app copy. Phase 21: T109 comes before the T066 rerun.
-- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 and T110 to T120, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 23 probes. Phase 23: T111 and T112 run alone on the host in WSL; T113 is a code read.
+- Phase 19: T104 → T102 → T103; T105 and T106 after T102; T107 after T103 and T105. T102, T103, T104, and T107 change `stash.ts`, so they run in sequence. Phase 20: T108 needs no Phase 19 task. T060 waits for T108. T066 waits for T102 to T108 and a new app copy. Phase 21: T109 and T121 come before the T066 rerun. Phase 22: T110 (decided) → T114 → T115 and T116 → T117 (after T115) and T118 (after T116) → T119. T120 comes after T114 to T117 (analyze I3, 2026-12-14). T066 reruns after T119 and T120.
+- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 to T121, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 23 probes. Phase 23: T111 and T112 run alone on the host in WSL; T113 is a code read.
 - User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
 Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, and T019 are separate scratch probes and can run at once on the Windows host.
@@ -377,13 +377,13 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-005 | T051, T057 |
 | FR-007, FR-008 | T012, T013, T027, T028, T031, T032 |
 | FR-009, FR-010 | T029, T034, T052, T053, T058, T087, T094 |
-| FR-011, FR-012 | T022, T051, T056, T102, T106, T110, T114, T115, T117 |
-| FR-013 | T007, T010, T040, T046, T082, T083, T084 |
+| FR-011, FR-012 | T022, T051, T056, T102, T106, T110, T114, T115, T117, T120 |
+| FR-013 | T007, T010, T040, T046, T082, T083, T084, T111, T112 |
 | FR-014 | T016, T041, T043, T048, T049, T083, T084, T103 |
 | FR-015 to FR-019 | T041, T048, T051, T057, T083, T084, T095, T096, T098 |
 | FR-020 to FR-022 | T008, T042, T047, T057, T061, T075, T076, T083, T084, T086, T087, T091, T095, T098 |
 | FR-023 to FR-025 | T017, T043, T049, T057, T083, T084, T103, T110, T114, T116, T118 |
-| FR-026, FR-027 | T014, T035 to T038, T068, T077 |
+| FR-026, FR-027 | T014, T035 to T038, T068, T077, T113 |
 | FR-028, FR-030, FR-031 | T044, T050, T068, T091 |
 | FR-029 | T018, T045, T059 |
 | FR-032 | T009, T041, T048, T083, T084 |
@@ -391,7 +391,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | FR-034 | T006, T054, T097, T098, T108 |
 | FR-035 | T040, T041, T043 |
 | FR-036 | T041, T048, T096 |
-| FR-037 | T010, T040, T041, T043, T046, T048, T049, T082 |
+| FR-037 | T010, T040, T041, T043, T046, T048, T049, T082, T111, T112 |
 | FR-038 | T040, T046, T056, T075, T076, T088 |
 | FR-039 | T028, T032, T075, T076 |
 | FR-040 | T028, T032, T079, T080 |
@@ -400,7 +400,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | SC-006 | T036, T077 |
 | SC-007 | T045 |
 | SC-008 | T061, T062, T063, T065, T097, T108 |
-| SC-009a to SC-009e | T064, T066, T102 to T107, T109, T110, T115 to T120 |
+| SC-009a to SC-009e | T064, T066, T102 to T107, T109, T110, T115 to T121 |
 | SC-010 | T068, T069 |
 | SC-011 | T050, T072 |
 
@@ -501,12 +501,14 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 ## Phase 21: Convergence
 
 - [ ] T109 HIGH Bring the T066 measurements on the packaged build inside plan.md "Budgets", then rerun `tests/windows/stash-perf.test.ts` on a new app copy. App copy c4 (2026-12-12) misses: B3 Apply and Pop medians 315.3 ms to 320.4 ms (budget 300 ms); B4 Stash median 2508.6 ms and B4 Create branch median 1920 ms (budget 1500 ms). The full run also gave P7 M B8 max 183.5 ms (budget 100 ms); two reruns passed with 69.3 ms and 79.5 ms. Find the cause of that run before T066 closes. The user waived all these misses for 0.1.7 (plan.md "Budgets" Release 0.1.7). The budgets stay unchanged. Per SC-009, plan: Budgets B3, B4, B8 (partial)
+- [ ] T121 0.1.8 B3 and B8 causes (user decision 2026-12-13: the 0.1.7 misses are waived and fixed in 0.1.8). Find and fix the cause of the B3 P4 Apply and Pop miss on app copy c4 (medians 315 ms to 320 ms against 300 ms). Find the cause of the single P7 M B8 max spike (183.5 ms against 100 ms; two reruns passed). Record each cause with its evidence (profile, process records, or timing split) in research.md. A fix comes with a failing test first and a control mutation. A cause without evidence stays open; no retry or timing rule closes it. Rerun the two cases on a new app copy with `ORIGIN` lines. `Local: package`. Agent: investigator for the causes, then implementer. Per plan.md "Budgets" B3 and B8, SC-009b
 
 ## Phase 22: 0.1.8 B4 speed-ups
 
 **Agent**: implementer. Target release 0.1.8. User decision of 2026-12-11: do both B4 speed-ups of plan.md "Budgets" Release 0.1.7.
 
 - [ ] T120 [US1] Take the selector of the new entry from the push outcome (plan.md D4, data-model §8; replaces the decision of 2026-12-04). New `stashHeadsArgs()` reads `%H`, `%gD`, and `%gd` of the two newest `refs/stash` records. `stashOf` (`src/git-service/switch.ts`) uses it and returns {oid, selector} from the record that proves the new entry. `parseStashHeads` (`src/git-service/workbench-parsers.ts`) refuses another field count, a bad OID, a `%gD` outside the D3 grammar, or an empty `%gd` with `MALFORMED_GIT_OUTPUT`. The push result gains `selector` (null without a proven new entry). The renderer reads it, and the `stashesAfter` waiter goes (T106). The 004 drop step keeps `stashReflogArgs`. Tests in `tests/git/stash-parsers.test.ts`, `tests/git/stash-push.test.ts` (oracle `git stash list --format=%gd` with a branch and a tag named `stash` and `log.date=iso`; another writer after the push step, with and without an older entry, gives `completed-with-effects`, the current value, and no selector), `tests/contracts/stash-contract.test.ts`, `tests/contracts/workbench-commands.test.ts`, `tests/contracts/stash-outcome.test.ts`, and `tests/contracts/stash-trigger.test.tsx`. Controls: drop the second-record check of `stashOf` (race cases red); remove `selector` from the push result (push cases red); read the selector from the run facts in `outcome.ts` (renderer cases red). Traces: FR-011, SC-009c.
+  - Depends on T114 to T117 (note 2026-12-14, analyze I3).
 - [ ] T110 [US1] [US3] F6: drop the review at the Stash press and at the Create branch confirm. The 004 contract Δ3 `runWorkbench` step 2 stays. Blocked: the Stash press review binds the message, and the Create branch review binds the name. `runWorkbench` takes only `{workbenchToken, start: true}` (`envelope.ts`, 004 contracts/operations.md `runWorkbench` "Payload"). So F6 needs a contract change. The user decides the option before any code change. Traces: FR-011, FR-023, SC-009c.
   - Decision (user, 2026-12-11; spec.md "Session 2026-12-11"): both actions change. Stash takes option A: `runWorkbench` carries `message`. Create branch takes option B: the popover reviews at open with no name, and the run carries `name`. D-1 (a): B3 of Create branch ends at the popover with the focused name field. D-2 (a): Close closes the panel, a sent run goes on, and no fallback starts. The fallback applies on `APPROVAL_EXPIRED`, `UNKNOWN_TARGET`, and `STALE_REVIEW`. The text placements reuse existing texts and are approved. The 004 note, 015 contract Δ3 "Run input", data-model §5 to §7, and plan.md D1, D2, D4, D7, D10, D15 (controls 67 to 87), "Texts", and "Budgets" record it (plan: local scratch `v018-f6-plan.md`). The main session runs `/speckit-analyze`.
 - [ ] T114 [US1] [US3] Schemas: the two run fields, the nullable `stash-branch` review name, `WorkbenchInputRefused`, the vectors, and `bun run export:schemas`. Tests first in `tests/contracts/stash-contract.test.ts`; `envelope`, `vectors`, and `schemas` tests run unchanged. Depends on T110. Traces: FR-011, FR-023.

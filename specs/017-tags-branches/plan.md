@@ -119,6 +119,7 @@ tests/
 - Local branch menu (004 FR-014): add G30 "Set upstream…" after "Rename…". Add G20 "Delete branches merged into <branch>…" after "Delete…".
 - Remote-tracking branch menu: add G20 after "Delete remote branch…".
 - Commit menu (010 FR-011): with two or more selected rows, show G40 and G41 only as available. Every other item shows the reason G42.
+- Stash rows: "Create tag here…" stays in the commit menu of a History stash row. User decision 2026-12-14: on a History stash row, the 024 Bisect group is hidden, as 016 hides Compare. The 017 "Create tag here…" stays, like "Create branch here…" (015 FR-005, 024 tasks.md T092).
 
 ### D2 Delete tag (`workbench` action `delete-tag`)
 

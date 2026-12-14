@@ -24,7 +24,7 @@ Add an opt-in background fetch of the active repository. A service schedule runs
 
 **Constraints**: No heuristics. No prompt, window, or trust dialog from a background fetch. A user mutation never waits more than 5 seconds for it.
 
-**Scale/Scope**: 4 user stories, 28 functional requirements, 8 success criteria.
+**Scale/Scope**: 4 user stories, 29 functional requirements (FR-001 to FR-028 and FR-020a), 8 success criteria.
 
 ## Constitution Check
 
@@ -77,7 +77,7 @@ contracts/operations.md Δ1 to Δ7, and "Contract gaps".
 
 The service keeps one data-model §2 entry for the active repository. One service timer wakes at `due`. At wake-up the gate runs in this order: setting on, slot free (else `silent`, wait for the free slot), network facts (pause), configuration rules (skip), then per remote the review (skip). The data-model §2 table sets the next attempt. The shell sends `windowShown`, and a waiting entry runs then. The service clock is injectable for tests.
 
-Orchestrator default (2026-12-14, merge): prune-check (`fetch --prune --dry-run`) does not reset the background schedule. A dry run changes nothing.
+User decision 2026-12-14: approved. A 022 prune-check (`fetch --prune --dry-run`) does not reset the background schedule. A dry run changes nothing. FR-004 and data-model §2 state this rule.
 
 ### D3 Gate rules (FR-008, FR-012 to FR-015)
 
@@ -90,11 +90,11 @@ All reads use the read policy and the 30 s read deadline of 001. A failed read g
 
 Per remote: `sync` with the review token, `background: true`, policy `background`, argv of Δ5 (contracts/operations.md Δ4). No `pageant` step. No stall notice. The 003 limits and the outcome rules apply. Each remote has its own exclusion and marker. A yield ends the whole attempt; the remaining remotes wait for the next attempt.
 
-Orchestrator default (2026-12-14, merge): the 018 command log records the Git processes of a background fetch under policy `background`.
+User decision 2026-12-14: approved. The 018 command log records the Git processes of a background fetch under policy `background`, with no credential (FR-027).
 
-### D5 Yield (FR-018 to FR-020)
+### D5 Yield (FR-018 to FR-020a)
 
-Same instance: the service mutation entry checks the slot holder. A background holder gets the 001 cancel. The entry waits for the `ended` frame for at most `BACKGROUND_YIELD_MS`, then runs the 003 Δ8 re-read and continues. Other instance: Δ4 named event. The asking shell waits on the mutex with the same bound. A timeout gives `BUSY` reason `yield`. Stop trusting, `openSubmodule`, and a registration that releases the workspace use the same cancel and wait (spec Q3, contract gap G6). Their timeout gives plain `BUSY`.
+Same instance: the service mutation entry checks the slot holder. A background holder gets the 001 cancel. The entry waits for the `ended` frame for at most `BACKGROUND_YIELD_MS`, then runs the 003 Δ8 re-read and continues. Other instance: Δ4 named event. The asking shell waits on the mutex with the same bound. A timeout gives `BUSY` reason `yield`. Stop trusting, `openSubmodule`, and a registration that releases the workspace use the same cancel and wait (spec Q3, contract gap G6). Their timeout gives plain `BUSY`. A 022 prune-check is a `sync` mutation, so the mutation-entry rule applies to it (FR-020a).
 
 ### D6 Network facts (FR-021, FR-022, FR-023)
 
@@ -107,6 +107,8 @@ A new app page "Background fetch" follows "SSH" in `APP_PAGES`. It holds the swi
 ### D8 Earlier spec notes
 
 Task T003 adds dated notes, and removes no earlier text: 003 FR-041 (background fetch joins the network list when on), 001 FR-051 (the background policy sets `GCM_INTERACTIVE` and `SSH_ASKPASS_REQUIRE`, and passes `credential.interactive`), 003 FR-003 (no stall notice in the background), 003 contract Δ11 (the `background` wrapper mode exports), and 001 contract §6 (the yield event). 018 research R9 gets a note that feature 027 takes auto-fetch; that note goes into the 018 branch by its own owner, not by this feature.
+
+Note 2026-12-14: 018 is on this trunk now. The 018 research R9 note is in place.
 
 ### D9 Tests and oracles
 
@@ -194,3 +196,7 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 |---|---|---|
 | Named yield event across instances | FR-019: a user action never waits behind a background fetch of another window. | `BUSY` across instances would block the user action, which the user decision forbids. |
 | Helper allow list | No general Git switch stops a helper window (R3). | Running every helper breaks the no-prompt decision. |
+
+## Open items
+
+- User decision 2026-12-14: finish 027 for 0.1.8. The 0.1.8 release waits for 027. A separate planning step adds the implementation tasks.

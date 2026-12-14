@@ -116,10 +116,10 @@ A user on a metered connection, or with the window minimized, wants no backgroun
 - **FR-001**: This amends 003 FR-041. Settings MUST offer "Fetch in the background", off by default. When it is on, the background fetch of this feature joins the network list of 003 FR-041. When it is off, the application MUST start no background network process.
 - **FR-002**: The setting MUST be one global value in the application settings, never in Git configuration.
 - **FR-003**: Settings MUST offer the interval in whole minutes, from 5 to 1,440, with the default 15. A value outside the range MUST be refused with the range.
-- **FR-004**: The background fetch MUST apply only to the active repository of the application window. The schedule MUST run in the service, not in the renderer. The next attempt MUST come one interval after the end of the last fetch of that repository by the user or in the background, after the repository became active, or after a skip or a pause line (data-model §2).
+- **FR-004**: The background fetch MUST apply only to the active repository of the application window. The schedule MUST run in the service, not in the renderer. The next attempt MUST come one interval after the end of the last fetch of that repository by the user or in the background, after the repository became active, or after a skip or a pause line (data-model §2). A 022 prune-check (`fetch --prune --dry-run`) is no fetch end and MUST NOT change the next attempt (plan.md D2). User decision 2026-12-14: approved.
 - **FR-005**: Settings MUST offer "Remotes": "Default remote" (the default) or "All remotes". Default remote MUST select the remote of 003 FR-011 Fetch. All remotes MUST select the remotes of 003 Fetch all remotes (003 contract Δ3, skip rule O-4). Each selected remote MUST get its own review and fetch, one at a time.
 - **FR-006**: The background fetch MUST use the 003 Fetch argv (`fetch --porcelain --progress --no-recurse-submodules -- <remote>`) with two additions only: the FR-010 value and `--no-auto-maintenance`, so that no maintenance runs in the background or is cut by a yield. It MUST follow the user's configuration for pruning and tags, as 003 FR-011 does.
-- **FR-007**: The background fetch MUST NOT start when a mutation holds the repository. The attempt MUST wait silently and run when the repository is free. When another instance holds the repository (cross-instance `BUSY`), the attempt MUST show no line and MUST count the next interval from its end, because no free signal exists (contract gap G1). Default, awaiting the user.
+- **FR-007**: The background fetch MUST NOT start when a mutation holds the repository. The attempt MUST wait silently and run when the repository is free. When another instance holds the repository (cross-instance `BUSY`), the attempt MUST show no line and MUST count the next interval from its end, because no frame signals a freed slot (contract gap G1). User decision 2026-12-14: approved.
 
 **Trust**
 
@@ -142,6 +142,7 @@ A user on a metered connection, or with the window minimized, wants no backgroun
 - **FR-018**: When a user mutation of the same shared repository arrives in the same instance while a background fetch holds it, the service MUST cancel the background fetch, wait for the end of its process tree for at most 5 seconds, resolve its marker, and re-read the references. Then it MUST start the user mutation. A process tree that does not end within 5 seconds MUST give the user mutation the 001 `BUSY` refusal with the yield reason line.
 - **FR-019**: When a user mutation in another instance of the same logon session finds the exclusion held by a background fetch, that instance MUST signal the holder through the named yield event of contracts/operations.md Δ4. The holder MUST cancel as in FR-018. The asking instance MUST wait for the exclusion for at most 5 seconds. Then it MUST start the mutation or refuse with `BUSY`.
 - **FR-020**: A user Fetch, Fetch all remotes, or Pull MUST also make a running background fetch yield. A close of the window MUST cancel the background fetch without a close confirmation (001 close rules).
+- **FR-020a**: Stop trusting, `openSubmodule`, a registration that releases the workspace, and a 022 prune-check MUST also make a running background fetch yield as in FR-018, with the same 5-second bound (spec Q3, plan.md D5, contract gap G6). For Stop trusting, `openSubmodule`, and the registration, a timeout gives the plain `BUSY` of their own contracts. A prune-check runs as a 003 `sync` mutation (022 contracts/operations.md), so the FR-018 rule applies to it.
 
 **Network cost and window state**
 
@@ -155,6 +156,7 @@ A user on a metered connection, or with the window minimized, wants no backgroun
 - **FR-025**: A failed background fetch MUST show the failure line with Details. Details MUST show the remote, the Git exit code, and the bounded output of 003 FR-006. The line MUST NOT name a cause from Git's output text.
 - **FR-026**: A successful background fetch MUST refresh the history and the references as 003 contract Δ8 states for Fetch. The line MUST state the count of changed remote-tracking references from Git's porcelain output (003 FR-012). The count excludes the flags `=` (up to date) and `!` (rejected). Git exits 1 after a rejected update, so such a run ends as a failure.
 - **FR-027**: Logs and diagnostics of the background fetch MUST follow 001 FR-026: no credentials.
+  - Note 2026-12-14: the 018 command log records each Git process of a background fetch with policy `background` and no credential (plan.md D4). User decision 2026-12-14: approved.
 
 **WSL**
 

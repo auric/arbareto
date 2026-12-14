@@ -137,6 +137,7 @@ The bar is one row above the History list, under the History heading (it can wra
 ### D7 Commit menu (spec FR-010, FR-011, FR-013, FR-015)
 
 - New group before "Copy commit ID". Fact `none`: `ITEM_START_BAD`, `ITEM_START_GOOD`. Fact `active`: `ITEM_BAD`, `ITEM_GOOD`, `ITEM_SKIP`, `ITEM_STOP`. Fact `unknown`: `ITEM_STOP` only.
+- Stash rows: User decision 2026-12-14: on a History stash row, the 024 Bisect group is hidden, as 016 hides Compare. The 017 "Create tag here…" stays, like "Create branch here…". The group is hidden for every bisect fact when `stash` is set, with the pattern of the 016 `compareGroup` filter in `CommitActions.tsx` (tasks.md T092).
 - Availability reasons come from the last `readBisect` state and the review. The menu shows the reason as the item description, as 010 does.
 
 ### D8 Dialogs

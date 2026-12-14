@@ -234,7 +234,7 @@ The same actions work with the WSL Git selection with the same results (006).
 
 #### Tag menu
 
-- **FR-001**: A tag row in the References sidebar and a tag label in History MUST open a tag menu by right-click, Shift+F10, and the Menu key. The items are, in this order: "Push tag…", "Delete tag…" (Del), "Delete tag on remote…", "Copy tag name". Both delete items MUST use the danger style. An unavailable item MUST stay focusable and state its reason. The menu MUST follow 010 FR-014 for focus, names, and display rules.
+- **FR-001**: A tag row in the References sidebar and a tag label in History MUST open a tag menu by right-click, Shift+F10, and the Menu key. The items are, in this order: "Push tag…", "Delete tag…" (Del), "Delete tag on remote…", "Copy tag name". Both delete items MUST use the danger style. An unavailable item MUST stay focusable and state its reason. The menu MUST follow 010 FR-014 for focus, names, and display rules. Note 2026-12-14: the 010 commit menu item "Create tag here…" stays on a History stash row. User decision 2026-12-14: on a History stash row, the 024 Bisect group is hidden, as 016 hides Compare. The 017 "Create tag here…" stays, like "Create branch here…" (015 FR-005, 024 tasks.md T092).
 - **FR-002**: Copy tag name MUST copy the short tag name. It MUST be available for every tag whose name is valid UTF-8. For a tag name that is not valid UTF-8, it MUST be unavailable with the reason G4b (plan D12; user decision 2026-12-14).
 
 #### Delete tag

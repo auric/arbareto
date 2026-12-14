@@ -72,6 +72,7 @@ Each item names the authoritative signal that a rule uses. Items marked "Probe" 
 - A fetch can run repository programs that need trust (003 FR-009: `core.fsmonitor`, `credential.helper`, transport programs, the reference-transaction hook). The trust prompt cannot show in the background.
 - A fetch writes references, so it needs the 001 FR-015 serialization against user mutations.
 - Result: auto-fetch needs its own design for prompts, trust, serialization, and the status line. Spec Clarifications Q1 moves it to its own feature.
+- Note 2026-12-14: feature 027 (`specs/027-auto-fetch`) takes auto-fetch. It solves trust, sign-in windows, and serialization (027 plan.md D8).
 
 ## R10 Contract gaps found in implementation (2026-12-10)
 

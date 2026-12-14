@@ -75,7 +75,7 @@ description: "Task list for the Auto-fetch feature"
 
 - [ ] T014 [P] [US1] `Local: Rust` Failing shell tests in `src-tauri/src/settings.rs`: defaults, range refusal 4 and 1,441, missing fields, unknown value.
   - Open 2026-12-11: needs the Rust shell.
-- [ ] T015 [P] [US1] Failing service tests in `tests/git/autofetch-schedule.test.ts` with an injected clock and real local remotes: off starts no process; first run one interval after activation; a user Fetch end resets `due`; slot held gives `silent`; Default remote equals 003 `defaultRemote`; All remotes equals the 003 fetch-all remote list; each remote gets its own review and run; the data-model §2 next-attempt table for every outcome; `silent` runs when the slot is free.
+- [ ] T015 [P] [US1] Failing service tests in `tests/git/autofetch-schedule.test.ts` with an injected clock and real local remotes: off starts no process; first run one interval after activation; a user Fetch end resets `due`; slot held gives `silent`; Default remote equals 003 `defaultRemote`; All remotes equals the 003 fetch-all remote list; each remote gets its own review and run; the data-model §2 next-attempt table for every outcome; `silent` runs when the slot is free; the end of a 022 prune-check leaves `due` unchanged (FR-004, plan.md D2, user decision 2026-12-14).
   - Open 2026-12-11: queue runs r1 (62 pass, 0 fail) and r3 (11 pass, 0 fail) on committed tree 611970f4; ORIGIN in the feature worktree. Controls c4, c7, c8, c13, c14, and c15 red. The cases are in `tests/contracts/autofetch.test.ts` and `tests/git/autofetch-gate.test.ts`, not in `tests/git/autofetch-schedule.test.ts`. Gap: no case checks the next attempt after a skip or a pause (data-model §2, row 3).
 - [x] T016 [P] [US1] Failing argv vector test next to `src/git-service/sync-commands.ts` for the Δ5 argv, with `--no-auto-maintenance` and `-c credential.interactive=never`.
   - Evidence 2026-12-11: queue run r1 on committed tree 611970f4: 62 pass, 0 fail, the Δ5 argv test included; ORIGIN in the feature worktree. The task names no control.
@@ -120,7 +120,7 @@ description: "Task list for the Auto-fetch feature"
 
 ### Tests (write first)
 
-- [ ] T029 [P] [US3] Failing service tests in `tests/git/autofetch-yield.test.ts` with a slow local remote (an `uploadpack` wrapper that waits, trust approved in the test): a user mutation during the fetch starts within 5 s and gets no `BUSY`; the reference listing equals a fresh `for-each-ref`; the marker resolves; a tree that does not end in 5 s (injected) gives `BUSY` reason `yield`; a user Fetch and a Pull also make it yield; the result is `stopped`; no stall notice shows after 15 s without output (FR-016); a stale review token after the yield gives `STALE_REVIEW` for the next background run, never a write.
+- [ ] T029 [P] [US3] Failing service tests in `tests/git/autofetch-yield.test.ts` with a slow local remote (an `uploadpack` wrapper that waits, trust approved in the test): a user mutation during the fetch starts within 5 s and gets no `BUSY`; the reference listing equals a fresh `for-each-ref`; the marker resolves; a tree that does not end in 5 s (injected) gives `BUSY` reason `yield`; a user Fetch and a Pull also make it yield; the result is `stopped`; no stall notice shows after 15 s without output (FR-016); a stale review token after the yield gives `STALE_REVIEW` for the next background run, never a write; Stop trusting, `openSubmodule`, a registration that releases the workspace, and a 022 prune-check each make the fetch yield within 5 s, and an injected timeout gives Stop trusting, `openSubmodule`, and the registration the plain `BUSY` without reason `yield` (FR-020a).
   - Open 2026-12-11: queue run r4 on committed tree 611970f4: 11 pass, 0 fail; ORIGIN in the feature worktree. Controls c6, c9, c10, c16, and c17 red. Gap: no case for a Pull that makes the fetch yield, for the stall notice after 15 s, or for `STALE_REVIEW` after the yield.
 - [ ] T030 [P] [US3] `Local: Rust` Failing shell tests in `src-tauri/src/close.rs` and the yield event module: `BackgroundFetch` is not in the close list; the holder creates the event before it takes the mutex and closes it after the release; a failed take closes the event; a set event sends `yield`; a user `started` with no event gives `busy`; `WAIT_ABANDONED` counts as taken.
   - Open 2026-12-11: needs the Rust shell.
@@ -155,7 +155,8 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: waits for T036.
 - [ ] T040 [US4] Verification: groups `autofetch-service`, `autofetch-shell`, `autofetch-dom`. Control mutation: accept cost type `fixed`; its case turns red. Depends on T037 to T039.
   - Open 2026-12-11: control c5 (accept cost type `fixed`) red in queue run r1, counted by hand: the filter is a `bun -t` regex, and the one test that ran matches it and failed (queue result correction line). The groups `autofetch-shell` and `autofetch-dom` need the Rust shell and DOM tests.
-- [ ] T052 Production wiring in `src/git-service/main.ts`: pass the `background` seams (clock, timer, `runner.networkFacts`, and `emit` as the `event` frame). Test first in `tests/contracts/service-boundary.test.ts`: `backgroundSettings` with `enabled: false` and a target starts no process (FR-001). Control mutation: read a missing setting as on; the case turns red. Depends on T019, T029, T031, T032, T037, T054.
+- [ ] T054 `Local: Rust` Add the `networkFacts` arm to the process-request dispatch in `src-tauri/src/process_requests.rs` (contracts/operations.md, service → shell `networkFacts {}`). The arm calls the T037 facts of `network.rs` and replies with one data-model §5 group: `NetworkFactsResult`, `NetworkFactsUnsupported`, or `NetworkFactsFailed`. T034 tests the facts in `network.rs`; this task tests only the dispatch. Test first in `process_requests.rs` with injected facts: a `networkFacts` request with a `callId` gets the reply group of the facts. Control mutation: remove the arm; the case turns red. Without this arm, a packaged build gets no network facts and 027 stays inert. Depends on T037, T012.
+- [ ] T052 Production wiring in `src/git-service/main.ts`: pass the `background` seams (clock, timer, `runner.networkFacts`, and `emit` as the `event` frame). Test first in `tests/contracts/service-boundary.test.ts`: `backgroundSettings` with `enabled: false` and a target starts no process (FR-001); a background run adds command-log records with policy `background` and no credential value (FR-027, plan.md D4). Control mutation: read a missing setting as on; the case turns red. Depends on T019, T029, T031, T032, T037, T054.
 
 ## Phase 8: Packaged runs (`Local: package`)
 
@@ -169,7 +170,7 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: needs packaged runs.
 - [ ] T044 `Local: package` SC-003 and probe P6: 20 yields in one instance and 20 across two app copies. Record in research.md R6. Depends on T033.
   - Open 2026-12-11: needs packaged runs.
-- [ ] T045 `Local: package` SC-006 and plan.md "Budgets": renderer long tasks, line latency, gate reads, yield median, network facts time. A missed budget stays a failure.
+- [ ] T045 `Local: package` SC-006 and plan.md "Budgets": renderer long tasks, line latency, gate reads, yield median, network facts time, and service memory for the schedule (≤ 64 KiB per window). A missed budget stays a failure.
   - Open 2026-12-11: needs packaged runs.
 - [ ] T046 `Local: package` Accessibility: keyboard, names, contrast, forced colors, both densities on B1 and B2 states.
   - Open 2026-12-11: needs packaged runs.
@@ -187,7 +188,6 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: `/speckit-converge` did not run.
 - [ ] T050 Independent review by `reviewer` of the whole diff: correctness, security (no prompt, no credential in logs), heuristics, and over-engineering. Record findings in this feature's artifacts.
   - Open 2026-12-11: needs the `reviewer` run.
-- [ ] T054 `Local: Rust` Add the `networkFacts` arm to the process-request dispatch in `src-tauri/src/process_requests.rs` (contracts/operations.md, service → shell `networkFacts {}`). The arm calls the T037 facts of `network.rs` and replies with one data-model §5 group: `NetworkFactsResult`, `NetworkFactsUnsupported`, or `NetworkFactsFailed`. T034 tests the facts in `network.rs`; this task tests only the dispatch. Test first in `process_requests.rs` with injected facts: a `networkFacts` request with a `callId` gets the reply group of the facts. Control mutation: remove the arm; the case turns red. Without this arm, a packaged build gets no network facts and 027 stays inert. Depends on T037, T012.
 
 ## Dependencies and parallel work
 
@@ -196,22 +196,23 @@ description: "Task list for the Auto-fetch feature"
 - Phase 3 before Phases 4 to 7.
 - US1 before US2 and US3 (the schedule and the sync path). US4 needs only the schedule.
 - Phases 8 and 9 after the stories. Phase 9 runs alone on the host.
+- Wiring: T053 after T012. T054 after T037 and T012. T052 after T019, T029, T031, T032, T037, and T054.
 
 ## Requirement coverage
 
 | Requirement | Tasks |
 |---|---|
-| FR-001 to FR-003 | T014, T017, T018, T021, T042 |
-| FR-004, FR-005, FR-007 | T015, T019, T022 |
+| FR-001 to FR-003 | T014, T017, T018, T021, T042, T052, T053 |
+| FR-004, FR-005, FR-007 | T015, T019, T022, T052, T053 |
 | FR-006 | T016, T020 |
 | FR-008, FR-009 | T024, T027 |
 | FR-010, FR-011 | T006, T007, T008, T023, T026, T043 |
 | FR-012 to FR-015 | T009, T024, T025, T027 |
 | FR-016, FR-017 | T020, T029 |
-| FR-018 to FR-020 | T010, T029 to T033, T044 |
+| FR-018 to FR-020a | T010, T029 to T033, T044 |
 | FR-021 to FR-023 | T034, T035, T037, T038, T051, T054 |
 | FR-024 to FR-026 | T036, T039, T045 |
-| FR-027 | T025 |
+| FR-027 | T025, T052 |
 | FR-028 | T047 |
 | SC-001 to SC-008 | T042, T043, T044, T029, T040, T045, T028, T047 |
 

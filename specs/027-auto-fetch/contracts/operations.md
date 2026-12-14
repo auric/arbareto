@@ -61,8 +61,6 @@ Deltas to the 001 and 003 contracts. Each new operation, event, field, and polic
 - Repository programs that the trust approval covers (for example `core.fsmonitor` or a hook) can open a window. No switch exists (research R2).
 - No documented signal for the occlusion of a window. Occlusion does not pause.
 
-## Contract gaps
-
 Found during the service implementation (2026-12-10). Each gap stays open until a task defines the frame or the fact.
 
 - G1 (closed 2026-12-11 by the `signal` frame of Δ3; the service side lands with T019, T029, and T031) Shell to service: the service receives only replies to its own calls (`native-runner.ts` `receive`). No frame carries the Δ2 setting forward, Δ3 `windowShown`, or the Δ4 `yield` signal. The service takes them through `createSession` option `background` and the returned `background` handle. The Rust tasks T018 and T032 must name the frames. No frame tells this service that another instance freed its slot, so a cross-instance `BUSY` ends the attempt and the next interval counts (FR-007).

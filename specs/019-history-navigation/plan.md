@@ -92,7 +92,7 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 - `none` or `unknown` on a complete list: the FR-014 notice. Causes come from the view options: scope not `all`, `firstParent` true, an active search. A view stopped at `HISTORY_VIEW_COMMITS` gives the limit text.
 - Filter mode with a running search and target `unknown`: the notice "The filter search is still running. Try again when it ends.".
 - Notice actions apply the named change only when the user selects them. After the change, the renderer runs Go to again with the same commit ID.
-- Default chosen 2026-12-14, merge of 014 and 019: "Clear filter" also clears the feature 014 path filter. Without it, the path search can still hide the commit (FR-014).
+- User decision 2026-12-14: approved. "Clear filter" also clears the feature 014 path filter. Without it, the path search can still hide the commit (FR-014).
 
 ### D4 Navigation list (FR-020 to FR-026)
 

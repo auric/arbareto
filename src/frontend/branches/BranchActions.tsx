@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitMergeIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitMergeIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
@@ -22,8 +22,10 @@ import type { AddSelection } from "../worktrees/AddWorktreePanel";
 import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE } from "../history/commit-texts";
 import type { useSync } from "../sync/useSync";
 import { LeaseCommits } from "../sync/ForcePushConfirm";
+import { MergedBranchesPanel } from "./MergedBranchesPanel";
 import { RemoteDeleteConfirm, type RemoteDeletePlan } from "./RemoteDeleteConfirm";
-import { OUTCOME, RD, refusalText, remoteRefusalText, STASH, T } from "./texts";
+import { MERGED, OUTCOME, RD, refusalText, remoteRefusalText, STASH, T, UPSTREAM } from "./texts";
+import { UpstreamPanel } from "./UpstreamPanel";
 
 // Feature 004 spec FR-009 to FR-020, plan.md D3, D4, D15, D16, data-model §3 and §4, contract Δ3 and Δ14.
 
@@ -83,6 +85,8 @@ export type BranchActionsOptions = {
   askTrust?: AskTrust;
   /** Feature 011 plan.md D15: the sync review and start of a remote branch delete. Without it, the remote delete states that it cannot start here. */
   sync?: Pick<ReturnType<typeof useSync>, "review" | "startReviewed">;
+  /** Feature 017 plan.md D5 and D6: a branch panel opens. The host closes its other docked panels. */
+  onPanel?(): void;
 };
 
 const isRefused = (response: BridgeResponse) => response.state !== "succeeded";
@@ -103,11 +107,13 @@ const RUN_TEXTS: Record<string, [string, string, string]> = {
 
 /** The branch actions of the toolbar list, the references sidebar, and the history labels. It returns the actions and their overlays. */
 export function useBranchActions(options: BranchActionsOptions) {
-  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, onMerge, onRebase, onAddWorktree, askTrust, sync } = options;
+  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel } = options;
   const snapshot = () => workbench.getState().branches;
   const branches = useSyncExternalStore(workbench.subscribe, snapshot, snapshot);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [menu, setMenu] = useState<{ ref: string; entry: BranchEntry; anchor: Element; byKey: boolean } | null>(null);
+  // Feature 017 plan.md D5 and D6: the docked Upstream or Merged branches panel. `opened` remounts the panel, so each open starts cleared.
+  const [panel, setPanel] = useState<{ kind: "upstream" | "merged"; entry: BranchEntry; opener: Element | null; opened: number } | null>(null);
   const busy = useRef(false);
   // The newest check-box review. An older answer changes nothing.
   const remoteReview = useRef(0);
@@ -130,6 +136,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     setShownFor(repositoryId);
     setOverlay(null);
     setMenu(null);
+    setPanel(null);
   }
 
   const entries = branches !== null && branches.repositoryId === repositoryId ? branches.entries : null;
@@ -416,9 +423,38 @@ export function useBranchActions(options: BranchActionsOptions) {
     else if (action === "push") push.run();
     else if (action === "addWorktree") {
       const { selection } = addWorktreeOf(entry);
+      if (selection !== undefined) setPanel(null);
       if (selection !== undefined) onAddWorktree?.(selection, anchor);
     }
   }
+
+  function openPanel(kind: "upstream" | "merged", entry: BranchEntry, opener: Element | null) {
+    if (blockedReason !== null) return onNotice(blockedReason);
+    onPanel?.();
+    setPanel((p) => ({ kind, entry, opener, opened: (p?.opened ?? 0) + 1 }));
+  }
+
+  const panelProps =
+    panel === null
+      ? null
+      : {
+          branch: { ref: panel.entry.ref, name: panel.entry.name },
+          bridge,
+          target,
+          readKey: refsDigest,
+          blockedReason,
+          operationRunning: blockedRunning,
+          onOperation,
+          onEnded: (response: BridgeResponse) => workbench.ended("runWorkbench", response),
+          opener: panel.opener,
+          onClose: () => setPanel(null),
+        };
+  const panelNode =
+    panelProps === null ? null : panel?.kind === "upstream" ? (
+      <UpstreamPanel key={panel.opened} {...panelProps} remotes={(entries ?? []).filter((e) => e.kind === "remote")} />
+    ) : (
+      <MergedBranchesPanel key={panel?.opened} {...panelProps} askTrust={askTrust} />
+    );
 
   function menuGroups(entry: BranchEntry, copy: (text: string) => void): ActionItem[][] {
     const blocked = new Set<string>();
@@ -439,11 +475,25 @@ export function useBranchActions(options: BranchActionsOptions) {
     });
     // D16 "Branch menu groups": (1) Switch, Merge, Rebase; (2) Create branch here, Add worktree for this branch, Rename, Delete; (3) Push, Copy branch name.
     const copyItem: ActionItem = { label: T.copy, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(entry.name)) };
+    // Feature 017 plan.md D1: G30 follows Rename…, and G20 follows the delete item. Both open a docked panel.
+    const panelItem = (label: string, kind: "upstream" | "merged", icon: IconSvgElement): ActionItem => ({
+      label,
+      icon,
+      reason: blockedReason,
+      running: blockedRunning && blockedReason !== null,
+      danger: kind === "merged",
+      onSelect: () => {
+        handoff.current = blockedReason === null;
+        setMenu(null);
+        openPanel(kind, entry, menu?.anchor ?? null);
+      },
+    });
+    const merged = panelItem(MERGED.item(entry.name), "merged", Delete02Icon);
     const integrate = [item(T.switch, "switch", GitBranchIcon), item(T.merge(current), "merge", GitMergeIcon), item(T.rebase(current, entry.name), "rebase", GitCompareArrowsIcon)];
     const create = [item(T.createHere, "createBranch", PlusSignIcon), item(T.addWorktree, "addWorktree", FolderGitIcon)];
     // Feature 011 plan D1: group 2 of a remote-tracking branch ends with X1.
-    if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true)], [copyItem]];
-    const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), item(T.delete, "delete", Delete02Icon, true)], [item(T.push, "push", Upload04Icon), copyItem]];
+    if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem]];
+    const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
     if (entry.current) groups.push([{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (setMenu(null), onShowBranchHistory()) }]);
     return groups;
@@ -597,6 +647,9 @@ export function useBranchActions(options: BranchActionsOptions) {
     /** Feature 010: Check out this commit (detached HEAD) of the History commit menu. */
     checkout: startCheckout,
     overlays,
+    /** Feature 017 plan.md D5 and D6: the docked branch panel, or null. */
+    panel: panelNode,
+    closePanel: () => setPanel(null),
   };
 }
 

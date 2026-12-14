@@ -170,7 +170,8 @@
         "stash-drop",
         "bisect",
         "integrate",
-        "interactive-rebase"
+        "interactive-rebase",
+        "delete-merged-branches"
       ]
     },
     "code": {

@@ -150,6 +150,10 @@
             "unknown"
           ]
         },
+        "sequence": {
+          "type": "boolean",
+          "const": true
+        },
         "recoveryState": {
           "type": "string",
           "enum": [
@@ -274,6 +278,7 @@
                     "JSON_NESTING_LEVELS",
                     "KEY_FILE_ENTRIES",
                     "MAX_REMOTES",
+                    "MERGED_BATCH_ROWS",
                     "MERGE_MESSAGE_BYTES",
                     "MULTI_FILE_ACTION_BYTES",
                     "MULTI_FILE_ACTION_FILES",
@@ -287,6 +292,7 @@
                     "PENDING_READS_GLOBAL",
                     "PERSONAL_WORDS",
                     "PERSONAL_WORD_CODE_POINTS",
+                    "PICK_COMMITS",
                     "PIPE_FRAME_BYTES",
                     "PREVIEW_GROUP_PATHS",
                     "PREVIEW_IGNORE_FILES",
@@ -1218,6 +1224,7 @@
                     "JSON_NESTING_LEVELS",
                     "KEY_FILE_ENTRIES",
                     "MAX_REMOTES",
+                    "MERGED_BATCH_ROWS",
                     "MERGE_MESSAGE_BYTES",
                     "MULTI_FILE_ACTION_BYTES",
                     "MULTI_FILE_ACTION_FILES",
@@ -1231,6 +1238,7 @@
                     "PENDING_READS_GLOBAL",
                     "PERSONAL_WORDS",
                     "PERSONAL_WORD_CODE_POINTS",
+                    "PICK_COMMITS",
                     "PIPE_FRAME_BYTES",
                     "PREVIEW_GROUP_PATHS",
                     "PREVIEW_IGNORE_FILES",

@@ -441,6 +441,8 @@ pub fn progress(value: &Value) -> bool {
             // Feature 005 contract Δ2.
             Some(P::Blame) => Some(&["blamed", "total"]),
             Some(P::Config) => Some(&["keyIndex", "keyCount"]),
+            // Feature 017 plan.md D5 G34a.
+            Some(P::DeleteMergedBranches) => Some(&["branchIndex", "branchCount"]),
             Some(P::Dictionary) => Some(&["received", "total"]),
             // Feature 013 contract Δ2.
             Some(P::Difftool) => Some(&["open"]),
@@ -1976,9 +1978,10 @@ mod tests {
         // Feature 025 T047 adds 4 `confirmRun` vectors of the `action` field (contract Δ4).
         // Feature 022 T013 adds 5 `keyFiles` request vectors (contract Δ5).
         // Feature 027 T011 adds 4 `native-first-envelope`, 3 `mutation-request`, 2 `networkFacts`, and 5 `event` vectors (contract Δ1 to Δ4).
+        // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
         assert_eq!(
             checked,
-            if cfg!(windows) { 318 } else { 313 },
+            if cfg!(windows) { 322 } else { 317 },
             "shell-read vectors"
         );
     }
@@ -2525,6 +2528,9 @@ mod tests {
             "delete-remote-branch",
             // Feature 022 contract Δ1.
             "prune-check",
+            // Feature 017 contract Δ2.
+            "push-tag",
+            "delete-remote-tag",
         ] {
             assert!(
                 started(json!({ "kind": "sync", "action": action })),
@@ -2678,6 +2684,12 @@ mod tests {
             ("config", ["keyIndex", "keyCount"], "fileIndex"),
             // Feature 025 contract Δ4.
             ("integrate", ["step", "stepCount"], "fileIndex"),
+            // Feature 017 plan.md D5 G34a.
+            (
+                "delete-merged-branches",
+                ["branchIndex", "branchCount"],
+                "fileIndex",
+            ),
         ] {
             assert!(progress(&event(phase, json!({}))), "{phase}");
             assert!(
@@ -2740,6 +2752,11 @@ mod tests {
             // Feature 022 contract Δ1.
             "remote-change",
             "remote-prune",
+            // Feature 017 contract Δ1.
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

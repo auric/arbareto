@@ -272,3 +272,8 @@ export const BACKGROUND_YIELD_MS = 5_000;
 export const BACKGROUND_MINUTES_MIN = 5;
 export const BACKGROUND_MINUTES_MAX = 1_440;
 export const BACKGROUND_MINUTES_DEFAULT = 15;
+// Feature 017 contract Δ6. The 001 to 015 bounds above stay in force.
+// The rows of one merged-branches listing (research.md R5). The read stops at one more record.
+export const MERGED_BATCH_ROWS = 1000;
+// The commits of one cherry-pick (research.md R6).
+export const PICK_COMMITS = 100;

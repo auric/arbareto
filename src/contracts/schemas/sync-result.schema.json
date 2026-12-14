@@ -15,7 +15,9 @@
         "continue",
         "skip",
         "delete-remote-branch",
-        "prune-check"
+        "prune-check",
+        "push-tag",
+        "delete-remote-tag"
       ]
     },
     "outcome": {
@@ -532,6 +534,8 @@
         "stale-lease",
         "remote-rejected",
         "remote-failure",
+        "remote-tag-differs",
+        "remote-tag-absent",
         "missing",
         "unreadable",
         "version",

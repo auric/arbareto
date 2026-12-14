@@ -163,7 +163,8 @@ export type HistoryAction = keyof typeof HISTORY_MARKERS;
 const REVERT_ACTIONS = ["revert-lines", "revert-files", "revert-unstaged", ...(Object.keys(HISTORY_MARKERS) as HistoryAction[])] as const;
 const REVERTS: ReadonlySet<string> = new Set(REVERT_ACTIONS);
 // Feature 013 contract Δ2: `rename-file` and `stop-tracking` run no repository program either.
-const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking"]);
+// Feature 017 research.md P2: Git runs no hook for an upstream write.
+const CLASSLESS: ReadonlySet<string> = new Set(["config-save", "delete", "ignore-save", ...REVERT_ACTIONS, "rename-file", "stop-tracking", "set-upstream", "unset-upstream"]);
 // Feature 022 research.md R6: `git remote rename` and `git remote remove` run the `reference-transaction` hook. The other remote changes start no hook.
 const HOOKED_REMOTE_CHANGES: ReadonlySet<string> = new Set(["rename", "remove"]);
 const classOf = (p: { action: string; change?: { kind: string } }): "workbench" | "mergetool" | null => {
@@ -190,6 +191,8 @@ const STALE_REASONS: Readonly<Record<string, string>> = {
   // Feature 022 data-model §5.
   "remote-change": "stale-remote",
   "remote-prune": "prune-stale",
+  // Feature 017 contract Δ6.
+  "delete-tag": "tag-changed",
 };
 // The observation refusals of each feature 005 and 008 action that name a changed bound fact (contract Δ3 review refusals). Another refusal passes through.
 // Feature 008 data-model §2: the reviewed revert passed every file, support, and profile refusal, so such a refusal at the run is a changed bound fact.

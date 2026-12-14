@@ -1021,8 +1021,8 @@ export const ProcessReply = z.xor([
 // ---- `mutation` frames (contract §6 "Recovery markers") ----
 
 // Feature 003 contract Δ3 `reviewSync`: the nine actions. Feature 011 contract Δ1 adds `delete-remote-branch`.
-// Feature 022 contract Δ1 adds `prune-check`.
-export const SYNC_ACTIONS = ["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch", "prune-check"] as const;
+// Feature 022 contract Δ1 adds `prune-check`. Feature 017 contract Δ2 adds the tag actions.
+export const SYNC_ACTIONS = ["fetch", "fetch-all", "pull", "integrate", "push", "force-push", "abort", "continue", "skip", "delete-remote-branch", "prune-check", "push-tag", "delete-remote-tag"] as const;
 export const SyncAction = z.enum(SYNC_ACTIONS);
 // Feature 004 contract Δ3 and feature 005 contract Δ3 `reviewWorkbench`: the actions.
 export const WORKBENCH_ACTIONS = [
@@ -1082,6 +1082,11 @@ export const WORKBENCH_ACTIONS = [
   // Feature 022 contract Δ1.
   "remote-change",
   "remote-prune",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ] as const;
 // Feature 004 contract Δ6: the action of a `started` frame of kind `workbench`. The close prompt names the side and the ignore target, so the action holds them.
 export const WORKBENCH_STARTED_ACTIONS = [
@@ -1136,6 +1141,11 @@ export const WORKBENCH_STARTED_ACTIONS = [
   // Feature 022 contract Δ1.
   "remote-change",
   "remote-prune",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ] as const;
 
 const startedFields = {

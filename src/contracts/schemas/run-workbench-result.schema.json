@@ -1528,6 +1528,212 @@
       "properties": {
         "action": {
           "type": "string",
+          "const": "delete-tag"
+        },
+        "head": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "branch"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "state",
+                "target",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "BranchHead"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "detached"
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "state",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "DetachedHead"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "unborn"
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "state",
+                "target"
+              ],
+              "additionalProperties": false,
+              "title": "UnbornHead"
+            }
+          ],
+          "title": "Head"
+        },
+        "refs": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              }
+            },
+            "required": [
+              "ref"
+            ],
+            "additionalProperties": false,
+            "title": "RefChange"
+          }
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "head",
+        "refs"
+      ],
+      "additionalProperties": false,
+      "title": "DeleteTagRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "delete-merged-branches"
+        },
+        "deleted": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$"
+          }
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "moved",
+                    "step-failed"
+                  ]
+                }
+              },
+              "required": [
+                "ref",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "title": "MergedFailed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "untouched": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]*$"
+          }
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "deleted",
+        "failed",
+        "untouched"
+      ],
+      "additionalProperties": false,
+      "title": "DeleteMergedBranchesRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "set-upstream",
+            "unset-upstream"
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "upstream": {
+          "type": "string"
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "branch",
+        "upstream"
+      ],
+      "additionalProperties": false,
+      "title": "UpstreamRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "const": "rename-file"
         },
         "outcome": {
@@ -3735,7 +3941,8 @@
             "bisect-stop",
             "interactive-rebase",
             "remote-change",
-            "remote-prune"
+            "remote-prune",
+            "delete-tag"
           ]
         },
         "reason": {
@@ -3748,7 +3955,8 @@
             "bisect-changed",
             "range-changed",
             "stale-remote",
-            "prune-stale"
+            "prune-stale",
+            "tag-changed"
           ]
         }
       },
@@ -3833,7 +4041,11 @@
             "submodule-remove",
             "interactive-rebase",
             "remote-change",
-            "remote-prune"
+            "remote-prune",
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream"
           ]
         }
       },
@@ -4077,7 +4289,8 @@
             "stash-drop",
             "bisect",
             "integrate",
-            "interactive-rebase"
+            "interactive-rebase",
+            "delete-merged-branches"
           ]
         },
         "code": {

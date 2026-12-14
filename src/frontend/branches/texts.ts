@@ -130,7 +130,7 @@ export function remoteRefusalText(response: BridgeResponse, names: RemoteNames):
   return text ?? refusalText(response, names.branch ?? names.tracking);
 }
 
-const REASONS: Record<string, (r: Record<string, unknown>, branch: string) => string> = {
+export const REASONS: Record<string, (r: Record<string, unknown>, branch: string) => string> = {
   "no-tracking-refspec": () => "No refspec of a remote maps this branch, so Git cannot set up tracking. Check out the commit only.",
   "several-tracking-remotes": (r) => `The refspecs of ${(r.remotes as string[]).join(", ")} map this branch, so Git cannot set up tracking. Check out the commit only.`,
   "same-branch": (_, branch) => T.sameBranch(branch),
@@ -180,3 +180,53 @@ export const STASH: Record<string, (oid: string) => string> = {
   "kept-not-found": (oid) => `Arbareto did not find the stash ${shortId(oid)} in the stash list, so it stays.`,
   "kept-stash-changed": () => "The stash list changed during the switch, so Arbareto did not switch.",
 };
+
+// Feature 017 plan.md D12 G20, G31 to G36, G33a to G33e, G34a, G34b, G35a. A count of 1 takes the singular form (D12 note).
+const branchCount = (n: number) => (n === 1 ? "1 branch" : `${n.toLocaleString("en-US")} branches`);
+const stay = (m: number) => (m === 1 ? "1 branch stays." : `${m.toLocaleString("en-US")} branches stay.`);
+const STOP_REASONS: Partial<Record<string, string>> = { moved: "it moved after the review", "step-failed": "Git could not delete it" };
+export const MERGED = {
+  item: (branch: string) => `Delete branches merged into ${branch}…`,
+  title: (branch: string) => `Branches merged into ${branch}`,
+  open: "Delete…",
+  close: "Close",
+  closePanel: "Close merged branches panel",
+  reading: "Reading merged branches…",
+  defaultOf: (remote: string) => `Default branch of ${remote}. Not checked.`,
+  confirmTitle: (n: number) => `Delete ${branchCount(n)}?`,
+  remotesStay: "The remote branches stay.",
+  confirm: "Delete branches",
+  running: "Deleting branches",
+  noneChecked: "Check at least one branch.",
+  none: (branch: string) => `No branch is merged into ${branch}.`,
+  limit: "More than 1,000 branches are merged. Delete some in Git first.",
+  deleted: (n: number) => `Deleted ${branchCount(n)}.`,
+  progress: (i: number, n: number) => `Deleting branches: ${i.toLocaleString("en-US")} of ${n.toLocaleString("en-US")}`,
+  headings: { deleted: "Deleted", failed: "Failed", untouched: "Untouched" },
+  // G35 for contract `MergedFailed` reasons. A reason without a text shows its code.
+  stopped: (branch: string, reason: string, m: number) => `Stopped at ${branch}: ${STOP_REASONS[reason] ?? reason}. ${stay(m)}`,
+  moved: (branch: string) => `${branch} moved after the review. Git deleted nothing.`,
+  canceled: (n: number, m: number) => `Stopped. Git deleted ${branchCount(n)}. ${stay(m)}`,
+} as const;
+
+// Feature 017 plan.md D12 G30, G50 to G55, G50a to G50e, G51a, G54a.
+export const UPSTREAM = {
+  item: "Set upstream…",
+  title: (branch: string) => `Upstream of ${branch}`,
+  current: "Current upstream",
+  missing: "missing",
+  filter: "Filter remote-tracking branches",
+  none: (branch: string) => `${branch} has no upstream.`,
+  reading: (branch: string) => `Reading the upstream of ${branch}…`,
+  keys: (branch: string) => `Git writes branch.${branch}.remote and branch.${branch}.merge.`,
+  set: "Set upstream",
+  remove: "Remove upstream",
+  setting: "Setting upstream",
+  removing: "Removing upstream",
+  close: "Close upstream panel",
+  tracks: (branch: string, upstream: string) => `${branch} now tracks ${upstream}.`,
+  removed: (branch: string) => `${branch} has no upstream now.`,
+  stale: "The upstream changed after the review. Nothing changed.",
+  empty: "No remote-tracking branch. Fetch first.",
+  include: (branch: string) => `A Git config file outside this repository sets the upstream of ${branch}. Arbareto changes only the repository config file. Change the upstream in that file.`,
+} as const;

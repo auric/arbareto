@@ -575,7 +575,7 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
     }
   }, TIMEOUT_MS);
 
-  caseTest("T010", "010 FR-060 and FR-062: Skip gives not-rebasing; an index equal to HEAD gives nothing-to-commit (P6, P13); a .git/sequencer folder gives sequence for Abort and Continue; no process starts and Git's state stays", SHELL, async () => {
+  caseTest("T010", "010 FR-060 and FR-062: Skip gives not-rebasing; an index equal to HEAD gives nothing-to-commit (P6, P13); a revert sequence gives sequence for Abort and Continue; no process starts and Git's state stays", SHELL, async () => {
     const h = host("pick-refusals");
     for (const kind of KINDS) {
       // A resolution that keeps HEAD's content leaves the index equal to HEAD (git-commit(1) `--allow-empty`).
@@ -585,7 +585,8 @@ describeGit("conflict actions abort, continue, and skip (T045)", () => {
       const repos: [string, string, Record<string, ReturnType<typeof unavailable>>][] = [
         ["conflict", pickStop(h, `skip-${kind}`, kind, "conflict"), { skip: unavailable("not-rebasing") }],
         ["resolved to HEAD", resolved, { continue: unavailable("nothing-to-commit"), skip: unavailable("not-rebasing") }],
-        ["sequence", pickStop(h, `sequence-${kind}`, kind, "sequence"), { abort: unavailable("sequence"), continue: unavailable("sequence"), skip: unavailable("not-rebasing") }],
+        // Feature 017 plan.md D8: a cherry-pick sequence takes Abort, Continue, and Skip (tests/git/pick-sequence.test.ts). A revert sequence keeps the refusal.
+        ...(kind === "revert" ? [["sequence", pickStop(h, `sequence-${kind}`, kind, "sequence"), { abort: unavailable("sequence"), continue: unavailable("sequence"), skip: unavailable("not-rebasing") }] as [string, string, Record<string, ReturnType<typeof unavailable>>]] : []),
         ...(kind === "cherry-pick" ? [["empty pick", pickStop(h, "empty-pick", kind, "empty"), { continue: unavailable("nothing-to-commit"), skip: unavailable("not-rebasing") }] as [string, string, Record<string, ReturnType<typeof unavailable>>]] : []),
       ];
       for (const [name, repo, refusals] of repos) {

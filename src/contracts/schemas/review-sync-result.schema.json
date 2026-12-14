@@ -17,7 +17,9 @@
             "continue",
             "skip",
             "delete-remote-branch",
-            "prune-check"
+            "prune-check",
+            "push-tag",
+            "delete-remote-tag"
           ]
         },
         "plan": {
@@ -206,6 +208,10 @@
               "additionalProperties": false,
               "title": "SkippedCommit"
             },
+            "sequence": {
+              "type": "boolean",
+              "const": true
+            },
             "needsDestination": {
               "type": "object",
               "properties": {
@@ -286,6 +292,88 @@
               ],
               "additionalProperties": false,
               "title": "PlanLocal"
+            },
+            "tag": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "tag",
+                    "commit",
+                    "tree",
+                    "blob"
+                  ]
+                },
+                "commit": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "ref",
+                "oid",
+                "type",
+                "commit",
+                "subject"
+              ],
+              "additionalProperties": false,
+              "title": "TagTarget"
+            },
+            "remoteChoice": {
+              "type": "object",
+              "properties": {
+                "remotes": {
+                  "minItems": 1,
+                  "maxItems": 256,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[^\\u0000]*$"
+                  }
+                },
+                "preselected": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "remotes",
+                "preselected"
+              ],
+              "additionalProperties": false,
+              "title": "RemoteChoice"
             }
           },
           "required": [
@@ -343,6 +431,8 @@
             "remote-helper",
             "rebase-plan-missing",
             "unstaged-changes",
+            "no-remote-choice",
+            "tag-fetch-refspec",
             "SYNC_REMOTES",
             "current-branch",
             "other-worktree",

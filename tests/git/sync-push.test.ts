@@ -427,6 +427,29 @@ describeGit("sync push (T034)", () => {
     });
   }, TIMEOUT_MS);
 
+  // Feature 017 T017, spec FR-016 and SC-003 (user decision 2026-12-10): a branch push never sends a tag.
+  caseTest("T017", "017 FR-016: a branch push with push.followTags=true and annotated tags on the pushed commits sends no tag", SHELL, async () => {
+    const a = own("topic", [["push.followTags", "true"]]);
+    gitRun(a.h, a.repo, ["tag", "-a", "-m", "old", "t-old", "HEAD"]);
+    a.h.write(`${a.repo}/tagged.txt`, "tagged\n");
+    gitRun(a.h, a.repo, ["add", "--", "tagged.txt"]);
+    gitRun(a.h, a.repo, ["commit", "-q", "-m", "tagged"]);
+    gitRun(a.h, a.repo, ["tag", "-a", "-m", "new", "t-new", "HEAD"]);
+    const tags = (dir: string) => Object.keys(refMap(a.h, dir)).filter((ref) => ref.startsWith("refs/tags/"));
+    const before = tags(a.remotes.origin!);
+    await withSync("t017-follow-tags", async (service) => {
+      const r = await register(service, a.repo);
+      const review = await reviewed(service, r, { action: "push" });
+      expect(review.plan.destination).toMatchObject({ remote: "origin", ref: "refs/heads/topic" });
+      const from = service.runner.calls.length;
+      expect(outcome(await sync(service, r, review.syncReviewToken))).toEqual(SUCCEEDED);
+      expect(remoteCalls(service, from).filter(isPush).map((c) => c.arguments)).toEqual([PUSH("origin", "refs/heads/topic:refs/heads/topic")]);
+    });
+    expect(refMap(a.h, a.remotes.origin!, ["refs/heads/topic"])).toEqual({ "refs/heads/topic": revParse(a.h, a.repo, "HEAD") });
+    expect(tags(a.remotes.origin!)).toEqual(before);
+    expect(before.some((ref) => ref === "refs/tags/t-old" || ref === "refs/tags/t-new")).toBe(false);
+  }, TIMEOUT_MS);
+
   // T399, 001 contract §5 "Deadline outcomes": a reconciliation read at its deadline closes the operation Job, so the sibling read ends with `exitCode` null and no `deadline`.
   // 001 contract §8: a reconciliation read deadline gives `unknown`, and the session log cause is DEADLINE (§9).
   caseTest("T399", "T399: a push reconciliation gives unknown with the cause DEADLINE when the trust listing expires and the Job close ends the refs listing first", SHELL, async () => {

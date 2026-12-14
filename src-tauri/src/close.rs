@@ -155,6 +155,13 @@ pub enum Mutation {
     PruneBranches,
     /// Feature 027 contract Δ4: a `sync` fetch with `background: true`.
     BackgroundFetch,
+    // Feature 017 plan.md D9.
+    DeleteTag,
+    PushTag,
+    DeleteRemoteTag,
+    DeleteMergedBranches,
+    SetUpstream,
+    UnsetUpstream,
 }
 
 impl Mutation {
@@ -199,6 +206,8 @@ impl Mutation {
                 A::Skip => Mutation::Skip,
                 A::DeleteRemoteBranch => Mutation::DeleteRemoteBranch,
                 A::PruneCheck => Mutation::PruneCheck,
+                A::PushTag => Mutation::PushTag,
+                A::DeleteRemoteTag => Mutation::DeleteRemoteTag,
                 _ => return None,
             },
             (StartedKind::Workbench, None, Some(action)) => match action {
@@ -243,6 +252,10 @@ impl Mutation {
                 A::SubmoduleLeftovers => Mutation::SubmoduleLeftovers,
                 A::RemoteChange => Mutation::ChangeRemote,
                 A::RemotePrune => Mutation::PruneBranches,
+                A::DeleteTag => Mutation::DeleteTag,
+                A::DeleteMergedBranches => Mutation::DeleteMergedBranches,
+                A::SetUpstream => Mutation::SetUpstream,
+                A::UnsetUpstream => Mutation::UnsetUpstream,
                 _ => return None,
             },
             _ => return None,
@@ -267,7 +280,9 @@ impl Mutation {
             | M::Skip
             | M::DeleteRemoteBranch
             | M::PruneCheck
-            | M::BackgroundFetch => StartedKind::Sync,
+            | M::BackgroundFetch
+            | M::PushTag
+            | M::DeleteRemoteTag => StartedKind::Sync,
             M::Switch
             | M::CreateBranch
             | M::RenameBranch
@@ -308,7 +323,11 @@ impl Mutation {
             | M::SubmoduleRemove
             | M::SubmoduleLeftovers
             | M::ChangeRemote
-            | M::PruneBranches => StartedKind::Workbench,
+            | M::PruneBranches
+            | M::DeleteTag
+            | M::DeleteMergedBranches
+            | M::SetUpstream
+            | M::UnsetUpstream => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -380,6 +399,13 @@ impl Mutation {
             Mutation::ChangeRemote => "Change remote",
             Mutation::PruneBranches => "Prune branches",
             Mutation::BackgroundFetch => "Background fetch",
+            // Feature 017 plan.md D12: G8a, G1 and G3 without the ellipsis, G33d, and G51a.
+            Mutation::DeleteTag => "Delete tag",
+            Mutation::PushTag => "Push tag",
+            Mutation::DeleteRemoteTag => "Delete tag on remote",
+            Mutation::DeleteMergedBranches => "Delete branches",
+            Mutation::SetUpstream => "Set upstream",
+            Mutation::UnsetUpstream => "Remove upstream",
         }
     }
 }
@@ -888,6 +914,14 @@ mod tests {
             ),
             // Feature 022 contract Δ1.
             (StartedKind::Sync, None, Some(A::PruneCheck), "Prune"),
+            // Feature 017 plan.md D9 and D12: G1 and G3 without the ellipsis.
+            (StartedKind::Sync, None, Some(A::PushTag), "Push tag"),
+            (
+                StartedKind::Sync,
+                None,
+                Some(A::DeleteRemoteTag),
+                "Delete tag on remote",
+            ),
         ] {
             let mutation = Mutation::of(kind, direction, action, None).expect("a valid frame");
             assert_eq!(mutation.kind(), Some(kind), "{name}");
@@ -982,6 +1016,11 @@ mod tests {
             // Feature 022 contract Δ1.
             (A::RemoteChange, "Change remote"),
             (A::RemotePrune, "Prune branches"),
+            // Feature 017 plan.md D9 and D12: G8a, G33d, and G51a.
+            (A::DeleteTag, "Delete tag"),
+            (A::DeleteMergedBranches, "Delete branches"),
+            (A::SetUpstream, "Set upstream"),
+            (A::UnsetUpstream, "Remove upstream"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

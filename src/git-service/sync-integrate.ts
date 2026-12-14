@@ -324,7 +324,7 @@ async function runPull(s: SyncSteps): Promise<void> {
   return s.finish({ type: "no-effects", observed: "failed", ...(code === undefined ? {} : { code }) }, resultOf(integration, failedRemedy));
 }
 
-// The Abort phase of each kind. Skip runs only in a rebase.
+// The Abort phase of each kind. Skip runs in a rebase and in a cherry-pick sequence.
 const ABORT_PHASES: Record<IntegrationKind, StepPhase> = { merging: "sync-merge", rebasing: "sync-rebase", "cherry-picking": "sync-cherry-pick", reverting: "sync-revert" };
 
 // Contract Δ3 `sync` for `abort`, `continue`, and `skip`, plan.md D7. The kind comes from the bound 001 markers.
@@ -336,7 +336,7 @@ async function runConflictAction(s: SyncSteps): Promise<void> {
   // 001 contract §5 "Deadline outcomes": a read at its deadline closes the Job of the other read.
   if (!("value" in listed) || !("value" in index)) return s.refuse(firstEnd([listed, index].map((f) => ("value" in f ? null : f)), isDeadlineStop)!);
   if (ctx.signal.aborted) return s.refuse({ stop: "canceled" });
-  const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs();
+  const args = action === "abort" ? abortArgs(kind) : action === "continue" ? continueArgs(kind) : skipArgs(kind as "rebasing" | "cherry-picking");
   const phase: StepPhase = action === "continue" ? "sync-continue" : ABORT_PHASES[kind];
   const remedy = stepRemedy(s, args);
   const end = await s.step(args, phase, {}, remedy, createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }), "integrate", b.plan?.id);

@@ -3,9 +3,9 @@
 
 // Contract Δ3 and plan.md D2 to D11: the argument arrays of the workbench reads and steps.
 
-import { HISTORY_PARENTS_PER_COMMIT, REFLOG_SCAN_ENTRIES } from "../contracts/limits";
+import { HISTORY_PARENTS_PER_COMMIT, MERGED_BATCH_ROWS, PICK_COMMITS, REFLOG_SCAN_ENTRIES, SYNC_LEASE_COMMITS } from "../contracts/limits";
 import type { CommitOptions } from "../contracts/commit-options";
-import { isObjectId, isOneLevelRefName, isRefName, optionArgs, type ObjectFormat } from "./commands";
+import { isObjectId, isOneLevelRefName, isRefName, isTagRef, optionArgs, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -303,6 +303,20 @@ export function parentsArgs(commit: string, objectFormat: ObjectFormat): string[
   return read("rev-list", "--parents", "-n", "1", oid(commit, objectFormat), "--");
 }
 
+// ---- Feature 017 reads (contract Δ1) ----
+
+function tagRef(name: string): string {
+  if (!isTagRef(name)) throw new TypeError("ref name refused");
+  return name;
+}
+
+// Research.md R2: the commits that only `refs/tags/<name>` holds. `--exclude` before `--tags` takes the name without `refs/tags/`, and ref names hold no glob character.
+function tagOnly(limit: string, commit: string, ref: string, objectFormat: ObjectFormat): string[] {
+  return read("rev-list", limit, oid(commit, objectFormat), "--not", "--branches", `--exclude=${tagRef(ref).slice("refs/tags/".length)}`, "--tags", "--remotes");
+}
+export const tagOnlyCountArgs = (commit: string, ref: string, objectFormat: ObjectFormat): string[] => tagOnly("--count", commit, ref, objectFormat);
+export const tagOnlyListArgs = (commit: string, ref: string, objectFormat: ObjectFormat): string[] => tagOnly(`--max-count=${SYNC_LEASE_COMMITS}`, commit, ref, objectFormat);
+
 // ---- Steps ----
 
 // Contract Δ3: this argv has no end-of-options marker, so a name that starts with `-` would be an option.
@@ -422,6 +436,27 @@ export function deleteRefArgs(branch: string, tip: string, objectFormat: ObjectF
   return [L, "update-ref", "--no-deref", "-d", branchRef(branch), oid(tip, objectFormat)];
 }
 
+// Feature 017 research.md R4. `branch` reads `@` as the current branch, so `named` refuses it.
+export function setUpstreamArgs(upstream: string, branch: string): string[] {
+  if (!ref(upstream).startsWith("refs/remotes/")) throw new TypeError("ref name refused");
+  return [L, "branch", `--set-upstream-to=${upstream}`, "--end-of-options", named(branch)];
+}
+
+export function unsetUpstreamArgs(branch: string): string[] {
+  return [L, "branch", "--unset-upstream", "--end-of-options", named(branch)];
+}
+
+// Feature 017 research.md R5: the local branches that the target commit holds.
+// The listing also holds the current branch and the target, so `--count` stops the read one record above the bound of the other rows.
+export function mergedArgs(target: string, objectFormat: ObjectFormat): string[] {
+  return read("for-each-ref", `--merged=${oid(target, objectFormat)}`, `--count=${MERGED_BATCH_ROWS + 3}`, "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:remotename)", "refs/heads/");
+}
+
+// Feature 017 research.md R2: Git refuses the delete when the tag no longer holds `tip`.
+export function deleteTagArgs(name: string, tip: string, objectFormat: ObjectFormat): string[] {
+  return [L, "update-ref", "--no-deref", "-d", tagRef(name), oid(tip, objectFormat)];
+}
+
 export function removeBranchSectionArgs(branch: string): string[] {
   branchRef(branch);
   return [L, "config", "--local", "--remove-section", `branch.${branch}`];
@@ -512,9 +547,16 @@ function mainlineOf(mainline: number | null): string[] {
   return ["-m", String(mainline)];
 }
 
-// Research.md R4: no `--` after the object ID, because Git reads later items as paths.
-export function cherryPickArgs(commit: string, mainline: number | null, objectFormat: ObjectFormat): string[] {
-  return [L, "cherry-pick", ...mainlineOf(mainline), oid(commit, objectFormat)];
+// Research.md R4: no `--` after the object IDs, because Git reads later items as paths.
+// Feature 017 research.md R6: Git applies the commits in command-line order.
+export function cherryPickArgs(commits: readonly string[], mainline: number | null, recordOrigin: boolean, objectFormat: ObjectFormat): string[] {
+  if (commits.length === 0 || commits.length > PICK_COMMITS || (mainline !== null && commits.length !== 1)) throw new TypeError("commits refused");
+  return [L, "cherry-pick", ...(recordOrigin ? ["-x"] : []), ...mainlineOf(mainline), ...commits.map((c) => oid(c, objectFormat))];
+}
+
+// Feature 017 research.md R6: the first-parent commits that a pick of several commits adds.
+export function firstParentCountArgs(onto: string, objectFormat: ObjectFormat): string[] {
+  return read("rev-list", "--first-parent", "--count", `${oid(onto, objectFormat)}..HEAD`);
 }
 
 // git-revert(1): `--edit` is the default from a terminal, so `--no-edit` keeps Git's own message.

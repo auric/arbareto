@@ -100,6 +100,11 @@ const WORKBENCH_ACTIONS = [
   "interactive-rebase",
   "remote-change",
   "remote-prune",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -154,6 +159,11 @@ const STARTED_ACTIONS = [
   // Feature 022 contract Δ1.
   "remote-change",
   "remote-prune",
+  // Feature 017 contract Δ1.
+  "delete-tag",
+  "delete-merged-branches",
+  "set-upstream",
+  "unset-upstream",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -354,6 +364,10 @@ describe("contract Δ9 codes", () => {
       "legacy-remote",
       "prune-outside-remote-tracking",
       "prune-too-many",
+      // Feature 017 contract Δ6.
+      "merge-in-selection",
+      "no-remote-branch",
+      "no-upstream",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -489,7 +503,7 @@ describe("contract Δ3 payloads", () => {
     // Feature 010 contract Δ3.
     { action: "reset", target: OID, mode: "mixed" },
     { action: "create-tag", name: "v1.0", target: OID, message: null },
-    { action: "cherry-pick", commit: OID, mainline: null },
+    { action: "cherry-pick", commits: [OID], mainline: null, recordOrigin: false },
     { action: "revert-commit", commit: OID, mainline: 1 },
     // Feature 012 contract Δ3.
     { action: "history-revert-files", snapshotId: id(), changesId: id(), fileIds: [0, 3] },
@@ -523,6 +537,13 @@ describe("contract Δ3 payloads", () => {
     { action: "remote-change", change: { kind: "add", name: "upstream", url: "https://git.example.invalid/r.git" } },
     { action: "remote-change", remote: "origin", token: DIGEST, change: { kind: "set-url", url: "https://git.example.invalid/r.git" } },
     { action: "remote-prune", planId: id(), count: 2 },
+    // Feature 017 contract Δ1.
+    { action: "delete-tag", ref: "refs/tags/v1.0" },
+    { action: "delete-merged-branches", target: "refs/heads/main" },
+    { action: "delete-merged-branches", target: "refs/remotes/origin/main", branches: ["refs/heads/a", "refs/heads/b"] },
+    { action: "set-upstream", branch: "refs/heads/topic", upstream: null },
+    { action: "set-upstream", branch: "refs/heads/topic", upstream: "refs/remotes/origin/topic" },
+    { action: "unset-upstream", branch: "refs/heads/topic" },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

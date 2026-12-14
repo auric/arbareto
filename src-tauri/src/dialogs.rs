@@ -501,7 +501,7 @@ fn action_sentence(action: &str) -> Option<&'static str> {
         }
         "repository" => "Git runs them for the actions that need them.",
         "reset" => "Git runs them when you reset a branch.",
-        "tag" => "Git runs them when you create a tag.",
+        "tag" => "Git runs them when you create or delete a tag.",
         "cherry-pick" => "Git runs them when you cherry-pick a commit.",
         "revert" => "Git runs them when you revert a commit.",
         // Feature 013 plan.md D4 and D12.
@@ -1831,7 +1831,7 @@ pub(crate) mod tests {
             ),
             // Feature 010 contract Δ6 and plan.md D11.
             ("reset", "Git runs them when you reset a branch."),
-            ("tag", "Git runs them when you create a tag."),
+            ("tag", "Git runs them when you create or delete a tag."),
             (
                 "cherry-pick",
                 "Git runs them when you cherry-pick a commit.",

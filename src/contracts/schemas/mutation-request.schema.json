@@ -57,6 +57,8 @@
             "skip",
             "delete-remote-branch",
             "prune-check",
+            "push-tag",
+            "delete-remote-tag",
             "switch",
             "create-branch",
             "rename-branch",
@@ -98,7 +100,11 @@
             "submodule-leftovers",
             "interactive-rebase",
             "remote-change",
-            "remote-prune"
+            "remote-prune",
+            "delete-tag",
+            "delete-merged-branches",
+            "set-upstream",
+            "unset-upstream"
           ]
         },
         "worktreeRoot": {

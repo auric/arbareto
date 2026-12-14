@@ -1005,6 +1005,8 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       head,
       operationState,
       bisect: bisectFactOf(markers.bisect.files),
+      // Feature 017 T041: the `sequencer` marker fact that `observeConflictAction` also reads.
+      ...(operationState === "cherry-picking" && markers.present.sequencer === true ? { sequence: true as const } : {}),
       recoveryState: recoveryOf(st, w),
       completeness,
       hunkEligibility: eligibility,

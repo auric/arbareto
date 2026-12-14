@@ -413,7 +413,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     await keyMenu(B);
     await click(menuItem("Cherry-pick commit…"));
     const review = double.pending("reviewWorkbench")!;
-    expect(review.args[1]).toEqual({ action: "cherry-pick", commit: B, mainline: null });
+    expect(review.args[1]).toEqual({ action: "cherry-pick", commits: [B], mainline: null, recordOrigin: false });
     await answer(review, reviewed("cherry-pick", pickPlan()));
     const p = popover()!;
     expect(text(p)).toContain(`Cherry-pick ${short(B)} to main?`);
@@ -440,7 +440,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     const double = await mountWorkbench(workbench, mergeWorld());
     await keyMenu(B);
     await click(menuItem("Cherry-pick commit…"));
-    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commit: B, mainline: 1 });
+    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commits: [B], mainline: 1, recordOrigin: false });
     await answer(double.pending("reviewWorkbench"), reviewed("cherry-pick", pickPlan({ parents, mainline: 1 })));
     const p = popover()!;
     expect(text(p.querySelector("fieldset legend")!)).toBe("This is a merge commit. Select the parent that Git compares it with.");
@@ -449,7 +449,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     expect(document.activeElement).toBe(first);
     expect(radio(`Parent 2: ${short(P2)} Side change`, p).checked).toBe(false);
     await click(radio("Parent 2", p));
-    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commit: B, mainline: 2 });
+    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commits: [B], mainline: 2, recordOrigin: false });
   });
 
   test("Revert of a merge commit uses its own legend and title", async () => {
@@ -457,7 +457,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     await keyMenu(B);
     await click(menuItem("Revert commit…"));
     expect(reviews(double).at(-1)).toEqual({ action: "revert-commit", commit: B, mainline: 1 });
-    await answer(double.pending("reviewWorkbench"), reviewed("revert-commit", pickPlan({ parents, mainline: 1 })));
+    await answer(double.pending("reviewWorkbench"), reviewed("revert-commit", pickPlan({ parents, mainline: 1 }, "revert-commit")));
     const p = popover()!;
     expect(text(p)).toContain(`Revert ${short(B)} on main?`);
     expect(text(p)).toContain("Git creates a new commit on main that undoes the changes of this commit. Git writes the commit message. To change it, use Amend last commit.");
@@ -474,7 +474,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
     await click(menuItem("Cherry-pick commit…"));
     await answer(double.pending("reviewWorkbench"), refused("WORKBENCH_UNAVAILABLE", { reason: "mainline-needed", parents }));
     expect(radio("Parent 1", popover()!).checked).toBe(true);
-    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commit: B, mainline: 1 });
+    expect(reviews(double).at(-1)).toEqual({ action: "cherry-pick", commits: [B], mainline: 1, recordOrigin: false });
   });
 
   for (const [action, item, reason, shown] of [
@@ -502,7 +502,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
       const double = await mountWorkbench(workbench, menuWorld());
       await keyMenu(B);
       await click(menuItem(item));
-      await answer(double.pending("reviewWorkbench"), reviewed(action, pickPlan()));
+      await answer(double.pending("reviewWorkbench"), reviewed(action, pickPlan({}, action)));
       await click(button(action === "cherry-pick" ? "Cherry-pick" : "Revert", popover()!));
       await answer(run(double), { requestId: "r", operationId: "o", state: "failed-with-effects", code: "FAILED_WITH_EFFECTS", result: { action, head: { state: "branch", target: "refs/heads/main", oid: A }, refs: [], operationState: action === "cherry-pick" ? "cherry-picking" : "reverting", unmerged } });
       expect(statusBar()).toContain(shown);
@@ -531,7 +531,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
       const double = await mountWorkbench(workbench, menuWorld());
       await keyMenu(B);
       await click(menuItem(item));
-      await answer(double.pending("reviewWorkbench"), reviewed(action, pickPlan()));
+      await answer(double.pending("reviewWorkbench"), reviewed(action, pickPlan({}, action)));
       await click(button(action === "cherry-pick" ? "Cherry-pick" : "Revert", popover()!));
       await answer(run(double), { requestId: "r", state: "rejected", code: "APPROVAL_EXPIRED" });
       expect(statusBar()).toContain(`The review expired. Arbareto changed nothing. Select ${name} again.`);
@@ -548,7 +548,7 @@ describe("Cherry-pick and Revert (FR-050 to FR-053, plan D5)", () => {
       await click(menuItem(item));
       expect(text(popover()!)).toContain("Loading…");
       expect(unavailable(button(confirm, popover()!))).toBe(true);
-      await answer(double.pending("reviewWorkbench"), reviewed(item === "Revert commit…" ? "revert-commit" : "cherry-pick", pickPlan()));
+      await answer(double.pending("reviewWorkbench"), reviewed(item === "Revert commit…" ? "revert-commit" : "cherry-pick", pickPlan({}, item === "Revert commit…" ? "revert-commit" : "cherry-pick")));
       expect(text(popover()!)).not.toContain("Loading…");
       expect(unavailable(button(confirm, popover()!))).toBe(false);
     });

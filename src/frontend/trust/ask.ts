@@ -34,6 +34,9 @@ export const SYNC_TRUST: Record<(typeof SYNC_ACTIONS)[number], TrustAction> = {
   "delete-remote-branch": "push",
   // Feature 022 contract Δ1: `prune-check` asks through the 003 "fetch" trust action.
   "prune-check": "fetch",
+  // Feature 017 plan.md D9: the trust ask names the push.
+  "push-tag": "push",
+  "delete-remote-tag": "push",
 };
 
 /** Feature 010 plan.md D6: Abort and Continue of a stopped cherry-pick or revert ask with that action. Every other sync action keeps `SYNC_TRUST`. */
@@ -101,6 +104,11 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   // Feature 022 research.md R6: Rename and Remove run the `reference-transaction` hook, as a branch delete does. The service gives TRUST_REQUIRED only for these two kinds.
   "remote-change": "branch",
   "remote-prune": "branch",
+  // Feature 017 plan.md D9 and research.md R4: an upstream write runs no repository program.
+  "delete-tag": "tag",
+  "delete-merged-branches": "branch",
+  "set-upstream": null,
+  "unset-upstream": null,
 };
 
 /** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */

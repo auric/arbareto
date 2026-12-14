@@ -121,6 +121,7 @@ import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
 import { BisectBar } from "../history/BisectBar";
+import { useTagActions } from "../tags/TagActions";
 import { useCommitActions } from "../history/CommitActions";
 import { CommitView } from "../views/CommitView";
 import { HistoryView as HistoryFrame, HistoryListSlot } from "../views/HistoryView";
@@ -1191,6 +1192,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
     submoduleManage.closeAdd();
+    branches.closePanel();
     setStash(null);
     setCommandLog(null);
     setIntegrate({ key: viewKey, request, opener });
@@ -1200,6 +1202,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
     submoduleManage.closeAdd();
+    branches.closePanel();
     setIntegrate(null);
     setCommandLog(null);
     store.setView(viewKey, "history");
@@ -1210,6 +1213,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openCommandLog = () => {
     worktrees.closeAdd();
     submoduleManage.closeAdd();
+    branches.closePanel();
     setIntegrate(null);
     setStash(null);
     store.setView(viewKey, "history");
@@ -2009,7 +2013,18 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     push: { reason: quietSync ?? reasons.pushReason, quiet: quietSync !== null, run: () => runSync.current("push") },
     onShowBranchHistory: () => void historyView.setScope("current"),
     sync,
+    // Feature 017 plan.md D5 and D6: a branch panel takes the dock from the other docked panels.
+    onPanel: () => {
+      worktrees.closeAdd();
+      setStash(null);
+      setIntegrate(null);
+      setCommandLog(null);
+      submoduleManage.closeAdd();
+    },
   });
+  // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
+  const tagActions = useTagActions({ bridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync });
+  const onTagAction = useLatest(tagActions.onTag);
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
   const stashActions = useStashActions({
     bridge,
@@ -2080,6 +2095,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       setStash(null);
       setCommandLog(null);
       submoduleManage.closeAdd();
+      branches.closePanel();
       store.setView(viewKey, "history");
     },
   });
@@ -2098,6 +2114,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       setStash(null);
       setCommandLog(null);
       worktrees.closeAdd();
+      branches.closePanel();
       store.setView(viewKey, "history");
     },
     onCancel: () => statusRegion.current?.requestCancel(),
@@ -2521,13 +2538,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
   const commandLogShown = commandLog !== null && view === "history" && mainPanel === null;
-  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   const dock = (
     <DockRegion
       panel={
-        stashDocked && !integrateDocked ? (
+        branches.panel !== null ? (
+          branches.panel
+        ) : stashDocked && !integrateDocked ? (
           <StashPanel
             key={stash.opened}
             askTrust={askTrust}
@@ -2692,6 +2711,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         onShowBranchHistory={showBranchHistory}
         tracking={labels}
         onBranchAction={onBranchAction}
+        onTagAction={onTagAction}
         branches={branches.entries}
         remotes={remotes !== null && remotes.repositoryId === repositoryId ? remotes.view : null}
         operationRunning={operationRunning}
@@ -3155,6 +3175,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           </AboutBoundary>
         ) : null}
         {branches.overlays}
+        {tagActions.overlays}
         {commitMenu.overlays}
         {stashActions.overlays}
         {worktrees.overlays}

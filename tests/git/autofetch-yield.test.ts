@@ -16,7 +16,7 @@ import type { Response } from "../../src/contracts/envelope";
 import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { gitOut, gitRun, refMap, type GitHost } from "./remote-fixtures";
-import { caseTest, type Service } from "./service-harness";
+import { caseTest, type RegistrationResult, type Service } from "./service-harness";
 import { gitExe, hostFor, native, register, reviewed, sendSync, until, withSync } from "./sync-harness";
 
 printOrigin("../../src/git-service/exclusion.ts", import.meta.dir);
@@ -308,7 +308,7 @@ caseTest(TASK, "contract Δ4: a shell `busy` reply with reason `yield` gives the
 }, 120_000);
 
 // Spec Q3: a user action that needs the slot cancels the running background fetch and gets no BUSY.
-async function actionCase(name: string, act: (service: Service, h: GitHost, r: { repositoryId: string }, trustId: string) => Promise<{ state: string; code?: string }>): Promise<void> {
+async function actionCase(name: string, act: (service: Service, h: GitHost, r: RegistrationResult, trustId: string) => Promise<{ state: string; code?: string }>): Promise<void> {
   const h = hostFor(name);
   const { clone } = slowFixture(h);
   const clock = fakeClock();
@@ -358,6 +358,19 @@ caseTest(TASK, "spec Q3: openSubmodule makes a background fetch of the parent yi
     const opened = await service.request("openSubmodule", { repositoryId: r.repositoryId, bootstrapId, path: "none" });
     expect(opened.state).toBe("failed");
     return opened;
+  });
+}, 120_000);
+
+// Feature 017 contract Δ2: `push-tag` is a user `sync` mutation, so it enters through `exclusion.enter` and the background fetch yields.
+caseTest(TASK, "features 027 and 017: a tag push during a background fetch makes it yield, gets no BUSY, and the remote gets the tag", ["shell-double"], async () => {
+  await actionCase("t029-push-tag", async (service, h, r) => {
+    const clone = `${h.root}/clone`;
+    gitRun(h, clone, ["tag", "v1", "main"]);
+    const review = await reviewed(service, r, { action: "push-tag", ref: "refs/tags/v1", remote: "origin" });
+    const response = await service.response(sendSync(service, r, review.syncReviewToken), 30_000);
+    expect([response.state, response.code]).toEqual(["succeeded", undefined]);
+    expect(refMap(h, `${h.root}/origin.git`, ["refs/tags"])).toEqual(refMap(h, clone, ["refs/tags"]));
+    return response;
   });
 }, 120_000);
 

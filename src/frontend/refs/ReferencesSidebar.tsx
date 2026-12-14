@@ -97,6 +97,8 @@ export type ReferencesSidebarProps = {
    * `confirm` is a double-click, and a D15 key gives its action. Without it, only the current branch opens the 002 menu.
    */
   onBranchAction?: (entry: RefEntry, action: "menu" | "confirm" | ScopedAction, anchor: HTMLElement, byKey?: boolean) => void;
+  /** Feature 017 spec FR-001 and plan.md D1: `menu` opens the tag menu of a tag row (`tags/TagMenu.tsx`), and `delete` is the Del key. Without it, a tag row opens no menu. */
+  onTagAction?: (entry: RefEntry, action: "menu" | "delete", anchor: HTMLElement, byKey?: boolean) => void;
   /** Feature 004 plan.md D15 "P2 regions": the groups after the references, such as Worktrees. They scroll with the sidebar. */
   after?: ReactNode;
   /** The constrained profile: the outer section that scrolls the whole sidebar. The tree then has no scroll region of its own and stays virtual in it. */
@@ -202,7 +204,7 @@ function matchingPaths(tree: Tree, matches: (entry: RefEntry) => boolean, open: 
   return any;
 }
 
-export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
+export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, collapsible = false, repository, rowHeight = ROW_HEIGHT, onShowBranchHistory, tracking, onBranchAction, onTagAction, after, scrollElement, expanded, onExpandedChange, toggleRef, branches, remotes, operationRunning, onRemoteAction }: ReferencesSidebarProps) {
   const ids = { heading: useId(), node: useId(), none: useId(), unknown: useId(), empty: useId(), card: useId(), counts: useId() };
   // Feature 005 plan.md D13: one branch card at a time, by row key.
   const [card, setCard] = useState<{ key: string; instant: boolean } | null>(null);
@@ -337,6 +339,12 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
   };
   const remotesGroup = (row: Row) => onRemoteAction !== undefined && row.node.key === groupKey("remote");
   const remoteNode = (row: Row) => onRemoteAction !== undefined && row.node.remote !== undefined;
+  // Feature 017 G4b: a tag name that is not valid UTF-8 opens the tag menu with every item unavailable.
+  const tagRow = (row: Row) => onTagAction !== undefined && row.kind === "tag" && row.node.entry !== undefined;
+  const tagAction = (row: Row, action: "menu" | "delete", byKey = false) => {
+    const element = elements.current.get(row.node.key);
+    if (element !== undefined) onTagAction!(row.node.entry!, action, element, byKey);
+  };
   // Spec FR-049: the item shows only on the current branch, so no other row opens a menu.
   const openMenu = (row: Row, byKey = false) => {
     if (remotesGroup(row)) setMenu({ key: row.node.key, byKey });
@@ -344,6 +352,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     else if (actionable(row)) branchAction(row, "menu", byKey);
     else if (onShowBranchHistory !== undefined && isCurrent(row)) setMenu({ key: row.node.key, byKey });
     else if (branchRow(row)) branchAction(row, "menu", byKey);
+    else if (tagRow(row)) tagAction(row, "menu", byKey);
   };
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>, index: number) {
@@ -366,6 +375,11 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
       return openMenu(row, true);
     }
     if (event.shiftKey) return;
+    // Feature 017 plan.md D1: Del on a focused tag row opens the delete confirmation.
+    if (event.key === "Delete" && tagRow(row)) {
+      event.preventDefault();
+      return tagAction(row, "delete");
+    }
     const branch = row.node.entry === undefined;
     const isOpen = branch && open.has(row.node.key);
     const moves: Record<string, () => void> = {
@@ -467,7 +481,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
           : {})}
         aria-label={name}
         aria-describedby={describedBy}
-        aria-haspopup={actionable(row) || (current && onShowBranchHistory !== undefined) ? "menu" : undefined}
+        aria-haspopup={actionable(row) || tagRow(row) || (current && onShowBranchHistory !== undefined) ? "menu" : undefined}
         aria-current={current ? "true" : undefined}
         className="list-row flex min-w-0 items-center gap-1 pr-2"
       >

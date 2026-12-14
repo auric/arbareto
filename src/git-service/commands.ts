@@ -215,6 +215,8 @@ export function isRefName(name: string): boolean {
   return typeof name === "string" && name.startsWith("refs/") && isOneLevelRefName(name);
 }
 
+export const isTagRef = (name: string): boolean => isRefName(name) && name.startsWith("refs/tags/");
+
 // git-check-ref-format(1) `--allow-onelevel`: the same rules, without the `refs/` prefix. Git refuses the name `@`. The service also refuses a leading `-`.
 export function isOneLevelRefName(name: string): boolean {
   return (

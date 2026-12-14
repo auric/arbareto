@@ -20,7 +20,7 @@ const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // Contract §6 "File facts": a path that the channel cannot carry as worktree components refuses with reason `path`.
 // `texts` maps each byte path to its UTF-8 text. `facts` holds one reply per path, for the path plus `tail`, read without following links.
-export async function pathFacts(ctx: ObserveContext, paths: readonly string[], tail: readonly string[] = []): Promise<Fact<{ texts: Map<string, string>; facts: FileFact[] }> | Refused> {
+export async function pathFacts(ctx: ObserveContext, paths: readonly string[], tail: readonly string[] = [], digest = false): Promise<Fact<{ texts: Map<string, string>; facts: FileFact[] }> | Refused> {
   const texts = new Map<string, string>();
   for (const path of paths) {
     let text: string;
@@ -32,7 +32,7 @@ export async function pathFacts(ctx: ObserveContext, paths: readonly string[], t
     if (![...text.split("/"), ...tail].every(isComponent)) return unavailable("path");
     texts.set(path, text);
   }
-  const facts = await requestFacts(ctx.runner, ctx.operationId, ctx.workspace, false, paths.map((path) => ({ root: "worktreeRoot", path: [...texts.get(path)!.split("/"), ...tail] })), ctx.signal);
+  const facts = await requestFacts(ctx.runner, ctx.operationId, ctx.workspace, digest, paths.map((path) => ({ root: "worktreeRoot", path: [...texts.get(path)!.split("/"), ...tail] })), ctx.signal);
   if (!Array.isArray(facts)) return "stop" in facts ? facts : { code: facts.code };
   return { value: { texts, facts } };
 }

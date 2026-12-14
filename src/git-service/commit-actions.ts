@@ -4,23 +4,23 @@
 // Feature 010 contract Δ3 `reviewWorkbench` and `runWorkbench` for `reset`, `create-tag`, `cherry-pick`, and `revert-commit`, data-model §2 to §6, and plan.md D3 to D5.
 // Git documents no exit status for these steps (research.md R3), so each outcome comes from a fresh `observe`.
 
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, HISTORY_PARENTS_PER_COMMIT, PICK_COMMITS, WINDOWS_COMMAND_LINE_UNITS } from "../contracts/limits";
 import { tagNameRefusal } from "../contracts/tag-name";
 import { refExists } from "./branch-ops";
-import { batchCommandArgs, isObjectId, isRefName } from "./commands";
+import { isObjectId, isRefName } from "./commands";
 import { createCollector, firstEnd, isDeadlineStop, stepUnits } from "./git-runner";
-import { objectStream } from "./history-view";
 import { stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
 import { lastBool, trackedChanges, trackingRefOf } from "./merge-rebase";
 import { latin1 } from "./read-steps";
-import { revCount, unavailable, type Refused } from "./ref-facts";
+import { revCount, subjectsOf, unavailable, type Refused } from "./ref-facts";
+import type { Workspace } from "./registration";
 import type { Head } from "./snapshot";
 import { detachCommit, inTheWayCheck, trackedStatus } from "./switch";
 import { changedRefs, changes } from "./sync";
 import { observe, parentsOf } from "./sync-integrate";
 import { indexMatches, indexState, readOut, refKey } from "./sync-review";
 import type { ConfigEntry } from "./trust";
-import { cherryPickArgs, commitIsAncestorArgs, forceNoteCountArgs, gainCountArgs, parentsArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
+import { cherryPickArgs, commitIsAncestorArgs, firstParentCountArgs, forceNoteCountArgs, gainCountArgs, parentsArgs, reflogOnlyCountArgs, resetArgs, resetCandidatesArgs, revertCommitArgs, rewrittenCountArgs, tagArgs, tagNameCheckArgs } from "./workbench-commands";
 import { conclude, killed, registerWorkbenchAction, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 type Branch = Extract<Head, { state: "branch" }>;
@@ -199,12 +199,13 @@ registerWorkbenchAction<"create-tag", TagBound>("create-tag", {
   },
 });
 
-// ---- Cherry-pick commit and Revert commit (plan.md D5) ----
+// ---- Cherry-pick commit and Revert commit (plan.md D5), several commits (feature 017 plan.md D7) ----
 
 type PickPayload = PayloadOf<"cherry-pick" | "revert-commit">;
+type Parent = { oid: string; subject: string | null };
 type PickPlan = {
-  commit: string;
-  parents: { oid: string; subject: string | null }[];
+  commits: string[];
+  parents: Parent[];
   mainline: number | null;
   branch: string;
 };
@@ -213,6 +214,10 @@ interface PickBound {
   plan: PickPlan;
   clean: true;
 }
+
+const commitsOf = (p: PickPayload): string[] => (p.action === "cherry-pick" ? p.commits : [p.commit]);
+// Feature 017 research.md D-2: the 010 plan of `revert-commit` keeps its one `commit`.
+const shown = (p: PickPayload, plan: PickPlan) => (p.action === "cherry-pick" ? plan : { commit: plan.commits[0]!, parents: plan.parents, mainline: plan.mainline, branch: plan.branch });
 
 // git-rev-list(1) `--parents`: one line with the commit and its parents. The bound holds the line of HISTORY_PARENTS_PER_COMMIT parents, so more bytes mean more parents.
 async function parentsRead(ctx: ObserveContext, commit: string): Promise<Fact<string[]> | Refused> {
@@ -226,23 +231,6 @@ async function parentsRead(ctx: ObserveContext, commit: string): Promise<Fact<st
   return { value: ids.slice(1) };
 }
 
-// The subject of each parent from `cat-file --batch-command -Z`. Null: the object is above HISTORY_COMMIT_OBJECT_BYTES.
-async function subjectsOf(ctx: ObserveContext, oids: readonly string[]): Promise<Fact<(string | null)[]>> {
-  if (oids.length === 0) return { value: [] };
-  const stream = objectStream(oids, ctx.workspace.objectFormat);
-  const step = await stepOf(ctx, batchCommandArgs(), stream, new TextEncoder().encode(oids.map((oid) => `contents ${oid}\0`).join("")));
-  if (!("exit" in step)) return step;
-  const answers = stream.result();
-  if (answers === "MALFORMED_GIT_OUTPUT") return { code: step.exit.exitCode !== 0 && !stream.limited ? "GIT_FAILED" : "MALFORMED_GIT_OUTPUT" };
-  if (step.exit.exitCode !== 0) return { code: "GIT_FAILED" };
-  const subjects: (string | null)[] = [];
-  for (const answer of answers) {
-    if (answer === "missing") return { code: "OBJECT_MISSING" };
-    subjects.push(answer === "large" ? null : answer.subject);
-  }
-  return { value: subjects };
-}
-
 // git-merge-base(1) `--is-ancestor`: exit 0 true, exit 1 false. Another exit gives GIT_FAILED.
 async function onBranchRead(ctx: ObserveContext, commit: string): Promise<Fact<boolean>> {
   const step = await stepOf(ctx, commitIsAncestorArgs(commit, ctx.workspace.objectFormat), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
@@ -250,11 +238,20 @@ async function onBranchRead(ctx: ObserveContext, commit: string): Promise<Fact<b
   return step.exit.exitCode === 0 ? { value: true } : step.exit.exitCode === 1 ? { value: false } : { code: "GIT_FAILED" };
 }
 
+// SC-010b: at most 4 review reads run at once, so the reads of several commits run in groups.
+async function inGroups<T, R>(items: readonly T[], size: number, read: (item: T) => Promise<R>[]): Promise<R[][]> {
+  const out: R[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(await Promise.all(items.slice(i, i + size).flatMap(read)));
+  return out;
+}
+
 async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Promise<Observation<PickBound>> {
   const branch = onBranch(head);
   if ("refused" in branch) return branch;
+  const picked = commitsOf(p);
+  if (picked.length > 1) return observeSeveral(ctx, picked, branch);
   // A Cherry-pick reads the tracked status only after `already-on-branch`, because that refusal needs no status.
-  const [index, target, early] = await Promise.all([conflicted(ctx), detachCommit(ctx, p.commit), p.action === "revert-commit" ? trackedChanges(ctx) : null]);
+  const [index, target, early] = await Promise.all([conflicted(ctx), detachCommit(ctx, picked[0]!), p.action === "revert-commit" ? trackedChanges(ctx) : null]);
   if (!("value" in index) || !("value" in target) || isDeadlineStop(early)) return fault([index, target, early])!;
   const commit = target.value;
   const [parents, ancestor] = await Promise.all([parentsRead(ctx, commit), p.action === "cherry-pick" ? onBranchRead(ctx, commit) : { value: false }]);
@@ -269,14 +266,46 @@ async function observePick(ctx: ObserveContext, p: PickPayload, head: Head): Pro
   if (named === null && p.mainline !== null) return unavailable("not-merge");
   if (p.mainline !== null && p.mainline > ids.length) return { refused: "INVALID_REQUEST" };
   if (!("value" in ancestor)) return ancestor;
-  if (ancestor.value) return unavailable("already-on-branch");
+  if (ancestor.value) return unavailable("already-on-branch", { commit });
   // Git-cherry-pick(1) and git-revert(1): "This requires your working tree to be clean". Research.md R4 takes this rule over the P10 behavior.
   const dirty = early ?? (await trackedChanges(ctx));
   if (!("value" in dirty)) return dirty;
   if (dirty.value) return unavailable("dirty-tree");
   const subjects = named ?? (await subjectsOf(ctx, ids));
   if (!("value" in subjects)) return subjects;
-  const plan: PickPlan = { commit, parents: listed(subjects.value), mainline: p.mainline, branch: branch.target };
+  const plan: PickPlan = { commits: [commit], parents: listed(subjects.value), mainline: p.mainline, branch: branch.target };
+  return { bound: { plan, clean: true }, plan: shown(p, plan) };
+}
+
+// Feature 017 research.md R6 and spec FR-052: the 010 refusals apply once, then `merge-in-selection`, then the first commit that HEAD holds.
+async function observeSeveral(ctx: ObserveContext, picked: string[], branch: Branch): Promise<Observation<PickBound>> {
+  const index = await conflicted(ctx);
+  if (!("value" in index)) return index;
+  const commits: string[] = [];
+  for (const group of await inGroups(picked, 4, (c) => [detachCommit(ctx, c)])) {
+    const end = fault(group);
+    if (end !== null) return end;
+    for (const f of group) commits.push((f as { value: string }).value);
+  }
+  // Two IDs of one commit, for example a tag object and its commit.
+  if (new Set(commits).size !== commits.length) return { refused: "INVALID_REQUEST" };
+  let merge = false;
+  let held: string | null = null;
+  const groups = await inGroups<string, Fact<unknown> | Refused>(commits, 2, (c) => [parentsRead(ctx, c), onBranchRead(ctx, c)]);
+  for (const [g, group] of groups.entries()) {
+    const end = fault(group);
+    if (end !== null) return end;
+    for (let k = 0; k < group.length; k += 2) {
+      merge ||= (group[k] as { value: string[] }).value.length >= 2;
+      if (held === null && (group[k + 1] as { value: boolean }).value) held = commits[g * 2 + k / 2]!;
+    }
+  }
+  if (merge) return unavailable("merge-in-selection");
+  if (held !== null) return unavailable("already-on-branch", { commit: held });
+  const dirty = await trackedChanges(ctx);
+  if (!("value" in dirty)) return dirty;
+  if (dirty.value) return unavailable("dirty-tree");
+  const plan: PickPlan = { commits, parents: [], mainline: null, branch: branch.target };
   return { bound: { plan, clean: true }, plan };
 }
 
@@ -284,7 +313,7 @@ async function runPick(r: WorkbenchRun, p: PickPayload, { plan }: PickBound): Pr
   const action = p.action;
   const head = r.common.head as Branch;
   const of = r.ctx.workspace.objectFormat;
-  const end = await r.step(action === "cherry-pick" ? cherryPickArgs(plan.commit, plan.mainline, of) : revertCommitArgs(plan.commit, plan.mainline, of), action);
+  const end = await r.step(action === "cherry-pick" ? cherryPickArgs(plan.commits, plan.mainline, p.recordOrigin, of) : revertCommitArgs(plan.commits[0]!, plan.mainline, of), action);
   const settled = await r.reconcile([end]);
   if (settled === null) return r.unknown({ code: "GIT_FAILED" }, { action });
   const [observed, dirty] = await Promise.all([observe(r.q, killed([end])), trackedChanges(r.q)]);
@@ -295,14 +324,22 @@ async function runPick(r: WorkbenchRun, p: PickPayload, { plan }: PickBound): Pr
   const stopped = o.state === "cherry-picking" || o.state === "reverting";
   const exited = end.exit?.exitCode === 0;
   const changed = o.lock || result.refs.length > 0 || !Bun.deepEquals(o.head, head, true) || o.index.fingerprint !== r.before.index.fingerprint || o.state !== r.before.state || dirty.value;
-  // Data-model §4 row 1: one new commit on the same branch with the old HEAD as its only parent, and no other change.
   let intended = false;
   if (exited && o.state === "normal" && !o.lock && !dirty.value && o.head.state === "branch" && o.head.target === head.target && o.head.oid !== head.oid) {
     const expected = new Map(r.before.refs).set(refKey(head.target), o.head.oid);
     if (changes(expected, o.refs).length === 0) {
-      const parents = await parentsOf(r.q, o.head.oid);
-      if (!("value" in parents)) return r.unknown(parents, result);
-      intended = Bun.deepEquals(parents.value, [head.oid]);
+      const n = plan.commits.length;
+      if (n === 1) {
+        // Data-model §4 row 1: one new commit on the same branch with the old HEAD as its only parent, and no other change.
+        const parents = await parentsOf(r.q, o.head.oid);
+        if (!("value" in parents)) return r.unknown(parents, result);
+        intended = Bun.deepEquals(parents.value, [head.oid]);
+      } else {
+        // Feature 017 research.md R6: N new commits, all on the first-parent line, above the old HEAD.
+        const [all, first, kept] = await Promise.all([revCount(r.q, rewrittenCountArgs(head.oid, of)), revCount(r.q, firstParentCountArgs(head.oid, of)), onBranchRead(r.q, head.oid)]);
+        if (!("value" in all) || !("value" in first) || !("value" in kept)) return r.unknown(firstEnd([all, first, kept].map((f) => ("value" in f ? null : f)), isDeadlineStop)!, result);
+        intended = all.value === n && first.value === n && kept.value;
+      }
     }
   }
   // Data-model §4: a stop with unmerged entries states them. FR-006: any other step that did not exit 0 gives its output tail.
@@ -310,9 +347,20 @@ async function runPick(r: WorkbenchRun, p: PickPayload, { plan }: PickBound): Pr
   conclude(r, { done: intended, intended: true, changed, canceled: settled.canceled, failed: tail ? end : null }, result);
 }
 
+const pickPrecheck = (p: PickPayload, w: Workspace): Refused | null => {
+  const picked = commitsOf(p);
+  // Feature 017 research.md D-1: the schema admits PICK_COMMITS + 1 commits.
+  if (picked.length > PICK_COMMITS) return unavailable("limit");
+  for (const c of picked) {
+    const refused = objectPrecheck(c, w.objectFormat);
+    if (refused !== null) return refused;
+  }
+  return null;
+};
+
 for (const action of ["cherry-pick", "revert-commit"] as const) {
   registerWorkbenchAction<typeof action, PickBound>(action, {
-    precheck: (p, w) => objectPrecheck(p.commit, w.objectFormat),
+    precheck: pickPrecheck,
     observe: (ctx, p, { head }) => observePick(ctx, p, head),
     started: (p) => p.action,
     run: runPick,

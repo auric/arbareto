@@ -110,9 +110,14 @@ export const SYNC_UNAVAILABLE_REASONS = [
   // Feature 023 contract Δ9.
   "rebase-plan-missing",
   "unstaged-changes",
+  // Feature 017 contract Δ6: the chosen remote is not in the `git remote` listing.
+  "no-remote-choice",
+  // Feature 017 research.md R3 gap: a fetch refspec maps the remote tag to a local ref, so the delete changes that local ref (spec FR-023).
+  "tag-fetch-refspec",
 ] as const;
 export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
-export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure"] as const;
+// Feature 017 contract Δ6: the `ls-remote` check after a refused remote tag delete.
+export const PUSH_REJECTED_REASONS = ["rejected", "stale-lease", "remote-rejected", "remote-failure", "remote-tag-differs", "remote-tag-absent"] as const;
 export const PUTTY_UNAVAILABLE_REASONS = ["missing", "unreadable", "version", "exit", "not-ready", "key-unreadable", "key-format", "key-not-loaded"] as const;
 export const DESTINATION_NOT_EMPTY_REASONS = ["not-empty", "file", "other"] as const;
 // Contract Δ5: the new `OUTPUT_LIMIT` reason. It is the export name of its `limits.ts` bound.
@@ -288,6 +293,10 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "nothing-to-change",
   // Feature 022 data-model §5.
   ...REMOTE_REASONS,
+  // Feature 017 contract Δ6. `no-remote-branch` and `no-upstream` take the 011 and 003 sync reasons for the upstream panel.
+  "merge-in-selection",
+  "no-remote-branch",
+  "no-upstream",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -302,7 +311,8 @@ export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[
 // Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`. Feature 024 contract Δ5 adds `bisect-changed`.
 // Feature 023 contract Δ9 adds `range-changed`.
 // Feature 022 data-model §5 adds `stale-remote` and `prune-stale`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "bisect-changed", "range-changed", "stale-remote", "prune-stale"] as const;
+// Feature 017 contract Δ6 adds `tag-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "bisect-changed", "range-changed", "stale-remote", "prune-stale", "tag-changed"] as const;
 
 // Feature 024 data-model §2: the session shapes that Arbareto does not continue.
 export const BISECT_SHAPE_REASONS = ["custom-terms", "path-filter", "first-parent", "no-checkout", "reset-when-found"] as const;

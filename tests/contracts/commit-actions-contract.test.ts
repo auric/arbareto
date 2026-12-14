@@ -138,17 +138,34 @@ describe("contract Δ3 payloads (data-model §3)", () => {
 
   test("cherry-pick and revert-commit take the commit and a mainline from 1 to 64, or null", () => {
     for (const action of ["cherry-pick", "revert-commit"]) {
-      const pick = (fields: Record<string, unknown> = {}) => ({ action, commit: OID, mainline: null, ...fields });
+      // Feature 017 contract Δ3: a Cherry-pick sends `commits` and `recordOrigin`.
+      const one = (oid: string) => (action === "cherry-pick" ? { commits: [oid] } : { commit: oid });
+      const pick = (fields: Record<string, unknown> = {}) => ({ action, ...one(OID), mainline: null, ...(action === "cherry-pick" ? { recordOrigin: false } : {}), ...fields });
       expect(check(pick())).toBe("ok");
       expect(check(pick(), "service")).toBe("ok");
-      expect(check(pick({ commit: OID256 }))).toBe("ok");
+      expect(check(pick(one(OID256)))).toBe("ok");
       for (const mainline of [1, 2, limits.HISTORY_PARENTS_PER_COMMIT]) expect(check(pick({ mainline }))).toBe("ok");
       for (const mainline of [0, limits.HISTORY_PARENTS_PER_COMMIT + 1, -1, 1.5, "1", true]) expect(check(pick({ mainline }))).toBe("INVALID_REQUEST");
       const { mainline: _drop, ...withoutMainline } = pick();
       expect(check(withoutMainline)).toBe("INVALID_REQUEST");
-      expect(check(pick({ commit: "HEAD" }))).toBe("INVALID_REQUEST");
+      expect(check(pick(one("HEAD")))).toBe("INVALID_REQUEST");
       expect(check(pick({ target: OID }))).toBe("INVALID_REQUEST");
     }
+  });
+
+  // Feature 017 contract Δ3 and research.md D-1: 1 to PICK_COMMITS + 1 unique commits; a mainline only with one commit.
+  test("cherry-pick takes 1 to 101 unique commits, recordOrigin, and a mainline only with one commit", () => {
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => i.toString(16).padStart(40, "0"));
+    const pick = (fields: Record<string, unknown> = {}) => ({ action: "cherry-pick", commits: [OID, OID2, OID3], mainline: null, recordOrigin: true, ...fields });
+    expect(check(pick())).toBe("ok");
+    expect(check(pick({ commits: ids(limits.PICK_COMMITS + 1) }))).toBe("ok");
+    expect(check(pick({ commits: ids(limits.PICK_COMMITS + 2) }))).toBe("INVALID_REQUEST");
+    expect(check(pick({ commits: [] }))).toBe("INVALID_REQUEST");
+    expect(check(pick({ commits: [OID, OID] }))).toBe("INVALID_REQUEST");
+    expect(check(pick({ mainline: 1 }))).toBe("INVALID_REQUEST");
+    expect(check(pick({ commit: OID }))).toBe("INVALID_REQUEST");
+    const { recordOrigin: _drop, ...withoutOrigin } = pick();
+    expect(check(withoutOrigin)).toBe("INVALID_REQUEST");
   });
 });
 
@@ -220,7 +237,8 @@ describe("contract Δ3 plans (data-model §3)", () => {
   });
 
   for (const action of ["cherry-pick", "revert-commit"]) {
-    const pick = (fields: Record<string, unknown> = {}) => ({ commit: OID2, parents: [parent(OID)], mainline: null, branch: MAIN, ...fields });
+    const one = (oid: string) => (action === "cherry-pick" ? { commits: [oid] } : { commit: oid });
+    const pick = (fields: Record<string, unknown> = {}) => ({ ...one(OID2), parents: [parent(OID)], mainline: null, branch: MAIN, ...fields });
     test(`a ${action} plan names the commit, its parents, the mainline, and the branch`, () => {
       expect(reviewed(action, pick())).toBe(true);
       // Research.md R2 P5 and P12: a root commit has no parent.
@@ -233,7 +251,7 @@ describe("contract Δ3 plans (data-model §3)", () => {
       expect(reviewed(action, pick(), null)).toBe(false);
       expect(reviewed(action, pick({ parents: [{ oid: OID }] }))).toBe(false);
       expect(reviewed(action, pick({ parents: [OID] }))).toBe(false);
-      expect(reviewed(action, pick({ commit: "HEAD" }))).toBe(false);
+      expect(reviewed(action, pick(one("HEAD")))).toBe(false);
     });
 
     // Data-model §6: a merge needs a mainline, and a commit with one or no parent takes none. The mainline never exceeds the parent count.
@@ -245,6 +263,16 @@ describe("contract Δ3 plans (data-model §3)", () => {
       expect(reviewed(action, pick({ parents: [parent(OID), parent(OID3)], mainline: 0 }))).toBe(false);
     });
   }
+
+  // Feature 017 research.md D-2: a plan of several commits names no parents and no mainline.
+  test("a cherry-pick plan of several commits names the commits and the branch only", () => {
+    const pick = (fields: Record<string, unknown> = {}) => ({ commits: [OID, OID2, OID3], parents: [], mainline: null, branch: MAIN, ...fields });
+    expect(reviewed("cherry-pick", pick())).toBe(true);
+    expect(reviewed("cherry-pick", pick({ parents: [parent(OID)] }))).toBe(false);
+    expect(reviewed("cherry-pick", pick({ mainline: 1 }))).toBe(false);
+    expect(reviewed("cherry-pick", pick({ commits: Array.from({ length: limits.PICK_COMMITS + 1 }, () => OID) }))).toBe(false);
+    expect(reviewed("cherry-pick", pick({ commits: [] }))).toBe(false);
+  });
 });
 
 describe("contract Δ9 reasons (data-model §6)", () => {
@@ -252,7 +280,15 @@ describe("contract Δ9 reasons (data-model §6)", () => {
   test("WORKBENCH_UNAVAILABLE gains tag-signing, already-on-branch, mainline-needed, and not-merge", () => {
     expect<readonly string[]>(errors.WORKBENCH_UNAVAILABLE_REASONS).toEqual(expect.arrayContaining(NEW_WORKBENCH_REASONS));
     expect(new Set(errors.WORKBENCH_UNAVAILABLE_REASONS).size).toBe(errors.WORKBENCH_UNAVAILABLE_REASONS.length);
-    for (const reason of NEW_WORKBENCH_REASONS.filter((r) => r !== "mainline-needed")) expect(ok(R, { reason })).toBe(true);
+    for (const reason of NEW_WORKBENCH_REASONS.filter((r) => r !== "mainline-needed" && r !== "already-on-branch")) expect(ok(R, { reason })).toBe(true);
+  });
+
+  // Feature 017 research.md D-3: `already-on-branch` names the commit, and no other refusal names one.
+  test("already-on-branch carries the commit, and no other refusal carries one", () => {
+    expect(ok(R, { reason: "already-on-branch", commit: OID })).toBe(true);
+    expect(ok(R, { reason: "already-on-branch" })).toBe(false);
+    expect(ok(R, { reason: "dirty-tree", commit: OID })).toBe(false);
+    expect(ok(R, { reason: "already-on-branch", commit: "HEAD" })).toBe(false);
   });
 
   test("the reused reasons of the four actions stay", () => {
@@ -360,6 +396,9 @@ describe("contract Δ3 reviewSync and sync (003 Δ3)", () => {
       for (const action of ["pull", "integrate"]) expect(ok(R, { action, integration: { state: "stopped", operation, unmerged: 1 } })).toBe(false);
     }
     expect(ok(R, { action: "continue", integration: { state: "stopped", operation: "sequencer-active", unmerged: 0 } })).toBe(false);
+    // Feature 017 research.md R7: a Skip of a cherry-pick sequence can stop again. A revert has no Skip.
+    expect(ok(R, { action: "skip", integration: { state: "stopped", operation: "cherry-picking", unmerged: 1 } })).toBe(true);
+    expect(ok(R, { action: "skip", integration: { state: "stopped", operation: "reverting", unmerged: 1 } })).toBe(false);
   });
 });
 

@@ -1,12 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 4.0.1 -> 4.1.0 (MINOR). Maintainer decision of 2026-11-28 (feature 012): "Amend VI for list rows". VI gets a scoped IME evidence rule for shortcuts on a non-editable focus and a new duty to take the record again on a WebView2 major version change. MINOR, not PATCH, because the required evidence changes and a new duty is added. Not MAJOR, because evidence that met the old rule still meets the new rule.
-- Modified principles: VI. Platform-Specific Evidence (title unchanged). Three bullets follow the packaged-evidence bullet.
+- Version change: 4.1.0 -> 4.2.0 (MINOR). Maintainer decision E of 2026-12-14: clarify the scope of the trust gate in V. A new bullet limits the gate to the hooks, filters, previews, and tools of the open repository. It names the hooks of a local or `file://` push target as outside the gate. MINOR by maintainer decision. Duties for the open repository do not change.
+- Modified principles: V. Untrusted Repositories and Credential Protection (title unchanged). One bullet follows the trust-approval bullet.
 - Added sections: none.
 - Removed sections: none.
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md, and checklist-template.md cite no principle text or version. They stay unchanged (upstream).
-- Dependent artifacts: specs/012-revert-from-history plan.md, tasks.md, research.md, and spec.md change to the amended VI. specs/013-file-menu-tools and specs/014-file-history-tree cite the old IME rule. They change on their own branches after the next merge. Earlier feature plans cite earlier versions; their rows stay correct.
-- Follow-up TODOs: CLAUDE.md says "Version 4.0.1 is ratified". Fix it to 4.1.0 through claude-md-improver.
+- Dependent artifacts: specs/003-remote-sync FR-009 and specs/011-remote-branch-delete FR-014 and SC-007 cite 4.2.0. specs/017-tags-branches FR-015 cites 4.2.0 on its own branch. Earlier feature plans cite earlier versions; their rows stay correct.
+- Follow-up TODOs: CLAUDE.md says "Version 4.1.0 is ratified". Fix it to 4.2.0 through claude-md-improver.
 -->
 # Arbareto Constitution
 
@@ -48,6 +48,7 @@ Sync Impact Report
 
 - Repository content and configuration MUST be treated as untrusted input, not instructions or trusted markup.
 - Repository-controlled hooks, filters, previews, and tools MUST require explicit trust approval before execution. Missing trust MUST block unsafe operations, not silently bypass required hooks.
+- The trust gate covers the hooks, filters, previews, and tools of the repository that the application opens and operates on. A push to a local path or a `file://` URL starts `git-receive-pack` on this PC. It runs the hooks of the push target: `pre-receive`, `update`, and `post-receive`. These hooks belong to the remote, and the trust gate does not ask for them. Only the user's own local configuration can name such a URL. A cloned repository cannot carry it.
 - Logs and diagnostics MUST NOT contain credentials.
 - The compiled Bun service MUST disable unintended runtime configuration autoload and sanitize runtime-control environment variables. It MUST launch from an application-owned directory, not a checked-out repository.
 
@@ -116,4 +117,4 @@ Sync Impact Report
 - Plans and reviews MUST identify compliance evidence or unresolved blockers for each applicable principle.
 - Unresolved violations MUST block affected merges or releases. Conflicting changes MUST wait for an approved constitutional amendment.
 
-**Version**: 4.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-28
+**Version**: 4.2.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-14

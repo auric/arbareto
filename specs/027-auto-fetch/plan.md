@@ -97,7 +97,7 @@ Per remote: `sync` with the review token, `background: true`, policy `background
 
 User decision 2026-12-14: approved. The 018 command log records the Git processes of a background fetch under policy `background`, with no credential (FR-027).
 
-User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. The count is the sum of the changed remote-tracking references of all remotes, over every porcelain line, not over the bounded 003 listing. A failed remote makes the attempt a failure. Details name each failed remote. The 003 `FetchRemote` result gets the Git exit code of each remote (contract gap G4). User decision 2026-12-14: a `failed` event carries `failures`, one entry per failed remote (data-model §4, contract gap G7 closed).
+User decision 2026-12-14 (Q2 of 2026-12-14): the service sends one result event per attempt, at the attempt end. The count is the sum of the changed remote-tracking references of all remotes, over every porcelain line, not over the bounded 003 listing. A failed remote makes the attempt a failure. Details name each failed remote. The 003 `FetchRemote` result gets the Git exit code of each remote (contract gap G4). User decision 2026-12-14: a `failed` event carries `failures`, one entry per failed remote (data-model §4, contract gap G7 closed). User decision 2026-12-14: the end event also carries `skipped`, one entry per skipped remote, and the end line names their count (data-model §4, contract gap G8 closed). The per-remote skip lines still show while the attempt runs.
 
 Orchestrator default 2026-12-14 (Q3 of 2026-12-14): a deadline or a cancel has no Git exit code. The result then carries no exit code, and Details leave out the Git exit code.
 
@@ -190,7 +190,10 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Fetched: "Background fetch at {time}: {n} references changed." For one: "Background fetch at {time}: 1 reference changed."
 - No change: "Background fetch at {time}: no change."
 - Failed: "Background fetch of {remote} failed at {time}." Button: "Details"
-- Failed, 2 or more remotes in one attempt: "Background fetch failed for {n} remotes." (user decision 2026-12-14)
+- Failed, 2 or more remotes in one attempt: "Background fetch of {n} remotes failed at {time}." (user decision 2026-12-14, text corrected the same day)
+- Skipped remotes at the attempt end: the end line adds "{k} remotes skipped." (user decision 2026-12-14). For one: "1 remote skipped." (orchestrator default 2026-12-14; the plan had no singular rule for this sentence).
+- All remotes skipped (orchestrator default 2026-12-14): an "All remotes" attempt that skips every remote has no fetched or failed line. The end line is the skip line of the first skipped remote, plus "{k} remotes skipped." when k is 2 or more.
+- Details of skipped remotes: Details list each entry of `skipped`, in fetch order, with its skip line of this list (user decision 2026-12-14).
 - Details button accessible name: "Background fetch details" (user decision 2026-12-14)
 - Details heading: "Background fetch of {remote}, Git exit code {code}". Details show one heading and the output for each entry of `failures`, in fetch order (user decision 2026-12-14).
   - Orchestrator default 2026-12-14 (Q3 of 2026-12-14): without a Git exit code, Details leave out ", Git exit code {code}", so the heading is "Background fetch of {remote}". The user decision 2026-12-14 on G7 confirms this rule.
@@ -224,4 +227,4 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 ## Open items
 
 - User decision 2026-12-14: finish 027 for 0.1.8. The 0.1.8 release waits for 027. Note 2026-12-14: tasks.md T055 to T059 add the implementation tasks. Land the shell first (T054, T055, T056), then the service (T052, T057), then the frontend (T058).
-- Closed 2026-12-14: contract gap G7 (user decision 2026-12-14). Open: contract gap G8 (a per-remote skip line next to the one result event).
+- Closed 2026-12-14: contract gaps G7 and G8 (user decisions 2026-12-14).

@@ -426,6 +426,7 @@ describe("History open retry", () => {
     identity: { worktreeRoot: String.raw`C:\repo`, gitDirectory: String.raw`C:\repo\.git`, commonDirectory: String.raw`C:\repo\.git`, indexPath: String.raw`C:\repo\.git\index`, objectFormat: "sha1", refFormat: "files" },
     head: { state: "branch", target: "refs/heads/main", oid: oid(0) },
     operationState: "normal",
+    bisect: "none",
     recoveryState: "ready",
     completeness: { state: "complete" },
     hunkEligibility: { eligible: true },
@@ -442,7 +443,7 @@ describe("History open retry", () => {
     const reads: ((response: BridgeResponse) => void)[] = [];
     const never = () => new Promise<BridgeResponse>(() => {});
     const requests = createRequests({
-      bridge: { restoreWorkspace: never, readWorkspace: () => new Promise((resolve) => void reads.push(resolve)), readEntries: never, readRefs: never, readStashes: never, readComparison: never, cancel: () => Promise.resolve(ok({})) },
+      bridge: { restoreWorkspace: never, readWorkspace: () => new Promise((resolve) => void reads.push(resolve)), readEntries: never, readRefs: never, readStashes: never, readBisect: never, readComparison: never, cancel: () => Promise.resolve(ok({})) },
       clock: { setInterval: () => 0, clearInterval: () => {}, setTimeout: () => 0, clearTimeout: () => {} },
       focus: { hasFocus: () => false, subscribe: () => () => {} },
     });

@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import { createBunRunner, type BunRunner } from "../git/bun-runner";
 import { fixtureDir, serviceEnv, useFixtureRoot } from "../git/fixture-root";
 import { GIT } from "../git/git-binary";
-import { OPERATION_MARKERS, recheckArgs } from "../../src/git-service/commands";
+import { MARKER_NAMES, recheckArgs } from "../../src/git-service/commands";
 import { buildF21, buildF25, buildF26, distroGit, globalConfig, seamRepository, startSession, writeLinux, type WslSession } from "./fixtures";
 import { inDistro, uncPath, useWslFolder, WSL_EXE, wslHost, wslTest, type WslCapability, type WslHost } from "./wsl-host";
 
@@ -375,7 +375,7 @@ describe("WSL read seams (T212)", () => {
       const registration = runner.inject.stdout!;
       // Linux Git prints Linux paths for `rev-parse --path-format=absolute --git-path`.
       const reads: [string, string][] = [
-        ["--git-path MERGE_HEAD", OPERATION_MARKERS.map((name) => `${repo.linux}/.git/${name}`).join("\n") + "\n"],
+        ["--git-path MERGE_HEAD", MARKER_NAMES.map((name) => `${repo.linux}/.git/${name}`).join("\n") + "\n"],
         ["--git-path refs/", `${repo.linux}/.git/refs/heads/main\n`],
         ["status --porcelain=v2", `# branch.oid ${"1".repeat(40)}\0# branch.head main\0`],
         ["ls-files", ""],

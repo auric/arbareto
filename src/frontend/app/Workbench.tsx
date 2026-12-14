@@ -118,6 +118,7 @@ import { useStashActions } from "../stash/StashActions";
 import { STASH_BUTTON } from "../stash/texts";
 import { W } from "../worktrees/texts";
 import { useBranchActions } from "../branches/BranchActions";
+import { BisectBar } from "../history/BisectBar";
 import { useCommitActions } from "../history/CommitActions";
 import { CommitView } from "../views/CommitView";
 import { HistoryView as HistoryFrame, HistoryListSlot } from "../views/HistoryView";
@@ -863,6 +864,7 @@ export function HistoryViewMount({ state, history, density, profile, textScale, 
       onLabelMenu={branches === undefined ? undefined : onLabelMenu}
       onCreateBranch={branches === undefined ? undefined : onCreateBranch}
       onCommitMenu={commitMenu === undefined ? undefined : onCommitMenu}
+      bar={HISTORY_BAR}
     />
   );
 }
@@ -874,6 +876,10 @@ const IgnoreEditorMemo = memo(IgnoreEditor);
 const SidebarAfter = createContext<ReactNode>(null);
 const SidebarAfterSlot = () => useContext(SidebarAfter);
 const SIDEBAR_AFTER = <SidebarAfterSlot />;
+// Feature 024 plan.md D6: the bisect bar reads operation state. A context feeds it, so the memo history list can skip its render.
+const HistoryBar = createContext<ReactNode>(null);
+const HistoryBarSlot = () => useContext(HistoryBar);
+const HISTORY_BAR = <HistoryBarSlot />;
 
 /** A callback with a fixed identity that calls the newest `run`. Call it only from events and effects. */
 function useLatest<A extends unknown[], R>(run: (...args: A) => R): (...args: A) => R {
@@ -961,6 +967,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         readEntries: (target, payload) => bridge.readEntries(target, payload),
         readRefs: (target) => bridge.readRefs(target),
         readStashes: (target) => bridge.readStashes(target),
+        readBisect: (target) => bridge.readBisect(target),
         readComparison: (target, payload) => bridge.readComparison(target, payload),
         cancel: (payload) => bridge.cancel(payload),
         // Contract §3: only a `refresh: true` read carries `recovery`.
@@ -1991,6 +1998,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onNotice: setNotice,
     workbench: store,
   });
+  // Feature 024 spec FR-005 and FR-006: staged and unstaged entries are tracked changes. With a conflicted entry, the review refuses with `CONFLICTED` first, as `bisect.ts` does.
+  const trackedChanges = !state.entries.some((e) => e.category === "conflicted") && state.entries.some((e) => e.category === "staged" || e.category === "unstaged");
+  const operationState = workspace?.operationState ?? "normal";
   // Feature 010 plan.md D1 and D13: the History commit menu. It blocks with the reason of the 004 actions.
   const commitMenu = useCommitActions({
     bridge,
@@ -2005,7 +2015,25 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     workbench: store,
     branches,
     stashGroup: stashActions.historyGroup,
+    bisect: { fact: workspace?.bisect ?? null, state: state.bisect, reading: state.bisectReading, trackedChanges, operationState },
   });
+  // Feature 024 plan.md D6: the bar shows while the fact is not `none`, from the first `readBisect` state on.
+  const bisectState = workspace === null || workspace.bisect === "none" ? null : state.bisect;
+  const bisectBar =
+    bisectState === null ? null : (
+      <BisectBar
+        bisect={bisectState}
+        busy={state.bisectReading}
+        running={running}
+        trackedChanges={trackedChanges}
+        operationState={operationState}
+        onMark={(mark) => bisectState.head !== null && commitMenu.bisect.mark(bisectState.head, mark)}
+        onNext={commitMenu.bisect.next}
+        onSelect={(oid) => void historyView.revealOid(oid)}
+        onRefresh={requests.refreshBisect}
+        onStop={() => commitMenu.bisect.stop(document.activeElement)}
+      />
+    );
   // Feature 004 WP21 (spec FR-049 to FR-057): the worktree button, the sidebar Worktrees group, and the Add worktree panel.
   const worktrees = useWorktreeActions({
     bridge,
@@ -2646,7 +2674,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         <div className="flex min-h-0 flex-1 flex-col">
           <section ref={historySection} aria-label="History" data-section="historyList" tabIndex={-1} className="flex min-h-0 flex-col" style={changesOpen ? { flex: "0 0 auto", height: listFloor, maxHeight: `calc(100% - ${m.changesDockMin}px)`, minHeight: m.paneHeading + m.row } : { flex: "1 1 0", minHeight: detailsInDock ? listFloor : undefined }} onKeyDown={onHistoryKey} onDoubleClick={onHistoryDoubleClick}>
             <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack}>
-              <HistoryView {...pane} />
+              <HistoryBar value={bisectBar}>
+                <HistoryView {...pane} />
+              </HistoryBar>
             </HistoryListSlot>
           </section>
           {null}
@@ -2673,7 +2703,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onDoubleClick={onHistoryDoubleClick}
           >
             <HistoryListSlot inspection={inspection} onSelectCommit={(oid) => historyView.revealOid(oid)} onBack={blameBack}>
-              <HistoryView {...pane} />
+              <HistoryBar value={bisectBar}>
+                <HistoryView {...pane} />
+              </HistoryBar>
             </HistoryListSlot>
           </section>
           {/* The dock splitter sets the height of the dock content. A docked panel takes its own height, so the splitter hides. */}

@@ -549,7 +549,7 @@ describe("history view arrays (feature 002 contract Δ3)", () => {
     expect(commands.headTargetArgs()).toEqual([...R, "symbolic-ref", "-q", "HEAD"]);
     expect(commands.headOidArgs()).toEqual([...R, "rev-parse", "--verify", "-q", "HEAD"]);
     expect(commands.headRefExistsArgs("refs/heads/main")).toEqual([...R, "show-ref", "--exists", "refs/heads/main"]);
-    expect(commands.historyRefsArgs()).toEqual(["--no-lazy-fetch", "--no-optional-locks", "for-each-ref", FORMAT, "refs/heads", "refs/remotes", "refs/tags", "refs/stash", "refs/replace"]);
+    expect(commands.historyRefsArgs()).toEqual(["--no-lazy-fetch", "--no-optional-locks", "for-each-ref", FORMAT, "refs/heads", "refs/remotes", "refs/tags", "refs/stash", "refs/bisect/", "refs/replace"]);
     expect(commands.topologyPathArgs()).toEqual([...R, "rev-parse", "--git-path", "shallow", "--git-path", "info/grafts"]);
   });
 

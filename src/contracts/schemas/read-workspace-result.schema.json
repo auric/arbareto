@@ -142,6 +142,14 @@
             "unknown"
           ]
         },
+        "bisect": {
+          "type": "string",
+          "enum": [
+            "none",
+            "active",
+            "unknown"
+          ]
+        },
         "recoveryState": {
           "type": "string",
           "enum": [
@@ -986,6 +994,7 @@
         "identity",
         "head",
         "operationState",
+        "bisect",
         "recoveryState",
         "completeness",
         "hunkEligibility",

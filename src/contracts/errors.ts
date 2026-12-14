@@ -243,6 +243,13 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "staged-changes",
   // Feature 018 contract Δ6.
   "credentials-in-value",
+  // Feature 024 data-model §6. `unborn` and `dirty-tree` exist (004).
+  "already-marked",
+  "needs-both-marks",
+  "not-markable",
+  "not-testing",
+  "bisect-active",
+  "no-bisect",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;
@@ -254,8 +261,11 @@ export const BLAME_UNAVAILABLE_REASONS = ["no-history", "binary", "submodule", "
 export type BlameUnavailableReason = (typeof BLAME_UNAVAILABLE_REASONS)[number];
 export const SUBMODULE_UNAVAILABLE_REASONS = ["not-submodule", "submodule-not-initialized", "path"] as const;
 export type SubmoduleUnavailableReason = (typeof SUBMODULE_UNAVAILABLE_REASONS)[number];
-// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`.
-export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed"] as const;
+// Feature 008 contract Δ9 adds `revert-changed`. Feature 015 contract Δ9 adds `stash-changed`. Feature 024 contract Δ5 adds `bisect-changed`.
+export const STALE_REVIEW_REASONS = ["files-changed", "ignore-changed", "revert-changed", "stash-changed", "bisect-changed"] as const;
+
+// Feature 024 data-model §2: the session shapes that Arbareto does not continue.
+export const BISECT_SHAPE_REASONS = ["custom-terms", "path-filter", "first-parent", "no-checkout", "reset-when-found"] as const;
 // Feature 013 contract Δ7: `path` is a listing path with a component that fails the channel `Component` schema.
 // Feature 015 contract Δ9 adds `missing-object`.
 export const UNKNOWN_TARGET_REASONS = ["absent", "path", "missing-object"] as const;

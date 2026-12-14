@@ -36,7 +36,7 @@ import { HistoryTopology, type TopologyFailure } from "./history-topology";
 import type { DiagnosticCause } from "./log";
 import type { OperationRegistry } from "./operations";
 import { contextOf, encodedBytes, latin1, readBounded } from "./read-steps";
-import { parseHistoryRefs } from "./refs-parser";
+import { parseHistoryRefs, type BisectLabel } from "./refs-parser";
 import type { Workspace } from "./registration";
 import type { Head, ReadInstallation } from "./snapshot";
 import { hasPromisor, OBJECT_MISSING_REMEDY } from "./status";
@@ -53,7 +53,7 @@ export type ViewOutcome = { result: "succeeded" | "limited" | "failed"; code?: E
 type ViewReason = HistoryChangedReason | HistoryOutputLimitReason | "object-missing" | "REF_LISTING_RECORDS" | "REF_LISTING_BYTES";
 type Remedy = { text: string; command: string | null };
 type Stale = { code: ErrorCode; reason?: ViewReason; remedy?: Remedy };
-type Label = { kind: RefEntry["kind"]; name: string; invalidUtf8: boolean };
+type Label = { kind: RefEntry["kind"] | BisectLabel["kind"]; name: string; invalidUtf8: boolean };
 // Data-model §2 `fingerprint`: the SHA-256 of each file or `absent`, and the SHA-256 of the `refs/replace/` records.
 type Fingerprint = { shallow: string; grafts: string; replace: string };
 
@@ -1013,6 +1013,12 @@ export function createHistoryViews({ runner, trust, listingTuple, markUnavailabl
           const list = labels.get(ref.commitId) ?? [];
           list.push({ kind: ref.kind, name: ref.name, invalidUtf8: ref.invalidUtf8 });
           labels.set(ref.commitId, list);
+        }
+        // Feature 024 contract Δ4: a bisect label adds no start point and no `stash.others` entry.
+        for (const mark of records.bisect) {
+          const list = labels.get(mark.commitId) ?? [];
+          list.push({ kind: mark.kind, name: mark.name, invalidUtf8: false });
+          labels.set(mark.commitId, list);
         }
         const tip = head.state === "unborn" ? [] : [head.oid];
         // Contract Δ3 "Start points": ascending lowercase hex.

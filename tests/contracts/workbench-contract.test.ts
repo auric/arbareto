@@ -86,6 +86,11 @@ const WORKBENCH_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 024 contract Δ3.
+  "bisect-start",
+  "bisect-mark",
+  "bisect-next",
+  "bisect-stop",
 ];
 // Contract Δ6: the close prompt names each of these.
 const STARTED_ACTIONS = [
@@ -124,6 +129,11 @@ const STARTED_ACTIONS = [
   "stash-pop",
   "stash-drop",
   "stash-branch",
+  // Feature 024 contract Δ3.
+  "bisect-start",
+  "bisect-mark",
+  "bisect-next",
+  "bisect-stop",
 ];
 const WORKBENCH_PHASES = ["switch-stash", "switch-checkout", "switch-reapply", "switch-drop", "branch", "merge", "rebase", "resolve", "mergetool", "worktree", "config", "stage-files"];
 
@@ -291,6 +301,13 @@ describe("contract Δ9 codes", () => {
       "staged-changes",
       // Feature 018 contract Δ6.
       "credentials-in-value",
+      // Feature 024 data-model §6.
+      "already-marked",
+      "needs-both-marks",
+      "not-markable",
+      "not-testing",
+      "bisect-active",
+      "no-bisect",
     ]);
     expect([...(E.UNTRACKED_IN_WAY_REASONS ?? [])]).toEqual(["untracked-in-way"]);
     expect([...(E.STASH_KEPT_REASONS ?? [])]).toEqual(["conflicts", "failed-apply", "failed-checkout", "not-found", "stash-changed"]);
@@ -444,6 +461,11 @@ describe("contract Δ3 payloads", () => {
     { action: "stash-pop", stash: OID, restoreIndex: false },
     { action: "stash-drop", stash: OID },
     { action: "stash-branch", stash: OID, name: "topic" },
+    // Feature 024 data-model §4.
+    { action: "bisect-start", commit: OID, mark: "bad" },
+    { action: "bisect-mark", commit: OID, mark: "skip" },
+    { action: "bisect-next" },
+    { action: "bisect-stop", stay: false },
     { action: "switch", target: { ref: "refs/heads/feature/x" }, choice: "keep" },
     { action: "switch", target: { ref: "refs/heads/main" }, choice: "stash" },
     { action: "switch", target: { track: { ref: "refs/remotes/origin/topic", name: "topic" } }, choice: "discard" },

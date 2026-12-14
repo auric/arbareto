@@ -60,6 +60,7 @@ import {
   ReadTrustResult,
   ReadWorkspaceResult,
   ReadWorktreesResult,
+  ReadBisectResult,
   RecentRepositoriesResult,
   RegistrationResult,
   RemoveDictionaryResult,
@@ -118,6 +119,8 @@ export const EXPORTED = {
   // Feature 004 contract Δ3 and Δ10.
   "read-branches-result": ReadBranchesResult,
   "read-worktrees-result": ReadWorktreesResult,
+  // Feature 024 contract Δ2.
+  "read-bisect-result": ReadBisectResult,
   "read-git-settings-result": ReadGitSettingsResult,
   "review-workbench-result": ReviewWorkbenchResult,
   "run-workbench-result": RunWorkbenchResult,

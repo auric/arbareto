@@ -68,6 +68,7 @@ import "./switch";
 import "./branch-ops";
 import "./merge-rebase";
 import "./commit-actions";
+import { readBisect as readBisectState } from "./bisect";
 import "./resolve";
 import { readGitSettings as readSettings } from "./git-settings";
 import { openWorktreeTarget, readWorktreeList } from "./worktrees";
@@ -530,6 +531,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readEarlierMessages"
         | "readCommitTemplate"
         | "readFixupTarget"
+        | "readBisect"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -683,6 +685,26 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     scheduleRead(
       request,
       async (t) => factResult(await readWorktreeList({ runner, trust, reader, ...t, workspace, installation }), (v) => ({ entries: v.entries })),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+    );
+  };
+
+  // Feature 024 contract Δ2 `readBisect`: one read slot, and the generation decides at acceptance as for `readRefs`. No step runs a repository program.
+  const readBisect: Handler<"readBisect"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readBisect", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    scheduleRead(
+      request,
+      async (t) => {
+        const read = await readBisectState({ runner, trust, reader, ...t, workspace, installation });
+        return "limit" in read ? { result: "limited", code: "OUTPUT_LIMIT", value: { reason: read.limit } } : factResult(read, (v) => v);
+      },
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
     );
@@ -1441,6 +1463,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readEarlierMessages,
     readCommitTemplate,
     readFixupTarget,
+    readBisect,
   };
 
   function receiveHandshake(frame: Fields) {

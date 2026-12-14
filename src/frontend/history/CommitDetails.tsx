@@ -58,7 +58,8 @@ const SHALLOW_TEXT = "Not in this shallow clone.";
 const TEXT_LIMIT = "Arbareto does not show this commit, because its commit object is larger than 256 KiB.";
 // 001 plan.md "History graph design": a short ID is the first 12 hex digits.
 export const shortId = (oid: string) => oid.slice(0, 12);
-const LABEL_WORD = { branch: "branch", remote: "remote-tracking branch", tag: "tag", stash: "stash" } as const;
+// Feature 024 contract Δ4: the bisect labels name the mark. The T005 mockup review can change these words.
+const LABEL_WORD = { branch: "branch", remote: "remote-tracking branch", tag: "tag", stash: "stash", "bisect-bad": "bisect mark: bad", "bisect-good": "bisect mark: good", "bisect-skip": "bisect mark: skipped" } as const;
 
 /** Contract Δ3 targets and outcomes other than `found`. Only target `none` says that the list lacks the commit. */
 function absentText(details: Details): string {
@@ -119,7 +120,7 @@ export function ViewCommitDetails({ view, oid, dateFormat = LOCAL_DATE, onRead, 
   }, [details]);
   const row = details?.state === "found" ? details.row : details === undefined || details.state === "canceled" || details.state === "ended" ? undefined : null;
   const head = view.getState().view?.head;
-  const references = row === undefined || row === null ? [] : [...(row.checkout && head !== undefined ? [head.state === "detached" ? "HEAD, detached" : "HEAD"] : []), ...row.labels.map((l) => `${LABEL_WORD[l.kind]} ${l.name}`)];
+  const references = row === undefined || row === null ? [] : [...(row.checkout && head !== undefined ? [head.state === "detached" ? "HEAD, detached" : "HEAD"] : []), ...row.labels.map((l) => (l.kind.startsWith("bisect-") ? LABEL_WORD[l.kind] : `${LABEL_WORD[l.kind]} ${l.name}`))];
   const body = (
     <>
         {row === undefined ? (

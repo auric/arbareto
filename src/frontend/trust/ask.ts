@@ -83,6 +83,11 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "stash-pop": "stash",
   "stash-drop": "stash",
   "stash-branch": "stash",
+  // Feature 024 contract Δ3: each bisect step can check out a commit. TRUST_ACTIONS has no bisect name, so the ask names the switch until the T005 review.
+  "bisect-start": "switch",
+  "bisect-mark": "switch",
+  "bisect-next": "switch",
+  "bisect-stop": "switch",
 };
 
 /** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */

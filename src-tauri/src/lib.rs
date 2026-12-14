@@ -187,6 +187,7 @@ pub fn run() {
             ipc::read_earlier_messages,
             ipc::read_commit_template,
             ipc::read_fixup_target,
+            ipc::read_bisect,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

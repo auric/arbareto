@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 83] = [
+pub const OPERATIONS: [&str; 84] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -118,6 +118,8 @@ pub const OPERATIONS: [&str; 83] = [
     "readEarlierMessages",
     "readCommitTemplate",
     "readFixupTarget",
+    // Feature 024 contract Δ2.
+    "readBisect",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -859,6 +861,15 @@ pub async fn read_fixup_target(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readFixupTarget", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_bisect(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readBisect", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2588,6 +2599,14 @@ mod tests {
             assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
             assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
         }
+    }
+
+    /// Feature 024 contract Δ2: `readBisect` is in the allowlist, and the shell forwards it to the service.
+    #[test]
+    fn the_allowlist_holds_read_bisect() {
+        assert!(OPERATIONS.contains(&"readBisect"));
+        assert!(!NATIVE_FIRST.contains(&"readBisect"));
+        assert!(!NATIVE_ANSWERS.contains(&"readBisect"));
     }
 
     #[test]

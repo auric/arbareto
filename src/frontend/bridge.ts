@@ -197,6 +197,8 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
     clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
     saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
+    // Feature 024 contract Δ2.
+    readBisect: <T extends Target<"readBisect">>(target: Exact<"readBisect", T>, onProgress?: OnProgress) => call("readBisect", target, {}, onProgress),
   };
 }
 

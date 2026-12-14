@@ -92,7 +92,8 @@
         "readCommitIdentity",
         "readEarlierMessages",
         "readCommitTemplate",
-        "readFixupTarget"
+        "readFixupTarget",
+        "readBisect"
       ]
     },
     "state": {
@@ -162,7 +163,8 @@
         "difftool",
         "stash-push",
         "stash-apply",
-        "stash-drop"
+        "stash-drop",
+        "bisect"
       ]
     },
     "code": {

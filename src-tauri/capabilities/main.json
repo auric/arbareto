@@ -87,6 +87,7 @@
     "allow-read-earlier-messages",
     "allow-read-commit-template",
     "allow-read-fixup-target",
+    "allow-read-bisect",
     "core:event:allow-listen"
   ]
 }

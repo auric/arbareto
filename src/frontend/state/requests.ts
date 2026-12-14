@@ -3,7 +3,7 @@
 
 // Type-only imports keep zod out of the renderer bundle.
 import type { z } from "zod";
-import type { ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
+import type { BisectState, ChangeEntry, ReadEntriesResult, ReadStashesResult, RefsResult, WorkspaceSnapshot } from "../../contracts/envelope";
 import type { BridgeResponse, OnProgress } from "../bridge";
 import { isObject } from "../lib/utils";
 import { nextRequestSeq, sameHead } from "./history-view";
@@ -23,6 +23,7 @@ export type RequestBridge = {
   readEntries(target: Target, payload: { snapshotId: string; cursor: string }): Promise<BridgeResponse>;
   readRefs(target: Target): Promise<BridgeResponse>;
   readStashes(target: Target): Promise<BridgeResponse>;
+  readBisect(target: Target): Promise<BridgeResponse>;
   readComparison(target: Target & { selectionId: string }, payload: { snapshotId: string; entryId: string }): Promise<BridgeResponse>;
   cancel(payload: { operationId: string }): Promise<BridgeResponse>;
 };
@@ -61,6 +62,10 @@ export type RequestState = {
   stashes: StashListResult | null;
   /** The code of the newest failed `readStashes`, or the `OUTPUT_LIMIT` reason. A later list clears it. */
   stashesFailure: string | null;
+  /** Feature 024 plan.md D3: the newest `readBisect` state, or null while the bisect fact is `none` and before the first state. A failed read gives `UNREAD`. */
+  bisect: BisectState | null;
+  /** True while a `readBisect` runs (plan.md D6 "Loading"). */
+  bisectReading: boolean;
   selection: Selection | null;
   comparison: ShownComparison | null;
   selectedHunk: string | null;
@@ -97,6 +102,8 @@ const INITIAL: RequestState = {
   refsFailure: null,
   stashes: null,
   stashesFailure: null,
+  bisect: null,
+  bisectReading: false,
   selection: null,
   comparison: null,
   selectedHunk: null,
@@ -116,6 +123,10 @@ const isSnapshot = (value: unknown): value is WorkspaceSnapshot => isObject(valu
 const isRefList = (value: unknown): value is RefsResult => isObject(value) && Array.isArray(value.refs);
 // Feature 015 data-model §2: a `StashList` has `entries`, and a `StashListLimited` has none.
 const isStashList = (value: unknown): value is StashListResult => isObject(value) && Array.isArray(value.entries) && typeof value.complete === "boolean" && isObject(value.views);
+// Feature 024 contract Δ2: a `BisectState` has `state`, and a `BisectLimited` has none.
+const isBisectState = (value: unknown): value is BisectState => isObject(value) && typeof value.state === "string";
+// Data-model §3 rule 1: a read that gives no state shows `unknown`. The bar then offers Refresh and Stop.
+const UNREAD: BisectState = { state: "unknown", bad: null, good: [], skip: [], head: null, rangeCount: null, ancestorsOk: false, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false };
 const isEntriesPage = (value: unknown): value is ReadEntriesResult => isObject(value) && Array.isArray(value.entries);
 export const isRegistration = (value: unknown): value is Registration => isObject(value) && typeof value.repositoryId === "string" && typeof value.generation === "number";
 const comparisonFields = (value: unknown): ComparisonFields | null =>
@@ -179,6 +190,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
   let historyInFlight = 0;
   let latestRefs: object | null = null;
   let latestStashes: object | null = null;
+  let latestBisect: object | null = null;
   let comparisonsInFlight = 0;
   // Contract §11 "Change polling": the WSL poll timer, a poll that fell due during another read, and the running poll.
   let pollTimer: unknown = null;
@@ -297,6 +309,9 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     // plan.md Refresh row: `readRefs` follows each full status result. A WSL poll result sends none.
     // A changed HEAD sends one, so the feature 002 "References changed" notice can show (contract Δ8).
     if (headChanged || (result.readKind === "full" && !(isPoll && result.location.kind === "wsl"))) requestRefs();
+    // Feature 024 plan.md D3. A `retained` reply repeats the fact of the kept full read (contract §3), so it reads no new state.
+    if (result.bisect !== "active" && result.bisect !== "unknown") clearBisect();
+    else if (result.readKind === "full" || (state.bisect === null && latestBisect === null)) requestBisect();
     const known = result.snapshotId === state.workspace?.snapshotId || result.snapshotId === paging?.snapshot.snapshotId;
     if (known) {
       // Contract §8 "Equal full read": the snapshot fields are those of the known snapshot, so the entries stay. The summary fields are fresh.
@@ -455,6 +470,28 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     set({ stashesFailure: reason ?? response.code ?? response.state });
   }
 
+  // Feature 024 contract Δ2 `readBisect`. It takes no workspace read slot of this store, as `readStashes`.
+  function requestBisect() {
+    if (!repository) return;
+    const e = epoch;
+    const token = {};
+    latestBisect = token;
+    set({ bisectReading: true });
+    void bridge.readBisect({ repositoryId: repository.repositoryId, repositoryGeneration: generation }).then((response) => {
+      // Contract §5 "Pending reads": a newer `readBisect` or the fact `none` supersedes this one.
+      if (e !== epoch || latestBisect !== token) return;
+      latestBisect = null;
+      // A canceled read shows nothing, as for `readStashes`.
+      if (response.state === "canceled") return void set({ bisectReading: false });
+      set({ bisect: response.state === "succeeded" && isBisectState(response.result) ? response.result : UNREAD, bisectReading: false });
+    });
+  }
+
+  function clearBisect() {
+    latestBisect = null;
+    set({ bisect: null, bisectReading: false });
+  }
+
   // The Windows interval poll. A WSL workspace polls through `armPoll` instead (contract §11 "Change polling").
   // Without a snapshot, the location is unknown, and contract §11 forbids `changes` for WSL.
   function tick() {
@@ -500,6 +537,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
     reconciling = null;
     latestRefs = null;
     latestStashes = null;
+    latestBisect = null;
     historyInFlight = 0;
     comparisonsInFlight = 0;
     if (pollTimer !== null) clock.clearTimeout(pollTimer);
@@ -585,6 +623,11 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       });
     },
 
+    /** Feature 024 plan.md D6: the Refresh of the bisect bar in the state `unknown`. */
+    refreshBisect() {
+      requestBisect();
+    },
+
     /** The read after a trust approval is a full read (contract §3). */
     trustApproved(): Promise<void> {
       return new Promise((resolve) => void readWorkspace(false, "full", false, resolve));
@@ -596,7 +639,7 @@ export function createRequests({ bridge, clock = browserClock, focus = browserFo
       reset();
       sessionBlocked = true;
       const e = epoch;
-      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false, stashes: null, stashesFailure: null });
+      update({ repository: null, workspace: null, entries: [], comparison: null, selectedHunk: null, refreshing: false, stashes: null, stashesFailure: null, bisect: null, bisectReading: false });
       void bridge.restoreWorkspace().then((response) => {
         if (e !== epoch) return;
         if (response.state !== "succeeded" || !isRegistration(response.result)) return update({ readFailure: response });

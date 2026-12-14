@@ -349,6 +349,6 @@ Note of 2026-12-11: "plan 3a", "plan 3b", and "plan 3c" name the items of plan.m
 - MVP: US1 (F3 in History and the Commit view) through WP0, WP1, WP2 (T018 to T020, T025, T026), WP4a (T039, T042), WP4b (the policy), WP5a, and the F3 parts of WP5b. Then US2 and US3, then US4 to US7.
 - Keep the 008 and 012 suites green at every step. WP4b (the path walk and the handle rename) and WP3 (the publication order) are the main risks.
 
-## Phase 12: Convergence
+## Phase 13: Convergence
 
 - [ ] T102 HIGH Bring the T069 measurements on the packaged build inside plan.md "Budgets" B1, B6, and B8, then rerun `tests/windows/file-tools-perf.test.ts` on a new app copy. App copy c4 (2026-12-12): B1 medians Shift+Alt+F3 126.7 ms, Ctrl+F3 on 1 MiB 136.4 ms, Ctrl+F3 on 512 MiB 4282.4 ms, Ctrl+S on 1,000 files 600 ms, Stop tracking 157.9 ms (budget 100 ms); B6 53721 ms (budget 20 s); B8 up to 82.6 MiB over all runs (budget 64 MiB). The user waived these misses for 0.1.7 and moved them to 0.1.8 (plan.md "Budgets" Release 0.1.7). The budgets stay unchanged. Per SC-010 (partial)

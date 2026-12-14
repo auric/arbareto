@@ -1,12 +1,12 @@
 <!--
 Sync Impact Report
-- Version change: 4.1.0 -> 4.2.0 (MINOR). Maintainer decision E of 2026-12-14: clarify the scope of the trust gate in V. A new bullet limits the gate to the hooks, filters, previews, and tools of the open repository. It names the hooks of a local or `file://` push target as outside the gate. MINOR by maintainer decision. Duties for the open repository do not change.
-- Modified principles: V. Untrusted Repositories and Credential Protection (title unchanged). One bullet follows the trust-approval bullet.
+- Version change: 4.2.0 -> 4.2.1 (PATCH). Maintainer decision of 2026-12-14: correct the reason sentence of the trust-gate scope bullet in V. The old sentence said that a clone cannot carry a local push-target URL. That is false in two cases. A user's global `protocol.file.allow=always` lets a cloned `.gitmodules` name a local submodule URL. A copied repository folder can keep a local remote in its `.git/config`. The behaviour does not change. The new sentences state which Git configuration can name such a URL.
+- Modified principles: V. Untrusted Repositories and Credential Protection (title unchanged). Wording only, in the trust-gate scope bullet.
 - Added sections: none.
 - Removed sections: none.
 - Templates: .specify/templates/plan-template.md, spec-template.md, tasks-template.md, and checklist-template.md cite no principle text or version. They stay unchanged (upstream).
-- Dependent artifacts: specs/003-remote-sync FR-009 and specs/011-remote-branch-delete FR-014 and SC-007 cite 4.2.0. specs/017-tags-branches FR-015 cites 4.2.0 on its own branch. Earlier feature plans cite earlier versions; their rows stay correct.
-- Follow-up TODOs: CLAUDE.md says "Version 4.1.0 is ratified". Fix it to 4.2.0 through claude-md-improver.
+- Dependent artifacts: specs/003-remote-sync FR-009, specs/011-remote-branch-delete FR-014 and SC-007, and specs/017-tags-branches FR-015 now cite 4.2.1 with the corrected premise. Earlier feature plans cite earlier versions; their rows stay correct.
+- Follow-up TODOs: CLAUDE.md says "Version 4.1.0 is ratified". Fix it to 4.2.1 through claude-md-improver.
 -->
 # Arbareto Constitution
 
@@ -48,7 +48,7 @@ Sync Impact Report
 
 - Repository content and configuration MUST be treated as untrusted input, not instructions or trusted markup.
 - Repository-controlled hooks, filters, previews, and tools MUST require explicit trust approval before execution. Missing trust MUST block unsafe operations, not silently bypass required hooks.
-- The trust gate covers the hooks, filters, previews, and tools of the repository that the application opens and operates on. A push to a local path or a `file://` URL starts `git-receive-pack` on this PC. It runs the hooks of the push target: `pre-receive`, `update`, and `post-receive`. These hooks belong to the remote, and the trust gate does not ask for them. Only the user's own local configuration can name such a URL. A cloned repository cannot carry it.
+- The trust gate covers the hooks, filters, previews, and tools of the repository that the application opens and operates on. A push to a local path or a `file://` URL starts `git-receive-pack` on this PC. It runs the hooks of the push target: `pre-receive`, `update`, and `post-receive`. These hooks belong to the remote, and the trust gate does not ask for them. Only Git configuration can name such a URL. A clone sets `remote.origin.url` to the URL that the user gives. A submodule clone copies the `.gitmodules` URL into the submodule's `origin`. Git refuses a local URL there unless the user's configuration sets `protocol.file.allow`. The application never sets that key.
 - Logs and diagnostics MUST NOT contain credentials.
 - The compiled Bun service MUST disable unintended runtime configuration autoload and sanitize runtime-control environment variables. It MUST launch from an application-owned directory, not a checked-out repository.
 
@@ -117,4 +117,4 @@ Sync Impact Report
 - Plans and reviews MUST identify compliance evidence or unresolved blockers for each applicable principle.
 - Unresolved violations MUST block affected merges or releases. Conflicting changes MUST wait for an approved constitutional amendment.
 
-**Version**: 4.2.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-14
+**Version**: 4.2.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-14

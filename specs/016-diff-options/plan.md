@@ -147,6 +147,8 @@ tests/wsl/            diff-options-wsl.test.ts
 - Menu: 010 commit menu gains the "Compare" group before "Copy commit ID" (spec FR-030). 004 branch menu gains the item after "Add worktree for this branch…" (spec FR-031). No item has a key.
 - Decision 2026-12-11 (main session): the marked commit is the left side. "Compare with marked commit" reads `left` = the marked commit and `right` = the row commit.
 - Decision 2026-12-11 (main session): "Open submodule" stays in the comparison. It is navigation. Spec FR-036 bans only the 012, 013, blame, and difftool actions.
+- Orchestrator default (2026-12-14, merge): the commit menu order is Bisect (024), then Compare (016), then "Find in files…" (026), then "Copy commit ID".
+- Orchestrator default (2026-12-14, merge): the History pane layout saves the tree or flat choice of the Compare list, as it does for the other History lists.
 
 ### D7 Rust shell
 

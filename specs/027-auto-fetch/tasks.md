@@ -155,7 +155,7 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: waits for T036.
 - [ ] T040 [US4] Verification: groups `autofetch-service`, `autofetch-shell`, `autofetch-dom`. Control mutation: accept cost type `fixed`; its case turns red. Depends on T037 to T039.
   - Open 2026-12-11: control c5 (accept cost type `fixed`) red in queue run r1, counted by hand: the filter is a `bun -t` regex, and the one test that ran matches it and failed (queue result correction line). The groups `autofetch-shell` and `autofetch-dom` need the Rust shell and DOM tests.
-- [ ] T052 Production wiring in `src/git-service/main.ts`: pass the `background` seams (clock, timer, `runner.networkFacts`, and `emit` as the `event` frame). Test first in `tests/contracts/service-boundary.test.ts`: `backgroundSettings` with `enabled: false` and a target starts no process (FR-001). Control mutation: read a missing setting as on; the case turns red. Depends on T019, T029, T031, T032, T037.
+- [ ] T052 Production wiring in `src/git-service/main.ts`: pass the `background` seams (clock, timer, `runner.networkFacts`, and `emit` as the `event` frame). Test first in `tests/contracts/service-boundary.test.ts`: `backgroundSettings` with `enabled: false` and a target starts no process (FR-001). Control mutation: read a missing setting as on; the case turns red. Depends on T019, T029, T031, T032, T037, T054.
 
 ## Phase 8: Packaged runs (`Local: package`)
 
@@ -187,6 +187,7 @@ description: "Task list for the Auto-fetch feature"
   - Open 2026-12-11: `/speckit-converge` did not run.
 - [ ] T050 Independent review by `reviewer` of the whole diff: correctness, security (no prompt, no credential in logs), heuristics, and over-engineering. Record findings in this feature's artifacts.
   - Open 2026-12-11: needs the `reviewer` run.
+- [ ] T054 `Local: Rust` Add the `networkFacts` arm to the process-request dispatch in `src-tauri/src/process_requests.rs` (contracts/operations.md, service → shell `networkFacts {}`). The arm calls the T037 facts of `network.rs` and replies with one data-model §5 group: `NetworkFactsResult`, `NetworkFactsUnsupported`, or `NetworkFactsFailed`. T034 tests the facts in `network.rs`; this task tests only the dispatch. Test first in `process_requests.rs` with injected facts: a `networkFacts` request with a `callId` gets the reply group of the facts. Control mutation: remove the arm; the case turns red. Without this arm, a packaged build gets no network facts and 027 stays inert. Depends on T037, T012.
 
 ## Dependencies and parallel work
 
@@ -208,7 +209,7 @@ description: "Task list for the Auto-fetch feature"
 | FR-012 to FR-015 | T009, T024, T025, T027 |
 | FR-016, FR-017 | T020, T029 |
 | FR-018 to FR-020 | T010, T029 to T033, T044 |
-| FR-021 to FR-023 | T034, T035, T037, T038, T051 |
+| FR-021 to FR-023 | T034, T035, T037, T038, T051, T054 |
 | FR-024 to FR-026 | T036, T039, T045 |
 | FR-027 | T025 |
 | FR-028 | T047 |

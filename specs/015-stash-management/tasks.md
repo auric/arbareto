@@ -362,7 +362,7 @@ description: "Task list for the Stash Management feature"
 - Phase 15: T093 after T057. T066 waits for T093, so the B1 run measures the Drop busy state.
 - Phase 17: T099 → T100. Both change `stash.ts` and `tests/git/stash-list.test.ts`. The B7 run of T066 waits for both.
 - Phase 19: T104 → T102 → T103; T105 and T106 after T102; T107 after T103 and T105. T102, T103, T104, and T107 change `stash.ts`, so they run in sequence. Phase 20: T108 needs no Phase 19 task. T060 waits for T108. T066 waits for T102 to T108 and a new app copy. Phase 21: T109 comes before the T066 rerun.
-- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 and T110 to T120, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 22 probes. Phase 22: T111 and T112 run alone on the host in WSL; T113 is a code read.
+- WP7 waits for WP2 and WP6. WP8 waits for WP5 and T020. WP9 waits for WP7 and WP8. T072 also waits for T108 and T110 to T120, so T073 and T074 cannot close before the 0.1.8 tasks and the Phase 23 probes. Phase 23: T111 and T112 run alone on the host in WSL; T113 is a code read.
 - User decisions made (2026-12-04, "do recommendations"): U-1 (T041, T048), U-2 (T058), U-3 option A (T052, T053, T058), U-4 option A (T040, T046), U-5 (T043, T049), U-6 (T064, T066), U-7 option (a) (T022, T041), O-10 option A (T022), and M1 to M10. T006 is done (2026-12-05, "stash texts OK"), so T025, T026, WP6, and WP7 no longer wait for it.
 
 Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T016, T017, T018, and T019 are separate scratch probes and can run at once on the Windows host.
@@ -400,7 +400,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 | SC-006 | T036, T077 |
 | SC-007 | T045 |
 | SC-008 | T061, T062, T063, T065, T097, T108 |
-| SC-009a to SC-009e | T064, T066, T102 to T107, T109, T110, T115 to T119 |
+| SC-009a to SC-009e | T064, T066, T102 to T107, T109, T110, T115 to T120 |
 | SC-010 | T068, T069 |
 | SC-011 | T050, T072 |
 
@@ -502,7 +502,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 
 - [ ] T109 HIGH Bring the T066 measurements on the packaged build inside plan.md "Budgets", then rerun `tests/windows/stash-perf.test.ts` on a new app copy. App copy c4 (2026-12-12) misses: B3 Apply and Pop medians 315.3 ms to 320.4 ms (budget 300 ms); B4 Stash median 2508.6 ms and B4 Create branch median 1920 ms (budget 1500 ms). The full run also gave P7 M B8 max 183.5 ms (budget 100 ms); two reruns passed with 69.3 ms and 79.5 ms. Find the cause of that run before T066 closes. The user waived all these misses for 0.1.7 (plan.md "Budgets" Release 0.1.7). The budgets stay unchanged. Per SC-009, plan: Budgets B3, B4, B8 (partial)
 
-## Phase 21: 0.1.8 B4 speed-ups
+## Phase 22: 0.1.8 B4 speed-ups
 
 **Agent**: implementer. Target release 0.1.8. User decision of 2026-12-11: do both B4 speed-ups of plan.md "Budgets" Release 0.1.7.
 
@@ -516,7 +516,7 @@ Parallel example (WPR): T007, T008, T009, T010, T011, T012, T013, T014, T015, T0
 - [ ] T118 [US3] Create branch popover: the nameless open review, the name edit without a review, the run with `name`, the two refusal slots, and the one fallback. Tests first in `tests/contracts/stash-actions.test.tsx` and `stash-ui.test.tsx`. Control 77. Depends on T116. Traces: FR-023, SC-009c.
 - [ ] T119 [US1] [US3] Packaged proof: the `stash-perf` Create branch form (D-1 (a)) and the "one `run_workbench`, no `review_workbench`" check; `stash-packaged` and the WSL oracle case. Then T066 runs P4 Stash and Create branch on a new app copy and records B3 and B4. Depends on T117 and T118. Traces: SC-009b, SC-009c.
 
-## Phase 22: Open plan items
+## Phase 23: Open plan items
 
 **Agent**: scout in WSL, alone on the host (T111, T112); scout on Windows (T113). Each task records its facts in research.md and closes its plan.md item.
 

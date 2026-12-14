@@ -47,6 +47,12 @@ The user approved the T004 mockup (local scratch mockup, boards S1 to S8) as rec
 - Q: Where does "Find in files…" go in the History commit row menu? → A (user): In its own group, just before "Copy commit ID" (FR-002).
 - Q: What do the buttons show? → A (user): "Search", "Cancel", and "Back to History". The key shows in the tooltip (FR-029).
 
+### Session 2026-12-14
+
+- Q: Which meaning does F3 have while the search view shows and the focus is in a History pane? → A (user): The pane key wins. In Changed files, the History diff, and the File tree, F3 opens the 013 difftool. F3 and Shift+F3 move between matches only in the text field and in the results list. The code already acts this way (FR-018, plan.md D7a).
+- Orchestrator default (merge of 013, 014, and 026): in the History file-row menu, "Find in files…" sits directly after "Find file…". T, F, and H stay last in group 2 (014 plan.md D9) (FR-002).
+- Orchestrator default (same merge): the file-row menu of a stash commit offers no "Find in files…", because it has no "Find file…". The commit row menu and Ctrl+Shift+F still search a stash commit (FR-002).
+
 ## User Scenarios & Testing *(mandatory)*
 
 Feature 002 filters commit messages. Feature 014 shows the files of a commit. No feature finds text inside the files. Git Extensions offers "Find in commit files using git-grep" with Ctrl+Shift+F. 013 reserved that key.
@@ -188,7 +194,7 @@ The no-heuristics rule applies to every requirement. Every decision comes from o
 This feature changes these texts for builds that include it. Each earlier line gets a short "Superseded in part by 026 (2026-12-10)" note at its end through tasks.md T002. The rest of each earlier text stays unchanged. Lines move on other branches, so each task finds the line by its FR, section, or task ID first.
 
 - **002 Scope Boundaries (content filters)**: History content filters stay excluded. A search of the files of one commit or of the working tree is feature 026.
-- **002 FR-040**: While the search view shows, F3 and Shift+F3 move between match rows (FR-018).
+- **002 FR-040**: While the search view shows, F3 and Shift+F3 move between match rows from the text field and the results list. In Changed files, the History diff, and the File tree, F3 opens the 013 difftool (FR-018).
 - **004 FR-118**: The search results list and the "Working file" pane are selectable regions (FR-029).
 - **005 FR-053**: Blame also opens from a commit match of the search view (FR-022).
 - **005 FR-054**: Blame also opens from the search view. Escape and Back then return to the search view.
@@ -206,7 +212,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 **Start and scope**
 
 - **FR-001**: Ctrl+Shift+F MUST open the search view while one of these non-editable History focus scopes has focus: the History list, the History file list, the File tree, the History diff body, or the search results list. In the results list, it MUST move the focus to the text field. It MUST NOT act during an IME composition or in an editable field.
-- **FR-002**: The History file-list row menu MUST offer "Find in files…" (Ctrl+Shift+F) in the slot that 013 reserved in its group 2. The History commit row menu MUST also offer "Find in files…". Note 2026-12-11 (late batch): in the commit row menu, the item has its own group just before "Copy commit ID" (Clarifications).
+- **FR-002**: The History file-list row menu MUST offer "Find in files…" (Ctrl+Shift+F) in the slot that 013 reserved in its group 2. The History commit row menu MUST also offer "Find in files…". Note 2026-12-11 (late batch): in the commit row menu, the item has its own group just before "Copy commit ID" (Clarifications). Note 2026-12-14 (orchestrator defaults): in the file-list row menu, the item sits directly after "Find file…", and T, F, and H stay last in group 2. The file-list row menu of a stash commit has no "Find file…" and no "Find in files…". The commit row menu and Ctrl+Shift+F still search a stash commit.
 - **FR-003**: The first scope MUST be the selected commit. With the Working directory row or the Index row selected, it MUST be the working tree. A scope picker MUST offer "Working tree" and "Commit <short ID>" for the selected History commit. Note 2026-12-11 (late batch): when the History selection moved, the picker also keeps the current scope as a third option (Clarifications).
 
 **Git command**
@@ -231,7 +237,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-015**: The result outcome MUST follow research R4. Exit 0 with at least one record is a result. Exit 1 with no record and empty stderr is "No matches". Any other exit or combination is `GIT_FAILED`, with Git's stderr as plain text. Note 2026-12-11 (late batch): the failed state shows its code, for example "(GIT_FAILED)", and "Git output" opens the stderr text (Clarifications).
 - **FR-016**: When Git writes to stderr and exits 0 with records, the result MUST state "Git reported problems. The result can be incomplete." It MUST show the stderr text as plain text, at most 4 KiB. Arbareto MUST NOT classify that text. Note 2026-12-11 (late batch): "Git output" opens the stderr text (Clarifications).
 - **FR-017**: The service MUST return the result once, after Git ends or a bound stops it. While the search runs, the view MUST show "Searching…" and Cancel, and no result. The summary MUST show the match count, the file count, the scope, and "Binary files are not searched." Note 2026-12-11 (late batch): each count takes its singular form at 1, and the scope reads in lower case in sentences (Clarifications).
-- **FR-018**: The results list MUST be one Tab stop with roving focus. Arrow keys, Home, and End MUST move the focus. Right and Left MUST expand and collapse a group. While the search view shows, F3 and Shift+F3 MUST move to the next and previous match row, also from the text field (002 FR-040). Ctrl+F MUST focus the text field. Ctrl+Shift+B and Ctrl+Shift+H MUST keep their History meaning; the hidden History list updates. Note 2026-12-13: this conflicts with 005 plan.md D15 when the focus is in Changed files or in the History diff. There, D15 gives Ctrl+F to Filter files. The code keeps the D15 meaning in those two regions (`focusFilter` in `src/frontend/app/Workbench.tsx`). Ctrl+F focuses the text field elsewhere in History.
+- **FR-018**: The results list MUST be one Tab stop with roving focus. Arrow keys, Home, and End MUST move the focus. Right and Left MUST expand and collapse a group. While the search view shows, F3 and Shift+F3 MUST move to the next and previous match row when the focus is in the text field or in the results list (002 FR-040). In Changed files, the History diff, and the File tree, F3 MUST keep its pane meaning and open the 013 difftool (user decision 2026-12-14). Ctrl+F MUST focus the text field. Ctrl+Shift+B and Ctrl+Shift+H MUST keep their History meaning; the hidden History list updates. Note 2026-12-13: this conflicts with 005 plan.md D15 when the focus is in Changed files or in the History diff. There, D15 gives Ctrl+F to Filter files. The code keeps the D15 meaning in those two regions (`focusFilter` in `src/frontend/app/Workbench.tsx`). Ctrl+F focuses the text field elsewhere in History.
 - **FR-019**: Each search MUST support Cancel and a deadline. Cancel MUST end the Git process tree. A canceled search MUST show "Search canceled." and no partial result.
 
 **Opening a match**

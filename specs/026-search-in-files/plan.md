@@ -193,10 +193,13 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 
 - Ctrl+Shift+F acts on these non-editable focus scopes: the History list, `commitFileList`, the File tree, the History diff body, and the results list (`fileSearchResults`, new). In the results list, it moves the focus to the text field.
 - In `fileSearchResults`: B (Blame), D (Show diff), Enter (select), Right and Left (expand, collapse), Home, End, the arrow keys.
-- While the search view shows: F3 and Shift+F3 move between match rows, also from the text field, as the global F3 action does today. Ctrl+F focuses the text field. Ctrl+Shift+B and Ctrl+Shift+H keep their History meaning.
+- While the search view shows: F3 and Shift+F3 move between match rows in the text field and in the results list. Ctrl+F focuses the text field. Ctrl+Shift+B and Ctrl+Shift+H keep their History meaning.
+- F3 decision (user decision 2026-12-14): the pane key wins. In Changed files, the History diff, and the File tree, F3 opens the 013 difftool. F3 and Shift+F3 move between matches only in the text field and in the results list. The code already acts this way.
 - In the text field (editable): Enter starts a search and Escape cancels a running search. Both are ignored during an IME composition (full IME rule, task T036).
 - History commit row menu: "Find in files…" has its own group, just before "Copy commit ID" (approved 2026-12-11).
 - Accepted default (user decision 2026-12-14): the commit menu item "Find in files…" stays available during a merge, a rebase, a cherry-pick, or a revert, and on a detached HEAD. The search only reads (spec.md "Supersedes", 010 FR-012).
+- Orchestrator default (2026-12-14, merge of 013, 014, and 026): in the History file-row menu, "Find in files…" sits directly after "Find file…". T, F, and H stay last in group 2 (014 plan.md D9).
+- Orchestrator default (2026-12-14, same merge): the file-row menu of a stash commit offers no "Find in files…", because it has no "Find file…". The commit row menu and Ctrl+Shift+F still search a stash commit.
 - The buttons show their names only. Each key shows in the tooltip (approved 2026-12-11).
 
 ### D8 UI states and boards (mockup approved 2026-12-11)

@@ -77,6 +77,8 @@ contracts/operations.md Δ1 to Δ7, and "Contract gaps".
 
 The service keeps one data-model §2 entry for the active repository. One service timer wakes at `due`. At wake-up the gate runs in this order: setting on, slot free (else `silent`, wait for the free slot), network facts (pause), configuration rules (skip), then per remote the review (skip). The data-model §2 table sets the next attempt. The shell sends `windowShown`, and a waiting entry runs then. The service clock is injectable for tests.
 
+Orchestrator default (2026-12-14, merge): prune-check (`fetch --prune --dry-run`) does not reset the background schedule. A dry run changes nothing.
+
 ### D3 Gate rules (FR-008, FR-012 to FR-015)
 
 1. One `config list -z --show-scope --show-origin --includes` read. Helper rule R3. The remote list of R7 (Default remote, or the 003 fetch-all list).
@@ -87,6 +89,8 @@ All reads use the read policy and the 30 s read deadline of 001. A failed read g
 ### D4 Fetch run (FR-006, FR-010, FR-011, FR-016, FR-017)
 
 Per remote: `sync` with the review token, `background: true`, policy `background`, argv of Δ5 (contracts/operations.md Δ4). No `pageant` step. No stall notice. The 003 limits and the outcome rules apply. Each remote has its own exclusion and marker. A yield ends the whole attempt; the remaining remotes wait for the next attempt.
+
+Orchestrator default (2026-12-14, merge): the 018 command log records the Git processes of a background fetch under policy `background`.
 
 ### D5 Yield (FR-018 to FR-020)
 

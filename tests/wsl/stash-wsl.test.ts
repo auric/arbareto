@@ -140,7 +140,7 @@ W(`${TASK} SC-010, SC-001, US1.1 to US1.4 (FR-011, FR-012, FR-033): each option 
       expect({ name, plan: rv.plan }).toEqual({ name, plan: { submodules: false, ignoredReplaced: 0 } });
       const from = s.runner.calls.length;
       const { response } = await runOf(s, r, rv.workbenchToken);
-      expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashValue(repoAt(w, h, repo)), workingUnchanged: false, remaining: { submodules: 0 } } });
+      expect({ name, ...outcome(response), result: response.result }).toEqual({ name, ...SUCCEEDED, result: { action: "stash-push", created: stashValue(repoAt(w, h, repo)), selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 0 } } });
       expect({ name, steps: steps(s, from) }).toEqual({ name, steps: [pushArgs(o)] });
     });
     expect({ name, ...full(w, h, repo) }).toEqual({ name, ...full(w, h, c) });

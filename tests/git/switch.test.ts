@@ -179,6 +179,26 @@ caseTest("T386", "T386: a release frees the consumed workbench token, and a runW
   });
 }, TIMEOUT_MS);
 
+// Feature 015 T115 (0.1.8): plan.md D15 control mutation 67 (drop the action check of the carried field) turns this case red.
+caseTest("T115", "015 contract Δ3 Run input rules 2 and 9: a switch token with a carried field (a message or a name) gives INVALID_REQUEST with no operation and no Git process; the same token then runs as Git's own checkout", SHELL, async () => {
+  const f = build("switch-clean");
+  const o = build("switch-clean");
+  await withSync("t115-switch-field", async (service) => {
+    const r = await open(service, f.repo);
+    const rv = await reviewed(service, r, switchTo("keep"));
+    for (const carried of [{ message: "m" }, { message: null }, { name: "nb" }]) {
+      const calls = service.runner.calls.length;
+      const refused = await service.response(service.send("runWorkbench", { workbenchToken: rv.workbenchToken, start: true, ...carried }, { repositoryId: r.repositoryId }));
+      expect({ carried, ...outcome(refused), operationId: refused.operationId, calls: service.runner.calls.length - calls }).toEqual({ carried, state: "rejected", code: "INVALID_REQUEST", operationId: undefined, calls: 0 });
+    }
+    const response = await service.response<SwitchResult>(sendRun(service, r, rv.workbenchToken));
+    expect(outcome(response)).toEqual(SUCCEEDED);
+    expect(response.result).toMatchObject({ action: "switch", head: { state: "branch", target: TARGET, oid: f.oids.target }, stash: null, conflicted: 0 });
+  });
+  git(o, ["checkout", "-q", "--no-guess", "target", "--"]);
+  expect(stateOf(f)).toEqual(stateOf(o));
+}, TIMEOUT_MS);
+
 caseTest(TASK, "SC-001 and SC-002: a dirty tree with Keep changes, Stash and reapply, and Discard changes equals Git's own commands on a copy, and untracked files stay", SHELL, async () => {
   const oracle: Record<string, string[][]> = {
     keep: [["checkout", "-q", "--no-guess", "target", "--"]],
@@ -673,10 +693,11 @@ caseTest(TASK, "plan.md D3 stash protocol: nothing to stash runs as Keep changes
 }, TIMEOUT_MS);
 
 // 015 T105: `stashOf` starts the `refs/stash` value read and the reflog read together (015 plan.md D4).
-const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("log\0-g\0-z\0--no-show-signature\0--format=%H\0refs/stash\0--");
+// 015 plan.md D4 (0.1.8): the `stashOf` reflog read is `stashHeadsArgs`.
+const isReflogRead = (call: { arguments: readonly string[] }) => call.arguments.includes("--format=%H%x00%gD%x00%gd");
 const isStashCheck = (call: { arguments: readonly string[] }) => call.arguments.join("\0").endsWith("show-ref\0--exists\0refs/stash");
 
-caseTest("T105", "015 plan.md D4: the log -g -z --format=%H refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
+caseTest("T105", "015 plan.md D4: the stashOf log -g refs/stash request exists at the exit of the first show-ref --exists refs/stash after the push step; Stash and reapply still succeeds", SHELL, async () => {
   const f = build("switch-dirty");
   await withSync("t105-parallel", async (service) => {
     const r = await open(service, f.repo);

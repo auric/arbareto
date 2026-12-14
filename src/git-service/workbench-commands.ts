@@ -136,6 +136,11 @@ export function stashReflogArgs(): string[] {
   return read("log", "-g", "-z", "--no-show-signature", "--format=%H", "refs/stash", "--");
 }
 
+// Feature 015 plan.md D4 (0.1.8): the two newest `refs/stash` records of `stashOf`. Without `--date`, `%gD` has the index form (git-log(1) `-g`).
+export function stashHeadsArgs(): string[] {
+  return read("log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd", "-n", "2", "refs/stash", "--");
+}
+
 // Feature 015 plan.md D3 and the 004 switch drop step: research.md R8 shows that a replace ref on W changes `%P`.
 export function stashListArgs(): string[] {
   return read("--no-replace-objects", "log", "-g", "-z", "--no-show-signature", "--format=%H%x00%gD%x00%gd%x00%gs%x00%ct%x00%P%x00%an%x00%ae", "-n", String(REFLOG_SCAN_ENTRIES + 1), "refs/stash", "--");

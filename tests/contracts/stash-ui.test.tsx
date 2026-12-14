@@ -498,6 +498,29 @@ describe("Apply and Pop popover (spec FR-015; plan.md M8)", () => {
   });
 });
 
+describe("Create branch popover (spec FR-023; plan.md D10 0.1.8 flow, T118)", () => {
+  test("the open sends one nameless review and focuses the name field; typing sends no review; Create branch sends one run with the name", async () => {
+    const double = await focusedList();
+    await press(stashList(), "F10", { shiftKey: true });
+    await click(menuItem("Create branch from stash…"));
+    const field = popover()?.querySelector<HTMLInputElement>("input:not([type])") ?? null;
+    if (field === null) throw new Error("no Create branch name field");
+    const opened = [sent(double, "reviewWorkbench").filter((p) => p.action === "stash-branch"), document.activeElement === field];
+    await answerReview(double, "stash-branch", { selector: "stash@{0}", message: STASH_0.message, start: A });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "topic");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    await click(button("Create branch (Ctrl+Enter)"));
+    expect([opened, sent(double, "reviewWorkbench").filter((p) => p.action === "stash-branch").length, sent(double, "runWorkbench")]).toEqual([
+      [[{ action: "stash-branch", stash: W0, name: null }], true],
+      1,
+      [{ workbenchToken: TOKEN, start: true, name: "topic" }],
+    ]);
+  });
+});
+
 describe("Stash panel (spec FR-003, FR-011, FR-012)", () => {
   test("the check boxes start cleared on each open, and Stash staged changes only clears and disables the two others", async () => {
     const double = await mount();

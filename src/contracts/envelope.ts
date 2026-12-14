@@ -440,7 +440,8 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("stash-apply"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashApply" }),
     z.strictObject({ action: z.literal("stash-pop"), stash: ObjectId, restoreIndex: z.boolean() }).meta({ title: "ReviewStashPop" }),
     z.strictObject({ action: z.literal("stash-drop"), stash: ObjectId }).meta({ title: "ReviewStashDrop" }),
-    z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName }).meta({ title: "ReviewStashBranch" }),
+    // Feature 015 0.1.8 (T110): `name: null` is the open review of the Create branch popover. The run then carries the name.
+    z.strictObject({ action: z.literal("stash-branch"), stash: ObjectId, name: BranchName.nullable() }).meta({ title: "ReviewStashBranch" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -465,7 +466,14 @@ const ReadWorktrees = op("readWorktrees", snapshot, empty());
 // Contract Δ3: without `repositoryId`, the read runs in the `globalConfig` context.
 const ReadGitSettings = op("readGitSettings", { repositoryId: Identifier.optional() }, empty());
 const ReviewWorkbench = op("reviewWorkbench", snapshot, reviewWorkbench(WorktreeAddRenderer));
-const RunWorkbench = op("runWorkbench", repository, z.strictObject({ workbenchToken: Identifier, start: z.literal(true) }));
+// Feature 015 contract Δ3 "Run input" (0.1.8): a `stash-push` run can carry `message`, and a `stash-branch` run can carry `name`. The service checks the action.
+const RunWorkbench = op(
+  "runWorkbench",
+  repository,
+  z
+    .strictObject({ workbenchToken: Identifier, start: z.literal(true), message: MergeMessage.nullable().optional(), name: BranchName.optional() })
+    .refine((p) => p.message === undefined || p.name === undefined),
+);
 const ApplyFiles = op("applyFiles", repository, ApplyFilesPayload);
 // Contract Δ3: `path` is the record path. The shell checks it by the 001 Windows rules or the §11 WSL route.
 const OpenWorktree = op("openWorktree", {}, z.strictObject({ repositoryId: Identifier, path: Text.min(1) }));
@@ -2475,10 +2483,13 @@ export const RunWorkbenchResult = z
       .strictObject({
         action: z.literal("stash-push"),
         created: ObjectId.nullable(),
+        // Feature 015 plan.md D4 (0.1.8): the `%gd` of the new entry, from the reflog record that proves it.
+        selector: z.string().min(1).nullable(),
         workingUnchanged: z.boolean(),
         remaining: z.strictObject({ submodules: Count }).meta({ title: "StashRemaining" }),
         outputTail: OutputTail.optional(),
       })
+      .refine((r) => r.created !== null || r.selector === null)
       .meta({ title: "StashPushRun" }),
     z
       .strictObject({ action: z.literal("stash-apply"), stash: z.strictObject({ oid: ObjectId, state: z.enum(STASH_APPLY_STATES) }).meta({ title: "StashApplyState" }), ...stashApplied, retryWithoutIndex: z.boolean() })
@@ -2497,6 +2508,11 @@ export const RunWorkbenchResult = z
       .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })
       .refine((r) => STALE_ACTIONS[r.action] === r.reason)
       .meta({ title: "WorkbenchStale" }),
+    // Feature 015 contract Δ3 "Run input" rule 6 (0.1.8): a refusal that the carried field alone causes keeps the review form.
+    z
+      .strictObject({ reason: z.enum(["message-size", "invalid-name", "reserved-name", "name-exists"]), ref: FullRef.optional() })
+      .refine((r) => r.ref === undefined || r.reason === "name-exists")
+      .meta({ title: "WorkbenchInputRefused" }),
     z.strictObject({ action: z.enum(RUN_ACTIONS) }).meta({ title: "WorkbenchUnread" }),
     z.strictObject({ unmerged: Count }).meta({ title: "WorkbenchConflicted" }),
     // Feature 008 contract Δ3: an `index.lock` at the run start gives LOCKED with the lock path and the 001 remedy, as the review does.

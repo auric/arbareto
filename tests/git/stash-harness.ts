@@ -91,9 +91,9 @@ export async function reviewed(service: Service, r: RegistrationResult, payload:
   return response.result!;
 }
 
-// Every run result must parse as the contract result.
-export async function run<R>(service: Service, r: RegistrationResult, token: string): Promise<ServiceResponse<R>> {
-  const response = await service.response<R>(service.send("runWorkbench", { workbenchToken: token, start: true }, { repositoryId: r.repositoryId }));
+// Every run result must parse as the contract result. `carried` holds the `message` or `name` of the run (contract Δ3 "Run input", 0.1.8).
+export async function run<R>(service: Service, r: RegistrationResult, token: string, carried: object = {}): Promise<ServiceResponse<R>> {
+  const response = await service.response<R>(service.send("runWorkbench", { workbenchToken: token, start: true, ...carried }, { repositoryId: r.repositoryId }));
   expect(RunWorkbenchResult.safeParse(response.result).success).toBe(true);
   return response;
 }

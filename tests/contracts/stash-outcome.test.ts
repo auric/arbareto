@@ -56,18 +56,17 @@ describe("running texts and headings (plan.md Texts S-1 to S-5, H-1 to H-5)", ()
 });
 
 describe("Stash (data-model §9 Push)", () => {
-  const result = (created: string | null, workingUnchanged = true, submodules = 0) => ({ created, workingUnchanged, remaining: { submodules } });
-  test("intended, with and without the submodule note; the selector comes from the list", () => {
-    expect(run("stash-push", "succeeded", result(W), undefined, { ...facts, createdSelector: "stash@{0}" }).outcome).toBe("Stashed as stash@{0} (c41d7a2e9f03).");
-    expect(run("stash-push", "succeeded", result(W, true, 1), undefined, { ...facts, createdSelector: "stash@{0}" }).outcome).toBe("Stashed as stash@{0} (c41d7a2e9f03). Submodule changes stay in place.");
-    // No list holds the new entry yet: the status bar keeps its line.
-    expect(run("stash-push", "succeeded", result(W), undefined, { ...facts, createdSelector: null }).outcome).toBeUndefined();
+  const result = (created: string | null, workingUnchanged = true, submodules = 0, selector: string | null = created === null ? null : "stash@{0}") => ({ created, selector, workingUnchanged, remaining: { submodules } });
+  test("intended, with and without the submodule note; the selector comes from the run result (plan.md D4, 0.1.8)", () => {
+    expect(run("stash-push", "succeeded", result(W)).outcome).toBe("Stashed as stash@{0} (c41d7a2e9f03).");
+    expect(run("stash-push", "succeeded", result(W, true, 1)).outcome).toBe("Stashed as stash@{0} (c41d7a2e9f03). Submodule changes stay in place.");
+    // A result without a selector: the status bar keeps its line.
+    expect(run("stash-push", "succeeded", result(W, true, 0, null)).outcome).toBeUndefined();
   });
   test("no new entry, failed after an entry, and another writer", () => {
     expect(run("stash-push", "failed", result(null), "GIT_FAILED").outcome).toBe("Nothing to stash.");
-    const f = { ...facts, createdSelector: "stash@{0}" };
-    expect(run("stash-push", "failed-with-effects", result(W, true), "FAILED_WITH_EFFECTS", f).outcome).toBe("Git stopped after it stored stash@{0} (c41d7a2e9f03). The working files did not change.");
-    expect(run("stash-push", "failed-with-effects", result(W, false), "FAILED_WITH_EFFECTS", f).outcome).toBe(
+    expect(run("stash-push", "failed-with-effects", result(W, true), "FAILED_WITH_EFFECTS").outcome).toBe("Git stopped after it stored stash@{0} (c41d7a2e9f03). The working files did not change.");
+    expect(run("stash-push", "failed-with-effects", result(W, false), "FAILED_WITH_EFFECTS").outcome).toBe(
       "Git stopped after it stored stash@{0} (c41d7a2e9f03). Some working files changed. The entry stays in the Stashes list. Check the changes in the Commit view.",
     );
     expect(run("stash-push", "completed-with-effects", result(O), "COMPLETED_WITH_EFFECTS").outcome).toBe("The stash list changed during the stash, so Arbareto cannot tell which entry Git stored, if any. Check the Stashes list.");

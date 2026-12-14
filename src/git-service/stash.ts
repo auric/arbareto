@@ -195,8 +195,10 @@ registerWorkbenchAction<"stash-push", PushBound>("stash-push", {
     const workingUnchanged = status.value.digest === b.digest;
     const exited = end.exit?.exitCode === 0;
     // Data-model §9: another writer changed `refs/stash`, so the result names its current value.
-    const created = stored === "changed" ? (o.refs.get(refKey(STASH)) ?? null) : stored;
-    const result = { action: "stash-push", created, workingUnchanged, remaining: { submodules: status.value.counts.submodules } };
+    const created = stored === "changed" ? (o.refs.get(refKey(STASH)) ?? null) : (stored?.oid ?? null);
+    // Plan.md D4 (0.1.8): only a proven new entry has a selector.
+    const selector = stored === "changed" ? null : (stored?.selector ?? null);
+    const result = { action: "stash-push", created, selector, workingUnchanged, remaining: { submodules: status.value.counts.submodules } };
     conclude(
       r,
       {
@@ -330,9 +332,9 @@ interface ApplyBound {
   digest: string;
 }
 // Data-model §6 `stash-branch`. `start` is parent 1 of `oid` (plan.md D7), so it adds no fact to the bound.
+// 0.1.8 (T116): no `name`. The run checks the name of its own payload again, so a nameless review binds the same facts.
 interface BranchBound {
   oid: string;
-  name: string;
   start: string;
   digest: string;
 }
@@ -609,7 +611,10 @@ const NOTHING_REMOVED = { value: { removed: [] as Removed[], exact: false } };
 
 async function applyRun(r: WorkbenchRun, p: PayloadOf<ApplyAction | "stash-branch">, b: ApplyBound | BranchBound): Promise<void> {
   const { action } = p;
-  const branch = "start" in b ? b : null;
+  const name = p.action === "stash-branch" ? p.name : null;
+  // Contract Δ3 "Run input" rule 2: `run()` refuses a `stash-branch` run without a name before this step.
+  if ("start" in b && name === null) throw new Error("stash-branch run without a branch name");
+  const branch = "start" in b ? { ...b, name: name! } : null;
   // Pop and Create branch remove the entry (plan.md D8).
   const remove = action !== "stash-apply";
   // The records before the steps give `changed`. The run observation checked the bound digest right before this read.
@@ -689,7 +694,7 @@ for (const action of ["stash-apply", "stash-pop"] as const) {
 }
 
 registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
-  precheck: (p) => nameRefusal(p.name),
+  precheck: (p) => (p.name === null ? null : nameRefusal(p.name)),
   async observe(ctx, p, { head }) {
     // Research.md R18 G1: with no HEAD commit, Git's checkout starts from the empty tree (builtin/checkout.c `merge_working_tree`).
     const base = head.state === "unborn" ? EMPTY_TREE[ctx.workspace.objectFormat] : head.oid;
@@ -701,7 +706,7 @@ registerWorkbenchAction<"stash-branch", BranchBound>("stash-branch", {
     const start = e.parents[0]!;
     // Plan.md D7: the in-the-way check of the 004 Discard switch for the checkout from `base` to H. Without a tracked record, `applyFacts` ran it.
     if (!("value" in way!)) return way!;
-    return { bound: { oid: e.oid, name: p.name, start, digest }, plan: { selector: e.selector, message: e.message, start } };
+    return { bound: { oid: e.oid, start, digest }, plan: { selector: e.selector, message: e.message, start } };
   },
   started: () => "stash-branch",
   run: applyRun,

@@ -141,13 +141,51 @@ describe("contract Δ3 payloads (data-model §5)", () => {
     expect(check(branch({ name: "x".repeat(255) }))).toBe("ok");
     // The service refuses the other names with `invalid-name` and `reserved-name` (data-model §7).
     expect(check(branch({ name: "-x" }))).toBe("ok");
-    for (const name of ["", "x".repeat(256), "é".repeat(128), "a\u0000b", "\ud800", null]) expect({ name, code: check(branch({ name })) }).toEqual({ name, code: "INVALID_REQUEST" });
+    for (const name of ["", "x".repeat(256), "é".repeat(128), "a\u0000b", "\ud800", 1]) expect({ name, code: check(branch({ name })) }).toEqual({ name, code: "INVALID_REQUEST" });
+    // 0.1.8 (T110): `name: null` is the open review of the Create branch popover.
+    expect(check(branch({ name: null }))).toBe("ok");
+    expect(check(branch({ name: null }), "service")).toBe("ok");
     for (const field of ["stash", "name"]) {
       const { [field]: _, ...rest } = branch();
       expect({ field, code: check(rest) }).toEqual({ field, code: "INVALID_REQUEST" });
     }
     expect(check(branch({ start: OID2 }))).toBe("INVALID_REQUEST");
     expect(check(branch({ restoreIndex: true }))).toBe("INVALID_REQUEST");
+  });
+});
+
+// T114: contract Δ3 `runWorkbench` "Run input" and data-model §5 "Run input" (0.1.8, user decision 2026-12-11).
+describe("contract Δ3 run input (data-model §5, T114)", () => {
+  const run = (fields: Record<string, unknown> = {}, side: "renderer" | "service" = "renderer") => {
+    const result = envelope.validateRequest({ version: 1, sessionId: id(), requestId: id(), operation: "runWorkbench", repositoryId: id(), payload: { workbenchToken: id(), start: true, ...fields } }, side);
+    return result.ok ? "ok" : result.code;
+  };
+
+  test("a run takes no field, a message or null, or a branch name, on both sides", () => {
+    for (const side of ["renderer", "service"] as const) {
+      for (const fields of [{}, { message: "WIP parser" }, { message: null }, { message: "x".repeat(limits.MERGE_MESSAGE_BYTES) }, { name: "topic/parser" }, { name: "@" }, { name: "x".repeat(255) }]) expect({ side, fields, code: run(fields, side) }).toEqual({ side, fields, code: "ok" });
+    }
+  });
+
+  test("a run takes at most one field, and each field keeps its review rule", () => {
+    for (const side of ["renderer", "service"] as const) {
+      expect({ side, code: run({ message: "WIP parser", name: "topic/parser" }, side) }).toEqual({ side, code: "INVALID_REQUEST" });
+      expect({ side, code: run({ message: null, name: "topic/parser" }, side) }).toEqual({ side, code: "INVALID_REQUEST" });
+    }
+    for (const message of ["x".repeat(limits.MERGE_MESSAGE_BYTES + 1), "", " ", "a\u0000b", "\ud800", 1]) expect({ message, code: run({ message }) }).toEqual({ message, code: "INVALID_REQUEST" });
+    for (const name of ["", "x".repeat(256), "a\u0000b", "\ud800", null, 1]) expect({ name, code: run({ name }) }).toEqual({ name, code: "INVALID_REQUEST" });
+    expect(run({ includeUntracked: true })).toBe("INVALID_REQUEST");
+    expect(run({ stash: OID })).toBe("INVALID_REQUEST");
+  });
+
+  test("a refusal that the carried field alone causes keeps the review form (WorkbenchInputRefused)", () => {
+    const R = envelope.RunWorkbenchResult;
+    for (const reason of ["message-size", "invalid-name", "reserved-name", "name-exists"]) expect({ reason, ok: ok(R, { reason }) }).toEqual({ reason, ok: true });
+    expect(ok(R, { reason: "name-exists", ref: "refs/heads/topic" })).toBe(true);
+    for (const reason of ["message-size", "invalid-name", "reserved-name"]) expect({ reason, ok: ok(R, { reason, ref: "refs/heads/topic" }) }).toEqual({ reason, ok: false });
+    for (const reason of ["local-changes", "nothing-to-stash", "untracked-in-way"]) expect({ reason, ok: ok(R, { reason }) }).toEqual({ reason, ok: false });
+    expect(ok(R, { reason: "name-exists", ref: "" })).toBe(false);
+    expect(ok(R, { reason: "message-size", action: "stash-push" })).toBe(false);
   });
 });
 
@@ -377,10 +415,16 @@ describe("contract Δ3 run results and the entry states (data-model §8)", () =>
   const removedItem = (oid: string, command: string | null = `& 'git' --no-lazy-fetch -C '//host/repo' stash store '${oid}'`) => ({ oid, command });
 
   test("a push names the new entry or null, workingUnchanged, and the remaining submodule count (O-19)", () => {
-    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-push", created: OID, workingUnchanged: false, remaining: { submodules: 1 }, ...fields });
+    const run = (fields: Record<string, unknown> = {}) => ({ action: "stash-push", created: OID, selector: "stash@{0}", workingUnchanged: false, remaining: { submodules: 1 }, ...fields });
     expect(ok(R, run())).toBe(true);
     expect(ok(R, run({ remaining: { submodules: 0 } }))).toBe(true);
-    expect(ok(R, run({ created: null, workingUnchanged: true }))).toBe(true);
+    expect(ok(R, run({ created: null, selector: null, workingUnchanged: true }))).toBe(true);
+    // Plan.md D4 (0.1.8): another writer gives `created` with no selector. No entry gives no selector.
+    expect(ok(R, run({ selector: null }))).toBe(true);
+    expect(ok(R, run({ created: null, selector: "stash@{0}" }))).toBe(false);
+    expect(ok(R, run({ selector: "" }))).toBe(false);
+    const { selector: __, ...unnamed } = run();
+    expect(ok(R, unnamed)).toBe(false);
     expect(ok(R, run({ outputTail: tail }))).toBe(true);
     expect(ok(R, run({ created: "x" }))).toBe(false);
     expect(ok(R, run({ remaining: {} }))).toBe(false);

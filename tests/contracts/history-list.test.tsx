@@ -449,3 +449,54 @@ describe("research.md R13: the plan.md D6 keys against the 001 keyboard map", ()
     expect(createShortcutHandler()({ type: "keydown", key: "F3", code: "", ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, getModifierState: () => false, preventDefault: () => {}, composedPath: () => [] } as never, { ...context, modalOpen: true })).toBeNull();
   });
 });
+
+// 012 T090: in the constrained profile, a commit selection shrinks the list to one row. The active row must stay in view.
+describe("viewport height change", () => {
+  type Observed = { callback: ResizeObserverCallback; targets: Set<Element> };
+  const observers = new Set<Observed>();
+  class FakeResizeObserver {
+    readonly observed: Observed;
+    constructor(callback: ResizeObserverCallback) {
+      this.observed = { callback, targets: new Set() };
+      observers.add(this.observed);
+    }
+    observe(target: Element) {
+      this.observed.targets.add(target);
+    }
+    unobserve(target: Element) {
+      this.observed.targets.delete(target);
+    }
+    disconnect() {
+      observers.delete(this.observed);
+    }
+  }
+  let savedObserver: unknown;
+  beforeAll(() => {
+    savedObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = FakeResizeObserver as never;
+  });
+  afterAll(() => void (globalThis.ResizeObserver = savedObserver as never));
+  async function resize(list: HTMLElement, rows: number) {
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => rows * 26 });
+    await act(async () => {
+      for (const o of observers) if (o.targets.has(list)) o.callback([], {} as ResizeObserver);
+    });
+    await settle();
+  }
+
+  test("a shrink to one row keeps the active row 3 in view; a row that a scroll moved out stays out", async () => {
+    const { list, host } = await mount({ total: 50, loaded: 50 });
+    await resize(list, 5);
+    await act(async () => list.focus());
+    for (let i = 0; i < 3; i++) await key(list, "ArrowDown");
+    expect(list.scrollTop).toBe(0);
+    await resize(list, 1);
+    expect(list.getAttribute("aria-activedescendant")).toBe(item(host, 3)?.id ?? "no option 3");
+    expect(list.scrollTop).toBe(3 * 26);
+    expect(viewportTop(list, item(host, 3)!)).toBe(0);
+    // A wheel or pointer scroll moves row 3 out. The next height change does not bring it back.
+    await scrollTo(list, 20 * 26);
+    await resize(list, 2);
+    expect(list.scrollTop).toBe(20 * 26);
+  });
+});

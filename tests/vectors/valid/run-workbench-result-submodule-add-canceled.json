@@ -1,0 +1,5 @@
+{
+  "schema": "run-workbench-result",
+  "expected": "valid",
+  "text": "{\"action\":\"submodule-add\",\"added\":false,\"parts\":{\"storedRepository\":true,\"folder\":false,\"modulesSection\":false,\"indexEntry\":false,\"settingsSection\":false},\"nested\":false,\"exitCode\":null,\"canceled\":true}"
+}

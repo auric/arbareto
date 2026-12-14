@@ -481,6 +481,14 @@
           "type": "string",
           "const": "confirmRun"
         },
+        "action": {
+          "type": "string",
+          "enum": [
+            "submodule-update",
+            "submodule-remove",
+            "submodule-sync"
+          ]
+        },
         "worktreeRoot": {
           "type": "string",
           "maxLength": 32767,
@@ -514,6 +522,7 @@
       },
       "required": [
         "type",
+        "action",
         "worktreeRoot",
         "submodulePaths",
         "programCount",

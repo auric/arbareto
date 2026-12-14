@@ -660,7 +660,7 @@ describe.skipIf(process.platform !== "win32")("T144 packaged Submodules tree and
     "Enter",
     "Open the submodule. On a folder row, open or close the folder.",
     "Shift+F10, Menu key",
-    "Open the row menu: Open submodule, Update, Copy path. A failed row adds Retry, and Show output when it has output. Folder rows have no menu.",
+    "Open the row menu: Open submodule, Update, Synchronize URL…, Copy path, Remove submodule…. An inactive row adds Initialize…. A failed row adds Retry, and Show output when it has output. A row with open steps adds Copy command. Folder rows have no menu.",
   ];
   const HINTS_NO_ROOM = "Make the sidebar wider or the window taller to show the keys.";
   // Plan D20 "Height": P_closed is 21 DIPs plus the button height (`CLOSED_EXTRA` in TreeKeyHints.tsx).

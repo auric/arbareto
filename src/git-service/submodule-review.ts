@@ -191,7 +191,7 @@ export const REFUSAL_TEXTS = {
   limit: "This repository has more than 1,024 submodules or more than 8 nesting levels. Update them in a terminal.",
   // Feature 004 contract Δ12.
   parentNotInitialized: (parent: string, path: string) => `Submodule ${parent} is not initialized. Update ${parent} first, then update submodule ${path}.`,
-  inactive: (path: string) => `Submodule ${path} is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again.`,
+  inactive: (path: string) => `Submodule ${path} is not active. Select Initialize, then Update.`,
 };
 const NOTES = {
   relative: "Git resolves this URL against the remote of the parent repository.",
@@ -380,7 +380,7 @@ const submoduleKey = (name: string, variable: string) => (key: string) => {
 };
 
 // Contract §12 "Refusals" `gitdir-config`.
-function setsGitdir(entries: readonly ConfigEntry[]): boolean {
+export function setsGitdir(entries: readonly ConfigEntry[]): boolean {
   return entries.some((entry) => {
     const p = keyParts(entry.key);
     if (p === null) return false;
@@ -390,7 +390,7 @@ function setsGitdir(entries: readonly ConfigEntry[]): boolean {
 }
 
 // Git `submodule.c` `parse_submodule_update_type`: the named modes. Every other value is a `!command` or an invalid value.
-const UPDATE_MODES = new Set(["none", "checkout", "rebase", "merge"]);
+export const UPDATE_MODES: ReadonlySet<string> = new Set(["none", "checkout", "rebase", "merge"]);
 
 // Contract §12 "Trust": the Git-written keys. None names a program.
 const GIT_WRITTEN_CORE = new Set(["repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase", "precomposeunicode", "worktree"]);
@@ -1088,6 +1088,7 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
             target: link.oid,
             remotes: [],
             action: "clone",
+            active: null,
             notes: [],
             refusal: null,
           };
@@ -1159,6 +1160,8 @@ export function createSubmoduleReviewer({ runner, trust, approvals, environment,
             refuse("active-value", display, REFUSAL_TEXTS.activeValue(display, nameText), null, row);
             continue;
           }
+          // Feature 025 contract Δ7: Git `is_submodule_active`, unlike `isActive` below, also reads the settings URL when `submodule.active` is unset.
+          if (lv.depth === 0 && lv.active !== undefined) row.active = explicitValue !== undefined ? explicitValue === 1 : lv.active !== null ? lv.active.has(latin1(link.path)) : (configUrl?.value ?? null) !== null;
           let isActive = true;
           if (lv.active !== undefined && lv.active !== null) isActive = explicitValue !== undefined ? explicitValue === 1 : lv.active.has(latin1(link.path));
           if (lv.active === null && explicitValue === 0) row.notes.push(NOTES.activates);

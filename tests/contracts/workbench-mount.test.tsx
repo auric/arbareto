@@ -539,7 +539,7 @@ describe("submodule update mount", () => {
       expect(document.querySelector<HTMLElement>('[data-view="history"]')!.hidden).toBe(true);
       await act(async () => bandButton()!.click());
       await settle();
-      const refusal = "Submodule a is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again.";
+      const refusal = "Submodule a is not active. Select Initialize, then Update.";
       await resolve(latest(double, "reviewSubmodules"), succeeded({ ...REVIEW(), refusals: [{ code: "UNSUPPORTED_SUBMODULE", reason: "inactive", path: "a", text: refusal, remedy: null }] }));
       await settle();
       expect(document.querySelector(COMMIT_VIEW)).toBeNull();
@@ -579,7 +579,7 @@ describe("submodule update mount", () => {
       const double = await mount(succeeded(REGISTRATION));
       await serveHistory(double);
       await resolve(double.pending("readWorkspace"), succeeded(snapshot(NOTICE)));
-      const groupButton = () => document.querySelector<HTMLElement>('[data-slot="submodules-group"] [data-slot="group-header"] button:not([aria-expanded])')!;
+      const groupButton = () => document.querySelector<HTMLElement>('[data-submodules-update]')!;
       await act(async () => groupButton().focus());
       await act(async () => groupButton().click());
       await settle();
@@ -1458,8 +1458,8 @@ describe("menus", () => {
     const menu = await openMenu("Repository");
     const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     const label = (e: HTMLElement) => [...e.childNodes].filter((n) => !(n instanceof HTMLElement && n.dataset.slot === "menubar-shortcut")).map((n) => n.textContent).join("").trim();
-    // Feature 003 plan.md D12 adds Clone… and Settings…. Feature 005 spec FR-034 adds the ignore editor items.
-    expect(items.map(label)).toEqual(["Open folder…", "Recent repositories", "Clone…", "Select Git", "Settings…", "Update submodules", "Edit .gitignore", "Edit info/exclude"]);
+    // Feature 003 plan.md D12 adds Clone… and Settings…. Feature 005 spec FR-034 adds the ignore editor items. Feature 025 plan.md D1 adds the two submodule items.
+    expect(items.map(label)).toEqual(["Open folder…", "Recent repositories", "Clone…", "Select Git", "Settings…", "Update submodules", "Add submodule…", "Synchronize submodule URLs…", "Edit .gitignore", "Edit info/exclude"]);
     const keys = [...menu.querySelectorAll<HTMLElement>('[data-slot="menubar-shortcut"]')];
     expect(keys.map((k) => k.textContent)).toEqual(["Ctrl+O", "Ctrl+R"]);
     for (const k of keys) expect(k.className.split(/\s+/)).toEqual(expect.arrayContaining(["ml-auto", "whitespace-nowrap", "text-muted-text"]));

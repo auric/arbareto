@@ -247,6 +247,8 @@ export const PHASES = [
   "stash-drop",
   // Feature 024 contract Δ3: every bisect step.
   "bisect",
+  // Feature 025 contract Δ4: the Git steps of `submodule-remove`, `submodule-sync`, and `submodule-init`.
+  "integrate",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -266,6 +268,8 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   dictionary: ["received", "total"],
   "revert-files": ["fileIndex", "fileCount"],
   difftool: ["open"],
+  // Feature 025 contract Δ4.
+  integrate: ["step", "stepCount"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.

@@ -412,6 +412,8 @@ pub fn progress(value: &Value) -> bool {
             Some(P::Dictionary) => Some(&["received", "total"]),
             // Feature 013 contract Δ2.
             Some(P::Difftool) => Some(&["open"]),
+            // Feature 025 contract Δ4.
+            Some(P::Integrate) => Some(&["step", "stepCount"]),
             Some(
                 P::SwitchStash
                 | P::SwitchCheckout
@@ -1873,9 +1875,10 @@ mod tests {
         // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
         // Feature 018 T018 adds 2 `native-first-envelope` vectors for `saveTextFile` (contract Δ3).
+        // Feature 025 T047 adds 4 `confirmRun` vectors of the `action` field (contract Δ4).
         assert_eq!(
             checked,
-            if cfg!(windows) { 295 } else { 290 },
+            if cfg!(windows) { 299 } else { 294 },
             "shell-read vectors"
         );
     }
@@ -2547,6 +2550,8 @@ mod tests {
         for (phase, own, foreign) in [
             ("stage-files", ["fileIndex", "fileCount"], "keyIndex"),
             ("config", ["keyIndex", "keyCount"], "fileIndex"),
+            // Feature 025 contract Δ4.
+            ("integrate", ["step", "stepCount"], "fileIndex"),
         ] {
             assert!(progress(&event(phase, json!({}))), "{phase}");
             assert!(
@@ -2600,6 +2605,12 @@ mod tests {
             "bisect-mark",
             "bisect-next",
             "bisect-stop",
+            // Feature 025 contract Δ1.
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove",
+            "submodule-leftovers",
         ] {
             assert!(
                 started(json!({ "kind": "workbench", "action": action })),

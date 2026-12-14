@@ -76,7 +76,8 @@ import { createSpellingStore } from "../spelling/store";
 import { createDraftStore } from "../state/draft-store";
 import { OperationStatus, SYNC_NAMES, trackOperation, type StatusOperation, type StatusRegionHandle } from "../status/OperationStatus";
 import { SubmoduleNotice } from "../submodules/SubmoduleNotice";
-import { INITIALIZE_FIRST, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
+import { useSubmoduleManage } from "../submodules/manage";
+import { notInitializedText, openSubmoduleReason, SubmodulesGroup, useSubmoduleUpdate } from "../submodules/SubmodulesGroup";
 import { DiscardConfirm, IgnoreEditor } from "../ignore/IgnoreEditor";
 import { ParentButton } from "./ParentButton";
 import { FILE_TOOL_TRUST, needsTrust, reviewWithTrust, type AskTrust } from "../trust/ask";
@@ -321,16 +322,17 @@ export const NO_DECISION = "This entry has no file-action decision";
 export const NO_DECISION_PENDING = "Its comparison is still loading.";
 // Feature 005 plan.md D11 and D15 "Submodules" texts.
 const PARENT_LOST = "Open the parent repository with Open repository.";
-const SUBMODULE_REASON: Record<string, (path: string) => string> = {
-  "submodule-not-initialized": () => INITIALIZE_FIRST,
+// `active` is the feature 025 contract Δ7 fact of the list row (spec "Changed earlier specs", 005 FR-048).
+const SUBMODULE_REASON: Record<string, (path: string, active: boolean | null | undefined) => string> = {
+  "submodule-not-initialized": (_, active) => notInitializedText(active),
   "not-submodule": (path) => `Git lists no submodule at ${path}.`,
   path: () => "The submodule path holds a link, so Arbareto cannot open it.",
 };
-function submoduleRefusal(response: BridgeResponse, path: string): string {
+function submoduleRefusal(response: BridgeResponse, path: string, active: boolean | null | undefined): string {
   if (response.code === "BUSY") return "A Git operation is running in this repository. Wait for its result, then open the submodule.";
   const reason = (response.result as { reason?: unknown } | undefined)?.reason;
   const known = response.code === "SUBMODULE_UNAVAILABLE" && typeof reason === "string" ? SUBMODULE_REASON[reason] : undefined;
-  return known?.(path) ?? `Open submodule did not complete: ${response.code ?? response.state}.`;
+  return known?.(path, active) ?? `Open submodule did not complete: ${response.code ?? response.state}.`;
 }
 // plan.md "Required visible states", No selection.
 export const DOCK_HINT = "Select the Working directory row to commit, or a commit to see its details.";
@@ -1097,6 +1099,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   }, [state.selection]);
   const openSubmoduleLatest = useLatest((path: string) => openSubmodule(path));
   const submoduleReasonLatest = useLatest((pathBytes: string) => openSubmoduleReason(submoduleUpdate.rows, pathBytes, parents.length));
+  const submoduleActiveLatest = useLatest((pathBytes: string) => submoduleUpdate.rows?.find((r) => r.pathBytes === pathBytes)?.active ?? null);
   const submoduleReader = useMemo<SubmoduleReader>(
     () => ({
       read: (source, onProgress) => {
@@ -1107,6 +1110,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       cancel: (operationId) => void bridge.cancel({ operationId }),
       open: openSubmoduleLatest,
       reason: submoduleReasonLatest,
+      active: submoduleActiveLatest,
     }),
     [bridge, requests],
   );
@@ -1181,6 +1185,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [integrate, setIntegrate] = useState<{ key: string; request: IntegrateRequest; opener: Element | null } | null>(null);
   const openIntegrate = (request: IntegrateRequest, opener: Element | null) => {
     worktrees.closeAdd();
+    submoduleManage.closeAdd();
     setStash(null);
     setCommandLog(null);
     setIntegrate({ key: viewKey, request, opener });
@@ -1189,6 +1194,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [stash, setStash] = useState<{ key: string; opener: Element | null; opened: number } | null>(null);
   const openStash = (opener: Element | null) => {
     worktrees.closeAdd();
+    submoduleManage.closeAdd();
     setIntegrate(null);
     setCommandLog(null);
     store.setView(viewKey, "history");
@@ -1198,6 +1204,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const [commandLog, setCommandLog] = useState<{ opener: Element | null } | null>(null);
   const openCommandLog = () => {
     worktrees.closeAdd();
+    submoduleManage.closeAdd();
     setIntegrate(null);
     setStash(null);
     store.setView(viewKey, "history");
@@ -1658,7 +1665,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       const chain = store.getState().parents;
       const response = await bridge.openSubmodule({ repositoryId: repository.repositoryId, path });
       if (response.state === "succeeded" && isRegistration(response.result)) return registered(response, [...chain, parent]);
-      setNotice(submoduleRefusal(response, path));
+      setNotice(submoduleRefusal(response, path, submoduleUpdate.rows?.find((r) => r.path === path)?.active));
     });
   }
   // Feature 005 spec FR-051: one click opens the parent entry. A missing entry clears the chain.
@@ -2054,8 +2061,28 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       setIntegrate(null);
       setStash(null);
       setCommandLog(null);
+      submoduleManage.closeAdd();
       store.setView(viewKey, "history");
     },
+  });
+  // Feature 025 plan.md D1 to D6: Add submodule, Synchronize submodule URLs, Initialize submodule, and Remove submodule.
+  const submoduleManage = useSubmoduleManage({
+    bridge,
+    askTrust,
+    target: requests.target,
+    repositoryId,
+    blockedReason: mutationReason,
+    running,
+    onOperation: setOperation,
+    onEnded: (response) => store.ended("runWorkbench", response),
+    onDock: () => {
+      setIntegrate(null);
+      setStash(null);
+      setCommandLog(null);
+      worktrees.closeAdd();
+      store.setView(viewKey, "history");
+    },
+    onCancel: () => statusRegion.current?.requestCancel(),
   });
   const trackingCount =
     // Feature 004 plan "Top bar row": on a detached HEAD, the branch button and the sync reason line state it.
@@ -2476,7 +2503,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const stashDocked = stash !== null && stash.key === viewKey;
   // Plan.md D4: no read while the log is not shown. The Settings view, the clone panel, and the Commit view hide the dock without an unmount.
   const commandLogShown = commandLog !== null && view === "history" && mainPanel === null;
-  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || commandLogShown;
+  const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
   const dock = (
@@ -2496,7 +2523,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             onClose={() => setStash(null)}
           />
         ) : !integrateDocked ? (
-          (worktrees.addPanel ?? (!commandLogShown ? null : <CommandLogPanel bridge={bridge} clock={clock ?? browserClock} opener={commandLog.opener} onClose={() => setCommandLog(null)} />))
+          (worktrees.addPanel ?? submoduleManage.addPanel ?? (!commandLogShown ? null : <CommandLogPanel bridge={bridge} clock={clock ?? browserClock} opener={commandLog.opener} onClose={() => setCommandLog(null)} />))
         ) : (
           <IntegratePanel
             askTrust={askTrust}
@@ -2600,6 +2627,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
           hintsOpen={preferences.keyHintsOpen}
           onHintsOpen={(open) => savePreferences({ ...preferences, keyHintsOpen: open })}
           hintsMin={m.reducedPaneMin}
+          manage={{
+            onAdd: (opener) => submoduleManage.startAdd(opener),
+            onInit: submoduleManage.startInit,
+            onSync: (row) => submoduleManage.startSync(row.path, row),
+            onRemove: submoduleManage.startRemove,
+            lines: submoduleManage.lines,
+          }}
         />
       </div>
     );
@@ -2802,6 +2836,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                 onOpenSettings={openSettings}
                 onUpdateSubmodules={workspace === null ? undefined : () => updateSubmodules("menu")}
                 updateSubmodulesReason={blockedReason}
+                onAddSubmodule={workspace === null ? undefined : () => submoduleManage.startAdd(repositoryTrigger.current)}
+                onSyncSubmodules={workspace === null ? undefined : () => submoduleManage.startSync(null)}
                 onEditIgnore={
                   workspace === null
                     ? undefined
@@ -3093,6 +3129,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         {commitMenu.overlays}
         {stashActions.overlays}
         {worktrees.overlays}
+        {submoduleManage.overlays}
         {ignoreState.discard === null ? null : <DiscardConfirm file={ignoreState.discard.file} onKeep={ignore.keepEditing} onDiscard={ignore.discard} />}
         {keepPool ? (
           <Suspense fallback={null}>

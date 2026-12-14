@@ -91,8 +91,8 @@ describe("row menu (CommitActions board, plan D15)", () => {
     await setup([entry("unstaged", "lib", { submodule: "SC..", xy: ".M" })]);
     await contextMenu(item("Changes", "lib"));
     expect(menuLabels()).toEqual(["Stage file", "Open submodule", "Copy path", "Show in Explorer", "Open with difftool", "Edit file", "Open file", "Open file with…", "Revert file…", "Delete…", "Delete permanently…"]);
-    expect(describedBy(menuItem("Delete…"))).toBe("Arbareto does not delete a submodule.");
-    expect(describedBy(menuItem("Delete permanently…"))).toBe("Arbareto does not delete a submodule.");
+    expect(describedBy(menuItem("Delete…"))).toBe("Arbareto does not delete a submodule here. Use Remove submodule in the Submodules group.");
+    expect(describedBy(menuItem("Delete permanently…"))).toBe("Arbareto does not delete a submodule here. Use Remove submodule in the Submodules group.");
   });
 
   test("a folder row offers Show in Explorer without a reason (spec FR-018)", async () => {
@@ -170,7 +170,7 @@ describe("row menu geometry and icons (plan D15, CommitActions board, T073)", ()
     const menu = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!;
     expect(menu.style.width).toBe("300px");
     const reason = menuItem("Delete…").querySelector<HTMLElement>('[data-slot="menu-reason"]')!;
-    expect(text(reason)).toBe("Arbareto does not delete a submodule.");
+    expect(text(reason)).toBe("Arbareto does not delete a submodule here. Use Remove submodule in the Submodules group.");
     // The label and the reason share one column, so the reason starts below the label at the label start.
     const column = reason.parentElement!;
     expect(column.dataset.slot).toBe("menu-text");
@@ -268,7 +268,7 @@ describe("Delete keys (FR-023, plan D15 keyboard map)", () => {
     const { double } = await setup([entry("unstaged", "lib", { submodule: "SC..", xy: ".M" })]);
     await deleteBy(item("Changes", "lib"));
     expect(double.count("reviewWorkbench")).toBe(0);
-    expect(statusBar()).toContain("Arbareto does not delete a submodule.");
+    expect(statusBar()).toContain("Arbareto does not delete a submodule here. Use Remove submodule in the Submodules group.");
   });
 });
 

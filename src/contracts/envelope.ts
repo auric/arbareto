@@ -99,7 +99,20 @@ import {
 } from "./operations";
 import { ATTRIBUTION_REASONS, OPERATION_STATES } from "./outcome";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "./strict-json";
-import { StallRemedy, SubmoduleRowResult } from "./submodules";
+import {
+  StallRemedy,
+  SubmoduleAddPlan,
+  SubmoduleAddRun,
+  SubmoduleInitPlan,
+  SubmoduleInitRun,
+  SubmoduleManageRefusal,
+  SubmoduleRemovePlan,
+  SubmoduleRemoveRun,
+  SubmoduleRowResult,
+  SubmoduleSyncPlan,
+  SubmoduleSyncRun,
+  SubmoduleUrl,
+} from "./submodules";
 import { tagNameRefusal } from "./tag-name";
 import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
 
@@ -472,6 +485,12 @@ const reviewWorkbench = <A extends z.ZodObject>(add: A) =>
     z.strictObject({ action: z.literal("bisect-mark"), commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "ReviewBisectMark" }),
     z.strictObject({ action: z.literal("bisect-next") }).meta({ title: "ReviewBisectNext" }),
     z.strictObject({ action: z.literal("bisect-stop"), stay: z.boolean() }).meta({ title: "ReviewBisectStop" }),
+    // Feature 025 contract Δ2. The review checks the URL, path, and branch rules before any Git process (spec FR-011 to FR-013).
+    z.strictObject({ action: z.literal("submodule-add"), url: SubmoduleUrl, path: Text.min(1), branch: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleAdd" }),
+    z.strictObject({ action: z.literal("submodule-sync"), path: Text.min(1).nullable() }).meta({ title: "ReviewSubmoduleSync" }),
+    z.strictObject({ action: z.literal("submodule-init"), path: Text.min(1) }).meta({ title: "ReviewSubmoduleInit" }),
+    z.strictObject({ action: z.literal("submodule-remove"), path: Text.min(1) }).meta({ title: "ReviewSubmoduleRemove" }),
+    z.strictObject({ action: z.literal("submodule-leftovers"), addReviewToken: Identifier }).meta({ title: "ReviewSubmoduleLeftovers" }),
   ]);
 // Data-model §6 and plan D8: Stage all untracked and Stage all changes stage, and Unstage all unstages. `folder` holds the folder path bytes in base64.
 const STAGE_KINDS: readonly string[] = ["all-untracked", "all-changes"];
@@ -2172,7 +2191,14 @@ export const ReviewWorkbenchResult = z
       reviewed("bisect-mark", z.strictObject({ commit: ObjectId, mark: z.enum(["bad", "good", "skip"]) }).meta({ title: "BisectMarkPlan" }), "BisectMarkReviewed"),
       reviewed("bisect-next", z.strictObject({}).meta({ title: "BisectNextPlan" }), "BisectNextReviewed"),
       reviewed("bisect-stop", z.strictObject({ stay: z.boolean() }).meta({ title: "BisectStopPlan" }), "BisectStopReviewed"),
+      // Feature 025 contract Δ3.
+      reviewed("submodule-add", SubmoduleAddPlan, "SubmoduleAddReviewed"),
+      reviewed("submodule-sync", SubmoduleSyncPlan, "SubmoduleSyncReviewed"),
+      reviewed("submodule-init", SubmoduleInitPlan, "SubmoduleInitReviewed"),
+      reviewed("submodule-remove", SubmoduleRemovePlan, "SubmoduleRemoveReviewed"),
     ]),
+    // Feature 025 contract Δ3: the UNSUPPORTED_SUBMODULE value of a 025 review.
+    SubmoduleManageRefusal,
     z
       .strictObject({
         // Feature 005 contract Δ3: an `ignore-save` review gives STALE_REVIEW with reason `ignore-changed`.
@@ -2478,6 +2504,11 @@ const RUN_ACTIONS = [
   "stop-tracking",
   ...STASH_ACTIONS,
   ...BISECT_ACTIONS,
+  // Feature 025 contract Δ5.
+  "submodule-add",
+  "submodule-sync",
+  "submodule-init",
+  "submodule-remove",
 ] as const;
 // Data-model §5: the outcome of each path and each candidate folder. Only `error` carries `code`, and only `recycled` carries `recycledPath`.
 const DeleteFileOutcome = z
@@ -2677,6 +2708,11 @@ export const RunWorkbenchResult = z
       .meta({ title: "StashBranchRun" }),
     // Feature 024 contract Δ3: the fresh reads after the last step. The exit selects only the output tail (spec FR-002).
     z.strictObject({ action: z.enum(BISECT_ACTIONS), head: Head, refs: RefChanges, bisect: BisectState, outputTail: OutputTail.optional() }).meta({ title: "BisectRun" }),
+    // Feature 025 contract Δ5.
+    SubmoduleAddRun,
+    SubmoduleRemoveRun,
+    SubmoduleSyncRun,
+    SubmoduleInitRun,
     // Feature 005 contract Δ3: a fact that changed after the review gives STALE_REVIEW with the reason of its action.
     z
       .strictObject({ action: z.enum(["delete", "ignore-save", ...REVERT_ACTIONS, ...HISTORY_REVERT_ACTIONS, ...STASH_ACTIONS, ...BISECT_ACTIONS]), reason: z.enum(STALE_REVIEW_REASONS) })

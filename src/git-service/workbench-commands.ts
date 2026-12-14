@@ -173,7 +173,7 @@ export function checkIgnoreArgs(): string[] {
   return [L, "--no-optional-locks", "check-ignore", "-z", "--stdin", "--no-index"];
 }
 
-// builtin/check-ref-format.c: `--branch` takes the next item as the name.
+// builtin/check-ref-format.c: with exactly `--branch <name>`, Git reads the name as is, never as an option. A `--` item gives usage exit 129.
 export function branchNameCheckArgs(name: string): string[] {
   return read("check-ref-format", "--branch", item(name));
 }

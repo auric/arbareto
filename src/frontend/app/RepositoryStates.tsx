@@ -40,10 +40,10 @@ export function useCopy(): (text: string) => void {
   };
 }
 
-export function CopyButton({ text, children }: { text: string; children: string }) {
+export function CopyButton({ text, children, tabIndex }: { text: string; children: string; tabIndex?: number }) {
   const copy = useCopy();
   return (
-    <Button variant="outline" size="sm" onClick={() => copy(text)}>
+    <Button variant="outline" size="sm" tabIndex={tabIndex} onClick={() => copy(text)}>
       {children}
     </Button>
   );

@@ -72,7 +72,8 @@
         "stash-push",
         "stash-apply",
         "stash-drop",
-        "bisect"
+        "bisect",
+        "integrate"
       ]
     },
     "counters": {

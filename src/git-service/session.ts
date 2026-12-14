@@ -70,6 +70,7 @@ import "./merge-rebase";
 import "./commit-actions";
 import { readBisect as readBisectState } from "./bisect";
 import "./resolve";
+import "./submodule-manage";
 import { readGitSettings as readSettings } from "./git-settings";
 import { openWorktreeTarget, readWorktreeList } from "./worktrees";
 import { approveWslGit, probeWslGit, routeRegistration, type WslGit } from "./wsl";
@@ -115,6 +116,8 @@ export interface SessionOptions {
   stashCheckpoint?: WorkbenchOptions["stashCheckpoint"];
   // Test seam only. Production never sets it. Feature 020 T032: the template file open, so a test counts the opens.
   templateOpener?: TemplateOpener;
+  // Test seam only. Production never sets it. Feature 025 plan.md D4: the service awaits it right before the fresh check of each submodule step.
+  submoduleManageCheckpoint?: WorkbenchOptions["submoduleManageCheckpoint"];
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`. Tests set a lower value.
   historyViewCommits?: number;
   // Feature 002 contract Δ3 "Matching probe": the probe commits that each run must list. Only tests set other sets.
@@ -157,7 +160,7 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
   return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog() }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog() }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -293,7 +296,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       return listing === undefined || stashes.isView(listing.viewId) ? undefined : listing;
     },
   };
-  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: historyListings, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }), ...(stashCheckpoint === undefined ? {} : { stashCheckpoint }) });
+  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: historyListings, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }), ...(stashCheckpoint === undefined ? {} : { stashCheckpoint }), submodules: submoduleReviews, ...(submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint }) });
   // Feature 005 data-model §7: one preview base per workspace and target, dropped at the workspace release.
   const previews = createIgnorePreview({ runner, trust });
   // Feature 013 contract Δ2: `openDifftool`, `openFile`, and `saveFiles` take no read slot and no workbench lock.

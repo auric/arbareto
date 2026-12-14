@@ -259,7 +259,7 @@ describe("scope (contract Δ12, spec FR-081)", () => {
         [
           "solo",
           "inactive",
-          "Submodule solo is not active, and Arbareto does not activate submodules. Activate it with the command, then update it again.",
+          "Submodule solo is not active. Select Initialize, then Update.",
           { command: `& ${q(gitPath())} --no-lazy-fetch -C ${q(sup)} submodule init -- ${q(":(literal)solo")}`, text: "This command registers this submodule in a terminal. Then use Update submodules again." },
         ],
       ]);

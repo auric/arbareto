@@ -415,6 +415,8 @@ export interface ServiceSeams {
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
   // Feature 020 T032: the template file open of `readCommitTemplate`, so a case counts the opens.
   templateOpener?: TemplateOpener;
+  // The in-process checkpoint observer of `src/git-service/submodule-manage.ts` (feature 025 plan.md D4). The service awaits it before the fresh check of each step.
+  submoduleManageCheckpoint?: (step: number) => Promise<void> | void;
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`, lowered for a test (T022).
   historyViewCommits?: number;
   // The expected matches of each matching probe run, changed for a probe mismatch (T033).
@@ -751,6 +753,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.revertCheckpoint === undefined ? {} : { revertCheckpoint: options.revertCheckpoint }),
     ...(options.stashCheckpoint === undefined ? {} : { stashCheckpoint: options.stashCheckpoint }),
     ...(options.templateOpener === undefined ? {} : { templateOpener: options.templateOpener }),
+    ...(options.submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint: options.submoduleManageCheckpoint }),
     ...(options.historyViewCommits === undefined ? {} : { historyViewCommits: options.historyViewCommits }),
     ...(options.historyProbeRuns === undefined ? {} : { historyProbeRuns: options.historyProbeRuns }),
     ...(options.dictionaryFolder === undefined ? {} : { dictionaryFolder: options.dictionaryFolder }),

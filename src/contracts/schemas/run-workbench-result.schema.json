@@ -2548,6 +2548,294 @@
       "properties": {
         "action": {
           "type": "string",
+          "const": "submodule-add"
+        },
+        "added": {
+          "type": "boolean"
+        },
+        "parts": {
+          "type": "object",
+          "properties": {
+            "storedRepository": {
+              "type": "boolean"
+            },
+            "folder": {
+              "type": "boolean"
+            },
+            "modulesSection": {
+              "type": "boolean"
+            },
+            "indexEntry": {
+              "type": "boolean"
+            },
+            "settingsSection": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "storedRepository",
+            "folder",
+            "modulesSection",
+            "indexEntry",
+            "settingsSection"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleAddParts"
+        },
+        "nested": {
+          "type": "boolean"
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "canceled": {
+          "type": "boolean",
+          "const": true
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "added",
+        "parts",
+        "nested"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleAddRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "submodule-remove"
+        },
+        "steps": {
+          "minItems": 2,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "not-done",
+                  "unknown"
+                ]
+              },
+              "exitCode": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outputTail": {
+                "type": "string",
+                "pattern": "^[^\\u0000]*$"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "step",
+              "state"
+            ],
+            "additionalProperties": false,
+            "title": "SubmoduleRemoveStep"
+          }
+        },
+        "stale": {
+          "type": "boolean",
+          "const": true
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleRemoveRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "submodule-sync"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              "where": {
+                "type": "string",
+                "enum": [
+                  "settings",
+                  "remote"
+                ]
+              },
+              "remote": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]*$"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "new": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[^\\u0000]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "where",
+              "old",
+              "new"
+            ],
+            "additionalProperties": false,
+            "title": "SubmoduleSyncChange"
+          }
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "changes"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleSyncRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "submodule-init"
+        },
+        "values": {
+          "type": "object",
+          "properties": {
+            "active": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "update": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "active",
+            "url",
+            "update"
+          ],
+          "additionalProperties": false
+        },
+        "outputTail": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "action",
+        "values"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleInitRun"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
           "enum": [
             "delete",
             "ignore-save",
@@ -2656,7 +2944,11 @@
             "bisect-start",
             "bisect-mark",
             "bisect-next",
-            "bisect-stop"
+            "bisect-stop",
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove"
           ]
         }
       },
@@ -2894,7 +3186,8 @@
             "stash-push",
             "stash-apply",
             "stash-drop",
-            "bisect"
+            "bisect",
+            "integrate"
           ]
         },
         "code": {

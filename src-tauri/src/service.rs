@@ -457,7 +457,9 @@ impl Service {
                 let paths = submodule_paths.into_iter().map(String::from).collect();
                 // `trust_request` refused a negative count.
                 let unchecked = u64::try_from(unchecked_count).unwrap_or(0);
-                self.confirm_run(root, paths, program_count.get(), unchecked, call_id);
+                // `trust_request` checked the action against the frame schema.
+                let action = fields["action"].as_str().unwrap_or_default().to_string();
+                self.confirm_run(root, action, paths, program_count.get(), unchecked, call_id);
             }
         });
         if let Err(code) = handled {
@@ -492,6 +494,7 @@ impl Service {
     fn confirm_run(
         self: &Arc<Self>,
         root: PathBuf,
+        action: String,
         paths: Vec<String>,
         program_count: u64,
         unchecked_count: u64,
@@ -502,8 +505,14 @@ impl Service {
         let exits = self.exits.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             let current = || me.exits.load(Ordering::SeqCst) == exits;
-            let approved =
-                dialogs::confirm_run(&*me.dialogs, &root, &paths, program_count, unchecked_count);
+            let approved = dialogs::confirm_run(
+                &*me.dialogs,
+                &root,
+                &action,
+                &paths,
+                program_count,
+                unchecked_count,
+            );
             let result = if approved && current() {
                 ConfirmRunReplyResult::Approved
             } else {

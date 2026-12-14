@@ -100,13 +100,22 @@ describe("plan row validator (data-model §9 'Plan row')", () => {
       { name: "mirror", url: "https://<redacted>@mirror.example/x.git", default: false },
     ],
     action: "fetch-checkout",
+    active: true,
     notes: ["Git fetches in this submodule before the checkout."],
     refusal: null,
   };
 
   test("accepts each action, a nested row, an absent HEAD, and an unknown target", () => {
     for (const action of SUBMODULE_ACTIONS) expect(SubmodulePlanRow.safeParse({ ...row, action }).success).toBe(true);
-    expect(SubmodulePlanRow.safeParse({ ...row, depth: 1, parentRowId: PARENT_ROW, head: null, target: null, remotes: [] }).success).toBe(true);
+    expect(SubmodulePlanRow.safeParse({ ...row, depth: 1, parentRowId: PARENT_ROW, head: null, target: null, remotes: [], active: null }).success).toBe(true);
+  });
+
+  // Feature 025 contract Δ7: `active` is required. It is a boolean, or null when the review reads no exact fact.
+  test("requires the active fact as a boolean or null", () => {
+    for (const active of [true, false, null]) expect(SubmodulePlanRow.safeParse({ ...row, active }).success).toBe(true);
+    const { active: _, ...without } = row;
+    expect(SubmodulePlanRow.safeParse(without).success).toBe(false);
+    expect(SubmodulePlanRow.safeParse({ ...row, active: "true" }).success).toBe(false);
   });
 
   test("accepts each review refusal reason and refuses the run-only reasons", () => {

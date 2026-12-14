@@ -89,7 +89,12 @@
             "bisect-start",
             "bisect-mark",
             "bisect-next",
-            "bisect-stop"
+            "bisect-stop",
+            "submodule-add",
+            "submodule-sync",
+            "submodule-init",
+            "submodule-remove",
+            "submodule-leftovers"
           ]
         },
         "worktreeRoot": {

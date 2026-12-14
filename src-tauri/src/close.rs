@@ -143,6 +143,12 @@ pub enum Mutation {
     BisectMark,
     BisectNext,
     BisectStop,
+    // Feature 025 contract Δ1.
+    SubmoduleAdd,
+    SubmoduleSync,
+    SubmoduleInit,
+    SubmoduleRemove,
+    SubmoduleLeftovers,
 }
 
 impl Mutation {
@@ -214,6 +220,11 @@ impl Mutation {
                 A::BisectMark => Mutation::BisectMark,
                 A::BisectNext => Mutation::BisectNext,
                 A::BisectStop => Mutation::BisectStop,
+                A::SubmoduleAdd => Mutation::SubmoduleAdd,
+                A::SubmoduleSync => Mutation::SubmoduleSync,
+                A::SubmoduleInit => Mutation::SubmoduleInit,
+                A::SubmoduleRemove => Mutation::SubmoduleRemove,
+                A::SubmoduleLeftovers => Mutation::SubmoduleLeftovers,
                 _ => return None,
             },
             _ => return None,
@@ -270,7 +281,12 @@ impl Mutation {
             | M::BisectStart
             | M::BisectMark
             | M::BisectNext
-            | M::BisectStop => StartedKind::Workbench,
+            | M::BisectStop
+            | M::SubmoduleAdd
+            | M::SubmoduleSync
+            | M::SubmoduleInit
+            | M::SubmoduleRemove
+            | M::SubmoduleLeftovers => StartedKind::Workbench,
             M::StageFiles | M::UnstageFiles => StartedKind::ApplyFiles,
             M::Clone => return None,
         })
@@ -332,6 +348,12 @@ impl Mutation {
             Mutation::BisectMark => "Mark commit",
             Mutation::BisectNext => "Check out next commit",
             Mutation::BisectStop => "Stop bisect",
+            // Feature 025 plan.md "Texts" closeNames.
+            Mutation::SubmoduleAdd => "Add submodule",
+            Mutation::SubmoduleSync => "Synchronize submodule URLs",
+            Mutation::SubmoduleInit => "Initialize submodule",
+            Mutation::SubmoduleRemove => "Remove submodule",
+            Mutation::SubmoduleLeftovers => "Remove leftovers",
         }
     }
 }
@@ -911,6 +933,12 @@ mod tests {
             (A::BisectMark, "Mark commit"),
             (A::BisectNext, "Check out next commit"),
             (A::BisectStop, "Stop bisect"),
+            // Feature 025 contract Δ1 and plan.md D8. The names are plan.md "Texts" rows.
+            (A::SubmoduleAdd, "Add submodule"),
+            (A::SubmoduleSync, "Synchronize submodule URLs"),
+            (A::SubmoduleInit, "Initialize submodule"),
+            (A::SubmoduleRemove, "Remove submodule"),
+            (A::SubmoduleLeftovers, "Remove leftovers"),
         ];
         let cases = workbench
             .map(|(action, name)| (StartedKind::Workbench, None, Some(action), name))

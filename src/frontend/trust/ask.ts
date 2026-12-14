@@ -88,6 +88,12 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "bisect-mark": "switch",
   "bisect-next": "switch",
   "bisect-stop": "switch",
+  // Feature 025 spec FR-007: parent-repository trust covers these four actions. The leftover delete starts no Git process.
+  "submodule-add": "submodules",
+  "submodule-sync": "submodules",
+  "submodule-init": "submodules",
+  "submodule-remove": "submodules",
+  "submodule-leftovers": null,
 };
 
 /** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */

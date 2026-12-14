@@ -3173,8 +3173,742 @@
           ],
           "additionalProperties": false,
           "title": "BisectStopReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-add"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "relativeUrl": {
+                  "type": "boolean"
+                },
+                "storedRepository": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "recordedAbsent": {
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "folder",
+                      "stored-repository"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "path",
+                "relativeUrl",
+                "storedRepository",
+                "recordedAbsent"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleAddPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleAddReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-sync"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "rows": {
+                  "maxItems": 1024,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      },
+                      "urlModules": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "urlSettings": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "remote": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": "^[^\\u0000]*$"
+                              },
+                              "url": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[^\\u0000]*$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "url"
+                            ],
+                            "additionalProperties": false,
+                            "title": "SubmoduleSyncRemote"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "change",
+                          "same",
+                          "inactive",
+                          "relative"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "urlModules",
+                      "urlSettings",
+                      "remote",
+                      "state"
+                    ],
+                    "additionalProperties": false,
+                    "title": "SubmoduleSyncRow"
+                  }
+                },
+                "programs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleRowProgram"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "gitDirectory": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "gitDirectory",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleKeptProgram"
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "rows",
+                "programs"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleSyncPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleSyncReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-init"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "gitlink": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "checkedOut": {
+                      "type": "boolean"
+                    },
+                    "storedRepository": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlModules": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlSettings": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "name",
+                    "gitlink",
+                    "active",
+                    "checkedOut",
+                    "storedRepository",
+                    "urlModules",
+                    "urlSettings"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SubmoduleRowFacts"
+                },
+                "values": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "update": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "update"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "row",
+                "values"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleInitPlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleInitReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "submodule-remove"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000]*$"
+                    },
+                    "gitlink": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "checkedOut": {
+                      "type": "boolean"
+                    },
+                    "storedRepository": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlModules": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "urlSettings": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[^\\u0000]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "name",
+                    "gitlink",
+                    "active",
+                    "checkedOut",
+                    "storedRepository",
+                    "urlModules",
+                    "urlSettings"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SubmoduleRowFacts"
+                },
+                "ignored": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "paths": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000]*$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "paths"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SubmoduleIgnoredFiles"
+                },
+                "programs": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string",
+                            "maxLength": 64,
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleRowProgram"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "gitDirectory": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "origin": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "program": {
+                            "type": "string",
+                            "pattern": "^[^\\u0000]*$"
+                          },
+                          "digest": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "absent",
+                                  "unchecked"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "gitDirectory",
+                          "key",
+                          "scope",
+                          "origin",
+                          "program",
+                          "digest"
+                        ],
+                        "additionalProperties": false,
+                        "title": "SubmoduleKeptProgram"
+                      }
+                    ]
+                  }
+                },
+                "steps": {
+                  "minItems": 2,
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3
+                  }
+                }
+              },
+              "required": [
+                "row",
+                "ignored",
+                "programs",
+                "steps"
+              ],
+              "additionalProperties": false,
+              "title": "SubmoduleRemovePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "SubmoduleRemoveReviewed"
         }
       ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "url-control",
+            "url-option",
+            "url-password",
+            "url-user-info",
+            "path",
+            "path-name",
+            "path-link",
+            "branch",
+            "gitmodules-changed",
+            "tracked",
+            "inside-submodule",
+            "ignored",
+            "folder-not-empty",
+            "kept-git-folder",
+            "name-taken",
+            "staged",
+            "moved",
+            "local-changes",
+            "unpushed",
+            "no-entry",
+            "nested",
+            "git-directory",
+            "gitdir-config",
+            "update-mode",
+            "limit",
+            "inactive",
+            "active",
+            "programs",
+            "folder-exists",
+            "active-value",
+            "remote-config"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "folder": {
+          "type": "string",
+          "pattern": "^[^\\u0000]*$"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]*$"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "SubmoduleManageRefusal"
     },
     {
       "type": "object",

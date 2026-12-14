@@ -496,7 +496,9 @@ fn action_sentence(action: &str) -> Option<&'static str> {
         "resolve" => "Git runs them when you resolve a conflict.",
         "mergetool" => "Git runs them when you open the merge tool.",
         "worktree" => "Git runs them when you add or remove a worktree.",
-        "submodules" => "Git runs them when you update submodules.",
+        "submodules" => {
+            "Git runs them when you add, update, synchronize, initialize, or remove submodules."
+        }
         "repository" => "Git runs them for the actions that need them.",
         "reset" => "Git runs them when you reset a branch.",
         "tag" => "Git runs them when you create a tag.",
@@ -711,12 +713,20 @@ fn relative_path(root: &Path, path: &str) -> String {
 
 /// The `confirmRun` confirmation: Run and Cancel, the default (contract §12 "Trust", feature 004 contract Δ12).
 /// It names the submodule paths relative to `root`, such as "lib/a and lib/b".
+/// `action` is the `confirmRun` action (feature 025 contract Δ4). The frame schema admits no other action.
 pub fn run_confirmation(
     root: &Path,
+    action: &str,
     paths: &[String],
     program_count: u64,
     unchecked_count: u64,
-) -> Confirmation {
+) -> Option<Confirmation> {
+    let name = match action {
+        "submodule-update" => "Update submodules",
+        "submodule-remove" => "Remove submodule",
+        "submodule-sync" => "Synchronize submodule URLs",
+        _ => return None,
+    };
     let names: Vec<String> = paths
         .iter()
         .take(RUN_PATHS)
@@ -735,28 +745,32 @@ pub fn run_confirmation(
         "programs"
     };
     let mut text = format!(
-        "Update submodules runs {program_count} {programs} from {named}. Run them only if you trust these submodules."
+        "{name} runs {program_count} {programs} from {named}. Run them only if you trust these submodules."
     );
     if unchecked_count > 0 {
         text.push_str(&format!(
             " Arbareto cannot check {unchecked_count} of them first."
         ));
     }
-    Confirmation {
+    Some(Confirmation {
         instruction: Some("Run the programs of these submodules?".to_string()),
         ..confirmation(text, "Run", None)
-    }
+    })
 }
 
-/// True only for the Run button. It reads and writes no trust record.
+/// True only for the Run button. It reads and writes no trust record. An unknown action shows no dialog and declines.
 pub fn confirm_run(
     native: &dyn Native,
     root: &Path,
+    action: &str,
     paths: &[String],
     program_count: u64,
     unchecked_count: u64,
 ) -> bool {
-    let confirmation = run_confirmation(root, paths, program_count, unchecked_count);
+    let Some(confirmation) = run_confirmation(root, action, paths, program_count, unchecked_count)
+    else {
+        return false;
+    };
     native.confirm(&confirmation) == Some(confirmation.accept_button)
 }
 
@@ -1807,7 +1821,10 @@ pub(crate) mod tests {
                 "worktree",
                 "Git runs them when you add or remove a worktree.",
             ),
-            ("submodules", "Git runs them when you update submodules."),
+            (
+                "submodules",
+                "Git runs them when you add, update, synchronize, initialize, or remove submodules.",
+            ),
             (
                 "repository",
                 "Git runs them for the actions that need them.",
@@ -2173,14 +2190,49 @@ pub(crate) mod tests {
         (1..=count).map(|n| format!(r"{RUN_ROOT}\sub{n}")).collect()
     }
 
+    const UPDATE: &str = "submodule-update";
+
     fn run_text(paths: &[String], program_count: u64, unchecked_count: u64) -> String {
-        run_confirmation(Path::new(RUN_ROOT), paths, program_count, unchecked_count).text
+        run_confirmation(Path::new(RUN_ROOT), UPDATE, paths, program_count, unchecked_count)
+            .expect("a known action")
+            .text
+    }
+
+    // Feature 025 plan.md "Texts" `programsRemove` and `programsSync`. Initialize shows no program dialog (plan.md D8).
+    #[test]
+    fn the_run_confirmation_names_the_action_of_its_request() {
+        let lib = [format!(r"{RUN_ROOT}\lib\a")];
+        let text = |action: &str| {
+            run_confirmation(Path::new(RUN_ROOT), action, &lib, 2, 0).map(|c| c.text)
+        };
+        assert_eq!(
+            text("submodule-update").as_deref(),
+            Some("Update submodules runs 2 programs from lib/a. Run them only if you trust these submodules.")
+        );
+        assert_eq!(
+            text("submodule-remove").as_deref(),
+            Some("Remove submodule runs 2 programs from lib/a. Run them only if you trust these submodules.")
+        );
+        assert_eq!(
+            text("submodule-sync").as_deref(),
+            Some("Synchronize submodule URLs runs 2 programs from lib/a. Run them only if you trust these submodules.")
+        );
+        for action in ["submodule-init", "submodules", ""] {
+            assert_eq!(text(action), None, "{action}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_run_action_shows_no_dialog_and_declines() {
+        let fake = Fake::pressing(&[Press::Label("Run")]);
+        assert!(!confirm_run(&fake, Path::new(RUN_ROOT), "submodule-init", &paths(1), 1, 0));
+        assert!(fake.calls().is_empty());
     }
 
     #[test]
     fn the_run_confirmation_shows_the_contract_delta_12_text_with_run_and_a_cancel_default() {
         let lib = [format!(r"{RUN_ROOT}\lib\a"), format!(r"{RUN_ROOT}\lib\b")];
-        let confirmation = run_confirmation(Path::new(RUN_ROOT), &lib, 4, 0);
+        let confirmation = run_confirmation(Path::new(RUN_ROOT), UPDATE, &lib, 4, 0).expect("a known action");
         assert_eq!(
             confirmation.instruction.as_deref(),
             Some("Run the programs of these submodules?")
@@ -2217,7 +2269,9 @@ pub(crate) mod tests {
         );
         // A WSL root and its paths have the UNC form.
         let wsl = r"\\wsl.localhost\Ubuntu-26.04\home\u\r";
-        let text = run_confirmation(Path::new(wsl), &[format!(r"{wsl}\lib\a")], 1, 0).text;
+        let text = run_confirmation(Path::new(wsl), UPDATE, &[format!(r"{wsl}\lib\a")], 1, 0)
+            .expect("a known action")
+            .text;
         assert!(text.contains("from lib/a. Run"), "{text}");
         // Plan.md D14: a path with a character of the categories Cc, Cf, Zl, or Zp shows as a fixed text.
         for name in ["sub\u{1b}[31m", "lib\u{202e}a", "\u{2066}lib\u{2069}"] {
@@ -2258,12 +2312,13 @@ pub(crate) mod tests {
         assert!(confirm_run(
             &Fake::pressing(&[Press::Label("Run")]),
             root,
+            UPDATE,
             &paths,
             1,
             0
         ));
         for press in CANCELS {
-            assert!(!confirm_run(&Fake::pressing(&[press]), root, &paths, 1, 0));
+            assert!(!confirm_run(&Fake::pressing(&[press]), root, UPDATE, &paths, 1, 0));
         }
     }
 

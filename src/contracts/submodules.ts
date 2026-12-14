@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { Base64 } from "./channel";
 import { ERROR_CODES, type ErrorCode } from "./errors";
-import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, PROCESS_EXIT_CODE_MAX } from "./limits";
+import { COMMIT_OUTPUT_TAIL_BYTES, COMMIT_OUTPUT_TAIL_LINES, PROCESS_EXIT_CODE_MAX, SUBMODULE_REVIEW_SUBMODULES } from "./limits";
 import { Count, Fingerprint, Identifier, OutputTail, Phase, ProgressFields, Text, TrackState } from "./operations";
 import { buildRemedyCommand, type RemedyValue } from "./remedy-command";
 
@@ -53,6 +53,7 @@ const ObjectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
 
 // Data-model §9 "Plan row". `url` is null for a gitlink without a `.gitmodules` entry (reason `no-url`).
+// Feature 025 contract Δ7 `active`: Git `is_submodule_active` for a top-level row. Null: the review reads no exact fact for the row.
 export const SubmodulePlanRow = z
   .strictObject({
     rowId: Identifier,
@@ -66,6 +67,7 @@ export const SubmodulePlanRow = z
     target: ObjectId.nullable(),
     remotes: z.array(z.strictObject({ name: Text, url: Text, default: z.boolean() })),
     action: z.enum(SUBMODULE_ACTIONS),
+    active: z.boolean().nullable(),
     notes: z.array(Text),
     refusal: z.enum(SUBMODULE_REFUSAL_REASONS).nullable(),
   })
@@ -93,7 +95,10 @@ const programFields = {
   program: Text,
   digest: z.union([Fingerprint, z.enum(["absent", "unchecked"])]),
 };
-export const SubmoduleProgram = z.union([z.strictObject({ rowId: Identifier, ...programFields }), z.strictObject({ gitDirectory: Text, ...programFields })]);
+export const SubmoduleProgram = z.union([
+  z.strictObject({ rowId: Identifier, ...programFields }).meta({ title: "SubmoduleRowProgram" }),
+  z.strictObject({ gitDirectory: Text, ...programFields }).meta({ title: "SubmoduleKeptProgram" }),
+]);
 export type SubmoduleProgram = z.infer<typeof SubmoduleProgram>;
 
 // A remedy without a command keeps its text (contract §12 "Remedies").
@@ -507,3 +512,145 @@ export function buildRefusalRemedy(request: SubmoduleRefusalRemedyRequest): Subm
       return null;
   }
 }
+
+// ---- Feature 025 contract Δ2 to Δ5 and data-model §1 to §5 ----
+
+// Contract "Refusal reasons" and plan.md "Texts": the `UNSUPPORTED_SUBMODULE` reasons of the 025 review values.
+// Spec FR-011 to FR-013 input reasons come first. `active` is the Initialize refusal of an active row.
+export const SUBMODULE_MANAGE_REASONS = [
+  "url-control",
+  "url-option",
+  "url-password",
+  "url-user-info",
+  "path",
+  "path-name",
+  "path-link",
+  "branch",
+  "gitmodules-changed",
+  "tracked",
+  "inside-submodule",
+  "ignored",
+  "folder-not-empty",
+  "kept-git-folder",
+  "name-taken",
+  "staged",
+  "moved",
+  "local-changes",
+  "unpushed",
+  "no-entry",
+  "nested",
+  "git-directory",
+  "gitdir-config",
+  "update-mode",
+  "limit",
+  "inactive",
+  "active",
+  // Remove: a status read inside the submodule can start a command of `core.fsmonitor` or a clean filter before the FR-050 confirmation (research.md R3).
+  "programs",
+  // Add: any entry at the path (spec edge case "existing folder").
+  "folder-exists",
+  // Initialize, Remove, and Sync: `submodule.<name>.active` holds no boolean, so Git dies.
+  "active-value",
+  // Sync: the `branch.<name>.remote` settings of a submodule make Git die (research.md R5).
+  "remote-config",
+] as const;
+export type SubmoduleManageReason = (typeof SUBMODULE_MANAGE_REASONS)[number];
+
+// Spec FR-011: 1 to 2,048 bytes of UTF-8. The review checks the other URL rules (FR-011, plan.md "Texts").
+export const SUBMODULE_URL_BYTES = 2_048;
+export const SubmoduleUrl = Text.refine((url) => utf8Bytes(url) >= 1 && utf8Bytes(url) <= SUBMODULE_URL_BYTES);
+// Spec FR-022: the confirmation names the first 20 ignored files.
+export const REMOVE_IGNORED_PATHS = 20;
+
+// The review refusal value. `count` goes with `unpushed`, `part` with `path-name`, and `folder` with `kept-git-folder`.
+// `branch` goes only with `remote-config`: the `<name>` of the value-less `branch.<name>.remote` key.
+export const SubmoduleManageRefusal = z
+  .strictObject({ reason: z.enum(SUBMODULE_MANAGE_REASONS), path: Text.optional(), name: Text.optional(), count: Count.optional(), part: Text.optional(), folder: Text.optional(), branch: Text.min(1).optional() })
+  .refine(
+    (r) =>
+      (r.count !== undefined) === (r.reason === "unpushed") &&
+      (r.part !== undefined) === (r.reason === "path-name") &&
+      (r.folder !== undefined) === (r.reason === "kept-git-folder") &&
+      (r.branch === undefined || r.reason === "remote-config"),
+  )
+  .meta({ title: "SubmoduleManageRefusal" });
+
+// Data-model §1. URLs pass `redactUrlUserInfo`.
+export const SubmoduleRowFacts = z
+  .strictObject({
+    path: Text.min(1),
+    name: Text.min(1),
+    gitlink: ObjectId,
+    active: z.boolean(),
+    checkedOut: z.boolean(),
+    storedRepository: Text.min(1).nullable(),
+    urlModules: Text.nullable(),
+    urlSettings: Text.nullable(),
+  })
+  .meta({ title: "SubmoduleRowFacts" });
+export type SubmoduleRowFacts = z.infer<typeof SubmoduleRowFacts>;
+
+// Data-model §2. `recordedAbsent` names the folders that leftovers can remove (plan.md D7).
+export const SubmoduleAddPlan = z
+  .strictObject({ path: Text.min(1), relativeUrl: z.boolean(), storedRepository: Text.min(1), recordedAbsent: z.array(z.enum(["folder", "stored-repository"])).max(2) })
+  .meta({ title: "SubmoduleAddPlan" });
+// Data-model §3. `steps` holds step 1 only for a checked-out row.
+export const SubmoduleRemovePlan = z
+  .strictObject({
+    row: SubmoduleRowFacts,
+    ignored: z.strictObject({ count: Count, paths: z.array(Text.min(1)).max(REMOVE_IGNORED_PATHS) }).meta({ title: "SubmoduleIgnoredFiles" }),
+    programs: z.array(SubmoduleProgram),
+    steps: z.array(z.int().min(1).max(3)).min(2).max(3),
+  })
+  .meta({ title: "SubmoduleRemovePlan" });
+// Data-model §4. A checked-out row names the remote that Git changes.
+export const SUBMODULE_SYNC_STATES = ["change", "same", "inactive", "relative"] as const;
+export const SubmoduleSyncRow = z
+  .strictObject({
+    path: Text.min(1),
+    urlModules: Text.nullable(),
+    urlSettings: Text.nullable(),
+    remote: z.strictObject({ name: Text.min(1), url: Text.nullable() }).meta({ title: "SubmoduleSyncRemote" }).nullable(),
+    state: z.enum(SUBMODULE_SYNC_STATES),
+  })
+  .meta({ title: "SubmoduleSyncRow" });
+export type SubmoduleSyncRow = z.infer<typeof SubmoduleSyncRow>;
+export const SubmoduleSyncPlan = z
+  .strictObject({ rows: z.array(SubmoduleSyncRow).max(SUBMODULE_REVIEW_SUBMODULES), programs: z.array(SubmoduleProgram) })
+  .meta({ title: "SubmoduleSyncPlan" });
+// Data-model §5: the values that Git writes. `update` is null when `.gitmodules` sets no update mode.
+export const SubmoduleInitPlan = z
+  .strictObject({ row: SubmoduleRowFacts, values: z.strictObject({ url: Text, update: Text.nullable() }) })
+  .meta({ title: "SubmoduleInitPlan" });
+
+const ExitCode = z.int().min(0).max(PROCESS_EXIT_CODE_MAX).nullable();
+// Contract Δ5. Each part comes from a fresh read (spec FR-018). `nested`: the new submodule has submodules (spec FR-017).
+export const SubmoduleAddRun = z
+  .strictObject({
+    action: z.literal("submodule-add"),
+    added: z.boolean(),
+    parts: z.strictObject({ storedRepository: z.boolean(), folder: z.boolean(), modulesSection: z.boolean(), indexEntry: z.boolean(), settingsSection: z.boolean() }).meta({ title: "SubmoduleAddParts" }),
+    nested: z.boolean(),
+    exitCode: ExitCode.optional(),
+    // The user cancelled the run. Only the cancel flag of the operation sets it.
+    canceled: z.literal(true).optional(),
+    outputTail: OutputTail.optional(),
+  })
+  .meta({ title: "SubmoduleAddRun" });
+// Data-model §3 "Result". `command` is the copyable command of a step that is not done. `stale`: a bound fact changed before a later step.
+export const SubmoduleRemoveStep = z
+  .strictObject({ step: z.int().min(1).max(3), state: z.enum(["done", "not-done", "unknown"]), exitCode: ExitCode.optional(), outputTail: OutputTail.optional(), command: Text.nullable().optional() })
+  .meta({ title: "SubmoduleRemoveStep" });
+export const SubmoduleRemoveRun = z
+  .strictObject({ action: z.literal("submodule-remove"), steps: z.array(SubmoduleRemoveStep).min(2).max(3), stale: z.literal(true).optional(), outputTail: OutputTail.optional() })
+  .meta({ title: "SubmoduleRemoveRun" });
+export const SubmoduleSyncRun = z
+  .strictObject({
+    action: z.literal("submodule-sync"),
+    changes: z.array(z.strictObject({ path: Text.min(1), where: z.enum(["settings", "remote"]), remote: Text.min(1).optional(), old: Text.nullable(), new: Text.nullable() }).meta({ title: "SubmoduleSyncChange" })),
+    outputTail: OutputTail.optional(),
+  })
+  .meta({ title: "SubmoduleSyncRun" });
+export const SubmoduleInitRun = z
+  .strictObject({ action: z.literal("submodule-init"), values: z.strictObject({ active: Text.nullable(), url: Text.nullable(), update: Text.nullable() }), outputTail: OutputTail.optional() })
+  .meta({ title: "SubmoduleInitRun" });

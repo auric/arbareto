@@ -219,7 +219,7 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     expect(document.activeElement).toBe(list);
   });
 
-  test("a new commit whose root is too large shows the Tree limit text; the History list keeps the focus (tasks.md T059)", async () => {
+  test("a new commit whose root is too large shows the Tree limit text; the History list keeps the focus (tasks.md T073)", async () => {
     const m = await mount();
     await listed(m);
     await key(fileRow(m.host, "app.ts"), "t");
@@ -235,7 +235,7 @@ describe("the tab strip and T (spec FR-022, FR-024)", () => {
     expect(document.activeElement).toBe(list);
   });
 
-  test("T on a commit whose root is too large moves the focus to the Tree limit row (spec FR-024, tasks.md T059)", async () => {
+  test("T on a commit whose root is too large moves the focus to the Tree limit row (spec FR-024, tasks.md T073)", async () => {
     const m = await mount();
     await listed(m);
     await key(fileRow(m.host, "app.ts"), "t");

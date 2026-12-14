@@ -186,6 +186,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       handoff.current = starts;
       setMenu(null);
     });
+    const stashRow = stash !== null && stash !== undefined;
     // Spec FR-030: the Compare group shows on commit rows only, not on the stash row that the 015 group names. Its items read only, so `blockedReason` does not apply.
     const marked = compare?.marked ?? null;
     const compareItem = (label: string, icon: IconSvgElement, reason: string | null, start: () => void): ActionItem => ({
@@ -198,7 +199,7 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       },
     });
     const compareGroup: ActionGroup[] =
-      compare === undefined || (stash !== null && stash !== undefined)
+      compare === undefined || stashRow
         ? []
         : [
             {
@@ -218,13 +219,14 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       ],
       [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
       [item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
-      ...(bisect === undefined || bisect.fact === null ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
+      // Feature 024 spec FR-011 (tasks.md T092): no Bisect group on a stash row.
+      ...(bisect === undefined || bisect.fact === null || stashRow ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
       ...compareGroup,
       // Feature 026 plan.md D7a: its own group, just before Copy commit ID.
       ...(findInFiles === undefined ? [] : [[{ label: ITEM_FIND, icon: Search01Icon, keys: FIND_IN_FILES_KEYS, onSelect: () => ((handoff.current = true), setMenu(null), findInFiles(m.oid)) }]]),
       [{ label: ITEM_COPY, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(m.oid)) }],
       // Mockup board 09: the stash group follows the 010 items.
-      ...(stash === null || stash === undefined ? [] : [stash]),
+      ...(stashRow ? [stash] : []),
     ];
   }
 

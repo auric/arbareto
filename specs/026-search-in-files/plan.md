@@ -199,8 +199,8 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 - In the text field (editable): Enter starts a search and Escape cancels a running search. Both are ignored during an IME composition (full IME rule, task T036).
 - History commit row menu: "Find in files…" has its own group, just before "Copy commit ID" (approved 2026-12-11).
 - Accepted default (user decision 2026-12-14): the commit menu item "Find in files…" stays available during a merge, a rebase, a cherry-pick, or a revert, and on a detached HEAD. The search only reads (spec.md "Supersedes", 010 FR-012).
-- Orchestrator default (2026-12-14, merge of 013, 014, and 026): in the History file-row menu, "Find in files…" sits directly after "Find file…". T, F, and H stay last in group 2 (014 plan.md D9).
-- Orchestrator default (2026-12-14, same merge): the file-row menu of a stash commit offers no "Find in files…", because it has no "Find file…". The commit row menu and Ctrl+Shift+F still search a stash commit.
+- User decision 2026-12-14 (merge of 013, 014, and 026): in the History file-row menu, "Find in files…" sits directly after "Find file…". T, F, and H stay last in group 2 (014 plan.md D9).
+- User decision 2026-12-14 (same merge): the file-row menu of a stash commit offers no "Find in files…", because it has no "Find file…". The commit row menu and Ctrl+Shift+F still search a stash commit.
 - The buttons show their names only. Each key shows in the tooltip (approved 2026-12-11).
 
 ### D8 UI states and boards (mockup approved 2026-12-11)

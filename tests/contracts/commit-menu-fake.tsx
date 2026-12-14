@@ -5,7 +5,7 @@
 
 import { act } from "react";
 import { fixtureId } from "./bridge-contract";
-import { createWorld, itemLabel, press, settle, succeeded, text, type World } from "./sync-fake";
+import { createWorld, itemLabel, oid, press, settle, succeeded, text, type World } from "./sync-fake";
 
 /** Three commits with distinct short IDs. Row 0 is the checkout on `main`. */
 export const A = "a1b2c3d4e5f6".padEnd(40, "1");
@@ -67,3 +67,42 @@ export const resetPlan = (fields: Record<string, unknown> = {}) => ({ target: B,
 // Feature 017 research.md D-2: a Cherry-pick plan names `commits`, and a Revert plan keeps its one `commit`.
 export const pickPlan = (fields: Record<string, unknown> = {}, action: "cherry-pick" | "revert-commit" = "cherry-pick") => ({ ...(action === "cherry-pick" ? { commits: [B] } : { commit: B }), parents: [{ oid: C, subject: "Commit 2" }], mainline: null, branch: "refs/heads/main", ...fields });
 export const tagPlan = (fields: Record<string, unknown> = {}) => ({ name: null, target: B, annotated: false, signs: { light: false, annotated: false }, ...fields });
+
+/** `world` with a History row W0 that carries the `stash` label and is stash@{0} (feature 015 `historyGroup`). */
+export function stashRowWorld(W0: string, world: World): World {
+  const rows = [
+    { oid: W0, parents: [A], labels: [{ kind: "stash", name: "stash", invalidUtf8: false }] },
+    { oid: A, parents: [B], labels: [{ kind: "branch", name: "main", invalidUtf8: false }] },
+    { oid: B, parents: [C], labels: [] },
+    { oid: C, parents: [], labels: [] },
+  ];
+  world.oids = rows.map((r) => r.oid);
+  const person = { name: "A", email: "a@example.invalid" };
+  world.answers.readHistoryRows = (args) => {
+    const payload = args[1] as { at: Record<string, unknown>; count: number; text: string };
+    const at = payload.at;
+    const first = "row" in at ? (at.row as number) : "oid" in at ? world.oids.indexOf(at.oid as string) : rows.length - 1;
+    const counts = { rowCount: rows.length, lanes: 1, complete: true, bytes: 1024 };
+    const found = first < 0 || first >= rows.length ? [] : rows.slice(first, first + payload.count);
+    if (found.length === 0) return succeeded({ target: "none", ...counts });
+    return succeeded({
+      target: "found",
+      cut: false,
+      ...counts,
+      rows: found.map((r, k) => ({
+        index: first + k,
+        oid: r.oid,
+        parents: r.parents,
+        cell: { node: 0, color: 0, merge: false, limited: false, segments: [], marks: r.parents.length === 0 ? ["root"] : [] },
+        labels: r.labels,
+        checkout: r.oid === A,
+        ...(payload.text === "none" ? {} : { subject: `Commit ${first + k}`, author: person, date: 1_700_000_000, encoding: null, invalidUtf8: false }),
+        ...(payload.text === "details" ? { body: "", bodyCut: false, committer: person, committerDate: 1_700_000_000, children: [] } : {}),
+      })),
+    });
+  };
+  world.answers.loadHistory = () => succeeded({ rows: rows.length, complete: true });
+  const entry = { oid: W0, position: 0, selector: "stash@{0}", message: "On main: sample", invalidUtf8: false, time: 1_700_000_000, parents: [A, oid(0x61)], author: person };
+  world.answers.readStashes = () => succeeded({ entries: [entry], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
+  return world;
+}

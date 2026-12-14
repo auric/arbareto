@@ -50,8 +50,8 @@ The user approved the T004 mockup (local scratch mockup, boards S1 to S8) as rec
 ### Session 2026-12-14
 
 - Q: Which meaning does F3 have while the search view shows and the focus is in a History pane? → A (user): The pane key wins. In Changed files and the History diff, F3 opens the 013 difftool. F3 and Shift+F3 move between matches in the text field and in the results list. The File tree has no F3 key of its own, so F3 there is the global match step: it steps the search matches while the search view shows, else the History match. The code already acts this way (FR-018, plan.md D7a). Correction 2026-12-14 (code fact check): the File tree rows and `tree-content` are not in `FILE_TOOL_SCOPE` (`src/frontend/keyboard/shortcuts.ts`), and the `TreeBrowser.tsx` key handler maps no F3.
-- Orchestrator default (merge of 013, 014, and 026): in the History file-row menu, "Find in files…" sits directly after "Find file…". T, F, and H stay last in group 2 (014 plan.md D9) (FR-002).
-- Orchestrator default (same merge): the file-row menu of a stash commit offers no "Find in files…", because it has no "Find file…". The commit row menu and Ctrl+Shift+F still search a stash commit (FR-002).
+- User decision 2026-12-14 (merge of 013, 014, and 026): in the History file-row menu, "Find in files…" sits directly after "Find file…". T, F, and H stay last in group 2 (014 plan.md D9) (FR-002).
+- User decision 2026-12-14 (same merge): the file-row menu of a stash commit offers no "Find in files…", because it has no "Find file…". The commit row menu and Ctrl+Shift+F still search a stash commit (FR-002).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -212,7 +212,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 **Start and scope**
 
 - **FR-001**: Ctrl+Shift+F MUST open the search view while one of these non-editable History focus scopes has focus: the History list, the History file list, the File tree, the History diff body, or the search results list. In the results list, it MUST move the focus to the text field. It MUST NOT act during an IME composition or in an editable field.
-- **FR-002**: The History file-list row menu MUST offer "Find in files…" (Ctrl+Shift+F) in the slot that 013 reserved in its group 2. The History commit row menu MUST also offer "Find in files…". Note 2026-12-11 (late batch): in the commit row menu, the item has its own group just before "Copy commit ID" (Clarifications). Note 2026-12-14 (orchestrator defaults): in the file-list row menu, the item sits directly after "Find file…", and T, F, and H stay last in group 2. The file-list row menu of a stash commit has no "Find file…" and no "Find in files…". The commit row menu and Ctrl+Shift+F still search a stash commit.
+- **FR-002**: The History file-list row menu MUST offer "Find in files…" (Ctrl+Shift+F) in the slot that 013 reserved in its group 2. The History commit row menu MUST also offer "Find in files…". Note 2026-12-11 (late batch): in the commit row menu, the item has its own group just before "Copy commit ID" (Clarifications). Note 2026-12-14 (user decisions): in the file-list row menu, the item sits directly after "Find file…", and T, F, and H stay last in group 2. The file-list row menu of a stash commit has no "Find file…" and no "Find in files…". The commit row menu and Ctrl+Shift+F still search a stash commit.
 - **FR-003**: The first scope MUST be the selected commit. With the Working directory row or the Index row selected, it MUST be the working tree. A scope picker MUST offer "Working tree" and "Commit <short ID>" for the selected History commit. Note 2026-12-11 (late batch): when the History selection moved, the picker also keeps the current scope as a third option (Clarifications).
 
 **Git command**

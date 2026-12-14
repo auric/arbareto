@@ -7,7 +7,7 @@ import { BisectState, type ChangeEntry, type WorkspaceSnapshot } from "../../src
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { describedBy, statusBar } from "./commit-fake";
-import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick } from "./commit-menu-fake";
+import { A, B, C, groups, historyList, keyMenu, menu, menuWorld, option, popover, radio, refused, reviewed, reviews, rightClick, stashRowWorld } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, menuItem, mountWorkbench, press, snapshot, succeeded, text, unmountAll, type World } from "./sync-fake";
 
@@ -35,6 +35,8 @@ const MARK_GOOD = "Mark as good";
 const SKIP = "Skip this commit";
 const STOP = "Stop bisect…";
 const COPY = "Copy commit ID";
+// Feature 024 tasks.md T092: a stash row keeps this item.
+const TAG = "Create tag here…";
 // Feature 026 spec FR-002: its own group, just before Copy commit ID.
 const FIND = "Find in files…";
 // Feature 016 spec FR-030: the Compare group follows the Bisect group. No mark is set, so the second item has no short ID.
@@ -118,6 +120,19 @@ describe("the Bisect group (spec FR-010, FR-011, plan.md D7)", () => {
     await mountWorkbench(workbench, bisectWorld("active", state()));
     await rightClick(option(B));
     for (const label of [START_BAD, START_GOOD]) expect(groups().flat()).not.toContain(label);
+  });
+
+  test("a stash row shows no Bisect group and keeps Create tag here…; a commit row keeps the Bisect group (spec FR-011, tasks.md T092)", async () => {
+    const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
+    await mountWorkbench(workbench, stashRowWorld(W0, bisectWorld("none", null)));
+    await keyMenu(W0);
+    expect([...(menu()?.querySelectorAll('[data-slot="dropdown-menu-label"]') ?? [])].map(text)).toContain("stash@{0}");
+    expect(groups().flat()).toContain(TAG);
+    for (const label of [START_BAD, START_GOOD]) expect(groups().flat()).not.toContain(label);
+    await press(document.activeElement!, "Escape");
+    expect(menu()).toBeNull();
+    await rightClick(option(B));
+    expect(groups()).toContainEqual([START_BAD, START_GOOD]);
   });
 });
 

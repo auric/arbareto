@@ -105,6 +105,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let focusTaken = 0;
   // The path of the pending or failed `readTree {viewId, oid}`. The selection is void then. A loaded tree and `reset` clear it.
   let loadingPath: Uint8Array | null = null;
+  // Spec FR-025 (tasks.md T074): the path the user chose last, by T or by a tree selection. It stays the reveal target after an `absent` reveal. A closed File tree tab, a "Reveal limit" result, and `reset` end it.
+  let tPath: Uint8Array | null = null;
   // Each `readTree {viewId, oid}` gets a new number. Only the newest one is current (plan.md D5).
   let loadSeq = 0;
   let loadOperation: string | null = null;
@@ -113,8 +115,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   let reloadedTree = false;
   const cancel = (operationId: string | null) => void (operationId === null ? undefined : bridge.cancel({ operationId }));
 
-  /** The path of the current selection, as bytes, or null. While a load is pending or after it failed, the path that load reveals. */
-  const currentPath = () => state.selection?.pathBytes ?? loadingPath;
+  /** The path of the current selection, as bytes. While a load is pending or after it failed, the path that load reveals. Else the path of the last T request, or null. */
+  const currentPath = () => state.selection?.pathBytes ?? loadingPath ?? tPath;
 
   /**
    * Plan.md D5: a new `readTree {viewId, oid}`. `path` undefined reveals the current path. Null reveals nothing.
@@ -123,6 +125,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
   async function open(viewId: string, oid: string, path: Uint8Array | null = currentPath(), { reloaded = false, focus = false }: { reloaded?: boolean; focus?: boolean } = {}) {
     const mine = ++loadSeq;
     loadingPath = path;
+    if (focus) tPath = path;
     reloadedTree = reloaded;
     cancel(loadOperation);
     loadOperation = null;
@@ -149,6 +152,8 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     const result = response.result;
     if (response.code === "OUTPUT_LIMIT" && (result as { reason?: unknown } | undefined)?.reason === "FILE_TREE_REVEAL_DEPTH") {
       // Plan.md D5: the root without a `reveal`, then the "Reveal limit" text. The chain ends there.
+      // The limit depends on the path depth only, so no later commit can reveal this path.
+      tPath = null;
       await open(viewId, oid, null, { focus, reloaded });
       if (loadSeq === mine + 1 && state.status === "loaded" && reveal !== null) set({ notice: { kind: "revealLimit", path: reveal } });
       return;
@@ -302,8 +307,15 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
     },
     open,
     toggle,
-    select: (key: string) => choose(key),
-    setTab: (tab: CommitTreeState["tab"]) => set({ tab }),
+    /** A user selection of a tree entry. Its path becomes the reveal target (tasks.md T074). */
+    select(key: string) {
+      choose(key);
+      if (state.selection?.key === key) tPath = state.selection.pathBytes;
+    },
+    setTab(tab: CommitTreeState["tab"]) {
+      if (tab !== "tree") tPath = null;
+      set({ tab });
+    },
     /** True once for each `focus.seq`. The caller then moves the focus. */
     takeFocus(seq: number) {
       if (seq <= focusTaken) return false;
@@ -317,7 +329,7 @@ export function createCommitTree(bridge: TreeBridge, target: () => { repositoryI
       cancel(loadOperation);
       cancel(fileOperation);
       loadOperation = fileOperation = null;
-      loadingPath = null;
+      loadingPath = tPath = null;
       reloadedTree = false;
       set(INITIAL);
     },

@@ -8,7 +8,7 @@ import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { fixtureId } from "./bridge-contract";
 import { describedBy } from "./commit-fake";
-import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short } from "./commit-menu-fake";
+import { A, B, C, groups, keyMenu, menu, menuWorld, option, rightClick, selectRow, short, stashRowWorld } from "./commit-menu-fake";
 import { stubLayout } from "./history-fake";
 import { answer, button, buttons, click, createWorld, expectChromiumFocus, hoverTooltip, itemLabel, menuItem, mountWorkbench, oid, press, settle, succeeded, text, unmountAll, type Call, type World } from "./sync-fake";
 
@@ -182,7 +182,7 @@ describe("the Compare group of the commit menu (FR-030)", () => {
 
   test("a stash row shows no Compare group (control mutation of T029)", async () => {
     const W0 = "e0e0e0e0e0e0".padEnd(40, "5");
-    const world = stashRowWorld(W0);
+    const world = stashRowWorld(W0, menuWorld());
     await mountWorkbench(workbench, world);
     await keyMenu(W0);
     expect(groups().flat()).not.toContain(MARK);
@@ -190,46 +190,6 @@ describe("the Compare group of the commit menu (FR-030)", () => {
     expect(groupLabels()).not.toContain(CMP_GROUP);
   });
 });
-
-/** The menu world with a History row W0 that carries the `stash` label and is stash@{0} (feature 015 `historyGroup`). */
-function stashRowWorld(W0: string): World {
-  const world = menuWorld();
-  const rows = [
-    { oid: W0, parents: [A], labels: [{ kind: "stash", name: "stash", invalidUtf8: false }] },
-    { oid: A, parents: [B], labels: [{ kind: "branch", name: "main", invalidUtf8: false }] },
-    { oid: B, parents: [C], labels: [] },
-    { oid: C, parents: [], labels: [] },
-  ];
-  world.oids = rows.map((r) => r.oid);
-  const person = { name: "A", email: "a@example.invalid" };
-  world.answers.readHistoryRows = (args) => {
-    const payload = args[1] as { at: Record<string, unknown>; count: number; text: string };
-    const at = payload.at;
-    const first = "row" in at ? (at.row as number) : "oid" in at ? world.oids.indexOf(at.oid as string) : rows.length - 1;
-    const counts = { rowCount: rows.length, lanes: 1, complete: true, bytes: 1024 };
-    const found = first < 0 || first >= rows.length ? [] : rows.slice(first, first + payload.count);
-    if (found.length === 0) return succeeded({ target: "none", ...counts });
-    return succeeded({
-      target: "found",
-      cut: false,
-      ...counts,
-      rows: found.map((r, k) => ({
-        index: first + k,
-        oid: r.oid,
-        parents: r.parents,
-        cell: { node: 0, color: 0, merge: false, limited: false, segments: [], marks: r.parents.length === 0 ? ["root"] : [] },
-        labels: r.labels,
-        checkout: r.oid === A,
-        ...(payload.text === "none" ? {} : { subject: `Commit ${first + k}`, author: person, date: 1_700_000_000, encoding: null, invalidUtf8: false }),
-        ...(payload.text === "details" ? { body: "", bodyCut: false, committer: person, committerDate: 1_700_000_000, children: [] } : {}),
-      })),
-    });
-  };
-  world.answers.loadHistory = () => succeeded({ rows: rows.length, complete: true });
-  const entry = { oid: W0, position: 0, selector: "stash@{0}", message: "On main: sample", invalidUtf8: false, time: 1_700_000_000, parents: [A, oid(0x61)], author: person };
-  world.answers.readStashes = () => succeeded({ entries: [entry], complete: true, views: { working: fixtureId(0x1501), staged: fixtureId(0x1502), untracked: fixtureId(0x1503) } });
-  return world;
-}
 
 // ---- Two commits (FR-033, FR-034, FR-036, FR-037; mockup board M7) ----
 

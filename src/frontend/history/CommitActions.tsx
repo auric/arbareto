@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { Alert02Icon, ArrowTurnBackwardIcon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, NextIcon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo03Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowTurnBackwardIcon, CherryIcon, Copy01Icon, GitBranchIcon, GitCommitIcon, NextIcon, Search01Icon, StopCircleIcon, Tag01Icon, ThumbsDownIcon, ThumbsUpIcon, Undo03Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { BisectState, WorkspaceSnapshot } from "../../contracts/envelope";
@@ -17,13 +17,13 @@ import { Button } from "../components/ui/button";
 import { DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { AlertConfirm } from "../changes/RevertConfirm";
 import { TEXTS } from "../integrate/texts";
-import { KEYS } from "../keyboard/shortcuts";
+import { FIND_IN_FILES_KEYS, KEYS } from "../keyboard/shortcuts";
 import { isObject } from "../lib/utils";
 import { shortRef } from "../refs/ReferencesSidebar";
 import type { Workbench } from "../state/workbench";
 import { trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
-import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
+import { AT_COMMIT, CLOSE_NAMES, EXPIRED, ITEM_BRANCH, ITEM_CHECKOUT, ITEM_COPY, ITEM_FIND, ITEM_PICK, ITEM_RESET, ITEM_REVERT, ITEM_TAG, MENU_NAME, PICK, RESET, REVIEW_PENDING, RUNNING, TAG, TAG_REASON } from "./commit-texts";
 import { BUTTON, ITEM_BAD, ITEM_GOOD, ITEM_SKIP, ITEM_START_BAD, ITEM_START_GOOD, ITEM_STOP, OUTCOME, operationReason, REASON, RUN, START, STOP } from "./bisect-texts";
 import { branchName } from "./HistoryView";
 
@@ -82,6 +82,8 @@ export type CommitActionsOptions = {
   /** Feature 024: the Bisect group shows only with these facts. */
   bisect?: BisectFacts;
   askTrust?: AskTrust;
+  /** Feature 026 spec FR-002: "Find in files…" opens the search view for the commit. */
+  findInFiles?(oid: string): void;
 };
 
 const reviewedOf = (response: BridgeResponse) => (response.state === "succeeded" && isObject(response.result) && isObject(response.result.plan) ? { plan: response.result.plan, token: typeof response.result.workbenchToken === "string" ? response.result.workbenchToken : null } : null);
@@ -95,7 +97,7 @@ const MARK_ITEM = { bad: ITEM_BAD, good: ITEM_GOOD, skip: ITEM_SKIP } as const;
 const MARK_ICON = { bad: ThumbsDownIcon, good: ThumbsUpIcon, skip: NextIcon } as const;
 
 /** The menu, the popovers, and the Hard dialog of a History commit row. */
-export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust }: CommitActionsOptions) {
+export function useCommitActions({ bridge, target, repositoryId, head, blockedReason, blockedRunning, onOperation, onNotice, workbench, branches, stashGroup, bisect, askTrust, findInFiles }: CommitActionsOptions) {
   const [menu, setMenu] = useState<{ oid: string; anchor: Element; byKey: boolean; merge: boolean; pointerX: number | null } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // Each review takes a number. A response of an older review or of a closed popover changes nothing.
@@ -190,6 +192,8 @@ export function useCommitActions({ bridge, target, repositoryId, head, blockedRe
       [item(ITEM_PICK, CherryIcon, r.pick, () => startPick("cherry-pick", m.oid, m.anchor, m.merge)), item(ITEM_REVERT, Undo03Icon, r.revert, () => startPick("revert-commit", m.oid, m.anchor, m.merge))],
       [item(ITEM_RESET(head?.state === "detached" ? null : current), ArrowTurnBackwardIcon, r.reset, () => startReset(m.oid, m.anchor))],
       ...(bisect === undefined || bisect.fact === null ? [] : [bisectGroup(m, item, { ...bisect, fact: bisect.fact })]),
+      // Feature 026 plan.md D7a: its own group, just before Copy commit ID.
+      ...(findInFiles === undefined ? [] : [[{ label: ITEM_FIND, icon: Search01Icon, keys: FIND_IN_FILES_KEYS, onSelect: () => ((handoff.current = true), setMenu(null), findInFiles(m.oid)) }]]),
       [{ label: ITEM_COPY, icon: Copy01Icon, onSelect: () => (setMenu(null), copy(m.oid)) }],
       // Mockup board 09: the stash group follows the 010 items.
       ...(stash === null || stash === undefined ? [] : [stash]),

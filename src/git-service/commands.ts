@@ -932,3 +932,23 @@ export function submoduleSettingsRemoveArgs(name: string): string[] {
 export function submoduleGitmodulesFileArgs(location: SubmoduleLocation): string[] {
   return submoduleRead(location, "config", "--file", ".gitmodules", "--null", "--list");
 }
+
+// Feature 026 plan.md D1 and research R2. Each fixed flag overrides a configuration key: `color.grep`, `submodule.recurse`, a textconv, `grep.fullName`, `grep.lineNumber`, `grep.column`, and `grep.patternType`.
+// `-e` keeps a text that starts with `-`. A commit scope names its full OID, never a ref name.
+export interface GrepOptions {
+  oid: string | null;
+  mode: "fixed" | "regex";
+  matchCase: boolean;
+  includeUntracked: boolean;
+  // One `-e` item per pattern. Git joins several patterns with "or".
+  patterns: readonly string[];
+}
+export function grepArgs(o: GrepOptions): string[] {
+  const scope = o.oid !== null ? [o.oid] : o.includeUntracked ? ["--untracked"] : [];
+  return read("grep", "--no-color", "--no-recurse-submodules", "--no-textconv", "--full-name", "-I", "-n", "--column", "-z", ...(o.matchCase ? [] : ["-i"]), o.mode === "fixed" ? "-F" : "-P", ...o.patterns.flatMap((p) => ["-e", p]), ...scope, "--");
+}
+
+// Contract Δ3 "Grep probe": one run in the probe repository. `--git-dir` follows NO_LAZY_FETCH, the first item of each read.
+export function grepProbeArgs(dir: string, oid: string, mode: "fixed" | "regex", patterns: readonly string[]): string[] {
+  return [NO_LAZY_FETCH, `--git-dir=${pathItem(dir)}`, ...grepArgs({ oid, mode, matchCase: false, includeUntracked: false, patterns }).slice(1)];
+}

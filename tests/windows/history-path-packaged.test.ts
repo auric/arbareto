@@ -34,7 +34,7 @@ const SCALES = [150, 225] as const;
 const OPEN_FOLDER = "Open folder… (Ctrl+O)";
 const SHOW_ALL_FILES = "Show all files";
 const FILTER_LABEL = "Filter commit messages";
-// Plan.md D9 "Menu items": T, F, and H close the 013 group 2, after "Find file…".
+// Plan.md D9 "Menu items": T, F, and H close the 013 group 2, after "Find file…". Feature 026 spec FR-002 puts "Find in files…" between them.
 const GROUP_2_END = [
   { label: "Find file…", keys: "Control+F" },
   { label: "Show in File tree", keys: "T" },
@@ -351,7 +351,7 @@ describe.skipIf(process.platform !== "win32")("T039 packaged History path filter
         const check = async (how: string) => {
           const groups = await until<{ label: string | null; keys: string | null }[][]>(s.c, `the row menu by ${how}`, GROUPS, (v) => v.length > 0);
           console.log(`MENU ${TASK}: ${how} ${js(groups)}`);
-          expect({ how, end: groups[1]?.slice(-4) }).toEqual({ how, end: GROUP_2_END });
+          expect({ how, end: groups[1]?.slice(-5) }).toEqual({ how, end: [GROUP_2_END[0], { label: "Find in files…", keys: "Control+Shift+F" }, ...GROUP_2_END.slice(1)] });
           await press(s.c, "Escape");
           await until<boolean>(s.c, `the closed menu and the focus on the row after ${how}`, `${nothingOpen} && document.activeElement === (${row})`, (v) => v);
         };

@@ -756,6 +756,32 @@ const ReadBisect = op("readBisect", snapshot, empty());
 const ReadRebaseRange = op("readRebaseRange", snapshot, z.strictObject({ base: ObjectId }));
 // Feature 022 contract Δ3 `listRemotes`: the snapshot target and an empty payload.
 const ListRemotes = op("listRemotes", snapshot, empty());
+// Feature 026 data-model §1. The service refuses the text with UNSUPPORTED_FILTER_TEXT, as 002 does, so the schema takes any nonempty string.
+const SearchScope = z
+  .discriminatedUnion("kind", [z.strictObject({ kind: z.literal("commit"), viewId: Identifier, oid: ObjectId }).meta({ title: "SearchCommitScope" }), z.strictObject({ kind: z.literal("workingTree") }).meta({ title: "SearchWorkingTreeScope" })])
+  .meta({ title: "SearchScope" });
+const SearchFiles = op(
+  "searchFiles",
+  snapshot,
+  z.union([
+    z.strictObject({ probeOnly: z.literal(true) }).meta({ title: "SearchFilesProbe" }),
+    z
+      .strictObject({ scope: SearchScope, text: z.string().min(1), mode: z.enum(["fixed", "regex"]), matchCase: z.boolean(), includeUntracked: z.boolean() })
+      .refine((p) => !p.includeUntracked || p.scope?.kind === "workingTree")
+      .meta({ title: "SearchFilesRun" }),
+  ]),
+);
+// Data-model §6: `expectedLineBytes` holds the kept line bytes of the match.
+const ReadWorkingFile = op(
+  "readWorkingFile",
+  snapshot,
+  z.strictObject({
+    pathBytes: z.base64().min(1),
+    line: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
+    expectedLineBytes: z.base64().refine((data) => decodedBytes(data) <= limits.SEARCH_LINE_BYTES),
+    shortened: z.boolean(),
+  }),
+);
 
 // ---- Feature 027 operations (contract Δ1 and Δ2, data-model §1) ----
 
@@ -909,6 +935,8 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   // Feature 019 contract Δ3 and Δ5.
   ResolveRevision,
   FindHistoryRow,
+  SearchFiles,
+  ReadWorkingFile,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -1039,6 +1067,9 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   // Feature 019 contract Δ3 and Δ5.
   ResolveRevision,
   FindHistoryRow,
+  // Feature 026 contract Δ1, Δ2.
+  SearchFiles,
+  ReadWorkingFile,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -3458,6 +3489,61 @@ export const TreeFile = z
   .meta({ title: "TreeFile" });
 export const ReadTreeFileResult = z.union([TreeFile, InspectionObjectMissing]).meta({ title: "ReadTreeFileResult" });
 export type TreeFile = z.infer<typeof TreeFile>;
+
+// ---- Feature 026 results (data-model §2, §3, §5, §6) ----
+
+// `column` is Git's 1-based byte offset of the first match. `lineBytes` holds at most SEARCH_LINE_BYTES; `shortened` marks a cut.
+const SearchMatch = z
+  .strictObject({ line: z.int().min(1), column: z.int().min(1), lineBytes: z.base64().refine((data) => decodedBytes(data) <= limits.SEARCH_LINE_BYTES), shortened: z.boolean() })
+  .meta({ title: "SearchMatch" });
+// `pathText` is null when the path bytes are no valid UTF-8.
+const SearchGroup = z.strictObject({ pathBytes: PathBytes, pathText: z.string().nullable(), matches: z.array(SearchMatch).min(1) }).meta({ title: "SearchGroup" });
+const SearchState = z
+  .union([
+    z.strictObject({ kind: z.literal("complete") }).meta({ title: "SearchComplete" }),
+    z.strictObject({ kind: z.literal("limited"), reason: z.enum(["SEARCH_MATCHES", "SEARCH_OUTPUT_BYTES", "SEARCH_RESULT_BYTES"]) }).meta({ title: "SearchLimited" }),
+    z.strictObject({ kind: z.literal("noMatches") }).meta({ title: "SearchNoMatches" }),
+  ])
+  .meta({ title: "SearchState" });
+const StderrText = z.string().max(limits.SEARCH_STDERR_BYTES).nullable();
+export const SearchResult = z
+  .strictObject({
+    searchId: Identifier,
+    scope: SearchScope,
+    groups: z.array(SearchGroup).max(limits.SEARCH_MATCHES),
+    matchCount: Count.max(limits.SEARCH_MATCHES),
+    fileCount: Count.max(limits.SEARCH_MATCHES),
+    state: SearchState,
+    stderrText: StderrText,
+  })
+  .refine((r) => Array.isArray(r.groups) && r.groups.length === r.fileCount && r.groups.reduce((n, g) => n + (g?.matches?.length ?? 0), 0) === r.matchCount && (r.state?.kind === "noMatches") === (r.matchCount === 0))
+  .meta({ title: "SearchResult" });
+export const GrepProbeResult = z.strictObject({ installationId: Identifier, fixed: z.enum(["pass", "fail"]), regex: z.enum(["pass", "fail"]) }).meta({ title: "GrepProbeResult" });
+// A failed search: GIT_FAILED carries Git's stderr as plain text. A refusal carries its reason. `regex`: the grep probe regex case failed (data-model §5).
+const SearchFailed = z.strictObject({ stderrText: StderrText }).meta({ title: "SearchFailed" });
+const SearchRefused = z.strictObject({ reason: z.enum(["line-break", "nul", "quote-end", "length", ...SEARCH_UNSUPPORTED_REASONS, "regex"]) }).meta({ title: "SearchRefused" });
+export const SearchFilesResult = z.union([SearchResult, GrepProbeResult, SearchFailed, SearchRefused]).meta({ title: "SearchFilesResult" });
+export type SearchResult = z.infer<typeof SearchResult>;
+export type GrepProbeResult = z.infer<typeof GrepProbeResult>;
+
+// Data-model §6: `content` holds the file bytes. A state other than `text` has no content. `lineState` compares the match line.
+export const WorkingFile = z
+  .strictObject({
+    pathBytes: PathBytes,
+    state: z.enum(["text", "tooLarge", "tooManyLines", "link", "missing"]),
+    content: z
+      .base64()
+      .refine((data) => decodedBytes(data) <= limits.BLAME_FILE_BYTES)
+      .optional(),
+    lines: Count.max(limits.BLAME_FILE_LINES).optional(),
+    lineState: z.enum(["same", "changed", "beyond"]).optional(),
+  })
+  .refine((f) => (f.state === "text") === (f.content !== undefined) && (f.content !== undefined) === (f.lines !== undefined) && (f.content !== undefined) === (f.lineState !== undefined))
+  .meta({ title: "WorkingFile" });
+// WORKTREE_CHANGING after the read: the read bytes differ from the file facts in size or in SHA-256 digest.
+const WorkingFileChanged = z.strictObject({ reason: z.enum(["size", "digest"]) }).meta({ title: "WorkingFileChanged" });
+export const ReadWorkingFileResult = z.union([WorkingFile, WorkingFileChanged]).meta({ title: "ReadWorkingFileResult" });
+export type WorkingFile = z.infer<typeof WorkingFile>;
 
 // Contract Δ3 `openSubmodule`: the 001 `chooseRepository` result, or the SUBMODULE_UNAVAILABLE reason.
 export const OpenSubmoduleResult = z

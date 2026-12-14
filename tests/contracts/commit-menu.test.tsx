@@ -39,10 +39,12 @@ const ITEMS = [
   ["Reset current branch (main) to here…"],
   // Feature 024 spec FR-010: the Bisect group of the fact `none`. Its reasons are tested in bisect-menu.test.tsx.
   ["Start bisect: mark as bad…", "Start bisect: mark as good…"],
+  // Feature 026 spec FR-002: its own group, just before Copy commit ID.
+  ["Find in files…"],
   ["Copy commit ID"],
 ];
 const BISECT = ITEMS[3]!;
-const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID" && !BISECT.includes(label));
+const ACTIONS = ITEMS.flat().filter((label) => label !== "Copy commit ID" && label !== "Find in files…" && !BISECT.includes(label));
 const RUNNING = "A Git operation is running. Its progress and Cancel are in the status bar.";
 const UNKNOWN = "State unknown. Select Refresh (F5) first.";
 const OPERATION = "A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band.";
@@ -226,7 +228,7 @@ describe("availability (FR-014, plan D1)", () => {
     test(`${operationState} blocks all but Copy with the operation reason`, async () => {
       await mountWorkbench(workbench, menuWorld({ operationState, ...(operationState === "rebasing" ? { head: { state: "detached", oid: A } } : {}) }));
       await keyMenu(B);
-      for (const label of groups().flat().filter((l) => l !== "Copy commit ID" && !BISECT.includes(l))) expect(describedBy(menuItem(label))).toBe(OPERATION);
+      for (const label of groups().flat().filter((l) => l !== "Copy commit ID" && l !== "Find in files…" && !BISECT.includes(l))) expect(describedBy(menuItem(label))).toBe(OPERATION);
       expect(describedBy(menuItem("Copy commit ID"))).toBe("");
     });
   }
@@ -253,6 +255,7 @@ describe("availability (FR-014, plan D1)", () => {
       "Start bisect: mark as bad…": null,
       "Start bisect: mark as good…": null,
       "Copy commit ID": null,
+      "Find in files…": null,
     });
   });
 

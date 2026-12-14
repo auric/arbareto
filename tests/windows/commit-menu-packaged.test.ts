@@ -51,7 +51,9 @@ const ITEM_COPY = "Copy commit ID";
 // Feature 024 plan.md D11: with no bisect running, the Bisect group shows the two start items.
 const ITEM_START_BAD = "Start bisect: mark as bad…";
 const ITEM_START_GOOD = "Start bisect: mark as good…";
-const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_COPY]];
+// Feature 026 spec FR-002: its own group, just before Copy commit ID.
+const ITEM_FIND = "Find in files…";
+const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_FIND], [ITEM_COPY]];
 const CHECKOUT_TITLE = (oid: string) => `Check out commit ${short(oid)}?`;
 const CHECKOUT_BUTTON = "Check out";
 const CHECKOUT_DONE = (oid: string) => `Checked out ${short(oid)}. HEAD is detached.`;

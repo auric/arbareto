@@ -94,6 +94,8 @@
     "allow-set-background-fetch",
     "allow-resolve-revision",
     "allow-find-history-row",
+    "allow-search-files",
+    "allow-read-working-file",
     "core:event:allow-listen"
   ]
 }

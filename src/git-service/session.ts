@@ -6,7 +6,7 @@ import { validateRequest, type ChangeEntry, type Response, type ServiceRequest }
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
 import { revisionTextRefusal } from "../contracts/filter-text";
-import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
+import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, FILTER_TEXT_BYTES, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
 import { isIdentifier } from "../contracts/operations";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
@@ -19,6 +19,9 @@ import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
 import { createCommitChanges } from "./commit-changes";
 import { createCommitTrees } from "./commit-tree";
+import { createFileSearch } from "./file-search";
+import { readWorkingFile as readWorkingFile_, workingNames } from "./working-file";
+import { filterText } from "../contracts/filter-text";
 import { createCloner, type RouteTarget } from "./clone";
 import { createCommitter } from "./commit";
 import { createDictionaries, type DictionaryFetch, type DictionaryTimer } from "./dictionaries";
@@ -302,6 +305,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const blames = createBlameReader({ runner, trust });
   // Feature 014 contract Δ8: a view release drops the retained tree of that view.
   const trees = createCommitTrees({ runner, trust });
+  const fileSearch = createFileSearch({ runner, trust });
   const views = createHistoryViews({
     runner,
     trust,
@@ -607,7 +611,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readSubmoduleWork"
         | "readTree"
         | "readTreeFile"
-        | "resolveRevision";
+        | "resolveRevision"
+        | "searchFiles"
+        | "readWorkingFile";
       repositoryId: string;
     },
     run: (target: { operationId: string; signal: AbortSignal }) => Promise<ReadResult>,
@@ -1443,6 +1449,45 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     scheduleRead(request, run, inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readTree");
   };
 
+  // Feature 026 contract Δ1 `searchFiles`. Step 1 decides at acceptance, so a refusal starts no Git process (spec SC-003).
+  // A new search of the repository cancels the unfinished one (plan.md "Scale/Scope": one search at a time).
+  const searchFiles: Handler<"searchFiles"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("searchFiles", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    const payload = request.payload;
+    const failed: ReadResult = { result: "failed", code: "GIT_FAILED" };
+    if ("probeOnly" in payload) return scheduleRead(request, (t) => fileSearch.probeOnly({ ...t, workspace, installation }), inspectionReread(workspace), failed);
+    const checked = filterText(payload.text, FILTER_TEXT_BYTES, payload.mode === "fixed");
+    if (checked.kind !== "search") {
+      const { operationId } = registry.start("searchFiles", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "UNSUPPORTED_FILTER_TEXT" }, checked.kind === "refused" ? { reason: checked.reason } : {});
+    }
+    const scope = payload.scope;
+    if (scope.kind === "commit" && views.commitTarget(request.repositoryId, scope.viewId, scope.oid) === null) return reject(request.requestId, "UNKNOWN_TARGET");
+    scheduleRead(request, (t) => fileSearch.search({ ...t, workspace, installation }, payload), inspectionReread(workspace), failed, "searchFiles");
+  };
+
+  // Feature 026 contract Δ2 `readWorkingFile`. The path form decides at acceptance. No Git process runs.
+  const readWorkingFile: Handler<"readWorkingFile"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    if (installationOf(workspace) === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readWorkingFile", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    const p = request.payload;
+    const pathBytes = new Uint8Array(Buffer.from(p.pathBytes, "base64"));
+    const names = workingNames(pathBytes);
+    if (names === null) return reject(request.requestId, "INVALID_REQUEST");
+    const target = { pathBytes, line: p.line, expectedLineBytes: new Uint8Array(Buffer.from(p.expectedLineBytes, "base64")), shortened: p.shortened };
+    scheduleRead(request, (t) => readWorkingFile_({ ...t, workspace, runner }, names, target), inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readWorkingFile");
+  };
+
   // Feature 014 contract Δ3 `readTreeFile`. The retained non-folder entry decides at acceptance. Contract Δ8: no generation check.
   const readTreeFile: Handler<"readTreeFile"> = (request) => {
     const workspace = workspaceOf(request.repositoryId);
@@ -1767,6 +1812,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     listRemotes,
     // Feature 027 contract Δ1.
     setBackgroundTarget,
+    // Feature 026 contract Δ1, Δ2.
+    searchFiles,
+    readWorkingFile,
   };
 
   function receiveHandshake(frame: Fields) {

@@ -413,6 +413,8 @@ export function useBranchActions(options: BranchActionsOptions) {
       forward: null,
       findNext: null,
       findPrevious: null,
+      blameMatch: null,
+      showMatchDiff: null,
     };
   }
 

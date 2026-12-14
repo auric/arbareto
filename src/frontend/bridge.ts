@@ -209,6 +209,10 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     // Feature 019 contract Δ3 and Δ5.
     resolveRevision: <T extends Target<"resolveRevision">>(target: Exact<"resolveRevision", T>, payload: Payload<"resolveRevision">, onProgress?: OnProgress) => call("resolveRevision", target, payload, onProgress),
     findHistoryRow: <T extends Target<"findHistoryRow">>(target: Exact<"findHistoryRow", T>, payload: Payload<"findHistoryRow">, onProgress?: OnProgress) => call("findHistoryRow", target, payload, onProgress),
+    // Feature 026 contract Δ1, Δ2.
+    searchFiles: <T extends Target<"searchFiles">>(target: Exact<"searchFiles", T>, payload: Payload<"searchFiles">, onProgress?: OnProgress) => call("searchFiles", target, payload, onProgress),
+    readWorkingFile: <T extends Target<"readWorkingFile">>(target: Exact<"readWorkingFile", T>, payload: Payload<"readWorkingFile">, onProgress?: OnProgress) =>
+      call("readWorkingFile", target, payload, onProgress),
   };
 }
 

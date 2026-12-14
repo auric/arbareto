@@ -99,6 +99,8 @@ const COMMANDS: &[&str] = &[
     "set_background_fetch",
     "resolve_revision",
     "find_history_row",
+    "search_files",
+    "read_working_file",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

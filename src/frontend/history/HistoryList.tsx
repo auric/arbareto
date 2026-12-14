@@ -106,7 +106,7 @@ function limitText(reason: string): string {
 }
 
 /** Contract Δ9 `UNSUPPORTED_FILTER_TEXT`: the reason names the found character. */
-function refusedText(search: SearchState): string {
+export function refusedText(search: Pick<SearchState, "code" | "reason" | "found" | "remedy" | "field">): string {
   // Feature 014 spec FR-005: the service refusal of a path filter.
   if (search.code === "UNSUPPORTED_FILTER_TEXT" && search.reason === "path") return PATH_NOT_SUPPORTED;
   // Feature 019 contract Δ2 and Δ6 (decision 2026-12-11 for `date-bounds`).

@@ -1,0 +1,286 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "searchId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "scope": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "commit"
+                },
+                "viewId": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                },
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                }
+              },
+              "required": [
+                "kind",
+                "viewId",
+                "oid"
+              ],
+              "additionalProperties": false,
+              "title": "SearchCommitScope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "workingTree"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "title": "SearchWorkingTreeScope"
+            }
+          ],
+          "title": "SearchScope"
+        },
+        "groups": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pathBytes": {
+                "type": "string",
+                "minLength": 1,
+                "format": "base64",
+                "contentEncoding": "base64",
+                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+              },
+              "pathText": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "matches": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "column": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "lineBytes": {
+                      "type": "string",
+                      "format": "base64",
+                      "contentEncoding": "base64",
+                      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                    },
+                    "shortened": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "column",
+                    "lineBytes",
+                    "shortened"
+                  ],
+                  "additionalProperties": false,
+                  "title": "SearchMatch"
+                }
+              }
+            },
+            "required": [
+              "pathBytes",
+              "pathText",
+              "matches"
+            ],
+            "additionalProperties": false,
+            "title": "SearchGroup"
+          }
+        },
+        "matchCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "fileCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "complete"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "title": "SearchComplete"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "limited"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "SEARCH_MATCHES",
+                    "SEARCH_OUTPUT_BYTES",
+                    "SEARCH_RESULT_BYTES"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "title": "SearchLimited"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "noMatches"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "title": "SearchNoMatches"
+            }
+          ],
+          "title": "SearchState"
+        },
+        "stderrText": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "searchId",
+        "scope",
+        "groups",
+        "matchCount",
+        "fileCount",
+        "state",
+        "stderrText"
+      ],
+      "additionalProperties": false,
+      "title": "SearchResult"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "fixed": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        "regex": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        }
+      },
+      "required": [
+        "installationId",
+        "fixed",
+        "regex"
+      ],
+      "additionalProperties": false,
+      "title": "GrepProbeResult"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "stderrText": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "stderrText"
+      ],
+      "additionalProperties": false,
+      "title": "SearchFailed"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "line-break",
+            "nul",
+            "quote-end",
+            "length",
+            "matching",
+            "regex"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "SearchRefused"
+    }
+  ],
+  "title": "SearchFilesResult"
+}

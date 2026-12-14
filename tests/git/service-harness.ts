@@ -22,6 +22,8 @@ import {
   ReadRebaseRangeResult,
   ReadStashesResult,
   ReadBisectResult,
+  ReadWorkingFileResult,
+  SearchFilesResult,
   ReadWorktreesResult,
   RemoveDictionaryResult,
   ReviewCommitResult,
@@ -665,6 +667,9 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   readBisect: ReadBisectResult,
   // Feature 023 contract Δ3 (T014).
   readRebaseRange: ReadRebaseRangeResult,
+  // Feature 026 contract Δ1, Δ2.
+  searchFiles: SearchFilesResult,
+  readWorkingFile: ReadWorkingFileResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {

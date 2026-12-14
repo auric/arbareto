@@ -60,10 +60,10 @@ const searches = (m: Mounted) => m.sent("searchHistory").map((c) => (c.args[1] a
 const ctrlClick = (element: HTMLElement) => clickWith(element, { ctrlKey: true });
 
 describe("the items and their slots (spec FR-031, plan.md D9)", () => {
-  test("T, F, and H close the 013 group 2 after Find file…, with their keys", async () => {
+  test("T, F, and H close the 013 group 2 after Find file… and the 026 Find in files…, with their keys", async () => {
     await mounted();
     await rightClick(row("a.txt"));
-    expect(groups()[1]).toEqual(["Show in Explorer", "Copy path(s)", "Blame", "Find file…", ...ITEMS]);
+    expect(groups()[1]).toEqual(["Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Find in files…", ...ITEMS]);
     expect(ITEMS.map((label) => item(label).getAttribute("aria-keyshortcuts"))).toEqual(["T", "F", "H"]);
     expect(reasons()).toEqual([null, null, null]);
   });
@@ -73,7 +73,7 @@ describe("the items and their slots (spec FR-031, plan.md D9)", () => {
     await clickWith(row("a.txt"));
     await ctrlClick(row("b.txt"));
     await rightClick(row("b.txt"));
-    expect(groups()[1]!.slice(4)).toEqual(["Show in File tree", "Filter 2 files in grid", "File history"]);
+    expect(groups()[1]!.slice(5)).toEqual(["Show in File tree", "Filter 2 files in grid", "File history"]);
   });
 });
 

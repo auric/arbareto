@@ -66,6 +66,8 @@ import {
   ReadWorkspaceResult,
   ReadWorktreesResult,
   ReadBisectResult,
+  ReadWorkingFileResult,
+  SearchFilesResult,
   RecentRepositoriesResult,
   RegistrationResult,
   RemoveDictionaryResult,
@@ -175,6 +177,9 @@ export const EXPORTED = {
   // Feature 018 contract Δ1 and Δ3.
   "read-command-log-result": ReadCommandLogResult,
   "save-text-file-result": SaveTextFileResult,
+  // Feature 026 contract Δ1 and Δ2.
+  "search-files-result": SearchFilesResult,
+  "read-working-file-result": ReadWorkingFileResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,

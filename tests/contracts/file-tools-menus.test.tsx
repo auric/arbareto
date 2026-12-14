@@ -94,8 +94,8 @@ const focusRow = async (name: string) => {
 
 const GROUPS_013 = [
   ["Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…"],
-  // Feature 014 spec FR-031: the Workbench passes the 014 path tools, so T, F, and H close group 2.
-  ["Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Show in File tree", "Filter file in grid", "File history"],
+  // Feature 014 spec FR-031: the Workbench passes the 014 path tools, so T, F, and H close group 2. Feature 026 spec FR-002: Find in files… follows Find file….
+  ["Show in Explorer", "Copy path(s)", "Blame", "Find file…", "Find in files…", "Show in File tree", "Filter file in grid", "File history"],
   ["Rename / move…", "Stop tracking"],
   ["Sort and group by"],
 ];

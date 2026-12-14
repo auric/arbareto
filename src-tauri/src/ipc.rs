@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 90] = [
+pub const OPERATIONS: [&str; 92] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -130,6 +130,9 @@ pub const OPERATIONS: [&str; 90] = [
     // Feature 019 contract Δ3 and Δ5.
     "resolveRevision",
     "findHistoryRow",
+    // Feature 026 contract Δ1, Δ2.
+    "searchFiles",
+    "readWorkingFile",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -1305,6 +1308,24 @@ pub async fn read_tree_file(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "readTreeFile", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn search_files(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "searchFiles", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn read_working_file(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "readWorkingFile", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2704,6 +2725,16 @@ mod tests {
     #[test]
     fn the_allowlist_holds_resolve_revision_and_find_history_row() {
         for operation in ["resolveRevision", "findHistoryRow"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
+    }
+
+    /// Feature 026 contract Δ1, Δ2: `searchFiles` and `readWorkingFile` are in the allowlist, and the shell forwards them to the service.
+    #[test]
+    fn the_allowlist_holds_the_feature_026_reads() {
+        for operation in ["searchFiles", "readWorkingFile"] {
             assert!(OPERATIONS.contains(&operation), "{operation}");
             assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
             assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");

@@ -12,12 +12,13 @@ import { compareStringKeys, treeStringKey } from "../../contracts/tree-order";
 import { LimitedOutput, unknownReadText, useCopy } from "../app/RepositoryStates";
 import { WarningIcon } from "../app/NoticeBand";
 import { ActionMenu, type ActionGroup, type ActionItem } from "../components/action-menu";
+import { ITEM_FIND } from "./commit-texts";
 import { IconButton } from "../components/icon-button";
 import { TextTooltip } from "../components/text-tooltip";
 import { matches } from "../components/switcher-popover";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
-import { isEditable, KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
+import { FIND_IN_FILES_KEYS, isEditable, KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
@@ -240,6 +241,8 @@ export type CommitChangesProps = {
   tools?: FileTools;
   /** Feature 014: the path filter, the File tree tab, and the T, F, and H keys. Without it, the list has none of them. */
   paths?: PathTools;
+  /** Feature 026 spec FR-002: "Find in files…" in the row menu opens the search view for this commit. */
+  onFindInFiles?(): void;
 };
 /** Feature 013 data-model §1. The renderer sends listing IDs, never a path. `path` gives only the result texts. */
 export type FileTools = {
@@ -345,7 +348,7 @@ export function useCommitChanges(inspection: Inspection, view: ViewSource, oid: 
 export type CommitChangesModel = ReturnType<typeof useCommitChanges>;
 
 /** The Changed files and diff regions of the selected commit (spec FR-005). Wide and narrow: side by side with a splitter. Constrained: the list above the diff. */
-export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths }: CommitChangesProps) {
+export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame, filterRef, panes, onPanes, submodules, revert, tools, paths, onFindInFiles }: CommitChangesProps) {
   const model = useCommitChanges(inspection, view, oid, submodules, paths?.filterPaths);
   const tree = paths?.tree;
   const tab = useSyncExternalStore(tree?.subscribe ?? noSubscribe, () => tree?.getState().tab ?? "changed", () => tree?.getState().tab ?? "changed");
@@ -363,7 +366,7 @@ export function CommitChanges({ inspection, view, oid, profile, onTrust, onBlame
     // Spec FR-042 and plan D10: History keeps the commit, the listing, the marks, and the diff. A success clears the line selection.
     if (response?.state === "succeeded") chosen.done?.();
   }
-  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} onBlame={onBlame} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} tools={tools} paths={paths} />;
+  const list = <ChangedFilesList model={model} profile={profile} onTrust={onTrust} onBlame={onBlame} filterRef={filterRef} panes={panes} onPanes={onPanes} revert={revert} tools={tools} paths={paths} onFindInFiles={onFindInFiles} />;
   const diff = tree !== undefined && tab === "tree" ? <TreeFileView tree={tree} inspection={inspection} /> : <ChangesDiff model={model} onBlame={onBlame} revert={revert} tools={tools} />;
   // A run can replace the anchor row. The focus then goes to the tree's Tab stop, never to the body.
   const treeStop = () => {
@@ -399,10 +402,11 @@ export type ChangedFilesListProps = Pick<CommitChangesProps, "profile" | "onTrus
   controls?: boolean;
   /** False keeps the list out of the F6 order. The stash details make only the active list an F6 stop. */
   section?: boolean;
+  onFindInFiles?(): void;
 };
 
 /** Feature 015 plan.md D5: the Changed files section with its 012 marks and row menu. Without `revert`, the list has no marks. Without `revert` and `tools`, it has no row menu. Feature 014: without `paths`, it has no path filter, File tree, or T, F, and H keys. */
-export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, panes, onPanes, revert, tools, paths, heading: part, controls = true, section = true }: ChangedFilesListProps) {
+export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, panes, onPanes, revert, tools, paths, heading: part, controls = true, section = true, onFindInFiles }: ChangedFilesListProps) {
   const { inspection, read, result, sorted, file, listing, index, reviewing, setConfirm, listRef, collapsed, setCollapsed, query, setQuery, marked, setMarked, menu, setMenu } = model;
   const { width, layout, order } = panes;
   const setLayout = (next: "tree" | "flat") => onPanes({ layout: next });
@@ -601,7 +605,11 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
   function menuGroups(row: ChangeRow, anchor: HTMLElement): ActionGroup[] {
     // Spec FR-022a: without file tools (the status read still loads), the row keeps the 012 Copy path item.
     const rowPaths = row.kind === "file" ? targetSet(row.entry).map((e) => textOf(e.pathBytes)).join("\n") : row.path;
-    const groups: ActionGroup[] = tools === undefined && !(row.kind === "folder" && row.group) ? [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(rowPaths) }]] : toolGroups(row).map((group) => group.map(toAction(row, anchor)));
+    // Feature 026 spec FR-002: "Find in files…" follows "Find file…" in the 013 group 2. Without file tools, it joins the 012 Copy path group.
+    // `false` keeps the focus off the row: the search view takes it.
+    const find: ActionItem[] = onFindInFiles === undefined ? [] : [{ label: ITEM_FIND, icon: Search01Icon, keys: FIND_IN_FILES_KEYS, onSelect: () => ((focusAfter.current = false), onFindInFiles()) }];
+    const action = toAction(row, anchor);
+    const groups: ActionGroup[] = tools === undefined && !(row.kind === "folder" && row.group) ? [[{ label: APPROVED.copyPath, icon: Copy01Icon, onSelect: () => copy(rowPaths) }, ...find]] : toolGroups(row).map((group) => group.flatMap((item) => (item.tool === "find" ? [action(item), ...find] : [action(item)])));
     if (revert === undefined) return groups;
     const set = row.kind === "file" ? targetSet(row.entry) : [];
     const destructive: ActionItem[] = FILE_ACTIONS.map((action) => {

@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "pathBytes": {
+          "type": "string",
+          "minLength": 1,
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "text",
+            "tooLarge",
+            "tooManyLines",
+            "link",
+            "missing"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "format": "base64",
+          "contentEncoding": "base64",
+          "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "lineState": {
+          "type": "string",
+          "enum": [
+            "same",
+            "changed",
+            "beyond"
+          ]
+        }
+      },
+      "required": [
+        "pathBytes",
+        "state"
+      ],
+      "additionalProperties": false,
+      "title": "WorkingFile"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "size",
+            "digest"
+          ]
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false,
+      "title": "WorkingFileChanged"
+    }
+  ],
+  "title": "ReadWorkingFileResult"
+}

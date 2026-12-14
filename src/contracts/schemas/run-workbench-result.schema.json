@@ -4221,7 +4221,9 @@
             "setBackgroundTarget",
             "setBackgroundFetch",
             "resolveRevision",
-            "findHistoryRow"
+            "findHistoryRow",
+            "searchFiles",
+            "readWorkingFile"
           ]
         },
         "state": {

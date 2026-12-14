@@ -48,6 +48,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   dictionary: ["DICTIONARY_UNAVAILABLE"],
   // Feature 007 contracts/release.md §5. The contract gives these codes no 001 category.
   release: ["RELEASE_LINK_UNAVAILABLE", "RELEASE_LINK_OPEN_FAILED"],
+  // Feature 018 contract Δ3 `setUpdateCheck`. The contract gives this code no 001 category.
+  update: ["UNAVAILABLE_LOCAL_BUILD"],
 } as const;
 
 export type ErrorCategory = keyof typeof ERROR_CODES_BY_CATEGORY;
@@ -237,6 +239,8 @@ export const WORKBENCH_UNAVAILABLE_REASONS = [
   "stash-duplicate",
   "local-changes",
   "staged-changes",
+  // Feature 018 contract Δ6.
+  "credentials-in-value",
 ] as const;
 export type WorkbenchUnavailableReason = (typeof WORKBENCH_UNAVAILABLE_REASONS)[number];
 export const UNTRACKED_IN_WAY_REASONS = ["untracked-in-way"] as const;

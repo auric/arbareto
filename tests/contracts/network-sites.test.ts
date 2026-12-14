@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// T020: the network call sites (006 spec FR-007, SC-001; contract Δ10). `src/frontend` holds no `fetch(` call. `src/git-service` holds one, in `dictionaries.ts`.
+// T020: the network call sites (006 spec FR-007, SC-001; contract Δ10). `src/frontend` holds no `fetch(` call. `src/git-service` holds two, one in `dictionaries.ts` and one in `update-check.ts`.
+// The 018 update check (`update-check.ts`) is the second network site. It is opt-in and off by default (user decision 2026-12-10).
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -10,6 +11,7 @@ import { printOrigin } from "../origin";
 
 const ROOT = join(import.meta.dir, "..", "..");
 printOrigin("../../src/git-service/dictionaries.ts", import.meta.dir);
+printOrigin("../../src/git-service/update-check.ts", import.meta.dir);
 
 // A call of `fetch`: a `fetch` identifier that is called, or `fetch` read from a global object. The transpiler drops comments, as in portable-imports.test.ts.
 // A local binding named `fetch` counts too, so a new one fails the test.
@@ -47,6 +49,6 @@ test("T020: src/frontend holds no fetch call", () => {
   expect(frontend).toEqual({});
 });
 
-test("T020: src/git-service holds exactly one fetch call, in dictionaries.ts", () => {
-  expect(service).toEqual({ "dictionaries.ts": 1 });
+test("T020: src/git-service holds exactly two fetch calls, one in dictionaries.ts and one in update-check.ts", () => {
+  expect(service).toEqual({ "dictionaries.ts": 1, "update-check.ts": 1 });
 });

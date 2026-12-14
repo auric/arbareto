@@ -159,6 +159,7 @@ This file lists only the changes to the feature 001 contract (`specs/001-desktop
 - A CSP test (cargo): `tauri.conf.json` holds the two sources of Δ7, and every other directive keeps its earlier value.
 - Vector tests for `spell-words.ts` (data-model §11), the case rule (§12), the line shift, the Script rule, and the round merge (§13), the suggestion merge (§15), and the size text (plan D17).
 - A source test (`tests/contracts/network-sites.test.ts`): `src/frontend` holds no `fetch(` call, and `src/git-service` holds exactly one, in `dictionaries.ts`.
+  - Note 2026-12-11: The 018 update check (`update-check.ts`) is the second network site. It is opt-in and off by default (user decision 2026-12-10).
 - A Rust test admits the WSL `globalConfig` arrays and checks the WSL command: `-C /`, mode `integrate` for the writes, mode `read` for the listing, and an empty `WSLENV`.
 - The Rust check of `src-tauri/src/schema.rs` reads each new vector of `native-first-envelope` and of the shell-only operations, and each chunk vector of `read-dictionary-result` with the Δ1 check (T061).
 

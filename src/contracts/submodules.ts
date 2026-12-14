@@ -184,6 +184,15 @@ export function redactUrlUserInfo(text: string): string {
   return out + text.slice(from);
 }
 
+// Contract §7 "URL user information": true when an authority holds an `@`. The redaction cannot show this, because `<redacted>@` stays the same.
+export function hasUrlUserInfo(text: string): boolean {
+  for (let at = text.indexOf("://"); at >= 0; at = text.indexOf("://", at + 1)) {
+    const slash = text.indexOf("/", at + 3);
+    if ((slash < 0 ? text.slice(at + 3) : text.slice(at + 3, slash)).includes("@")) return true;
+  }
+  return false;
+}
+
 // Feature 004 plan.md D13: the host of a URL. `local` is this computer. `unknown` means that no exact host follows from the URL.
 export const SubmoduleHost = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("host"), name: Text }), z.strictObject({ kind: z.literal("local") }), z.strictObject({ kind: z.literal("unknown") })]);
 export type SubmoduleHost = z.infer<typeof SubmoduleHost>;

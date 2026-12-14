@@ -183,6 +183,14 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     saveFiles: (payload: Payload<"saveFiles">, onProgress?: OnProgress) => call("saveFiles", {}, payload, onProgress),
     // Feature 015 contract Δ1.
     readStashes: <T extends Target<"readStashes">>(target: Exact<"readStashes", T>, onProgress?: OnProgress) => call("readStashes", target, {}, onProgress),
+    // Feature 018 contract Δ3.
+    checkForUpdate: (onProgress?: OnProgress) => call("checkForUpdate", {}, {}, onProgress),
+    readUpdateStatus: (onProgress?: OnProgress) => call("readUpdateStatus", {}, {}, onProgress),
+    setUpdateCheck: (payload: Payload<"setUpdateCheck">, onProgress?: OnProgress) => call("setUpdateCheck", {}, payload, onProgress),
+    // Feature 018 contract Δ1 and Δ3.
+    readCommandLog: (payload: Payload<"readCommandLog">, onProgress?: OnProgress) => call("readCommandLog", {}, payload, onProgress),
+    clearCommandLog: (onProgress?: OnProgress) => call("clearCommandLog", {}, {}, onProgress),
+    saveTextFile: (payload: Payload<"saveTextFile">, onProgress?: OnProgress) => call("saveTextFile", {}, payload, onProgress),
   };
 }
 

@@ -77,6 +77,12 @@
     "allow-open-file",
     "allow-save-files",
     "allow-read-stashes",
+    "allow-check-for-update",
+    "allow-read-update-status",
+    "allow-set-update-check",
+    "allow-read-command-log",
+    "allow-clear-command-log",
+    "allow-save-text-file",
     "core:event:allow-listen"
   ]
 }

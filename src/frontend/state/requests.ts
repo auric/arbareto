@@ -126,7 +126,7 @@ export function wslDistro(workspace: WorkspaceSnapshot | null): string | null {
   return workspace?.location.kind === "wsl" ? workspace.location.distro : null;
 }
 
-const browserClock: Clock = {
+export const browserClock: Clock = {
   setInterval: (run, ms) => globalThis.setInterval(run, ms),
   clearInterval: (id) => globalThis.clearInterval(id as number),
   setTimeout: (run, ms) => globalThis.setTimeout(run, ms),

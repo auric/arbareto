@@ -2545,7 +2545,13 @@
             "saveFiles",
             "readTree",
             "readTreeFile",
-            "readStashes"
+            "readStashes",
+            "checkForUpdate",
+            "readUpdateStatus",
+            "setUpdateCheck",
+            "readCommandLog",
+            "clearCommandLog",
+            "saveTextFile"
           ]
         },
         "state": {
@@ -2682,7 +2688,8 @@
             "SUBMODULE_UNAVAILABLE",
             "DICTIONARY_UNAVAILABLE",
             "RELEASE_LINK_UNAVAILABLE",
-            "RELEASE_LINK_OPEN_FAILED"
+            "RELEASE_LINK_OPEN_FAILED",
+            "UNAVAILABLE_LOCAL_BUILD"
           ]
         },
         "cause": {

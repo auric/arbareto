@@ -153,6 +153,13 @@ pub fn native_first(
                     .enumerate()
                     .all(|(index, id)| !ids[..index].contains(id))
         }),
+        // Feature 018 contract Δ3 `saveTextFile`: typify drops the `suggestedName` const and counts characters, not bytes.
+        Some("saveTextFile") => {
+            payload["suggestedName"] == crate::dialogs::SAVE_TEXT_FILE_NAME
+                && payload["text"]
+                    .as_str()
+                    .is_some_and(|text| text.len() <= crate::dialogs::SAVE_TEXT_FILE_BYTES)
+        }
         _ => true,
     };
     if fits {
@@ -1621,7 +1628,7 @@ mod tests {
     /// The shell forwards the registration, trust, workspace, entries, history, reference, operation, sync review, sync, clone, branch, worktree, Git settings, and workbench results in `Response.result` and reads no field of them.
     /// The shell writes the settings result of the shell-only settings operations and never reads it.
     /// The same holds for the `chooseWorktreeFolder` result.
-    const NOT_READ: [&str; 52] = [
+    const NOT_READ: [&str; 54] = [
         "service-envelope",
         "open-recent-repository-result",
         "recent-repositories-result",
@@ -1681,6 +1688,9 @@ mod tests {
         "read-tree-file-result",
         // Feature 015 contract Δ1.
         "read-stashes-result",
+        // Feature 018 contract Δ1 and Δ3. The shell writes the `saveTextFile` result and never reads it.
+        "read-command-log-result",
+        "save-text-file-result",
     ];
 
     /// The result of the shell code path for one vector. `None`: the shell reads no value of that schema.
@@ -1855,9 +1865,10 @@ mod tests {
         // 001 T424 adds the 3 `indexPublish` request vectors (contract §6 "Index publication").
         // Feature 013 T015 adds 2 `native-first-envelope`, 1 `mutation-request`, and 1 `run` vector (contract Δ8).
         // Feature 015 T022 adds 1 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2).
+        // Feature 018 T018 adds 2 `native-first-envelope` vectors for `saveTextFile` (contract Δ3).
         assert_eq!(
             checked,
-            if cfg!(windows) { 293 } else { 288 },
+            if cfg!(windows) { 295 } else { 290 },
             "shell-read vectors"
         );
     }

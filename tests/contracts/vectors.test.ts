@@ -252,6 +252,18 @@ describe("golden vectors", () => {
     for (const kind of ["valid", "invalid"]) expect(texts(kind, "open-release-link-result").length).toBeGreaterThan(0);
   });
 
+  // Feature 018 contract Δ1 and Δ3: the command log operations, `saveTextFile`, and their results.
+  test("readCommandLog, clearCommandLog, saveTextFile, and their results have their vectors", () => {
+    const texts = (kind: string, schema: string) => vectors.filter((v) => v.kind === kind && v.vector.schema === schema).map(({ vector }) => JSON.parse(vector.text) as Record<string, unknown>);
+    const operations = (kind: string, schema: string) => texts(kind, schema).map((t) => t.operation);
+    for (const schema of ["renderer-envelope", "service-envelope"]) expect(operations("valid", schema)).toEqual(expect.arrayContaining(["readCommandLog", "clearCommandLog"]));
+    expect(operations("valid", "renderer-envelope")).toContain("saveTextFile");
+    expect(operations("invalid", "service-envelope")).toContain("saveTextFile");
+    for (const kind of ["valid", "invalid"]) expect(operations(kind, "native-first-envelope")).toContain("saveTextFile");
+    for (const schema of ["read-command-log-result", "save-text-file-result"]) for (const kind of ["valid", "invalid"]) expect({ schema, kind, count: texts(kind, schema).length > 0 }).toEqual({ schema, kind, count: true });
+    expect(new Set(texts("valid", "save-text-file-result").map((t) => t.result))).toEqual(new Set(["saved", "canceled", "failed"]));
+  });
+
   const faulted = vectors.filter(({ kind, vector }) => kind === "invalid" && FAULT_SCHEMAS.includes(vector.schema));
   test("each invalid vector of a fault schema carries its repair", () => {
     expect(faulted.filter(({ vector }) => vector.repair === undefined).map(({ name }) => name)).toEqual([]);

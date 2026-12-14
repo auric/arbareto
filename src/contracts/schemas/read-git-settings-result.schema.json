@@ -4,7 +4,7 @@
   "properties": {
     "values": {
       "minItems": 1,
-      "maxItems": 24,
+      "maxItems": 25,
       "type": "array",
       "items": {
         "type": "object",
@@ -477,7 +477,8 @@
                     "enum": [
                       "multi-value",
                       "included",
-                      "unreadable-value"
+                      "unreadable-value",
+                      "credentials-in-value"
                     ]
                   },
                   {
@@ -492,7 +493,8 @@
                     "enum": [
                       "multi-value",
                       "included",
-                      "unreadable-value"
+                      "unreadable-value",
+                      "credentials-in-value"
                     ]
                   },
                   {

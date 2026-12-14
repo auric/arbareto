@@ -348,6 +348,26 @@ pub fn choose_dictionary_folder(
     Ok(Some(text.to_string()))
 }
 
+/// Feature 018 contract Δ3 `saveTextFile`: the text bound in UTF-8 bytes, and the fixed preset name.
+pub const SAVE_TEXT_FILE_BYTES: usize = 8 * 1024 * 1024;
+pub const SAVE_TEXT_FILE_NAME: &str = "git-command-log.txt";
+
+/// Feature 018 contract Δ3 `saveTextFile` and plan.md D4: the Save dialog, then the UTF-8 text to the picked path only.
+/// The bound check comes before the dialog. `failed.code` is the Windows error of the write.
+pub fn save_text_file(native: &dyn Native, payload: &Value) -> Result<Value, &'static str> {
+    let text = payload["text"].as_str().ok_or(INVALID)?;
+    if text.len() > SAVE_TEXT_FILE_BYTES || payload["suggestedName"] != SAVE_TEXT_FILE_NAME {
+        return Err(INVALID);
+    }
+    let Some(path) = choose_save_target(native, 1, SAVE_TEXT_FILE_NAME)? else {
+        return Ok(json!({ "result": "canceled" }));
+    };
+    Ok(match std::fs::write(&path, text) {
+        Ok(()) => json!({ "result": "saved", "path": path }),
+        Err(error) => json!({ "result": "failed", "code": error.raw_os_error() }),
+    })
+}
+
 /// Contract §11 "Route": a WSL path names a distro, and each segment has a Linux form (reason `wsl-path`).
 fn routed(path: &Path) -> bool {
     if !is_wsl_path(path) {
@@ -2350,6 +2370,7 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         };
         assert_eq!(
             restore_workspace(&settings, &contexts, Instant::now()),
@@ -2382,6 +2403,7 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
         let bootstrap_id = saved_git["bootstrapId"].as_str().expect("bootstrapId");
@@ -2413,6 +2435,7 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         };
         let saved_git = startup_context(&settings, &contexts, Instant::now()).expect("savedGit");
         let bootstrap_id = saved_git["bootstrapId"].as_str().expect("bootstrapId");
@@ -2445,6 +2468,7 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         };
         assert_eq!(
             startup_context(&settings, &contexts, Instant::now()),
@@ -2467,6 +2491,7 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         };
         assert_eq!(startup_context(&settings, &contexts, Instant::now()), None);
     }
@@ -2485,6 +2510,7 @@ pub(crate) mod tests {
             sync: Default::default(),
             switch_choice: Default::default(),
             spelling: Default::default(),
+            update_check: false,
         };
         let chosen = restore_workspace(&settings, &contexts, Instant::now());
         assert_eq!(
@@ -2888,5 +2914,85 @@ pub(crate) mod tests {
             Err(INVALID),
             "no channel path"
         );
+    }
+
+    /// Feature 018 T019, contract Δ3 `saveTextFile`: saved, canceled, failed, and the 8 MiB bound.
+    /// Control mutation: drop the bound check. The bound case turns red.
+    #[test]
+    fn save_text_file_writes_the_utf8_text_only_to_the_picked_path() {
+        let fixture = Fixture::new();
+        let payload = |text: &str| json!({ "text": text, "suggestedName": SAVE_TEXT_FILE_NAME });
+        let target = fixture.path("log.txt");
+        let native = Fake {
+            save: Some(target.clone()),
+            ..Fake::default()
+        };
+        let text = "git status\ngit (WSL Ubuntu) log \"a b\" \u{e9}\n";
+        assert_eq!(
+            save_text_file(&native, &payload(text)),
+            Ok(json!({ "result": "saved", "path": target.to_str().expect("UTF-8") }))
+        );
+        assert_eq!(std::fs::read(&target).expect("saved file"), text.as_bytes());
+        assert_eq!(native.calls(), ["pick_save_file"]);
+        assert_eq!(*native.names.borrow(), [SAVE_TEXT_FILE_NAME]);
+
+        let canceled = Fake::default();
+        assert_eq!(
+            save_text_file(&canceled, &payload(text)),
+            Ok(json!({ "result": "canceled" }))
+        );
+        assert_eq!(canceled.calls(), ["pick_save_file"]);
+
+        let failing = Fake {
+            pick_failure: Some(PICKER_FAILED),
+            ..Fake::default()
+        };
+        assert_eq!(save_text_file(&failing, &payload(text)), Err(PICKER_FAILED));
+        // ERROR_PATH_NOT_FOUND: the parent folder does not exist.
+        let missing = fixture.path("missing").join("log.txt");
+        let unwritable = Fake {
+            save: Some(missing.clone()),
+            ..Fake::default()
+        };
+        assert_eq!(
+            save_text_file(&unwritable, &payload(text)),
+            Ok(json!({ "result": "failed", "code": 3 }))
+        );
+        assert!(!missing.exists());
+    }
+
+    #[test]
+    fn save_text_file_refuses_more_than_8_mib_and_another_name_before_the_dialog() {
+        let fixture = Fixture::new();
+        let target = fixture.path("big.txt");
+        let native = Fake {
+            save: Some(target.clone()),
+            ..Fake::default()
+        };
+        let full = "a".repeat(SAVE_TEXT_FILE_BYTES);
+        assert_eq!(
+            save_text_file(&native, &json!({ "text": full, "suggestedName": SAVE_TEXT_FILE_NAME }))
+                .map(|v| v["result"].clone()),
+            Ok(json!("saved"))
+        );
+        assert_eq!(
+            std::fs::metadata(&target).expect("saved").len(),
+            SAVE_TEXT_FILE_BYTES as u64
+        );
+        // U+00E9 takes 2 UTF-8 bytes: half the bound in characters plus one passes the bound.
+        let refused = Fake {
+            save: Some(fixture.path("refused.txt")),
+            ..Fake::default()
+        };
+        for payload in [
+            json!({ "text": format!("{full}a"), "suggestedName": SAVE_TEXT_FILE_NAME }),
+            json!({ "text": "\u{e9}".repeat(SAVE_TEXT_FILE_BYTES / 2 + 1), "suggestedName": SAVE_TEXT_FILE_NAME }),
+            json!({ "text": "git status", "suggestedName": "other.txt" }),
+            json!({ "suggestedName": SAVE_TEXT_FILE_NAME }),
+        ] {
+            assert_eq!(save_text_file(&refused, &payload), Err(INVALID));
+        }
+        assert!(refused.calls().is_empty(), "no dialog");
+        assert!(!fixture.path("refused.txt").exists());
     }
 }

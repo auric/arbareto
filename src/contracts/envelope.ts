@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { BRANCH_NAME_BYTES } from "./branch-name";
 import { BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
+import { ClearCommandLogPayload, ReadCommandLogPayload, SaveTextFilePayload } from "./command-log";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
 import {
   BLAME_UNAVAILABLE_REASONS,
@@ -98,6 +99,7 @@ import { ATTRIBUTION_REASONS, OPERATION_STATES } from "./outcome";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "./strict-json";
 import { StallRemedy, SubmoduleRowResult } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
+import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
 
 const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 
@@ -556,7 +558,24 @@ const SetSpelling = op("setSpelling", {}, SpellingSetting);
 // Contract Δ3: the renderer never sends a URL.
 const OpenLicenceLink = op("openLicenceLink", {}, language());
 // Feature 007 contracts/release.md §5: the renderer sends only the target. The shell builds the URL.
-const OpenReleaseLink = op("openReleaseLink", {}, z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }));
+// Feature 018 contract Δ3: the `tag` target adds the version of the release page.
+const OpenReleaseLink = op(
+  "openReleaseLink",
+  {},
+  z.union([
+    z.strictObject({ target: z.enum(["hunspell-source", "tag-source"]) }).meta({ title: "ReleaseLinkSourceTarget" }),
+    z.strictObject({ target: z.literal("tag"), version: z.string().regex(VERSION_PATTERN) }).meta({ title: "ReleaseLinkTagTarget" }),
+  ]),
+);
+// Feature 018 contract Δ3: the renderer sends no build facts. The shell adds them before the forward.
+const CheckForUpdate = op("checkForUpdate", {}, empty());
+const ReadUpdateStatus = op("readUpdateStatus", {}, empty());
+const SetUpdateCheck = op("setUpdateCheck", {}, z.strictObject({ enabled: z.boolean() }));
+// Feature 018 contract Δ1: the session command log has no target.
+const ReadCommandLog = op("readCommandLog", {}, ReadCommandLogPayload);
+const ClearCommandLog = op("clearCommandLog", {}, ClearCommandLogPayload);
+// Feature 018 contract Δ3: the renderer sends no path. The shell shows its Save dialog and writes the text.
+const SaveTextFile = op("saveTextFile", {}, SaveTextFilePayload);
 // Feature 015 contract Δ3 `readStashes`: the snapshot target and an empty payload.
 const ReadStashes = op("readStashes", snapshot, empty());
 
@@ -687,6 +706,12 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ReadTree,
   ReadTreeFile,
   ReadStashes,
+  CheckForUpdate,
+  ReadUpdateStatus,
+  SetUpdateCheck,
+  ReadCommandLog,
+  ClearCommandLog,
+  SaveTextFile,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -722,6 +747,11 @@ export const NativeFirstEnvelope = z.discriminatedUnion("operation", [
   OpenReleaseLink,
   // Feature 013 contract Δ1.
   SaveFiles,
+  // Feature 018 contract Δ3.
+  CheckForUpdate,
+  ReadUpdateStatus,
+  SetUpdateCheck,
+  SaveTextFile,
 ]);
 
 // Contract §6 "Dismissal": without `bootstrapId`, the stored worktree path does not exist.
@@ -790,6 +820,11 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ReadTreeFile,
   // Feature 015 contract Δ1.
   ReadStashes,
+  // Feature 018 contract Δ4 and plan.md D8: the shell replaces the empty renderer payload with its build facts.
+  op("checkForUpdate", {}, CheckUpdateRequest),
+  // Feature 018 contract Δ1.
+  ReadCommandLog,
+  ClearCommandLog,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -2215,7 +2250,8 @@ export const ReadWorktreesResult = z
 
 // Data-model §9 "Configuration value". `reading` is the value as Git reads it for the key type, or null. Every text passed the URL redaction.
 const ConfigValueEntry = z.strictObject({ scope: ConfigScope, origin: Text, value: Text.nullable(), reading: Text.nullable() }).meta({ title: "ConfigValueEntry" });
-const CONFIG_READ_ONLY = ["multi-value", "included", "unreadable-value"] as const;
+// Feature 018 contract Δ6 adds `credentials-in-value`.
+const CONFIG_READ_ONLY = ["multi-value", "included", "unreadable-value", "credentials-in-value"] as const;
 const ConfigValue = z
   .strictObject({
     key: Text.min(1),
@@ -2235,10 +2271,10 @@ const ConfigValue = z
   })
   .meta({ title: "ConfigValue" });
 // Contract Δ3 `readGitSettings`: the FR-060 keys and the tool keys of the effective tools, and the file that a save of each scope writes, or null.
-// `appSettings` of data-model §9 come from `readSyncSettings` (contract Δ3). The 20 FR-060 keys and at most 4 tool keys.
+// `appSettings` of data-model §9 come from `readSyncSettings` (contract Δ3). The 20 FR-060 keys, the feature 018 key `http.proxy`, and at most 4 tool keys.
 export const ReadGitSettingsResult = z
   .strictObject({
-    values: z.array(ConfigValue).min(1).max(24),
+    values: z.array(ConfigValue).min(1).max(25),
     files: z.strictObject({ local: Text.min(1).nullable(), global: Text.min(1).nullable(), system: Text.min(1).nullable() }).meta({ title: "ConfigFiles" }),
   })
   .meta({ title: "ReadGitSettingsResult" });

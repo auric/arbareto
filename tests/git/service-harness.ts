@@ -28,6 +28,7 @@ import {
 } from "../../src/contracts/envelope";
 import { PIPE_FRAME_BYTES, READ_DEADLINE_MS, RECONCILIATION_TARGET_MS } from "../../src/contracts/limits";
 import { isObject } from "../../src/contracts/strict-json";
+import type { TemplateOpener } from "../../src/git-service/commit-options";
 import type { StartedReply, WalkDeadline } from "../../src/git-service/git-runner";
 import type { HunkCheckpoint } from "../../src/git-service/hunk-publish";
 import * as registrationModule from "../../src/git-service/registration";
@@ -411,6 +412,8 @@ export interface ServiceSeams {
   revertCheckpoint?: (checkpoint: RevertCheckpoint) => Promise<void> | void;
   // The in-process checkpoint observer of `src/git-service/stash.ts` (feature 015 plan.md D8). The service awaits it right before each stash removal step.
   stashCheckpoint?: (step: "before-drop") => Promise<void> | void;
+  // Feature 020 T032: the template file open of `readCommitTemplate`, so a case counts the opens.
+  templateOpener?: TemplateOpener;
   // Feature 002 contract Δ5 `HISTORY_VIEW_COMMITS`, lowered for a test (T022).
   historyViewCommits?: number;
   // The expected matches of each matching probe run, changed for a probe mismatch (T033).
@@ -742,6 +745,7 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.submoduleWorkPerTarget === undefined ? {} : { submoduleWorkPerTarget: options.submoduleWorkPerTarget }),
     ...(options.revertCheckpoint === undefined ? {} : { revertCheckpoint: options.revertCheckpoint }),
     ...(options.stashCheckpoint === undefined ? {} : { stashCheckpoint: options.stashCheckpoint }),
+    ...(options.templateOpener === undefined ? {} : { templateOpener: options.templateOpener }),
     ...(options.historyViewCommits === undefined ? {} : { historyViewCommits: options.historyViewCommits }),
     ...(options.historyProbeRuns === undefined ? {} : { historyProbeRuns: options.historyProbeRuns }),
     ...(options.dictionaryFolder === undefined ? {} : { dictionaryFolder: options.dictionaryFolder }),

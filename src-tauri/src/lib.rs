@@ -183,6 +183,10 @@ pub fn run() {
             ipc::read_command_log,
             ipc::clear_command_log,
             ipc::save_text_file,
+            ipc::read_commit_identity,
+            ipc::read_earlier_messages,
+            ipc::read_commit_template,
+            ipc::read_fixup_target,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

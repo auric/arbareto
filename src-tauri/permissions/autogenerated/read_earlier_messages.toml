@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-earlier-messages"
+description = "Enables the read_earlier_messages command without any pre-configured scope."
+commands.allow = ["read_earlier_messages"]
+
+[[permission]]
+identifier = "deny-read-earlier-messages"
+description = "Denies the read_earlier_messages command without any pre-configured scope."
+commands.deny = ["read_earlier_messages"]

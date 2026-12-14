@@ -17,6 +17,7 @@ import {
   WslRequest,
 } from "./channel";
 import { ReadCommandLogResult, SaveTextFileResult } from "./command-log";
+import { ChangedResult } from "./commit-options";
 import {
   ApproveTrustResult,
   ChooseGitResult,
@@ -51,6 +52,10 @@ import {
   ReadHistoryRowsResult,
   ReadRefsResult,
   ReadStashesResult,
+  ReadCommitIdentityResult,
+  ReadEarlierMessagesResult,
+  ReadCommitTemplateResult,
+  ReadFixupTargetResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -134,6 +139,13 @@ export const EXPORTED = {
   "save-files-result": SaveFilesResult,
   // Feature 015 contract Δ3 and Δ10.
   "read-stashes-result": ReadStashesResult,
+  // Feature 020 contract Δ4 to Δ7.
+  "read-commit-identity-result": ReadCommitIdentityResult,
+  "read-earlier-messages-result": ReadEarlierMessagesResult,
+  "read-commit-template-result": ReadCommitTemplateResult,
+  "read-fixup-target-result": ReadFixupTargetResult,
+  // Feature 020 contract Δ3: one entry of `result.changed` of a `commit` response.
+  "commit-changed-result": ChangedResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

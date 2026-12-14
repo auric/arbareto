@@ -16,6 +16,8 @@ export const PATH_RULES = {
     // Contract §7 "Inside and outside". The same page: a UNC path and the `\\.\` and `\\?\` device paths start with two separators.
     isUncOrDevice: (path: string) => /^[\\/]{2}/.test(path),
     hasDrivePrefix: hasDosDrivePrefix,
+    // The same page: `\\.\` and `\\?\` name devices. The Win32 file namespace forms `\\?\<drive>:\` and `\\?\UNC\` name ordinary files.
+    isDevice: (path: string) => /^[\\/]{2}[.?][\\/]/.test(path) && !/^\\\\\?\\(?:[A-Za-z]:\\|UNC\\)/i.test(path),
     isGitExecutable: (path: string) => /[\\/]git\.exe$/i.test(path),
     // Contract §6 "File facts": the Windows name rule of `windows-name.ts`.
     isComponent: isWindowsComponent,
@@ -50,6 +52,7 @@ export const PATH_RULES = {
     isUncOrDevice: (_path: string) => false,
     // git-compat-util.h: `has_dos_drive_prefix` is 0 outside Windows.
     hasDrivePrefix: (_path: string) => false,
+    isDevice: (_path: string) => false,
     isGitExecutable: (path: string) => path.endsWith("/git"),
     // POSIX.1-2024 XBD 3.146 "Filename": no `/` and no NUL. The filenames dot and dot-dot have a special meaning.
     isComponent: (name: string) => name !== "." && name !== ".." && /^[^/\u0000]+$/.test(name),

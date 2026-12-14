@@ -8,6 +8,7 @@ import { RunningTooltip } from "./running-tooltip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -46,6 +47,8 @@ export type ActionItem = {
   radio?: { value: string; options: readonly { value: string; label: string }[]; onChange(value: string): void };
   /** A submenu item without an own action: a pointer click only opens the submenu. */
   clickOpens?: boolean;
+  /** A check box item (`menuitemcheckbox`) shows this state. A select does not close the menu. */
+  checked?: boolean;
   onSelect(): void;
 };
 
@@ -82,7 +85,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
   const focusFirst = useCallback(
     (element: HTMLDivElement | null) => {
       popup.current = element;
-      if (byKey) element?.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder])')?.focus();
+      if (byKey) element?.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]), [role="menuitemcheckbox"]:not([data-placeholder])')?.focus();
     },
     [byKey],
   );
@@ -90,7 +93,7 @@ export function ActionMenu({ label, groups, open, onOpenChange, trigger, anchor,
   const list = groups.flatMap((group) => ("items" in group ? group.items : group).map((item) => item.label)).join("\n");
   useEffect(() => {
     const element = popup.current;
-    if (byKey && element !== null && document.activeElement === element) element.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]):not([aria-disabled="true"])')?.focus();
+    if (byKey && element !== null && document.activeElement === element) element.querySelector<HTMLElement>('[role="menuitem"]:not([data-placeholder]):not([aria-disabled="true"]), [role="menuitemcheckbox"]:not([data-placeholder]):not([aria-disabled="true"])')?.focus();
   }, [byKey, list]);
   const at = side ?? (anchor ? "inline-end" : "bottom");
   const close = () => onOpenChange(false);
@@ -149,14 +152,20 @@ function Item({ item, below, close }: { item: ActionItem; below: boolean; close(
   // Spec FR-051: the tooltip names the key. The running rule puts the reason there instead.
   const Tip = quiet ? RunningTooltip : KeyTooltip;
   const tip = quiet ? reason : item.keys === undefined || item.keyTip !== true ? null : `${item.label} (${item.keys.text})`;
-  if (item.items === undefined && item.radio === undefined)
+  if (item.items === undefined && item.radio === undefined) {
+    const leaf = { disabled: reason !== null, ...common, onClick: reason === null ? item.onSelect : undefined };
     return (
       <Tip reason={tip}>
-        <DropdownMenuItem disabled={reason !== null} {...common} onClick={reason === null ? item.onSelect : undefined}>
-          {content}
-        </DropdownMenuItem>
+        {item.checked === undefined ? (
+          <DropdownMenuItem {...leaf}>{content}</DropdownMenuItem>
+        ) : (
+          <DropdownMenuCheckboxItem {...leaf} checked={item.checked}>
+            {content}
+          </DropdownMenuCheckboxItem>
+        )}
       </Tip>
     );
+  }
   const radio = item.radio;
   return (
     <DropdownMenuSub>

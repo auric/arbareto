@@ -88,7 +88,11 @@
         "setUpdateCheck",
         "readCommandLog",
         "clearCommandLog",
-        "saveTextFile"
+        "saveTextFile",
+        "readCommitIdentity",
+        "readEarlierMessages",
+        "readCommitTemplate",
+        "readFixupTarget"
       ]
     },
     "state": {
@@ -226,7 +230,10 @@
         "DICTIONARY_UNAVAILABLE",
         "RELEASE_LINK_UNAVAILABLE",
         "RELEASE_LINK_OPEN_FAILED",
-        "UNAVAILABLE_LOCAL_BUILD"
+        "UNAVAILABLE_LOCAL_BUILD",
+        "AMEND_PUSH_REFUSED",
+        "FIXUP_NOT_CONTAINED",
+        "IDENTITY_MISSING"
       ]
     },
     "cause": {

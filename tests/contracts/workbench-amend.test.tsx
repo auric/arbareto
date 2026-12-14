@@ -41,6 +41,13 @@ const raw = (part: AmendPart = {}, disclosure: { approvalRequired: boolean; trus
   amend: { headOid: HEAD.oid, message: "Add login form", upstream: null, rewritesUpstream: false, ...part },
 });
 const review = (...args: Parameters<typeof raw>) => ReviewCommitResult.parse(raw(...args));
+// Feature 020: the tray reads the identity and the template at open and after a commit. These answers stay out of `calls`.
+const IDENT = { name: "Lee Sample", email: "lee@example.com", nameKey: "user.name", emailKey: "user.email" };
+const OPTION_READS: Record<string, () => Promise<BridgeResponse>> = {
+  readCommitIdentity: async () => ok({ author: IDENT, committer: IDENT }),
+  readCommitTemplate: async () => ok({ state: "unset" }),
+  readEarlierMessages: async () => ok({ state: "listed", entries: [], scanned: 0, partial: false, excluded: 0 }),
+};
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -51,7 +58,13 @@ afterEach(async () => {
 async function mount(fields: Record<string, unknown> = {}) {
   const calls: Call[] = [];
   const bridge = contractChecked(
-    new Proxy({}, { get: (_, operation) => (target: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) => new Promise<BridgeResponse>((resolve) => calls.push({ operation: String(operation), target, payload, resolve })) }),
+    new Proxy(
+      {},
+      {
+        get: (_, operation) => (target: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) =>
+          OPTION_READS[String(operation)]?.() ?? new Promise<BridgeResponse>((resolve) => calls.push({ operation: String(operation), target, payload, resolve })),
+      },
+    ),
   );
   const drafts = createDrafts({ write: async () => "saved", remove: async () => "saved", read: async () => null } as never);
   const trustRequests: ((approved: boolean) => void)[] = [];

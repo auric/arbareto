@@ -994,7 +994,8 @@ describe("message editor (FR-047) and Amend last commit (FR-098)", () => {
     expect(text(check.closest("label")!)).toBe("Amend last commit");
     expect(describedBy(check)).toBe("The branch has no commits yet.");
     await act(async () => check.click());
-    expect(unborn.calls).toEqual([]);
+    // Feature 020 FR-025: the tray reads the identity and the template at open.
+    expect(unborn.calls.filter((c) => !["readCommitIdentity", "readCommitTemplate", "readEarlierMessages"].includes(c.operation))).toEqual([]);
     for (const operationState of ["merging", "rebasing"]) {
       const t = await tray({ operationState, amend: box });
       expect(describedBy(t.host.querySelector('input[type="checkbox"]')!)).toBe("A merge, a rebase, a cherry-pick, or a revert is in progress. Finish it with Mark resolved and the actions in the Notices band.");

@@ -88,6 +88,10 @@ const COMMANDS: &[&str] = &[
     "read_command_log",
     "clear_command_log",
     "save_text_file",
+    "read_commit_identity",
+    "read_earlier_messages",
+    "read_commit_template",
+    "read_fixup_target",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

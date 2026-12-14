@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Ihor Lifanov
+
+// Feature 020 plan.md "Texts". The comment names the text ID. `T-earlier-loading` and `T-template-fixup` reuse existing texts (plan.md "Texts").
+
+import type { AuthorRefusal } from "../../contracts/author";
+
+export const EARLIER_BUTTON = "Earlier messages"; // T-earlier-button
+export const EARLIER_HEADING = "Your recent messages"; // T-earlier-heading
+export const EARLIER_EMPTY = "No message of yours is in the last 500 commits."; // T-earlier-empty
+export const EARLIER_UNBORN = "The branch has no commits yet."; // T-earlier-unborn
+export const earlierNoIdentity = (key: string) => `Git settings have no ${key}. Set it in Git settings.`; // T-earlier-noident
+export const EARLIER_PARTIAL = "Arbareto read only part of the last 500 commits."; // T-earlier-partial
+export const earlierExcluded = (n: number) => `${n} messages are not shown. They are too large or are not UTF-8 text.`; // T-earlier-excluded
+export const earlierFailed = (code: string) => `Arbareto cannot read earlier messages: ${code}.`; // T-earlier-failed
+export const EARLIER_FIXUP = "A fixup commit uses no message."; // T-earlier-fixup, T-template-fixup
+
+export const OPTIONS_BUTTON = "Commit options"; // T-options-button
+export const SIGNOFF_ITEM = "Add Signed-off-by"; // T-signoff-item
+export const signoffLine = (name: string, email: string) => `Commit adds "Signed-off-by: ${name} <${email}>".`; // T-signoff-line
+export const signoffNoIdentity = (key: string) => `Sign-off needs ${key} in Git settings.`; // T-signoff-noident
+
+export const AUTHOR_ITEM = "Set author…"; // T-author-item
+export const AUTHOR_LABEL = "Author for this commit"; // T-author-label
+export const AUTHOR_PLACEHOLDER = "Name <email>"; // T-author-placeholder
+// T-author-form, T-author-empty, T-author-edge, T-author-long.
+export const AUTHOR_REFUSAL: Record<AuthorRefusal, string> = {
+  form: "Type the author as Name <email>.",
+  empty: "The name and the email cannot be empty.",
+  edge: `The name and the email cannot start or end with a space or one of these characters: , : ; < > " \\ '. Git removes them.`,
+  long: "The author is longer than 1,024 bytes.",
+};
+export const authorChip = (value: string) => `Author: ${value}`; // T-author-chip
+export const AUTHOR_REMOVE = "Remove author"; // T-author-remove
+
+export const TEMPLATE_ITEM = "Start from template"; // T-template-item
+export const templateNote = (path: string, scope: string) => `The message starts from the template ${path} (${scope} settings).`; // T-template-note
+export const TEMPLATE_UNSET = "No commit template is set."; // T-template-unset
+export const templateRepository = (path: string, scope: string) => `This repository sets the template ${path} (${scope} settings). Select Start from template to load it.`; // T-template-repo
+// Contract Δ6 `TEMPLATE_REASONS`: T-template-missing, T-template-notfile, T-template-large, T-template-nottext, T-template-failed.
+export function templateRefusal(path: string, reason: string, errno: string | undefined): string {
+  switch (reason) {
+    case "TEMPLATE_MISSING":
+      return `Arbareto cannot load the template ${path}. The file does not exist.`;
+    case "TEMPLATE_NOT_FILE":
+      return `Arbareto cannot load the template ${path}. It is not a file.`;
+    case "TEMPLATE_TOO_LARGE":
+      return `Arbareto cannot load the template ${path}. It is larger than 64 KiB.`;
+    case "TEMPLATE_NOT_TEXT":
+      return `Arbareto cannot load the template ${path}. It is not UTF-8 text.`;
+    default:
+      // Contract Δ6 makes `errno` optional. Without it, the text names the reason code.
+      return `Arbareto cannot load the template ${path}: ${errno ?? reason}.`;
+  }
+}
+export const TEMPLATE_UNCHANGED = "The message is still the template. Edit it first."; // T-template-unchanged
+
+export const REPLACE_TITLE = "Replace the message?"; // T-replace-title
+export const REPLACE_BODY = "The message box holds other text. The selected message replaces it."; // T-replace-body
+export const REPLACE_CONFIRM = "Replace"; // T-replace-confirm
+
+// Contract Δ3 `result.changed`: `expected` and `actual` are `name <email>`.
+export const changedSignoff = (expected: string) => `The new commit has no Signed-off-by trailer for ${expected}. The result differs from the request.`; // T-changed-signoff
+export const changedAuthor = (actual: string, expected: string) => `The new commit has the author ${actual}, not ${expected}. The result differs from the request.`; // T-changed-author

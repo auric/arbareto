@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "enum": [
+        "listed",
+        "unborn",
+        "noIdentity"
+      ]
+    },
+    "entries": {
+      "maxItems": 30,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "oid": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          }
+        },
+        "required": [
+          "oid",
+          "text"
+        ],
+        "additionalProperties": false,
+        "title": "EarlierMessage"
+      }
+    },
+    "scanned": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500
+    },
+    "partial": {
+      "type": "boolean"
+    },
+    "excluded": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "keys": {
+      "maxItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "user.name",
+          "user.email",
+          "author.name",
+          "author.email",
+          "committer.name",
+          "committer.email",
+          "GIT_AUTHOR_NAME",
+          "GIT_AUTHOR_EMAIL",
+          "GIT_COMMITTER_NAME",
+          "GIT_COMMITTER_EMAIL"
+        ]
+      }
+    }
+  },
+  "required": [
+    "state",
+    "entries",
+    "scanned",
+    "partial",
+    "excluded"
+  ],
+  "additionalProperties": false,
+  "title": "ReadEarlierMessagesResult"
+}

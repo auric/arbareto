@@ -83,6 +83,10 @@
     "allow-read-command-log",
     "allow-clear-command-log",
     "allow-save-text-file",
+    "allow-read-commit-identity",
+    "allow-read-earlier-messages",
+    "allow-read-commit-template",
+    "allow-read-fixup-target",
     "core:event:allow-listen"
   ]
 }

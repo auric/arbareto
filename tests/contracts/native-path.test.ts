@@ -53,6 +53,14 @@ describe("the Windows rule set", () => {
     expect(rules.isUncOrDevice(path)).toBe(false);
   });
 
+  test.each(["\\\\.\\NUL", "\\\\.\\pipe\\x", "//./pipe/x", "\\\\?\\pipe\\x", "//?/C:/x", "\\\\?\\GLOBALROOT\\x"])("isDevice accepts %p", (path) => {
+    expect(rules.isDevice(path)).toBe(true);
+  });
+
+  test.each(["\\\\?\\C:\\x", "\\\\?\\c:\\x", "\\\\?\\UNC\\server\\share\\x", "\\\\?\\unc\\server\\share\\x", "C:\\x", "\\\\server\\share\\x", "x"])("isDevice refuses %p", (path) => {
+    expect(rules.isDevice(path)).toBe(false);
+  });
+
   // Contract §7 "Program file digests": the absolute target of a link is its NT `SubstituteName` (MS-FSCC 2.1.2.4 and 2.1.2.5).
   test.each([
     ["\\??\\C:\\repo\\scripts\\h.sh", "C:\\repo\\scripts\\h.sh"],
@@ -123,6 +131,10 @@ describe("the POSIX rule set", () => {
 
   test.each(["//server/share", "/x", "\\\\server\\share", "\\\\.\\pipe\\x"])("isUncOrDevice refuses %p", (path) => {
     expect(rules.isUncOrDevice(path)).toBe(false);
+  });
+
+  test.each(["//./pipe/x", "\\\\.\\NUL", "/dev/null"])("isDevice refuses %p, so the file type decides", (path) => {
+    expect(rules.isDevice(path)).toBe(false);
   });
 
   // POSIX.1-2024 XBD 4.16: a link text that begins with a slash is an absolute pathname.

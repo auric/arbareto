@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { authorValue, validAuthor, type CommitOptions } from "../contracts/commit-options";
+import { EARLIER_MESSAGES_COMMITS } from "../contracts/limits";
+
 // Contract §7 "Missing objects": every app Git command starts with this option. Only the `gitProbe` arrays of `git-installation.ts` omit it.
 const NO_LAZY_FETCH = "--no-lazy-fetch";
 // Contract §7 "Missing objects" and T067: the global options of every read.
@@ -446,8 +449,40 @@ export function committerIdentArgs(): string[] {
 }
 
 // Contract §4 "Commit validation and handoff": the bounded message comes on stdin.
-export function commitArgs(): string[] {
-  return [NO_LAZY_FETCH, "commit", "--quiet", "--file=-"];
+// Feature 020 plan.md D2: a fixup takes `--no-edit --fixup=<oid>` and no stdin. A squash puts `--squash=<oid>` before `--file=-`.
+export function commitArgs(options: CommitOptions = {}, objectFormat?: ObjectFormat): string[] {
+  const { fixup } = options;
+  if (fixup !== undefined && (objectFormat === undefined || !isObjectId(fixup.oid, objectFormat) || (fixup.kind !== "fixup" && fixup.kind !== "squash"))) throw new TypeError("fixup target refused");
+  const message = fixup === undefined ? ["--file=-"] : fixup.kind === "fixup" ? ["--no-edit", `--fixup=${fixup.oid}`] : [`--squash=${fixup.oid}`, "--file=-"];
+  return [NO_LAZY_FETCH, "commit", "--quiet", ...message, ...optionArgs(options)];
+}
+
+// Feature 020 plan.md D2: `--signoff`, then `--author=`. Constitution I: no branch emits `--no-verify` or `-n`.
+export function optionArgs(options: CommitOptions): string[] {
+  if (options.author !== undefined && !validAuthor(options.author)) throw new TypeError("author refused");
+  return [...(options.signoff === true ? ["--signoff"] : []), ...(options.author === undefined ? [] : [`--author=${authorValue(options.author)}`])];
+}
+
+// Feature 020 research.md R5: one bounded read of the newest 500 commits of HEAD. Three NUL-terminated fields for each commit.
+export function earlierMessagesArgs(): string[] {
+  return read("log", "--no-show-signature", "--no-color", "--encoding=UTF-8", "-z", `--max-count=${EARLIER_MESSAGES_COMMITS}`, "--format=%H%x00%ae%x00%B", "HEAD", "--");
+}
+
+// Feature 020 research.md R6: the value that Git uses, with its scope and origin and Git's path expansion.
+export function commitTemplateArgs(): string[] {
+  return read("config", "get", "--show-scope", "--show-origin", "--type=path", "-z", "commit.template");
+}
+
+// Feature 020 research.md R12: git-merge-base(1) exit 0 true, exit 1 false.
+export function isAncestorArgs(oid: string, objectFormat: ObjectFormat): string[] {
+  if (!isObjectId(oid, objectFormat)) throw new TypeError("object ID refused");
+  return read("merge-base", "--is-ancestor", oid, "HEAD");
+}
+
+// Feature 020 plan.md D4: the author, the committer, and the Signed-off-by values of one commit.
+export function commitIdentArgs(oid: string, objectFormat: ObjectFormat): string[] {
+  if (!isObjectId(oid, objectFormat)) throw new TypeError("object ID refused");
+  return read("log", "-1", "--no-show-signature", "--no-color", "--encoding=UTF-8", "--format=%an%x00%ae%x00%cn%x00%ce%x00%(trailers:key=Signed-off-by,valueonly,separator=%x00)", oid, "--");
 }
 
 // Contract §4 "Process end": the `mutation` run that carries the anchor count. `version` reads and writes no repository file.

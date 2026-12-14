@@ -97,6 +97,11 @@ export const OPERATION_NAMES = [
   "readCommandLog",
   "clearCommandLog",
   "saveTextFile",
+  // Feature 020 contract Δ4 to Δ7.
+  "readCommitIdentity",
+  "readEarlierMessages",
+  "readCommitTemplate",
+  "readFixupTarget",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];

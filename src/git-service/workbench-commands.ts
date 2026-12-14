@@ -4,7 +4,8 @@
 // Contract Δ3 and plan.md D2 to D11: the argument arrays of the workbench reads and steps.
 
 import { HISTORY_PARENTS_PER_COMMIT, REFLOG_SCAN_ENTRIES } from "../contracts/limits";
-import { isObjectId, isOneLevelRefName, isRefName, type ObjectFormat } from "./commands";
+import type { CommitOptions } from "../contracts/commit-options";
+import { isObjectId, isOneLevelRefName, isRefName, optionArgs, type ObjectFormat } from "./commands";
 
 // Contract §7 "Missing objects": every app Git command starts with this option.
 const L = "--no-lazy-fetch";
@@ -483,9 +484,10 @@ export function configUnsetArgs(target: ConfigWriteScope, key: string): string[]
   return [L, "config", "unset", scope(target), "--", item(key)];
 }
 
-// Contract Δ3 `commit` with `amend`: the message comes on stdin.
-export function amendArgs(): string[] {
-  return [L, "commit", "--quiet", "--amend", "--file=-"];
+// Contract Δ3 `commit` with `amend`: the message comes on stdin. Feature 020 plan.md D2: the options follow, and amend takes no fixup target.
+export function amendArgs(options: CommitOptions = {}): string[] {
+  if (options.fixup !== undefined) throw new TypeError("amend takes no fixup target");
+  return [L, "commit", "--quiet", "--amend", "--file=-", ...optionArgs(options)];
 }
 
 // ---- Feature 010 steps (contract Δ3 `runWorkbench`) ----

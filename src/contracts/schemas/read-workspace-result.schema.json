@@ -189,6 +189,7 @@
                     "APPROVAL_LIFETIME_MS",
                     "ATTRIBUTION_EVIDENCE_BYTES",
                     "ATTRIBUTION_EVIDENCE_RECORDS",
+                    "AUTHOR_BYTES",
                     "BLAME_FILE_BYTES",
                     "BLAME_FILE_LINES",
                     "BLAME_OUTPUT_BYTES",
@@ -225,6 +226,9 @@
                     "DIFFTOOL_TAIL_BYTES",
                     "DIFFTOOL_TAIL_LINES",
                     "DISCARD_CHECK_PATHS",
+                    "EARLIER_MESSAGES_BYTES",
+                    "EARLIER_MESSAGES_COMMITS",
+                    "EARLIER_MESSAGES_ENTRIES",
                     "FILE_FACT_COMPONENT_UNITS",
                     "FILE_FACT_ENTRIES",
                     "FILE_TREE_RETAINED_RECORDS",
@@ -427,7 +431,10 @@
                     "DICTIONARY_UNAVAILABLE",
                     "RELEASE_LINK_UNAVAILABLE",
                     "RELEASE_LINK_OPEN_FAILED",
-                    "UNAVAILABLE_LOCAL_BUILD"
+                    "UNAVAILABLE_LOCAL_BUILD",
+                    "AMEND_PUSH_REFUSED",
+                    "FIXUP_NOT_CONTAINED",
+                    "IDENTITY_MISSING"
                   ]
                 }
               },
@@ -1032,6 +1039,7 @@
                     "APPROVAL_LIFETIME_MS",
                     "ATTRIBUTION_EVIDENCE_BYTES",
                     "ATTRIBUTION_EVIDENCE_RECORDS",
+                    "AUTHOR_BYTES",
                     "BLAME_FILE_BYTES",
                     "BLAME_FILE_LINES",
                     "BLAME_OUTPUT_BYTES",
@@ -1068,6 +1076,9 @@
                     "DIFFTOOL_TAIL_BYTES",
                     "DIFFTOOL_TAIL_LINES",
                     "DISCARD_CHECK_PATHS",
+                    "EARLIER_MESSAGES_BYTES",
+                    "EARLIER_MESSAGES_COMMITS",
+                    "EARLIER_MESSAGES_ENTRIES",
                     "FILE_FACT_COMPONENT_UNITS",
                     "FILE_FACT_ENTRIES",
                     "FILE_TREE_RETAINED_RECORDS",
@@ -1270,7 +1281,10 @@
                     "DICTIONARY_UNAVAILABLE",
                     "RELEASE_LINK_UNAVAILABLE",
                     "RELEASE_LINK_OPEN_FAILED",
-                    "UNAVAILABLE_LOCAL_BUILD"
+                    "UNAVAILABLE_LOCAL_BUILD",
+                    "AMEND_PUSH_REFUSED",
+                    "FIXUP_NOT_CONTAINED",
+                    "IDENTITY_MISSING"
                   ]
                 }
               },

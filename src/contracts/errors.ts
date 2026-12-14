@@ -50,6 +50,8 @@ export const ERROR_CODES_BY_CATEGORY = {
   release: ["RELEASE_LINK_UNAVAILABLE", "RELEASE_LINK_OPEN_FAILED"],
   // Feature 018 contract Δ3 `setUpdateCheck`. The contract gives this code no 001 category.
   update: ["UNAVAILABLE_LOCAL_BUILD"],
+  // Feature 020 contract Δ8. The contract gives these codes no 001 category.
+  commitOptions: ["AMEND_PUSH_REFUSED", "FIXUP_NOT_CONTAINED", "IDENTITY_MISSING"],
 } as const;
 
 export type ErrorCategory = keyof typeof ERROR_CODES_BY_CATEGORY;

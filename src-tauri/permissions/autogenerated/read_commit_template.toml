@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-commit-template"
+description = "Enables the read_commit_template command without any pre-configured scope."
+commands.allow = ["read_commit_template"]
+
+[[permission]]
+identifier = "deny-read-commit-template"
+description = "Denies the read_commit_template command without any pre-configured scope."
+commands.deny = ["read_commit_template"]

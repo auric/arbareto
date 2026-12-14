@@ -19,11 +19,21 @@ const { BLOCKED_TEXT, STALE_TEXT } = await import("../../src/frontend/changes/Hu
 const { createDrafts } = await import("../../src/frontend/state/drafts");
 
 type Call = { operation: string; target: Record<string, unknown>; payload: Record<string, unknown>; resolve(response: BridgeResponse): void };
+// Feature 020: the tray reads the identity and the template at open and after a commit. These answers stay out of `calls`.
+const IDENT = { name: "Lee Sample", email: "lee@example.com", nameKey: "user.name", emailKey: "user.email" };
+const OPTION_READS: Record<string, () => Promise<BridgeResponse>> = {
+  readCommitIdentity: async () => ok({ author: IDENT, committer: IDENT }),
+  readCommitTemplate: async () => ok({ state: "unset" }),
+  readEarlierMessages: async () => ok({ state: "listed", entries: [], scanned: 0, partial: false, excluded: 0 }),
+};
 function bridgeDouble() {
   const calls: Call[] = [];
   const bridge = new Proxy(
     {},
-    { get: (_, operation) => (target: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) => new Promise<BridgeResponse>((resolve) => calls.push({ operation: String(operation), target, payload, resolve })) },
+    {
+      get: (_, operation) => (target: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) =>
+        OPTION_READS[String(operation)]?.() ?? new Promise<BridgeResponse>((resolve) => calls.push({ operation: String(operation), target, payload, resolve })),
+    },
   );
   return { bridge: contractChecked(bridge) as never, calls };
 }

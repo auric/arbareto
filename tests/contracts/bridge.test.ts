@@ -120,6 +120,11 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   readCommandLog: (b) => b.readCommandLog({ after: 0 }),
   clearCommandLog: (b) => b.clearCommandLog(),
   saveTextFile: (b) => b.saveTextFile({ text: "git status", suggestedName: "git-command-log.txt" }),
+  // Feature 020 contract Δ4 to Δ7.
+  readCommitIdentity: (b) => b.readCommitIdentity(gen()),
+  readEarlierMessages: (b) => b.readEarlierMessages(gen()),
+  readCommitTemplate: (b) => b.readCommitTemplate(gen(), { load: true }),
+  readFixupTarget: (b) => b.readFixupTarget(gen(), { oid: "0123456789abcdef0123456789abcdef01234567" }),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.

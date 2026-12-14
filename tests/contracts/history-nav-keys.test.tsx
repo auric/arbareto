@@ -6,6 +6,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { act } from "react";
+import type { BridgeResponse } from "../../src/frontend/bridge";
 import { KEYS } from "../../src/frontend/keyboard/shortcuts";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -211,6 +212,32 @@ describe("FR-060 to FR-065: find by typing", () => {
     await press(list, "z");
     expect(text(find(host))).toContain('No loaded row starts with "z". More commits exist.');
     expect(text(find(host))).not.toContain("not loaded yet");
+  });
+
+  test("no match in a view at the history limit adds no 002 text, like the heading (user decision 2026-12-14)", async () => {
+    const limited: BridgeResponse = { requestId: "r", state: "rejected", code: "OUTPUT_LIMIT", result: { rows: 10, complete: false, reason: "HISTORY_VIEW_COMMITS" } };
+    const { view, host, list } = await mountNav({ ...BASE, total: 1000, loadResponse: () => limited });
+    await settle();
+    expect(view.getState().limit).toEqual({ reason: "HISTORY_VIEW_COMMITS" });
+    expect(text(host)).toContain("10 commits loaded.");
+    expect(text(host)).not.toContain("More commits exist.");
+    list.focus();
+    await press(list, "z");
+    expect(text(find(host))).toContain('No loaded row starts with "z".');
+    expect(text(find(host))).not.toContain("More commits exist.");
+  });
+
+  test("no match in filter mode with a running search adds no 002 text, like the heading (user decision 2026-12-14)", async () => {
+    const { view, host, list } = await mountNav({ ...BASE, total: 20, matches: () => true, hold: { search: true, load: true } });
+    void view.search("Commit", "filter");
+    await settle();
+    expect(view.filterMode()).toBe(true);
+    expect(view.getState().search?.state).not.toBe("finished");
+    expect(text(host)).not.toContain("More commits exist.");
+    list.focus();
+    await press(list, "z");
+    expect(text(find(host))).toContain('No loaded row starts with "z".');
+    expect(text(find(host))).not.toContain("More commits exist.");
   });
 
   test("Escape cancels a running find and keeps the text, then clears the text and keeps the selection", async () => {

@@ -259,7 +259,7 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - "Show only this branch's history", "Show only this tag's history", "Add to shown history", "Remove from shown history".
 - Tag row menu accessible name: "Actions for <tag>", as the 004 branch menu.
 - "<name> (missing)", "None of the selected branches exists."
-- "Find: <text>", "Search continued from the top.", "Search continued from the bottom.", "No loaded row starts with "<text>".", then "More commits exist." (the 002 text) while the find result is not complete (approved 2026-12-14), "Searching loaded rows. Press Esc to stop."
+- "Find: <text>", "Search continued from the top.", "Search continued from the bottom.", "No loaded row starts with "<text>".", then "More commits exist." (the 002 text) while the find result is not complete, by the 002 heading rule: no text at the history limit or in filter mode (approved 2026-12-14), "Searching loaded rows. Press Esc to stop."
 - "Resolving…" (Go to popover, with the spinner and Cancel) (approved 2026-12-11).
 - "Type a commit ID or a reference." (Go to, Enter with an empty field) (approved 2026-12-11).
 - "Git gave output that Arbareto cannot read: MALFORMED_GIT_OUTPUT." (approved 2026-12-11).

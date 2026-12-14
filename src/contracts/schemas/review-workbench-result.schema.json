@@ -3835,6 +3835,107 @@
           ],
           "additionalProperties": false,
           "title": "SubmoduleRemoveReviewed"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "const": "interactive-rebase"
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "branch": {
+                  "type": "string",
+                  "pattern": "^[^\\u0000]*$"
+                },
+                "head": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "base": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "rebaseMerges": {
+                  "type": "boolean"
+                },
+                "counts": {
+                  "type": "object",
+                  "properties": {
+                    "pick": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "reword": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "edit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "squash": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "fixup": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "fixup-c": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "drop": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "pick",
+                    "reword",
+                    "edit",
+                    "squash",
+                    "fixup",
+                    "fixup-c",
+                    "drop"
+                  ],
+                  "additionalProperties": false,
+                  "title": "RebaseCounts"
+                }
+              },
+              "required": [
+                "branch",
+                "head",
+                "base",
+                "rebaseMerges",
+                "counts"
+              ],
+              "additionalProperties": false,
+              "title": "InteractiveRebasePlan"
+            },
+            "workbenchToken": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "action",
+            "plan",
+            "workbenchToken"
+          ],
+          "additionalProperties": false,
+          "title": "InteractiveRebaseReviewed"
         }
       ]
     },
@@ -4027,6 +4128,18 @@
             "not-testing",
             "bisect-active",
             "no-bisect",
+            "at-head",
+            "not-ancestor",
+            "range-limit",
+            "rows-mismatch",
+            "fold-first",
+            "message-keys",
+            "message-empty",
+            "message-cut",
+            "merges-present",
+            "merges-rules",
+            "published-unconfirmed",
+            "nothing-to-change",
             "untracked-in-way",
             "not-empty",
             "file",
@@ -4036,6 +4149,7 @@
             "revert-changed",
             "stash-changed",
             "bisect-changed",
+            "range-changed",
             "missing-object",
             "binary",
             "encoding",

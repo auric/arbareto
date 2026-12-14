@@ -93,7 +93,8 @@
         "readEarlierMessages",
         "readCommitTemplate",
         "readFixupTarget",
-        "readBisect"
+        "readBisect",
+        "readRebaseRange"
       ]
     },
     "state": {
@@ -165,7 +166,8 @@
         "stash-apply",
         "stash-drop",
         "bisect",
-        "integrate"
+        "integrate",
+        "interactive-rebase"
       ]
     },
     "code": {

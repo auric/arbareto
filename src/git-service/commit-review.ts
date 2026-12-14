@@ -245,7 +245,8 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
     }
     // Contract Δ3: the shown snapshot decides before any Git process. The states that the 001 commit acceptance refuses with OPERATION_IN_PROGRESS refuse here too.
     if (amend && s.head.state === "unborn") return { result: "failed", code: "WORKBENCH_UNAVAILABLE", value: { reason: "unborn" } };
-    if (amend && s.operationState !== "normal" && s.operationState !== "conflicted" && s.operationState !== "unknown") return { result: "failed", code: "OPERATION_IN_PROGRESS" };
+    // Feature 023 FR-043: this refusal also holds without `amend`.
+    if (s.operationState !== "normal" && s.operationState !== "conflicted" && s.operationState !== "unknown") return { result: "failed", code: "OPERATION_IN_PROGRESS" };
     // Feature 020 FR-015: a fixup or squash target needs a commit on HEAD and no merge or rebase.
     const fixup = options.fixup;
     if (fixup !== undefined && s.head.state === "unborn") return { result: "failed", code: "WORKBENCH_UNAVAILABLE", value: { reason: "unborn" } };

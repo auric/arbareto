@@ -18,7 +18,7 @@ import { decidePushDestination, invalidRemoteValue, parseAheadBehind, parsePushR
 import { indexState, listRefs, readOut, refKey, refText, remoteList } from "./sync-review";
 import { parseMaybeBool, type ConfigEntry } from "./trust";
 import { forceNoteCountArgs, headIsAncestorArgs, heldCountArgs, mergeArgs, mergeCountsArgs, movedCountArgs, rebaseOntoArgs, rebaseStatusArgs, rebaseWalkArgs, rewrittenCountArgs } from "./workbench-commands";
-import { parseRebaseWalk, parseTrackedStatus, type WalkCommit } from "./workbench-parsers";
+import { parseRebaseWalk, parseTrackedStatus, unstagedRecords, type WalkCommit } from "./workbench-parsers";
 import { conclude, registerWorkbenchAction, type Common, type Observation, type PayloadOf, type WorkbenchRun } from "./workbench-review";
 
 export type MergeRebasePayload = PayloadOf<"merge" | "rebase">;
@@ -120,12 +120,13 @@ function backendOf(entries: readonly ConfigEntry[], autosquash: boolean): "merge
 // ---- Review reads ----
 
 // Plan.md D6 and research.md R21 F14: Git refuses a rebase with a tracked change unless `--autostash`.
-export async function trackedChanges(ctx: ObserveContext): Promise<Fact<boolean>> {
+export async function trackedChanges(ctx: ObserveContext, unstagedOnly = false): Promise<Fact<boolean>> {
   const out = await readOut(ctx, rebaseStatusArgs(), STATUS_LISTING_BYTES);
   if ("limited" in out) return { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" };
   if (!("value" in out)) return out;
-  const parsed = parseTrackedStatus(out.value, ctx.workspace.objectFormat);
-  return parsed === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: parsed.records > 0 };
+  // Feature 023 plan.md D9 (research R8): Git's `has_unstaged_changes(r, 1)` counts the worktree column of changed records.
+  const count = unstagedOnly ? unstagedRecords(out.value, ctx.workspace.objectFormat) : parseTrackedStatus(out.value, ctx.workspace.objectFormat)?.records ?? null;
+  return count === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: count > 0 };
 }
 
 // FR-024 and plan.md D6: the tracking ref of the 003 push destination (003 D4). The note shows when it holds a rewritten commit.

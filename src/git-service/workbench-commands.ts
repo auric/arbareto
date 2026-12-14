@@ -521,3 +521,29 @@ export function cherryPickArgs(commit: string, mainline: number | null, objectFo
 export function revertCommitArgs(commit: string, mainline: number | null, objectFormat: ObjectFormat): string[] {
   return [L, "revert", "--no-edit", ...mainlineOf(mainline), oid(commit, objectFormat)];
 }
+
+// ---- Feature 023 plan.md D2: the range reads. Each names the bound HEAD ID, never `HEAD`. ----
+
+export function rangeCountArgs(base: string, head: string, objectFormat: ObjectFormat, merges: boolean): string[] {
+  return read("rev-list", "--count", ...(merges ? ["--min-parents=2"] : []), `${oid(base, objectFormat)}..${oid(head, objectFormat)}`);
+}
+
+// `%s` is Git's `format_subject`. With `-z`, NUL ends each field and each record. `%B` holds no NUL.
+export function rangeLogArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
+  return read("log", "-z", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%B", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--");
+}
+
+// The range commits that no remote-tracking ref holds, one ID and LF each.
+export function unpublishedArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
+  return read("rev-list", `${oid(base, objectFormat)}..${oid(head, objectFormat)}`, "--not", "--remotes");
+}
+
+// Research.md R6: the commits that Git's autosquash resolves for the `fixup!` names. Stdin holds one query and NUL per name.
+export function autosquashNamesArgs(): string[] {
+  return read("cat-file", "--batch-check", "-Z");
+}
+
+// git-merge-base(1) `--is-ancestor`: exit 0 when `base` is an ancestor of `head`, exit 1 when it is not.
+export function rangeAncestorArgs(base: string, head: string, objectFormat: ObjectFormat): string[] {
+  return read("merge-base", "--is-ancestor", oid(base, objectFormat), oid(head, objectFormat));
+}

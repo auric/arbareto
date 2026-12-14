@@ -94,6 +94,8 @@ export const WORKBENCH_TRUST: Record<(typeof WORKBENCH_ACTIONS)[number], TrustAc
   "submodule-init": "submodules",
   "submodule-remove": "submodules",
   "submodule-leftovers": null,
+  // Feature 023 plan.md D13: the rebase sentence. T013 owns the dedicated hook sentence.
+  "interactive-rebase": "rebase",
 };
 
 /** Feature 013 plan.md D4: the trust action of each file tool. A version copy asks `open`; the service adds `revision` to the same prompt. */

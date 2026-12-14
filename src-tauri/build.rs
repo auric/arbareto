@@ -93,6 +93,7 @@ const COMMANDS: &[&str] = &[
     "read_commit_template",
     "read_fixup_target",
     "read_bisect",
+    "read_rebase_range",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

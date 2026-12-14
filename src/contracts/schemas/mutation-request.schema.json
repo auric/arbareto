@@ -94,7 +94,8 @@
             "submodule-sync",
             "submodule-init",
             "submodule-remove",
-            "submodule-leftovers"
+            "submodule-leftovers",
+            "interactive-rebase"
           ]
         },
         "worktreeRoot": {

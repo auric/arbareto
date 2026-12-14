@@ -73,7 +73,8 @@
         "stash-apply",
         "stash-drop",
         "bisect",
-        "integrate"
+        "integrate",
+        "interactive-rebase"
       ]
     },
     "counters": {

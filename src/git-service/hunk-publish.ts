@@ -28,6 +28,7 @@ import { subHunk } from "./line-patch";
 import { STEP_CAUSES, type DiagnosticCause } from "./log";
 import type { OperationRegistry } from "./operations";
 import { contextOf, isMissing, objectCheckInput, objectCheckOutcome, runRead } from "./read-steps";
+import { stopKindOf, type StopKind } from "./rebase-state";
 import type { Workspace } from "./registration";
 import { readWorkingVersion, type ChangeSnapshot, type Head, type LimitName, type OperationState, type RawIndexPart, type ReadInstallation, type WorkingBound, type WorkingVersion } from "./snapshot";
 import { hasPromisor, OBJECT_MISSING_REMEDY, policyOf, readRawIndex, type WorkspaceReader } from "./status";
@@ -221,7 +222,12 @@ export interface StateObservation {
   operationState: Fact<OperationState>;
   // Null when the binding holds no working version. `changed`: the read found the file above the bound, or replaced twice (`readWorkingVersion`).
   working: Fact<WorkingVersion> | { changed: true } | null;
+  // Feature 023 plan.md D10: the stop kind, read only for a binding of an Edit stop while the state is `rebasing`.
+  rebaseKind?: Fact<StopKind>;
 }
+
+// Feature 023 plan.md D10: an approval of an Edit stop stages while the state is `rebasing`.
+export const editStop = (b: Pick<ComparisonBinding, "operationState" | "rebaseKind">): boolean => b.operationState === "rebasing" && b.rebaseKind === "edit";
 
 // An abort makes a pending `run` throw. Any other throw is no Git answer.
 export const settled = <T>(signal: AbortSignal, work: Promise<T>): Promise<T | Stop | Failure> => work.catch(() => (signal.aborted ? CANCELED : { code: "GIT_FAILED" }));
@@ -303,7 +309,8 @@ export const canonicalIndex = (ctx: PublishContext, bound: RawIndexPart, unmerge
   ctx.workspace.wsl === undefined ? indexOf(ctx.workspace) : wslIndexOf(ctx, bound, unmerged);
 
 // Research R3 steps 5, 11, and 14: HEAD, the canonical index, the operation state, and the bound working version.
-export async function observeState(ctx: ObserveContext, path: Uint8Array, bindsWorking: boolean, index: Promise<Fact<IndexFacts | WslIndexFacts>> = indexOf(ctx.workspace)): Promise<StateObservation> {
+// `kind`: the binding is of an Edit stop (feature 023 plan.md D10), so a `rebasing` state also reads the stop kind.
+export async function observeState(ctx: ObserveContext, path: Uint8Array, bindsWorking: boolean, index: Promise<Fact<IndexFacts | WslIndexFacts>> = indexOf(ctx.workspace), kind = false): Promise<StateObservation> {
   const t = { operationId: ctx.operationId, signal: ctx.signal, workspace: ctx.workspace };
   const [captured, indexed, working] = await Promise.all([
     settled(ctx.signal, captureHead(ctx.runner, t)),
@@ -312,7 +319,9 @@ export async function observeState(ctx: ObserveContext, path: Uint8Array, bindsW
   ]);
   const head: Fact<Head> = isStop(captured) || "code" in captured ? captured : "failed" in captured ? failureOf(captured.failed) : { value: captured };
   const operationState = "value" in indexed ? stateFact(await settled(ctx.signal, ctx.reader.operationState(t, indexed.value.unmerged))) : indexed;
-  return { head, index: indexed, operationState, working };
+  if (!kind || !("value" in indexed) || !("value" in operationState) || operationState.value !== "rebasing") return { head, index: indexed, operationState, working };
+  const rebaseKind = await settled(ctx.signal, stopKindOf(ctx, indexed.value.unmerged));
+  return { head, index: indexed, operationState, working, rebaseKind };
 }
 
 function stateFact(state: Awaited<ReturnType<WorkspaceReader["operationState"]>> | Stop | Failure): Fact<OperationState> {
@@ -321,13 +330,13 @@ function stateFact(state: Awaited<ReturnType<WorkspaceReader["operationState"]>>
   return "refused" in state ? failureOf(state.refused) : state;
 }
 
-export type CheckpointBinding = Pick<ComparisonBinding, "head" | "index" | "working" | "attributes" | "policyFingerprint" | "operationState">;
+export type CheckpointBinding = Pick<ComparisonBinding, "head" | "index" | "working" | "attributes" | "policyFingerprint" | "operationState" | "rebaseKind">;
 
 // Contract §4 and §9. The first match wins. A stop wins over every refusal, and a deadline over a cancel.
 // `resolve`: feature 003 contract Δ4 compares the operation state with the bound state instead of the CONFLICTED and OPERATION_IN_PROGRESS refusals.
 export function checkpointRefusal(binding: CheckpointBinding, policy: PolicyObservation, state: StateObservation, objectFormat: ObjectFormat, wsl = false, resolve = false): Refusal | Stop | null {
   const attributes = "listing" in policy ? policy.attributes : null;
-  const stops = [policy, attributes, state.head, state.index, state.operationState, state.working].filter(isStop);
+  const stops = [policy, attributes, state.head, state.index, state.operationState, state.working, state.rebaseKind].filter(isStop);
   if (stops.length > 0) return stops.some((s) => s.stop === "deadline") ? DEADLINE : CANCELED;
   if (!("listing" in policy)) return refusalOf(policy as Failure);
   if (policy.gate !== null) return { code: policy.gate };
@@ -344,9 +353,17 @@ export function checkpointRefusal(binding: CheckpointBinding, policy: PolicyObse
   // A `conflicted` state also changes the index, so the operation state decides before the index compare.
   if (!("value" in state.operationState)) return refusalOf(state.operationState as Failure);
   const observed = state.operationState.value;
+  const edit = editStop(binding);
   if (!resolve && observed === "conflicted") return { code: "CONFLICTED" };
-  if (!resolve && observed !== "normal" && observed !== "unknown") return { code: "OPERATION_IN_PROGRESS" };
+  if (!resolve && observed !== "normal" && observed !== "unknown" && !(edit && observed === "rebasing")) return { code: "OPERATION_IN_PROGRESS" };
   if (observed === "unknown" || observed !== binding.operationState) return STALE;
+  // Plan.md D10: the stop kind is part of the bound, so another kind gives a stale result.
+  if (edit) {
+    const kind = state.rebaseKind;
+    if (kind === undefined) return STALE;
+    if (!("value" in kind)) return refusalOf(kind as Failure);
+    if (kind.value !== "edit") return STALE;
+  }
   if (!("value" in state.head)) return refusalOf(state.head as Failure);
   if (!Bun.deepEquals(state.head.value, binding.head, true)) return STALE;
   if (state.index.value.digest !== binding.index.rawIndexDigest) return STALE;
@@ -384,6 +401,7 @@ export function comparisonBinding(c: RetainedComparison, s: ChangeSnapshot, w: W
     attributes: c.attributes,
     policyFingerprint: s.policyFingerprint,
     operationState: s.operationState,
+    ...(s.rebaseKind === undefined ? {} : { rebaseKind: s.rebaseKind }),
   };
 }
 
@@ -984,7 +1002,7 @@ export async function prepareHunk(o: PrepareOptions, { approval: { binding }, co
   const checkpoint = async (step: 5 | 11): Promise<Refusal | Stop | null> => {
     const policy = await observePolicy(ctx, path);
     if ("listing" in policy) run.listing = policy.listing;
-    const refused = checkpointRefusal(binding, policy, await observeState(ctx, path, binding.working !== null, canonicalIndex(ctx, binding.index)), w.objectFormat, wsl);
+    const refused = checkpointRefusal(binding, policy, await observeState(ctx, path, binding.working !== null, canonicalIndex(ctx, binding.index), editStop(binding)), w.objectFormat, wsl);
     if (refused !== null) return refused;
     // A WSL read folds no working version, so the whole-file digest of the comparison decides last (contract §4 "Binding", §9).
     if (wsl && c.scope !== "head-to-index") {
@@ -1047,7 +1065,7 @@ export function createHunkPublisher(o: HunkPublisherOptions) {
     // Data-model §7: an unfinished operation refuses at acceptance. `unknown` decides at the checkpoints.
     const state = approval.binding.operationState;
     if (state === "conflicted") return { code: "CONFLICTED" };
-    if (state !== "normal" && state !== "unknown") return { code: "OPERATION_IN_PROGRESS" };
+    if (state !== "normal" && state !== "unknown" && !editStop(approval.binding)) return { code: "OPERATION_IN_PROGRESS" };
     return { approval, comparison: c, hunk };
   }
 

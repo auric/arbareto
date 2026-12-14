@@ -47,6 +47,7 @@ import { commandLineUnits, createCollector, isChannelPath, RunnerRefusal, type C
 import { HEADER_BYTES, parseCommitObjects } from "./history-parser";
 import { sameIdentity } from "./identity";
 import { contextOf, encodedBytes, isMissing, latin1, objectCheckInput, objectCheckOutcome, readBounded, runRead } from "./read-steps";
+import { stopKind } from "./rebase-state";
 import type { Workspace } from "./registration";
 import {
   createSnapshotStore,
@@ -499,14 +500,14 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
   }
 
   // OS file facts of the Git-resolved marker paths. Null: the fact is unknown.
-  async function markerFacts(t: ProcessTarget, st: WorkspaceState): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles; steps: Step[] }> {
+  async function markerFacts(t: ProcessTarget, st: WorkspaceState): Promise<{ present: Record<OperationMarker, boolean | null>; bisect: BisectFiles; steps: Step[]; paths: Record<OperationMarker, string> | null }> {
     const steps: Step[] = [];
     const shared = st.markers !== null;
     // A failed shared step ran in the Job of another operation, so this operation runs its own step once.
     const paths = (await markerPaths(t, st, steps)) ?? (shared ? await markerPaths(t, st, steps) : null);
     const present = Object.fromEntries(OPERATION_MARKERS.map((name) => [name, null])) as Record<OperationMarker, boolean | null>;
     const files = Object.fromEntries(BISECT_MARKERS.map((name) => [name, null])) as Record<BisectMarker, BisectFile>;
-    if (paths === null) return { present, bisect: { files, paths: null }, steps };
+    if (paths === null) return { present, bisect: { files, paths: null }, steps, paths };
     // Feature 024 data-model §1: the OS stat of each bisect file. `BISECT_START` needs its size.
     const sized = async (path: string): Promise<BisectFile> => {
       try {
@@ -535,7 +536,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       ...BISECT_MARKERS.map(async (name) => void (files[name] = await sized(paths[name]))),
     ]);
     const bisectPaths = Object.fromEntries(BISECT_MARKERS.map((name) => [name, paths[name]])) as Record<BisectMarker, string>;
-    return { present, bisect: { files, paths: bisectPaths }, steps };
+    return { present, bisect: { files, paths: bisectPaths }, steps, paths };
   }
 
   // The marker facts of one operation, or the end of one of its steps.
@@ -990,7 +991,11 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
             : { state: "complete" };
 
     const policy = policyOf(trust, w, lst, t.installation);
-    const operationState = stateOf(markers.present, parsed.records.some((r) => r.kind === "unmerged"));
+    const unmerged = parsed.records.some((r) => r.kind === "unmerged");
+    const operationState = stateOf(markers.present, unmerged);
+    // Feature 023 plan.md D10: the stop kind binds the staging approvals of this snapshot. Without a kind, staging stays refused.
+    const kind = operationState === "rebasing" && markers.paths !== null ? await stopKind(markers.paths["rebase-merge"], unmerged) : null;
+    const rebaseKind = kind !== null && "value" in kind ? kind.value : undefined;
     finish();
     st.unavailable = false;
     const summary = {
@@ -1033,6 +1038,7 @@ export function createWorkspaceReader({ runner, trust, workingVersion = {}, read
       workingVersions: versions,
       policyFingerprint: policy,
       operationState,
+      ...(rebaseKind === undefined ? {} : { rebaseKind }),
       completeness,
       entryCount: entries.length,
       observedAt: new Date().toISOString(),

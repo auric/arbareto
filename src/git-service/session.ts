@@ -43,6 +43,8 @@ import { createRecovery } from "./recovery";
 import { createRegistrations, dismissMarker, dismissWslMarker, type DismissalOutcome, type RegistrationOutcome, type Workspace } from "./registration";
 import type { ReadInstallation } from "./snapshot";
 import { createStashes } from "./stash";
+import { readRebaseRange as readRebaseRangeFacts } from "./interactive-rebase";
+import { sweepPlans } from "./rebase-state";
 import { createSubmoduleReviewer } from "./submodule-review";
 import { createSubmoduleUpdater, type SubmoduleUpdaterOptions } from "./submodule-update";
 import { createWorkspaceReader, type ReadOutcome, type WorkspaceReaderOptions } from "./status";
@@ -132,6 +134,9 @@ export interface SessionOptions {
   dictionaryTimer?: DictionaryTimer;
   // Feature 013 plan.md D6: `<launch directory>/revisions`. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
   revisionsFolder?: string;
+  // Feature 023 plan.md D5: `<launch directory>/rebase-plans`. Without it, `interactive-rebase` gets SERVICE_UNAVAILABLE.
+  rebasePlansFolder?: string;
+  rebaseCheckpoint?: WorkbenchOptions["rebaseCheckpoint"];
   // Test seam only. Production uses REVISION_FILE_BYTES and SAVE_TOTAL_BYTES.
   fileToolLimits?: FileToolsOptions["limits"];
   // Test seam only. Production creates an empty log per session.
@@ -160,7 +165,7 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
   return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog() }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog(), rebasePlansFolder, rebaseCheckpoint }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -284,8 +289,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const fileSets = createMultiPublisher({ runner, trust, reader, comparisons, approvals, registry, exclusion, respond, retained: publisher.retained, owners: publisher.owners, ...(hunkCheckpoint === undefined ? {} : { hunkCheckpoint }) });
   const committer = createCommitter({ runner, trust, reader, reviews, approvals, registry, exclusion, respond });
   const updater = createSubmoduleUpdater({ runner, trust, reader, reviews: submoduleReviews, approvals, registry, exclusion, respond, ...(submoduleCheckpoint === undefined ? {} : { submoduleCheckpoint }), ...(updateLanes === undefined ? {} : { updateLanes }) });
-  const syncReviews = createSyncReviewer({ runner, trust, reader, approvals, listingTuple: reader.listingTuple });
-  const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond });
+  const plansOf = rebasePlansFolder === undefined ? {} : { rebasePlans: rebasePlansFolder };
+  const syncReviews = createSyncReviewer({ runner, trust, reader, approvals, listingTuple: reader.listingTuple, ...plansOf });
+  const syncs = createSyncer({ runner, trust, reader, approvals, registry, exclusion, respond, ...plansOf });
   // Feature 015 plan.md D5: the served stash lists and the three stash view IDs of each workspace.
   const stashes = createStashes({ listingTuple: reader.listingTuple });
   // Feature 015 plan.md O-7: a 012 History action refuses a stash listing with UNKNOWN_TARGET.
@@ -296,7 +302,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       return listing === undefined || stashes.isView(listing.viewId) ? undefined : listing;
     },
   };
-  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: historyListings, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }), ...(stashCheckpoint === undefined ? {} : { stashCheckpoint }), submodules: submoduleReviews, ...(submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint }) });
+  const workbench = createWorkbench({ runner, trust, reader, comparisons, commits: historyListings, registry, exclusion, respond, listingTuple: reader.listingTuple, ...(approvalClock === undefined ? {} : { now: approvalClock }), ...(revertCheckpoint === undefined ? {} : { revertCheckpoint }), ...(stashCheckpoint === undefined ? {} : { stashCheckpoint }), submodules: submoduleReviews, ...(submoduleManageCheckpoint === undefined ? {} : { submoduleManageCheckpoint }), ...(rebasePlansFolder === undefined ? {} : { rebasePlans: rebasePlansFolder }), ...(rebaseCheckpoint === undefined ? {} : { rebaseCheckpoint }) });
+  if (rebasePlansFolder !== undefined) void sweepPlans(rebasePlansFolder);
   // Feature 005 data-model §7: one preview base per workspace and target, dropped at the workspace release.
   const previews = createIgnorePreview({ runner, trust });
   // Feature 013 contract Δ2: `openDifftool`, `openFile`, and `saveFiles` take no read slot and no workbench lock.
@@ -535,6 +542,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readCommitTemplate"
         | "readFixupTarget"
         | "readBisect"
+        | "readRebaseRange"
         | "readGitSettings"
         | "readCommitChanges"
         | "readCommitFile"
@@ -754,6 +762,24 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   const readEarlierMessages = commitOptionRead<Extract<OptionsRequest, { operation: "readEarlierMessages" }>>((ctx) => commitOptions.readEarlierMessages(ctx));
   const readCommitTemplate = commitOptionRead<Extract<OptionsRequest, { operation: "readCommitTemplate" }>>((ctx, r) => commitOptions.readCommitTemplate(ctx, r.payload.load === true, templateOpener));
   const readFixupTarget = commitOptionRead<Extract<OptionsRequest, { operation: "readFixupTarget" }>>((ctx, r) => commitOptions.readFixupTarget(ctx, r.payload.oid));
+  // Feature 023 contract Δ3 `readRebaseRange`: one read slot, and the generation decides at acceptance as for `readStashes`.
+  const readRebaseRange: Handler<"readRebaseRange"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    if (request.repositoryGeneration !== workspace.generation) {
+      const { operationId } = registry.start("readRebaseRange", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    }
+    scheduleRead(
+      request,
+      async (t) =>
+        factResult(await readRebaseRangeFacts({ runner, trust, reader, ...t, workspace, installation, generation: request.repositoryGeneration, listingTuple: reader.listingTuple }, request.payload.base), (v) => v),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
+      { result: "failed", code: "GIT_FAILED" },
+      "readRebaseRange",
+    );
+  };
 
   // Feature 004 contract Δ3 `readGitSettings`. The listing runs no program, so the 001 read gate does not apply. With `repositoryId`, it takes one read slot.
   // Without it, the listing runs in the `globalConfig` context of the selected Git (contract Δ6), and no workspace holds a read slot.
@@ -1467,6 +1493,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     readCommitTemplate,
     readFixupTarget,
     readBisect,
+    readRebaseRange,
   };
 
   function receiveHandshake(frame: Fields) {

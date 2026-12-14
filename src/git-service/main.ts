@@ -19,6 +19,7 @@ const session = createSession({
   dictionaryFolder: join(process.cwd(), "dictionaries"),
   // Feature 013 plan.md D6: the revision copies of each session.
   revisionsFolder: join(process.cwd(), "revisions"),
+  rebasePlansFolder: join(process.cwd(), "rebase-plans"),
 });
 
 for await (const incoming of readFrames(Bun.stdin.stream())) {

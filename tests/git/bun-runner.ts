@@ -11,6 +11,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { Subprocess } from "bun";
 import policyFile from "../../src/contracts/git-environment.json";
 import wslProcess from "../../src/contracts/wsl-process.json";
+import rebaseEditor from "../../src/contracts/rebase-editor.json";
 import { GIT_PROCESS_DEADLINE_MS, IGNORE_TARGET_BYTES, NATIVE_CHUNK_BYTES, WINDOWS_COMMAND_LINE_UNITS } from "../../src/contracts/limits";
 import { NATIVE } from "../../src/contracts/native-path";
 import { isIdentifier } from "../../src/contracts/operations";
@@ -128,6 +129,13 @@ const DISPOSE_WAIT_MS = 10_000;
 
 type Policy = { remove: string[]; removePrefixes: string[]; set: Record<string, string>; indexFileVariable: string | null };
 const POLICIES: Record<string, Policy> = policyFile.policies;
+// Feature 023 plan.md D13: the shell `rebase` policy, until `git-environment.json` holds it (open integration task).
+const REBASE_POLICY: Policy = {
+  ...POLICIES.integrate!,
+  remove: [...POLICIES.integrate!.remove, "GIT_SEQUENCE_EDITOR", "ARBARETO_REBASE_PLAN"],
+  set: { ...POLICIES.integrate!.set, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" message', GIT_SEQUENCE_EDITOR: 'sh "$ARBARETO_REBASE_PLAN/editor.sh" todo' },
+};
+const REBASE_PROGRAM = `${rebaseEditor.program.join("\n")}\n`;
 
 // The handshake records. A test can put a version 1 record here (feature 004 plan.md O-5).
 export interface TrustStore {
@@ -626,6 +634,8 @@ export function createBunRunner(options: BunRunnerOptions) {
   // A fixture process writes `<pid>-<creation time>` here (`recordProcess` of `HOST_SCRIPT`).
   const recordsDirectory = join(options.directory, "processes");
   const recoveryFolder = join(options.directory, "recovery");
+  // Feature 023 plan.md D5: the service writes each plan below it. The product shell uses `<launch>/rebase-plans`.
+  const rebasePlans = join(launchDirectory, "rebase-plans");
   for (const dir of [launchDirectory, recordsDirectory, recoveryFolder]) mkdirSync(dir, { recursive: true });
 
   const trustStore = options.trustStore ?? createTrustStore();
@@ -1538,7 +1548,24 @@ export function createBunRunner(options: BunRunnerOptions) {
 
   // Mirrors `src-tauri/src/git_env.rs` `child_environment`. Windows variable names ignore case.
   function environment(call: GitCall): Record<string, string> {
-    const policy = Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined;
+    if (call.rebasePlan !== undefined) return { ...policyEnvironment(call, REBASE_POLICY), ARBARETO_REBASE_PLAN: rebasePlanFolder(call.rebasePlan) };
+    const env = policyEnvironment(call, Object.hasOwn(POLICIES, call.environmentPolicy) ? POLICIES[call.environmentPolicy] : undefined);
+    for (const key of Object.keys(env)) if (key.toUpperCase() === "ARBARETO_REBASE_PLAN") delete env[key];
+    return env;
+  }
+
+  // Feature 023 plan.md D13: the folder `<launch>/rebase-plans/<planId>` must exist with no link in it. The shell replaces `editor.sh` from its embedded copy.
+  function rebasePlanFolder(planId: string): string {
+    const folder = join(rebasePlans, planId);
+    for (const part of [rebasePlans, folder]) {
+      const st = lstatSync(part, { throwIfNoEntry: false });
+      if (st === undefined || !st.isDirectory() || st.isSymbolicLink()) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan folder");
+    }
+    writeFileSync(join(folder, "editor.sh"), REBASE_PROGRAM);
+    return folder.replaceAll("\\", "/");
+  }
+
+  function policyEnvironment(call: GitCall, policy: Policy | undefined): Record<string, string> {
     if (!policy || (call.transaction && !policy.indexFileVariable)) throw new RunnerRefusal("INVALID_REQUEST", "environment policy");
     const removed = new Set([...policy.remove, ...Object.keys(policy.set)].map((n) => n.toUpperCase()));
     const prefixes = policy.removePrefixes.map((p) => p.toUpperCase());
@@ -1896,6 +1923,8 @@ export function createBunRunner(options: BunRunnerOptions) {
       if (call.context.contextKind === "worktreeAdd") contexts.delete(call.context.bootstrapId);
       return execute(call, [target.program, ...call.arguments], target.cwd, env, recorded);
     }
+    // Feature 023 plan.md D11: the WSL plan route is not built.
+    if (call.rebasePlan !== undefined) throw new RunnerRefusal("INVALID_REQUEST", "rebase plan needs a Windows Git");
     // Contract §11 "Process launch": `--no-lazy-fetch` stays first, and `-C` takes the Linux directory.
     // Feature 002 contract Δ6: a script run gets `/bin/sh`, the script text, and the approved Git from the shell. `checkCall` checked its arguments.
     const run = inject.wslRun?.(call);
@@ -2694,6 +2723,7 @@ export function createBunRunner(options: BunRunnerOptions) {
     // Feature 005: the owned stand-in of the Recycle Bin, and the folder of the shadow folders.
     recycleBin,
     previewFolder,
+    rebasePlans,
     markers,
     trustStore,
     recordsDirectory,

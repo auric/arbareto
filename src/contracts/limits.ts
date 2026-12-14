@@ -249,3 +249,11 @@ export const EARLIER_MESSAGES_ENTRIES = 30;
 export const EARLIER_MESSAGES_BYTES = 4 * MIB;
 // Feature 020 FR-008: the UTF-8 bytes of the author value `name <email>`.
 export const AUTHOR_BYTES = 1024;
+// Feature 023 contract Δ5 "Finite bounds". `done` and the todo files use SYNC_REBASE_TODO_BYTES, each message COMMIT_MESSAGE_BYTES.
+export const INTERACTIVE_REBASE_COMMITS = 1_000;
+// The encoded `readRebaseRange` result.
+export const REBASE_RANGE_BYTES = 4 * MIB;
+// All files of one plan.
+export const REBASE_PLAN_BYTES = 8 * MIB;
+// `head-name`, `onto`, `orig-head`, `amend`, `msgnum`, `end`, the marker, and the program `result`.
+export const REBASE_STATE_LINE_BYTES = KIB;

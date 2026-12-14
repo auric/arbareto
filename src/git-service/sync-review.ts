@@ -8,7 +8,7 @@ import { constants } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import type { ServiceRequest } from "../contracts/envelope";
 import type { ErrorCode, SyncUnavailableReason, WorkbenchUnavailableReason } from "../contracts/errors";
-import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES } from "../contracts/limits";
+import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, REBASE_STATE_LINE_BYTES, STATUS_LISTING_BYTES, STATUS_LISTING_RECORDS, SYNC_LEASE_COMMITS, SYNC_REBASE_TODO_BYTES, SYNC_REFS_BYTES, SYNC_REFS_RECORDS, SYNC_REMOTES } from "../contracts/limits";
 import { buildRemedyCommand } from "../contracts/remedy-command";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -18,7 +18,9 @@ import { createCollector, isChannelPath, isDeadlineStop, settleSteps } from "./g
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
+import { trackedChanges } from "./merge-rebase";
 import { isMissing } from "./read-steps";
+import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
 import type { Head, OperationState } from "./snapshot";
 import { fetchUrlArgs, gitPathArgs, indexStageArgs, leaseCommitsArgs, leaseCountArgs, lsRemoteUrlArgs, pushRecordArgs, pushUrlArgs, rebaseHeadArgs, rebaseHeadExistsArgs, remoteListArgs, syncRefsArgs } from "./sync-commands";
@@ -28,7 +30,8 @@ import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from
 import { indexMatchArgs } from "./workbench-commands";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
-export type SyncContext = ObserveContext & { reader: Pick<WorkspaceReader, "operationState" | "markers"> };
+// Feature 023 plan.md D5: `rebasePlans` is `<launch directory>/rebase-plans`.
+export type SyncContext = ObserveContext & { reader: Pick<WorkspaceReader, "operationState" | "markers">; rebasePlans?: string };
 
 export type ReviewPayload = Extract<ServiceRequest, { operation: "reviewSync" }>["payload"];
 export type SyncAction = ReviewPayload["action"];
@@ -76,6 +79,8 @@ export interface SyncBinding {
   skippedCommit?: { objectId: string; subject: string | null };
   // `continue` and `skip` while rebasing: the SHA-256 of `rebase-merge/git-rebase-todo`, or null without that file.
   todo?: string | null;
+  // Feature 023 plan.md D9: the plan of an own rebase. The run uses the `rebase` policy with its ID. D8 decides with its branch and old tip.
+  plan?: { id: string } & PlanMeta;
   // `pull` and `integrate`: the last value of each `MODE_KEYS` key. A key without an entry is absent.
   modeConfig?: Record<string, string | null>;
   // Feature 011 data-model §2, combined delete: the local branch facts. `worktrees` is the digest of the worktree listing.
@@ -104,7 +109,7 @@ export type Observation =
   | Stop
   | Failure;
 
-export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "todo" | "modeConfig" | "local" | "sameUrl" | "urlReread">;
+export type Bound = Pick<SyncBinding, "remotes" | "destination" | "lease" | "upstream" | "index" | "skippedCommit" | "todo" | "plan" | "modeConfig" | "local" | "sameUrl" | "urlReread">;
 
 const HEADS = "refs/heads/";
 const LF = 0x0a;
@@ -275,7 +280,7 @@ export async function indexMatches(ctx: ObserveContext, rev: string): Promise<Fa
 }
 
 // The OS fact of one Git-resolved path, as the 001 markers read it (status.ts `markerFacts`). Contract §11: a WSL path takes its UNC form.
-async function gitPathOf(ctx: ObserveContext, name: string): Promise<Fact<string>> {
+export async function gitPathOf(ctx: ObserveContext, name: string): Promise<Fact<string>> {
   const out = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
   const step = await stepOf(ctx, gitPathArgs(name), out);
   if (!("exit" in step)) return step;
@@ -350,7 +355,7 @@ function terminalRemedy(ctx: ObserveContext, action: "continue" | "skip", text: 
 }
 
 // Contract Δ3 read 8: REBASE_HEAD names the commit at which the rebase stopped (gitrevisions(7)). The subject comes from the read 6 reader.
-async function rebaseHead(ctx: ObserveContext): Promise<Fact<{ objectId: string; subject: string | null }> | { refused: ErrorCode; reason: SyncUnavailableReason }> {
+export async function rebaseHead(ctx: ObserveContext): Promise<Fact<{ objectId: string; subject: string | null }> | { refused: ErrorCode; reason: SyncUnavailableReason }> {
   const objectFormat = ctx.workspace.objectFormat;
   const exists = await stepOf(ctx, rebaseHeadExistsArgs(), createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM }));
   if (!("exit" in exists)) return exists;
@@ -393,6 +398,19 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     if (facts.sequencer === null) return unavailable("unknown-operation");
     if (facts.sequencer) return unavailable("sequence");
   }
+  // Feature 023 plan.md D9: an own rebase binds its plan. Without the plan, Continue and Skip refuse, and Abort works.
+  let plan: Pick<SyncBinding, "plan"> = {};
+  if (state === "rebasing") {
+    const marker = await gitPathOf(ctx, "rebase-merge/arbareto-plan");
+    if (!("value" in marker)) return marker;
+    const own = markerPlan(await readBounded(marker.value, REBASE_STATE_LINE_BYTES));
+    // An unreadable marker gives no ownership fact, so Continue and Skip refuse. Abort needs no plan.
+    if (!("value" in own) && action !== "abort") return own;
+    const planId = "value" in own ? own.value : null;
+    const meta = planId === null ? null : await planFor(ctx.rebasePlans, planId, ctx.workspace);
+    if (planId !== null && meta !== null) plan = { plan: { id: planId, ...meta } };
+    else if (planId !== null && action !== "abort") return unavailable("rebase-plan-missing");
+  }
   // Repository content is untrusted, so a remaining `exec` line refuses Continue and Skip. Abort runs no todo line.
   let todo: { todo: string | null } | Record<string, never> = {};
   if (state === "rebasing" && action !== "abort") {
@@ -406,20 +424,26 @@ async function observeConflictAction(ctx: SyncContext, action: "abort" | "contin
     const index = await indexState(ctx);
     if (!("value" in index)) return index;
     if (index.value.unmerged > 0) return { refused: "CONFLICTED", unmerged: index.value.unmerged };
+    // Feature 023 plan.md D9: Git's own rule refuses unstaged changes before it continues a rebase (research R8).
+    if (state === "rebasing") {
+      const unstaged = await trackedChanges(ctx, true);
+      if (!("value" in unstaged)) return "reason" in unstaged ? { code: unstaged.code } : unstaged;
+      if (unstaged.value) return unavailable("unstaged-changes");
+    }
     // Feature 010 research.md R2 P6 and P13: Git stops again when the index equals HEAD (git-commit(1) `--allow-empty`).
     if (PICKS.includes(state)) {
       const same = await indexMatches(ctx, "HEAD");
       if (!("value" in same)) return same;
       if (same.value) return unavailable("nothing-to-commit");
     }
-    return bound({ ...none, ...todo, index: index.value });
+    return bound({ ...none, ...todo, ...plan, index: index.value });
   }
   if (action === "skip") {
     const skipped = await rebaseHead(ctx);
     if (!("value" in skipped)) return skipped;
-    return bound({ ...none, ...todo, skippedCommit: skipped.value });
+    return bound({ ...none, ...todo, ...plan, skippedCommit: skipped.value });
   }
-  return bound(none);
+  return bound({ ...none, ...plan });
 }
 
 // Data-model §2 `modeConfig`: `decidePull` reads `pull.ff`, `branch.<name>.rebase`, and `pull.rebase`. Git's merge reads `merge.ff`.
@@ -618,13 +642,14 @@ export interface SyncReviewerOptions extends Pick<HistoryReaderOptions, "listing
   trust: ObserveContext["trust"];
   reader: SyncContext["reader"];
   approvals: Approvals;
+  rebasePlans?: string;
 }
 
 export function createSyncReviewer(o: SyncReviewerOptions) {
   return {
     // Contract Δ3 `reviewSync`. A refusal issues no token.
     async reviewSync(t: ReadHistoryTarget, payload: ReviewPayload): Promise<ReviewOutcome> {
-      const ctx: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation };
+      const ctx: SyncContext = { runner: o.runner, trust: o.trust, reader: o.reader, operationId: t.operationId, signal: t.signal, workspace: t.workspace, installation: t.installation, ...(o.rebasePlans === undefined ? {} : { rebasePlans: o.rebasePlans }) };
       const observed = await observeSync(ctx, payload, () => sharedListing({ trust: o.trust, listingTuple: o.listingTuple }, t));
       if (isStop(observed)) return { result: observed.stop };
       if ("code" in observed) return { result: "failed", code: observed.code };

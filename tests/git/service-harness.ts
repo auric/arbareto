@@ -19,6 +19,7 @@ import {
   ReadCommitFileResult,
   ReadDictionaryResult,
   ReadGitSettingsResult,
+  ReadRebaseRangeResult,
   ReadStashesResult,
   ReadBisectResult,
   ReadWorktreesResult,
@@ -431,6 +432,10 @@ export interface ServiceSeams {
   dictionaryTimer?: SessionOptions["dictionaryTimer"];
   // Feature 013 plan.md D6: the owned revisions folder. Without it, "Open this version" and Save as get SERVICE_UNAVAILABLE.
   revisionsFolder?: string;
+  // Feature 023 plan.md D15: the observer between the run's observe and Git's start.
+  rebaseCheckpoint?: SessionOptions["rebaseCheckpoint"];
+  // Feature 023 plan.md D5: the double's `<launch>/rebase-plans`. `openService` sets it.
+  rebasePlansFolder?: string;
   // Feature 013: lower bounds for a test (REVISION_FILE_BYTES, SAVE_TOTAL_BYTES).
   fileToolLimits?: SessionOptions["fileToolLimits"];
 }
@@ -649,6 +654,8 @@ const RESULT_SCHEMAS: Readonly<Record<string, { safeParse(value: unknown): { suc
   checkForUpdate: UpdateCheckResult,
   // Feature 024 contract Δ2.
   readBisect: ReadBisectResult,
+  // Feature 023 contract Δ3 (T014).
+  readRebaseRange: ReadRebaseRangeResult,
 };
 
 export async function openService(options: OpenOptions): Promise<Service> {
@@ -762,6 +769,8 @@ export async function openService(options: OpenOptions): Promise<Service> {
     ...(options.dictionaryTimer === undefined ? {} : { dictionaryTimer: options.dictionaryTimer }),
     ...(options.revisionsFolder === undefined ? {} : { revisionsFolder: options.revisionsFolder }),
     ...(options.fileToolLimits === undefined ? {} : { fileToolLimits: options.fileToolLimits }),
+    ...(options.rebaseCheckpoint === undefined ? {} : { rebaseCheckpoint: options.rebaseCheckpoint }),
+    rebasePlansFolder: runner.rebasePlans,
   };
   const sessionOptions: SessionOptions & ServiceSeams = {
     writer,

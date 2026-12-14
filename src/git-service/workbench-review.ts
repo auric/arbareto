@@ -6,7 +6,7 @@
 
 import type { MutationStarted, ProcessContext } from "../contracts/channel";
 import type { Phase, Response, ServiceRequest } from "../contracts/envelope";
-import type { ErrorCode } from "../contracts/errors";
+import { TERMINAL_STATES, type ErrorCode } from "../contracts/errors";
 import { APPROVAL_LIFETIME_MS, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, SUBMODULE_UPDATE_CEILING_MS } from "../contracts/limits";
 import type { OperationEvent } from "../contracts/outcome";
 import { buildRemedyCommand, type RemedyValue } from "../contracts/remedy-command";
@@ -311,11 +311,18 @@ export function createWorkbench(o: WorkbenchOptions) {
   };
   const tokens = new Map<string, Issued>();
 
+  // Contract §2: a run that ends before the consumption releases the token. Its terminal response comes before the `finally` of `execute`.
+  // The registry removes only records that sent their terminal response, so a missing record ended too.
+  const ended = (operationId: string): boolean => {
+    const state = registry.get(operationId)?.state;
+    return state === undefined || (TERMINAL_STATES as readonly string[]).includes(state);
+  };
+
   // Contract §9 acceptance order: a consumed token answers the repeat before any other check. So does a token in use by another run.
   function accept(token: string, self: string | null = null): Accepted {
     const e = tokens.get(token);
     if (e === undefined) return { ok: false, code: "UNKNOWN_TARGET" };
-    const holder = e.consumed ?? e.running;
+    const holder = e.consumed ?? (e.running !== null && !ended(e.running) ? e.running : null);
     if (holder !== null && holder !== self) return { ok: false, consumed: holder };
     if (now() - e.issuedAt > APPROVAL_LIFETIME_MS) return { ok: false, code: "APPROVAL_EXPIRED" };
     return { ok: true, entry: e };
@@ -555,8 +562,10 @@ export function createWorkbench(o: WorkbenchOptions) {
       // Contract §2: the token is in use before the first await. A run that ends before the consumption leaves it to a later run (data-model §2).
       e.running = operationId;
       void execute(w, installation, operationId, signal, token, e, payload, field !== null).finally(() => {
-        if (e.consumed === null) e.running = null;
-        else e.payload = null;
+        // A later run can hold or consume the token before this `finally` runs.
+        if (e.consumed === null) {
+          if (e.running === operationId) e.running = null;
+        } else if (e.consumed === operationId) e.payload = null;
       });
     },
   };

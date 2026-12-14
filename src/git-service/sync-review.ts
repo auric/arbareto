@@ -19,7 +19,6 @@ import { createCollector, isChannelPath, isDeadlineStop, settleSteps } from "./g
 import { captureHead, sharedListing, type HistoryReaderOptions, type ReadHistoryTarget } from "./history";
 import { objectStream } from "./history-view";
 import { isStop, settled, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { trackedChanges } from "./merge-rebase";
 import { isMissing, latin1 } from "./read-steps";
 import { markerPlan, planFor, readBounded, type PlanMeta } from "./rebase-state";
 import { deletePayloadValid, observeRemoteDelete } from "./remote-delete";
@@ -30,7 +29,8 @@ import { autoSetupRemote, decidePull, defaultRemote, decidePushDestination, hold
 import type { WorkspaceReader } from "./status";
 import { pathFacts } from "./switch-check";
 import { parseMaybeBool, urlHelper, type ConfigEntry, type ListingOutcome } from "./trust";
-import { indexMatchArgs } from "./workbench-commands";
+import { indexMatchArgs, rebaseStatusArgs } from "./workbench-commands";
+import { parseTrackedStatus, unstagedRecords } from "./workbench-parsers";
 
 // Feature 010 plan.md D6: the sync reads also take the marker facts of the reader, for the `sequence` refusal.
 // Feature 023 plan.md D5: `rebasePlans` is `<launch directory>/rebase-plans`.
@@ -719,3 +719,13 @@ export function createSyncReviewer(o: SyncReviewerOptions) {
 }
 
 export type SyncReviewer = ReturnType<typeof createSyncReviewer>;
+
+// Plan.md D6 and research.md R21 F14: Git refuses a rebase with a tracked change unless `--autostash`.
+export async function trackedChanges(ctx: ObserveContext, unstagedOnly = false): Promise<Fact<boolean>> {
+  const out = await readOut(ctx, rebaseStatusArgs(), STATUS_LISTING_BYTES);
+  if ("limited" in out) return { code: "OUTPUT_LIMIT", reason: "STATUS_LISTING_BYTES" };
+  if (!("value" in out)) return out;
+  // Feature 023 plan.md D9 (research R8): Git's `has_unstaged_changes(r, 1)` counts the worktree column of changed records.
+  const count = unstagedOnly ? unstagedRecords(out.value, ctx.workspace.objectFormat) : parseTrackedStatus(out.value, ctx.workspace.objectFormat)?.records ?? null;
+  return count === null ? { code: "MALFORMED_GIT_OUTPUT" } : { value: count > 0 };
+}

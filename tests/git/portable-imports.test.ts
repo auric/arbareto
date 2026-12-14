@@ -117,6 +117,30 @@ test("shared source outside the platform files holds no native path rule", () =>
   expect(hits).toEqual([]);
 });
 
+// `registerWorkbenchAction` reads the handler map of `workbench-review.ts`. Each module that calls it at load time imports `workbench-review.ts`.
+// So no module that `workbench-review.ts` loads may import it back, or that module runs before the map exists.
+const WORKBENCH = "git-service/workbench-review.ts";
+const localImports = (file: string) =>
+  specifiers(transpile(file, readFileSync(join(SRC, file), "utf8")))
+    .filter((specifier) => specifier.startsWith("."))
+    .map((specifier) => posix.join(posix.dirname(file), specifier))
+    .map((target) => (target.endsWith(".ts") ? target : `${target}.ts`))
+    .filter((target) => existsSync(join(SRC, target)));
+
+test("no module that workbench-review.ts loads imports workbench-review.ts", () => {
+  const reached = new Set([WORKBENCH]);
+  const hits: string[] = [];
+  for (const file of reached) {
+    for (const target of localImports(file)) {
+      if (target === WORKBENCH) hits.push(`src/${file}`);
+      else reached.add(target);
+    }
+  }
+  console.log(hits.map((hit) => `SCAN_HIT ${hit}`).join("\n"));
+  expect(reached.size).toBeGreaterThan(1);
+  expect(hits).toEqual([]);
+});
+
 // Control fixtures: each source must give a hit.
 test.each([
   ["frontend/bridge.ts", 'import { checkContext } from "../git-service/git-runner";\ncheckContext;'],

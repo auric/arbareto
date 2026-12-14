@@ -15,13 +15,13 @@ import { COMMIT_MESSAGE_BYTES, DIAGNOSTIC_RETAINED_BYTES_PER_STREAM, INTERACTIVE
 import { autosquash, fixupName } from "./autosquash";
 import { createCollector } from "./git-runner";
 import { sharedListing, type HistoryReaderOptions } from "./history";
-import type { TrustListing } from "./trust";
+import { lastBool, type TrustListing } from "./trust";
 import { failureOf, stepOf, type Fact, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { forceNoteOf, lastBool, trackedChanges } from "./merge-rebase";
+import { forceNoteOf } from "./merge-rebase";
 import { encodedBytes } from "./read-steps";
 import { revCount } from "./ref-facts";
 import { observe } from "./sync-integrate";
-import { gitPathOf, readOut, refKey, refText } from "./sync-review";
+import { gitPathOf, readOut, refKey, refText, trackedChanges } from "./sync-review";
 import { readBounded, rebaseFacts, removePlan } from "./rebase-state";
 import { killed, registerWorkbenchAction, type PayloadOf, type StepEnd, type WorkbenchContext } from "./workbench-review";
 import { autosquashNamesArgs, rangeAncestorArgs, rangeCountArgs, rangeLogArgs, unpublishedArgs } from "./workbench-commands";

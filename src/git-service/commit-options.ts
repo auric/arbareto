@@ -14,10 +14,9 @@ import { IDENTITY_KEYS } from "../contracts/envelope";
 import { commitIdentArgs, commitTemplateArgs, earlierMessagesArgs, isAncestorArgs, isObjectId } from "./commands";
 import { createCollector, type GitRunner } from "./git-runner";
 import { captureHead } from "./history";
-import { lastBool } from "./merge-rebase";
 import { failureOf, isStop, type Fact, type ObserveContext } from "./hunk-publish";
 import { readHandleBounded, runRead, strictUtf8, type ReadTarget } from "./read-steps";
-import { environmentValue, type ConfigEntry, type ServiceEnvironment, type TrustListing } from "./trust";
+import { environmentValue, lastBool, type ConfigEntry, type ServiceEnvironment, type TrustListing } from "./trust";
 
 const NUL = 0x00;
 

@@ -267,6 +267,7 @@
     "tests/contracts/workbench-commands.test.ts",
     "tests/contracts/workbench-contract.test.ts",
     "tests/contracts/workbench-integrate.test.tsx",
+    "tests/contracts/workbench-load-order.test.ts",
     "tests/contracts/workbench-mount.test.tsx",
     "tests/contracts/workbench-parsers.test.ts",
     "tests/contracts/workbench-renders.test.tsx",

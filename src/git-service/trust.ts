@@ -21,6 +21,7 @@ import {
 } from "../contracts/limits";
 import { NATIVE, PATH_RULES } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
+import type { ConfigSource } from "./merge-rebase";
 import { gitPathText } from "./wsl";
 import { configListArgs, HOOK_EVENTS, hooksPathArgs } from "./commands";
 import { worktreeConfigListArgs, worktreeHooksPathArgs } from "./workbench-commands";
@@ -52,6 +53,18 @@ export function parseMaybeBool(value: string | null): -1 | 0 | 1 {
   if (/^(?:true|yes|on)$/i.test(value)) return 1;
   const number = parseConfigInt(value);
   return number === null ? -1 : number === 0 ? 0 : 1;
+}
+
+// The last value of a key that Git reads with `git_config_bool` (builtin/rebase.c `rebase_config`, builtin/tag.c `git_tag_config`). Git stops on a value that is no boolean. Null: such a value.
+export function lastBool(entries: readonly ConfigEntry[], key: string): { value: boolean; source: ConfigSource } | null {
+  let found: { value: boolean; source: ConfigSource } = { value: false, source: "default" };
+  for (const e of entries) {
+    if (e.key !== key) continue;
+    const bool = parseMaybeBool(e.value);
+    if (bool < 0) return null;
+    found = { value: bool === 1, source: { scope: e.scope, origin: e.origin } };
+  }
+  return found;
 }
 
 const INT_MAX = 2 ** 31 - 1;

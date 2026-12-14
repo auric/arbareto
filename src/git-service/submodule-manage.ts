@@ -34,7 +34,7 @@ import {
 } from "./commands";
 import { createCollector, RunnerRefusal } from "./git-runner";
 import { stepOf, type Failure, type ObserveContext, type Stop } from "./hunk-publish";
-import { foldAscii } from "../contracts/fold-ascii";
+import { PATH_RULES } from "../contracts/native-path";
 import type { OperationEvent } from "../contracts/outcome";
 import type { Refused } from "./ref-facts";
 import type { Head, IndexEntry } from "./snapshot";
@@ -257,7 +257,8 @@ const isRelativeUrl = (url: string) => url.startsWith("./") || url.startsWith(".
 // Spec FR-012: a POSIX path rule in a WSL repository, else the Windows file name rule of 013 FR-028.
 function pathReason(path: string, wsl: boolean): { reason: SubmoduleManageReason; part?: string } | null {
   const parts = path.split("/");
-  if (parts.some((p) => p === "" || p === "." || p === ".." || foldAscii(p) === ".git")) return { reason: "path" };
+  // Git `verify_dotfile` (read-cache.c) folds ASCII case for `.git` on every platform.
+  if (parts.some((p) => p === "" || p === "." || p === ".." || PATH_RULES.windows.fold(p) === ".git")) return { reason: "path" };
   const bad = parts.find((p) => (wsl ? false : !isWindowsComponent(p)));
   if (bad !== undefined) return { reason: "path-name", part: bad };
   return componentsOf(bytesOf(path)) === null ? { reason: "path" } : null;

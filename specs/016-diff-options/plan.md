@@ -128,6 +128,7 @@ tests/wsl/            diff-options-wsl.test.ts
 - Preferences: `diffView: {whitespace, context, entireFile, words}` joins `Preferences` with the same range checks as `PANE_BOUNDS`.
 - Mockup answer 2 (approved 2026-12-11): Fewer or More while Entire file is on turns Entire file off, and the stored count steps by 1.
 - Mockup answer 5 (approved 2026-12-11): "Default view" is unavailable with DEFAULT_VIEW_ON when the view is already the default.
+- Accepted default (user decision 2026-12-14): the Whitespace menu stays open after a choice, as the Pull menu "Set default action" radio group does (`PullSplitButton.tsx`). Both use radio items of the Base UI menu, which keep the menu open by default (`closeOnClick` false).
 
 ### D5 Block of hunk and line actions (spec FR-020, FR-021)
 

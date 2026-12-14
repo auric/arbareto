@@ -145,7 +145,8 @@ export function BackgroundStatusLine({ line, open, detailsId, buttonRef, onToggl
           </span>
         </span>
       </TextTooltip>
-      {line === null || line.details.length === 0 ? null : (
+      {/* Open Details keep their button, so a new line without Details moves no focus. */}
+      {!open && (line === null || line.details.length === 0) ? null : (
         <Button ref={buttonRef} variant="ghost" size="sm" aria-label={BACKGROUND_DETAILS} aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={onToggle}>
           Details
         </Button>
@@ -177,7 +178,7 @@ export function BackgroundDetails({ id, line, maxHeight, onHide, returnFocus }: 
         hide();
       }}
     >
-      <div tabIndex={0} aria-label={BACKGROUND_DETAILS} className="min-h-0 overflow-auto py-1 select-text" style={{ gridArea: "content" }}>
+      <div tabIndex={0} className="min-h-0 overflow-auto py-1 select-text" style={{ gridArea: "content" }}>
         {line.details.map((detail, index) =>
           <div key={index} className="py-1">
             <h3 className="font-heading text-sm">{detail.heading}</h3>

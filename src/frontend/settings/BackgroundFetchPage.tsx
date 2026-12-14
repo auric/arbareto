@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN } from "../../contracts/limits";
 import { WarningIcon } from "../app/NoticeBand";
 import type { createBridge } from "../bridge";
@@ -47,9 +47,19 @@ export function BackgroundFetchPage({ settings, change, bridge }: { settings: Sy
     setSeen(stored.minutes);
     setDraft(String(stored.minutes));
   }
+  // `change` drops a call while another runs, so the page queues its changes. A queued change builds on the stored result before it.
+  const queue = useRef({ tail: Promise.resolve<BackgroundFetchSetting | null>(null), size: 0 });
   const send = (next: Partial<Omit<BackgroundFetchSetting, "available">>) => {
-    const { enabled, minutes, remotes } = { ...stored, ...next };
-    return change(() => bridge.setBackgroundFetch({ enabled, minutes, remotes }), REFUSALS);
+    const q = queue.current;
+    const idle = q.size === 0;
+    q.size += 1;
+    q.tail = q.tail
+      .then(async (previous) => {
+        const { enabled, minutes, remotes } = { ...((idle ? null : previous) ?? stored), ...next };
+        return (await change(() => bridge.setBackgroundFetch({ enabled, minutes, remotes }), REFUSALS))?.backgroundFetch ?? null;
+      })
+      .catch(() => null)
+      .finally(() => void (q.size -= 1));
   };
   function apply() {
     const minutes = minutesOf(draft);

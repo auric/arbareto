@@ -79,4 +79,27 @@ describe("renderer wiring (T058)", () => {
     await double.rerender({ backgroundFetch: event(REGISTRATION.repositoryId, { outcome: "failed", remote: "origin", output: "", failures: [{ remote: "origin", output: "" }] }) });
     expect(counts().every((n, i) => n > before[i]!)).toBe(true);
   });
+
+  test("a return to a repository does not repeat the reads of its old background event", async () => {
+    const second = { ...REGISTRATION, repositoryId: fixtureId(2), worktreeKey: "b".repeat(64) };
+    // Runs A, B, A and gives the reads of that path. A mount without the event gives the reads of the switches alone.
+    const reads = async (backgroundFetch: unknown) => {
+      const world = createWorld();
+      const double = await mountWorkbench(workbench, world, undefined, { backgroundFetch });
+      const count = (operation: string) => double.calls.filter((c) => c.operation === operation).length;
+      const counts = () => [count("openHistory"), count("readWorkspace"), count("readTracking")];
+      const before = counts();
+      world.answers.restoreWorkspace = () => succeeded(second);
+      await double.rerender({ session: 1 });
+      await settle();
+      world.answers.restoreWorkspace = () => succeeded(REGISTRATION);
+      await double.rerender({ session: 2 });
+      await settle();
+      return counts().map((n, i) => n - before[i]!);
+    };
+    const old = event(REGISTRATION.repositoryId, { outcome: "fetched", changed: 2 });
+    const plain = await reads(null);
+    expect(plain.every((n) => n > 0)).toBe(true);
+    expect(await reads(old)).toEqual(plain);
+  });
 });

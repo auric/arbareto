@@ -837,7 +837,7 @@ export function OperationStatus({ bridge, operation: op, worktreeRoot, head, tru
           line={backgroundOpen}
           maxHeight={areaMaxHeight}
           onHide={() => setBackgroundOpen(null)}
-          returnFocus={() => backgroundButton.current ?? footerRef.current?.querySelector<HTMLElement>('[data-slot="background-line"] [role="status"]') ?? null}
+          returnFocus={() => ((backgroundResult?.details.length ?? 0) > 0 ? backgroundButton.current : null) ?? footerRef.current?.querySelector<HTMLElement>('[data-slot="background-line"] [role="status"]') ?? null}
         />
       )}
       <footer ref={footerRef} className="flex items-center gap-2 border-t border-divider px-2" style={{ minHeight: "var(--h-status-bar)" }}>

@@ -189,6 +189,24 @@ describe("Settings > Background fetch (T017)", () => {
     expect(double.of("setBackgroundFetch").map((c) => c.args[0])).toEqual([{ enabled: true, minutes: 45, remotes: "default" }]);
   });
 
+  test("a Remotes click while the minutes change runs waits for it and keeps both values", async () => {
+    const double = await render(ok({ ...OFF, enabled: true }));
+    minutes().focus();
+    await type(minutes(), "30");
+    await act(async () => minutes().blur());
+    await settle();
+    await click(labelled("All remotes"));
+    expect(double.of("setBackgroundFetch").map((c) => c.args[0])).toEqual([{ enabled: true, minutes: 30, remotes: "default" }]);
+    await answer(double.pending("setBackgroundFetch"), ok({ ...OFF, enabled: true, minutes: 30 }));
+    expect(double.of("setBackgroundFetch").map((c) => c.args[0])).toEqual([
+      { enabled: true, minutes: 30, remotes: "default" },
+      { enabled: true, minutes: 30, remotes: "all" },
+    ]);
+    await answer(double.pending("setBackgroundFetch"), ok({ ...OFF, enabled: true, minutes: 30, remotes: "all" }));
+    expect(minutes().value).toBe("30");
+    expect(labelled("All remotes").checked).toBe(true);
+  });
+
   test("an Enter during an IME composition applies nothing", async () => {
     const double = await render(ok({ ...OFF, enabled: true }));
     await type(minutes(), "30");

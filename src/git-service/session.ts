@@ -1113,8 +1113,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     // User decision 2026-12-14 (All remotes): one result event per attempt, at its end. A failed remote makes it a failure, else the counts add up.
     // Skip lines go out per remote (FR-013 to FR-015). A yield sends only its `stopped` line (plan.md D4).
-    const ends: Omit<BackgroundResult, "repositoryId" | "at">[] = [];
-    const end = await fetchEach(repositoryId, s, w, installation, gate, emit, ends);
+    const { end, ends } = await fetchEach(repositoryId, s, w, installation, gate, emit);
     if (end === "stopped") return "done";
     // G8 (user decision 2026-12-14): the end event lists the skipped remotes. Orchestrator default 2026-12-14: a `helper` entry keeps its `value`.
     const skips = ends.filter((e) => e.outcome === "skipped");
@@ -1131,7 +1130,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     return end;
   };
 
-  // The review and the run of each remote of one attempt. `ends` gets each `fetched`, `failed`, and `skipped` result; each skip line also goes out at once.
+  // The review and the run of each remote of one attempt. `ends` holds each `fetched`, `failed`, and `skipped` result; each skip line also goes out at once.
   const fetchEach = async (
     repositoryId: string,
     s: BackgroundSettings,
@@ -1139,15 +1138,18 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     installation: ReadInstallation,
     gate: Extract<Gate, { remotes: unknown }>,
     emit: (r: Omit<BackgroundResult, "repositoryId" | "at">) => void,
-    ends: Omit<BackgroundResult, "repositoryId" | "at">[],
-  ): Promise<AttemptEnd | "stopped"> => {
-    const skipLine = (r: Omit<BackgroundResult, "repositoryId" | "at">) => (emit(r), ends.push(r));
+  ): Promise<{ end: AttemptEnd | "stopped"; ends: Omit<BackgroundResult, "repositoryId" | "at">[] }> => {
+    const ends: Omit<BackgroundResult, "repositoryId" | "at">[] = [];
+    const skipLine = (r: Omit<BackgroundResult, "repositoryId" | "at">) => {
+      emit(r);
+      ends.push(r);
+    };
     for (const { remote, skip } of gate.remotes) {
       if (skip !== null) {
         skipLine({ outcome: "skipped", remote, reason: skip });
         continue;
       }
-      if (!registrations.has(repositoryId)) return "done";
+      if (!registrations.has(repositoryId)) return { end: "done", ends };
       let token = gate.token;
       if (s.remotes === "all") {
         // FR-005: each remote gets its own review.
@@ -1164,7 +1166,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         }
         token = own.token;
       }
-      if (token === undefined) return "done";
+      if (token === undefined) return { end: "done", ends };
       // Data-model §4: `running` goes out only after the run entered the exclusion.
       let changed = 0;
       const response = await internalRequest(
@@ -1175,13 +1177,16 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         () => emit({ outcome: "running", remote }),
       );
       // FR-007: a slot of this service waits for `slotFreed`. A cross-instance BUSY has a remedy and no free signal (contract gap G1), so the next interval counts.
-      if (response.code === "BUSY") return (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done";
+      if (response.code === "BUSY") return { end: (response.result as { remedy?: unknown } | undefined)?.remedy === undefined ? "silent" : "done", ends };
       const end = fetchResult(response, remote, changed);
-      if (end.outcome === "stopped") return (emit(end), "stopped");
+      if (end.outcome === "stopped") {
+        emit(end);
+        return { end: "stopped", ends };
+      }
       if (end.outcome === "skipped") skipLine(end);
       else ends.push(end);
     }
-    return "done";
+    return { end: "done", ends };
   };
   const schedule = background === undefined ? undefined : createBackgroundSchedule({ now: background.now, setTimer: background.setTimer, attempt });
 

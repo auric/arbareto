@@ -504,8 +504,23 @@ pub fn event(value: &Value) -> bool {
             tail.matches('\n').count() + usize::from(!tail.ends_with('\n'))
         }
     };
+    // typify reads a JSON null as None. The contract has no null field (data-model §4, Q5).
+    let no_null = |object: &Value| {
+        object
+            .as_object()
+            .is_some_and(|fields| fields.values().all(|field| !field.is_null()))
+    };
+    let entries_no_null = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_array)
+            .is_none_or(|list| list.iter().all(no_null))
+    };
     typed::<event::ServiceEvent>(value).is_some_and(|event| {
         value["type"] == "backgroundFetch"
+            && no_null(value)
+            && entries_no_null("failures")
+            && entries_no_null("skipped")
             && value.get("changed").is_none_or(|changed| changed.as_u64().is_some())
             && utc_time(&event.at).is_some()
             && event.remote.as_deref().is_none_or(|remote| !remote.is_empty())
@@ -518,7 +533,8 @@ pub fn event(value: &Value) -> bool {
 }
 
 /// User decision 2026-12-14 (G8): a `fetched` or `failed` end event can carry `skipped` with 1 to `SYNC_REMOTES` entries.
-/// A `skipped` end event carries 2 or more, and its top-level `remote` and `reason` equal the first entry.
+/// A `skipped` end event carries 2 or more, and its top-level `remote`, `reason`, and `value` equal the first entry.
+/// Orchestrator default 2026-12-14: only an entry of reason `helper` carries `value`.
 fn skipped_valid(value: &Value) -> bool {
     let Some(skipped) = value.get("skipped") else {
         return true;
@@ -529,11 +545,12 @@ fn skipped_valid(value: &Value) -> bool {
     !list.is_empty()
         && list.len() <= SYNC_REMOTES
         && list.iter().all(|s| s["remote"].as_str().is_some_and(|remote| !remote.is_empty()))
+        && list.iter().all(|s| s.get("value").is_none() || s["reason"] == "helper")
         && (value["outcome"] == "fetched"
             || value["outcome"] == "failed"
             || (value["outcome"] == "skipped"
                 && list.len() >= 2
-                && ["remote", "reason"].iter().all(|key| value.get(key) == list[0].get(key))))
+                && ["remote", "reason", "value"].iter().all(|key| value.get(key) == list[0].get(key))))
 }
 
 /// User decision 2026-12-14 (G7): only `failed` carries `failures`, with 1 to `SYNC_REMOTES` entries.
@@ -2079,10 +2096,10 @@ mod tests {
         // Feature 027 T011 adds 4 `native-first-envelope`, 3 `mutation-request`, 2 `networkFacts`, and 5 `event` vectors (contract Δ1 to Δ4).
         // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
         // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
-        // A `skipped` entry with a helper `value` adds 1 `event` vector (orchestrator default 2026-12-14).
+        // A `skipped` entry with a helper `value` and a refused `value: null` add 2 `event` vectors (orchestrator default 2026-12-14).
         assert_eq!(
             checked,
-            if cfg!(windows) { 330 } else { 325 },
+            if cfg!(windows) { 331 } else { 326 },
             "shell-read vectors"
         );
     }

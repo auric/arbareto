@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-// Feature 027 T015, T019, T024, T025, T031, and T035 (service parts): the schedule, the gate, and the pause rules with an injected clock, injected
+// Feature 027 T015, T019, T024, T025, T029 (stale review), T031, and T035 (service parts): the schedule, the gate, and the pause rules with an injected clock, injected
 // network facts, and real disposable repositories with local remotes. No case contacts a network: ssh, git, and ftp URLs name port 1 of
 // 127.0.0.1, and the gate skips them before any transport starts. Each case asserts its typed reason and the started `fetch` processes.
 
@@ -9,6 +9,7 @@ import { expect, test } from "bun:test";
 import { SYNC_FETCH_LISTED_REFS } from "../../src/contracts/limits";
 import { RunnerRefusal, type MutationStarted, type StartedReply } from "../../src/git-service/git-runner";
 import type { BackgroundResult, BackgroundSettings, NetworkFacts } from "../../src/git-service/background-fetch";
+import { backgroundLine } from "../../src/frontend/status/BackgroundFetchStatus";
 import { createNativeRunner } from "../../src/git-service/native-runner";
 import { createSession, type SessionOptions } from "../../src/git-service/session";
 import type { Frame } from "../../src/git-service/transport";
@@ -16,12 +17,13 @@ import { printOrigin } from "../origin";
 import { useFixtureRoot } from "./fixture-root";
 import { gitRun, nativeEnv, refMap, revParse, type GitHost } from "./remote-fixtures";
 import { caseTest, type Service } from "./service-harness";
-import { hostFor, native, register, run, until, withSync } from "./sync-harness";
+import { hostFor, native, register, reviewed, run, sync, until, withSync } from "./sync-harness";
 
 printOrigin("../../src/git-service/background-fetch.ts", import.meta.dir);
 printOrigin("../../src/git-service/session.ts", import.meta.dir);
 printOrigin("../../src/git-service/sync.ts", import.meta.dir);
 printOrigin("../../src/git-service/native-runner.ts", import.meta.dir);
+printOrigin("../../src/frontend/status/BackgroundFetchStatus.tsx", import.meta.dir);
 
 useFixtureRoot();
 
@@ -72,6 +74,8 @@ interface Case {
   env?: Record<string, string>;
   approve?: boolean;
   setup?: (h: GitHost, clone: string) => void;
+  // Runs after the registration and the approval, before the setting turns on.
+  before?: (service: Service) => void;
   // The shell double reply to a `started` frame. Undefined lets the double reply.
   started?: (frame: MutationStarted) => Promise<StartedReply> | undefined;
 }
@@ -84,6 +88,8 @@ interface Ran {
   fetches: (readonly string[])[];
   calls: number;
   frames: MutationStarted[];
+  // The trust prompt requests (`confirmRun`) after the registration and the approval.
+  prompts: number;
   service: Service;
 }
 
@@ -101,6 +107,9 @@ async function gateCase(name: string, c: Case, body: (ran: Ran) => Promise<void>
     async (service) => {
       const r = await register(service, clone);
       if (c.approve) expect((await service.approveTrust(r.repositoryId, "fetch")).state).toBe("succeeded");
+      let prompts = 0;
+      service.runner.inject.confirmRun = async () => (prompts++, "declined");
+      c.before?.(service);
       const from = service.runner.calls.length;
       service.background!.configure({ ...ON, ...c.settings });
       service.background!.setTarget(r.repositoryId);
@@ -115,6 +124,7 @@ async function gateCase(name: string, c: Case, body: (ran: Ran) => Promise<void>
         fetches: calls.filter((x) => x.arguments.includes("fetch")).map((x) => x.arguments),
         calls: calls.length,
         frames,
+        prompts,
         service,
       });
     },
@@ -340,16 +350,140 @@ caseTest(TASK, "FR-026: a rejected update (`!`) makes Git exit 1, so the run fai
   );
 }, 120_000);
 
+caseTest(TASK, "data-model §2: after a pause or a skip, the next attempt comes one interval later and runs", ["shell-double"], async () => {
+  const clock = fakeClock();
+  let facts: NetworkFacts = { ...FACTS, costType: "variable" };
+  await gateCase(
+    "t015-after-pause",
+    { networkFacts: async () => facts },
+    async ({ results, calls, service }) => {
+      expect([outcomes(results), calls]).toEqual([[["paused", "metered"]], 0]);
+      await until(() => service.background!.entry?.due === 10 * MIN, "next interval after the pause", 10_000);
+      expect(service.background!.entry).toMatchObject({ waitSlot: false, waitVisible: false });
+      facts = FACTS;
+      clock.advance(5 * MIN);
+      await until(() => outcomes(results).length === 2, "attempt after the pause", 60_000);
+      expect(outcomes(results)).toEqual([["paused", "metered"], ["fetched", null]]);
+    },
+    true,
+    clock,
+  );
+  const skipClock = fakeClock();
+  await gateCase(
+    "t015-after-skip",
+    { setup: (h, clone) => gitRun(h, clone, ["config", "remote.origin.uploadpack", "git-upload-pack"]) },
+    async ({ results, fetches, service }) => {
+      expect([outcomes(results), fetches]).toEqual([[["skipped", "trust"]], []]);
+      await until(() => service.background!.entry?.due === 10 * MIN, "next interval after the skip", 10_000);
+      service.runner.inject.confirmRun = "approved";
+      expect((await service.approveTrust(service.background!.entry!.repositoryId, "fetch")).state).toBe("succeeded");
+      skipClock.advance(5 * MIN);
+      await until(() => outcomes(results).length === 2, "attempt after the skip", 60_000);
+      expect(outcomes(results)).toEqual([["skipped", "trust"], ["fetched", null]]);
+    },
+    true,
+    skipClock,
+  );
+}, 240_000);
+
+caseTest(TASK, "plan.md D2 (decision 2026-12-14): the end of a 022 prune-check leaves `due` unchanged", ["shell-double"], async () => {
+  const h = hostFor("t015-prune-check");
+  const { clone } = fixture(h, "repo");
+  const clock = fakeClock();
+  const results: BackgroundResult[] = [];
+  await withSync(
+    "t015-prune-check",
+    async (service) => {
+      const r = await register(service, clone);
+      service.background!.configure(ON);
+      service.background!.setTarget(r.repositoryId);
+      clock.advance(3 * MIN);
+      const checked = await sync(service, r, (await reviewed(service, r, { action: "prune-check", remote: "origin" })).syncReviewToken);
+      expect(checked.state).not.toBe("failed");
+      expect(service.runner.calls.some((c) => c.arguments.includes("--dry-run"))).toBe(true);
+      expect([service.background!.entry?.due, results]).toEqual([5 * MIN, []]);
+    },
+    { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => FACTS, emit: (x) => void results.push(x) } },
+  );
+}, 120_000);
+
 // ---- T024 and T025: gate reasons ----
 
 const noFetch = (reason: string, value?: string) => (ran: Ran) => {
   expect(outcomes(ran.results)).toEqual([["skipped", reason]]);
   if (value !== undefined) expect(ran.results.at(-1)!.value).toBe(value);
-  expect(ran.fetches).toEqual([]);
+  expect([ran.fetches, ran.prompts]).toEqual([[], 0]);
 };
 
 caseTest(TASK, "`trust`: a program without approval skips without a prompt or a fetch", ["shell-double"], async () => {
   await gateCase("t027-trust", { setup: (h, clone) => gitRun(h, clone, ["config", "remote.origin.uploadpack", "git-upload-pack"]) }, noFetch("trust"));
+}, 120_000);
+
+// 003 contract Δ3 `sync` step 2: with `approvalRequired.sync`, a changed fingerprint after the review gives TRUST_CHANGED.
+caseTest(TASK, "`trust`: an approved program that changes before the run skips with `trust` without a prompt or a fetch", ["shell-double"], async () => {
+  let changed = false;
+  let repo: { h: GitHost; clone: string } | undefined;
+  await gateCase(
+    "t024-trust-changed",
+    {
+      approve: true,
+      setup: (h, clone) => {
+        repo = { h, clone };
+        gitRun(h, clone, ["config", "remote.origin.uploadpack", "git-upload-pack"]);
+      },
+      started: (frame) => {
+        if (frame.background !== true || changed) return undefined;
+        changed = true;
+        gitRun(repo!.h, repo!.clone, ["config", "remote.origin.uploadpack", "git-upload-pack --strict"]);
+        return undefined;
+      },
+    },
+    (ran) => {
+      expect(changed).toBe(true);
+      noFetch("trust")(ran);
+    },
+  );
+}, 120_000);
+
+caseTest(TASK, "`review`: a failed gate read skips with `review` without a prompt or a fetch", ["shell-double"], async () => {
+  await gateCase(
+    "t024-review",
+    { before: (service) => void (service.runner.inject.exit = (call) => (call.arguments.includes("--get-url") ? 1 : undefined)) },
+    noFetch("review"),
+  );
+}, 120_000);
+
+// Data-model §2 binding: a changed HEAD after the review gives STALE_REVIEW. The schedule takes a new review at each attempt.
+caseTest("T029", "a repository change between the background review and its run gives `review` and no write; the next attempt fetches", ["shell-double"], async () => {
+  const clock = fakeClock();
+  let committed = false;
+  let repo: { h: GitHost; clone: string } | undefined;
+  let before: Record<string, string> = {};
+  await gateCase(
+    "t029-stale-review",
+    {
+      setup: (h, clone) => {
+        repo = { h, clone };
+        before = refMap(h, clone, ["refs/remotes"]);
+      },
+      started: (frame) => {
+        if (frame.background !== true || committed) return undefined;
+        committed = true;
+        gitRun(repo!.h, repo!.clone, ["commit", "-q", "--allow-empty", "-m", "after the review"]);
+        return undefined;
+      },
+    },
+    async ({ h, clone, results, fetches, service }) => {
+      expect([committed, outcomes(results), fetches]).toEqual([true, [["skipped", "review"]], []]);
+      await until(() => service.background!.entry?.due === 10 * MIN, "next interval", 10_000);
+      expect(refMap(h, clone, ["refs/remotes"])).toEqual(before);
+      clock.advance(5 * MIN);
+      await until(() => outcomes(results).length === 2, "next attempt", 60_000);
+      expect(outcomes(results)).toEqual([["skipped", "review"], ["fetched", null]]);
+    },
+    true,
+    clock,
+  );
 }, 120_000);
 
 caseTest(TASK, "`helper`: a path, arguments, a shell snippet, and a URL section skip; the redacted value names no token", ["shell-double"], async () => {
@@ -453,6 +587,66 @@ caseTest(TASK, "T035: a `windowShown` during the facts read of a `hidden` attemp
     { background: { now: clock.now, setTimer: clock.setTimer, networkFacts, emit: (x) => void results.push(x) } },
   );
 }, 120_000);
+
+caseTest(TASK, "T035: each data-model §5 fact gives its §3 pause through the service, with no Git process; `hidden` sends no event", ["shell-double"], async () => {
+  const h = hostFor("t035-pauses");
+  const { clone } = fixture(h, "repo");
+  const clock = fakeClock();
+  const results: BackgroundResult[] = [];
+  const rows: [NetworkFacts, string][] = [
+    [{ ...FACTS, costType: "unknown" }, "cost-unknown"],
+    [{ failed: true }, "cost-unknown"],
+    [{ ...FACTS, costType: "variable" }, "metered"],
+    [{ ...FACTS, roaming: true }, "metered"],
+    [{ ...FACTS, overDataLimit: true }, "metered"],
+    [{ ...FACTS, backgroundRestricted: true }, "metered"],
+    [{ unsupported: true }, "unsupported"],
+  ];
+  let facts: NetworkFacts = FACTS;
+  await withSync(
+    "t035-pauses",
+    async (service) => {
+      const r = await register(service, clone);
+      const from = service.runner.calls.length;
+      service.background!.configure(ON);
+      service.background!.setTarget(r.repositoryId);
+      for (const [i, [next]] of rows.entries()) {
+        facts = next;
+        clock.advance(5 * MIN);
+        await until(() => results.length === i + 1 && service.background!.entry?.due === (i + 2) * 5 * MIN, `pause ${i}`, 10_000);
+      }
+      expect(outcomes(results)).toEqual(rows.map(([, reason]) => ["paused", reason]));
+      facts = { ...FACTS, visible: false };
+      clock.advance(5 * MIN);
+      await until(() => service.background!.entry?.waitVisible === true, "hidden wait", 10_000);
+      expect([results.length, service.runner.calls.length - from]).toEqual([rows.length, 0]);
+    },
+    { background: { now: clock.now, setTimer: clock.setTimer, networkFacts: async () => facts, emit: (x) => void results.push(x) } },
+  );
+}, 120_000);
+
+// ---- T025: redaction (FR-012, FR-027, 001 contract §7) ----
+
+caseTest("T025", "a helper token reaches neither the event, its status line, the service log, nor the command log", ["shell-double"], async () => {
+  const SECRET = "s3cr3t-t025";
+  const rows: [string, string, string][] = [
+    ["t025-arguments", `[credential]\n\thelper = C:/tools/helper.exe --token=${SECRET}\n`, "C:/tools/helper.exe"],
+    ["t025-user-info", `[credential]\n\thelper = https://user:${SECRET}@h.example/helper\n`, "https://<redacted>@h.example/helper"],
+    ["t025-shell", `[credential]\n\thelper = "!f() { echo password=${SECRET}; }; f"\n`, "<shell command>"],
+    ["t025-section", `[credential "https://user:${SECRET}@h.example"]\n\thelper = osxkeychain\n`, "osxkeychain"],
+  ];
+  for (const [name, global, value] of rows) {
+    await gateCase(name, { global }, async (ran) => {
+      noFetch("helper", value)(ran);
+      const event = ran.results.at(-1)!;
+      expect(backgroundLine(event)?.text).toBe(`Background fetch skipped. The credential helper ${value} can open a sign-in window.`);
+      const log = await ran.service.request<{ records: unknown[] }>("readCommandLog", { after: 0 });
+      expect(log.state).toBe("succeeded");
+      expect(log.result!.records.length).toBeGreaterThan(0);
+      expect(JSON.stringify([ran.results, ran.service.log(), log.result])).not.toContain(SECRET);
+    });
+  }
+}, 480_000);
 
 // ---- T052: command log (FR-027, plan.md D4) ----
 

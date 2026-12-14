@@ -1541,13 +1541,15 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   // Feature 027 FR-026: a background fetch that changed references runs the reads of a user Fetch end (003 contract Δ8).
   // Orchestrator default 2026-12-14: every `failed` end runs them too, because another remote of the attempt can have updated references.
   // The full workspace read sends `readRefs`, which the References sidebar needs. The event is no mutation response, so the read gets a plain `succeeded`.
+  // The effect runs once per event, so a return to a repository does not repeat the reads of its old event.
   useEffect(() => {
-    const changed = background?.outcome === "fetched" && typeof background.changed === "number" && background.changed > 0;
-    if (!changed && background?.outcome !== "failed") return;
+    if (!isObject(backgroundFetch) || backgroundFetch.repositoryId !== backgroundTarget.current) return;
+    const changed = backgroundFetch.outcome === "fetched" && typeof backgroundFetch.changed === "number" && backgroundFetch.changed > 0;
+    if (!changed && backgroundFetch.outcome !== "failed") return;
     void historyView.refresh();
     void requests.mutationEnded("sync", { requestId: null, state: "succeeded" });
     readTracking();
-  }, [background]);
+  }, [backgroundFetch]);
 
   // Feature 003 plan.md D8: one `readTracking`. Only the newest response counts.
   function readTracking() {

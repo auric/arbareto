@@ -286,6 +286,7 @@
     "tests/git/approvals.test.ts",
     "tests/git/attribution.test.ts",
     "tests/git/autofetch-gate.test.ts",
+    "tests/git/autofetch-probes.test.ts",
     "tests/git/autofetch-url.test.ts",
     "tests/git/autosquash-oracle.test.ts",
     "tests/git/bisect-actions.test.ts",

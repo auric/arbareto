@@ -277,6 +277,17 @@ describe("Details (T036, G7 and G8)", () => {
     expect(document.activeElement).toBe(line());
   });
 
+  test("a new event without Details keeps the Details button while the view is open, so focus stays on it", async () => {
+    const m = await mount({ background: FULL });
+    const open = button("Background fetch details");
+    await click(open);
+    open.focus();
+    await m.set({ background: event({ outcome: "running", remote: "origin" }) });
+    expect(button("Background fetch details")).toBe(open);
+    expect(open.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(open);
+  });
+
   test('"Hide details" closes the view and returns focus to the Details button', async () => {
     await mount({ background: FULL });
     await click(button("Background fetch details"));

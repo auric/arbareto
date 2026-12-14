@@ -162,8 +162,7 @@ export function backgroundSeams(runner: { networkFacts(): Promise<NetworkFacts> 
   return {
     now: () => performance.now(),
     setTimer(run: () => void, ms: number): () => void {
-      // setTimeout runs at once above 2^31 - 1 ms. The schedule asks at most the interval maximum.
-      const timer = setTimeout(run, Math.min(ms, BACKGROUND_MINUTES_MAX * 60_000));
+      const timer = setTimeout(run, ms);
       return () => clearTimeout(timer);
     },
     networkFacts: () => runner.networkFacts(),

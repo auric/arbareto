@@ -244,6 +244,9 @@ export function createFake(options: FakeOptions) {
       // Contract Δ3 and Δ9: the service refuses the text before any Git process, so the request ends `rejected`.
       // Feature 014: a path search, with or without text, takes the same match rule `matches`.
       // Feature 019 contract Δ2: the fields form a search without text. The match rule covers every payload.
+      // The `searchHistory` schema refuses a payload with no text, no paths, and no fields.
+      const fields = payload.author !== undefined || payload.committer !== undefined || payload.since !== undefined || payload.until !== undefined;
+      if (payload.text === undefined && payload.paths === undefined && !fields) return later({ requestId: "r", operationId, state: "rejected", code: "SERVICE_UNAVAILABLE" });
       if (payload.text !== undefined) {
         const checked = filterText(payload.text, FILTER_TEXT_BYTES);
         if (checked.kind !== "search") return later({ requestId: "r", operationId, state: "rejected", code: "UNSUPPORTED_FILTER_TEXT", result: checked.kind === "refused" ? { reason: checked.reason } : {} });

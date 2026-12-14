@@ -247,10 +247,9 @@ export function createCommitReviewer({ runner, trust, approvals, now = () => per
     if (amend && s.head.state === "unborn") return { result: "failed", code: "WORKBENCH_UNAVAILABLE", value: { reason: "unborn" } };
     // Feature 023 FR-043: this refusal also holds without `amend`.
     if (s.operationState !== "normal" && s.operationState !== "conflicted" && s.operationState !== "unknown") return { result: "failed", code: "OPERATION_IN_PROGRESS" };
-    // Feature 020 FR-015: a fixup or squash target needs a commit on HEAD and no merge or rebase.
+    // Feature 020 FR-015: a fixup or squash target needs a commit on HEAD. The line above refuses a merge or a rebase.
     const fixup = options.fixup;
     if (fixup !== undefined && s.head.state === "unborn") return { result: "failed", code: "WORKBENCH_UNAVAILABLE", value: { reason: "unborn" } };
-    if (fixup !== undefined && s.operationState !== "normal" && s.operationState !== "conflicted" && s.operationState !== "unknown") return { result: "failed", code: "OPERATION_IN_PROGRESS" };
 
     // Contract §7: `diff-index` loads the index, so the read gate decides first.
     const listed = await trust.listTrust({ operationId: t.operationId, signal: t.signal, workspace: w });

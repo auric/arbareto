@@ -53,7 +53,11 @@ const ITEM_START_BAD = "Start bisect: mark as bad…";
 const ITEM_START_GOOD = "Start bisect: mark as good…";
 // Feature 026 spec FR-002: its own group, just before Copy commit ID.
 const ITEM_FIND = "Find in files…";
-const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_FIND], [ITEM_COPY]];
+// Feature 016 spec FR-030: the Compare group follows Bisect. With no mark, Compare with marked commit has no short ID.
+const ITEM_MARK = "Mark for comparison";
+const ITEM_CMP_MARKED = "Compare with marked commit";
+const ITEM_CMP_WORKTREE = "Compare with working tree";
+const GROUPS = [[ITEM_CHECKOUT, ITEM_BRANCH, ITEM_TAG], [ITEM_PICK, ITEM_REVERT], [ITEM_RESET], [ITEM_START_BAD, ITEM_START_GOOD], [ITEM_MARK, ITEM_CMP_MARKED, ITEM_CMP_WORKTREE], [ITEM_FIND], [ITEM_COPY]];
 const CHECKOUT_TITLE = (oid: string) => `Check out commit ${short(oid)}?`;
 const CHECKOUT_BUTTON = "Check out";
 const CHECKOUT_DONE = (oid: string) => `Checked out ${short(oid)}. HEAD is detached.`;

@@ -730,10 +730,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     await toFull();
   }
 
-  /** Feature 019 FR-036: a changed filter text with active fields stops the search and keeps the fields, so Enter runs them with the new text. Without fields, it is `clearSearch`. */
+  /** Feature 019 FR-036: a changed filter text with active fields stops the search and keeps the fields, so Enter runs them with the new text. With a path filter, the search with the paths and the fields runs at once. Without fields, it is `clearSearch`. */
   async function editText() {
     const had = state.search;
     if (had === null || Object.keys(had.fields).length === 0) return clearSearch();
+    if (state.filterPaths.length > 0) {
+      if (had.text === "" && (had.state === "running" || had.state === "finished")) return;
+      stopSearch();
+      set({ search: null, version: state.version + 1 });
+      return search("", had.mode, had.fields);
+    }
     if (had.state === "stopped" && had.text === "") return;
     stopSearch();
     await endSearch({ ...had, text: "", state: "stopped" });

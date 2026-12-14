@@ -743,3 +743,33 @@ describe("the constrained window profile (FR-036a)", () => {
     expect(pane()!.querySelector('[data-slot="patch-double"]')).not.toBeNull();
   });
 });
+
+describe("the comparison and the 026 working file share the details pane", () => {
+  test("a comparison closes the shown working file, and a working-file match closes the comparison", async () => {
+    const double = await mountWorkbench(workbench, menuWorld());
+    await selectRow("working-directory");
+    await press(document.querySelector<HTMLElement>("[data-history-list]")!, "F", { key: "F", ctrlKey: true, shiftKey: true });
+    await answer(double.pending("searchFiles"), succeeded({ installationId: fixtureId(0x77), fixed: "pass", regex: "pass" }));
+    const field = document.querySelector<HTMLInputElement>('[data-slot="search-view"] input[aria-label="Text to find"]')!;
+    await type(field, "login(");
+    await press(field, "Enter");
+    const call = double.pending("searchFiles")!;
+    const scope = (call.args[1] as { scope: object }).scope;
+    expect(scope).toEqual({ kind: "workingTree" });
+    const found = [{ pathBytes: b64("a.ts"), pathText: "a.ts", matches: [{ line: 1, column: 1, lineBytes: b64("login(a)"), shortened: false }] }];
+    await answer(call, succeeded({ searchId: fixtureId(0x5001), scope, groups: found, matchCount: 1, fileCount: 1, state: { kind: "complete" }, stderrText: null }));
+    const working = () => document.querySelector('[data-slot="working-file"]');
+    await press(field, "F3");
+    expect(working()).not.toBeNull();
+    await commitItem(B, CMP_WORKTREE);
+    expect(pane()).not.toBeNull();
+    expect(working()).toBeNull();
+    await press(field, "F3");
+    expect(working()).not.toBeNull();
+    expect(pane()).toBeNull();
+    // The working file ended the comparison, so Back to History shows no comparison again.
+    await click(document.querySelector<HTMLElement>('[data-slot="search-view"] button[aria-label="Back to History"]')!);
+    expect(working()).toBeNull();
+    expect(pane()).toBeNull();
+  });
+});

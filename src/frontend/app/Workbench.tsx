@@ -1266,6 +1266,13 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const compareMarked = compareMark !== null && compareMark.repository === state.repository ? compareMark.oid : null;
   const [comparison, setComparison] = useState<{ repository: RequestState["repository"]; request: CompareRequest } | null>(null);
   const compareShown = comparison !== null && comparison.repository === state.repository ? comparison.request : null;
+  // The 026 working file and the 016 comparison share the details pane. Each one that opens closes the other.
+  const workingWanted = searchOpen && workingFileShown;
+  const [workingSeen, setWorkingSeen] = useState(workingWanted);
+  if (workingSeen !== workingWanted) {
+    setWorkingSeen(workingWanted);
+    if (workingWanted) setComparison(null);
+  }
   const openSettings = () => {
     setMainPanel(null);
     store.setView(viewKey, "settings");
@@ -1403,6 +1410,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openComparison = (request: CompareRequest) => {
     setStashShown(null);
     inspection.closeBlame();
+    if (fileSearch.getState().working !== null) void fileSearch.select(null);
     setComparison({ repository: state.repository, request });
     store.setView(viewKey, "history");
   };
@@ -2160,7 +2168,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
       <BisectBar
         bisect={bisectState}
         busy={state.bisectReading}
-        running={running}
+        running={waiting}
         trackedChanges={trackedChanges}
         operationState={operationState}
         onMark={(mark) => bisectState.head !== null && commitMenu.bisect.mark(bisectState.head, mark)}
@@ -2202,7 +2210,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     target: requests.target,
     repositoryId,
     blockedReason: mutationReason,
-    running,
+    running: waiting,
     onOperation: setOperation,
     onEnded: (response) => store.ended("runWorkbench", response),
     onDock: () => {
@@ -2638,7 +2646,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const docked = integrateDocked || stashDocked || worktrees.addPanel !== null || submoduleManage.addPanel !== null || commandLogShown || branches.panel !== null;
   const dockedMax = 0.6 * workArea;
   const stashDetailsShown = !inCommitView && pushPanel === null && stashEntry !== null;
-  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. Task T033 keeps this stand-in until the 014 content renderer exists.
+  // Feature 026 plan.md D5: a working-tree match shows the "Working file" pane in the dock. Task T033 replaces this stand-in with the 014 content renderer.
   const workingPane = searchOpen && workingFileShown && !blameOpen && !inCommitView && pushPanel === null;
   // Feature 016 spec FR-033 and FR-036a: the comparison takes the details pane, also with no History row selected.
   const comparisonShown = !inCommitView && pushPanel === null && !blameOpen && compareShown !== null;

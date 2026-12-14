@@ -30,6 +30,8 @@ const { view: remotesView, remote: remoteRow } = await import("./remotes-fake");
 const { RUNNING_REASON } = await import("../../src/frontend/components/running-tooltip");
 const { menuWorld, A, B, C } = await import("./commit-menu-fake");
 const { fixtureId } = await import("./bridge-contract");
+const { tagWorld } = await import("./tag-fake");
+const { BisectState } = await import("../../src/contracts/envelope");
 
 const { createShortcutHandler } = await import("../../src/frontend/keyboard/shortcuts");
 /** The page handler answer for F3 with `target` as the event target. */
@@ -582,6 +584,53 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
     expect(await reasons()).toEqual([null, RUNNING_REASON, RUNNING_REASON, RUNNING_REASON]);
     await m.answer(call, succeeded({ saved: 1 }));
     expect(await reasons()).toEqual([null, null, null, null]);
+  });
+
+  // Feature 017 spec FR-017: `useTagActions` takes `waiting`, so a save without Cancel blocks the tag actions.
+  test("a save without Cancel keeps the 017 tag menu actions unavailable after the other operation ends, until its own response (plan D7)", async () => {
+    const m = await mounted();
+    await m.answer(m.pending("readRefs"), tagWorld().answers.readRefs!([]));
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    const toggle = document.querySelector<HTMLElement>('button[aria-label="Show references"]');
+    if (toggle !== null && toggle.getAttribute("aria-expanded") !== "true") await clickWith(toggle);
+    const filter = document.querySelector<HTMLInputElement>('input[aria-label="Filter references"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "v1.0");
+      filter.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    const tag = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((i) => (i.getAttribute("aria-label") ?? "").startsWith("v1.0,"))!;
+    const unavailable = async () => {
+      await rightClick(tag());
+      const shown = ["Push tag…", "Delete tag…", "Delete tag on remote…"].map((label) => syncMenuItem(label).getAttribute("aria-disabled") === "true");
+      await key(menu()!, "Escape");
+      return shown;
+    };
+    expect(await unavailable()).toEqual([true, true, true]);
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(await unavailable()).toEqual([false, false, false]);
+  });
+
+  // Plan D7: the 024 bisect bar and the 025 Add submodule panel take `waiting`, not `running`.
+  test("a save without Cancel keeps the 024 bisect bar actions unavailable and the 025 Add submodule reason quiet, until its own response (plan D7)", async () => {
+    const m = await mounted({ workspace: snapshot({ bisect: "active" }) });
+    await m.answer(m.pending("readBisect"), succeeded(BisectState.parse({ state: "testing", bad: A, good: [C], skip: [], head: B, rangeCount: 2, ancestorsOk: true, mergeBase: null, firstBad: null, subject: null, possible: null, headMarked: false })));
+    const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => e.textContent === "Repository")!;
+    await act(async () => trigger.focus());
+    await clickWith(trigger);
+    await clickWith([...document.querySelectorAll<HTMLElement>('[data-slot="menubar-content"] [role="menuitem"]')].find((e) => e.textContent === "Add submodule…")!);
+    const call = await collide(m, async () => key(await focusRow("b.txt"), "s", { ctrlKey: true }));
+    await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
+    await m.serve();
+    const good = () => [...document.querySelectorAll<HTMLElement>('section[aria-label="Bisect"] button')].find((b) => b.textContent === "Good")!;
+    const addReason = () => [...document.querySelectorAll<HTMLElement>("section h2")].find((h) => h.textContent === "Add submodule")!.closest("section")!.querySelector('[data-slot="panel-foot"] > span');
+    expect(good().getAttribute("aria-disabled")).toBe("true");
+    expect(addReason()?.textContent).toBe(RUNNING_REASON);
+    expect(addReason()?.className).toBe("sr-only");
+    await m.answer(call, succeeded({ saved: 1 }));
+    expect(good().getAttribute("aria-disabled")).toBe("false");
   });
 
   test("an exists result of a save without Cancel leaves the other operation and its outcome in the status bar; the pane status gets the text", async () => {

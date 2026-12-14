@@ -45,6 +45,8 @@ const LOCAL_NOUN = "local branch";
 const MENU_NAME = (branch: string) => `Actions for ${branch}`;
 const CREATE_HERE = "Create branch here…";
 const ADD_WORKTREE = "Add worktree for this branch…";
+// Feature 016 spec FR-031: after Add worktree for this branch. The current branch of the fixture is main.
+const COMPARE_BRANCH = "Compare with current branch (main)";
 const RD = {
   item: "Delete remote branch…",
   title: (tracking: string) => `Delete the remote branch ${tracking}?`,
@@ -400,7 +402,7 @@ describe.skipIf(process.platform !== "win32")("T019 packaged remote branch delet
         await until<string | null>(s.c, "the right-click menu", `(${MENU})?.getAttribute('aria-label') ?? null`, (v) => v === MENU_NAME(tracking));
         const groups = await s.c.evaluate<string[][]>(GROUP_LABELS);
         const x1 = await s.c.evaluate<{ danger: string | null; keys: string | null; aria: string | null; icon: boolean }>(`(() => { const i = ${menuItem(RD.item)}; return { danger: i.getAttribute('data-danger'), keys: i.querySelector('[data-slot=dropdown-menu-shortcut]')?.textContent ?? null, aria: i.getAttribute('aria-keyshortcuts'), icon: !!i.querySelector('[data-slot=menu-icon] svg') }; })()`);
-        expect({ group2: groups[1], x1 }).toEqual({ group2: [CREATE_HERE, ADD_WORKTREE, RD.item, `Delete branches merged into ${tracking}…`], x1: { danger: "true", keys: DEL.text, aria: DEL.aria, icon: true } });
+        expect({ group2: groups[1], x1 }).toEqual({ group2: [CREATE_HERE, ADD_WORKTREE, COMPARE_BRANCH, RD.item, `Delete branches merged into ${tracking}…`], x1: { danger: "true", keys: DEL.text, aria: DEL.aria, icon: true } });
         expect(await uia(s.app.pid, RD.item, ControlType.MenuItem, acceleratorKey)).toBe(DEL.aria);
         await uia(s.app.pid, MENU_NAME(tracking), undefined, () => {});
         await press(s.c, "Escape");

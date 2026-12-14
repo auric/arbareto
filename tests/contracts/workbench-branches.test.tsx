@@ -1270,3 +1270,67 @@ describe("017 branch panels (T029, T033)", () => {
     expect(text(panel)).toContain("No branch is merged into origin/main.");
   });
 });
+
+// Features 004, 017, 018, and 025: the dock holds one panel. Each opener closes the panels of the other features.
+// A panel of a higher dock rank hides a kept panel, so those pairs close the new panel and expect an empty dock.
+describe("dock exclusivity (017 onPanel, 018 openCommandLog, 004 and 025 onDock)", () => {
+  test("each opener closes the command log, the branch panel, the Add submodule panel, and the Add worktree panel", async () => {
+    const world = branchWorld();
+    world.answers.readWorktrees = () => succeeded({ entries: [] });
+    // The Upstream panel review stays pending, so the panel shows no plan.
+    world.answers.reviewWorkbench = undefined as never;
+    await mountWorkbench(workbench, world);
+    const TITLES = ["Git command log", "Add submodule", "Add worktree", "Upstream of login-form"];
+    const docked = () => [...document.querySelectorAll<HTMLElement>('section[aria-label="Dock"] h2')].filter((h) => h.closest("[hidden]") === null).map(text).filter((t) => TITLES.includes(t));
+    const menubar = async (name: string, label: string) => {
+      const trigger = [...document.querySelectorAll<HTMLElement>('[role="menubar"] [role="menuitem"]')].find((e) => text(e) === name)!;
+      await act(async () => trigger.focus());
+      await click(trigger);
+      await click([...document.querySelectorAll<HTMLElement>('[data-slot="menubar-content"] [role="menuitem"]')].find((e) => itemLabel(e) === label)!);
+    };
+    const log = () => menubar("View", "Git command log");
+    const submodule = () => menubar("Repository", "Add submodule…");
+    const branch = async () => {
+      await contextMenu(await sidebarRow("login-form"));
+      await click(openMenuItems().find((i) => itemLabel(i) === "Set upstream…")!);
+    };
+    const worktree = async () => {
+      await click(document.querySelector<HTMLElement>('header [data-slot="worktree-button"]')!);
+      await click([...document.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Worktrees"] [role="option"]')].find((o) => itemLabel(o) === "Add worktree…")!);
+    };
+    const close = async (title: string) => {
+      const heading = [...document.querySelectorAll<HTMLElement>('section[aria-label="Dock"] h2')].find((h) => text(h) === title)!;
+      await click(heading.closest("section")!.querySelector<HTMLElement>('button[aria-keyshortcuts="Escape"]')!);
+    };
+    await submodule();
+    await log();
+    expect(docked()).toEqual(["Git command log"]);
+    await branch();
+    expect(docked()).toEqual(["Upstream of login-form"]);
+    await close("Upstream of login-form");
+    expect(docked()).toEqual([]);
+    await log();
+    await submodule();
+    expect(docked()).toEqual(["Add submodule"]);
+    await close("Add submodule");
+    expect(docked()).toEqual([]);
+    await branch();
+    await log();
+    expect(docked()).toEqual(["Git command log"]);
+    await branch();
+    await submodule();
+    expect(docked()).toEqual(["Add submodule"]);
+    await branch();
+    expect(docked()).toEqual(["Upstream of login-form"]);
+    await close("Upstream of login-form");
+    expect(docked()).toEqual([]);
+    await log();
+    await worktree();
+    expect(docked()).toEqual(["Add worktree"]);
+    await close("Add worktree");
+    expect(docked()).toEqual([]);
+    await branch();
+    await worktree();
+    expect(docked()).toEqual(["Add worktree"]);
+  });
+});

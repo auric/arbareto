@@ -19,7 +19,10 @@ printOrigin("../../src/frontend/app/Workbench.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children?: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDouble }));
 registerDom();
-const { mountHistory, row, key, clickWith, menu, statusBar, settle, HEAD } = await import("./history-revert-fake");
+const { mountHistory, row, key, clickWith, menu, statusBar, settle, succeeded, b64, HEAD } = await import("./history-revert-fake");
+const { fixtureId } = await import("./bridge-contract");
+const { ReadTreeResult } = await import("../../src/contracts/envelope");
+const { shortId } = await import("../../src/frontend/history/CommitDetails");
 const { windowsPathspecRefusal } = await import("../../src/contracts/pathspec-name");
 
 let restoreLayout: () => void = () => {};
@@ -217,6 +220,31 @@ describe("the items act as the keys do (spec FR-006, FR-017, FR-024)", () => {
     await clickWith(item("Show in File tree"));
     expect(m.sent("readTree").map((c) => c.args[1])).toEqual([{ viewId: expect.any(String), oid: HEAD, reveal: "src/a.txt" }]);
     expect(document.querySelector('[role="tablist"][aria-label="Files of the commit"] [role="tab"][aria-selected="true"]')?.textContent).toBe("File tree");
+  });
+});
+
+// Feature 026 spec FR-001: the 014 File tree is a Ctrl+Shift+F scope. FR-003: the search scope is the selected commit.
+describe("026 Ctrl+Shift+F in the File tree (026 spec FR-001, FR-003)", () => {
+  test("Ctrl+Shift+F on a File tree row opens the search view for the selected commit", async () => {
+    const m = await mounted();
+    await rightClick(row("a.txt"));
+    await clickWith(item("Show in File tree"));
+    const [root, src] = [fixtureId(0x6001), fixtureId(0x6002)];
+    const tree = {
+      treeId: fixtureId(0x4001),
+      oid: HEAD,
+      folders: [
+        { folderId: root, pathBytes: "", entries: [{ record: 0, kind: "folder", nameBytes: b64("src") }], completeness: { state: "complete" } },
+        { folderId: src, pathBytes: b64("src"), entries: [{ record: 0, kind: "file", nameBytes: b64("a.txt") }], completeness: { state: "complete" } },
+      ],
+      revealed: { folderId: src, record: 0 },
+    };
+    await m.answer(m.pending("readTree"), succeeded(ReadTreeResult.parse(tree)));
+    const treeRow = document.querySelector<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')!;
+    await act(async () => treeRow.focus());
+    await key(treeRow, "F", { ctrlKey: true, shiftKey: true });
+    expect(m.pending("searchFiles")?.args[1]).toEqual({ probeOnly: true });
+    expect(document.querySelector('[data-slot="search-view"] h2')?.textContent).toBe(`Find in files: ${shortId(HEAD)}`);
   });
 });
 

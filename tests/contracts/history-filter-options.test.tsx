@@ -177,6 +177,20 @@ describe("FR-036 and FR-037: text and fields together", () => {
     expect(sent.text).toBeUndefined();
   });
 
+  test("with a feature 014 path filter, a text edit runs the search with the paths and the fields", async () => {
+    const { fake, view, host } = await mountNav(BASE);
+    await act(async () => void (await view.setPaths(["a.txt"])));
+    await act(async () => void (await view.search("Commit", "filter", { author: "Ann" })));
+    await settle();
+    expect(fake.of("searchHistory").at(-1)).toMatchObject({ text: "Commit", author: "Ann", paths: ["a.txt"] });
+    await type(filterBox(host), "C");
+    await type(filterBox(host), "");
+    const sent = fake.of("searchHistory").at(-1)!;
+    expect(sent).toMatchObject({ author: "Ann", paths: ["a.txt"] });
+    expect(sent.text).toBeUndefined();
+    expect(view.getState().filterPaths).toEqual(["a.txt"]);
+  });
+
   test("each field chip names its clear button and runs the search again without the field", async () => {
     const { fake, view, host } = await mountNav(BASE);
     await act(async () => void (await view.search("Commit", "filter", { author: "Ann", committer: "Bob", from: "2026-01-01", to: "2026-02-01" })));

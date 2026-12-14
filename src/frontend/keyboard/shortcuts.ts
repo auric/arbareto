@@ -159,7 +159,8 @@ export function filterTarget(view: "history" | "commit" | "settings", focused: {
 
 /** The focused region of a scoped key. */
 // Feature 005 plan.md D15 adds the Changes list, the Submodules group row, and the ignore editor panel. Feature 008 plan.md D12 adds the Staged list. Feature 012 plan.md D10 adds the History file list.
-export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList";
+// Feature 019 plan.md D11 adds the History view and the commit details.
+export type KeyScope = "localBranchRow" | "remoteBranchRow" | "historyRow" | "diff" | "fileList" | "message" | "panel" | "settingsView" | "changesList" | "submoduleRow" | "ignoreEditor" | "stagedList" | "commitFileList" | "historyView" | "commitDetails";
 export type ScopedAction =
   | "switch"
   | "merge"
@@ -199,8 +200,16 @@ export type ScopedAction =
   // Feature 014 spec FR-031, FR-032.
   | "showInTree"
   | "filterFiles"
-  | "fileHistory";
+  | "fileHistory"
+  // Feature 019 plan.md D11.
+  | "goToCommit"
+  | "back"
+  | "forward"
+  | "findNext"
+  | "findPrevious";
 const BRANCH_ROWS: readonly KeyScope[] = ["localBranchRow", "remoteBranchRow"];
+/** Feature 019 spec FR-023: the regions of Back and Forward. */
+const HISTORY_NAV: readonly KeyScope[] = ["historyRow", "commitDetails", "commitFileList"];
 /** `aria` is the `aria-keyshortcuts` value, `text` is the visible key text. */
 export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: readonly KeyScope[] }> = {
   switch: { aria: "Control+.", text: "Ctrl+.", scopes: BRANCH_ROWS },
@@ -245,6 +254,12 @@ export const KEYS: Record<ScopedAction, { aria: string; text: string; scopes: re
   showInTree: { aria: "T", text: "T", scopes: ["commitFileList"] },
   filterFiles: { aria: "F", text: "F", scopes: ["commitFileList"] },
   fileHistory: { aria: "H", text: "H", scopes: ["commitFileList"] },
+  // Feature 019 plan.md D11. The Blame list keeps its own Alt+Left (feature 005 plan.md D15 "Blame keys").
+  goToCommit: { aria: "Control+Shift+G", text: "Ctrl+Shift+G", scopes: ["historyView"] },
+  back: { aria: "Alt+ArrowLeft", text: "Alt+Left", scopes: HISTORY_NAV },
+  forward: { aria: "Alt+ArrowRight", text: "Alt+Right", scopes: HISTORY_NAV },
+  findNext: { aria: "Alt+ArrowDown", text: "Alt+Down", scopes: ["historyRow"] },
+  findPrevious: { aria: "Alt+ArrowUp", text: "Alt+Up", scopes: ["historyRow"] },
 };
 const BY_KEY = new Map(Object.entries(KEYS).flatMap(([action, k]) => k.scopes.map((scope) => [`${scope} ${k.aria}`, action as ScopedAction] as const)));
 

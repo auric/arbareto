@@ -41,14 +41,15 @@ const event = (init: Init) => ({ shiftKey: false, ctrlKey: false, altKey: false,
 describe("plan.md D15 keyboard map", () => {
   test("the map holds the D15 keys and texts", () => {
     for (const [action, aria, text] of D15) expect(KEYS[action]).toEqual({ aria, text, scopes: D15.find((row) => row[0] === action)![3] });
-    // Features 005, 008, 012, 013, and 014 add their own keys. tests/contracts/shortcuts-005.test.ts, shortcuts-008.test.ts, shortcuts-012.test.ts, shortcuts-013.test.ts, and shortcuts-014.test.ts check them.
+    // Features 005, 008, 012, 013, 014, and 019 add their own keys. tests/contracts/shortcuts-005.test.ts, shortcuts-008.test.ts, shortcuts-012.test.ts, shortcuts-013.test.ts, shortcuts-014.test.ts, and history-nav-keys.test.tsx check them.
     const FILE_TOOLS_013 = ["difftool", "difftoolParentWorking", "difftoolCommitWorking", "openVersion", "openVersionWith", "editFile", "openFile", "openFileWith", "saveAs", "renameFile", "blame"];
-    expect(Object.keys(KEYS).sort()).toEqual([...D15.map((row) => row[0]), "deleteFiles", "deletePermanently", "openSubmodule", "closeEditor", "revertLines", "revertFiles", "revertCommitChange", "resetToParent", "cherryPickChange", "resetToCommit", ...FILE_TOOLS_013, "showInTree", "filterFiles", "fileHistory"].sort());
+    expect(Object.keys(KEYS).sort()).toEqual([...D15.map((row) => row[0]), "deleteFiles", "deletePermanently", "openSubmodule", "closeEditor", "revertLines", "revertFiles", "revertCommitChange", "resetToParent", "cherryPickChange", "resetToCommit", ...FILE_TOOLS_013, "showInTree", "filterFiles", "fileHistory", "goToCommit", "back", "forward", "findNext", "findPrevious"].sort());
   });
 
   test("each key acts only in its scope", () => {
     for (const [action, aria, , scopes] of D15) {
-      for (const scope of SCOPES) expect([action, scope, scopedAction(event(keyOf(aria)), scope)]).toEqual([action, scope, scopes.includes(scope) ? action : null]);
+      // Feature 019 plan.md D11 gives Alt+Up and Alt+Down to the History list. history-nav-keys.test.tsx checks them.
+      for (const scope of SCOPES) expect([action, scope, scopedAction(event(keyOf(aria)), scope) === action]).toEqual([action, scope, scopes.includes(scope)]);
     }
   });
 

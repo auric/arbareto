@@ -446,20 +446,55 @@
           "maximum": 9007199254740991
         },
         "payload": {
-          "type": "object",
-          "properties": {
-            "scope": {
-              "type": "string",
-              "enum": [
-                "all",
-                "current"
-              ]
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "current"
+                  ]
+                },
+                "firstParent": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "additionalProperties": false,
+              "title": "OpenHistoryScope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "const": "selected"
+                },
+                "refs": {
+                  "minItems": 1,
+                  "maxItems": 10000,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "firstParent": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "scope",
+                "refs"
+              ],
+              "additionalProperties": false,
+              "title": "OpenHistorySelected"
             }
-          },
-          "required": [
-            "scope"
           ],
-          "additionalProperties": false,
           "title": "OpenHistoryPayload"
         }
       },
@@ -773,6 +808,24 @@
               "items": {
                 "type": "string"
               }
+            },
+            "author": {
+              "type": "string",
+              "minLength": 1
+            },
+            "committer": {
+              "type": "string",
+              "minLength": 1
+            },
+            "since": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 253402300799
+            },
+            "until": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 253402300799
             }
           },
           "required": [
@@ -7635,6 +7688,143 @@
       ],
       "additionalProperties": false,
       "title": "SetBackgroundFetchRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "resolveRevision"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "title": "ResolveRevisionPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "ResolveRevisionRequest"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "operation": {
+          "type": "string",
+          "const": "findHistoryRow"
+        },
+        "repositoryId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "viewId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "full",
+                "filter"
+              ]
+            },
+            "searchId": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "prefix": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "from": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3999999
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "down",
+                "up"
+              ]
+            }
+          },
+          "required": [
+            "viewId",
+            "mode",
+            "prefix",
+            "from",
+            "direction"
+          ],
+          "additionalProperties": false,
+          "title": "FindHistoryRowPayload"
+        }
+      },
+      "required": [
+        "version",
+        "sessionId",
+        "requestId",
+        "operation",
+        "repositoryId",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "title": "FindHistoryRowRequest"
     }
   ],
   "title": "RendererEnvelope"

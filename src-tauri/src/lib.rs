@@ -194,6 +194,8 @@ pub fn run() {
             ipc::list_remotes,
             ipc::set_background_target,
             ipc::set_background_fetch,
+            ipc::resolve_revision,
+            ipc::find_history_row,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

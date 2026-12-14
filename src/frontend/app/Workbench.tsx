@@ -910,7 +910,7 @@ const panelOf = (selected: string | null): Panel | null => (selected === null ? 
 
 // plan.md "Keyboard and focus", Pane navigation: each section element carries its name.
 const SECTION_SELECTOR = "[data-section]";
-const TABBABLE = 'input:not([disabled]), button:not([disabled]), textarea, [tabindex="0"], [role="option"][tabindex="0"]';
+const TABBABLE = 'input:not([disabled]), button:not([disabled]), textarea, [tabindex="0"]:not([disabled]), [role="option"][tabindex="0"]';
 // Plan D15 "F6 order per view": the Tab-stop row of a file list.
 const FILE_TAB_STOP = '[data-file-tree] [role="treeitem"][tabindex="0"]';
 
@@ -991,6 +991,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         readHistoryRows: (target, payload, onProgress) => bridge.readHistoryRows(target, payload, onProgress),
         searchHistory: (target, payload, onProgress) => bridge.searchHistory(target, payload, onProgress),
         closeHistory: (target, payload, onProgress) => bridge.closeHistory(target, payload, onProgress),
+        resolveRevision: (target, payload, onProgress) => bridge.resolveRevision(target, payload, onProgress),
+        findHistoryRow: (target, payload, onProgress) => bridge.findHistoryRow(target, payload, onProgress),
         cancel: (payload) => bridge.cancel(payload),
       },
       // The view opens only while a repository is open (`createRequests` `history.open`).
@@ -1072,6 +1074,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const openedSeq = useSyncExternalStore(historyView.subscribe, () => historyView.getState().openedSeq, () => historyView.getState().openedSeq);
   const historyOpened = useSyncExternalStore(historyView.subscribe, () => historyView.getState().view, () => historyView.getState().view);
   const historyScope = useSyncExternalStore(historyView.subscribe, () => historyView.getState().scope, () => historyView.getState().scope);
+  // Feature 019 FR-040 and FR-051: a new view sets these values. Page arrivals keep them.
+  const historyRefs = useSyncExternalStore(historyView.subscribe, () => historyView.getState().refs, () => historyView.getState().refs);
+  const historyFirstParent = useSyncExternalStore(historyView.subscribe, () => historyView.getState().firstParent, () => historyView.getState().firstParent);
   // Feature 014: the array changes only when the path filter changes, so page arrivals skip this render.
   const historyPaths = useSyncExternalStore(historyView.subscribe, () => historyView.getState().filterPaths, () => historyView.getState().filterPaths);
   const historyWindowReady = useSyncExternalStore(historyView.subscribe, historyView.windowReady, historyView.windowReady);
@@ -1721,7 +1726,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     if (back === null) {
       // Plan.md D15 "Blame keys": Back returns to the selected History row, so the list shows it again.
       const selected = historyView.getState().selection;
-      if (selected !== null) historyView.select(selected.id, selected.index, selected.mode);
+      if (selected !== null) historyView.select(selected.id, selected.index, selected.mode, true, "store");
       return;
     }
     const entry = requests.state().entries.find((e) => e.pathBytes === back.pathBytes && e.category === back.category);
@@ -1993,6 +1998,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
   const mutationReason = waiting ? RUNNING_REASON : blockedReason;
   // 003 plan D12: the menus show the running and the reconcile reason only in the tooltip.
   const quietMutation = waiting || stateBlocked === "reconciling";
+  // Feature 019 spec FR-051: the sidebar and branch menu items of the selected-branches scope.
+  const shownRefs = historyScope === "selected" ? historyRefs : null;
+  const shownHistory = useMemo(() => ({ selected: shownRefs, setRefs: (refs: readonly string[]) => void historyView.setRefs(refs) }), [shownRefs, historyView]);
   const branches = useBranchActions({
     bridge,
     askTrust,
@@ -2012,6 +2020,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     onOpenWorktree: (path) => void (repositoryId === null ? undefined : ignore.guard(() => void bridge.openWorktree({ repositoryId, path }).then(openedWorktree))),
     push: { reason: quietSync ?? reasons.pushReason, quiet: quietSync !== null, run: () => runSync.current("push") },
     onShowBranchHistory: () => void historyView.setScope("current"),
+    shownHistory,
     sync,
     // Feature 017 plan.md D5 and D6: a branch panel takes the dock from the other docked panels.
     onPanel: () => {
@@ -2023,7 +2032,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
     },
   });
   // Feature 017 plan.md D1 to D4: the tag menu of a sidebar tag row and its actions. Spec FR-017: only a running mutation blocks them.
-  const tagActions = useTagActions({ bridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync });
+  const tagActions = useTagActions({ bridge, askTrust, target: requests.target, repositoryId, running: waiting, onOperation: setOperation, onNotice: setNotice, workbench: store, sync, shownHistory });
   const onTagAction = useLatest(tagActions.onTag);
   // Feature 015 plan.md D10: the stash row menu, the popovers, the Drop dialog, and the outcomes.
   const stashActions = useStashActions({
@@ -2709,6 +2718,7 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
         toggleRef={referencesToggle}
         repository={state.repository?.worktreeKey ?? ""}
         onShowBranchHistory={showBranchHistory}
+        shownHistory={shownHistory}
         tracking={labels}
         onBranchAction={onBranchAction}
         onTagAction={onTagAction}
@@ -2948,6 +2958,10 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
                     {SHOW_ALL_FILES}
                     <MenuKey>{SHOW_ALL_FILES_KEYS.text}</MenuKey>
                   </MenubarItem>
+                  {/* Feature 019 spec FR-040. */}
+                  <MenubarCheckboxItem checked={historyFirstParent} disabled={state.repository === null} onCheckedChange={(checked) => void historyView.setFirstParent(checked)}>
+                    First parent only
+                  </MenubarCheckboxItem>
                   <MenubarSeparator />
                   <MenubarItem
                     onClick={() => {
@@ -3103,7 +3117,9 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
               )
             ) : (
               <>
-                <HistoryFrame active={view === "history"}>{workbench}</HistoryFrame>
+                <HistoryFrame active={view === "history"} onNavigate={(direction) => void (direction === "back" ? historyView.back() : historyView.forward())}>
+                  {workbench}
+                </HistoryFrame>
                 {inCommitView ? (
                   <CommitView>
                     {pushPanel}

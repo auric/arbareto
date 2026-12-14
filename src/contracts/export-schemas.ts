@@ -59,6 +59,8 @@ import {
   ReadFixupTargetResult,
   ReadRebaseRangeResult,
   ListRemotesResult,
+  ResolveRevisionResult,
+  FindHistoryRowResult,
   ReadTrackingResult,
   ReadTrustResult,
   ReadWorkspaceResult,
@@ -156,6 +158,9 @@ export const EXPORTED = {
   "read-rebase-range-result": ReadRebaseRangeResult,
   // Feature 022 contract Δ3.
   "list-remotes-result": ListRemotesResult,
+  // Feature 019 contract Δ3 and Δ5.
+  "resolve-revision-result": ResolveRevisionResult,
+  "find-history-row-result": FindHistoryRowResult,
   // Feature 006 contract Δ3 and Δ10.
   "list-dictionaries-result": ListDictionariesResult,
   "read-dictionary-result": ReadDictionaryResult,

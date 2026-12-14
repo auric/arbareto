@@ -16,6 +16,7 @@
     "tests/git/file-facts.test.ts": "asserts elapsed time below FIFO_BOUND_MS",
     "tests/git/file-stage.test.ts": "T196 observation: the Git step time of a 512 MiB stage",
     "tests/git/history-diff-facts.test.ts": "builds or reads the 100,001-file commit",
+    "tests/git/history-filter-fields.test.ts": "asserts a field search cancel within 1,000 ms",
     "tests/git/history-fixtures.test.ts": "builds or reads H1M",
     "tests/git/history-layout.test.ts": "builds or reads H200K",
     "tests/git/history-order.test.ts": "builds or reads H1M",
@@ -23,6 +24,7 @@
     "tests/git/history-reduced.test.ts": "builds or reads H200K",
     "tests/git/history-revert-reset.test.ts": "resets a 1 GiB file (plan.md B8)",
     "tests/git/history-search.test.ts": "builds or reads H200K; asserts a search cancel within 1,000 ms",
+    "tests/git/history-find.test.ts": "builds the 10,000-commit fixture; asserts a find cancel within 1,000 ms",
     "tests/git/history-stale.test.ts": "builds or reads H200K; asserts a load cancel within 1,000 ms",
     "tests/git/history-topology.test.ts": "builds or reads H200K",
     "tests/git/history-view.test.ts": "builds or reads H200K",
@@ -467,7 +469,17 @@
     "tests/wsl/mutations.test.ts",
     "tests/wsl/reads.test.ts",
     "tests/wsl/registration.test.ts",
-    "tests/wsl/trust.test.ts"
+    "tests/wsl/trust.test.ts",
+    "tests/contracts/history-nav-contract.test.ts",
+    "tests/contracts/history-navigation-model.test.ts",
+    "tests/contracts/history-nav-state.test.tsx",
+    "tests/contracts/history-goto.test.tsx",
+    "tests/contracts/history-nav-keys.test.tsx",
+    "tests/contracts/history-filter-options.test.tsx",
+    "tests/git/history-nav-facts.test.ts",
+    "tests/git/history-goto.test.ts",
+    "tests/git/history-first-parent.test.ts",
+    "tests/git/history-selected.test.ts"
   ],
   "fast": ["tests/contracts/", "tests/git/history-parser.test.ts", "tests/git/status-parser.test.ts"]
 }

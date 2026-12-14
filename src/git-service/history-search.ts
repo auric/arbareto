@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { GIT_PROCESS_DEADLINE_MS, HISTORY_PARENTS_PER_COMMIT } from "../contracts/limits";
 import { MATCHING_PROBE_STREAM, MATCHING_PROBE_TIP, MATCHING_PROBE_WSL_FOLDER } from "../contracts/matching-probe";
 import { NATIVE } from "../contracts/native-path";
-import { isObjectId, probeImportArgs, probeInitArgs, probeScriptArgs, probeSearchArgs, type ObjectFormat } from "./commands";
+import type { NavProbeRun } from "../contracts/nav-probes";
+import { isObjectId, probeFieldArgs, probeImportArgs, probeInitArgs, probeScriptArgs, probeSearchArgs, type ObjectFormat } from "./commands";
 import { RunnerRefusal, type Collector, type GitRunner } from "./git-runner";
 import { small, type Stop } from "./history";
 import { HistoryLayout, type Cell } from "./history-layout";
@@ -317,7 +318,22 @@ function probeOutput(stdout: ReturnType<typeof small>, runs: readonly ProbeRun[]
  * `removeFailed` runs when the folder removal on the service host fails.
  */
 export async function probeMatching(runner: GitRunner, t: ReadTarget, runs: readonly ProbeRun[], removeFailed: () => void): Promise<"pass" | "mismatch" | Stop> {
-  const run = async (args: string[], input: Uint8Array | undefined, stdout: Collector, script?: "matchingProbe"): Promise<number | null | Stop> => {
+  const run = probeStep(runner, t);
+  if (t.workspace.wsl !== undefined) {
+    const stdout = small();
+    const args = probeScriptArgs(`${MATCHING_PROBE_WSL_FOLDER}${crypto.randomUUID()}`, MATCHING_PROBE_TIP, runs.map((probe) => probe.grep));
+    const exit = await run(args, MATCHING_PROBE_STREAM, stdout, "matchingProbe");
+    if (exit !== 0) return typeof exit === "object" && exit !== null ? exit : { failed: "GIT_FAILED" };
+    return probeOutput(stdout, runs);
+  }
+  return probeNative(run, MATCHING_PROBE_STREAM, MATCHING_PROBE_TIP, runs.map((probe) => ({ args: (dir: string) => probeSearchArgs(dir, probe.grep), matches: probe.matches })), removeFailed);
+}
+
+type ProbeStep = (args: string[], input: Uint8Array | undefined, stdout: Collector, script?: "matchingProbe") => Promise<number | null | Stop>;
+
+// One probe process. A cancel, a deadline, a diagnostic limit, and a runner refusal give a `Stop`.
+function probeStep(runner: GitRunner, t: ReadTarget): ProbeStep {
+  return async (args, input, stdout, script) => {
     if (t.signal.aborted) return { stop: "canceled" };
     try {
       const exit = await runner.run({
@@ -342,13 +358,16 @@ export async function probeMatching(runner: GitRunner, t: ReadTarget, runs: read
       throw error;
     }
   };
-  if (t.workspace.wsl !== undefined) {
-    const stdout = small();
-    const args = probeScriptArgs(`${MATCHING_PROBE_WSL_FOLDER}${crypto.randomUUID()}`, MATCHING_PROBE_TIP, runs.map((probe) => probe.grep));
-    const exit = await run(args, MATCHING_PROBE_STREAM, stdout, "matchingProbe");
-    if (exit !== 0) return typeof exit === "object" && exit !== null ? exit : { failed: "GIT_FAILED" };
-    return probeOutput(stdout, runs);
-  }
+}
+
+// On the service host: a new folder in `os.tmpdir()`, the fixed stream, one search per run with the tip on stdin, and the removal of the folder.
+async function probeNative(
+  run: ProbeStep,
+  stream: Uint8Array,
+  tip: string,
+  runs: readonly { args: (dir: string) => string[]; matches: readonly string[] }[],
+  removeFailed: () => void,
+): Promise<"pass" | "mismatch" | Stop> {
   let dir: string;
   try {
     dir = await mkdtemp(NATIVE.path.join(tmpdir(), "arbareto-probe-"));
@@ -359,7 +378,7 @@ export async function probeMatching(runner: GitRunner, t: ReadTarget, runs: read
   try {
     for (const [args, input] of [
       [probeInitArgs(dir), undefined],
-      [probeImportArgs(dir), MATCHING_PROBE_STREAM],
+      [probeImportArgs(dir), stream],
     ] as const) {
       const exit = await run(args, input, small());
       if (exit !== 0) return typeof exit === "object" && exit !== null ? exit : { failed: "GIT_FAILED" };
@@ -368,7 +387,7 @@ export async function probeMatching(runner: GitRunner, t: ReadTarget, runs: read
     for (const probe of runs) {
       const found = new Set<string>();
       const out = matchStream("sha1", (oid) => void found.add(oid));
-      const exit = await run(probeSearchArgs(dir, probe.grep), new TextEncoder().encode(`${MATCHING_PROBE_TIP}\n`), out);
+      const exit = await run(probe.args(dir), new TextEncoder().encode(`${tip}\n`), out);
       if (exit !== 0) return typeof exit === "object" && exit !== null ? exit : { failed: "GIT_FAILED" };
       if (out.malformed) return { failed: "MALFORMED_GIT_OUTPUT" };
       same &&= sameSet(found, probe.matches);
@@ -377,4 +396,15 @@ export async function probeMatching(runner: GitRunner, t: ReadTarget, runs: read
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(removeFailed);
   }
+}
+
+/** Feature 019 plan.md D6 and D7: the header probe or the date probe on the service host. The WSL shell has no script for them yet. */
+export async function probeFields(
+  runner: GitRunner,
+  t: ReadTarget,
+  probe: { stream: Uint8Array; tip: string; runs: readonly (NavProbeRun & { oids: readonly string[] })[] },
+  removeFailed: () => void,
+): Promise<"pass" | "mismatch" | Stop> {
+  const runs = probe.runs.map((r) => ({ args: (dir: string) => probeFieldArgs(dir, r.text ?? null, r), matches: r.oids }));
+  return probeNative(probeStep(runner, t), probe.stream, probe.tip, runs, removeFailed);
 }

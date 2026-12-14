@@ -75,7 +75,8 @@
         "bisect",
         "integrate",
         "interactive-rebase",
-        "delete-merged-branches"
+        "delete-merged-branches",
+        "history-find"
       ]
     },
     "counters": {

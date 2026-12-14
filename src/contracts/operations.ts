@@ -111,6 +111,9 @@ export const OPERATION_NAMES = [
   // Feature 027 contract Δ1 and Δ2.
   "setBackgroundTarget",
   "setBackgroundFetch",
+  // Feature 019 contract Δ3 and Δ5.
+  "resolveRevision",
+  "findHistoryRow",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];
@@ -262,6 +265,8 @@ export const PHASES = [
   "interactive-rebase",
   // Feature 017 plan.md D5 G34a: one event after each deleted branch.
   "delete-merged-branches",
+  // Feature 019 contract Δ5: `findHistoryRow` counts the rows read.
+  "history-find",
 ] as const;
 export const Phase = z.enum(PHASES);
 export type Phase = z.infer<typeof Phase>;
@@ -284,6 +289,7 @@ const PHASE_COUNTERS: Readonly<Record<string, readonly string[]>> = {
   // Feature 025 contract Δ4.
   integrate: ["step", "stepCount"],
   "delete-merged-branches": ["branchIndex", "branchCount"],
+  "history-find": ["searched"],
 };
 
 // Contract §11 "Distro checks": a name that `wsl.exe --list --quiet` prints holds no control character.

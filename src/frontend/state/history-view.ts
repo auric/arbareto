@@ -5,27 +5,40 @@ import type { z } from "zod";
 import type { Blame, CommitChanges, CommitFile, Head as HeadSchema, HistoryViewRow, LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../contracts/envelope";
 import type { BlameUnavailableReason } from "../../contracts/errors";
 import { filterText } from "../../contracts/filter-text";
-import { FILTER_TEXT_BYTES, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
+import { FILTER_TEXT_BYTES, HISTORY_DATE_MAX_SECONDS, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
+import * as nav from "./navigation";
 
 // Feature 002 plan.md D5 and D6, data-model §6 and §8, contract Δ3 and Δ8. The service holds the view. This store holds O(visible + cache) only.
 
-export type HistoryBridge = Pick<ReturnType<typeof createBridge>, "openHistory" | "loadHistory" | "readHistoryRows" | "searchHistory" | "closeHistory" | "cancel">;
+export type HistoryBridge = Pick<ReturnType<typeof createBridge>, "openHistory" | "loadHistory" | "readHistoryRows" | "searchHistory" | "closeHistory" | "resolveRevision" | "findHistoryRow" | "cancel">;
 export type ViewRow = z.infer<typeof HistoryViewRow>;
 export type Head = z.infer<typeof HeadSchema>;
 type Opened = Extract<z.infer<typeof OpenHistoryResult>, { viewId: string }>;
 type Rows = z.infer<typeof ReadHistoryRowsResult>;
 type Found = Extract<Rows, { target: "found" }>;
-type Refusal = { reason?: string; remedy?: Remedy };
+type Refusal = { reason?: string; remedy?: Remedy; field?: "author" | "committer" };
 export type Remedy = { text: string; command: string | null };
-export type Scope = "all" | "current";
+export type Scope = "all" | "current" | "selected";
+/** Feature 019 plan.md D4: the origin of a selection. Only `step` and `user` add a navigation entry. `store` marks the selections that the store makes. */
+export type SelectSource = "step" | "user" | "back" | "forward" | "store";
+/** Feature 019 data-model §2. An absent or empty field is inactive. `from` and `to` are local days in the `YYYY-MM-DD` form. */
+export type SearchFields = { author?: string; committer?: string; from?: string; to?: string };
+/** Feature 019 data-model §6: the FR-014 and FR-024 notice. `running`: the filter search has not reached the commit yet. */
+export type NavNotice = { kind: "missing"; oid: string; causes: ("scope" | "firstParent" | "filter")[]; limit: boolean } | { kind: "running" };
+/** Feature 019 data-model §6: the `resolveRevision` outcome. A refusal with `code` null is a `succeeded` response with a result of unknown form. */
+export type Resolved = { state: "resolved"; oid: string } | { state: "refused"; code: string | null; reason?: string } | { state: "canceled" };
 export type HistoryMode = "filter" | "highlight";
+/** Feature 019 data-model §4: the outcome of one find. `wrapped`: the search passed the end of the list. A failure with `code` null is a `succeeded` response with a result of unknown form. */
+export type FindOutcome = { state: "found"; wrapped: boolean } | { state: "none"; complete: boolean } | { state: "canceled" } | { state: "failed"; code: string | null };
 
 /** data-model §8: a page holds 128 rows. */
 export const PAGE_ROWS = 128;
 
 export type SearchState = {
   text: string;
+  /** Feature 019: the active filter fields of this search. */
+  fields: SearchFields;
   mode: HistoryMode;
   /** data-model §6. */
   state: "running" | "finished" | "stopped" | "refused" | "failed";
@@ -38,8 +51,10 @@ export type SearchState = {
   /** Absent on `failed`: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
   code?: string;
   reason?: string;
-  /** `filter-text.ts` names the refused characters. */
+  /** `filter-text.ts` names the refused characters. Feature 019 contract Δ6 (decision 2026-12-11): the renderer reason `date-bounds` marks a date outside 1970-01-01 to 9999-12-31. */
   found?: string | null;
+  /** Feature 019 contract Δ2: the field of an author or committer refusal. */
+  field?: "author" | "committer";
   remedy?: Remedy;
 };
 
@@ -48,6 +63,13 @@ export type Selection = { id: string; index: number | null; mode: "full" | "filt
 
 export type HistoryState = {
   scope: Scope;
+  /** Feature 019 data-model §1: the selected full ref names, only with the `selected` scope. */
+  refs: readonly string[];
+  firstParent: boolean;
+  /** Feature 019 data-model §3. It stays through every reopen with `keep` and clears on a repository open or close (FR-026). */
+  navigation: nav.Navigation;
+  /** Feature 019 FR-014 and FR-024. The next selection clears it. */
+  notice: NavNotice | null;
   view: Opened | null;
   /** The `nextRequestSeq()` value when the `openHistory` response arrived. Only reads sent later can be newer than the view (contract Δ8). */
   openedSeq: number;
@@ -92,7 +114,8 @@ type Page = { rows: ViewRow[]; bytes: number; settled: boolean };
 /** A failed `code` null: a `succeeded` response with a result of unknown form (feature 004 plan.md D15 "Malformed result"). */
 export type Details = { state: "found"; row: ViewRow } | { state: "none" | "unknown" | "canceled" | "ended" } | { state: "failed"; code: string | null };
 
-const INITIAL: Omit<HistoryState, "scope"> = {
+const INITIAL: Omit<HistoryState, "scope" | "refs" | "firstParent" | "navigation"> = {
+  notice: null,
   view: null,
   openedSeq: 0,
   opening: false,
@@ -134,11 +157,48 @@ export function refsChanged(view: Pick<Opened, "refsDigest" | "head"> | null, re
   return (refsDigest !== null && refsDigest !== view.refsDigest) || (head !== null && !sameHead(head, view.head));
 }
 
+// ---- Feature 019 plan.md D7 and data-model §2: filter fields ----
+
+/** Seconds of local 00:00:00 of a day. ECMA-262 LocalTime uses the OS time zone. The seconds part is zero, so the value is an integer. */
+export const localDayStart = (y: number, m: number, d: number) => new Date(y, m - 1, d, 0, 0, 0).getTime() / 1000;
+/** Seconds of local 23:59:59 of a day. */
+export const localDayEnd = (y: number, m: number, d: number) => new Date(y, m - 1, d, 23, 59, 59).getTime() / 1000;
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** A calendar day from 1970-01-01 to 9999-12-31 in the `type="date"` value form, or null. */
+function dayOf(text: string): [number, number, number] | null {
+  const m = DAY.exec(text);
+  if (m === null) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // The `Date` constructor rolls an invalid day over, so a changed field marks an invalid day.
+  const date = new Date(y, mo - 1, d);
+  return y >= 1970 && date.getFullYear() === y && date.getMonth() === mo - 1 && date.getDate() === d ? [y, mo, d] : null;
+}
+
+/** FR-033: the `since` and `until` payload of the date fields, or the refusal. `order`: the start is after the end. `range`: a day is not a valid day from 1970-01-01 to 9999-12-31. */
+export function dateBounds(from?: string, to?: string): { since?: number; until?: number } | { refused: "order" | "range" } {
+  const start = from === undefined ? undefined : dayOf(from);
+  const end = to === undefined ? undefined : dayOf(to);
+  if (start === null || end === null) return { refused: "range" };
+  if (from !== undefined && to !== undefined && from > to) return { refused: "order" };
+  // Git stores no commit time below 0, so a start before the epoch in the local time zone becomes 0 (FR-033).
+  // Decision 2026-12-11: west of UTC, 9999-12-31 23:59:59 local lies above the contract Δ2 bound, so the end clamps to it.
+  const since = start === undefined ? undefined : Math.max(0, localDayStart(...start));
+  const until = end === undefined ? undefined : Math.min(HISTORY_DATE_MAX_SECONDS, localDayEnd(...end));
+  return { ...(since === undefined ? {} : { since }), ...(until === undefined ? {} : { until }) };
+}
+
+/** The fields without empty values. */
+function activeFields(fields: SearchFields): SearchFields {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== "")) as SearchFields;
+}
+const sameFields = (a: SearchFields, b: SearchFields) => a.author === b.author && a.committer === b.committer && a.from === b.from && a.to === b.to;
+
 export type HistoryView = ReturnType<typeof createHistoryView>;
 
 /** One history view of one repository. `target` gives the repository of each request. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
 export function createHistoryView(bridge: HistoryBridge, target: () => { repositoryId: string; repositoryGeneration: number }, cacheLimit = HISTORY_RENDERER_CACHE_BYTES, readsSettled: () => Promise<void> = () => Promise.resolve()) {
-  let state: HistoryState = { ...INITIAL, scope: "all" };
+  let state: HistoryState = { ...INITIAL, scope: "all", refs: [], firstParent: false, navigation: nav.EMPTY_NAVIGATION };
   const listeners = new Set<() => void>();
   // LRU order: Map insertion order, oldest first.
   const pages = new Map<number, Page>();
@@ -198,9 +258,12 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     return true;
   }
 
-  function select(id: string, index: number | null, mode: Selection["mode"] = filterMode() ? "filter" : "full", reveal = true) {
+  function select(id: string, index: number | null, mode: Selection["mode"] = filterMode() ? "filter" : "full", reveal = true, source: SelectSource = "user") {
     const item = id === "working-directory" ? 0 : id === "index" ? 1 : index === null ? null : SPECIAL_ROWS + index;
-    set({ selection: { id, index, mode }, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, ...(reveal && item !== null ? { reveal: { item, seq: ++revealSeq } } : {}) });
+    // Feature 019 FR-020 and FR-021: the Working directory and Index rows are no entries.
+    const entry = item !== 0 && item !== 1 && (source === "user" || source === "step");
+    const navigation = entry ? nav.select(state.navigation, id, source === "step") : state.navigation;
+    set({ selection: { id, index, mode }, selectedIn: state.view?.viewId ?? null, matchEnd: null, moved: null, notice: null, navigation, ...(reveal && item !== null ? { reveal: { item, seq: ++revealSeq } } : {}) });
   }
 
   // ---- Row reads ----
@@ -440,15 +503,17 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   async function selectFallback() {
     const head = state.view?.head;
     const checkout = head === undefined || head.state === "unborn" ? null : await readAt({ oid: head.oid }, "full", "none");
-    if (checkout?.target === "found") return select(checkout.rows[0]!.oid, checkout.rows[0]!.index, "full");
+    if (checkout?.target === "found") return select(checkout.rows[0]!.oid, checkout.rows[0]!.index, "full", true, "store");
     const first = await readAt({ row: 0 }, "full", "none");
-    if (first?.target === "found") select(first.rows[0]!.oid, 0, "full");
+    if (first?.target === "found") select(first.rows[0]!.oid, 0, "full", true, "store");
     // Contract Δ3 `none`: the view holds no commit row, so no commit stays selected.
     else if (first?.target === "none") set({ selection: null });
   }
 
-  /** Opens a new view. Refresh and a scope switch keep the selected commit (spec FR-008, FR-049) and the filter text and mode. */
-  async function open(scope: Scope, keep = true) {
+  /** Opens a new view. Refresh and a scope switch keep the selected commit (spec FR-008, FR-049) and the filter text and mode. `keep` false is a repository open. */
+  async function open(scope: Scope, keep = true, refs: readonly string[] = state.refs, firstParent = state.firstParent) {
+    // Decision 2026-12-11: refs are facts of one repository, so a repository open selects all branches.
+    if (!keep) [scope, refs] = ["all", []];
     const oid = keep && state.selection !== null && state.selection.index !== null ? state.selection.id : null;
     const search = keep ? state.search : null;
     const filterPaths = keep ? state.filterPaths : [];
@@ -459,15 +524,16 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     cacheBytes = 0;
     loading = null;
     // Spec FR-034: a repository open shows no selected row.
-    set({ ...INITIAL, scope, filterPaths, opening: true, selection: keep ? state.selection : null, version: state.version + 1 });
+    const options = scope === "selected" ? { scope, refs: [...refs], ...(firstParent ? { firstParent } : {}) } : { scope, ...(firstParent ? { firstParent } : {}) };
+    set({ ...INITIAL, scope, refs: scope === "selected" ? refs : [], firstParent, filterPaths, navigation: keep ? state.navigation : nav.EMPTY_NAVIGATION, opening: true, selection: keep ? state.selection : null, version: state.version + 1 });
     // A select() during the open replaces this object. The newer selection of the user then stays.
     const kept = state.selection;
-    let response = await bridge.openHistory(target(), { scope });
+    let response = await bridge.openHistory(target(), options);
     // Feature 001 contract §9 rule, kept by plan.md P7: REPOSITORY_CHANGED sends one new request with the current generation.
     // A workspace read in flight can hold a newer generation, so the request waits for its reply.
     if (mine === epoch && response.code === "REPOSITORY_CHANGED") {
       await readsSettled();
-      if (mine === epoch) response = await bridge.openHistory(target(), { scope });
+      if (mine === epoch) response = await bridge.openHistory(target(), options);
     }
     if (mine !== epoch) return;
     const result = response.result as (Opened & Refusal) | undefined;
@@ -481,19 +547,21 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     // A running search blocks scroll loads from the first render of the new view: the filter sends only `searchHistory` (plan.md D6).
     const text = search !== null && (search.state === "running" || search.state === "finished") ? search.text : "";
     const mode = search?.mode ?? "filter";
-    set({ view: result, openedSeq: nextRequestSeq(), opening: false, complete: result.startCount === 0, ...(again ? { search: { text, mode, state: "running", searchId: null, matches: 0, settled: 0, shallow: false } } : {}) });
+    const fields = search !== null && (search.state === "running" || search.state === "finished") ? search.fields : {};
+    set({ view: result, openedSeq: nextRequestSeq(), opening: false, complete: result.startCount === 0, ...(again ? { search: { text, fields, mode, state: "running", searchId: null, matches: 0, settled: 0, shallow: false } } : {}) });
     if (again) {
-      await runSearch(text, mode, oid, kept);
+      await runSearch(text, mode, fields, oid, kept);
       // Plan.md D3 "Selection": the panes read only after a select() in this view. A search end without one keeps the commit by the FR-008 rule.
       if (mine !== epoch || oid === null || searching() || state.selectedIn === state.view?.viewId) return;
     } else if (oid === null) return pump();
     // Contract Δ3: a finished search and an empty repository give a complete view.
     const loaded = state.complete ? null : await runLoad({ oid }, "oid");
     if (mine !== epoch) return;
-    if (loaded === null || loaded.state === "succeeded") {
+    // Feature 002 contract: the loaded rows stay after a `limited` `OUTPUT_LIMIT` end, so the read finds a kept commit that they hold. A `failed` one marks the view stale (contract Δ8 condition 4).
+    if (loaded === null || loaded.state === "succeeded" || (loaded.state === "limited" && loaded.code === "OUTPUT_LIMIT")) {
       const found = await readAt({ oid }, "full", "none");
       if (state.selection !== kept) return;
-      if (found?.target === "found") return select(oid, found.rows[0]!.index, "full");
+      if (found?.target === "found") return select(oid, found.rows[0]!.index, "full", true, "store");
     }
     if (state.selection !== kept) return;
     await selectFallback();
@@ -501,8 +569,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
   // ---- Search ----
 
-  /** `kept` is the selection when the caller read `keepOid`. */
-  async function runSearch(text: string, mode: HistoryMode, keepOid: string | null, kept: Selection | null) {
+  /** `kept` is the selection when the caller read `keepOid`. An empty `text` sends no text (feature 019 FR-036). */
+  async function runSearch(text: string, mode: HistoryMode, fields: SearchFields, keepOid: string | null, kept: Selection | null) {
     const view = state.view;
     if (view === null) return;
     const before = searchSeq;
@@ -510,9 +578,18 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     // A stop in the wait ends this search before its request (T069).
     if (view !== state.view || before !== searchSeq) return;
     const mine = ++searchSeq;
-    set({ search: { text, mode, state: "running", searchId: null, matches: 0, settled: 0, shallow: false }, matchEnd: null, version: state.version + 1 });
+    set({ search: { text, fields, mode, state: "running", searchId: null, matches: 0, settled: 0, shallow: false }, matchEnd: null, version: state.version + 1 });
     const paths = state.filterPaths;
-    const response = await bridge.searchHistory(repository(), { viewId: view.viewId, ...(text === "" ? {} : { text }), ...(paths.length === 0 ? {} : { paths: [...paths] }) }, (event) => {
+    const dates = dateBounds(fields.from, fields.to);
+    const payload = {
+      viewId: view.viewId,
+      ...(text === "" ? {} : { text }),
+      ...(paths.length === 0 ? {} : { paths: [...paths] }),
+      ...(fields.author === undefined ? {} : { author: fields.author }),
+      ...(fields.committer === undefined ? {} : { committer: fields.committer }),
+      ...("refused" in dates ? {} : dates),
+    };
+    const response = await bridge.searchHistory(repository(), payload, (event) => {
       if (searchCancel === mine) {
         searchCancel = 0;
         void bridge.cancel({ operationId: event.operationId });
@@ -536,8 +613,8 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     }
     if (response.state === "canceled") return endSearch({ ...search, state: "stopped" });
     if (stale(response)) return endSearch({ ...search, state: "stopped" });
-    const refused = response.code === "UNSUPPORTED_FILTER_TEXT" || response.code === "SEARCH_UNSUPPORTED" || response.code === "OUTPUT_LIMIT";
-    await endSearch({ ...search, state: refused ? "refused" : "failed", code: response.state === "succeeded" ? undefined : (response.code ?? response.state), reason: result?.reason, remedy: result?.remedy });
+    const refused = response.code === "UNSUPPORTED_FILTER_TEXT" || response.code === "SEARCH_UNSUPPORTED" || response.code === "OUTPUT_LIMIT" || response.code === "DATE_FILTER_UNSUPPORTED";
+    await endSearch({ ...search, state: refused ? "refused" : "failed", code: response.state === "succeeded" ? undefined : (response.code ?? response.state), reason: result?.reason, remedy: result?.remedy, ...(result?.field === undefined ? {} : { field: result.field }) });
   }
 
   /** Contract Δ3: an ended search ends its `searchId`. The full list returns with the selected commit. */
@@ -553,7 +630,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     const selection = state.selection;
     if (selection === null || selection.index === null || selection.mode === "full") return;
     const found = await readAt({ oid: selection.id }, "full", "none");
-    if (found?.target === "found" && state.selection?.id === selection.id) select(selection.id, found.rows[0]!.index, "full");
+    if (found?.target === "found" && state.selection?.id === selection.id) select(selection.id, found.rows[0]!.index, "full", true, "store");
   }
 
   /** Spec FR-042: keep the selected commit. In filter mode, a commit that does not match moves to the next match, else to the last match. A select() after the caller read `kept` wins. */
@@ -561,41 +638,44 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     if (oid === null || state.search === null) return;
     if (state.search.mode === "highlight") {
       const found = await readAt({ oid }, "full", "none");
-      if (found?.target === "found" && state.selection === kept) select(oid, found.rows[0]!.index, "full");
+      if (found?.target === "found" && state.selection === kept) select(oid, found.rows[0]!.index, "full", true, "store");
       return;
     }
     const match = await readAt({ oid }, "filter", "none");
     if (state.selection !== kept) return;
-    if (match?.target === "found") return select(oid, match.rows[0]!.index, "filter");
+    if (match?.target === "found") return select(oid, match.rows[0]!.index, "filter", true, "store");
     const full = await readAt({ oid }, "full", "none");
     const from = full?.target === "found" ? full.rows[0]!.index + 1 : 0;
     const next = await readAt({ match: "next", from }, "full", "none");
     const targetOid = next?.target === "found" ? next.rows[0]!.oid : null;
     const found = targetOid === null ? await readAt({ end: true }, "filter", "none") : await readAt({ oid: targetOid }, "filter", "none");
     if (found?.target !== "found" || state.selection !== kept) return;
-    select(found.rows[0]!.oid, found.rows[0]!.index, "filter");
+    select(found.rows[0]!.oid, found.rows[0]!.index, "filter", true, "store");
     // Feature 014 spec FR-018 and FR-019: a path filter states the move.
     if (state.filterPaths.length > 0) set({ moved: { oid, to: targetOid === null ? "last" : "next", several: state.filterPaths.length > 1 } });
   }
 
-  /** Spec FR-029: only Enter starts a search. The renderer runs the `filter-text.ts` checks first. */
-  async function search(text: string, mode: HistoryMode): Promise<void> {
+  /** Spec FR-029: only Enter starts a search. The renderer runs the `filter-text.ts` checks and the feature 019 date checks first. `fields` defaults to the fields of the current search. */
+  async function search(text: string, mode: HistoryMode, fields: SearchFields = state.search?.fields ?? {}): Promise<void> {
     const checked = filterText(text, FILTER_TEXT_BYTES);
-    // Feature 014 spec FR-009: empty text with a path filter is a path-only search.
-    if (checked.kind === "none" && state.filterPaths.length === 0) return clearSearch();
+    const active = activeFields(fields);
+    // Feature 014 spec FR-009 and feature 019 FR-036: empty text with a path filter or with fields is a search.
+    if (checked.kind === "none" && Object.keys(active).length === 0 && state.filterPaths.length === 0) return clearSearch();
     if (checked.kind === "none") text = "";
-    if (state.search?.text === text && state.search.state !== "stopped" && state.search.state !== "failed") return setMode(mode);
+    if (state.search?.text === text && sameFields(state.search.fields, active) && state.search.state !== "stopped" && state.search.state !== "failed") return setMode(mode);
     stopSearch();
-    if (checked.kind === "refused") {
-      set({ search: { text, mode, state: "refused", searchId: null, matches: 0, settled: 0, shallow: false, code: "UNSUPPORTED_FILTER_TEXT", reason: checked.reason, found: checked.found }, version: state.version + 1 });
-      return;
-    }
+    const refuse = (refusal: Pick<SearchState, "reason" | "found">) =>
+      set({ search: { text, fields: active, mode, state: "refused", searchId: null, matches: 0, settled: 0, shallow: false, code: "UNSUPPORTED_FILTER_TEXT", ...refusal }, version: state.version + 1 });
+    if (checked.kind === "refused") return refuse({ reason: checked.reason, found: checked.found });
+    const dates = dateBounds(active.from, active.to);
+    // Feature 019 FR-033: the contract Δ6 reason `date-range` for a start after the end, before any Git process.
+    if ("refused" in dates) return refuse({ reason: dates.refused === "order" ? "date-range" : "date-bounds" });
     if (state.view === null || state.stale !== null) return;
     const oid = state.selection !== null && state.selection.index !== null ? state.selection.id : null;
-    await runSearch(checked.kind === "none" ? "" : checked.text, mode, oid, state.selection);
+    await runSearch(checked.kind === "search" ? checked.text : "", mode, active, oid, state.selection);
   }
 
-  /** Feature 014 spec FR-006, FR-017: F and H set the path filter and search at once in filter mode, with the message text of the live search. */
+  /** Feature 014 spec FR-006, FR-017: F and H set the path filter and search at once in filter mode, with the message text and the feature 019 fields of the live search. */
   async function setPaths(paths: readonly string[]) {
     const live = liveSearch();
     const text = live?.text ?? "";
@@ -603,18 +683,18 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     set({ filterPaths: [...new Set(paths)], search: null, version: state.version + 1 });
     if (state.view === null || state.stale !== null) return;
     const oid = state.selection !== null && state.selection.index !== null ? state.selection.id : null;
-    await runSearch(text, "filter", oid, state.selection);
+    await runSearch(text, "filter", live?.fields ?? {}, oid, state.selection);
   }
 
-  /** Feature 014 spec FR-008, FR-009: the chip, "Show all files", and Ctrl+Shift+H. A message text stays as a text-only search. */
+  /** Feature 014 spec FR-008, FR-009: the chip, "Show all files", and Ctrl+Shift+H. A message text and the feature 019 fields stay as a search. */
   async function clearPaths() {
     if (state.filterPaths.length === 0) return;
     const live = liveSearch();
     set({ filterPaths: [], moved: null });
-    if (live === null || live.text === "") return clearSearch();
+    if (live === null || (live.text === "" && Object.keys(live.fields).length === 0)) return clearSearch();
     stopSearch();
     set({ search: null, version: state.version + 1 });
-    await search(live.text, live.mode);
+    await search(live.text, live.mode, live.fields);
   }
 
   /** Feature 014 spec FR-012: Cancel during the path walk stops the walk and clears the path filter. The full history shows. */
@@ -636,7 +716,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   async function clearSearch(): Promise<void> {
     const had = state.search;
     if (state.filterPaths.length > 0) {
-      if (had !== null && had.text === "" && (had.state === "running" || had.state === "finished")) return;
+      if (had !== null && had.text === "" && Object.keys(had.fields).length === 0 && (had.state === "running" || had.state === "finished")) return;
       stopSearch();
       set({ search: null, version: state.version + 1 });
       return search("", had?.mode ?? "filter");
@@ -646,6 +726,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     set({ search: null, matchEnd: null, waiting: false, version: state.version + 1 });
     pump();
     await toFull();
+  }
+
+  /** Feature 019 FR-036: a changed filter text with active fields stops the search and keeps the fields, so Enter runs them with the new text. Without fields, it is `clearSearch`. */
+  async function editText() {
+    const had = state.search;
+    if (had === null || Object.keys(had.fields).length === 0) return clearSearch();
+    if (had.state === "stopped" && had.text === "") return;
+    stopSearch();
+    await endSearch({ ...had, text: "", state: "stopped" });
   }
 
   /** Spec FR-041: a mode switch with unchanged text sends no new search. */
@@ -715,24 +804,154 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   }
 
   /** Selects a commit of the shown list by OID, as a details link or a reference does. It gives the contract Δ3 target, or null without a result. */
-  async function selectOid(oid: string): Promise<"found" | "none" | "unknown" | null> {
+  async function selectOid(oid: string, source: SelectSource = "user"): Promise<"found" | "none" | "unknown" | null> {
     const found = await readAt({ oid }, filterMode() ? "filter" : "full", "none");
-    if (found?.target === "found") select(oid, found.rows[0]!.index);
+    if (found?.target === "found") select(oid, found.rows[0]!.index, undefined, true, source);
     return found?.target ?? null;
   }
 
   /** Feature 005 spec FR-056: selects a commit, and first loads the full list up to it when the view has not loaded it, as `open` does. */
-  async function revealOid(oid: string): Promise<"found" | "none" | "unknown" | null> {
-    const target = await selectOid(oid);
+  async function revealOid(oid: string, source: SelectSource = "user"): Promise<"found" | "none" | "unknown" | null> {
+    const target = await selectOid(oid, source);
     if (target !== "unknown" || state.view === null || filterMode() || state.stale !== null || state.limit !== null || searching()) return target;
     // plan.md D6: a running End or OID load keeps its turn. A scroll load is canceled first, as End does.
     if (state.load !== null && state.load.kind !== "scroll") return target;
     await settleLoad();
     const loaded = await runLoad({ oid }, "oid");
-    if (loaded?.state !== "succeeded") return target;
+    if (loaded?.state !== "succeeded" && !(loaded?.state === "limited" && loaded.code === "OUTPUT_LIMIT")) return target;
     const found = await readAt({ oid }, "full", "none");
-    if (found?.target === "found") select(oid, found.rows[0]!.index, "full");
+    if (found?.target === "found") select(oid, found.rows[0]!.index, "full", true, source);
     return found?.target ?? null;
+  }
+
+  // ---- Feature 019 plan.md D3 and D4: Go to commit, Back, and Forward ----
+
+  let resolving: { operationId: string | null; cancel: boolean } | null = null;
+
+  /** Contract Δ3 `resolveRevision` of the unchanged text (FR-012). A stale view refuses with its 002 code and sends no request (FR-013). */
+  async function resolve(text: string): Promise<Resolved> {
+    if (state.stale !== null) return { state: "refused", code: state.stale.code, reason: state.stale.reason };
+    const mine: { operationId: string | null; cancel: boolean } = { operationId: null, cancel: false };
+    resolving = mine;
+    const response = await bridge.resolveRevision(repository(), { text }, (event) => {
+      mine.operationId = event.operationId;
+      if (mine.cancel) void bridge.cancel({ operationId: event.operationId });
+    });
+    if (resolving === mine) resolving = null;
+    const result = response.result as { oid?: string; reason?: string } | undefined;
+    if (response.state === "succeeded") return typeof result?.oid === "string" ? { state: "resolved", oid: result.oid } : { state: "refused", code: null };
+    if (response.state === "canceled") return { state: "canceled" };
+    return { state: "refused", code: response.code ?? response.state, reason: result?.reason };
+  }
+
+  /** The Cancel of the "Resolving…" state. Before the first progress event, the cancel waits for the operation ID. */
+  function cancelResolve() {
+    if (resolving === null) return;
+    resolving.cancel = true;
+    if (resolving.operationId !== null) void bridge.cancel({ operationId: resolving.operationId });
+  }
+
+  /** FR-014: the notice of a target that the shown list does not hold, or null when no notice applies. */
+  function noticeFor(oid: string, target: "none" | "unknown"): NavNotice | null {
+    if (target === "unknown" && filterMode() && searching()) return { kind: "running" };
+    // A canceled or failed load leaves the list incomplete. Its target stays unknown, and no notice shows.
+    if (target === "unknown" && !listComplete()) return null;
+    const limit = !filterMode() && state.limit?.reason === "HISTORY_VIEW_COMMITS";
+    const causes: ("scope" | "firstParent" | "filter")[] = [];
+    if (state.scope !== "all") causes.push("scope");
+    if (state.firstParent) causes.push("firstParent");
+    if (filterMode()) causes.push("filter");
+    return { kind: "missing", oid, causes: limit ? [] : causes, limit };
+  }
+
+  /** FR-013, FR-014, FR-024, FR-025: selects a resolved commit or a navigation target, else shows the notice and keeps the selection. A stale view selects nothing. */
+  async function goToOid(oid: string, source: "user" | "back" | "forward" = "user"): Promise<"found" | "none" | "unknown" | null> {
+    if (state.view === null || state.stale !== null) return null;
+    const before = state.selection;
+    const target = await revealOid(oid, source);
+    if (target === "found" || target === null || state.selection !== before) return target;
+    const notice = noticeFor(oid, target);
+    if (notice !== null) set({ notice });
+    return target;
+  }
+
+  /** FR-021, FR-024: Back and Forward move the position and add no entry, also when the list does not hold the target. */
+  async function move(direction: "back" | "forward"): Promise<"found" | "none" | "unknown" | null> {
+    if (state.view === null || state.stale !== null) return null;
+    const navigation = direction === "back" ? nav.back(state.navigation) : nav.forward(state.navigation);
+    if (navigation === state.navigation) return null;
+    set({ navigation });
+    return goToOid(nav.current(navigation)!, direction);
+  }
+
+  /** FR-014 notice actions: apply the named change, then run Go to again with the same commit ID (plan.md D3). */
+  async function applyNotice(cause: "scope" | "firstParent" | "filter"): Promise<"found" | "none" | "unknown" | null> {
+    const notice = state.notice;
+    if (notice?.kind !== "missing" || !notice.causes.includes(cause)) return null;
+    if (cause === "scope") await open("all", true, [], state.firstParent);
+    else if (cause === "firstParent") await open(state.scope, true, state.refs, false);
+    else {
+      // Default chosen 2026-12-14 at the merge of 014 and 019: Clear filter also clears the feature 014 path filter.
+      set({ filterPaths: [], moved: null });
+      await clearSearch();
+    }
+    return goToOid(notice.oid);
+  }
+
+  // ---- Feature 019 plan.md D10 and contract Δ5: find by typing ----
+
+  let finding: { operationId: string | null; cancel: boolean } | null = null;
+
+  /**
+   * FR-061 and FR-062: `step` 0 starts at the selected row, 1 at the row after it, and -1 at the row before it. Without a selected row of the shown list, the search starts at the first row, or at the last row for -1.
+   * A match is a user selection (FR-021). `onSearching` runs on each progress event of the running find. A newer find or `cancelFind` gives `canceled`. A view that ended gives null.
+   */
+  async function find(prefix: string, step: 0 | 1 | -1, onSearching?: () => void): Promise<FindOutcome | null> {
+    const view = state.view;
+    if (view === null || state.stale !== null) return null;
+    const mode: "full" | "filter" = filterMode() ? "filter" : "full";
+    const live = liveSearch();
+    const rows = listRows();
+    if (rows === 0) return { state: "none", complete: listComplete() };
+    const selection = state.selection;
+    const at = selection !== null && selection.index !== null && selection.mode === mode ? selection.index : null;
+    const start = at === null ? (step === -1 ? rows - 1 : 0) : at + step;
+    // Contract Δ5: `from` lies below the loaded row count. A step past an end starts at the other end, so the search passed the end.
+    const passed = start < 0 || start >= rows;
+    const from = start < 0 ? rows - 1 : start >= rows ? 0 : start;
+    cancelFind();
+    const mine: { operationId: string | null; cancel: boolean } = { operationId: null, cancel: false };
+    finding = mine;
+    const payload = { viewId: view.viewId, mode, ...(mode === "filter" ? { searchId: live!.searchId! } : {}), prefix, from, direction: step === -1 ? ("up" as const) : ("down" as const) };
+    const response = await bridge.findHistoryRow(repository(), payload, (event) => {
+      if (mine.operationId === null) {
+        mine.operationId = event.operationId;
+        if (mine.cancel) return void bridge.cancel({ operationId: event.operationId });
+      }
+      if (event.state === "running" && finding === mine) onSearching?.();
+    });
+    if (finding === mine) finding = null;
+    if (view !== state.view) return null;
+    if (mine.cancel || response.state === "canceled") return { state: "canceled" };
+    const result = response.result as { target?: string; row?: number; wrapped?: boolean; complete?: boolean } | undefined;
+    if (response.state === "succeeded" && result?.target === "found" && typeof result.row === "number") {
+      const found = await readAt({ row: result.row }, mode, "none");
+      if (view !== state.view) return null;
+      if (found?.target !== "found") return { state: "failed", code: null };
+      select(found.rows[0]!.oid, found.rows[0]!.index, mode, true, "user");
+      return { state: "found", wrapped: passed || result.wrapped === true };
+    }
+    if (response.state === "succeeded" && result?.target === "none" && typeof result.complete === "boolean") return { state: "none", complete: result.complete };
+    stale(response);
+    return { state: "failed", code: response.state === "succeeded" ? null : (response.code ?? response.state) };
+  }
+
+  /** FR-065: Escape and a newer find cancel the running find. */
+  function cancelFind() {
+    if (finding === null) return;
+    finding.cancel = true;
+    if (finding.operationId !== null) void bridge.cancel({ operationId: finding.operationId });
+    finding = null;
   }
 
   /** Spec FR-017: the body loads only when the details pane shows the commit. It gives the response state, and the row of a `found` target. */
@@ -759,13 +978,15 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
   function close() {
     const view = state.view;
     stopSearch();
+    cancelFind();
     epoch++;
     // After a service session the requests name no repository, and contract Δ8 already ended the view.
     const current = target() as ReturnType<typeof target> | null;
     if (view !== null && current !== null) void bridge.closeHistory({ repositoryId: current.repositoryId }, { viewId: view.viewId });
     pages.clear();
     cacheBytes = 0;
-    set({ ...INITIAL, scope: state.scope });
+    // Feature 019 FR-026: a repository close clears the navigation list. Decision 2026-12-11: it also selects all branches. `firstParent` stays for the window session (data-model §1).
+    set({ ...INITIAL, scope: "all", refs: [], firstParent: state.firstParent, navigation: nav.EMPTY_NAVIGATION });
   }
 
   return {
@@ -776,7 +997,13 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     },
     open,
     refresh: () => open(state.scope),
-    setScope: (scope: Scope) => (scope === state.scope ? Promise.resolve() : open(scope)),
+    /** `setRefs` selects the `selected` scope, because it needs the refs. */
+    setScope: (scope: Scope) => (scope === state.scope || scope === "selected" ? Promise.resolve() : open(scope, true, [])),
+    /** Feature 019 data-model §1: the selected refs in the order of the user. An empty list selects all branches (FR-052). */
+    setRefs: (refs: readonly string[]) =>
+      refs.length === 0 ? (state.scope === "all" ? Promise.resolve() : open("all")) : state.scope === "selected" && refs.length === state.refs.length && refs.every((r, i) => r === state.refs[i]) ? Promise.resolve() : open("selected", true, refs),
+    /** Feature 019 FR-043: a switch starts a new view and keeps the selection and the search. */
+    setFirstParent: (on: boolean) => (on === state.firstParent ? Promise.resolve() : open(state.scope, true, state.refs, on)),
     demand,
     retry,
     end,
@@ -791,12 +1018,21 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
     clearSearch,
     setPaths,
     clearPaths,
+    editText,
     setMode,
     match,
     cancelSearch,
     cancelPaths,
     selectOid,
     revealOid,
+    resolve,
+    cancelResolve,
+    goToOid,
+    back: () => move("back"),
+    forward: () => move("forward"),
+    applyNotice,
+    find,
+    cancelFind,
     readView,
     readDetails,
     markStale,

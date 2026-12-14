@@ -148,6 +148,8 @@ describe("entry points (plan D1, FR-001)", () => {
       // Feature 017 plan D1: G20 follows X1.
       ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/feature…"],
       ["Copy branch name"],
+      // Feature 019 FR-051.
+      ["Show only this branch's history"],
     ]);
     const item = openMenuItems().find((i) => itemLabel(i) === "Delete remote branch…")!;
     expect(item.getAttribute("data-danger")).toBe("true");

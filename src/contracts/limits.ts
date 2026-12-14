@@ -277,3 +277,21 @@ export const BACKGROUND_MINUTES_DEFAULT = 15;
 export const MERGED_BATCH_ROWS = 1000;
 // The commits of one cherry-pick (research.md R6).
 export const PICK_COMMITS = 100;
+// Feature 019 contract Δ1 and Δ6 "Codes and limits". The bounds above stay in force.
+// The `selected` refs of `openHistory`: the 002 ref listing bound, and the UTF-8 bytes of one full ref name.
+export const HISTORY_SELECTED_REFS = REF_LISTING_RECORDS;
+export const HISTORY_SELECTED_REF_BYTES = 1024;
+// The UTF-8 bytes of one `resolveRevision` text.
+export const HISTORY_REVISION_TEXT_BYTES = 1024;
+// The `findHistoryRow` prefix in UTF-16 code units, and the rows of one subject read.
+export const HISTORY_FIND_PREFIX_UNITS = 256;
+export const HISTORY_FIND_PAGE_ROWS = 1024;
+// Renderer only: the entries of the Back and Forward list.
+export const HISTORY_NAVIGATION_ENTRIES = 100;
+// 9999-12-31T23:59:59Z in seconds: the largest `since` and `until`.
+export const HISTORY_DATE_MAX_SECONDS = 253_402_300_799;
+// Contract Δ3 `resolveRevision`: the deadline and the stdout bound of the `rev-parse` process.
+export const HISTORY_REVISION_DEADLINE_MS = 30 * SECOND_MS;
+export const HISTORY_REVISION_OUTPUT_BYTES = KIB;
+// Contract Δ5 `findHistoryRow`: the deadline of one find operation.
+export const HISTORY_FIND_DEADLINE_MS = 120 * SECOND_MS;

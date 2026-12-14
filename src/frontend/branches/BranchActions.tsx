@@ -13,7 +13,7 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { branchName } from "../history/HistoryView";
 import { KEYS, type ScopedAction } from "../keyboard/shortcuts";
-import { SHOW_BRANCH_HISTORY, shortRef } from "../refs/ReferencesSidebar";
+import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -76,6 +76,8 @@ export type BranchActionsOptions = {
   /** The 003 push of the current branch and its unavailable reason. `quiet` marks the running or the reconcile reason (003 plan D12). */
   push: { reason: string | null; quiet?: boolean; run(): void };
   onShowBranchHistory(): void;
+  /** Feature 019 spec FR-051: the selected-branches scope. Without it, the menu has no 019 items. */
+  shownHistory?: ShownHistory;
   /** The WP13 Merge and Rebase panels. Without one, its item states that it cannot start here. `opener` is the row or label that started the action. */
   onMerge?(entry: BranchEntry, opener: Element | null): void;
   onRebase?(entry: BranchEntry, opener: Element | null): void;
@@ -107,7 +109,7 @@ const RUN_TEXTS: Record<string, [string, string, string]> = {
 
 /** The branch actions of the toolbar list, the references sidebar, and the history labels. It returns the actions and their overlays. */
 export function useBranchActions(options: BranchActionsOptions) {
-  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel } = options;
+  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel } = options;
   const snapshot = () => workbench.getState().branches;
   const branches = useSyncExternalStore(workbench.subscribe, snapshot, snapshot);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
@@ -406,6 +408,11 @@ export function useBranchActions(options: BranchActionsOptions) {
       showInTree: null,
       filterFiles: null,
       fileHistory: null,
+      goToCommit: null,
+      back: null,
+      forward: null,
+      findNext: null,
+      findPrevious: null,
     };
   }
 
@@ -491,11 +498,14 @@ export function useBranchActions(options: BranchActionsOptions) {
     const merged = panelItem(MERGED.item(entry.name), "merged", Delete02Icon);
     const integrate = [item(T.switch, "switch", GitBranchIcon), item(T.merge(current), "merge", GitMergeIcon), item(T.rebase(current, entry.name), "rebase", GitCompareArrowsIcon)];
     const create = [item(T.createHere, "createBranch", PlusSignIcon), item(T.addWorktree, "addWorktree", FolderGitIcon)];
+    // Feature 019 spec FR-051: the current branch keeps the 002 item and gains only Add or Remove.
+    const shown = entry.invalidUtf8 || shownHistory === undefined ? [] : shownHistoryItems(entry.ref, entry.current ? null : SHOW_BRANCH_HISTORY, shownHistory, () => setMenu(null));
     // Feature 011 plan D1: group 2 of a remote-tracking branch ends with X1.
-    if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem]];
+    if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem], ...(shown.length === 0 ? [] : [shown])];
     const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
-    if (entry.current) groups.push([{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (setMenu(null), onShowBranchHistory()) }]);
+    if (entry.current) groups.push([showBranchHistoryItem(() => (setMenu(null), onShowBranchHistory())), ...shown]);
+    else if (shown.length > 0) groups.push(shown);
     return groups;
   }
 

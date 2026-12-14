@@ -3546,6 +3546,9 @@
                 "HISTORY_CHANGED",
                 "UNSUPPORTED_FILTER_TEXT",
                 "SEARCH_UNSUPPORTED",
+                "REVISION_NOT_RESOLVED",
+                "INVALID_REVISION_TEXT",
+                "DATE_FILTER_UNSUPPORTED",
                 "SYNC_UNAVAILABLE",
                 "PUSH_REJECTED",
                 "PUTTY_UNAVAILABLE",
@@ -4216,7 +4219,9 @@
             "readRebaseRange",
             "listRemotes",
             "setBackgroundTarget",
-            "setBackgroundFetch"
+            "setBackgroundFetch",
+            "resolveRevision",
+            "findHistoryRow"
           ]
         },
         "state": {
@@ -4290,7 +4295,8 @@
             "bisect",
             "integrate",
             "interactive-rebase",
-            "delete-merged-branches"
+            "delete-merged-branches",
+            "history-find"
           ]
         },
         "code": {
@@ -4346,6 +4352,9 @@
             "HISTORY_CHANGED",
             "UNSUPPORTED_FILTER_TEXT",
             "SEARCH_UNSUPPORTED",
+            "REVISION_NOT_RESOLVED",
+            "INVALID_REVISION_TEXT",
+            "DATE_FILTER_UNSUPPORTED",
             "SYNC_UNAVAILABLE",
             "PUSH_REJECTED",
             "PUTTY_UNAVAILABLE",

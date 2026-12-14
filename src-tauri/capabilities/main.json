@@ -92,6 +92,8 @@
     "allow-list-remotes",
     "allow-set-background-target",
     "allow-set-background-fetch",
+    "allow-resolve-revision",
+    "allow-find-history-row",
     "core:event:allow-listen"
   ]
 }

@@ -25,3 +25,11 @@ export function filterText(text: string, maxBytes: number): FilterText {
   if (new TextEncoder().encode(text).length > maxBytes) return { kind: "refused", reason: "length", found: null };
   return { kind: "search", text };
 }
+
+// Feature 019 contract Δ3 `resolveRevision`: the INVALID_REVISION_TEXT reason of `text`, or null. `maxBytes` is HISTORY_REVISION_TEXT_BYTES.
+export function revisionTextRefusal(text: string, maxBytes: number): "length" | "line-break" | "nul" | null {
+  if (text === "" || !text.isWellFormed()) return "length";
+  if (/[\n\r]/.test(text)) return "line-break";
+  if (text.includes("\0")) return "nul";
+  return new TextEncoder().encode(text).length > maxBytes ? "length" : null;
+}

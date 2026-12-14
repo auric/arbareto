@@ -12,7 +12,9 @@ import {
   DICTIONARY_UNAVAILABLE_REASONS,
   BISECT_SHAPE_REASONS,
   ERROR_CODES,
+  FILTER_FIELDS,
   HISTORY_CHANGED_REASONS,
+  INVALID_REVISION_TEXT_REASONS,
   HISTORY_OUTPUT_LIMIT_REASONS,
   PUSH_REJECTED_REASONS,
   PUTTY_PROGRAMS,
@@ -51,7 +53,11 @@ import {
   FILE_TREE_RETAINED_RECORDS,
   FILE_TREE_REVEAL_DEPTH,
   GRAPH_LANES,
+  HISTORY_DATE_MAX_SECONDS,
   HISTORY_FILTER_PATHS,
+  HISTORY_FIND_PREFIX_UNITS,
+  HISTORY_SELECTED_REF_BYTES,
+  HISTORY_SELECTED_REFS,
   HISTORY_PAGE_BYTES,
   HISTORY_PARENTS_PER_COMMIT,
   HISTORY_ROWS_PER_REQUEST,
@@ -179,7 +185,22 @@ const ReadEntries = op("readEntries", snapshot, z.strictObject({ snapshotId: Ide
 // Contract §3 `readRefs`: no renderer ref, pattern, or format.
 const ReadRefs = op("readRefs", snapshot, empty());
 // Feature 002 contract Δ2 and Δ3. `viewId` and `searchId` are §2 identifiers that the service issues. The service checks the object format of an `oid`.
-const OpenHistory = op("openHistory", snapshot, z.strictObject({ scope: z.enum(["all", "current"]) }));
+// Feature 019 contract Δ1: `firstParent` and the `selected` scope. An absent `firstParent` is false, so the 002 payload stays valid.
+const SelectedRef = z
+  .string()
+  .min(1)
+  .refine((r) => r.isWellFormed() && !r.includes("\u0000") && new TextEncoder().encode(r).length <= HISTORY_SELECTED_REF_BYTES && /^refs\/(?:heads|remotes|tags)\//.test(r));
+const OpenHistory = op(
+  "openHistory",
+  snapshot,
+  z.union([
+    z.strictObject({ scope: z.enum(["all", "current"]), firstParent: z.boolean().optional() }).meta({ title: "OpenHistoryScope" }),
+    z
+      .strictObject({ scope: z.literal("selected"), refs: z.array(SelectedRef).min(1).max(HISTORY_SELECTED_REFS), firstParent: z.boolean().optional() })
+      .refine((p) => new Set(p.refs).size === p.refs.length)
+      .meta({ title: "OpenHistorySelected" }),
+  ]),
+);
 const HistoryNeed = z.union([
   z.strictObject({ row: z.int().min(0).max(HISTORY_VIEW_COMMITS) }).meta({ title: "NeedRow" }),
   z.strictObject({ oid: ObjectId }).meta({ title: "NeedOid" }),
@@ -214,8 +235,32 @@ const SearchHistory = op(
   "searchHistory",
   repository,
   z
-    .strictObject({ viewId: Identifier, text: z.string().min(1).optional(), paths: z.array(RepoPath).min(1).max(HISTORY_FILTER_PATHS).optional() })
-    .refine((p) => p.text !== undefined || p.paths !== undefined),
+    .strictObject({
+      viewId: Identifier,
+      text: z.string().min(1).optional(),
+      paths: z.array(RepoPath).min(1).max(HISTORY_FILTER_PATHS).optional(),
+      // Feature 019 contract Δ2. The service runs the text checks of `author` and `committer`, and the `date-range` check.
+      author: z.string().min(1).optional(),
+      committer: z.string().min(1).optional(),
+      since: z.int().min(0).max(HISTORY_DATE_MAX_SECONDS).optional(),
+      until: z.int().min(0).max(HISTORY_DATE_MAX_SECONDS).optional(),
+    })
+    .refine((p) => [p.text, p.paths, p.author, p.committer, p.since, p.until].some((v) => v !== undefined)),
+);
+// Feature 019 contract Δ3. The service runs the text checks, so the schema takes any string.
+const ResolveRevision = op("resolveRevision", repository, z.strictObject({ text: z.string() }));
+// Feature 019 contract Δ5. `from` is a row index of the list in `mode`.
+const FindPrefix = z
+  .string()
+  .min(1)
+  .max(HISTORY_FIND_PREFIX_UNITS)
+  .refine((t) => !/[\u0000\n\r]/.test(t));
+const FindHistoryRow = op(
+  "findHistoryRow",
+  repository,
+  z
+    .strictObject({ viewId: Identifier, mode: z.enum(["full", "filter"]), searchId: Identifier.optional(), prefix: FindPrefix, from: z.int().min(0).max(HISTORY_VIEW_COMMITS - 1), direction: z.enum(["down", "up"]) })
+    .refine((p) => p.mode !== "filter" || p.searchId !== undefined),
 );
 const CloseHistory = op("closeHistory", repository, z.strictObject({ viewId: Identifier }));
 const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier }));
@@ -861,6 +906,9 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   ListRemotes,
   SetBackgroundTarget,
   SetBackgroundFetch,
+  // Feature 019 contract Δ3 and Δ5.
+  ResolveRevision,
+  FindHistoryRow,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -988,6 +1036,9 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   ListRemotes,
   // Feature 027 contract Δ1.
   SetBackgroundTarget,
+  // Feature 019 contract Δ3 and Δ5.
+  ResolveRevision,
+  FindHistoryRow,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1504,7 +1555,8 @@ const ViewReason = z.enum([
   "object-missing",
 ]);
 // A view operation that ended without its result value.
-export const HistoryViewRefusal = z.strictObject({ reason: ViewReason.optional(), remedy: ViewRemedy.optional() }).meta({ title: "HistoryViewRefusal" });
+// Feature 019 contract Δ2: `field` names the author or committer field of an UNSUPPORTED_FILTER_TEXT refusal.
+export const HistoryViewRefusal = z.strictObject({ reason: ViewReason.optional(), remedy: ViewRemedy.optional(), field: z.enum(FILTER_FIELDS).optional() }).meta({ title: "HistoryViewRefusal" });
 
 // `startCount`: the unique commits of at most REF_LISTING_RECORDS records, plus HEAD.
 export const OpenHistoryResult = z
@@ -1512,12 +1564,15 @@ export const OpenHistoryResult = z
     z
       .strictObject({
         viewId: Identifier,
-        scope: z.enum(["all", "current"]),
+        scope: z.enum(["all", "current", "selected"]),
         generation: Generation,
         head: Head,
         startCount: Count.max(REF_LISTING_RECORDS + 1),
         refsDigest: Fingerprint,
         shallow: z.boolean(),
+        // Feature 019 contract Δ1.
+        firstParent: z.boolean(),
+        missingRefs: z.array(z.string()).max(HISTORY_SELECTED_REFS),
       })
       .meta({ title: "HistoryViewOpened" }),
     HistoryViewRefusal,
@@ -1613,6 +1668,19 @@ export const ReadHistoryRowsResult = z
 export const SearchHistoryResult = z
   .union([z.strictObject({ matches: Count.max(HISTORY_VIEW_COMMITS), shallow: z.boolean() }).meta({ title: "SearchFinished" }), HistoryViewRefusal])
   .meta({ title: "SearchHistoryResult" });
+
+// Feature 019 contract Δ3: the resolved commit, or a refusal. INVALID_REVISION_TEXT carries its reason.
+export const ResolveRevisionResult = z
+  .union([z.strictObject({ oid: ObjectId }).meta({ title: "RevisionResolved" }), z.strictObject({ reason: z.enum(INVALID_REVISION_TEXT_REASONS).optional() }).meta({ title: "RevisionRefusal" })])
+  .meta({ title: "ResolveRevisionResult" });
+// Feature 019 contract Δ5: `row` is a row index of the list in the request mode. `searched` counts the rows read.
+export const FindHistoryRowResult = z
+  .union([
+    z.strictObject({ target: z.literal("found"), row: Count, wrapped: z.boolean() }).meta({ title: "FindFound" }),
+    z.strictObject({ target: z.literal("none"), searched: Count, complete: z.boolean() }).meta({ title: "FindNone" }),
+    HistoryViewRefusal,
+  ])
+  .meta({ title: "FindHistoryRowResult" });
 
 // Data-model §5 "Support decision". `src/git-service/support.ts` `SUPPORT_REASONS` holds the same list.
 const SupportValue = z.enum(["supported", "binary", "encoding", "size", "rename", "mode", "type", "symlink", "submodule", "LFS", "filter", "state", "line-endings", "index-flag", "path"]);

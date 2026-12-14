@@ -7,6 +7,7 @@ import type { RefEntry } from "../../contracts/envelope";
 import { useCopy } from "../app/RepositoryStates";
 import { ActionMenu, type ActionItem } from "../components/action-menu";
 import { RUNNING_REASON } from "../components/running-tooltip";
+import { fullRef, SHOW_TAG_HISTORY, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
 
 // Feature 017 spec FR-001 and FR-002, plan.md D1, D12 (G1 to G4, G4a, G56), and D13 board B1.
 
@@ -29,10 +30,12 @@ export type TagMenuProps = {
   onAction(entry: RefEntry, action: TagAction, anchor: HTMLElement): void;
   /** Shows the reason of an unavailable Del key in the status bar, as for a branch key. */
   onNotice(text: string): void;
+  /** Feature 019 spec FR-051: the selected-branches scope. Without it, the menu has no 019 items. */
+  shownHistory?: ShownHistory;
 };
 
 /** The tag menu of a References sidebar tag row. `onTag` is the sidebar `onTagAction`; `menu` renders the open menu. */
-export function useTagMenu({ running, onAction, onNotice }: TagMenuProps) {
+export function useTagMenu({ running, onAction, onNotice, shownHistory }: TagMenuProps) {
   const [menu, setMenu] = useState<{ entry: RefEntry; anchor: HTMLElement; byKey: boolean } | null>(null);
   // Base UI returns the menu focus after the next dialog or popover took it, so G1 to G3 keep the focus where they put it.
   const handoff = useRef(false);
@@ -71,6 +74,9 @@ export function useTagMenu({ running, onAction, onNotice }: TagMenuProps) {
     [item(TAG_TEXTS.push, "push", Upload04Icon), item(TAG_TEXTS.delete, "delete", Delete02Icon, true), item(TAG_TEXTS.deleteRemote, "deleteRemote", Delete02Icon, true)],
     [{ label: TAG_TEXTS.copy, icon: Copy01Icon, reason: entry.invalidUtf8 ? TAG_TEXTS.invalidUtf8 : null, onSelect: () => (setMenu(null), copy(entry.name)) }],
   ];
+  // Feature 019 plan.md D9: the 019 group follows the 017 groups. A name that is not valid UTF-8 has no full ref, so it gets no 019 group.
+  const ref = fullRef(entry);
+  if (ref !== null && shownHistory !== undefined) groups.push(shownHistoryItems(ref, SHOW_TAG_HISTORY, shownHistory, () => setMenu(null)));
   return {
     onTag,
     menu: <ActionMenu label={TAG_TEXTS.menu(entry.name)} groups={groups} open anchor={anchor} byKey={byKey} finalFocus={() => (handoff.current ? false : anchor)} onOpenChange={(next) => void (next || setMenu(null))} />,

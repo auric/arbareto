@@ -12,7 +12,7 @@ import type { useSync } from "../sync/useSync";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import { RemoteTagDeleteConfirm } from "./RemoteTagDeleteConfirm";
 import { TagDeleteConfirm, type DeleteTagPlan } from "./TagDeleteConfirm";
-import { useTagMenu, type TagAction } from "./TagMenu";
+import { useTagMenu, type TagAction, type TagMenuProps } from "./TagMenu";
 import { TagPushPopover, type RemotePick } from "./TagPushPopover";
 import { EXPIRED } from "../history/commit-texts";
 import { remoteRefusal, TAG_DELETE, tagRefusal, type TagTarget } from "./texts";
@@ -43,6 +43,7 @@ export type TagActionsOptions = {
   askTrust?: AskTrust;
   /** The 003 sync flow. Its start reports the tag push and the remote tag delete to the status bar. */
   sync: Sync;
+  shownHistory?: TagMenuProps["shownHistory"];
 };
 
 const tagRef = (entry: RefEntry) => `refs/tags/${entry.name}`;
@@ -74,7 +75,7 @@ function deleteOutcome(response: BridgeResponse, name: string): string | undefin
 }
 
 /** The tag menu of the References sidebar and the Delete tag, Push tag, and Delete tag on remote flows. */
-export function useTagActions({ bridge, target, repositoryId, running, onOperation, onNotice, workbench, askTrust, sync }: TagActionsOptions) {
+export function useTagActions({ bridge, target, repositoryId, running, onOperation, onNotice, workbench, askTrust, sync, shownHistory }: TagActionsOptions) {
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   // The newest review. An older answer, a closed overlay, or another repository changes nothing.
   const seq = useRef(0);
@@ -89,7 +90,7 @@ export function useTagActions({ bridge, target, repositoryId, running, onOperati
     seq.current++;
     setOverlay(null);
   };
-  const tags = useTagMenu({ running, onAction: start, onNotice });
+  const tags = useTagMenu({ running, onAction: start, onNotice, shownHistory });
 
   /** Runs `step` once at a time. A second request while one runs does nothing. */
   async function once(step: () => Promise<void>) {

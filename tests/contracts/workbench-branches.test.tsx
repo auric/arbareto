@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { ListFilterIcon } from "@hugeicons/core-free-icons";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
 import { stubLayout } from "./history-fake";
 import { answer, button, click, createWorld, hoverTooltip, itemLabel, keyboardFocus, mountWorkbench, oid, press, refList, settings, settle, sizeSwitcherList, succeeded, text, unmountAll, type World } from "./sync-fake";
 import { fixtureId } from "./bridge-contract";
+import { tagWorld } from "./tag-fake";
 
 // tasks.md T040 (feature 004, WP12). Stories US1 and US2. Spec FR-007 to FR-020, SC-003, SC-014. Plan D3, D4, D15, D16. Data-model §1, §3, §4. Contract Δ3, Δ9, Δ14.
 
@@ -16,6 +18,7 @@ printOrigin("../../src/frontend/branches/BranchButton.tsx", import.meta.dir);
 printOrigin("../../src/frontend/branches/BranchActions.tsx", import.meta.dir);
 printOrigin("../../src/frontend/branches/texts.ts", import.meta.dir);
 printOrigin("../../src/frontend/refs/ReferencesSidebar.tsx", import.meta.dir);
+printOrigin("../../src/frontend/tags/TagMenu.tsx", import.meta.dir);
 mock.module("../../src/frontend/changes/PatchPool", () => ({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
 mock.module("../../src/frontend/changes/PatchView", () => ({ default: ({ patch }: { patch: string }) => <pre>{patch}</pre> }));
 registerDom();
@@ -621,8 +624,8 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("login-form"));
     const items = openMenuItems();
-    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Copy branch name"]);
-    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, "F2", null, "Delete", null, null, null]);
+    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Copy branch name", "Show only this branch's history"]);
+    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, "F2", null, "Delete", null, null, null, null]);
     for (const item of items) expect(item.hasAttribute("aria-label")).toBe(false);
     for (const key of document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot$="shortcut"]')) expect(key.getAttribute("aria-hidden")).toBe("true");
     // Push on another branch stays focusable and states its reason.
@@ -641,8 +644,10 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
       // Feature 017 plan D1: G30 follows Rename…, and G20 follows Delete….
       ["Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…"],
       ["Push", "Copy branch name"],
+      // Feature 019 FR-051 and plan.md D12 "Menu icons".
+      ["Show only this branch's history"],
     ]);
-    expect(separators()).toBe(2);
+    expect(separators()).toBe(3);
     for (const item of openMenuItems()) expect(item.querySelector('[data-slot="menu-icon"] svg')).not.toBeNull();
     // Push on another branch states its reason inside the item line.
     const push = openMenuItems().find((i) => itemLabel(i) === "Push")!;
@@ -650,13 +655,13 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await press(document.activeElement!, "Escape");
     await contextMenu(await sidebarRow("origin/login-page"));
     // Feature 011 plan D1: group 2 of a remote-tracking branch ends with Delete remote branch….
-    expect(groups()).toEqual([["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…"], ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…"], ["Copy branch name"]]);
+    expect(groups()).toEqual([["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…"], ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…"], ["Copy branch name"], ["Show only this branch's history"]]);
   });
 
   test("a remote branch menu holds the FR-014 subset", async () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("origin/login-page"));
-    expect(openMenuItems().map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…", "Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…", "Copy branch name"]);
+    expect(openMenuItems().map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…", "Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…", "Copy branch name", "Show only this branch's history"]);
   });
 
   test("the current branch keeps Show only this branch's history, and its unavailable items state their reasons", async () => {
@@ -664,6 +669,10 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await contextMenu(await sidebarRow("main"));
     const items = openMenuItems();
     expect(items.map(itemLabel)).toContain("Show only this branch's history");
+    // Feature 019 plan.md D12 "Menu icons" (user decision 2026-12-14): the 002 item shows list-filter.
+    const only = items.find((i) => itemLabel(i) === "Show only this branch's history")!;
+    const paths = (icon: unknown) => (icon as [string, Record<string, string>][]).map(([, attrs]) => attrs.d).filter(Boolean);
+    expect([...only.querySelectorAll('[data-slot="menu-icon"] path')].map((p) => p.getAttribute("d"))).toEqual(paths(ListFilterIcon));
     const reason = (label: string) => {
       const item = items.find((i) => itemLabel(i) === label)!;
       const id = item.getAttribute("aria-describedby");
@@ -671,6 +680,19 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     };
     expect(reason("Switch")).toBe("main is the current branch.");
     expect(reason("Delete…")).toBe("You cannot delete the current branch. Switch to another branch first.");
+  });
+
+  // Feature 019 plan.md D9 and FR-051 at the merge of features 017 and 019: the 017 tag menu keeps its G4a name and ends with the 019 group.
+  test("a tag row menu holds the feature 017 items, then the feature 019 group with its icon", async () => {
+    await mountWorkbench(workbench, tagWorld());
+    await contextMenu(await sidebarRow("v1.0"));
+    const menu = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]:not([data-closed])')!;
+    expect(menu.getAttribute("aria-label")).toBe("Actions for tag v1.0");
+    const groups = [...menu.querySelectorAll('[data-slot="dropdown-menu-group"]')].map((g) => [...g.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(itemLabel));
+    expect(groups).toEqual([["Push tag…", "Delete tag…", "Delete tag on remote…"], ["Copy tag name"], ["Show only this tag's history"]]);
+    const paths = (icon: unknown) => (icon as [string, Record<string, string>][]).map(([, attrs]) => attrs.d).filter(Boolean);
+    const only = openMenuItems().at(-1)!;
+    expect([...only.querySelectorAll('[data-slot="menu-icon"] path')].map((p) => p.getAttribute("d"))).toEqual(paths(ListFilterIcon));
   });
 
   test("Delete is unavailable for a branch that another worktree holds (FR-017)", async () => {

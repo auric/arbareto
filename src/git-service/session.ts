@@ -5,7 +5,8 @@ import { Handshake, ShellSignal } from "../contracts/channel";
 import { validateRequest, type ChangeEntry, type Response, type ServiceRequest } from "../contracts/envelope";
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
-import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, GIT_PROCESS_DEADLINE_MS, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
+import { revisionTextRefusal } from "../contracts/filter-text";
+import { CLONE_URL_BYTES, FILE_TREE_REVEAL_DEPTH, GIT_PROCESS_DEADLINE_MS, HISTORY_REVISION_TEXT_BYTES, HISTORY_VIEW_COMMITS, PENDING_READS_GLOBAL, PUBLIC_FRAME_BODY_BYTES, READ_DEADLINE_MS, RECORDED_REQUEST_IDS } from "../contracts/limits";
 import { isIdentifier } from "../contracts/operations";
 import { repoPathRefusal } from "../contracts/repo-path";
 import { decodeStrictJson, hasFractionOrExponent, isObject } from "../contracts/strict-json";
@@ -32,6 +33,7 @@ import { createFileTools, listingParts, type FileToolsOptions } from "./file-too
 import { createFilePublisher, fileApproval } from "./file-publish";
 import { createMultiPublisher } from "./multi-publish";
 import { failure, probeGit, revalidateSavedGit, type GitProbeResult } from "./git-installation";
+import type { NavProbeRun } from "../contracts/nav-probes";
 import type { ProbeRun } from "./history-search";
 import { createHistoryViews } from "./history-view";
 import { createHunkPublisher, hunkApprovals, type HunkPublisherOptions } from "./hunk-publish";
@@ -133,6 +135,9 @@ export interface SessionOptions {
   historyViewCommits?: number;
   // Feature 002 contract Δ3 "Matching probe": the probe commits that each run must list. Only tests set other sets.
   historyProbeRuns?: readonly ProbeRun[];
+  // Feature 019 plan.md D6 and D7: the header and date probe runs. Only tests set other runs.
+  historyHeaderRuns?: readonly NavProbeRun[];
+  historyDateRuns?: readonly NavProbeRun[];
   // Feature 006 plan.md D5: `<launch directory>/dictionaries`. Without it, the dictionary operations get SERVICE_UNAVAILABLE.
   dictionaryFolder?: string;
   // Test seam only. Production parses src/contracts/dictionaries.json with the `Catalog` schema, and a failure stops the start.
@@ -186,7 +191,7 @@ function revealTarget(w: Workspace, bytes: Uint8Array): string | { reason: "path
   return "refused" in checked ? { reason: "path" } : NATIVE.path.join(w.worktreeRoot, ...checked.parts);
 }
 
-export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog(), rebasePlansFolder, rebaseCheckpoint, background }: SessionOptions) {
+export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PROCESS_DEADLINE_MS, environment = process.env, readDeadlineMs, watchHints = true, readRawIndex, hunkCheckpoint, approvalClock, submoduleCheckpoint, updateLanes, submoduleWorkPerTarget, revertCheckpoint, stashCheckpoint, templateOpener, submoduleManageCheckpoint, historyViewCommits = HISTORY_VIEW_COMMITS, historyProbeRuns, historyHeaderRuns, historyDateRuns, dictionaryFolder, catalog, fetch, dictionaryTimer, revisionsFolder, fileToolLimits, commandLog = createCommandLog(), rebasePlansFolder, rebaseCheckpoint, background }: SessionOptions) {
   let sessionId: string | null = null;
   let handshake: Handshake | null = null;
   const seenRequests = new Set<string>();
@@ -305,6 +310,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     registry,
     viewCommits: historyViewCommits,
     ...(historyProbeRuns === undefined ? {} : { probeRuns: historyProbeRuns }),
+    ...(historyHeaderRuns === undefined ? {} : { headerRuns: historyHeaderRuns }),
+    ...(historyDateRuns === undefined ? {} : { dateRuns: historyDateRuns }),
     reject: (requestId, code) => reject(requestId, code),
     onRelease: (viewId) => {
       commitChanges.dropView(viewId);
@@ -599,7 +606,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "readSubmoduleChange"
         | "readSubmoduleWork"
         | "readTree"
-        | "readTreeFile";
+        | "readTreeFile"
+        | "resolveRevision";
       repositoryId: string;
     },
     run: (target: { operationId: string; signal: AbortSignal }) => Promise<ReadResult>,
@@ -665,7 +673,25 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     }
     scheduleRead(
       request,
-      (t) => views.open({ ...t, installation, workspace, generation: request.repositoryGeneration }, request.payload.scope),
+      (t) => views.open({ ...t, installation, workspace, generation: request.repositoryGeneration }, request.payload),
+      async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE", value: {} }),
+      { result: "failed", code: "GIT_FAILED", value: {} },
+    );
+  };
+
+  // Feature 019 contract Δ3 `resolveRevision`: one read slot. The text checks run before any Git process (spec FR-003, FR-012).
+  const resolveRevision: Handler<"resolveRevision"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    const reason = revisionTextRefusal(request.payload.text, HISTORY_REVISION_TEXT_BYTES);
+    if (reason !== null) {
+      const { operationId } = registry.start("resolveRevision", request.requestId);
+      return void registry.apply(operationId, { type: "invalid-approval", code: "INVALID_REVISION_TEXT" }, { reason });
+    }
+    scheduleRead(
+      request,
+      (t) => views.resolveRevision({ ...t, installation, workspace, generation: workspace.generation }, request.payload.text),
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE", value: {} }),
       { result: "failed", code: "GIT_FAILED", value: {} },
     );
@@ -1559,6 +1585,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     loadHistory: (request) => views.load(request),
     readHistoryRows: (request) => views.rows(request),
     searchHistory: (request) => views.search(request),
+    resolveRevision,
+    findHistoryRow: (request) => views.findRow(request),
     closeHistory: (request) => views.close(request),
     readRefs,
     readComparison,

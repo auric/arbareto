@@ -23,7 +23,7 @@ use crate::text_scale::{self, Current};
 pub const MAIN_WINDOW: &str = "main";
 
 /// Contract §3: the closed allowlist of public operations, as `src/contracts/operations.ts` lists them.
-pub const OPERATIONS: [&str; 88] = [
+pub const OPERATIONS: [&str; 90] = [
     "getEnvironment",
     "chooseGit",
     "chooseRepository",
@@ -127,6 +127,9 @@ pub const OPERATIONS: [&str; 88] = [
     // Feature 027 contract Δ1 and Δ2.
     "setBackgroundTarget",
     "setBackgroundFetch",
+    // Feature 019 contract Δ3 and Δ5.
+    "resolveRevision",
+    "findHistoryRow",
 ];
 
 /// Contract §3: the shell runs these first. The shell answers `requestClose` itself and never forwards it.
@@ -906,6 +909,24 @@ pub async fn list_remotes(
     request: Request<'_>,
 ) -> Result<Value, &'static str> {
     call(webview, &ipc, "listRemotes", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn resolve_revision(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "resolveRevision", request.body().clone()).await
+}
+
+#[tauri::command]
+pub async fn find_history_row(
+    webview: Webview,
+    ipc: State<'_, Arc<Ipc>>,
+    request: Request<'_>,
+) -> Result<Value, &'static str> {
+    call(webview, &ipc, "findHistoryRow", request.body().clone()).await
 }
 
 #[tauri::command]
@@ -2677,6 +2698,16 @@ mod tests {
         assert!(OPERATIONS.contains(&"listRemotes"));
         assert!(!NATIVE_FIRST.contains(&"listRemotes"));
         assert!(!NATIVE_ANSWERS.contains(&"listRemotes"));
+    }
+
+    /// Feature 019 contract Δ3 and Δ5: the shell forwards `resolveRevision` and `findHistoryRow` to the service.
+    #[test]
+    fn the_allowlist_holds_resolve_revision_and_find_history_row() {
+        for operation in ["resolveRevision", "findHistoryRow"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+            assert!(!NATIVE_FIRST.contains(&operation), "{operation}");
+            assert!(!NATIVE_ANSWERS.contains(&operation), "{operation}");
+        }
     }
 
     #[test]

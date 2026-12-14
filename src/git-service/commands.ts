@@ -275,8 +275,9 @@ export function topologyPathArgs(): string[] {
 }
 
 // Feature 002 contract Δ3 `loadHistory`: every load step runs this array, with the start points on stdin. It names no pathspec.
-export function historyLoadArgs(): string[] {
-  return [NO_LAZY_FETCH, "--no-optional-locks", "rev-list", "--parents", "--date-order", "--stdin"];
+// Feature 019 contract Δ1: a first-parent view adds `--first-parent` after `--date-order`.
+export function historyLoadArgs(firstParent = false): string[] {
+  return [NO_LAZY_FETCH, "--no-optional-locks", "rev-list", "--parents", "--date-order", ...(firstParent ? ["--first-parent"] : []), "--stdin"];
 }
 
 // Feature 002 contract Δ3 `searchHistory` and research.md R4: literal, case-folding matching of the UTF-8 message, with the start points on stdin.
@@ -291,9 +292,49 @@ function searchArgs(patterns: readonly string[]): string[] {
 
 // Feature 014 contract Δ3 `searchHistory`: the grep items come only with text, and `-- <p>…` only with paths.
 // A path search never runs `--follow`, `--parents`, `--full-history`, or `--simplify-merges` (research.md R2).
-export function historySearchArgs(text: string | null, paths: readonly string[] | null = null): string[] {
-  const args = text === null ? read("rev-list", "--date-order", "--stdin") : searchArgs([text]);
+// Feature 019 contract Δ2: the author, committer, and date items, and `--first-parent`, in the contract item order.
+export type SearchFields = { author?: string; committer?: string; since?: number; until?: number };
+export function historySearchArgs(text: string | null, paths: readonly string[] | null = null, fields: SearchFields = {}, firstParent = false): string[] {
+  const { author, committer, since, until } = fields;
+  const pattern = (option: string, value: string | null | undefined) => {
+    if (value === null || value === undefined) return [];
+    if (typeof value !== "string" || value.length === 0 || value.includes("\0")) throw new TypeError("filter text refused");
+    return [`${option}=${value}`];
+  };
+  // Research.md R4: only an integer in the `@<seconds> +0000` form reaches Git, never user text.
+  const date = (option: string, value: number | undefined) => {
+    if (value === undefined) return [];
+    if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("date refused");
+    return [`${option}=@${value} +0000`];
+  };
+  const matching = text !== null || author !== undefined || committer !== undefined;
+  const args = [
+    ...READ_OPTIONS,
+    ...(matching ? ["-c", "i18n.logOutputEncoding=UTF-8"] : []),
+    "rev-list",
+    "--date-order",
+    ...(firstParent ? ["--first-parent"] : []),
+    ...(matching ? ["--fixed-strings", "--regexp-ignore-case"] : []),
+    ...pattern("--grep", text),
+    ...pattern("--author", author),
+    ...pattern("--committer", committer),
+    ...date("--since-as-filter", since),
+    ...date("--until", until),
+    "--stdin",
+  ];
   return paths === null ? args : [...args, "--", ...pathItems(paths)];
+}
+
+// Feature 019 contract Δ3 `resolveRevision`. It names no pathspec, so it carries no `--literal-pathspecs`.
+// `--end-of-options` makes a text that starts with "-" a revision (research.md R1).
+// Step 1 takes the user text unchanged, because Git reads all text after `:/` as the pattern. Step 2 peels the exact step 1 ID.
+export function resolveRevisionArgs(text: string): string[] {
+  if (typeof text !== "string" || text.length === 0 || text.includes("\0")) throw new TypeError("revision text refused");
+  return [NO_LAZY_FETCH, "--no-optional-locks", "rev-parse", "--verify", "-q", "--end-of-options", text];
+}
+
+export function peelCommitArgs(oid: string): string[] {
+  return resolveRevisionArgs(`${oid}^{commit}`);
 }
 
 // Feature 002 contract Δ3 "Matching probe": a new bare repository in `dir`, outside every repository. `--template=` copies no template file (research.md R4).
@@ -308,6 +349,11 @@ export function probeImportArgs(dir: string): string[] {
 // One probe run: the search array with one `--grep` per pattern. An explicit `--git-dir` gets no ownership refusal (research.md R4).
 export function probeSearchArgs(dir: string, patterns: readonly string[]): string[] {
   return [NO_LAZY_FETCH, `--git-dir=${pathItem(dir)}`, ...searchArgs(patterns).slice(1)];
+}
+
+// Feature 019 plan.md D6 and contract Δ4: one header or date probe run, the search array of `fields` in the probe repository.
+export function probeFieldArgs(dir: string, text: string | null, fields: SearchFields): string[] {
+  return [NO_LAZY_FETCH, `--git-dir=${pathItem(dir)}`, ...historySearchArgs(text, null, fields).slice(1)];
 }
 
 // Contract Δ3 "Matching probe" in WSL: the `matchingProbe` script arguments `[dir, tip, n, ...run1, ...run2]`. Each run holds `n` items.

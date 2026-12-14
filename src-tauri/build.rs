@@ -97,6 +97,8 @@ const COMMANDS: &[&str] = &[
     "list_remotes",
     "set_background_target",
     "set_background_fetch",
+    "resolve_revision",
+    "find_history_row",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

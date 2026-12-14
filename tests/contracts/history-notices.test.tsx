@@ -239,6 +239,8 @@ describe("spec FR-049: the branch context menu", () => {
     await act(async () => void row(host, "main,").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
     await settle();
     expect(menuItem()).toBeDefined();
+    // Feature 019 plan.md D12 "Menu icons" (user decision 2026-12-14).
+    expect(menuItem()!.querySelector('[data-slot="menu-icon"] svg')).not.toBeNull();
     await act(async () => menuItem()!.click());
     await settle();
     expect(calls).toEqual([1]);

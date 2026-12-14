@@ -206,6 +206,9 @@ export function createBridge(onSessionChange?: () => void, onTextScale?: (value:
     // Feature 027 contract Δ1 and Δ2.
     setBackgroundTarget: (payload: Payload<"setBackgroundTarget">, onProgress?: OnProgress) => call("setBackgroundTarget", {}, payload, onProgress),
     setBackgroundFetch: (payload: Payload<"setBackgroundFetch">, onProgress?: OnProgress) => call("setBackgroundFetch", {}, payload, onProgress),
+    // Feature 019 contract Δ3 and Δ5.
+    resolveRevision: <T extends Target<"resolveRevision">>(target: Exact<"resolveRevision", T>, payload: Payload<"resolveRevision">, onProgress?: OnProgress) => call("resolveRevision", target, payload, onProgress),
+    findHistoryRow: <T extends Target<"findHistoryRow">>(target: Exact<"findHistoryRow", T>, payload: Payload<"findHistoryRow">, onProgress?: OnProgress) => call("findHistoryRow", target, payload, onProgress),
   };
 }
 

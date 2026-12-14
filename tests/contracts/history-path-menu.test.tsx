@@ -21,7 +21,7 @@ mock.module("../../src/frontend/changes/PatchView", () => ({ default: PatchDoubl
 registerDom();
 const { mountHistory, row, key, clickWith, menu, statusBar, settle, succeeded, b64, HEAD } = await import("./history-revert-fake");
 const { fixtureId } = await import("./bridge-contract");
-const { ReadTreeResult } = await import("../../src/contracts/envelope");
+const { ReadTreeFileResult, ReadTreeResult } = await import("../../src/contracts/envelope");
 const { shortId } = await import("../../src/frontend/history/CommitDetails");
 const { windowsPathspecRefusal } = await import("../../src/contracts/pathspec-name");
 
@@ -225,7 +225,7 @@ describe("the items act as the keys do (spec FR-006, FR-017, FR-024)", () => {
 
 // Feature 026 spec FR-001: the 014 File tree is a Ctrl+Shift+F scope. FR-003: the search scope is the selected commit.
 describe("026 Ctrl+Shift+F in the File tree (026 spec FR-001, FR-003)", () => {
-  test("Ctrl+Shift+F on a File tree row opens the search view for the selected commit", async () => {
+  async function shownTree() {
     const m = await mounted();
     await rightClick(row("a.txt"));
     await clickWith(item("Show in File tree"));
@@ -240,11 +240,24 @@ describe("026 Ctrl+Shift+F in the File tree (026 spec FR-001, FR-003)", () => {
       revealed: { folderId: src, record: 0 },
     };
     await m.answer(m.pending("readTree"), succeeded(ReadTreeResult.parse(tree)));
-    const treeRow = document.querySelector<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')!;
-    await act(async () => treeRow.focus());
-    await key(treeRow, "F", { ctrlKey: true, shiftKey: true });
+    return m;
+  }
+  async function findInFilesAt(m: Mounted, target: HTMLElement) {
+    await act(async () => target.focus());
+    await key(target, "F", { ctrlKey: true, shiftKey: true });
     expect(m.pending("searchFiles")?.args[1]).toEqual({ probeOnly: true });
     expect(document.querySelector('[data-slot="search-view"] h2')?.textContent).toBe(`Find in files: ${shortId(HEAD)}`);
+  }
+
+  test("Ctrl+Shift+F on a File tree row opens the search view for the selected commit", async () => {
+    const m = await shownTree();
+    await findInFilesAt(m, document.querySelector<HTMLElement>('[data-slot="file-tree"] [role="treeitem"]')!);
+  });
+
+  test("Ctrl+Shift+F in the File tree content opens the search view for the selected commit", async () => {
+    const m = await shownTree();
+    await m.answer(m.pending("readTreeFile"), succeeded(ReadTreeFileResult.parse({ commit: HEAD, pathBytes: b64("src/a.txt"), kind: "file", content: b64("x\n"), lines: 1 })));
+    await findInFilesAt(m, document.querySelector<HTMLElement>('[data-slot="tree-content"]')!);
   });
 });
 

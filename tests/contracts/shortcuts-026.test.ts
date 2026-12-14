@@ -65,11 +65,12 @@ describe("026 page keys (plan.md D7a)", () => {
     expect(pageAction({ key: "F3", shiftKey: true }, [input, body])).toEqual({ type: "match", direction: "previous" });
   });
 
-  test("the focus scopes: the History list, the History file list, the File tree, and the History diff body open the view; the results list moves to the text field", () => {
+  test("the focus scopes: the History list, the History file list, the File tree with its content, and the History diff body open the view; the results list moves to the text field", () => {
     const at = (selector: string | null) => ({ closest: (s: string) => (selector !== null && s.split(", ").includes(selector) ? {} : null) });
     expect(findInFilesTarget(at("[data-history-list]"))).toBe("open");
     expect(findInFilesTarget(at('[data-slot="changed-files"] [role="treeitem"]'))).toBe("open");
     expect(findInFilesTarget(at('[data-slot="file-tree"] [role="treeitem"]'))).toBe("open");
+    expect(findInFilesTarget(at('[data-slot="tree-content"]'))).toBe("open");
     expect(findInFilesTarget(at('[data-slot="history-diff"] [data-slot="diff-body"]'))).toBe("open");
     expect(findInFilesTarget(at('[data-slot="file-search-results"]'))).toBe("field");
     expect(findInFilesTarget(at(null))).toBeNull();

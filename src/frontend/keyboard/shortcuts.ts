@@ -148,7 +148,7 @@ export function createShortcutHandler() {
 }
 
 /** Feature 026 spec FR-001 and plan.md D7a: the non-editable focus scopes where Ctrl+Shift+F opens the search view. The scope of the search follows FR-003. */
-export const FIND_IN_FILES_SCOPE = '[data-history-list], [data-slot="changed-files"] [role="treeitem"], [data-slot="file-tree"] [role="treeitem"], [data-slot="history-diff"] [data-slot="diff-body"]';
+export const FIND_IN_FILES_SCOPE = '[data-history-list], [data-slot="changed-files"] [role="treeitem"], [data-slot="file-tree"] [role="treeitem"], [data-slot="tree-content"], [data-slot="history-diff"] [data-slot="diff-body"]';
 export const FIND_IN_FILES_KEYS = { aria: "Control+Shift+F", text: "Ctrl+Shift+F" } as const;
 export const FILE_SEARCH_RESULTS = '[data-slot="file-search-results"]';
 

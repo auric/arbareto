@@ -192,6 +192,7 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 ### D7a Keys and focus scopes
 
 - Ctrl+Shift+F acts on these non-editable focus scopes: the History list, `commitFileList`, the File tree, the History diff body, and the results list (`fileSearchResults`, new). In the results list, it moves the focus to the text field.
+- Orchestrator default 2026-12-14: the File tree content region counts as part of the File tree scope.
 - In `fileSearchResults`: B (Blame), D (Show diff), Enter (select), Right and Left (expand, collapse), Home, End, the arrow keys.
 - While the search view shows: F3 and Shift+F3 move between match rows in the text field and in the results list. Ctrl+F focuses the text field. Ctrl+Shift+B and Ctrl+Shift+H keep their History meaning.
 - F3 decision (user decision 2026-12-14): the pane key wins. In Changed files, the History diff, and the File tree, F3 opens the 013 difftool. F3 and Shift+F3 move between matches only in the text field and in the results list. The code already acts this way.

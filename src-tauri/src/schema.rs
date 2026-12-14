@@ -2079,9 +2079,10 @@ mod tests {
         // Feature 027 T011 adds 4 `native-first-envelope`, 3 `mutation-request`, 2 `networkFacts`, and 5 `event` vectors (contract Δ1 to Δ4).
         // Feature 017 T009 and T029 add 2 `mutation-request` and 2 `progress` vectors (contract Δ1, Δ2, plan.md D5).
         // Feature 027 G7 and G8 add 3 `event` vectors of the list `failures` and 4 of the list `skipped` (user decisions 2026-12-14).
+        // A `skipped` entry with a helper `value` adds 1 `event` vector (orchestrator default 2026-12-14).
         assert_eq!(
             checked,
-            if cfg!(windows) { 329 } else { 324 },
+            if cfg!(windows) { 330 } else { 325 },
             "shell-read vectors"
         );
     }

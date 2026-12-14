@@ -23,13 +23,18 @@ export type SyncSettings = {
   programs: { program: string; path: string; present: boolean }[];
   remoteKeyFiles: { worktreeKey: string; remote: string; path: string }[];
   defaultCloneFolder: string | null;
+  /** Feature 027 data-model §1 and contract Δ2. */
+  backgroundFetch: BackgroundFetchSetting;
 };
+export type BackgroundFetchSetting = { enabled: boolean; minutes: number; remotes: "default" | "all"; available: boolean };
 /** A `remote.<name>.puttykeyfile` value of `readTrust`. It is only a proposal (O-8). */
 export type KeyProposal = { remote: string; path: string };
 
 const textOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
 const isProgram = (p: unknown) => isObject(p) && typeof p.program === "string" && typeof p.path === "string" && typeof p.present === "boolean";
 const isKeyFile = (k: unknown) => isObject(k) && typeof k.worktreeKey === "string" && typeof k.remote === "string" && typeof k.path === "string";
+const isBackgroundFetch = (b: unknown): b is BackgroundFetchSetting =>
+  isObject(b) && typeof b.enabled === "boolean" && Number.isInteger(b.minutes) && (b.remotes === "default" || b.remotes === "all") && typeof b.available === "boolean";
 
 /** The settings of a `succeeded` settings response, or null when a field is missing. */
 export function syncSettingsOf(response: BridgeResponse): SyncSettings | null {
@@ -39,7 +44,18 @@ export function syncSettingsOf(response: BridgeResponse): SyncSettings | null {
   if (!PULL_ACTIONS.some((a) => a.action === r.defaultPullAction) || (r.switchChoice !== "keep" && r.switchChoice !== "stash")) return null;
   if (!textOrNull(r.plinkPath) || !textOrNull(r.defaultCloneFolder)) return null;
   if (!Array.isArray(r.programs) || !r.programs.every(isProgram) || !Array.isArray(r.remoteKeyFiles) || !r.remoteKeyFiles.every(isKeyFile)) return null;
-  return { sshClient: r.sshClient, defaultPullAction: r.defaultPullAction, switchChoice: r.switchChoice, plinkPath: r.plinkPath, programs: r.programs, remoteKeyFiles: r.remoteKeyFiles, defaultCloneFolder: r.defaultCloneFolder } as SyncSettings;
+  if (!isBackgroundFetch(r.backgroundFetch)) return null;
+  const { enabled, minutes, remotes, available } = r.backgroundFetch;
+  return {
+    sshClient: r.sshClient,
+    defaultPullAction: r.defaultPullAction,
+    switchChoice: r.switchChoice,
+    plinkPath: r.plinkPath,
+    programs: r.programs,
+    remoteKeyFiles: r.remoteKeyFiles,
+    defaultCloneFolder: r.defaultCloneFolder,
+    backgroundFetch: { enabled, minutes, remotes, available },
+  } as SyncSettings;
 }
 
 /** Sends one settings operation. It gives the new settings, or null after a canceled picker or a failure. `refusals` holds the text of a `rejected` code that this operation defines. */

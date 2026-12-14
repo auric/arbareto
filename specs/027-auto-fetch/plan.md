@@ -194,6 +194,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Skipped remotes at the attempt end: the end line adds "{k} remotes skipped." (user decision 2026-12-14). For one: "1 remote skipped." (orchestrator default 2026-12-14; the plan had no singular rule for this sentence).
 - All remotes skipped (orchestrator default 2026-12-14): an "All remotes" attempt that skips every remote has no fetched or failed line. The end line is the skip line of the first skipped remote, plus "{k} remotes skipped." when k is 2 or more.
 - Details of skipped remotes: Details list each entry of `skipped`, in fetch order, with its skip line of this list (user decision 2026-12-14).
+  - Orchestrator default 2026-12-14: each entry starts with the heading "Background fetch of {remote}", then its skip line, for every skip reason. A `helper` entry shows the helper skip line with the `value` of its entry (data-model §4).
+  - Orchestrator default 2026-12-14: open Details keep the event that they opened for until "Hide details" or Escape. A new event changes only the status line, so focus never falls to the page body.
 - Details button accessible name: "Background fetch details" (user decision 2026-12-14)
 - Details heading: "Background fetch of {remote}, Git exit code {code}". Details show one heading and the output for each entry of `failures`, in fetch order (user decision 2026-12-14).
   - Orchestrator default 2026-12-14 (Q3 of 2026-12-14): without a Git exit code, Details leave out ", Git exit code {code}", so the heading is "Background fetch of {remote}". The user decision 2026-12-14 on G7 confirms this rule.

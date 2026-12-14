@@ -121,6 +121,10 @@
               "putty",
               "git-proxy"
             ]
+          },
+          "value": {
+            "type": "string",
+            "pattern": "^[^\\u0000]*$"
           }
         },
         "required": [

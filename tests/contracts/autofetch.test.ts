@@ -496,7 +496,9 @@ describe("Δ1 to Δ4 frames and operations", () => {
     const failure = { remote: "bad", output: "fatal: x\n" };
     const failed = { type: "backgroundFetch", repositoryId: rid, at, outcome: "failed", ...failure, failures: [failure] };
     const allSkipped = { type: "backgroundFetch", repositoryId: rid, at, outcome: "skipped", ...one, skipped: two };
-    for (const event of [{ ...fetched, skipped: [one] }, { ...failed, skipped: two }, allSkipped, { ...fetched, skipped: Array.from({ length: SYNC_REMOTES }, (_, i) => ({ remote: `r${i}`, reason: "scheme" })) }])
+    // Orchestrator default 2026-12-14: a `helper` entry carries the redacted helper as `value`; an entry of another reason carries none.
+    const helper = { remote: "origin", reason: "helper", value: "wincred" };
+    for (const event of [{ ...fetched, skipped: [one] }, { ...fetched, skipped: [helper] }, { ...allSkipped, ...helper, skipped: [helper, one] }, { ...failed, skipped: two }, allSkipped, { ...fetched, skipped: Array.from({ length: SYNC_REMOTES }, (_, i) => ({ remote: `r${i}`, reason: "scheme" })) }])
       expect({ event, valid: ok(event) }).toEqual({ event, valid: true });
     const wrong: object[] = [
       { ...fetched, skipped: [] },
@@ -507,6 +509,8 @@ describe("Δ1 to Δ4 frames and operations", () => {
       { ...allSkipped, skipped: [one] },
       { ...allSkipped, remote: "ssh" },
       { ...allSkipped, reason: "putty" },
+      { ...allSkipped, reason: "helper", remote: "origin", skipped: [helper, one] },
+      { ...fetched, skipped: [{ ...helper, value: null }] },
       { type: "backgroundFetch", repositoryId: rid, at, outcome: "paused", reason: "metered", skipped: [one] },
       { type: "backgroundFetch", repositoryId: rid, at, outcome: "running", remote: "origin", skipped: [one] },
     ];

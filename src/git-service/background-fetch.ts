@@ -133,8 +133,8 @@ export interface BackgroundResult {
   // Default 2026-12-14: a helper key without a value gives no `value`. ServiceEvent `value` is never null.
   value?: string;
   failures?: BackgroundFailure[];
-  // User decision 2026-12-14 (G8): the skipped remotes of the attempt, in fetch order. Entries carry no `value`.
-  skipped?: { remote: string; reason: SkipReason }[];
+  // User decision 2026-12-14 (G8): the skipped remotes of the attempt, in fetch order. Orchestrator default 2026-12-14: a `helper` entry keeps its `value`.
+  skipped?: { remote: string; reason: SkipReason; value?: string }[];
 }
 
 // User decision 2026-12-14 (G7): one failed remote of an attempt. `exitCode` is absent when no exit code exists.

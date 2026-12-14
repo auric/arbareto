@@ -1116,9 +1116,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     const ends: Omit<BackgroundResult, "repositoryId" | "at">[] = [];
     const end = await fetchEach(repositoryId, s, w, installation, gate, emit, ends);
     if (end === "stopped") return "done";
-    // G8 (user decision 2026-12-14): the end event lists the skipped remotes. Entries carry no `value`.
+    // G8 (user decision 2026-12-14): the end event lists the skipped remotes. Orchestrator default 2026-12-14: a `helper` entry keeps its `value`.
     const skips = ends.filter((e) => e.outcome === "skipped");
-    const skipped = skips.length === 0 ? {} : { skipped: skips.map((e) => ({ remote: e.remote!, reason: e.reason as SkipReason })) };
+    const skipped = skips.length === 0 ? {} : { skipped: skips.map((e) => ({ remote: e.remote!, reason: e.reason as SkipReason, ...(e.value === undefined ? {} : { value: e.value }) })) };
     const ran = ends.filter((e) => e.outcome !== "skipped");
     const failed = ran.filter((e) => e.outcome === "failed");
     if (failed.length > 0) {

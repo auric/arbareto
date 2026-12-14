@@ -2175,9 +2175,15 @@ export const ServiceEvent = z
       .refine((list) => new TextEncoder().encode(list.map((f) => f.output).join("")).length <= limits.COMMIT_OUTPUT_TAIL_BYTES && list.reduce((n, f) => n + tailLines(f.output), 0) <= limits.COMMIT_OUTPUT_TAIL_LINES)
       .optional(),
     // User decision 2026-12-14 (G8): each remote that the attempt skipped, in fetch order. Only the end-of-attempt event carries it.
-    // A `skipped` end event comes only when 2 or more remotes were skipped, and its top-level `remote` and `reason` equal the first entry.
+    // A `skipped` end event comes only when 2 or more remotes were skipped, and its top-level `remote`, `reason`, and `value` equal the first entry.
+    // Orchestrator default 2026-12-14: `value` follows the top-level rule. It is the redacted helper, never null, and absent when Git gives no value.
     skipped: z
-      .array(z.strictObject({ remote: RemoteName, reason: z.enum(BACKGROUND_SKIP_REASONS) }).meta({ title: "BackgroundSkip" }))
+      .array(
+        z
+          .strictObject({ remote: RemoteName, reason: z.enum(BACKGROUND_SKIP_REASONS), value: Text.optional() })
+          .refine((s) => s.value === undefined || s.reason === "helper")
+          .meta({ title: "BackgroundSkip" }),
+      )
       .min(1)
       .max(SYNC_REMOTES)
       .optional(),
@@ -2186,7 +2192,7 @@ export const ServiceEvent = z
   .refine((e) => (e.outcome === "failed") === (e.failures !== undefined))
   .refine((e) => e.failures?.[0] === undefined || (e.remote === e.failures[0].remote && e.exitCode === e.failures[0].exitCode && e.output === e.failures[0].output))
   .refine((e) => e.skipped === undefined || e.outcome === "fetched" || e.outcome === "failed" || e.outcome === "skipped")
-  .refine((e) => e.outcome !== "skipped" || e.skipped === undefined || (e.skipped.length >= 2 && e.remote === e.skipped[0]!.remote && e.reason === e.skipped[0]!.reason))
+  .refine((e) => e.outcome !== "skipped" || e.skipped === undefined || (e.skipped.length >= 2 && e.remote === e.skipped[0]!.remote && e.reason === e.skipped[0]!.reason && e.value === e.skipped[0]!.value))
   .meta({ title: "ServiceEvent" });
 
 // ---- Feature 004 results (contract Δ3 and Δ10, data-model §2 to §7) ----

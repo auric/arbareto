@@ -198,31 +198,40 @@ export async function unmountAll() {
 }
 
 /** Mounts the Workbench with a restored registration of `world`. The caller registers the DOM and imports the module first. */
-export async function mountWorkbench(module: WorkbenchModule, world: World, HistoryView: WorkbenchModule["HistoryViewMount"] = module.HistoryViewMount, props: { textScale?: number; clock?: Clock } = {}) {
+// `rerender` renders the same Workbench again with changed props, such as a feature 027 `backgroundFetch` event or a new `session`.
+type MountProps = { textScale?: number; clock?: Clock; backgroundFetch?: unknown; session?: number };
+export async function mountWorkbench(module: WorkbenchModule, world: World, HistoryView: WorkbenchModule["HistoryViewMount"] = module.HistoryViewMount, props: MountProps = {}) {
   const { createRoot } = await import("react-dom/client");
   const double = createSyncBridge(world);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  await act(async () =>
+  const restored = Promise.resolve(succeeded(REGISTRATION));
+  let current = props;
+  const render = () =>
     root.render(
       <module.Workbench
         bridge={double.bridge as never}
-        restored={Promise.resolve(succeeded(REGISTRATION)) as never}
+        restored={restored as never}
         ChangesPane={module.ChangesPaneMount}
         ComparisonView={module.ComparisonViewMount}
         HistoryView={HistoryView}
         clock={NO_POLL}
-        {...props}
+        {...current}
       />,
-    ),
-  );
+    );
+  await act(async () => render());
   unmounts.push(async () => {
     await act(async () => root.unmount());
     host.remove();
   });
   await settle();
   await settle();
-  return double;
+  const rerender = async (next: MountProps) => {
+    current = { ...current, ...next };
+    await act(async () => render());
+    await settle();
+  };
+  return Object.assign(double, { rerender });
 }
 
 // Lets the responses settle, React commit, and the next animation frame run.

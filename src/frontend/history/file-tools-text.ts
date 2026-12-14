@@ -31,6 +31,7 @@ export const FILE_TOOL_TEXT = {
   versionLimit: "This version is larger than 512 MiB.", // board 14
   saveLimit: "Arbareto saves at most 1,000 files and 2 GiB at a time.", // board 14
   exists: "These files exist already. Arbareto wrote nothing:", // board 14
+  existsNoList: "Some target files exist already. Arbareto wrote nothing.", // approved 2026-12-14
   inRepository: "Save as does not write into this repository. Use Reset file to the version in this commit.",
   saveUnreadable: "Arbareto cannot check this folder. Pick another folder.",
   caseOnly: "Arbareto does not rename by letter case only.", // board 15

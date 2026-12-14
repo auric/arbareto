@@ -245,6 +245,7 @@ Contract:
 - Main-session decision 2026-12-11 (delegated), T108: the busy line "Saving…" or "Saving <n> files…" shows from the key through the dialog (D12 "Busy line"). The shell forwards the request only after its dialog returns, with the same `requestId` (`src-tauri/src/ipc.rs`). So the service `accepted` progress event marks the dialog end and carries the `operationId` of Cancel. At that event, the status operation with Cancel takes over with the same text, and the busy line clears. A canceled dialog or a shell refusal sends no event, so the busy line clears at the response.
   - The service checks trust after `accepted`. A `TRUST_REQUIRED` or `TRUST_CHANGED` end removes the status operation while the trust request runs. The second request starts its own operation.
   - The status bar holds one operation. While an operation runs, Save as starts nothing, as the 004 plan.md D15 running rule does for a blocked key. Main-session note 2026-12-11: the menu item follows the same rule. It stays focusable, its tooltip and description give the running reason, and a click or a key sends nothing. Only a running operation blocks Save as, because Save as changes no repository state.
+  - User decision 2026-12-14: an `exists` end of a save without Cancel goes to the pane status, because another operation holds the status bar. The pane status holds no list, so it shows "Some target files exist already. Arbareto wrote nothing." in place of the D12 `exists` text. The status area keeps the D12 text and the list in all other cases.
   - The service needed no change. Contract Δ4 and Δ7 already define the Cancel frames and the `canceled {removed}` and `canceled {saved}` results (research.md R8 F4).
 
 ### D8 Rename / move (F2)
@@ -380,7 +381,7 @@ Refusals:
 - `link` (reply of `shellOpen`): "This is a symbolic link or a junction. Arbareto does not open it."
 - `name`: "Windows cannot use this file name."
 - `limit`: "This version is larger than 512 MiB." / "Arbareto saves at most 1,000 files and 2 GiB at a time." (board 14)
-- `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.") (board 14). The status bar holds one line, so the text and the list show as an inline notice (board 14 d).
+- `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.") (board 14). The status bar holds one line, so the text and the list show as an inline notice (board 14 d). In the pane status without the list (D7, approved 2026-12-14): "Some target files exist already. Arbareto wrote nothing."
 - `in-repository`: "Save as does not write into this repository. Use Reset file to the version in this commit." (user answer of 2026-11-25; the label must match the 012 item).
 - `target-exists`: "<path> exists already." (board 15, inline check of the dialog). `target-tracked`: "Git tracks <path> already." `target-folder`: "A part of <path> is not a folder." `target-name`: "A part of <path> is not a valid file name." `case-only`: "Arbareto does not rename by letter case only." (board 15). `same-path`: "The new path equals the old path."
 - `identity` (reply of `fileMove`): "The file changed after the check."
@@ -514,7 +515,7 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 | B8 | Close of the diff tools | every process gone within 5 s (001 SC-008); service memory rise for a 512 MiB copy at most 64 MiB. This service memory cap is the memory budget. T069 records the private bytes of the whole process tree and the CPU seconds as records with no budget. |
 
 Busy state and dialog time (values unchanged):
-- The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T102).
+- The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T114).
 - User decision 2026-12-11: the Save as dialog time is a record, not a budget. Tasks.md T103 records it apart. The 0.1.8 plan reads 661 to 1,183 ms from the T069 logs.
 
 ## 0.1.8 speed and memory (plan of 2026-12-11)
@@ -522,13 +523,13 @@ Busy state and dialog time (values unchanged):
 Added 2026-12-11 for tasks.md Phase 12. The source is the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). This section keeps its 013 items, so the tasks do not depend on the scratch file. The user approved only the items that "User decision 2026-12-11" marks (spec.md "Session 2026-12-11"). Every gain is an estimate and stays unverified until T110.
 
 - 1, busy line: D12 "Busy line" (T105 to T107).
-- 3a, measure first (T103, T104): the B6 case gets `cpuRecord` for each process, a Git oracle of 50 runs of the same `cat-file --filters --path` argv through `gitRun`, the read time apart from the hand-off time, the renderer heap after a forced garbage collection (014 T055), and the Save as dialog time as a record. It needs no elevation.
+- 3a, measure first (T103, T104): the B6 case gets `cpuRecord` for each process, a Git oracle of 50 runs of the same `cat-file --filters --path` argv through `gitRun`, the read time apart from the hand-off time, the renderer heap after a forced garbage collection (014 T069), and the Save as dialog time as a record. It needs no elevation.
 - Gate (T104): 3b runs only if 3a shows that the Git process start time is the main term of B6. If 3a shows one busy Arbareto process (research.md R8 F3), `investigator` analyzes that process first. The exact gate rule is open ("Open items"). Main-session decision 2026-12-11 (delegated): the gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time.
 - 3b, read-ahead (T109): `saveFiles` runs at most `MULTI_FILE_PROOF_CONCURRENCY` (8) `writeVersion` runs at once, each into its own spool file. The hand-off stays serial and in item order. The first failed item in item order decides the end. No batch process (D7). The argv, the `read` policy, the byte cap of each file, and the exit-code rule do not change. Contract Δ5 then gets: "Save as keeps at most 8 spool files, each at most `REVISION_FILE_BYTES`." The worst case is 4 GiB of spool. The 2 GiB total rule still ends the action at the hand-off.
 - 3b keeps these safety rules: one trust gate before any process; path validation before any frame; `saveOpen` refuses `exists` before any write; the shell writes in item order with create-new and flushes each file; each read stops at its byte cap, and the total cap stays; each end but `done` sends `saveClose cancel`; the pool returns only after each started process ends, as `firstOf` does (`multi-publish.ts`). Save as changes no Git state, so no re-read applies.
 - 3b risks: 8 Git processes at once need free cores, so a 4-core PC gains less. Unverified: the shell accepts 8 concurrent `read` runs of one operation.
 - 3c, shell sink (T111, conditional): only if B6 still misses after 3b, or B8 still misses after 014 plan.md "0.1.8 speed and memory" 2c. `run` gets `stdoutFile` (a path below the session revisions folder, create-new, with a byte cap), `exit` gets `stdoutBytes`, and `saveWrite` gets a `spool` form. No content byte then crosses the pipe. This changes contract Δ4. Constitution II (note of 2026-12-11, not from the scratch plan): the `Plan` step of T111 records the platform need of this shell code before any code.
-- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 spec text (T102); WP1 measurement helpers (T103); WP3 baseline run (T104); WP4 busy line (T105 to T107); WP9 Save as (T108, T109); WP10 package, runs, and review (T110).
+- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 spec text (T114); WP1 measurement helpers (T103); WP3 baseline run (T104); WP4 busy line (T105 to T107); WP9 Save as (T108, T109); WP10 package, runs, and review (T110).
 
 ## Open items and reviewer defaults
 

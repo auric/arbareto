@@ -2211,7 +2211,8 @@ export function Workbench({ bridge, ChangesPane, ComparisonView, HistoryView, en
             if (held.op !== null) return staging.onOperation({ ...held.op, response, ...(shown === null ? {} : { outcome: shown.text, ...(shown.paths === undefined ? {} : { lines: shown.paths, opens: true }) }) });
             if (shown === null) return;
             // Another operation can hold the status bar (plan.md D12 note of 2026-12-11), so the text goes to the pane status without the list.
-            if (shown.paths === undefined || shownOperation.current?.response === null) return setPaneStatus(shown.text);
+            // Only the `exists` text has `paths`. Plan.md D7: the pane status then shows its text without a list.
+            if (shown.paths === undefined || shownOperation.current?.response === null) return setPaneStatus(shown.paths === undefined ? shown.text : FILE_TOOL_TEXT.existsNoList);
             // Plan D12 `exists` (board 14 d): the status bar holds one line, so the status area shows the text and the list.
             staging.onOperation({ requestId: crypto.randomUUID(), kind: "runWorkbench", texts: [label, label, label], outcome: shown.text, lines: shown.paths, opens: true, progress: null, response });
           },

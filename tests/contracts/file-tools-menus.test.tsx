@@ -562,11 +562,13 @@ describe("Save as status operation with Cancel (tasks.md T108)", () => {
       await key(await focusRow("b.txt"), "s", { ctrlKey: true });
     });
     await m.answer(call, failed("WORKBENCH_UNAVAILABLE", { reason: "exists", paths: [b64("dst/b.txt"), b64("dst/c.txt")], more: 0 }));
+    // Plan.md D7 (approved 2026-12-14): the pane status cannot show the list, so its text ends with a period, not a colon.
     expect(statusBar()).toContain("Stop tracking in ");
-    expect(statusBar()).toContain("These files exist already. Arbareto wrote nothing:");
+    expect(statusBar()).toContain("Some target files exist already. Arbareto wrote nothing.");
+    expect(statusBar()).not.toContain("Arbareto wrote nothing:");
     await m.answer(m.pending("runWorkbench"), succeeded({ action: "stop-tracking", outcome: "untracked" }));
     expect(statusBar()).toContain("Git no longer tracks src/a.txt.");
-    expect(statusBar()).toContain("These files exist already. Arbareto wrote nothing:");
+    expect(statusBar()).toContain("Some target files exist already. Arbareto wrote nothing.");
   });
 
   test("a result text that cannot be read still ends the status operation with the 001 failure text", async () => {

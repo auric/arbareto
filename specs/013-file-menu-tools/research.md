@@ -771,7 +771,7 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - Checked with no finding: no heuristics; the publication order of `file-move.ts` (index, `fileMove`, fresh read); the trust gates of `openFile`, `openDifftool`, and `saveFiles`; the key scope rules; the read-only stash rows (FR-062).
 - Not covered: the WP6 diff (T068 written, T069 absent), a line-by-line read of the Rust shell after 616ef501 (the early T074 review and T085 to T098 covered it through 616ef501), and an environment-policy check (the review record names none). No tests ran in the review. T074 stays open.
 
-### 2026-12-11: 0.1.8 plan decisions (T102)
+### 2026-12-11: 0.1.8 plan decisions (T114)
 
 - Source: the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). It reads the code at 14cd41d6, the T069 logs, and read-only Git probes of 2026-12-11.
 - F1 (probe, Git 2.56.0.windows.2, `core.autocrlf=true`): `git cat-file --batch --filters` has no exact frame. The header said `blob 7968`, the raw size. Then 8,075 filtered bytes followed (total 8,127 = 51 + 8,075 + 1). `--batch-command --filters -Z` with `contents <oid> <path>` answered `<oid> <path> missing`. So the process exit stays the only exact end of filtered content. F1 was tested on this Git version only.

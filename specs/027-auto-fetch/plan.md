@@ -180,7 +180,8 @@ ASD-STE100. `{x}` marks a value. Every visible text of this feature comes from t
 - Pause `offline`: "Background fetch paused. Windows reports no internet connection."
 - Pause `cost-unknown`: "Background fetch paused. Windows reports no network cost."
 - Pause `metered`: "Background fetch paused. The network connection is metered."
-- Yield timeout (`BUSY` reason `yield`): "The background fetch did not stop in 5 seconds. Try again."
+- Yield timeout (`BUSY` reason `yield`), same instance: "The background fetch did not stop in 5 seconds. Try again."
+- Yield timeout (`BUSY` reason `yield`), other instance (`started` reply `busy` reason `yield`): "Another Arbareto window did not release this repository in 5 seconds. Try again."
 - Recovery name (001 marker): "Background fetch"
 
 ## Complexity Tracking

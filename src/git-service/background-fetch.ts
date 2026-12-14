@@ -4,6 +4,7 @@
 // Feature 027 plan.md D2 and D3, data-model §1 to §5, and research R3 to R8: the schedule and the gate rules of the background fetch.
 // The gate decides only from the configuration listing, the `ls-remote --get-url` output, the service environment, and the shell facts.
 
+import { hasDosDrivePrefix } from "../contracts/drive-prefix";
 import { BACKGROUND_MINUTES_MAX, BACKGROUND_MINUTES_MIN } from "../contracts/limits";
 import { redactUrlUserInfo } from "../contracts/submodules";
 import { displayValue, environmentValue, keyParts, type ConfigEntry, type ServiceEnvironment } from "./trust";
@@ -78,7 +79,7 @@ function localNotSsh(url: string, windows: boolean): boolean {
   const colon = url.indexOf(":");
   const slash = url.indexOf("/");
   if (colon < 0 || (slash >= 0 && slash < colon)) return true;
-  return windows && /^[A-Za-z]:/.test(url) && validWin32Path(url.slice(2));
+  return windows && hasDosDrivePrefix(url) && validWin32Path(url.slice(2));
 }
 
 // compat/mingw.c `is_valid_win32_path` with `core.protectNTFS` on, the Git for Windows default, after the drive prefix.

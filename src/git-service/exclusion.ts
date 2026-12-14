@@ -16,6 +16,8 @@ export const CROSS_INSTANCE_REMEDY = "Another Arbareto window runs a change in t
 export const MARKER_FAILED_REMEDY = "Arbareto could not save its recovery record. Free disk space or restore write access to this folder, then try again.";
 // Feature 027 plan.md "Texts": BUSY reason `yield`.
 export const YIELD_TIMEOUT_TEXT = "The background fetch did not stop in 5 seconds. Try again.";
+// Feature 027 plan.md "Texts": a `busy` reply with reason `yield`. The shell gives plain `busy` for a mutex name that its own instance holds (settings.rs `take`).
+export const CROSS_INSTANCE_YIELD_TEXT = "Another Arbareto window did not release this repository in 5 seconds. Try again.";
 
 export interface MutationEntry {
   operationId: string;
@@ -113,7 +115,7 @@ export function createExclusion(runner: Pick<GitRunner, "started" | "ended" | "c
     }
     if ("stop" in reply) return refuse({ ok: false, code: "DEADLINE" });
     // Contract Δ4: the shell of another instance waited BACKGROUND_YIELD_MS for its background fetch.
-    if ("busy" in reply) return refuse(reply.reason === "yield" ? { ok: false, code: "BUSY", reason: "yield", remedy: { text: YIELD_TIMEOUT_TEXT } } : { ok: false, code: "BUSY", remedy: { text: CROSS_INSTANCE_REMEDY } });
+    if ("busy" in reply) return refuse(reply.reason === "yield" ? { ok: false, code: "BUSY", reason: "yield", remedy: { text: CROSS_INSTANCE_YIELD_TEXT } } : { ok: false, code: "BUSY", remedy: { text: CROSS_INSTANCE_REMEDY } });
     if ("failure" in reply) return refuse({ ok: false, code: "RECOVERY_MARKER_FAILED", failure: reply.failure, folder: reply.folder, remedy: { text: MARKER_FAILED_REMEDY } });
     let ended = false;
     return {

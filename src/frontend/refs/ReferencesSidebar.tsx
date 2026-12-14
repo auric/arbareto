@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Folder01Icon, FolderGitIcon, GitBranchIcon, SidebarLeftIcon, Tag01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, CancelCircleIcon, Folder01Icon, FolderGitIcon, GitBranchIcon, ListFilterIcon, ListMinusIcon, ListPlusIcon, SidebarLeftIcon, Tag01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
@@ -46,6 +46,8 @@ export const SHOW_BRANCH_HISTORY = "Show only this branch's history";
 export const SHOW_TAG_HISTORY = "Show only this tag's history";
 export const ADD_SHOWN = "Add to shown history";
 export const REMOVE_SHOWN = "Remove from shown history";
+/** Feature 019 plan.md D12 "Menu icons": the 002 current-branch item. */
+export const showBranchHistoryItem = (onSelect: () => void): ActionItem => ({ label: SHOW_BRANCH_HISTORY, icon: ListFilterIcon, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect });
 
 /** Feature 019 data-model §1: the refs of the selected-branches scope, null in the other scopes, and the change of the refs. An empty list selects all branches (FR-052). */
 export type ShownHistory = { selected: readonly string[] | null; setRefs(refs: readonly string[]): void };
@@ -56,9 +58,9 @@ export function shownHistoryItems(ref: string, only: string | null, history: Sho
     close();
     history.setRefs(refs);
   };
-  const items: ActionItem[] = only === null ? [] : [{ label: only, onSelect: run([ref]) }];
+  const items: ActionItem[] = only === null ? [] : [{ label: only, icon: ListFilterIcon, onSelect: run([ref]) }];
   const selected = history.selected;
-  if (selected !== null) items.push(selected.includes(ref) ? { label: REMOVE_SHOWN, onSelect: run(selected.filter((r) => r !== ref)) } : { label: ADD_SHOWN, onSelect: run([...selected, ref]) });
+  if (selected !== null) items.push(selected.includes(ref) ? { label: REMOVE_SHOWN, icon: ListMinusIcon, onSelect: run(selected.filter((r) => r !== ref)) } : { label: ADD_SHOWN, icon: ListPlusIcon, onSelect: run([...selected, ref]) });
   return items;
 }
 
@@ -331,7 +333,7 @@ export function ReferencesSidebar({ refs, failure, onSelectCommit, onRefresh, co
     const close = () => setMenu(null);
     const shown = ref === null || shownHistory === undefined ? [] : shownHistoryItems(ref, entry.kind === "tag" ? SHOW_TAG_HISTORY : null, shownHistory, close);
     if (entry.kind === "tag") return [shown];
-    return [[{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (close(), onShowBranchHistory?.()) }, ...shown]];
+    return [[showBranchHistoryItem(() => (close(), onShowBranchHistory?.())), ...shown]];
   };
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>, index: number) {

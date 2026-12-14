@@ -47,6 +47,13 @@ The user approved the mockup boards M1 to M6 as recommended, about 23:30. This c
 - Q: Does "Show only this branch's history" stay in the selected-branches scope? → User decision 2026-12-11 (late batch): yes (FR-051).
 - Q: When does the Go to popover close, and what shows a long load? → User decision 2026-12-11 (late batch): the popover closes when Git finds the commit. The existing 002 load row with Cancel shows the long load (FR-013, FR-015).
 
+### Session 2026-12-14: User decisions 2026-12-14
+
+- Q: Which text follows "No loaded row starts with …" while the view is not complete? → User decision 2026-12-14: the 002 text "More commits exist.". No authoritative row total exists while the view is not complete, so the count text "<n> rows are not loaded yet." is dropped (FR-064).
+- Q: Which icons do the FR-051 menu items show? → User decision 2026-12-14: the 004 rule gives each menu item a 16 px icon. "Show only this branch's history" and the 002 current-branch item show list-filter, "Add to shown history" shows list-plus, and "Remove from shown history" shows list-minus (FR-051, plan.md D12). The tag item takes list-filter as an orchestrator default that is not yet approved.
+- Q: Do History label menus keep the 019 items? → Accepted default, approved by the user 2026-12-14: yes. 004 FR-014 makes the label menu and the sidebar menu one menu (FR-051).
+- Q: When does the Filter options popover close? → Accepted default, approved by the user 2026-12-14: when the search of Apply finishes. A refused, failed, or stopped search keeps it open (FR-030, plan.md D12).
+
 ## User Scenarios & Testing *(mandatory)*
 
 The stories use one sample repository. `main` is the current branch. It holds C1 to C7, the merge commit M8 (first parent C7, second parent L3), and C9. `feature/login` branches at C4 and holds L1 to L3. Tag `v1.0` points at C5. Author "Олена Коваль <olena@example.org>" made C2 and C6. C3 was committed on 2026-03-01 in the local time zone.
@@ -157,7 +164,7 @@ A developer has the History list focused. She types "upd". The selection moves t
 1. **Given** focus in the History list. **When** I type "upd". **Then** the heading shows "Find: upd", and the first loaded row from the selection down whose subject starts with "upd" is selected.
 2. **Given** "Find: upd". **When** I press Alt+Down. **Then** the next such row is selected. After the last one, the search continues from the first row and states that.
 3. **Given** "Find: upd". **When** I press Backspace. **Then** the text becomes "up". **When** I press Escape. **Then** the text clears and the selection stays.
-4. **Given** no loaded row starts with "zzz" and more rows exist. **When** I type "zzz". **Then** the selection stays, and the heading states "No loaded row starts with "zzz"." and the count of rows that are not loaded.
+4. **Given** no loaded row starts with "zzz" and more rows exist. **When** I type "zzz". **Then** the selection stays, and the heading states "No loaded row starts with "zzz"." and "More commits exist.".
 
 ---
 
@@ -281,7 +288,7 @@ This feature changes these requirements for builds that include it. Task T003 ap
 #### Selected branches
 
 - **FR-050**: History MUST offer a third scope, selected branches. Its start points MUST be the commits of the selected refs only. Rows MUST show the labels of every captured 002 FR-047 ref.
-- **FR-051**: The References sidebar menu of a local branch, a remote-tracking branch, or a tag that is not the current branch MUST show "Show only this branch's history" (for a tag, "Show only this tag's history"). It MUST select the selected-branches scope with that one ref. While that scope is active, each such menu MUST show "Add to shown history" or "Remove from shown history". On the current branch, the 002 FR-049 item stays. While the selected-branches scope is active, the current branch also shows Add to shown history or Remove from shown history. A tag row has no menu before 019; 019 adds one that holds only its items (feature 017 can add tag commands to it). Note 2026-12-11 (late batch): "Show only this branch's history" (or "Show only this tag's history") stays in the menu while the selected-branches scope is active. Note 2026-12-13: A History branch label shows the same items, because 004 FR-014 gives it the same menu as the sidebar.
+- **FR-051**: The References sidebar menu of a local branch, a remote-tracking branch, or a tag that is not the current branch MUST show "Show only this branch's history" (for a tag, "Show only this tag's history"). It MUST select the selected-branches scope with that one ref. While that scope is active, each such menu MUST show "Add to shown history" or "Remove from shown history". On the current branch, the 002 FR-049 item stays. While the selected-branches scope is active, the current branch also shows Add to shown history or Remove from shown history. A tag row has no menu before 019; 019 adds one that holds only its items (feature 017 can add tag commands to it). Note 2026-12-11 (late batch): "Show only this branch's history" (or "Show only this tag's history") stays in the menu while the selected-branches scope is active. Note 2026-12-13: A History branch label shows the same items, because 004 FR-014 gives it the same menu as the sidebar. Note 2026-12-14: The user approved this default. Each item shows its 16 px icon: list-filter on "Show only this branch's history" and on the 002 current-branch item, list-plus on Add, and list-minus on Remove. "Show only this tag's history" also shows list-filter, because the 004 rule needs an icon (orchestrator default 2026-12-14, not yet approved).
 - **FR-052**: The scope MUST show the chip "Branches: <name> ✕" for one ref and "Branches: <n> ✕" for more, with a tooltip that lists every name. ✕ MUST select all branches. Removing the last ref MUST select all branches.
 - **FR-053**: The view MUST keep the full ref names. A selected ref that is missing at a capture MUST show as "<name> (missing)" in the chip tooltip. When no selected ref exists, the list MUST be empty and state "None of the selected branches exists." with the action "Show all branches".
 - **FR-054**: The View menu checkbox "Current branch only" MUST stay unchecked in this scope. Checking it MUST select the current-branch scope.
@@ -292,7 +299,7 @@ This feature changes these requirements for builds that include it. Task T003 ap
 - **FR-061**: A row MUST match when its subject, lower-cased by the ECMAScript `toLowerCase` rule, starts with the lower-cased find text. The search MUST cover the rows of the shown list that the view has loaded, as the 002 loaded row count states. It MUST start at the selected row for a typed character, and at the row after it for Alt+Down. It MUST continue from the first row and end before its start row.
 - **FR-062**: Alt+Down MUST select the next match and Alt+Up the previous match. A search that passes the end MUST state "Search continued from the top." (or "from the bottom.").
 - **FR-063**: The heading MUST show the find text as "Find: <text>" in a polite live region. Backspace MUST remove the last character. Escape MUST clear the text and keep the selection. With a non-empty find text, Escape acts only on the find text; with an empty find text, Escape keeps its 002 meaning. Any other key, a pointer selection, or focus leaving the list MUST clear the text. No timer MUST clear it.
-- **FR-064**: Without a match, the selection MUST stay. The heading MUST state "No loaded row starts with "<text>".". When the view is not complete, it MUST add "<n> rows are not loaded yet.".
+- **FR-064**: Without a match, the selection MUST stay. The heading MUST state "No loaded row starts with "<text>".". When the find result is not complete (contract Δ5 `complete`), it MUST add the 002 text "More commits exist." (user decision 2026-12-14). No authoritative row total exists while the view is not complete.
 - **FR-065**: A long search MUST show progress and support Cancel by Escape. While it runs, Escape MUST cancel it and keep the find text. A new character MUST cancel the running search and start a new one.
 
 #### Responsiveness

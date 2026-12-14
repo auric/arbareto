@@ -201,6 +201,16 @@ describe("FR-060 to FR-065: find by typing", () => {
     expect(selected(view)).toBe(oid(3));
     expect(text(find(host))).toContain("Find: z");
     expect(text(find(host))).toContain('No loaded row starts with "z".');
+    // User decision 2026-12-14: a complete result adds no 002 text.
+    expect(text(find(host))).not.toContain("More commits exist.");
+  });
+
+  test("no match in an incomplete view adds the 002 text (user decision 2026-12-14)", async () => {
+    const { host, list } = await mountNav({ ...BASE, total: 20, hold: { load: true } });
+    list.focus();
+    await press(list, "z");
+    expect(text(find(host))).toContain('No loaded row starts with "z". More commits exist.');
+    expect(text(find(host))).not.toContain("not loaded yet");
   });
 
   test("Escape cancels a running find and keeps the text, then clears the text and keeps the selection", async () => {

@@ -162,7 +162,9 @@ Contract Δ1 to Δ6. `openHistory` gains `firstParent` and the `selected` scope.
 ### D12 UI states
 
 - History heading: Back and Forward icon buttons, the Go to commit icon button, the 002 filter box, the Filter options button, the chip row (scope, first parent, 014 path, author, committer, date), and the find indicator. Approved 2026-12-11 (late batch): the chips go on their own second heading row, which wraps. Chip dates use the ISO form (2026-11-01).
-- Filter options popover: four fields, Apply, Clear. Inline refusal text under the field that caused it.
+- Filter options popover: four fields, Apply, Clear. Inline refusal text under the field that caused it. Accepted default, approved 2026-12-14: the popover closes when the search of Apply finishes. A refused, failed, or stopped search keeps it open.
+- Menu icons (004 rule: each menu item has a 16 px icon from `@hugeicons/core-free-icons`), approved 2026-12-14: `ListFilterIcon` on "Show only this branch's history" and on the 002 current-branch item, `ListPlusIcon` on "Add to shown history", `ListMinusIcon` on "Remove from shown history". "Show only this tag's history" also takes `ListFilterIcon` (orchestrator default, not yet approved).
+- History label menus: accepted default, approved 2026-12-14. A History branch label keeps the 019 items, because 004 FR-014 makes it the sidebar menu (spec FR-051).
 - Go to popover states: idle, resolving (spinner and Cancel), refused (text under the field), closed after a selection. Approved 2026-12-11 (late batch): the popover closes at `found`; the existing 002 load row with Cancel shows a long load.
 - Notice band (FR-014, FR-024): text and the action buttons that apply. Approved 2026-12-11 (late batch): the notice shows in the History notes area and clears on the next selection.
 - Graph: a merge in the first-parent view shows the merge mark next to the node.
@@ -219,6 +221,8 @@ User decision 2026-12-11: approved as stated: 1 to 7.
 
 User decision 2026-12-11: approved as stated: 8 and 9.
 
+User decisions 2026-12-14: the FR-064 note text is the 002 text "More commits exist.", and the FR-051 items have the D12 menu icons. Accepted defaults, approved 2026-12-14: History label menus keep the 019 items, and the Filter options popover closes when the search of Apply finishes (D12).
+
 ## Mockup boards (mockup needed, one batched review)
 
 Approved 2026-12-11 (late batch): the user approved boards M1 to M6 as recommended (local scratch mockup), with every proposed text and every recommended answer. D3, D9, D12, and "Texts" hold the answers.
@@ -255,7 +259,7 @@ All texts are ASD-STE100. Placeholders are in angle brackets.
 - "Show only this branch's history", "Show only this tag's history", "Add to shown history", "Remove from shown history".
 - Tag row menu accessible name: "Actions for <tag>", as the 004 branch menu.
 - "<name> (missing)", "None of the selected branches exists."
-- "Find: <text>", "Search continued from the top.", "Search continued from the bottom.", "No loaded row starts with "<text>".", "<n> rows are not loaded yet.", "Searching loaded rows. Press Esc to stop."
+- "Find: <text>", "Search continued from the top.", "Search continued from the bottom.", "No loaded row starts with "<text>".", then "More commits exist." (the 002 text) while the find result is not complete (approved 2026-12-14), "Searching loaded rows. Press Esc to stop."
 - "Resolving…" (Go to popover, with the spinner and Cancel) (approved 2026-12-11).
 - "Type a commit ID or a reference." (Go to, Enter with an empty field) (approved 2026-12-11).
 - "Git gave output that Arbareto cannot read: MALFORMED_GIT_OUTPUT." (approved 2026-12-11).

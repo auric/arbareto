@@ -944,7 +944,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
   if (fields.author !== undefined) chips.push(chip("author", UserIcon, NAV.authorChip(fields.author), { label: NAV.clearAuthor, run: drop("author") }));
   if (fields.committer !== undefined) chips.push(chip("committer", UserIcon, NAV.committerChip(fields.committer), { label: NAV.clearCommitter, run: drop("committer") }));
   if (fields.from !== undefined || fields.to !== undefined) chips.push(chip("date", Calendar03Icon, NAV.dateChip(fields.from, fields.to), { label: NAV.clearDate, run: drop("from", "to") }));
-  // FR-062 to FR-065: the find indicator. Plan.md has no text for the not-loaded count without a row total (contract Δ5 gives none).
+  // FR-062 to FR-065: the find indicator. Contract Δ5 gives no row total, so an incomplete result adds the 002 text (user decision 2026-12-14).
   const outcome = found.outcome;
   const findText =
     found.text === "" ? null : (
@@ -953,7 +953,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         note:
           found.searching ? NAV.findSearching
           : outcome?.state === "found" && outcome.wrapped ? (found.direction === -1 ? NAV.fromBottom : NAV.fromTop)
-          : outcome?.state === "none" ? NAV.findNone(found.text)
+          : outcome?.state === "none" ? NAV.findNone(found.text) + (outcome.complete ? "" : ` ${MORE_TEXT}`)
           : null,
         warn: outcome?.state === "none",
       }

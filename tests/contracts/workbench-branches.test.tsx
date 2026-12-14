@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { ListFilterIcon } from "@hugeicons/core-free-icons";
 import { act, type ReactNode } from "react";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -665,6 +666,10 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await contextMenu(await sidebarRow("main"));
     const items = openMenuItems();
     expect(items.map(itemLabel)).toContain("Show only this branch's history");
+    // Feature 019 plan.md D12 "Menu icons" (user decision 2026-12-14): the 002 item shows list-filter.
+    const only = items.find((i) => itemLabel(i) === "Show only this branch's history")!;
+    const paths = (icon: unknown) => (icon as [string, Record<string, string>][]).map(([, attrs]) => attrs.d).filter(Boolean);
+    expect([...only.querySelectorAll('[data-slot="menu-icon"] path')].map((p) => p.getAttribute("d"))).toEqual(paths(ListFilterIcon));
     const reason = (label: string) => {
       const item = items.find((i) => itemLabel(i) === label)!;
       const id = item.getAttribute("aria-describedby");

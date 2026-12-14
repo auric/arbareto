@@ -13,7 +13,7 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { branchName } from "../history/HistoryView";
 import { KEYS, type ScopedAction } from "../keyboard/shortcuts";
-import { SHOW_BRANCH_HISTORY, shortRef, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
+import { SHOW_BRANCH_HISTORY, shortRef, showBranchHistoryItem, shownHistoryItems, type ShownHistory } from "../refs/ReferencesSidebar";
 import { isObject } from "../lib/utils";
 import type { BranchEntry, Workbench } from "../state/workbench";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
@@ -439,7 +439,7 @@ export function useBranchActions(options: BranchActionsOptions) {
     if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true)], [copyItem], ...(shown.length === 0 ? [] : [shown])];
     const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), item(T.delete, "delete", Delete02Icon, true)], [item(T.push, "push", Upload04Icon), copyItem]];
     // 002 FR-049 change: the item stays on the current branch.
-    if (entry.current) groups.push([{ label: SHOW_BRANCH_HISTORY, keys: { aria: "Control+Shift+B", text: "Ctrl+Shift+B" }, onSelect: () => (setMenu(null), onShowBranchHistory()) }, ...shown]);
+    if (entry.current) groups.push([showBranchHistoryItem(() => (setMenu(null), onShowBranchHistory())), ...shown]);
     else if (shown.length > 0) groups.push(shown);
     return groups;
   }

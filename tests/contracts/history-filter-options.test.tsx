@@ -6,6 +6,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { act } from "react";
+import { ListFilterIcon, ListMinusIcon, ListPlusIcon } from "@hugeicons/core-free-icons";
 import { HISTORY_DATE_MAX_SECONDS } from "../../src/contracts/limits";
 import { registerDom } from "../dom";
 import { printOrigin } from "../origin";
@@ -19,7 +20,7 @@ printOrigin("../../src/frontend/refs/ReferencesSidebar.tsx", import.meta.dir);
 registerDom();
 const { button, click, mountNav, press, settle, text, type, unmountAll } = await import("./history-nav-fake");
 const { dateBounds } = await import("../../src/frontend/state/history-view");
-const { fullRef, shownHistoryItems } = await import("../../src/frontend/refs/ReferencesSidebar");
+const { fullRef, showBranchHistoryItem, shownHistoryItems } = await import("../../src/frontend/refs/ReferencesSidebar");
 
 let restore: () => void = () => {};
 beforeAll(() => void (restore = stubLayout(800)));
@@ -272,6 +273,9 @@ describe("FR-050 to FR-053: selected branches", () => {
       ["refs/heads/a", "refs/tags/v1"],
       ["refs/heads/b"],
     ]);
+    // Plan.md D12 "Menu icons" (user decision 2026-12-14).
+    expect([...add, ...remove].map((i) => i.icon)).toEqual([ListFilterIcon, ListPlusIcon, ListMinusIcon]);
+    expect(showBranchHistoryItem(() => {}).icon).toBe(ListFilterIcon);
     expect(fullRef({ kind: "remote", name: "origin/main", invalidUtf8: false })).toBe("refs/remotes/origin/main");
     expect(fullRef({ kind: "tag", name: "v1", invalidUtf8: false })).toBe("refs/tags/v1");
     expect(fullRef({ kind: "branch", name: "x", invalidUtf8: true })).toBeNull();

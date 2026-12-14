@@ -240,6 +240,13 @@ Contract:
 - Windows path names (005 contract Δ3, spec FR-060): `name` comes first, as for "Open this version". On the native Windows route, every item then passes `pathspecRefused` before `cat-file`, else `path`. This check alone decides for a one-file target and for a shared folder above the layout.
 - Limits: `SAVE_FILES_PER_ACTION` 1,000; `REVISION_FILE_BYTES` 512 MiB per file; `SAVE_TOTAL_BYTES` 2 GiB.
 - WSL: the bytes stream through the distro Git pipe.
+- User decision 2026-12-11: Save as does not use `git cat-file --batch`. With `--filters`, the header gives the raw size, so the stream has no exact frame (research.md R8 "2026-12-11: 0.1.8 plan decisions", F1). Each item keeps one `cat-file --filters --path` process, and its exit ends the content.
+- User decision 2026-12-11: Save as gets a status operation with Cancel in 0.1.8 (spec User Story 3 scenario 5, tasks.md T108). Other Git actions wait during a save. The renderer sends `cancel`, and the service ends `canceled {removed}` (contract Δ7).
+- Main-session decision 2026-12-11 (delegated), T108: the busy line "Saving…" or "Saving <n> files…" shows from the key through the dialog (D12 "Busy line"). The shell forwards the request only after its dialog returns, with the same `requestId` (`src-tauri/src/ipc.rs`). So the service `accepted` progress event marks the dialog end and carries the `operationId` of Cancel. At that event, the status operation with Cancel takes over with the same text, and the busy line clears. A canceled dialog or a shell refusal sends no event, so the busy line clears at the response.
+  - The service checks trust after `accepted`. A `TRUST_REQUIRED` or `TRUST_CHANGED` end removes the status operation while the trust request runs. The second request starts its own operation.
+  - The status bar holds one operation. While an operation runs, Save as starts nothing, as the 004 plan.md D15 running rule does for a blocked key. Main-session note 2026-12-11: the menu item follows the same rule. It stays focusable, its tooltip and description give the running reason, and a click or a key sends nothing. Only a running operation blocks Save as, because Save as changes no repository state.
+  - User decision 2026-12-14: an `exists` end of a save without Cancel goes to the pane status, because another operation holds the status bar. The pane status holds no list, so it shows "Some target files exist already. Arbareto wrote nothing." in place of the D12 `exists` text. The status area keeps the D12 text and the list in all other cases.
+  - The service needed no change. Contract Δ4 and Δ7 already define the Cancel frames and the `canceled {removed}` and `canceled {saved}` results (research.md R8 F4).
 
 ### D8 Rename / move (F2)
 
@@ -341,6 +348,18 @@ Menu items: as D11 (boards 10, 11, 12, 15). "Save <n> files…" for several rows
 
 Status: "<n> diff tools open" (one: "1 diff tool open") with the button "Close" (board 13). At the 4-hour ceiling: "Arbareto ended the diff tool after 4 hours. Changes that you did not save in the tool are lost." (board 13). Close prompt line: "<n> diff tools are open. Save your changes in them first." Close prompt buttons: "Close tools and exit" and "Stay open"; "Stay open" is the default button (user answer of 2026-11-25; board 13). Close prompt line for one tool: "1 diff tool is open. Save your changes in it first." (proposal; no board draws it; spec FR-019 has only the plural line, so the shell shows the plural line).
 
+Busy line (spec FR-063; User decision 2026-12-11: the texts are approved; tasks.md T105, T106): the status bar notice slot, a `role="status"` live region, shows the line from the key to the clear point.
+- Open with difftool: "Opening the diff tool…". It clears at the first `difftool` progress event or at the response.
+- Open, Open with…, and Edit of the working file: "Opening the file…". It clears at the response.
+- Open this version and Open this version with…: "Copying this version…". It clears at the response.
+- Save as: "Saving…" for one file, "Saving <n> files…" for several. It shows during the folder dialog and clears at the response. Main-session decision 2026-12-11 (delegated; D7, tasks.md T108): it shows from the key through the dialog. At the `accepted` event, the status operation with Cancel takes over with the same text, and the line clears. Without that event, the line clears at the response.
+- Rename / move and Stop tracking: the action label, which is the running text of the run. It clears when the run starts. User decision 2026-12-11 (later round): this form is approved.
+- A trust refusal clears the line while the trust request runs. The second request after the approval shows the line again.
+- The line uses neither the refusal slot nor a `StatusOperation`. A status operation blocks other actions while a diff tool stays open.
+- Save as status operation (tasks.md T108; proposal, no board draws it): the name is the menu label without "…", "Save as" or "Save <n> files". The running text is the busy line text. The result line is the "Results" text. `canceled {saved}` shows the "Results" Save text, because the files exist. `canceled {removed}` shows "<name> canceled", the 001 status text form, for example "Save 2 files canceled".
+- Main-session note 2026-12-11 (T108 follow-up): the status bar holds one operation at a time. The first progress event of a save decides. When another operation holds the status bar at that event, that operation keeps it. The save then runs without a status operation and without Cancel, because only the status bar sends Cancel. Other Git actions and the repository switch still wait until the save response (D7), with the running reason only in the tooltip. Its busy line stays until the response, unless the busy line of a later action replaces it. Its result text goes to the pane status at the response. Open: an `exists` result while another operation runs shows its text without the list (text gap). This follows the Workbench rule that an update changes only its own operation (`onOutcome`, the busy line `clear`).
+- Main-session note 2026-12-11 (T108 follow-up): the save status operation always ends at the response. When the result text cannot be built, the operation ends without an outcome and shows the 001 failure text, for example "Save 2 files did not complete: WORKBENCH_UNAVAILABLE exists".
+
 Save as folder dialog title (several files): "Choose the folder for the saved files" (board 14).
 
 Refusals:
@@ -362,7 +381,7 @@ Refusals:
 - `link` (reply of `shellOpen`): "This is a symbolic link or a junction. Arbareto does not open it."
 - `name`: "Windows cannot use this file name."
 - `limit`: "This version is larger than 512 MiB." / "Arbareto saves at most 1,000 files and 2 GiB at a time." (board 14)
-- `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.") (board 14). The status bar holds one line, so the text and the list show as an inline notice (board 14 d).
+- `exists`: "These files exist already. Arbareto wrote nothing:" and the list (first 20, then "and <m> more files.") (board 14). The status bar holds one line, so the text and the list show as an inline notice (board 14 d). In the pane status without the list (D7, approved 2026-12-14): "Some target files exist already. Arbareto wrote nothing."
 - `in-repository`: "Save as does not write into this repository. Use Reset file to the version in this commit." (user answer of 2026-11-25; the label must match the 012 item).
 - `target-exists`: "<path> exists already." (board 15, inline check of the dialog). `target-tracked`: "Git tracks <path> already." `target-folder`: "A part of <path> is not a folder." `target-name`: "A part of <path> is not a valid file name." `case-only`: "Arbareto does not rename by letter case only." (board 15). `same-path`: "The new path equals the old path."
 - `identity` (reply of `fileMove`): "The file changed after the check."
@@ -497,6 +516,23 @@ Statistic (the 008 method, 008 spec.md SC-007; main-session decision of 2026-11-
 
 Release 0.1.7 (user decision of 2026-12-11): the T069 misses move to 0.1.8. On packaged app copy c4 (2026-12-12), `tests/windows/file-tools-perf.test.ts` gave 3 pass, 5 fail, 2 skip. B1 median misses: Shift+Alt+F3 126.7 ms, Ctrl+F3 on 1 MiB 136.4 ms, Ctrl+F3 on 512 MiB 4282.4 ms, Ctrl+S on 1,000 files 600 ms, Stop tracking 157.9 ms. B6: Ctrl+S on 1,000 files 53721 ms against 20 s. B8: the 512 MiB copy raised the service memory by up to 82.6 MiB (86609920 bytes, run 0) against 64 MiB; the median was 73.5 MiB. This is a waiver for the release, not a changed target (constitution VII). The budgets above stay unchanged. The two skips are `test.skip` in the file: B2 and B3 on WSL, and B4 for Edit and Open with.
 
+Busy state and dialog time (values unchanged):
+- The busy state of B1 is the spec FR-063 busy line (D12 "Busy line", tasks.md T114).
+- User decision 2026-12-11: the Save as dialog time is a record, not a budget. Tasks.md T103 records it apart. The 0.1.8 plan reads 661 to 1,183 ms from the T069 logs.
+
+## 0.1.8 speed and memory (plan of 2026-12-11)
+
+Added 2026-12-11 for tasks.md Phase 12. The source is the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). This section keeps its 013 items, so the tasks do not depend on the scratch file. The user approved only the items that "User decision 2026-12-11" marks (spec.md "Session 2026-12-11"). Every gain is an estimate and stays unverified until T110.
+
+- 1, busy line: D12 "Busy line" (T105 to T107).
+- 3a, measure first (T103, T104): the B6 case gets `cpuRecord` for each process, a Git oracle of 50 runs of the same `cat-file --filters --path` argv through `gitRun`, the read time apart from the hand-off time, the renderer heap after a forced garbage collection (014 T069), and the Save as dialog time as a record. It needs no elevation.
+- Gate (T104): 3b runs only if 3a shows that the Git process start time is the main term of B6. If 3a shows one busy Arbareto process (research.md R8 F3), `investigator` analyzes that process first. The exact gate rule is open ("Open items"). Main-session decision 2026-12-11 (delegated): the gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time.
+- 3b, read-ahead (T109): `saveFiles` runs at most `MULTI_FILE_PROOF_CONCURRENCY` (8) `writeVersion` runs at once, each into its own spool file. The hand-off stays serial and in item order. The first failed item in item order decides the end. No batch process (D7). The argv, the `read` policy, the byte cap of each file, and the exit-code rule do not change. Contract Δ5 then gets: "Save as keeps at most 8 spool files, each at most `REVISION_FILE_BYTES`." The worst case is 4 GiB of spool. The 2 GiB total rule still ends the action at the hand-off.
+- 3b keeps these safety rules: one trust gate before any process; path validation before any frame; `saveOpen` refuses `exists` before any write; the shell writes in item order with create-new and flushes each file; each read stops at its byte cap, and the total cap stays; each end but `done` sends `saveClose cancel`; the pool returns only after each started process ends, as `firstOf` does (`multi-publish.ts`). Save as changes no Git state, so no re-read applies.
+- 3b risks: 8 Git processes at once need free cores, so a 4-core PC gains less. Unverified: the shell accepts 8 concurrent `read` runs of one operation.
+- 3c, shell sink (T111, conditional): only if B6 still misses after 3b, or B8 still misses after 014 plan.md "0.1.8 speed and memory" 2c. `run` gets `stdoutFile` (a path below the session revisions folder, create-new, with a byte cap), `exit` gets `stdoutBytes`, and `saveWrite` gets a `spool` form. No content byte then crosses the pipe. This changes contract Δ4. Constitution II (note of 2026-12-11, not from the scratch plan): the `Plan` step of T111 records the platform need of this shell code before any code.
+- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 spec text (T114); WP1 measurement helpers (T103); WP3 baseline run (T104); WP4 busy line (T105 to T107); WP9 Save as (T108, T109); WP10 package, runs, and review (T110).
+
 ## Open items and reviewer defaults
 
 - The user approved the T003 boards on 2026-12-10. The D11 keys and the D12 texts with a board mark are final.
@@ -511,6 +547,9 @@ Release 0.1.7 (user decision of 2026-12-11): the T069 misses move to 0.1.8. On p
 - OneDrive placeholder folders: when P11 (T079) shows that they stop the `shellOpen` walk, the open items refuse `path` for every file below them (spec FR-026). The user must then decide whether this rule stays. The placeholder mode of `arbareto.exe` can differ from the mode of the T079 test process, so the OneDrive case of the packaged run (T068, run in T075) confirms the walk result, and its result counts. Until both run, this item is open.
 - Sequencing: `tests/contracts/history-contract.test.ts:265` asserts the exact `EnvironmentPolicy` list, so WP1 updates it (T015). `src-tauri/src/git_env.rs` builds the `difftool` policy from `git-environment.json`, and WP1 ran cargo test with 694 pass and 0 fail.
 - Skipped on purpose: `--dir-diff`, `--tool-help` parsing, per-tool dropdowns, "Diff the selected files", "Remember for diff", copy detection, Mark of the Web on copies, folder rename.
+- Closed by the user on 2026-12-11: the busy-line texts (D12 "Busy line"), Save as Cancel in 0.1.8 (D7, tasks.md T108), the Save as dialog time as a record ("Budgets"), and the refusal of `git cat-file --batch` for Save as (D7).
+- User decision 2026-12-11 (later round): the action label on the busy line for Rename / move and Stop tracking is approved (D12 "Busy line").
+- Closed (note of 2026-12-11): the T104 gate rule. "The Git process start time is the main term of B6" names no measure and no threshold. The user sets the rule before T104 records its result. Main-session decision 2026-12-11 (delegated, in place of the user): the gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time.
 
 ## Phases
 

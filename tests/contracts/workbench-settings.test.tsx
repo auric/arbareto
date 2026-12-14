@@ -697,6 +697,17 @@ describe("T076 board fixes (tasks.md T111, plan D16 \"Geometry\")", () => {
   });
 });
 
+// 014 tasks.md T067. 001 plan.md "Windows text size": text never clips. The DOM harness has no layout, so the test checks the width rule.
+describe("Windows text size (014 T067)", () => {
+  test("the page list is 208 DIPs times --text-scale wide and scrolls by itself", async () => {
+    await render();
+    const classes = section("pageList").className.split(" ");
+    expect(classes).toContain("w-[calc(208px*var(--text-scale))]");
+    expect(classes.filter((c) => /^w-\d/.test(c))).toEqual([]);
+    expect(classes).toContain("overflow-y-auto");
+  });
+});
+
 // 006 tasks.md T036. Spec FR-020, plan.md D13 and D16 "WSL Global header", data-model §17.
 describe("WSL Global scope (006 FR-020)", () => {
   const HEADER = "Git in Ubuntu-26.04 writes its global file. It uses GIT_CONFIG_GLOBAL when set, else ~/.gitconfig, or the XDG file when only that exists.";

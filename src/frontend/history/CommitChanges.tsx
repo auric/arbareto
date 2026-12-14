@@ -488,6 +488,7 @@ export function ChangedFilesList({ model, profile, onTrust, onBlame, filterRef, 
       parent: index,
       wsl: tools.wsl,
       block: tools.block,
+      running: tools.quiet,
     };
     if (tools.stash) return stashFileMenu(input);
     // Feature 014 spec FR-031: the T, F, and H items take the same reasons as their keys.
@@ -819,7 +820,7 @@ export function ChangesDiff({ model, onBlame, revert, tools }: ChangesDiffProps)
     tools === undefined || tools.stash || result === null || selected === null
       ? undefined
       : () => {
-          const item = historyFileMenu({ row: { kind: "file", entry: selected }, set: [selected], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block })[0]![0]!;
+          const item = historyFileMenu({ row: { kind: "file", entry: selected }, set: [selected], base: result.base.kind, parents: result.parents.length, parent: index, wsl: tools.wsl, block: tools.block, running: tools.quiet })[0]![0]!;
           if (item.reason !== null) return tools.onStatus(item.reason);
           tools.difftool({ changesId: result.changesId, fileIds: [selected.fileId] }, "parent-commit");
         };

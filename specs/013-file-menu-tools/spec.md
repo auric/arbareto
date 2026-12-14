@@ -41,6 +41,15 @@ The user gave these answers on 2026-11-25. The quoted questions and answers are 
 - Also final: the trust line of the action `open` (M6, board 14), the folder dialog title "Choose the folder for the saved files" (board 14), and the `index-only` `code` text "Arbareto got no move result (<code>)." (board 15).
 - Still open, because no board draws them: the singular close prompt line, the D12 texts without a board mark, the dark and forced-colors themes, and the undrawn items of a stash entry row menu (plan.md "Open items"). The case-variant parent rename is not refused (D8); the main session accepted this default on 2026-12-11 under the delegated-decision rule.
 
+### Session 2026-12-11
+
+- User decision 2026-12-11: the busy-line texts are approved: "Opening the diff tool…", "Opening the file…", "Copying this version…", "Saving…", and "Saving <n> files…" (FR-063, plan.md D12 "Busy line", tasks.md T105 and T106).
+- User decision 2026-12-11: Save as gets Cancel in 0.1.8, as User Story 3 scenario 5 requires. The save shows as a status operation with Cancel. Other Git actions wait during a save. A later work package holds this change (tasks.md T108).
+- User decision 2026-12-11: the time of the Save as dialog is a record, not a budget (plan.md "Budgets").
+- User decision 2026-12-11: Save as does not use `git cat-file --batch`. With `--filters`, the header gives the raw size, not the size of the filtered bytes, so the stream has no exact frame (research.md R8 "2026-12-11: 0.1.8 plan decisions", F1).
+- User decision 2026-12-11 (later round): Rename / move and Stop tracking show the action label as the busy line, as the 013 code does (FR-063, plan.md D12 "Busy line").
+- Main-session decision 2026-12-11 (delegated): the Save as busy line shows from the key through the dialog. When the dialog returns, the status operation with Cancel takes over with the same text, and the busy line clears (FR-063, plan.md D7 and D12, tasks.md T108).
+
 ### Main-session decisions of 2026-11-25
 
 The main session made these decisions. They are not user answers. "Defaults chosen" lists each one, so the user can see it.
@@ -381,6 +390,12 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **FR-061**: The read-only tools MUST accept a file of a stash entry listing (feature 015) and read the blob of that stash entry. These tools are `openFile`, `openDifftool`, `saveFiles`, and `revealPath`. "Rename / move" (`rename-file`) and "Stop tracking" (`stop-tracking`) change the index or the working tree. They MUST refuse a stash entry listing with `UNKNOWN_TARGET` and change nothing (015 plan.md D5 and O-7).
 - **FR-062**: A file row of a stash entry part MUST open a row menu by FR-053 (mockup board 15 e). The menu MUST hold "Open with difftool", "Edit working file", "Open working file", "Open working file with…", "Open this version", "Open this version with…", "Save as…", "Show in Explorer", "Rename / move…", and "Stop tracking", in this order. "Rename / move…" and "Stop tracking" MUST be unavailable with the reason "Files of a stash entry are read-only." The menu MUST NOT show a 012 item (015 plan.md D5, O-7). The other items of FR-049 stay undecided for a stash part (plan.md "Open items").
 
+#### Busy state
+
+- **FR-063**: Open with difftool, Open, Open with…, Edit, Open this version, Open this version with…, and Save as MUST show a busy line in the status bar notice slot from the key or menu item to the clear point of plan.md D12 "Busy line". The texts are "Opening the diff tool…" (Open with difftool), "Opening the file…" (Open, Open with…, and Edit of the working file), "Copying this version…" (Open this version and Open this version with…), and "Saving…" for one file or "Saving <n> files…" for several (Save as). User decision 2026-12-11: these texts are approved. This line is the SC-010 busy state.
+  - User decision 2026-12-11 (later round): Rename / move and Stop tracking show the action label as the busy line until the run starts, as the 013 code does (plan.md D12 "Busy line"). This line is their SC-010 busy state.
+  - Main-session decision 2026-12-11 (delegated): for Save as, the status operation with Cancel takes over the same text when the dialog returns (plan.md D7 and D12 "Busy line", tasks.md T108).
+
 ### Key Entities *(include if feature involves data)*
 
 - **Diff tool request**: The listing, the selected rows, the variant, and the resolved tool name. It holds one Git process per file and ends when all of them end.
@@ -405,6 +420,7 @@ This feature changes these texts for builds that include it. Each earlier line g
 - **SC-008**: In every rename and stop-tracking fixture, the working file keeps its SHA-256. A rename moves the index entry with the same mode and object. A refusal keeps the index digest and every working byte unchanged. No rename replaces an existing file.
 - **SC-009**: Every key of FR-050 and FR-054 acts in its scope and nowhere else. F3 and Shift+F3 keep the 002 meaning outside the FR-021 scopes.
 - **SC-010**: On the packaged build, each key shows a busy state within 100 ms. The other times and the memory rise MUST meet plan.md "Budgets" B1 to B8. The user approved B1 to B8 as proposed on 2026-11-26 (tasks.md T065). The statistic follows the 008 method: B1 to B7 apply to the warm median of 10 runs. B1 and B8 (every process gone within 5 s, and the service memory cap) also bound every run, including the cold run, which is the first run after app start (001 spec.md:95). A median never includes the cold run. During every action, the window keeps the 001 SC-005 targets.
+  - Busy state (tasks.md T114): the busy state is the FR-063 busy line. User decision 2026-12-11: the Save as dialog time is a record, not a budget.
 - **SC-011**: In every WSL fixture on `Ubuntu-26.04`, the results equal Git's own commands in the distro. A rename keeps the mode bits and the owner.
 - **SC-012**: Keyboard-only users complete User Stories 1 to 6. Each new control has an accessible name, visible focus, and a contrast of at least 4.5:1. The menus and the rename dialog stay usable in a Windows contrast theme and at the Windows text sizes 150% and 225%.
   - Waiver (user, 2026-12-11): 0.1.7 ships without the 150% and 225% text-size checks and the real contrast-theme checks. For the 013 surfaces they stay unverified. Task T068 keeps them for a later release. 015 tasks.md T108 holds the 2026-12-11 Windows Sandbox facts.

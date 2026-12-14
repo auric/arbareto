@@ -147,6 +147,19 @@ Tasks T011, T021, T037, T039, T040, T043, T044, T049, T050, T051, and T053 add `
   - App c4 in the same session: green, 1 pass, 0 fail.
   - `git diff --exit-code -- src/frontend/keyboard/shortcuts.ts` exit 0 in the release worktree and in l3. The scratch copy is deleted. No `arbareto.exe` stayed after the runs.
 
+### 2026-12-11: 0.1.8 plan decisions (T068)
+
+- Source: the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). It reads the code at 14cd41d6, the T040 logs, and read-only probes of 2026-12-11.
+- F5: the code does not show the root cause of the History memory rise. The service keeps typed arrays (`history-topology.ts`, `history-search.ts`). The renderer keeps an 8 MiB page cache (`state/history-view.ts`). The T040 log has no split of the base. So T069 and T071 measure first.
+- F6: the memory cases count their own instrument. `watchIpc` calls `Network.enable` with default buffers (`tests/windows/cdp.ts`), and CDP then keeps reply bodies in the renderer. The 014 cases get replies of 8 MiB and 5.6 MB. The share of this buffer in the T040 renderer numbers is unverified. T069 adds the instrument control.
+- F7: each 64 KiB Git stdout chunk costs the service about four allocations of 64 to 87 KiB (`transport.ts`, `session.ts`, `native-runner.ts`). T061 targets this garbage. Its gain is an estimate, unverified before T063.
+- User decision 2026-12-11: B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
+- User decision 2026-12-11: the History memory of B1 to B3 is measured within the same session, before the first search.
+- Open: C6, the windowed folder (plan U4). The user decides after T065.
+- DECISION (main session, 2026-12-11, delegated): the B10 held-after-GC rule applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart. Neither can force a garbage collection in the packaged build: `src-tauri/src/env_sanitize.rs` removes `BUN_INSPECT` and `BUN_JSC_*` (plan.md "Budget rules").
+- DECISION (main session, 2026-12-11, delegated): the sampler commit d0405b81 gets a review and merges before T069. Its CDP buffer bounds (32 MiB and 16 MiB, commit subject) are the instrument control. FACT: its 001 task line uses T426, and 001 tasks.md on this branch already has another T426, so the merge needs a new ID.
+- DECISION (main session, 2026-12-11, delegated): the 001 contract §1 and §6 change for the binary `output` frame is 001 tasks.md T430. It is done before T061.
+
 ### 2026-12-11: WSL `GIT_*_PATHSPECS` probe (T051)
 
 - Probe: local scratch `t051-probe.ts` started the real wrapper text from `src/contracts/wsl-process.json` as `wsl.rs` `environment` does (`WSL_UTF8=1`, empty `WSLENV`). The Windows parent set `GIT_ICASE_PATHSPECS=1` and `GIT_GLOB_PATHSPECS=1`.

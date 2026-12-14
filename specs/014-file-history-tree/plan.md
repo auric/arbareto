@@ -269,6 +269,7 @@ Fixed. The user approved B1 to B10 as proposed on 2026-11-26 ("Approve all as pr
 The 002 rule for CPU and memory (002 plan.md:61 N-3 and :264; 002 spec.md:254 SC-002; constitution VII, constitution.md:67):
 - CPU: the CPU time of each process in the tree, from the WPR CPU trace of each workload run. Git processes are recorded apart. The budgets set no CPU bound, as 002 sets none. The user approved this in T047.
 - Memory: private bytes over the complete process tree, sampled every 100 ms. The budget sums only the Arbareto processes: the shell, the service, and the WebView2 processes. Git processes are recorded apart and have no bound. The base is the same worktree with a one-commit history.
+  - User decision 2026-12-11: for the B1 to B3 memory, the base is the loaded History in the same session before the first search ("Budget rules" below). B10 keeps its own base.
 
 Fixture gap: the 002 large fixtures touch a file only in commit 1 (`tests/git/history-fixtures.ts:466`). WP2 adds H200KP and H1MP: each commit changes one file in a two-level tree, plus a "hot" file every 200th commit. H1MP has 1,000,000 commits and is built on demand. H200K and H1M stay.
 
@@ -293,6 +294,27 @@ Release 0.1.7 (user decision of 2026-12-13): three more T040 misses on app copy 
 - The same H1MP cases also miss B3: the folder filter on d17 added 373.4 MiB without and 448.8 MiB with a commit-graph, against 128 MiB. The user waived this miss on 2026-12-13 (about 12:20). The fix moves to 0.1.8.
 - B9 passed in every H1MP case: input p95 at most 16 ms.
 
+Budget rules (User decision 2026-12-11; the values do not change):
+- B10 counts the held memory after a forced garbage collection, not the peak. Each run records the peak apart.
+- The B1 to B3 memory is measured within the same session. The base is the loaded History before the first search, not a one-commit session.
+- Tasks.md T065 re-derives B10 and the B1 to B3 bound with these rules. A miss stays a failure until the user sets a new value.
+- Main-session decision 2026-12-11 (delegated): the held-after-GC rule of B10 applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart. Neither can force a garbage collection in the packaged build, because `src-tauri/src/env_sanitize.rs` removes `BUN_INSPECT` and `BUN_JSC_*`.
+
+## 0.1.8 speed and memory (plan of 2026-12-11)
+
+Added 2026-12-11 for tasks.md Phase 11. The source is the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). This section keeps its 014 items, so the tasks do not depend on the scratch file. The user approved only the items that "User decision 2026-12-11" marks (spec.md "Session 2026-12-11"). Every gain is an estimate and stays unverified until T063.
+
+- 2a, renderer decode (T072; no contract change): a preallocated loop replaces `Uint8Array.from(atob(b64), mapFn)` in `textOf` (`state/history-view.ts`) and `bytesOf` (`state/commit-tree.ts`). Blame and the 005 content use `textOf` too.
+- 2b, raw `readTreeFile` response (T068, T059, T060; precedent `readDictionary`): when `result.content` is a string, the shell `read_tree_file` returns `tauri::ipc::Response` with the header length (4 bytes, little-endian), the response JSON without `content`, and then the decoded bytes. Every other response stays JSON. `bridge.ts` rebuilds `content` as a `Uint8Array` view, and the store keeps no base64 string. Contract: Δ1, line of 2026-12-11. The service schema `TreeFile` does not change. Risk: the renderer type of `content` changes, so T060 checks every reader.
+- 2c, binary `output` frame (T061): tasks.md T061 gives the frame. It changes the 001 contract §1 and §6, which is outside 014. A JSON frame body is an object, so byte 0x00 never starts one. `readFrames` allocates a new body for each frame, so a view of the body is stable. Risk: 2c is on the hot path of every Git read, WSL included.
+- 2d, not planned: a binary `public` response frame from the service to the shell, only if B8 still misses after 2a to 2c (T064).
+- Constitution II (note of 2026-12-11, not from the scratch plan): only the shell can return a raw Tauri IPC response (2b). 2c changes the frame codec on both sides of the service pipe, in the shell and in `transport.ts`. Both change existing shell code and add no shell feature.
+- C1 is 2a to 2c. C2 (T062): the folder byte count uses exact arithmetic in place of `encodedBytes(value)`. Each entry has a fixed JSON form, and a unit test proves equality with `encodedBytes`.
+- C3 to C5 wait for the T071 heap records (T064). C3 keeps one name form for each renderer entry; a BOM name keeps its bytes. C4 builds row keys on demand. C5 keeps the raw `ls-tree` bytes with offset arrays. The `Plan` step of T064 decides each one from the records.
+- C6 (item U4): "Open items".
+- Measurement (T069 to T071): the instrument control comes first. The renderer heap comes through CDP after `HeapProfiler.collectGarbage`, with one heap snapshot for each scenario. The packaged service has no inspector, because the shell removes `BUN_INSPECT` and `BUN_JSC_*`; this stays. So T070 measures the service modules in process with `bun:jsc`, for attribution only. A forced garbage collection changes timing, so memory runs and time runs stay apart.
+- "0.1.8 WP<n>" names a work package of the plan of 2026-12-11: WP0 T068; WP1 T069; WP2 T070; WP3 T071; WP5 T059; WP6 T072 and T060; WP7 T061; WP8 T062; WP10 T063.
+
 ## Open items and reviewer defaults
 
 - The user approved the mockup on 2026-12-10 (T005). The boards do not draw these items, so they stay defaults or proposals: "Filter <n> files in grid"; the dark and forced-colors themes (the boards show the light theme only); main-session decision 2 (Git's default simplification only; spec Clarifications); the spec defaults that no board draws.
@@ -301,6 +323,10 @@ Release 0.1.7 (user decision of 2026-12-13): three more T040 misses on app copy 
 - 005 follow-up, not changed here: 005 `readBlame` step 1 runs `ls-tree -z -l` (`commands.ts:288`) and parses the size. In a blobless clone it can meet the `BAD` size of research R2 P4. `BlameTreeFile` does not run step 1: it reads the size through `cat-file --batch-check` (D5 "Blame"). The 005 sources keep the exposure. Task T048 records it as a feature 005 follow-up. Closed 2026-12-10 by 005 T137: step 1 runs `ls-tree -z` without `-l`, and `cat-file --batch-check` gives the size.
 - Open question, not for 0.1.7 (from the fix 4e8163be, 2026-12-11): after a commit whose reveal gives `absent`, the tree has no selection. So the next commit loads the root without a `reveal` and does not reveal the path again (`currentPath` in `src/frontend/state/commit-tree.ts`). Spec FR-025 says "When the commit holds the same path, the tree MUST reveal it." The user decides whether the path of the last T request stays the reveal target after an `absent` commit.
 - Skipped on purpose: automatic rename following, a full-history toggle, a tree filter, a tree row menu, the B key in the tree, opening the tree at the diff line, syntax highlighting, and git-grep.
+- Open (0.1.8 plan of 2026-12-11, item U4): C6, the windowed folder. The renderer holds a window, and the service gives pages. This changes the `readTree` contract. Plan it only if the re-derived B10 needs it. The user decides (tasks.md T064).
+- Closed (note of 2026-12-11): the held value of B10 for the service and the shell. The held rule needs a forced garbage collection. In the packaged build, only the renderer has one (CDP). The service code has no garbage collection call, the shell removes `BUN_INSPECT` and `BUN_JSC_*` (`env_sanitize.rs`), and the T070 numbers are not for a budget. The user decides how B10 counts these processes before T065. Main-session decision 2026-12-11 (delegated, in place of the user): the held rule applies to the renderer only. The service and the shell are counted by the existing 002 private-bytes peak and recorded apart ("Budget rules").
+- Closed (note of 2026-12-11): T069 starts with a decision on the unmerged sampler commit d0405b81 (001 T426). The user or the main session decides before T069 runs. Main-session decision 2026-12-11 (delegated): d0405b81 gets a review and merges before T069. Its CDP buffer bounds are the instrument control. Its 001 task line uses the ID T426, and this branch already has another T426, so the merge needs a new ID for that line.
+- Main-session decision 2026-12-11 (delegated): the 001 contract §1 and §6 change for the binary `output` frame (2c) is 001 tasks.md T430. T430 is done before T061.
 
 ## Phases
 

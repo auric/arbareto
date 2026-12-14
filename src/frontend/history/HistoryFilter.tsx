@@ -54,8 +54,8 @@ export function HistoryFilter({ search, unavailable, describedBy, inputRef, onSe
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <div className="relative flex items-center">
+    <div className="flex min-w-0 items-center gap-1">
+      <div className="relative flex min-w-0 items-center">
         <HugeiconsIcon icon={Search01Icon} strokeWidth={2} aria-hidden="true" className="pointer-events-none absolute left-1.5 size-(--icon-size) text-muted-text" />
         <Tooltip>
           <TooltipTrigger
@@ -69,7 +69,7 @@ export function HistoryFilter({ search, unavailable, describedBy, inputRef, onSe
                 placeholder={FILTER_LABEL}
                 disabled={unavailable !== null}
                 spellCheck={false}
-                className="h-(--h-button) w-64 rounded-sm border border-control-border bg-surface pr-7 pl-7"
+                className="h-(--h-button) w-[calc(256px*var(--text-scale))] min-w-0 rounded-sm border border-control-border bg-surface pr-7 pl-7"
                 value={text}
                 onChange={(event) => {
                   setText(event.target.value);

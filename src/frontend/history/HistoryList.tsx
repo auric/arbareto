@@ -626,7 +626,7 @@ export function HistoryList({ view, entries, density, profile, textScale = 1, da
         </span>
         {profile === "wide" && row.author !== undefined ? (
           <>
-            <span aria-hidden="true" className="max-w-48 shrink truncate text-muted-text">
+            <span aria-hidden="true" className="max-w-[calc(192px*var(--text-scale))] shrink truncate text-muted-text">
               {row.author.name}
             </span>
             <span aria-hidden="true" className="num shrink-0 text-muted-text">

@@ -770,3 +770,28 @@ Setup: Windows 11 build 26300.9974, AMD64, Bun 1.4.4, Rust 1.99.0 (`rust-toolcha
 - UNVERIFIED S4: with several files on a working variant, one file with equal sides refuses the whole action with `no-difference`. Spec FR-013 does not say per file or per action. This is a spec question.
 - Checked with no finding: no heuristics; the publication order of `file-move.ts` (index, `fileMove`, fresh read); the trust gates of `openFile`, `openDifftool`, and `saveFiles`; the key scope rules; the read-only stash rows (FR-062).
 - Not covered: the WP6 diff (T068 written, T069 absent), a line-by-line read of the Rust shell after 616ef501 (the early T074 review and T085 to T098 covered it through 616ef501), and an environment-policy check (the review record names none). No tests ran in the review. T074 stays open.
+
+### 2026-12-11: 0.1.8 plan decisions (T114)
+
+- Source: the 0.1.8 speed and memory plan of 2026-12-11 (local scratch). It reads the code at 14cd41d6, the T069 logs, and read-only Git probes of 2026-12-11.
+- F1 (probe, Git 2.56.0.windows.2, `core.autocrlf=true`): `git cat-file --batch --filters` has no exact frame. The header said `blob 7968`, the raw size. Then 8,075 filtered bytes followed (total 8,127 = 51 + 8,075 + 1). `--batch-command --filters -Z` with `contents <oid> <path>` answered `<oid> <path> missing`. So the process exit stays the only exact end of filtered content. F1 was tested on this Git version only.
+- User decision 2026-12-11: Save as does not use `git cat-file --batch`. The F1 probe showed no exact frame with `--filters`. The No-heuristics rule refuses the command.
+- F2 (inference, not proof): serial process starts make the Save as wall time. One `cat-file --filters --path` process cost 46 ms in series. With 8 processes at once, the cost was 10.7 ms for each file. The probe ran from Node on the loaded host, not in the app. T104 measures the split in the app.
+- F3 (open): T069 recorded 60 to 91 s of CPU for each save in the long-lived Arbareto processes. The renderer grew from 137 to 355 MiB over 12 saves, while the service and the shell stayed flat. The code shows no spin. T104 records the split; T109 depends on it.
+- F4: the Save as UI shows no running state and no Cancel control. User Story 3 scenario 5 requires Cancel during a save. The service supports Cancel, but the renderer never sends it.
+- User decision 2026-12-11: Save as gets Cancel in 0.1.8. The save shows as a status operation with Cancel, and other Git actions wait during a save. T108 holds the work.
+- User decision 2026-12-11: the busy-line texts are approved: "Opening the diff tool…", "Opening the file…", "Copying this version…", "Saving…", and "Saving <n> files…" (spec FR-063, plan.md D12 "Busy line").
+- User decision 2026-12-11: the Save as dialog time is a record, not a budget. The plan reads 661 to 1,183 ms for the dialog from the T069 logs. B1 counts the busy line, which shows before the dialog opens.
+- Not part of these decisions: the action label on the busy line for Rename / move and Stop tracking. It is the running text of today and adds no new text. It stays a proposal (plan.md "Open items").
+- Note of 2026-12-11 (later round): the user approved that action label. See "2026-12-11: busy line, T104 gate, and Save as Cancel (T108)" below.
+
+### 2026-12-11: busy line, T104 gate, and Save as Cancel (T108)
+
+- User decision 2026-12-11 (later round): the Rename / move and Stop tracking busy lines show the action label, as the 013 code does (spec FR-063, plan.md D12 "Busy line").
+- DECISION (main session, 2026-12-11, delegated): the T104 gate holds when the summed Git read time in the T103 split is more than half of the B6 warm-median time (plan.md "Open items", tasks.md T104).
+- DECISION (main session, 2026-12-11, delegated): "Saving…" or "Saving <n> files…" shows from the key through the dialog. When the dialog returns, the status operation with Cancel takes over with the same text, and the busy line clears (plan.md D7, D12, tasks.md T108).
+- SOURCE T108: `prepare` in `src-tauri/src/service.rs` shows the dialog. A canceled dialog gives `Ok(None)`, and `src-tauri/src/ipc.rs` answers `canceled` without a forward. Otherwise `ipc.rs` replaces only the envelope `payload` and forwards the request with the same `requestId`. The registry `start` (`src/git-service/operations.ts`) sends the `accepted` event with the `operationId`. No progress event goes out before the forward.
+- SOURCE T108 (F4 update): the service Cancel path was complete before T108 (`saveFiles` in `src/git-service/file-tools.ts`, the T022 Cancel cases). `bun run export:schemas --check` reports no schema change. T108 changes the renderer only.
+- TEXT T108 (proposal, plan.md D12): the status operation shows "<name> canceled" for `canceled {removed}`, with the name "Save as" or "Save <n> files". `canceled {saved}` shows the Save result text.
+- RESOLVED T108: the History file menu gives Save as the running reason (`src/frontend/history/file-menu.ts`, plan.md D7 main-session note). A save whose first progress event finds another status operation runs without Cancel (plan.md D12 "Busy line" notes of 2026-12-11). Other Git actions and the repository switch wait until its response (plan.md D7). The code is `historyTools.save`, `waiting`, and `detachedSaves` in `src/frontend/app/Workbench.tsx`.
+- GAP T108 exists: the pane status shows the `exists` text without its list while another operation runs. A text without the colon needs user approval.

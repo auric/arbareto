@@ -6,6 +6,7 @@ import { DIFFTOOL_FILES_PER_ACTION, SAVE_FILES_PER_ACTION } from "../../contract
 import { NO_HISTORY } from "../changes/file-actions";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { blockedBy } from "../changes/revert-text";
+import { RUNNING_REASON } from "../components/running-tooltip";
 import { KEYS } from "../keyboard/shortcuts";
 import { FILE_TOOL_TEXT as T } from "./file-tools-text";
 
@@ -62,6 +63,8 @@ export type HistoryMenuInput = {
   wsl: boolean;
   /** The 001 reason that blocks a mutation: a running operation, an unfinished operation, or unmerged entries. */
   block: string | null;
+  /** A status operation runs. Save as reads only, so this is its only block (tasks.md T108). */
+  running: boolean;
   /** Feature 014 spec FR-031: the reasons of T, F, and H, the same as their keys give. Absent without the 014 path tools. */
   paths?: { showInTree: string | null; filterFiles: string | null; fileHistory: string | null };
 };
@@ -115,7 +118,8 @@ function group1(input: HistoryMenuInput, variants: boolean, keys: boolean): Tool
   // A click on the item runs the first variant, so the item keeps its submenu while any variant is available.
   const top = children.every((c) => c.reason !== null) ? parentCommit : null;
   const version = folder ?? (row.kind === "file" ? VERSION_LIMIT(row.entry) : null);
-  const save = folder ?? (set.length > SAVE_FILES_PER_ACTION ? T.saveLimit : setReason(set, VERSION_LIMIT));
+  const saveLimit = folder ?? (set.length > SAVE_FILES_PER_ACTION ? T.saveLimit : setReason(set, VERSION_LIMIT));
+  const saveBlocked = saveLimit === null && input.running;
   return [
     { tool: "difftool", label: "Open with difftool", ...k("difftool"), reason: variants ? top : parentCommit, ...(variants ? { items: children } : {}) },
     { tool: "edit", label: "Edit working file", ...k("editFile"), reason: folder },
@@ -123,7 +127,7 @@ function group1(input: HistoryMenuInput, variants: boolean, keys: boolean): Tool
     { tool: "open-with", label: "Open working file with…", ...k("openFileWith"), reason: folder },
     { tool: "open-version", label: "Open this version", ...k("openVersion"), reason: version },
     { tool: "open-version-with", label: "Open this version with…", ...k("openVersionWith"), reason: version },
-    { tool: "save", label: set.length > 1 ? `Save ${count.format(set.length)} files…` : "Save as…", ...k("saveAs"), reason: save },
+    { tool: "save", label: set.length > 1 ? `Save ${count.format(set.length)} files…` : "Save as…", ...k("saveAs"), reason: saveBlocked ? RUNNING_REASON : saveLimit, ...(saveBlocked ? { blocked: true as const } : {}) },
   ];
 }
 

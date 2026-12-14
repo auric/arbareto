@@ -32,6 +32,8 @@ mod jobs;
 mod lifecycle;
 #[cfg(windows)]
 mod links;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod network;
 #[cfg(windows)]
 mod open_file;
 #[cfg(windows)]
@@ -210,6 +212,13 @@ pub fn run() {
                 let service = Arc::clone(&service);
                 // The close prompt blocks, so it never runs on the main thread.
                 std::thread::spawn(move || service.request_close(close::Request::Window));
+            }
+            // Feature 027 contract Δ3: tao sends `Resized` for each WM_SIZE, so also for a minimize and a restore.
+            if let tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(true) = event
+                && window.label() == MAIN_WINDOW
+                && let Some(service) = window.try_state::<Arc<Service>>()
+            {
+                service.window_changed();
             }
             if let tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } = *event
                 && window.label() == MAIN_WINDOW

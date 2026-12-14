@@ -26,6 +26,7 @@ use crate::ipc::{
 use crate::jobs::{Job, Supervisor};
 use crate::lifecycle::{self, Action, Event, Host};
 use crate::links::{self, Launcher};
+use crate::network::{self, NETWORK_FACTS};
 use crate::process_requests::{
     CHUNK_BYTES, Config, ConfirmedGit, Owned, ProcessRequests, ReplySink, WALK_DEADLINE_MS,
     decode_strict, is_identifier, native_path, path, wait,
@@ -53,9 +54,6 @@ const HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 const PROGRESS_EVENT: &str = "operation-progress";
 /// Feature 027 contract Δ1: the window event of the `backgroundFetch` event.
 const BACKGROUND_FETCH_EVENT: &str = "background-fetch";
-/// Feature 027 FR-023 and data-model §1 `available`: only the Windows build has the qualified network-cost fact of research R8.
-/// T034 and T037 build `network.rs` on this same constant.
-pub(crate) const NETWORK_FACTS: bool = cfg!(windows);
 
 const INVALID: &str = "INVALID_REQUEST";
 const UNAVAILABLE: &str = "SERVICE_UNAVAILABLE";
@@ -156,6 +154,8 @@ pub struct Service {
     update: update_check::Status,
     /// Feature 027 contract Δ2: the last `backgroundSettings` signal of this service session.
     background: Mutex<Option<Value>>,
+    /// Feature 027 contract Δ3: the last OS read of the main window. True when visible and not minimized.
+    shown: AtomicBool,
 }
 
 impl Service {
@@ -224,6 +224,7 @@ impl Service {
             relaunch: AtomicBool::new(false),
             update: update_check::Status::default(),
             background: Mutex::new(None),
+            shown: AtomicBool::new(false),
         });
         let native: Weak<Service> = Arc::downgrade(&service);
         let native: Weak<dyn NativeFirst> = native;
@@ -378,7 +379,7 @@ impl Service {
                 // Feature 027 contract Δ2: each new service session gets the stored values.
                 let mut sent = lock(&self.background);
                 *sent = None;
-                let signal = background_signal(&lock(&stores.settings));
+                let signal = background_signal(&lock(&stores.settings), NETWORK_FACTS);
                 push_background(signal, &mut sent, &|signal| self.signal(signal));
                 return Ok(());
             }
@@ -702,8 +703,21 @@ impl Service {
     }
 
     /// Feature 005 plan.md D7: binds the main window handle for the Recycle Bin `SetOwnerWindow`.
+    /// Feature 027 contract Δ3: `windowShown` counts changes from the OS window state at this bind.
     pub fn bind_owner_window(&self, hwnd: isize) {
         self.requests.set_owner_window(Box::new(move || Some(hwnd)));
+        self.shown
+            .store(network::window(Some(hwnd)).shown(), Ordering::SeqCst);
+    }
+
+    /// Feature 027 contract Δ3 `windowShown`: `lib.rs` calls it on `Resized` and `Focused(true)` of the main window.
+    /// It runs on the event loop thread, and a pipe write can block, so the signal goes out on its own thread.
+    pub fn window_changed(self: &Arc<Self>) {
+        let window = network::window(self.requests.owner_window());
+        push_window(&self.shown, window, &|signal| {
+            let me = Arc::clone(self);
+            std::thread::spawn(move || me.signal(signal));
+        });
     }
 
     /// Feature 013 contract Δ4 `shellOpen`: registers the Windows launch after the walk.
@@ -934,19 +948,33 @@ fn native_answer(
     let answered = answer(stores, native, environment, operation, payload);
     // `sent` first, so two answers write their signals in the order of their settings reads.
     let mut sent = lock(sent);
-    let signal = background_signal(&lock(&stores.settings));
+    let signal = background_signal(&lock(&stores.settings), NETWORK_FACTS);
     push_background(signal, &mut sent, write);
     answered
 }
 
 /// Feature 027 contract Δ2: the `backgroundSettings` signal of the stored values.
-fn background_signal(settings: &Settings) -> Value {
+/// FR-023: without network facts, the signal sends `enabled: false`, so the service starts no schedule.
+fn background_signal(settings: &Settings, available: bool) -> Value {
     let fetch = settings.background_fetch;
     let client = match settings.sync.ssh_client {
         SshClient::Git => "git",
         SshClient::Plink => "plink",
     };
-    reply::background_settings(fetch.enabled, fetch.minutes, fetch.remotes.text(), client)
+    reply::background_settings(
+        fetch.enabled && available,
+        fetch.minutes,
+        fetch.remotes.text(),
+        client,
+    )
+}
+
+/// Feature 027 contract Δ3: writes `windowShown` only when the window changed from not shown to shown.
+fn push_window(last: &AtomicBool, window: network::Window, write: &dyn Fn(Value)) {
+    let shown = window.shown();
+    if !last.swap(shown, Ordering::SeqCst) && shown {
+        write(reply::window_shown());
+    }
 }
 
 /// Feature 027 contract Δ2: writes `signal` when it differs from the last sent one.
@@ -3503,7 +3531,7 @@ mod tests {
         let sent = Mutex::new(None);
         let (frames, write) = recorder();
         // `open_session` clears `sent` first.
-        let signal = background_signal(&lock(&shell.stores.settings));
+        let signal = background_signal(&lock(&shell.stores.settings), NETWORK_FACTS);
         push_background(signal, &mut lock(&sent), &write);
         assert_eq!(
             *frames.lock().expect("signals"),
@@ -3557,7 +3585,7 @@ mod tests {
         lock(&shell.stores.settings).sync.plink_path = Some(shell.fixture.path("plink.exe"));
         let sent = Mutex::new(None);
         let (frames, write) = recorder();
-        let signal = background_signal(&lock(&shell.stores.settings));
+        let signal = background_signal(&lock(&shell.stores.settings), NETWORK_FACTS);
         push_background(signal, &mut lock(&sent), &write);
         native_answer(
             &shell.stores,
@@ -3572,6 +3600,45 @@ mod tests {
         let frames = frames.lock().expect("signals");
         assert_eq!(frames.len(), 2, "{frames:?}");
         assert_eq!(frames[1]["sshClient"], json!("plink"));
+    }
+
+    /// Feature 027 FR-023: a build without a qualified network-cost fact sends `enabled: false`.
+    #[test]
+    fn an_unavailable_build_sends_enabled_false() {
+        let mut settings = Settings::default();
+        settings.background_fetch =
+            BackgroundFetch::new(true, 30, BackgroundRemotes::All).expect("valid");
+        assert_eq!(
+            background_signal(&settings, false),
+            json!({ "type": "backgroundSettings", "enabled": false, "minutes": 30, "remotes": "all", "sshClient": "git" })
+        );
+        assert_eq!(background_signal(&settings, true)["enabled"], json!(true));
+    }
+
+    /// Feature 027 contract Δ3: `windowShown` goes out only when the window changed from not shown to shown.
+    #[test]
+    fn a_restore_sends_one_window_shown_and_a_minimize_sends_none() {
+        let shown = AtomicBool::new(true);
+        let (frames, write) = recorder();
+        let minimized = network::Window {
+            visible: true,
+            minimized: true,
+        };
+        let restored = network::Window {
+            visible: true,
+            minimized: false,
+        };
+        push_window(&shown, minimized, &write);
+        assert!(
+            frames.lock().expect("signals").is_empty(),
+            "a minimize sends none"
+        );
+        push_window(&shown, restored, &write);
+        push_window(&shown, restored, &write);
+        assert_eq!(
+            *frames.lock().expect("signals"),
+            vec![json!({ "type": "windowShown" })]
+        );
     }
 
     // ---- Feature 006 native steps (contract Δ3, Δ12, data-model §8) ----

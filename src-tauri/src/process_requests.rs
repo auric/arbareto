@@ -40,6 +40,7 @@ use crate::file_facts;
 use crate::file_replace;
 use crate::git_env::child_environment;
 use crate::jobs::{Event, Supervisor, Tracker};
+use crate::network;
 use crate::putty;
 use crate::putty::Program;
 use crate::reveal;
@@ -206,6 +207,10 @@ struct Session {
 
 /// The main window handle for the Recycle Bin `SetOwnerWindow` (feature 005 plan.md D7). `None` before the window exists.
 pub type OwnerWindow = Box<dyn Fn() -> Option<isize> + Send + Sync>;
+
+/// Feature 027 contract Δ3 `networkFacts`: reads data-model §5 for the main window handle. Without it, `network::read` runs.
+/// Tests inject it.
+pub type NetworkRead = Box<dyn Fn(Option<isize>) -> network::Facts + Send + Sync>;
 
 pub struct Config {
     /// The application-owned launch directory of a `gitProbe` run (contract §6 "Channel frames").
@@ -571,6 +576,7 @@ pub struct ProcessRequests {
     reveal_show: OnceLock<RevealShow>,
     /// Feature 005 plan.md D7: the main window handle for the Recycle Bin. Without it, the operation gets no owner window.
     owner_window: OnceLock<OwnerWindow>,
+    network_read: OnceLock<NetworkRead>,
     shell_launch: OnceLock<ShellLaunch>,
     /// Feature 013: set while this shell holds the mutex of the service session. Without it, `shellOpen` has no revisions root.
     session: Mutex<Option<Session>>,
@@ -613,6 +619,7 @@ impl ProcessRequests {
             terminal_start: OnceLock::new(),
             reveal_show: OnceLock::new(),
             owner_window: OnceLock::new(),
+            network_read: OnceLock::new(),
             shell_launch: OnceLock::new(),
             session: Mutex::new(None),
         })
@@ -676,8 +683,16 @@ impl ProcessRequests {
     }
 
     /// The main window handle, or `None` before the window exists.
-    fn owner_window(&self) -> Option<isize> {
+    pub fn owner_window(&self) -> Option<isize> {
         self.owner_window.get().and_then(|owner| owner())
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only tests inject the network read")
+    )]
+    pub fn set_network_read(&self, read: NetworkRead) {
+        let _ = self.network_read.set(read);
     }
 
     pub fn set_sync_settings(&self, read: SyncSettingsRead) {
@@ -1110,6 +1125,11 @@ impl ProcessRequests {
             Some("saveOpen") => self.save_open(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveWrite") => self.save_write(&typed(request).ok_or(INVALID)?, call()?),
             Some("saveClose") => self.save_close(&typed(request).ok_or(INVALID)?, call()?),
+            // Feature 027 contract Δ3.
+            Some("networkFacts") => {
+                typed::<frame::NetworkFacts>(request).ok_or(INVALID)?;
+                self.network_facts(call()?)
+            }
             _ => Err(INVALID),
         }
     }
@@ -1357,6 +1377,21 @@ impl ProcessRequests {
                 },
             };
             me.send(generation, sent);
+        });
+        Ok(())
+    }
+
+    /// Feature 027 contract Δ3 `networkFacts`: data-model §5 at the time of the request. No cache.
+    fn network_facts(&self, call_id: &str) -> Result<(), Code> {
+        let me = self.me.upgrade().ok_or(OWNERSHIP)?;
+        let (generation, call) = (self.current(), call_id.to_string());
+        std::thread::spawn(move || {
+            let owner = me.owner_window();
+            let facts = match me.network_read.get() {
+                Some(read) => read(owner),
+                None => network::read(owner),
+            };
+            me.send(generation, reply::network_facts(&call, facts));
         });
         Ok(())
     }
@@ -18883,5 +18918,53 @@ pub(crate) mod tests {
         assert!(harness.exit(&tool, WAIT).is_some(), "the tool exits");
         assert!(harness.exit(&read, WAIT).is_some(), "the read exits");
         assert_eq!(running.tools(), 0, "the exit ends the count");
+    }
+
+    /// Feature 027 contract Δ3: `networkFacts` replies with the facts of the read for the bound main window.
+    /// A field outside the schema gets `INVALID_REQUEST` and no read.
+    #[test]
+    fn a_network_facts_request_gets_the_reply_group_of_the_facts() {
+        println!("ORIGIN {}", env!("CARGO_MANIFEST_DIR"));
+        let harness = Harness::child();
+        let injected = Arc::new(Mutex::new(network::Facts::Failed));
+        let owners: Arc<Mutex<Vec<Option<isize>>>> = Arc::default();
+        let (read, seen) = (Arc::clone(&injected), Arc::clone(&owners));
+        let hwnd: isize = 7;
+        harness
+            .requests
+            .set_owner_window(Box::new(move || Some(hwnd)));
+        harness.requests.set_network_read(Box::new(move |owner| {
+            seen.lock().expect("owners").push(owner);
+            *read.lock().expect("facts")
+        }));
+        let result = network::Facts::Result {
+            profile: true,
+            cost_type: network::CostType::Fixed,
+            roaming: true,
+            over_data_limit: false,
+            background_restricted: true,
+            visible: true,
+            minimized: false,
+        };
+        for (facts, fields) in [
+            (
+                result,
+                json!({ "profile": true, "costType": "fixed", "roaming": true, "overDataLimit": false, "backgroundRestricted": true, "visible": true, "minimized": false }),
+            ),
+            (network::Facts::Unsupported, json!({ "unsupported": true })),
+            (network::Facts::Failed, json!({ "failed": true })),
+        ] {
+            *injected.lock().expect("facts") = facts;
+            let call = uuid();
+            harness.send(json!({ "type": "networkFacts", "callId": call }));
+            let mut expected = fields;
+            expected["type"] = json!("networkFacts");
+            expected["callId"] = json!(call);
+            assert_eq!(harness.reply(&call), expected);
+        }
+        let call = uuid();
+        harness.send(json!({ "type": "networkFacts", "callId": call, "repositoryId": uuid() }));
+        assert_eq!(harness.reply(&call), refused(&call, "INVALID_REQUEST"));
+        assert_eq!(*owners.lock().expect("owners"), vec![Some(hwnd); 3]);
     }
 }

@@ -448,6 +448,7 @@ test("the T227 submodule review reads are exact for a worktree and for a kept Gi
     expect(commands.submoduleReachArgs(location, SHA1, "sha1")).toEqual([...prefix, "rev-list", "-n", "1", SHA1, "--not", "--all"]);
     expect(commands.submoduleTreeArgs(location, SHA256, "sha256")).toEqual([...prefix, "ls-tree", "-r", "-z", "--full-tree", SHA256]);
     expect(commands.submoduleGitmodulesBlobArgs(location, SHA1, "sha1")).toEqual([...prefix, "config", "--blob", `${SHA1}:.gitmodules`, "--no-includes", "--null", "--list"]);
+    expect(commands.submoduleGitmodulesFileArgs(location)).toEqual([...prefix, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
     expect(commands.remoteUrlArgs(location, "origin")).toEqual([...prefix, "remote", "get-url", "--all", "--", "origin"]);
   }
   for (const oid of ["HEAD", SHA256, "--all", ""]) {
@@ -478,7 +479,7 @@ test("submoduleTrackingArgs is the exact for-each-ref read of one ref with the 0
 
 // T227: the superproject reads. `--literal-pathspecs` would turn off the pathspec magic of `submodule.active` values, so the active-set read omits it (git(1) `--literal-pathspecs`, git-config(1) `submodule.active`).
 test("the T227 superproject submodule reads are exact", () => {
-  expect(commands.gitmodulesListArgs()).toEqual([...R, "config", "--file", ".gitmodules", "--null", "--list"]);
+  expect(commands.gitmodulesListArgs()).toEqual([...R, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list"]);
   // Contract §7: `:.gitmodules` loads the index, so the index source is its stage-0 object ID.
   expect(commands.gitmodulesIndexArgs(SHA1, "sha1")).toEqual([...R, "config", "--blob", SHA1, "--no-includes", "--null", "--list"]);
   expect(commands.gitmodulesIndexArgs(SHA256, "sha256")).toEqual([...R, "config", "--blob", SHA256, "--no-includes", "--null", "--list"]);

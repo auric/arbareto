@@ -705,7 +705,7 @@ export function discoveryLayoutArgs(): string[] {
 
 // T227, contract §12 "Discovery notice": this read loads no index and runs no filter (§7).
 export function gitmodulesListArgs(): string[] {
-  return read("config", "--file", ".gitmodules", "--null", "--list");
+  return read("config", "--file", ".gitmodules", "--no-includes", "--null", "--list");
 }
 
 // Contract §12 "Review reads": the fallback sources after the worktree `.gitmodules`. Git `submodule.h` names them `GITMODULES_INDEX` and `GITMODULES_HEAD`.
@@ -957,7 +957,7 @@ export function submoduleSettingsRemoveArgs(name: string): string[] {
 
 // Research.md R5: the worktree `.gitmodules` of a checked-out submodule, the source that a nested sync reads first.
 export function submoduleGitmodulesFileArgs(location: SubmoduleLocation): string[] {
-  return submoduleRead(location, "config", "--file", ".gitmodules", "--null", "--list");
+  return submoduleRead(location, "config", "--file", ".gitmodules", "--no-includes", "--null", "--list");
 }
 
 // Feature 026 plan.md D1 and research R2. Each fixed flag overrides a configuration key: `color.grep`, `submodule.recurse`, a textconv, `grep.fullName`, `grep.lineNumber`, `grep.column`, and `grep.patternType`.

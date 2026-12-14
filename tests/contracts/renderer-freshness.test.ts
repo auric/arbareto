@@ -283,6 +283,28 @@ describe("obsolete responses", () => {
     o.requests.dispose();
   });
 
+  // Feature 027 FR-026: a background fetch end never replaces the reconcile read of a user mutation.
+  test("background fetch ends during a reconcile read wait for it, then start one full read; the reconcile reply clears reconciling", async () => {
+    const o = await opened();
+    const reads = o.of("readWorkspace").length;
+    const outcome: BridgeResponse = { requestId: crypto.randomUUID(), operationId: crypto.randomUUID(), state: "succeeded", repositoryGeneration: 1, result: {} };
+    void o.requests.mutationEnded("applyFile", outcome);
+    await flush();
+    expect(o.requests.state().reconciling).toBe(true);
+    o.requests.backgroundFetched();
+    o.requests.backgroundFetched();
+    await flush();
+    expect(o.of("readWorkspace").slice(reads).map((c) => c.payload)).toEqual([{ refresh: false, check: "full" }]);
+    workspaceResponse(o.last("readWorkspace"), snapshot(2, o.first.entries));
+    await flush();
+    expect(o.requests.state().reconciling).toBe(false);
+    expect(o.of("readWorkspace").slice(reads).map((c) => c.payload)).toEqual([
+      { refresh: false, check: "full" },
+      { refresh: false, check: "full" },
+    ]);
+    o.requests.dispose();
+  });
+
   test("B4-1: a rejected updateSubmodules with APPROVAL_EXPIRED records its outcome and starts no read; REPOSITORY_CHANGED starts one full read", async () => {
     const o = await opened();
     const reads = () => o.of("readWorkspace").length;

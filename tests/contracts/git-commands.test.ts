@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { printOrigin } from "../origin";
+import { DEFAULT_VIEW } from "../../src/contracts/diff-view";
 import { MATCHING_PROBE_GREPS } from "../../src/contracts/matching-probe";
 import * as commands from "../../src/git-service/commands";
 import {
@@ -28,6 +29,8 @@ printOrigin("../../src/git-service/commands.ts", import.meta.dir);
 // Contract §7 "Missing objects": every array starts with `--no-lazy-fetch`. Reads also pass `--no-optional-locks`, and T067 adds `--literal-pathspecs`.
 const R = ["--no-lazy-fetch", "--no-optional-locks", "--literal-pathspecs"];
 const SHA1 = "0123456789abcdef0123456789abcdef01234567";
+// Feature 016 plan.md D1: the view arguments of the default view.
+const DEFAULT_ARGS = ["--unified=3", "--inter-hunk-context=0"];
 const SHA256 = "0123456789abcdef".repeat(4);
 const SERVICE_TIMEOUT_MS = 120_000;
 
@@ -46,10 +49,10 @@ const READ_BUILDERS: [string, () => string[]][] = [
   ["refPathArgs", () => commands.refPathArgs("refs/heads/main")],
   ["pseudorefExistsArgs", () => commands.pseudorefExistsArgs("CHERRY_PICK_HEAD")],
   ["recheckArgs", () => commands.recheckArgs()],
-  ["stagedPatchArgs", () => commands.stagedPatchArgs(SHA1, "sha1", "a.txt")],
+  ["stagedPatchArgs", () => commands.stagedPatchArgs(SHA1, "sha1", "a.txt", DEFAULT_VIEW)],
   ["stagedNameStatusArgs", () => commands.stagedNameStatusArgs(SHA1, "sha1")],
-  ["unstagedPatchArgs", () => commands.unstagedPatchArgs("a.txt")],
-  ["untrackedPatchArgs", () => commands.untrackedPatchArgs("a.txt")],
+  ["unstagedPatchArgs", () => commands.unstagedPatchArgs("a.txt", DEFAULT_VIEW)],
+  ["untrackedPatchArgs", () => commands.untrackedPatchArgs("a.txt", DEFAULT_VIEW)],
   ["stagedNumstatArgs", () => commands.stagedNumstatArgs(SHA1, "sha1", "a.txt")],
   ["unstagedNumstatArgs", () => commands.unstagedNumstatArgs("a.txt")],
   ["untrackedNumstatArgs", () => commands.untrackedNumstatArgs("a.txt")],
@@ -281,9 +284,9 @@ const builderArrays = (): string[][] =>
 
 // The path builders of T101, T199, and T227. Each puts the literal item after `--`.
 const LITERAL_AFTER_SEPARATOR: [string, (value: string) => string[], (value: string) => string][] = [
-  ["stagedPatchArgs", (p) => commands.stagedPatchArgs(SHA1, "sha1", p), (p) => p],
-  ["unstagedPatchArgs", (p) => commands.unstagedPatchArgs(p), (p) => p],
-  ["untrackedPatchArgs", (p) => commands.untrackedPatchArgs(p), (p) => p],
+  ["stagedPatchArgs", (p) => commands.stagedPatchArgs(SHA1, "sha1", p, DEFAULT_VIEW), (p) => p],
+  ["unstagedPatchArgs", (p) => commands.unstagedPatchArgs(p, DEFAULT_VIEW), (p) => p],
+  ["untrackedPatchArgs", (p) => commands.untrackedPatchArgs(p, DEFAULT_VIEW), (p) => p],
   ["stagedNumstatArgs", (p) => commands.stagedNumstatArgs(SHA1, "sha1", p), (p) => p],
   ["unstagedNumstatArgs", (p) => commands.unstagedNumstatArgs(p), (p) => p],
   ["untrackedNumstatArgs", (p) => commands.untrackedNumstatArgs(p), (p) => p],
@@ -307,26 +310,26 @@ test.each(LITERAL_AFTER_SEPARATOR)("%s puts `--` before the path, and option-lik
 });
 // Contract §4 and §7: Git runs in the worktree root, and the path is relative to that root (research R3).
 test("the untracked read is the T092 form, and the path stays one literal item after `--`", () => {
-  const form = ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null"];
-  expect(commands.untrackedPatchArgs("dir/u-crlf.txt")).toEqual([...R, ...form, "dir/u-crlf.txt"]);
-  for (const path of ["-rf", "--output=x", "a b/c d.txt"]) expect(commands.untrackedPatchArgs(path)).toEqual([...R, ...form, path]);
-  for (const path of ["", "a\0b"]) expect(() => commands.untrackedPatchArgs(path)).toThrow(TypeError);
+  const form = ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", ...DEFAULT_ARGS, "--", "/dev/null"];
+  expect(commands.untrackedPatchArgs("dir/u-crlf.txt", DEFAULT_VIEW)).toEqual([...R, ...form, "dir/u-crlf.txt"]);
+  for (const path of ["-rf", "--output=x", "a b/c d.txt"]) expect(commands.untrackedPatchArgs(path, DEFAULT_VIEW)).toEqual([...R, ...form, path]);
+  for (const path of ["", "a\0b"]) expect(() => commands.untrackedPatchArgs(path, DEFAULT_VIEW)).toThrow(TypeError);
 });
 
 // Contract §7: status and diff reads pass `--ignore-submodules=dirty`. The patch reads also carry `--no-textconv --no-ext-diff --no-relative` and fixed prefixes.
 test("diff reads carry `--ignore-submodules=dirty`, and the patch reads carry `--no-textconv --no-ext-diff`", () => {
   const patch = ["-p", "--no-textconv", "--no-ext-diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=dirty"];
-  expect(commands.stagedPatchArgs(SHA1, "sha1", "-rf")).toEqual([...R, "diff-index", "--cached", ...patch, SHA1, "--", "-rf"]);
-  expect(commands.stagedPatchArgs(SHA256, "sha256", "a.txt")).toEqual([...R, "diff-index", "--cached", ...patch, SHA256, "--", "a.txt"]);
-  expect(commands.unstagedPatchArgs("--output=x")).toEqual([...R, "diff-files", ...patch, "--", "--output=x"]);
+  expect(commands.stagedPatchArgs(SHA1, "sha1", "-rf", DEFAULT_VIEW)).toEqual([...R, "diff-index", "--cached", ...patch, ...DEFAULT_ARGS, SHA1, "--", "-rf"]);
+  expect(commands.stagedPatchArgs(SHA256, "sha256", "a.txt", DEFAULT_VIEW)).toEqual([...R, "diff-index", "--cached", ...patch, ...DEFAULT_ARGS, SHA256, "--", "a.txt"]);
+  expect(commands.unstagedPatchArgs("--output=x", DEFAULT_VIEW)).toEqual([...R, "diff-files", ...patch, ...DEFAULT_ARGS, "--", "--output=x"]);
   expect(commands.stagedNameStatusArgs(SHA1, "sha1")).toEqual([...R, "diff-index", "--cached", "-z", "--name-status", "--ignore-submodules=dirty", SHA1]);
   for (const oid of ["HEAD", SHA256, "--all", ""]) {
-    expect(() => commands.stagedPatchArgs(oid, "sha1", "a.txt")).toThrow(TypeError);
+    expect(() => commands.stagedPatchArgs(oid, "sha1", "a.txt", DEFAULT_VIEW)).toThrow(TypeError);
     expect(() => commands.stagedNameStatusArgs(oid, "sha1")).toThrow(TypeError);
   }
   for (const path of ["", "a\0b"]) {
-    expect(() => commands.stagedPatchArgs(SHA1, "sha1", path)).toThrow(TypeError);
-    expect(() => commands.unstagedPatchArgs(path)).toThrow(TypeError);
+    expect(() => commands.stagedPatchArgs(SHA1, "sha1", path, DEFAULT_VIEW)).toThrow(TypeError);
+    expect(() => commands.unstagedPatchArgs(path, DEFAULT_VIEW)).toThrow(TypeError);
   }
 });
 

@@ -464,7 +464,7 @@ describe("026 search view: the History list slot (plan.md D8, spec FR-001)", () 
   test("the view replaces the History list, and Back shows the list again", async () => {
     const d = double();
     const search: FileSearch = createFileSearch(d.bridge, TARGET);
-    const inspection = createInspection({ readCommitChanges: () => new Promise(() => {}), readCommitFile: () => new Promise(() => {}), readBlame: () => new Promise(() => {}), cancel: () => Promise.resolve({} as BridgeResponse) }, TARGET);
+    const inspection = createInspection({ readCommitChanges: () => new Promise(() => {}), readCommitFile: () => new Promise(() => {}), readBlame: () => new Promise(() => {}), readCompareChanges: () => new Promise(() => {}), cancel: () => Promise.resolve({} as BridgeResponse) }, TARGET);
     const host = await show(
       <HistoryListSlot inspection={inspection} onSelectCommit={() => {}} fileSearch={search} current={COMMIT}>
         <div role="listbox" tabIndex={0} aria-label="History" />

@@ -101,7 +101,8 @@
         "resolveRevision",
         "findHistoryRow",
         "searchFiles",
-        "readWorkingFile"
+        "readWorkingFile",
+        "readCompareChanges"
       ]
     },
     "state": {

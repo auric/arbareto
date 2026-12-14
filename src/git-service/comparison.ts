@@ -35,6 +35,7 @@ import {
   untrackedNumstatArgs,
   untrackedPatchArgs,
 } from "./commands";
+import { DEFAULT_VIEW, type DiffView } from "../contracts/diff-view";
 import { parseNumstat, parsePatch, type NumstatResult, type PatchHunk, type PatchResult } from "./diff-parser";
 import { holdsSharedRepository } from "./eligibility";
 import { createCollector, exitKind, RunnerRefusal, settleSteps, stepUnits, type Collector, type GitExit, type GitRunner, type WslRunner } from "./git-runner";
@@ -47,6 +48,7 @@ import type { StatusRecord } from "./status-parser";
 import { gitlinkFact } from "./submodule-change";
 import { decideSupport, eolPaths, parseAttributes, parseEolListing, type SupportDecision } from "./support";
 import { parseMaybeBool, type ConfigEntry, type Trust } from "./trust";
+import { parseWordDiff, type WordHunk } from "./word-diff-parser";
 
 export type ComparisonScope = "head-to-index" | "index-to-worktree" | "empty-to-untracked";
 
@@ -80,6 +82,8 @@ export interface RetainedComparison {
   remedy: WholeFileRemedy | null;
   // The completeness of the result value.
   completeness: Completeness;
+  // Feature 016 data-model §3: the view of the read. The hunk and line admits refuse any other view than the default.
+  view: DiffView;
 }
 
 export interface ComparisonTarget {
@@ -89,6 +93,8 @@ export interface ComparisonTarget {
   workspace: Workspace;
   snapshot: ChangeSnapshot;
   entry: ChangeEntry;
+  // Feature 016 contract Δ2. Absent: the default view.
+  view?: DiffView;
 }
 
 export type ComparisonOutcome =
@@ -102,7 +108,7 @@ const ZERO_OID = /^0+$/;
 const GITLINK = "160000";
 const DEV_NULL = new TextEncoder().encode("/dev/null");
 const NO_PATCH: PatchResult = { ok: true, patch: { header: new Uint8Array(), hunks: [], lines: 0 } };
-const NO_NUMSTAT: NumstatResult = { ok: true, binary: false };
+const NO_NUMSTAT: NumstatResult = { ok: true, binary: false, lines: false };
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const decode = (bytes: Uint8Array): string | null => {
   try {
@@ -498,18 +504,21 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
       const early = support({ ok: false, completeness: { state: "failed", code: "MALFORMED_GIT_OUTPUT" } }, NO_PATCH, null);
       const skip = !readable || pathspecRefused || conflicted || (early.supported === false && early.code === "UNSUPPORTED_COMPARISON");
 
+      const view = t.view ?? DEFAULT_VIEW;
       let rawPatch: Uint8Array = new Uint8Array();
       let patch: PatchResult = NO_PATCH;
+      let words: WordHunk[] | null = null;
       let numstat: NumstatResult = NO_NUMSTAT;
+      let lines = false;
       if (!skip) {
         const accepted = scope === "empty-to-untracked" ? [0, 1] : [0];
         const p = text!;
         const [patchArgs, numstatArgs] =
           scope === "head-to-index"
-            ? [stagedPatchArgs(tree!, w.objectFormat, p), stagedNumstatArgs(tree!, w.objectFormat, p)]
+            ? [stagedPatchArgs(tree!, w.objectFormat, p, view), stagedNumstatArgs(tree!, w.objectFormat, p)]
             : scope === "index-to-worktree"
-              ? [unstagedPatchArgs(p), unstagedNumstatArgs(p)]
-              : [untrackedPatchArgs(p), untrackedNumstatArgs(p)];
+              ? [unstagedPatchArgs(p, view), unstagedNumstatArgs(p)]
+              : [untrackedPatchArgs(p, view), untrackedNumstatArgs(p)];
         const patchOut = createCollector({ maxBytes: CANONICAL_DIFF_BYTES + 1 });
         const numstatOut = createCollector({ maxBytes: DIAGNOSTIC_RETAINED_BYTES_PER_STREAM });
         const [patchExit, numstatExit] = await steps([step(t, patchArgs, patchOut), step(t, numstatArgs, numstatOut)]);
@@ -517,8 +526,15 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
         if (!patchOut.limited && !accepted.includes(patchExit.exitCode ?? -1)) failedStep = true;
         if (numstatOut.limited || !accepted.includes(numstatExit.exitCode ?? -1)) failedStep = true;
         rawPatch = patchOut.take();
-        patch = parsePatch(rawPatch, path);
-        numstat = parseNumstat(numstatOut.take(), path, scope === "empty-to-untracked" ? DEV_NULL : null);
+        const ignoresSpace = view.whitespace !== "all";
+        if (view.words) {
+          const parsed = parseWordDiff(rawPatch, path, null, ignoresSpace);
+          words = parsed.ok ? parsed.patch.hunks : null;
+          patch = parsed.ok ? { ok: true, patch: { header: parsed.patch.header, hunks: parsed.patch.hunks, lines: 0 } } : parsed;
+        } else patch = parsePatch(rawPatch, path, null, ignoresSpace);
+        const numstatRaw = numstatOut.take();
+        numstat = parseNumstat(numstatRaw, path, scope === "empty-to-untracked" ? DEV_NULL : null);
+        lines = numstat.ok && numstat.lines;
       }
 
       // Contract §7 "Missing objects": a failed step runs the object check in a repository with a promisor remote.
@@ -591,6 +607,7 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
         sharedRepository: w.wsl !== undefined && holdsSharedRepository(lst.entries),
         remedy,
         completeness,
+        view,
       };
       if (t.signal.aborted) return { result: "canceled" };
       const facts = factsOf(fresh);
@@ -610,6 +627,10 @@ export function createComparisonReader({ runner, trust, onDrop, spent }: Compari
         remedy,
         fileChange: fileChangeOf(e, scope),
         ...(head === null ? {} : { gitlink: { oid: head } }),
+        // Feature 016 contract Δ2 and research.md P1: a whitespace mode that leaves no hunk of a counted change gives `whitespace-only`.
+        view,
+        ...(hunks.length > 0 && words !== null ? { words: words.map(({ oldStart, oldCount, newStart, newCount, rows }) => ({ oldStart, oldCount, newStart, newCount, rows })) } : {}),
+        ...(supported && hunks.length === 0 && lines && view.whitespace !== "all" ? { whitespaceOnly: true } : {}),
       };
       if (completeness.state === "limited") return { result: "limited", code: completeness.code, value };
       return { result: "succeeded", value };

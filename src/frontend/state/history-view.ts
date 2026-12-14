@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import type { z } from "zod";
-import type { Blame, CommitChanges, CommitFile, Head as HeadSchema, HistoryViewRow, LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../contracts/envelope";
-import type { BlameUnavailableReason } from "../../contracts/errors";
+import type { Blame, CommitChanges, CommitFile, CompareChanges, Head as HeadSchema, HistoryViewRow, LoadHistoryResult, OpenHistoryResult, ReadHistoryRowsResult, SearchHistoryResult } from "../../contracts/envelope";
+import { COMPARE_UNKNOWN_CAUSES, type BlameUnavailableReason, type CompareUnknownCause } from "../../contracts/errors";
 import { filterText } from "../../contracts/filter-text";
+import type { DiffView } from "../../contracts/diff-view";
+import { DEFAULT_VIEW, isDefaultView } from "../../contracts/diff-view-values";
 import { FILTER_TEXT_BYTES, HISTORY_DATE_MAX_SECONDS, HISTORY_LOAD_MARGIN, HISTORY_RENDERER_CACHE_BYTES, HISTORY_ROWS_PER_REQUEST } from "../../contracts/limits";
 import type { BridgeResponse, createBridge } from "../bridge";
 import * as nav from "./navigation";
@@ -1045,7 +1047,7 @@ export function createHistoryView(bridge: HistoryBridge, target: () => { reposit
 
 // ---- Feature 005 plan.md D3, D12, and D15 "State": the commit changes, the selected file, the parent index, and the blame ----
 
-export type InspectionBridge = Pick<ReturnType<typeof createBridge>, "readCommitChanges" | "readCommitFile" | "readBlame" | "cancel">;
+export type InspectionBridge = Pick<ReturnType<typeof createBridge>, "readCommitChanges" | "readCommitFile" | "readBlame" | "readCompareChanges" | "cancel">;
 type ProgressHandler = NonNullable<Parameters<InspectionBridge["readBlame"]>[2]>;
 type ProgressEvent = Parameters<ProgressHandler>[0];
 export type BlameOptions = { ignoreWhitespace: boolean; detectMoves: boolean; detectCopies: boolean; ignoreList: boolean };
@@ -1068,7 +1070,19 @@ export type BlameRun =
   | { state: "stopped" };
 /** `ignoreList` is the effective list state of the last result, null before the first one (spec FR-059). `line` is the selected line. */
 export type BlameState = { request: BlameRequest; options: BlameOptions; line: number; ignoreList: Blame["ignoreList"] | null; run: BlameRun };
-export type InspectionState = { changes: ChangesRead | null; file: FileRead | null; blame: BlameState | null };
+/** Feature 016 contract Δ3: the two sides of a comparison, as the renderer sends them. */
+export type CompareRequest = Pick<Parameters<InspectionBridge["readCompareChanges"]>[1], "left" | "right">;
+// `canceled`: Cancel stopped the read, and only Refresh reads again (plan.md D9 CMP_CANCELED). `conflicted`: contract Δ5.
+// `unknown`: the failed side and check of an UNKNOWN_TARGET (contract Δ3).
+export type CompareUnknown = { side: "left" | "right"; cause: CompareUnknownCause };
+export type CompareRead = { viewId: string; request: CompareRequest } & (
+  | { state: "loading" }
+  | { state: "loaded"; result: z.infer<typeof CompareChanges> }
+  | { state: "canceled" }
+  | { state: "conflicted"; unmerged: number }
+  | ({ state: "failed"; trust: boolean; unknown?: CompareUnknown } & Failure)
+);
+export type InspectionState = { changes: ChangesRead | null; compare: CompareRead | null; file: FileRead | null; blame: BlameState | null };
 export type Inspection = ReturnType<typeof createInspection>;
 
 /** Spec FR-057 and FR-059: the toggles start off, and the ignore list starts on. */
@@ -1140,7 +1154,7 @@ const failureOf = (response: BridgeResponse): Failure => {
 
 /** The History inspection of one repository: the changes of the selected commit, its shown file, and the blame view. `readsSettled` resolves when no workspace read is in flight (requests.ts). */
 export function createInspection(bridge: InspectionBridge, target: () => { repositoryId: string; repositoryGeneration: number }, readsSettled: () => Promise<void> = () => Promise.resolve()) {
-  let state: InspectionState = { changes: null, file: null, blame: null };
+  let state: InspectionState = { changes: null, compare: null, file: null, blame: null };
   const listeners = new Set<() => void>();
   const set = (next: Partial<InspectionState>) => {
     state = { ...state, ...next };
@@ -1152,6 +1166,8 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
   const changesRead = latestRead((payload) => bridge.cancel(payload));
   const fileRead = latestRead((payload) => bridge.cancel(payload));
   const blameRead = latestRead((payload) => bridge.cancel(payload));
+  // Feature 016 data-model §1: an absent `view` is the default view, so the default sends none.
+  let view: DiffView = DEFAULT_VIEW;
 
   /** Plan.md D3 "Selection": a commit row and a parent index give one listing. The same key reads again only after a failure or with `again`. */
   async function readChanges(viewId: string, oid: string, parent: number, again = false) {
@@ -1160,7 +1176,7 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     fileRead.drop();
     const key = { viewId, oid, parent };
     const loading: ChangesRead = { ...key, state: "loading" };
-    set({ changes: loading, file: null });
+    set({ changes: loading, compare: null, file: null });
     const send = () => changesRead.run((onProgress) => bridge.readCommitChanges(target(), key, onProgress));
     let response = await send();
     // Feature 001 contract §9 rule: REPOSITORY_CHANGED sends one new request with the current generation.
@@ -1177,23 +1193,60 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
     else set({ changes: { ...key, state: "failed", trust: TRUST_CODES.has(response.code ?? ""), ...failureOf(response) } });
   }
 
+  /**
+   * Feature 016 contract Δ3: the comparison of two sides. The service keeps one listing per view, so a comparison and a commit listing share the read slot.
+   * The service resolves each branch at each read, so a new read sends the request again.
+   */
+  async function readCompare(viewId: string, request: CompareRequest) {
+    fileRead.drop();
+    const loading: CompareRead = { viewId, request, state: "loading" };
+    set({ compare: loading, changes: null, file: null });
+    const send = () => changesRead.run((onProgress) => bridge.readCompareChanges(target(), { viewId, ...request }, onProgress));
+    let response = await send();
+    // Feature 001 contract §9 rule, as `readChanges`.
+    if (response?.code === "REPOSITORY_CHANGED") {
+      await readsSettled();
+      if (state.compare !== loading) return;
+      response = await send();
+    }
+    if (response === null || state.compare !== loading) return;
+    const result = response.result as (z.infer<typeof CompareChanges> & { unmerged?: unknown; side?: unknown; cause?: unknown }) | undefined;
+    const key = { viewId, request };
+    // Contract Δ3: a cut listing replies `limited` with `OUTPUT_LIMIT`, and its result holds the shown entries.
+    if ((response.state === "succeeded" || response.state === "limited") && Array.isArray(result?.entries) && result.left !== undefined && result.right !== undefined) set({ compare: { ...key, state: "loaded", result } });
+    else if (response.state === "canceled") set({ compare: { ...key, state: "canceled" } });
+    else if (response.code === "CONFLICTED" && typeof result?.unmerged === "number") set({ compare: { ...key, state: "conflicted", unmerged: result.unmerged } });
+    else {
+      const { side, cause } = result ?? {};
+      const unknown: { unknown?: CompareUnknown } = response.code === "UNKNOWN_TARGET" && (side === "left" || side === "right") && COMPARE_UNKNOWN_CAUSES.includes(cause as CompareUnknownCause) ? { unknown: { side, cause: cause as CompareUnknownCause } } : {};
+      set({ compare: { ...key, state: "failed", trust: TRUST_CODES.has(response.code ?? ""), ...failureOf(response), ...unknown } });
+    }
+  }
+
+  /** The shown listing: the comparison, else the commit listing. The schemas give `entries[i].fileId === i` and `files[i].fileId === i`. */
+  function shownListing(): { changesId: string; files: CommitChanges["files"] } | null {
+    const c = state.compare;
+    if (c !== null) return c.state === "loaded" ? { changesId: c.result.changesId, files: c.result.entries } : null;
+    const h = state.changes;
+    return h?.state === "loaded" ? { changesId: h.result.changesId, files: h.result.files } : null;
+  }
+
   /** Spec FR-007: a file of the listing shows its diff. Null clears the selection (004 FR-101). */
-  async function selectFile(fileId: number | null) {
-    const c = state.changes;
-    if (fileId === null || c?.state !== "loaded") {
+  async function selectFile(fileId: number | null, again = false) {
+    const c = shownListing();
+    if (fileId === null || c === null) {
       fileRead.drop();
       return set({ file: null });
     }
-    const changesId = c.result.changesId;
+    const changesId = c.changesId;
     const f = state.file;
-    if (f !== null && f.changesId === changesId && f.fileId === fileId && f.state !== "failed") return;
-    // The `CommitChanges` schema gives `files[i].fileId === i`.
-    if (c.result.files[fileId]?.kind === "submodule") {
+    if (!again && f !== null && f.changesId === changesId && f.fileId === fileId && f.state !== "failed") return;
+    if (c.files[fileId]?.kind === "submodule") {
       fileRead.drop();
       return set({ file: { changesId, fileId, state: "submodule" } });
     }
     set({ file: { changesId, fileId, state: "loading" } });
-    const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId }, onProgress));
+    const response = await fileRead.run((onProgress) => bridge.readCommitFile(target(), { changesId, fileId, ...(isDefaultView(view) ? {} : { view }) }, onProgress));
     if (response === null) return;
     const result = response.result as CommitFile | undefined;
     if ((response.state === "succeeded" || response.state === "limited") && typeof result?.fileId === "number" && result.facts !== undefined) set({ file: { changesId, fileId, state: "loaded", result } });
@@ -1244,7 +1297,23 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       return () => void listeners.delete(listener);
     },
     readChanges,
-    selectFile,
+    readCompare,
+    /** Plan.md D9 CMP_READING: Cancel stops the running comparison read. Its `canceled` response gives CMP_CANCELED. */
+    cancelCompare: () => changesRead.stop(),
+    /** Close comparison. The comparison replaced the listing of the view, so the next commit listing reads again. */
+    closeCompare() {
+      if (state.compare === null) return;
+      changesRead.drop();
+      fileRead.drop();
+      set({ compare: null, file: null });
+    },
+    selectFile: (fileId: number | null) => selectFile(fileId),
+    /** Feature 016 plan.md D4: a new view reads the shown file again. The newer read cancels the older one (spec FR-018). */
+    setView(next: DiffView) {
+      view = next;
+      const f = state.file;
+      if (f !== null && f.state !== "submodule") void selectFile(f.fileId, true);
+    },
     previousOf,
     /** Plan.md D15 "Blame view": the blame view opens with the options of spec FR-057 and FR-059. */
     openBlame(request: BlameRequest) {
@@ -1286,7 +1355,7 @@ export function createInspection(bridge: InspectionBridge, target: () => { repos
       changesRead.drop();
       fileRead.drop();
       blameRead.drop();
-      set({ changes: null, file: null, blame: null });
+      set({ changes: null, compare: null, file: null, blame: null });
     },
   };
 }

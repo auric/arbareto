@@ -3,6 +3,10 @@
 
 import { authorValue, validAuthor, type CommitOptions } from "../contracts/commit-options";
 import { EARLIER_MESSAGES_COMMITS } from "../contracts/limits";
+import type { DiffView } from "../contracts/diff-view";
+import { diffViewArgs } from "./diff-view";
+
+export { WORD_DIFF_REGEX } from "./diff-view";
 
 // Contract §7 "Missing objects": every app Git command starts with this option. Only the `gitProbe` arrays of `git-installation.ts` omit it.
 const NO_LAZY_FETCH = "--no-lazy-fetch";
@@ -390,12 +394,34 @@ export function commitChangesArgs(base: string, oid: string, objectFormat: Objec
 }
 
 // Feature 005 contract Δ3 `readCommitFile`: `paths` is the path, or the new path and the old path of a rename.
-export function commitPatchArgs(base: string, oid: string, objectFormat: ObjectFormat, paths: readonly string[]): string[] {
-  return read("diff-tree", ...PATCH_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
+// Feature 016 contract Δ2: the view arguments follow the patch options. The numstat forms take none.
+export function commitPatchArgs(base: string, oid: string, objectFormat: ObjectFormat, paths: readonly string[], view: DiffView): string[] {
+  return read("diff-tree", ...PATCH_OPTIONS, ...diffViewArgs(view), "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
 }
 
 export function commitNumstatArgs(base: string, oid: string, objectFormat: ObjectFormat, paths: readonly string[]): string[] {
   return read("diff-tree", ...NUMSTAT_OPTIONS, "-M", "-l1000", treeItem(base, objectFormat), treeItem(oid, objectFormat), "--", ...pathItems(paths));
+}
+
+// Feature 016 contract Δ3 step 1: the commit against the working tree, on the repository index. A `read` run sets no GIT_INDEX_FILE.
+export function workingChangesArgs(left: string, objectFormat: ObjectFormat): string[] {
+  return read("diff-index", "-r", "-z", "--raw", "-M", "-l1000", "--ignore-submodules=dirty", treeItem(left, objectFormat), "--");
+}
+
+// Contract Δ3 step 2 (`renames` false) and the Δ4 file read (`renames` true).
+export function workingNumstatArgs(left: string, objectFormat: ObjectFormat, paths: readonly string[], renames: boolean): string[] {
+  return read("diff-index", ...NUMSTAT_OPTIONS, ...(renames ? ["-M", "-l1000"] : []), treeItem(left, objectFormat), "--", ...pathItems(paths));
+}
+
+// Contract Δ3 step 3 (no `view`) and the Δ4 file read (with `view`, which adds the rename options).
+export function workingPatchArgs(left: string, objectFormat: ObjectFormat, paths: readonly string[], view?: DiffView): string[] {
+  return read("diff-index", ...PATCH_OPTIONS, ...(view === undefined ? [] : [...diffViewArgs(view), "-M", "-l1000"]), treeItem(left, objectFormat), "--", ...pathItems(paths));
+}
+
+// Contract Δ3 "Branch": the object, its type, and the full name of each ref that `ref` matches. The caller keeps the exact name.
+export function compareRefArgs(ref: string): string[] {
+  if (!isRefName(ref)) throw new TypeError("ref name refused");
+  return [NO_LAZY_FETCH, "--no-optional-locks", "for-each-ref", "--format=%(objectname)%00%(objecttype)%00%(refname)", "--", ref];
 }
 
 // Feature 005 contract Δ3 `readBlame` step 1: one record with the mode, the type, and the object ID.
@@ -451,8 +477,8 @@ export function blobDiffArgs(oldBlob: string, newBlob: string, objectFormat: Obj
 }
 
 // Contract §4: the unstage hunks. The tree is the captured HEAD OID or the empty tree of `emptyTreeArgs`.
-export function stagedPatchArgs(tree: string, objectFormat: ObjectFormat, path: string): string[] {
-  return read("diff-index", "--cached", ...PATCH_OPTIONS, treeItem(tree, objectFormat), "--", pathItem(path));
+export function stagedPatchArgs(tree: string, objectFormat: ObjectFormat, path: string, view: DiffView): string[] {
+  return read("diff-index", "--cached", ...PATCH_OPTIONS, ...diffViewArgs(view), treeItem(tree, objectFormat), "--", pathItem(path));
 }
 
 // T111: the complete staged scope of `reviewCommit`.
@@ -461,14 +487,14 @@ export function stagedNameStatusArgs(tree: string, objectFormat: ObjectFormat): 
 }
 
 // Contract §4: the stage hunks.
-export function unstagedPatchArgs(path: string): string[] {
-  return read("diff-files", ...PATCH_OPTIONS, "--", pathItem(path));
+export function unstagedPatchArgs(path: string, view: DiffView): string[] {
+  return read("diff-files", ...PATCH_OPTIONS, ...diffViewArgs(view), "--", pathItem(path));
 }
 
 // Contract §4 and research R3 "Untracked hunk content": the T092 form. `--no-relative` has no effect with `--no-index`, so the form omits it.
 // The clean filter still runs, so `check-attr` refuses a `filter` attribute first.
-export function untrackedPatchArgs(path: string): string[] {
-  return read("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", "/dev/null", pathItem(path));
+export function untrackedPatchArgs(path: string, view: DiffView): string[] {
+  return read("diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", ...diffViewArgs(view), "--", "/dev/null", pathItem(path));
 }
 
 // T103: the binary signal of each comparison scope. git-diff(1) `--numstat`: "For binary files, outputs two `-` instead of saying `0 0`."

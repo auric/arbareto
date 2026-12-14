@@ -21,12 +21,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import { FIND_IN_FILES_KEYS, isEditable, KEYS, scopedAction, type ScopedAction } from "../keyboard/shortcuts";
 import { FILE_LANE, type Profile } from "../layout/profiles";
 import { Splitter } from "../layout/Splitter";
+import { DiffToolbar, viewBlocks, VIEW_TEXT, WhitespaceOnly } from "../changes/DiffToolbar";
+import { WordRows } from "../changes/WordRows";
 import { SubmodulePreview, useSubmoduleChange, type ChangeRead, type SubmoduleReader } from "../changes/SubmodulePreview";
 import { markIds } from "../changes/file-tree";
 import { changeRows, decodePatch, patchRows, pickLines, rowOf, singularPatch, stepRange, type LineRange, type Patch } from "../changes/hunk-mapping";
 import { LIMITATION_TEXT } from "../changes/limitation-text";
 import { AlertConfirm } from "../changes/RevertConfirm";
-import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS } from "../changes/revert-text";
+import { actionName, blockedBy, LINE_REVERT_TEXT, MORE_ACTIONS, REVERT_UNAVAILABLE } from "../changes/revert-text";
 import { APPROVED, fileItem, filesConfirm, folderReason, historyFilesOutcome, historyLinesOutcome, historyRefusal, hunkItem, linesConfirm, linesStatusReason, listingOf, type ConfirmTexts, type FileAction, type FilesPlan, type HistoryAction, type LinesAction, type LinesPlan, type Listing } from "./history-revert-text";
 import type { BlameRequest, HistoryView, Inspection } from "../state/history-view";
 import { HISTORY_FILTER_PATH_BYTES, HISTORY_FILTER_PATHS, REPO_PATH_BYTES } from "../../contracts/limits";
@@ -94,7 +96,7 @@ const count = new Intl.NumberFormat("en-US");
 const shortId = (oid: string) => oid.slice(0, 12);
 const limitText = (n: number) => `This commit changes more files than Arbareto shows. Arbareto shows the first ${count.format(n)}.`;
 const emptyText = (parent: number | null) => (parent === null ? "This commit changes no file." : `This commit changes no file compared with parent ${parent + 1}.`);
-const failureText = (what: string, code: string | null) => (code === null ? unknownReadText(what) : `Arbareto cannot read ${what.toLowerCase()}: ${code}.`);
+export const failureText = (what: string, code: string | null) => (code === null ? unknownReadText(what) : `Arbareto cannot read ${what.toLowerCase()}: ${code}.`);
 const ROW_HEIGHT = 26;
 const VIRTUAL_MIN = 200;
 const SLASH = "/";
@@ -895,7 +897,7 @@ function HistoryConfirm({ texts, onConfirm, onCancel, finalFocus }: { texts: Con
   );
 }
 
-function Note({ warning = false, children }: { warning?: boolean; children: ReactNode }) {
+export function Note({ warning = false, children }: { warning?: boolean; children: ReactNode }) {
   return (
     <p className={`flex shrink-0 items-start gap-2 p-2 ${warning ? "bg-warning-fill" : ""}`}>
       {warning ? <WarningIcon /> : <HugeiconsIcon icon={InformationCircleIcon} size="1em" strokeWidth={2} aria-hidden="true" className="mt-0.5 shrink-0 text-muted-text" />}
@@ -955,10 +957,11 @@ const TOOL_KEY: Partial<Record<ScopedAction, FileTool>> = {
   renameFile: "rename",
   blame: "blame",
 };
-type FileTreeProps = { label: string; rows: readonly ChangeRow[]; selectedId: number | null; onSelect(entry: Entry): void; onToggle(key: string, open?: boolean): void; actions?: TreeActions; onPathTool?(tool: PathTool, row: ChangeRow): void };
+/** `onRowMenu`: the row menu of a list without `actions` (feature 016 board M7: Copy path only). */
+type FileTreeProps = { label: string; rows: readonly ChangeRow[]; selectedId: number | null; onSelect(entry: Entry): void; onToggle(key: string, open?: boolean): void; actions?: TreeActions; onPathTool?(tool: PathTool, row: ChangeRow): void; onRowMenu?: TreeActions["onMenu"] };
 
 /** One WAI-ARIA tree with one Tab stop and roving focus. TanStack Virtual renders only the rows near the view (spec FR-068). */
-function FileTree({ label, rows, selectedId, onSelect, onToggle, actions, onPathTool }: FileTreeProps) {
+export function FileTree({ label, rows, selectedId, onSelect, onToggle, actions, onPathTool, onRowMenu }: FileTreeProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
   const toFocus = useRef<string | null>(null);
@@ -1026,9 +1029,10 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions, onPath
       if (!event.repeat) actions!.onTool!(tool, row, item!);
       return;
     }
-    if (actions !== undefined && item !== null && ((event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey) || (event.key === "ContextMenu" && !event.shiftKey))) {
+    const openMenu = actions?.onMenu ?? onRowMenu;
+    if (openMenu !== undefined && item !== null && ((event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.altKey) || (event.key === "ContextMenu" && !event.shiftKey))) {
       event.preventDefault();
-      return actions.onMenu(row, item, true);
+      return openMenu(row, item, true);
     }
     // Plan D10: Shift+Up and Shift+Down extend the marks.
     const range = actions?.onMark !== undefined && event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp");
@@ -1065,8 +1069,8 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions, onPath
     else onSelect(target.entry);
   }
 
-  const latest = useRef({ onSelect, onToggle, actions, visible });
-  latest.current = { onSelect, onToggle, actions, visible };
+  const latest = useRef({ onSelect, onToggle, actions, visible, onRowMenu });
+  latest.current = { onSelect, onToggle, actions, visible, onRowMenu };
   const [events] = useState<RowEvents>(() => ({
     ref: (key, element) => void (element ? elements.current.set(key, element) : elements.current.delete(key)),
     focus: (row) => setActiveKey(row.key),
@@ -1080,11 +1084,11 @@ function FileTree({ label, rows, selectedId, onSelect, onToggle, actions, onPath
       latest.current.onSelect(row.entry);
     },
     menu: (row, event) => {
-      const a = latest.current.actions;
-      if (a === undefined) return;
+      const open = latest.current.actions?.onMenu ?? latest.current.onRowMenu;
+      if (open === undefined) return;
       event.preventDefault();
       setActiveKey(row.key);
-      a.onMenu(row, event.currentTarget, false);
+      open(row, event.currentTarget, false);
     },
   }));
   const items = virtual ? virtualizer.getVirtualItems() : rows.map((_, index) => ({ index, start: index * ROW_HEIGHT }));
@@ -1250,11 +1254,17 @@ function touchedHunks(rows: Patch, range: LineRange): ReadonlySet<number> {
   return a < 0 || b < 0 ? new Set() : new Set(rows.rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((r) => r.hunk));
 }
 
-/** The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030). */
-function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame(): void; lineActions?: LineActions; onDifftool?(): void }) {
+/**
+ * The diff of the selected file: the 32 px header, the fact rows, and `PatchView`. Feature 012 adds the hunk actions and the line selection (spec FR-029, FR-030).
+ * Without `onBlame`, the header has no Blame button (feature 016 spec FR-036).
+ */
+export function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onDifftool }: { entry: Entry | null; file: FileRead; change: ChangeRead | null; submodules: SubmoduleReader | undefined; onBlame?(): void; lineActions?: LineActions; onDifftool?(): void }) {
   const copy = useCopy();
   const result = file?.state === "loaded" ? file.result : null;
-  const patch = useMemo(() => (result?.patch == null ? null : decodePatch(result.patch)), [result]);
+  // Contract Δ2: the `words` form sends the porcelain word diff as `patch`, so the line view gets none.
+  const patch = useMemo(() => (result?.patch == null || result.words !== undefined ? null : decodePatch(result.patch)), [result]);
+  // Plan.md D5: the applied view of the shown result blocks the 012 hunk and line actions.
+  const viewBlocked = viewBlocks(result?.view);
   const [pool, setPool] = useState(false);
   if (!pool && patch !== null) setPool(true);
   // Pierre hunks give the anchor of Previous hunk and Next hunk. A patch that Pierre cannot parse gives no hunk steps.
@@ -1290,6 +1300,7 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
   /** Spec FR-032 and FR-062: the reason that blocks every hunk and line action of this file, or null. */
   function linesBlock(action: LinesAction): string | null {
     if (lineActions === undefined || entry === null) return null;
+    if (viewBlocked) return VIEW_TEXT.block;
     if (lineActions.reason !== null) return lineActions.reason;
     const status = linesStatusReason(action, entry.status);
     if (status !== null) return status;
@@ -1306,6 +1317,8 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
   const clear = () => onLines(null);
   function startKey(action: LinesAction, opener: HTMLElement) {
     if (lineActions === undefined) return;
+    // Plan.md D9 VIEW_BLOCK_HS and VIEW_BLOCK_HR (mockup board M2): S or R names its action before VIEW_BLOCK.
+    if (viewBlocked && entry !== null) return lineActions.onStatus(`${REVERT_UNAVAILABLE(actionName(hunkItem(action, rows === null || range === null ? null : (changeRows(rows, range)?.length ?? 0))))} ${VIEW_TEXT.block}`);
     const why = linesBlock(action);
     if (why !== null) return void (why === lineActions.reason && lineActions.quiet ? undefined : lineActions.onStatus(why));
     // Spec FR-029: the selected lines, else the selected hunk, else "No hunk is selected."
@@ -1325,14 +1338,14 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
       if (!event.repeat) onDifftool();
       return;
     }
-    if (lineActions === undefined || rows === null) return;
+    if (lineActions === undefined || (rows === null && !viewBlocked)) return;
     // Plan D10: S reuses `stageLines` and R reuses `revertLines` of scope diff.
     if (key === "revertLines" || key === "stageLines") {
       event.preventDefault();
       if (!event.repeat) startKey(key === "revertLines" ? "history-revert-lines" : "history-cherry-pick-lines", event.currentTarget);
       return;
     }
-    if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    if (rows === null || viewBlocked || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
     onLines(stepRange(rows, range, event.key === "ArrowDown" ? "next" : "previous", at ?? 0));
   };
@@ -1364,7 +1377,13 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
         <Facts result={file.result} />
         {file.result.completeness.state === "limited" && file.result.completeness.code === "OUTPUT_LIMIT" ? <LimitedOutput completeness={file.result.completeness} /> : null}
         {file.result.remedy ? <p className="p-2">{file.result.remedy.text}</p> : null}
-        {file.result.patch === null ? null : patch === null ? (
+        {/* Feature 016 contract Δ2: the `whitespace-only` state and the `words` form replace the line diff. */}
+        {file.result.whitespaceOnly === true ? <WhitespaceOnly /> : null}
+        {file.result.patch === null ? null : file.result.words !== undefined ? (
+          <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
+            <WordRows words={file.result.words} />
+          </div>
+        ) : patch === null ? (
           <p className="p-2">{failureText("The diff", "DISPLAY_MAPPING_FAILED")}</p>
         ) : (
           <div tabIndex={0} role="group" aria-label="Diff" data-slot="diff-body" className="flex min-h-0 flex-1 flex-col" onKeyDown={onBodyKeyDown}>
@@ -1373,7 +1392,7 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
                 <PatchView patch={patch} selected={null} anchor={anchor} />
               ) : (
                 // Plan D10: the stepped hunk is the selected hunk of R and S.
-                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
+                <PatchView patch={patch} selected={anchor} anchor={anchor} lines={range} onLines={viewBlocked ? undefined : onLines} hunkAction={(index) => <HunkMenu items={(opener) => hunkItems(index, opener)} />} />
               )}
             </Suspense>
           </div>
@@ -1403,11 +1422,17 @@ function CommitDiff({ entry, file, change, submodules, onBlame, lineActions, onD
                 <IconButton icon={ArrowDown01Icon} label="Next hunk" keys={KEYS.nextHunk} onClick={() => move(1)} />
               </>
             ) : null}
-            <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onBlame}>
-              Blame
-            </Button>
+            {onBlame === undefined ? null : (
+              <Button variant="outline" size="sm" style={{ height: 24 }} onClick={onBlame}>
+                Blame
+              </Button>
+            )}
           </span>
         </div>
+      )}
+      {/* Mockup board M3: the options do not apply to a binary file. A submodule row returns above. */}
+      {path === null || result?.binary === true ? null : (
+        <DiffToolbar />
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {pool ? (

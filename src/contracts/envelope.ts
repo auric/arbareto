@@ -6,8 +6,10 @@ import { BRANCH_NAME_BYTES } from "./branch-name";
 import { BACKGROUND_FETCH_FIELDS, BuildIdentity, DamagedMarker, decodedBytes, DELETE_CONFIRMATION_PATHS, FILE_FACT_ERRORS, LinuxPath, REFUSED_CODES, REPLACE_ERRORS, REPLACE_REFUSALS, SYNC_ACTIONS, SyncAction, TRUST_ACTIONS, TrustDetails, UtcTime } from "./channel";
 import { ClearCommandLogPayload, ReadCommandLogPayload, SaveTextFilePayload } from "./command-log";
 import { DictionaryFileName, LANGUAGE_NOTICES, LANGUAGE_STATES, LanguageId } from "./dictionaries";
+import { DiffView } from "./diff-view";
 import {
   BLAME_UNAVAILABLE_REASONS,
+  COMPARE_UNKNOWN_CAUSES,
   DESTINATION_NOT_EMPTY_REASONS,
   DICTIONARY_UNAVAILABLE_REASONS,
   BISECT_SHAPE_REASONS,
@@ -32,6 +34,7 @@ import {
   UNKNOWN_TARGET_REASONS,
   UNSUPPORTED_FILTER_TEXT_REASONS,
   UNTRACKED_IN_WAY_REASONS,
+  VIEW_REFUSAL_REASONS,
   WORKBENCH_UNAVAILABLE_REASONS,
   WSL_UNAVAILABLE_REASONS,
   type ErrorCode,
@@ -122,6 +125,8 @@ import {
 } from "./submodules";
 import { tagNameRefusal } from "./tag-name";
 import { CheckUpdateRequest, VERSION_PATTERN } from "./update-check";
+
+export { DEFAULT_VIEW, DiffView, isDefaultView } from "./diff-view";
 
 const ErrorCodeSchema = z.enum(ERROR_CODES as [ErrorCode, ...ErrorCode[]]);
 
@@ -263,7 +268,8 @@ const FindHistoryRow = op(
     .refine((p) => p.mode !== "filter" || p.searchId !== undefined),
 );
 const CloseHistory = op("closeHistory", repository, z.strictObject({ viewId: Identifier }));
-const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier }));
+// Feature 016 contract Δ2: an absent `view` means the default view.
+const ReadComparison = op("readComparison", { ...snapshot, selectionId: Identifier }, z.strictObject({ snapshotId: Identifier, entryId: Identifier, view: DiffView.optional() }));
 const ReadTrust = op("readTrust", repository, empty());
 // Feature 004 contract Δ7: the payload names the action of the dialog. No fingerprint binds the approval (data-model §10).
 const ApproveTrust = op("approveTrust", repository, z.strictObject({ action: z.enum(TRUST_ACTIONS) }));
@@ -670,7 +676,7 @@ const ChooseWorktreeFolder = op("chooseWorktreeFolder", {}, z.strictObject({ rep
 // `fileId` is the 0-based record ordinal of the retained listing (data-model §1).
 const changesFile = { changesId: Identifier, fileId: ListingFileId };
 const ReadCommitChanges = op("readCommitChanges", snapshot, z.strictObject({ viewId: Identifier, oid: ObjectId, parent: z.int().min(0).max(HISTORY_PARENTS_PER_COMMIT - 1) }));
-const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject(changesFile));
+const ReadCommitFile = op("readCommitFile", snapshot, z.strictObject({ ...changesFile, view: DiffView.optional() }));
 // Feature 014 data-model §4.2: `record` is the index in the folder listing. Data-model §5: the service checks the reveal depth and gives OUTPUT_LIMIT.
 const treeEntry = { treeId: Identifier, folderId: Identifier, record: ListingFileId };
 const ReadTree = op(
@@ -679,6 +685,19 @@ const ReadTree = op(
   z.union([z.strictObject({ viewId: Identifier, oid: ObjectId, reveal: RepoPath.optional() }).meta({ title: "ReadTreeCommit" }), z.strictObject(treeEntry).meta({ title: "ReadTreeFolder" })]),
 );
 const ReadTreeFile = op("readTreeFile", snapshot, z.strictObject(treeEntry));
+
+// ---- Feature 016 operations (contract Δ3) ----
+
+// Data-model §5: `head` is only a left side, `working-tree` only a right side. The service runs the `check-ref-format` rules on `ref`.
+const CompareCommit = z.strictObject({ kind: z.literal("commit"), oid: ObjectId }).meta({ title: "CompareCommit" });
+const CompareBranch = z.strictObject({ kind: z.literal("branch"), ref: BranchRef }).meta({ title: "CompareBranch" });
+const CompareLeft = z
+  .discriminatedUnion("kind", [CompareCommit, CompareBranch, z.strictObject({ kind: z.literal("head") }).meta({ title: "CompareHead" })])
+  .meta({ title: "CompareLeft" });
+const CompareRight = z
+  .discriminatedUnion("kind", [CompareCommit, CompareBranch, z.strictObject({ kind: z.literal("working-tree") }).meta({ title: "CompareWorkingTree" })])
+  .meta({ title: "CompareRight" });
+const ReadCompareChanges = op("readCompareChanges", snapshot, z.strictObject({ viewId: Identifier, left: CompareLeft, right: CompareRight }));
 const BlameSource = z.union([
   z.strictObject(changesFile).meta({ title: "BlameCommitFile" }),
   z.strictObject({ snapshotId: Identifier, entryId: Identifier }).meta({ title: "BlameWorkingFile" }),
@@ -937,6 +956,7 @@ export const RendererEnvelope = z.discriminatedUnion("operation", [
   FindHistoryRow,
   SearchFiles,
   ReadWorkingFile,
+  ReadCompareChanges,
 ]);
 export type RendererRequest = z.infer<typeof RendererEnvelope>;
 export type RequestOf<K extends OperationName> = Extract<RendererRequest, { operation: K }>;
@@ -1070,6 +1090,8 @@ export const ServiceEnvelope = z.discriminatedUnion("operation", [
   // Feature 026 contract Δ1, Δ2.
   SearchFiles,
   ReadWorkingFile,
+  // Feature 016 contract Δ3.
+  ReadCompareChanges,
 ]);
 export type ServiceRequest = z.infer<typeof ServiceEnvelope>;
 
@@ -1728,6 +1750,18 @@ export const ComparisonHunk = z
   .strictObject({ hunkId: Identifier, ordinal: Count, oldStart: Count, oldCount: Count, newStart: Count, newCount: Count, digest: Fingerprint })
   .meta({ title: "ComparisonHunk" });
 
+// Feature 016 data-model §4: the `words` form. Rows carry no line numbers (research.md G2). A row ends at each `~` line of Git's porcelain word diff.
+const WordSegment = z.strictObject({ kind: z.enum(["same", "removed", "added"]), text: z.string() }).meta({ title: "WordSegment" });
+const WordHunk = z
+  .strictObject({ oldStart: Count, oldCount: Count, newStart: Count, newCount: Count, rows: z.array(z.array(WordSegment)).max(CANONICAL_DIFF_LINES) })
+  .meta({ title: "WordHunk" });
+type Ranges = { oldStart: number; oldCount: number; newStart: number; newCount: number };
+const sameRanges = (a: Ranges, b: Ranges) => a.oldStart === b.oldStart && a.oldCount === b.oldCount && a.newStart === b.newStart && a.newCount === b.newCount;
+// Contract Δ2: the `words` form needs a word view. The `whitespace-only` state needs a whitespace mode and holds no hunk.
+const viewForms = { view: DiffView.optional(), words: z.array(WordHunk).optional(), whitespaceOnly: z.literal(true).optional() };
+const formsAgree = (r: { view?: DiffView; words?: unknown[]; whitespaceOnly?: true }) =>
+  (r.words === undefined || r.view?.words === true) && (r.whitespaceOnly === undefined || (r.view !== undefined && r.view.whitespace !== "all" && r.words === undefined));
+
 // Contract §3 `readComparison` with a retained comparison: `succeeded`, or `limited` with `OUTPUT_LIMIT`. `patch` holds the canonical patch in base64.
 // Hunks exist only for a supported comparison. A line-ending listing limit gives `support: null` (contract §4 "Comparison limits").
 export const Comparison = z
@@ -1746,13 +1780,18 @@ export const Comparison = z
     fileChange: z.enum(["added", "deleted", "modified"]).nullable(),
     // Feature 005 contract Δ4 and data-model §17: the submodule HEAD that Stage file of a moved gitlink records.
     gitlink: z.strictObject({ oid: ObjectId }).optional(),
+    // Feature 016 contract Δ2: the applied view and the content form. Absent `view`: the default view.
+    ...viewForms,
   })
   .refine(
     (c) =>
       (c.completeness.state === "complete" || (c.completeness.state === "limited" && c.completeness.code === "OUTPUT_LIMIT")) &&
       (c.hunks.length === 0 || c.support === "supported") &&
       c.hunks.every((h, i) => h.ordinal === i) &&
-      (c.gitlink === undefined || c.fileAction === "stage"),
+      (c.gitlink === undefined || c.fileAction === "stage") &&
+      formsAgree(c) &&
+      (c.whitespaceOnly === undefined || c.hunks.length === 0) &&
+      (c.words === undefined ? c.view?.words !== true || c.hunks.length === 0 : c.words.length === c.hunks.length && c.words.every((w, i) => sameRanges(w, c.hunks[i]!))),
   )
   .meta({ title: "Comparison" });
 
@@ -2570,7 +2609,7 @@ export const ReviewWorkbenchResult = z
       .strictObject({
         // Feature 005 contract Δ3: an `ignore-save` review gives STALE_REVIEW with reason `ignore-changed`.
         // Feature 015 contract Δ9: a stash review gives UNKNOWN_TARGET with reason `absent` or `missing-object`.
-        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS]).optional(),
+        reason: z.enum([...WORKBENCH_UNAVAILABLE_REASONS, ...UNTRACKED_IN_WAY_REASONS, ...DESTINATION_NOT_EMPTY_REASONS, ...STALE_REVIEW_REASONS, ...UNKNOWN_TARGET_REASONS, ...REVERT_REFUSALS, ...VIEW_REFUSAL_REASONS]).optional(),
         worktree: Text.min(1).optional(),
         ref: FullRef.optional(),
         remotes: z.array(RemoteName).min(2).max(SYNC_REMOTES).optional(),
@@ -3256,6 +3295,12 @@ const CommitBase = z
   ])
   .meta({ title: "CommitBase" });
 const COMMIT_CHANGES_BOUNDS = ["STATUS_LISTING_RECORDS", "STATUS_LISTING_BYTES", "COMMIT_CHANGES_RESULT_BYTES"] as const;
+const ChangesCompleteness = z
+  .discriminatedUnion("state", [
+    z.strictObject({ state: z.literal("complete") }).meta({ title: "ChangesComplete" }),
+    z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(COMMIT_CHANGES_BOUNDS), shown: Count }).meta({ title: "ChangesLimited" }),
+  ])
+  .meta({ title: "ChangesCompleteness" });
 export const CommitChanges = z
   .strictObject({
     changesId: Identifier,
@@ -3264,12 +3309,7 @@ export const CommitChanges = z
     parents: z.array(ObjectId).max(HISTORY_PARENTS_PER_COMMIT),
     base: CommitBase,
     files: z.array(CommitChangeEntry).max(STATUS_LISTING_RECORDS),
-    completeness: z
-      .discriminatedUnion("state", [
-        z.strictObject({ state: z.literal("complete") }).meta({ title: "ChangesComplete" }),
-        z.strictObject({ state: z.literal("limited"), code: z.literal("OUTPUT_LIMIT"), reason: z.enum(COMMIT_CHANGES_BOUNDS), shown: Count }).meta({ title: "ChangesLimited" }),
-      ])
-      .meta({ title: "ChangesCompleteness" }),
+    completeness: ChangesCompleteness,
   })
   .refine((c) => {
     if (!Array.isArray(c.files) || !Array.isArray(c.parents) || c.base === undefined || c.completeness === undefined) return false;
@@ -3280,6 +3320,30 @@ export const CommitChanges = z
   .meta({ title: "CommitChanges" });
 export const ReadCommitChangesResult = z.union([CommitChanges, InspectionObjectMissing]).meta({ title: "ReadCommitChangesResult" });
 export type CommitChanges = z.infer<typeof CommitChanges>;
+
+// Feature 016 contract Δ3 and data-model §6. `entries` and `completeness` follow the 005 listing. `same-commit`: both sides name one commit and no entry.
+const CompareCommitSide = z.strictObject({ oid: ObjectId, subject: z.string() }).meta({ title: "CompareCommitSide" });
+export const CompareChanges = z
+  .strictObject({
+    changesId: Identifier,
+    left: CompareCommitSide,
+    right: z.union([CompareCommitSide, z.strictObject({ workingTree: z.literal(true) }).meta({ title: "CompareWorkingTreeSide" })]),
+    state: z.enum(["listed", "same-commit"]),
+    entries: z.array(CommitChangeEntry).max(STATUS_LISTING_RECORDS),
+    completeness: ChangesCompleteness,
+  })
+  .refine((c) => {
+    if (!Array.isArray(c.entries) || c.completeness === undefined || c.left === undefined || c.right === undefined) return false;
+    const same = "oid" in c.right && c.right.oid === c.left.oid;
+    const entries = c.entries.every((e, i) => e?.fileId === i) && (c.state === "listed" || (c.entries.length === 0 && c.completeness.state === "complete"));
+    return (c.state === "same-commit") === same && entries && (c.completeness.state !== "limited" || c.completeness.shown === c.entries.length);
+  })
+  .meta({ title: "CompareChanges" });
+// Contract Δ5: unmerged entries in the status snapshot give CONFLICTED with this count, before any Git process.
+const CompareConflicted = z.strictObject({ unmerged: Count }).meta({ title: "CompareConflicted" });
+// Contract Δ3 (2026-12-12): UNKNOWN_TARGET names the first failed side, in the order left, right, and the failed check.
+const CompareUnknownTarget = z.strictObject({ side: z.enum(["left", "right"]), cause: z.enum(COMPARE_UNKNOWN_CAUSES) }).meta({ title: "CompareUnknownTarget" });
+export const ReadCompareChangesResult = z.union([CompareChanges, InspectionObjectMissing, CompareConflicted, CompareUnknownTarget]).meta({ title: "ReadCompareChangesResult" });
 
 // Data-model §2. A binary file, a submodule, and a type change carry no patch. Only an OBJECT_MISSING patch carries `remedy`.
 export const CommitFile = z
@@ -3306,11 +3370,17 @@ export const CommitFile = z
       ])
       .meta({ title: "PatchCompleteness" }),
     remedy: Remedy.optional(),
+    // Feature 016 contract Δ2: the applied view and the content form. The `words` form sends its word-diff section as `patch`.
+    ...viewForms,
   })
   .refine(
     (f) =>
       (f.remedy !== undefined) === (f.completeness?.state === "limited" && f.completeness.code === "OBJECT_MISSING") &&
-      (f.patch === null || (!f.binary && f.facts?.submodule === undefined && f.facts?.typeChange === undefined)),
+      (f.patch === null || (!f.binary && f.facts?.submodule === undefined && f.facts?.typeChange === undefined)) &&
+      formsAgree(f) &&
+      (f.whitespaceOnly === undefined || f.patch === null) &&
+      (f.words === undefined || f.patch !== null) &&
+      (f.view?.words !== true || f.patch === null || f.words !== undefined),
   )
   .meta({ title: "CommitFile" });
 // Contract Δ3: UNSUPPORTED_COMPARISON with the 001 reason `path` for a path that is no valid UTF-8.

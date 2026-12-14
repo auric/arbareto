@@ -96,6 +96,7 @@
     "allow-find-history-row",
     "allow-search-files",
     "allow-read-working-file",
+    "allow-read-compare-changes",
     "core:event:allow-listen"
   ]
 }

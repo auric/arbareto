@@ -109,6 +109,7 @@ function fake(respond: Responder) {
     readBlame: send("readBlame"),
     readCommitChanges: send("readCommitChanges"),
     readCommitFile: send("readCommitFile"),
+    readCompareChanges: send("readCompareChanges"),
     cancel: () => Promise.resolve({ requestId: null, state: "succeeded" } as BridgeResponse),
   });
   return { bridge, calls, reads: (operation: string) => calls.filter((c) => c.operation === operation) };

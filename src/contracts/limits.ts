@@ -20,6 +20,9 @@ export const COMPARED_RAW_VERSION_BYTES = 1_048_576;
 export const COMPARED_NORMALIZED_VERSION_BYTES = 1_048_576;
 export const WHOLE_FILE_STAGE_INPUT_BYTES = 536_870_912;
 export const CANONICAL_DIFF_LINES = 20_000;
+// Feature 016 contract Δ1: the context count of a diff view. Research.md R3: a count above the line bound adds nothing.
+export const DIFF_CONTEXT_DEFAULT = 3;
+export const DIFF_CONTEXT_MAX = CANONICAL_DIFF_LINES;
 export const CANONICAL_DIFF_BYTES = 4 * MIB;
 export const STATUS_LISTING_BYTES = 32 * MIB;
 export const STATUS_LISTING_RECORDS = 100_000;

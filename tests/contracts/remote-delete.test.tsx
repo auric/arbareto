@@ -145,8 +145,8 @@ describe("entry points (plan D1, FR-001)", () => {
     const groups = [...document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot="dropdown-menu-group"]')].map((g) => [...g.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(itemLabel));
     expect(groups).toEqual([
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/feature…"],
-      // Feature 017 plan D1: G20 follows X1.
-      ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/feature…"],
+      // Feature 017 plan D1: G20 follows X1. Feature 016 spec FR-031: the compare item follows Add worktree for this branch….
+      ["Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Delete remote branch…", "Delete branches merged into origin/feature…"],
       ["Copy branch name"],
       // Feature 019 FR-051.
       ["Show only this branch's history"],

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
-import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitMergeIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, CloudIcon, Copy01Icon, Delete02Icon, FolderGitIcon, GitBranchIcon, GitCompareArrowsIcon, GitCompareIcon, GitMergeIcon, PencilEdit02Icon, PlusSignIcon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { WorkspaceSnapshot } from "../../contracts/envelope";
@@ -19,7 +19,8 @@ import type { BranchEntry, Workbench } from "../state/workbench";
 import { shortId, trackOperation, type StatusOperation } from "../status/OperationStatus";
 import { reviewWithTrust, WORKBENCH_TRUST, type AskTrust } from "../trust/ask";
 import type { AddSelection } from "../worktrees/AddWorktreePanel";
-import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE } from "../history/commit-texts";
+import { CHECKOUT_BUTTON, CHECKOUT_DISCARD_BUTTON, CHECKOUT_TITLE, CMP } from "../history/commit-texts";
+import type { CompareRequest } from "../state/history-view";
 import type { useSync } from "../sync/useSync";
 import { LeaseCommits } from "../sync/ForcePushConfirm";
 import { MergedBranchesPanel } from "./MergedBranchesPanel";
@@ -89,6 +90,8 @@ export type BranchActionsOptions = {
   sync?: Pick<ReturnType<typeof useSync>, "review" | "startReviewed">;
   /** Feature 017 plan.md D5 and D6: a branch panel opens. The host closes its other docked panels. */
   onPanel?(): void;
+  /** Feature 016 spec FR-031: the comparison of HEAD and the branch. Without it, the menu has no compare item. */
+  onCompare?(request: CompareRequest): void;
 };
 
 const isRefused = (response: BridgeResponse) => response.state !== "succeeded";
@@ -109,7 +112,7 @@ const RUN_TEXTS: Record<string, [string, string, string]> = {
 
 /** The branch actions of the toolbar list, the references sidebar, and the history labels. It returns the actions and their overlays. */
 export function useBranchActions(options: BranchActionsOptions) {
-  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel } = options;
+  const { bridge, target, repositoryId, refsDigest, onOperation, workbench, head, blockedReason, blockedRunning = false, onNotice, onRefusal, onOpenWorktree, push, onShowBranchHistory, shownHistory, onMerge, onRebase, onAddWorktree, askTrust, sync, onPanel, onCompare } = options;
   const snapshot = () => workbench.getState().branches;
   const branches = useSyncExternalStore(workbench.subscribe, snapshot, snapshot);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
@@ -502,6 +505,12 @@ export function useBranchActions(options: BranchActionsOptions) {
     const create = [item(T.createHere, "createBranch", PlusSignIcon), item(T.addWorktree, "addWorktree", FolderGitIcon)];
     // Feature 019 spec FR-051: the current branch keeps the 002 item and gains only Add or Remove.
     const shown = entry.invalidUtf8 || shownHistory === undefined ? [] : shownHistoryItems(entry.ref, entry.current ? null : SHOW_BRANCH_HISTORY, shownHistory, () => setMenu(null));
+    // Feature 016 spec FR-031: after Add worktree for this branch, before the destructive items. A read, so `blockedReason` does not apply.
+    if (onCompare !== undefined) {
+      const reason = entry.kind === "local" && entry.current ? CMP.branchCurrent : head?.state === "unborn" ? CMP.branchUnborn : null;
+      const name = head === null || head.state === "detached" ? null : branchName(head.target);
+      create.push({ label: CMP.branch(name), icon: GitCompareIcon, reason, onSelect: () => (setMenu(null), reason === null && onCompare({ left: { kind: "head" }, right: { kind: "branch", ref: entry.ref } })) });
+    }
     // Feature 011 plan D1: group 2 of a remote-tracking branch ends with X1.
     if (entry.kind === "remote") return [integrate, [...create, item(RD.item, "delete", Delete02Icon, true), merged], [copyItem], ...(shown.length === 0 ? [] : [shown])];
     const groups = [integrate, [...create, item(T.rename, "rename", PencilEdit02Icon), panelItem(UPSTREAM.item, "upstream", CloudIcon), item(T.delete, "delete", Delete02Icon, true), merged], [item(T.push, "push", Upload04Icon), copyItem]];

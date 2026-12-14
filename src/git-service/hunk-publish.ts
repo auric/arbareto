@@ -9,7 +9,8 @@
 import { lstat, unlink } from "node:fs/promises";
 import { basename } from "node:path";
 import { RECOVERY_FOREIGN_CAP, type Response, type ServiceRequest } from "../contracts/envelope";
-import type { ErrorCode } from "../contracts/errors";
+import { isDefaultView } from "../contracts/diff-view";
+import { VIEW_REFUSAL_REASONS, type ErrorCode } from "../contracts/errors";
 import { DIAGNOSTIC_RETAINED_BYTES_PER_STREAM } from "../contracts/limits";
 import { isWindows } from "../contracts/native-path";
 import { wslIdentityPath } from "../contracts/wsl-route";
@@ -1043,6 +1044,8 @@ export function createHunkPublisher(o: HunkPublisherOptions) {
     // An equal-observation read replaces the snapshot ID but keeps the tokens (contract §8), so the comparison names the snapshot.
     const c = o.comparisons.get(comparisonId);
     if (c === undefined || c.repositoryId !== request.repositoryId || c.snapshotId !== snapshotId) return { code: "UNKNOWN_TARGET" };
+    // Feature 016 spec FR-021: a non-default view holds no patch that `git apply` takes (research.md R4).
+    if (!isDefaultView(c.view)) return { code: "UNSUPPORTED_COMPARISON", result: { reason: VIEW_REFUSAL_REASONS[0] } };
     if (c.support?.supported === false && c.support.code === "UNSUPPORTED_COMPARISON") return { code: "UNSUPPORTED_COMPARISON", result: { reason: c.support.reason } };
     const retainedHunk = c.hunks.find((h) => h.hunkId === hunkId);
     if (retainedHunk === undefined) return { code: "UNKNOWN_TARGET" };

@@ -139,6 +139,8 @@ const SAMPLE_CALLS: Record<string, (b: Bridge) => Promise<unknown>> = {
   // Feature 019 contract Δ3 and Δ5.
   resolveRevision: (b) => b.resolveRevision(repo(), { text: "main" }),
   findHistoryRow: (b) => b.findHistoryRow(repo(), { viewId: id(), mode: "full", prefix: "fix", from: 0, direction: "down" }),
+  // Feature 016 contract Δ3.
+  readCompareChanges: (b) => b.readCompareChanges(gen(), { viewId: id(), left: { kind: "head" }, right: { kind: "working-tree" } }),
 };
 
 // tasks.md T389. `tsc` checks this function. It never runs. A target variable with a key outside the contract must not compile.

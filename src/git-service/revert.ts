@@ -5,8 +5,9 @@
 // No Git command writes a target file. Git writes only its own temporary file through `checkout-index --temp`, and the shell replaces each target.
 // A fresh read decides every outcome. Plan.md D3 and D4: the unstaged and the staged `revert-lines`. Plan.md D5 and D7: `revert-files` with its index part.
 
+import { isDefaultView } from "../contracts/diff-view";
 import { DELETE_CONFIRMATION_PATHS, type ChangeEntry } from "../contracts/envelope";
-import type { ErrorCode, WorkbenchUnavailableReason } from "../contracts/errors";
+import { VIEW_REFUSAL_REASONS, type ErrorCode, type WorkbenchUnavailableReason } from "../contracts/errors";
 import { filterReason } from "../contracts/file-action";
 import { GITLINK } from "../contracts/git-mode";
 import {
@@ -692,6 +693,7 @@ function lineTarget(c: Comparison | undefined, p: PayloadOf<"revert-lines">, w: 
   // The frame found `snapshotId` in the current generation, so the snapshot check also binds the generation.
   if (c === undefined || c.repositoryId !== w.repositoryId) return { refused: "UNKNOWN_TARGET" };
   if (c.snapshotId !== p.snapshotId) return { refused: "INVALID_REQUEST" };
+  if (!isDefaultView(c.view)) return unsupported(VIEW_REFUSAL_REASONS[0]);
   if (c.scope === "empty-to-untracked") return unavailable("untracked");
   const e = c.entry;
   if (e.flags === undefined || e.modes === undefined || e.oids === undefined) return { code: "MALFORMED_GIT_OUTPUT" };
@@ -1354,8 +1356,20 @@ async function runRevert(r: WorkbenchRun, p: RunPayload, bound: RevertBound): Pr
   r.finish({ type: "no-effects", observed: "failed", code, ...reason }, refused);
 }
 
+// Feature 016 spec FR-021: a line action on a comparison read with a non-default view refuses before any Git process.
+function viewPrecheck(p: RunPayload, sources: Pick<WorkbenchContext, "comparisons" | "commits">): Refused | null {
+  let view;
+  if (p.action === "revert-lines") view = sources.comparisons.get(p.comparisonId)?.view;
+  else if (p.action === "history-revert-lines" || p.action === "history-cherry-pick-lines") {
+    const shown = sources.commits.shown(p.changesId, p.fileId);
+    if (shown?.patchId === p.patchId) view = shown.view;
+  }
+  return view !== undefined && !isDefaultView(view) ? unsupported(VIEW_REFUSAL_REASONS[0]) : null;
+}
+
 for (const action of ["revert-lines", "revert-files", "revert-unstaged"] as const) {
   registerWorkbenchAction<Action, RevertBound>(action, {
+    precheck: (p, _w, sources) => viewPrecheck(p, sources),
     observe: (ctx, p, common) => observeRevert(ctx, p, common),
     started: () => action,
     // The run reads the index itself in its D5a steps and its reconcile (plan.md D2).
@@ -1367,5 +1381,5 @@ for (const action of ["revert-lines", "revert-files", "revert-unstaged"] as cons
 // Feature 012 plan.md D8 and D9: a History action runs the 008 run of its bound under the 008 marker of contract Δ2. Its module gives the review.
 // The result puts the earlier handler back.
 export function registerHistoryRun<A extends HistoryAction>(action: A, observe: (ctx: WorkbenchContext, p: PayloadOf<A>, common: Common) => Promise<Observation<RevertBound>>): () => void {
-  return registerWorkbenchAction<A, RevertBound>(action, { observe, started: () => HISTORY_MARKERS[action], observeBefore: false, run: runRevert });
+  return registerWorkbenchAction<A, RevertBound>(action, { precheck: (p, _w, sources) => viewPrecheck(p, sources), observe, started: () => HISTORY_MARKERS[action], observeBefore: false, run: runRevert });
 }

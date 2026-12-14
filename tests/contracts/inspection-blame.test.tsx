@@ -87,6 +87,7 @@ function double() {
   const bridge = contractChecked({
     readCommitChanges: () => new Promise<BridgeResponse>(() => {}),
     readCommitFile: () => new Promise<BridgeResponse>(() => {}),
+    readCompareChanges: () => new Promise<BridgeResponse>(() => {}),
     readBlame: (_target: unknown, payload: Record<string, unknown>, onProgress?: OnProgress) =>
       new Promise<BridgeResponse>((resolve) => {
         const operationId = fixtureId(0x3000 + ++n);

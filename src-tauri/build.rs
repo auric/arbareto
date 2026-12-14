@@ -101,6 +101,7 @@ const COMMANDS: &[&str] = &[
     "find_history_row",
     "search_files",
     "read_working_file",
+    "read_compare_changes",
 ];
 
 /// The exported JSON Schema files of the values that the shell reads (contract §1 "Schemas").

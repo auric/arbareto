@@ -122,7 +122,7 @@ export interface WorkbenchRun {
 
 export interface WorkbenchHandler<A extends WorkbenchAction, B> {
   // Contract Δ3 refusals from the payload and the retained comparisons alone. They come before any Git process.
-  precheck?(payload: PayloadOf<A>, w: Workspace, sources: Pick<WorkbenchContext, "comparisons">): Refused | null;
+  precheck?(payload: PayloadOf<A>, w: Workspace, sources: Pick<WorkbenchContext, "comparisons" | "commits">): Refused | null;
   observe(ctx: WorkbenchContext, payload: PayloadOf<A>, common: Common): Promise<Observation<B>>;
   // Contract Δ6: the `action` of the `started` frame.
   started(payload: PayloadOf<A>): NonNullable<MutationStarted["action"]>;

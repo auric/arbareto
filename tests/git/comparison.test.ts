@@ -3,6 +3,7 @@
 
 // T093: `readComparison` (contract §3, §4, §5, §7; data-model §5). `src/git-service/comparison.ts` comes with T105.
 
+import { DEFAULT_VIEW } from "../../src/contracts/diff-view";
 import { describe, expect } from "bun:test";
 import { linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -252,7 +253,7 @@ describe("parallel comparison steps (T399)", () => {
   const cases = [
     { tag: "eol", name: "the line-ending listing expires and the Job close ends the attribute step first", target: lineEndingPathArgs(["multi.txt"]), sibling: attributeArgs() },
     // A guard: the patch step gives no code of its own for a null exit, so the deadline already wins.
-    { tag: "numstat", name: "the numstat step expires and the Job close ends the patch step first", target: unstagedNumstatArgs("multi.txt"), sibling: unstagedPatchArgs("multi.txt") },
+    { tag: "numstat", name: "the numstat step expires and the Job close ends the patch step first", target: unstagedNumstatArgs("multi.txt"), sibling: unstagedPatchArgs("multi.txt", DEFAULT_VIEW) },
   ];
   for (const { tag, name, target, sibling } of cases)
     caseTest("T399", `an unstaged comparison gives DEADLINE when ${name}`, SHELL, () =>

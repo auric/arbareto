@@ -61,6 +61,7 @@ function double() {
   const bridge = contractChecked({
     readCommitChanges: call("readCommitChanges"),
     readCommitFile: call("readCommitFile"),
+    readCompareChanges: call("readCompareChanges"),
     readBlame: call("readBlame"),
     readTree: call("readTree"),
     readTreeFile: call("readTreeFile"),

@@ -37,6 +37,8 @@ const STOP = "Stop bisect…";
 const COPY = "Copy commit ID";
 // Feature 026 spec FR-002: its own group, just before Copy commit ID.
 const FIND = "Find in files…";
+// Feature 016 spec FR-030: the Compare group follows the Bisect group. No mark is set, so the second item has no short ID.
+const COMPARE = ["Mark for comparison", "Compare with marked commit", "Compare with working tree"];
 const ALREADY = "This commit already has a bisect mark.";
 const BOTH = "Mark a good commit and a bad commit first.";
 const NOT_MARKABLE = "The bisect cannot take more marks. See the bisect bar.";
@@ -89,14 +91,15 @@ describe("the Bisect group (spec FR-010, FR-011, plan.md D7)", () => {
     ["active", state(), [MARK_BAD, MARK_GOOD, SKIP, STOP]],
     ["unknown", state(UNKNOWN_STATE), [STOP]],
   ] as const) {
-    test(`fact ${fact}: the group holds ${items.join(", ")} and comes before the Copy commit ID group, with the 026 Find in files… group between them`, async () => {
+    test(`fact ${fact}: the group holds ${items.join(", ")} and comes before the Copy commit ID group, with the 016 Compare group and the 026 Find in files… group between them`, async () => {
       await mountWorkbench(workbench, bisectWorld(fact, bisect));
       await rightClick(option(B));
       const all = groups();
       const at = all.findIndex((g) => g.includes(items[0]!));
       expect(all[at]).toEqual([...items]);
-      expect(all[at + 1]).toEqual([FIND]);
-      expect(all[at + 2]).toEqual([COPY]);
+      expect(all[at + 1]).toEqual(COMPARE);
+      expect(all[at + 2]).toEqual([FIND]);
+      expect(all[at + 3]).toEqual([COPY]);
       // Spec FR-011: the items get no new keys.
       for (const label of items) {
         expect(menuItem(label).hasAttribute("aria-keyshortcuts")).toBe(false);

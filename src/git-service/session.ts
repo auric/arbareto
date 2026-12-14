@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ihor Lifanov
 
 import { Handshake, ShellSignal } from "../contracts/channel";
+import { DEFAULT_VIEW, isDefaultView } from "../contracts/diff-view";
 import { validateRequest, type ChangeEntry, type Response, type ServiceRequest } from "../contracts/envelope";
 import { codeFitsState, type ErrorCode } from "../contracts/errors";
 import { movedGitlink } from "../contracts/file-action";
@@ -18,6 +19,9 @@ import { commandSource, createCommandLog, recordCalls, type CommandLog } from ".
 import { createBlameReader, type BlameOptions } from "./blame";
 import { createBranchesReader } from "./branches";
 import { createCommitChanges } from "./commit-changes";
+import { isObjectId, isRefName } from "./commands";
+import { readCompareChanges as compareChanges, type CompareSide } from "./compare-changes";
+import { latin1 } from "./read-steps";
 import { createCommitTrees } from "./commit-tree";
 import { createFileSearch } from "./file-search";
 import { readWorkingFile as readWorkingFile_, workingNames } from "./working-file";
@@ -70,7 +74,7 @@ import { readIgnoreFile } from "./ignore";
 import { createIgnorePreview } from "./ignore-preview";
 import { sameIdentity } from "./identity";
 import { checkSubmodule, submoduleOutcome, type SubmoduleRefusal } from "./submodule-open";
-import { createSubmoduleReads, sideId, workPlan, workspaceIds } from "./submodule-change";
+import { createSubmoduleReads, workPlan, workspaceIds } from "./submodule-change";
 import "./file-delete";
 import "./revert";
 import "./history-revert";
@@ -603,6 +607,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         | "listRemotes"
         | "readGitSettings"
         | "readCommitChanges"
+        | "readCompareChanges"
         | "readCommitFile"
         | "readBlame"
         | "readIgnoreFile"
@@ -1204,7 +1209,8 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       const bound =
         c.scope === "head-to-index" ||
         (workspace.wsl !== undefined ? c.fileAction.direction === "stage" : v !== null && reader.bind(request.repositoryId, c.generation, v, Buffer.compare(v.path, path) === 0 ? fact : null));
-      if (bound) for (const approval of hunkApprovals(c, found.snapshot, workspace)) approvals.issue(approval);
+      // Feature 016 spec FR-021: a comparison read with a non-default view gets no hunk approval.
+      if (bound && isDefaultView(c.view)) for (const approval of hunkApprovals(c, found.snapshot, workspace)) approvals.issue(approval);
       const file = bound || c.workingVersion === null ? fileApproval(c, found.snapshot, workspace) : null;
       if (file !== null) approvals.issue(file);
       return o;
@@ -1213,7 +1219,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
       request,
       async (t) => {
         const fact = workspace.wsl === undefined ? await reader.workingFact(workspace, path) : null;
-        return issue(await comparisons.readComparison({ ...t, installation, workspace, snapshot: found.snapshot, entry: found.entry }), fact);
+        return issue(await comparisons.readComparison({ ...t, installation, workspace, snapshot: found.snapshot, entry: found.entry, ...(request.payload.view === undefined ? {} : { view: request.payload.view }) }), fact);
       },
       async (t) => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" }),
       { result: "failed", code: "GIT_FAILED" },
@@ -1326,7 +1332,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
   // The re-read of a failed inspection read (data-model §7 read rows).
   const inspectionReread = (workspace: Workspace) => async (t: RereadTarget): Promise<ReadResult | null> => ((await reader.recheck({ ...t, workspace })) === null ? null : { result: "failed", code: "REPOSITORY_UNAVAILABLE" });
   // A read that ends at acceptance with a result and no Git process.
-  const answered = (request: { requestId: string; operation: "readBlame" | "readTree" }, outcome: ReadResult) => {
+  const answered = (request: { requestId: string; operation: "readBlame" | "readTree" | "readCompareChanges" }, outcome: ReadResult) => {
     const { operationId } = registry.start(request.operation, request.requestId);
     registry.apply(operationId, { type: "valid-read" });
     settleRead(operationId, outcome);
@@ -1356,17 +1362,57 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     );
   };
 
+  // Feature 016 contract Δ3 `readCompareChanges`. The sides, the generation, and the unmerged entries decide at acceptance, and no Git process starts.
+  // A compare read and a commit read of one view share the read selection, so the newer read cancels the older one.
+  const readCompareChanges: Handler<"readCompareChanges"> = (request) => {
+    const workspace = workspaceOf(request.repositoryId);
+    const installation = installationOf(workspace);
+    if (installation === null) return reject(request.requestId, gitCode());
+    const changed = () => {
+      const { operationId } = registry.start("readCompareChanges", request.requestId);
+      registry.apply(operationId, { type: "invalid-approval", code: "REPOSITORY_CHANGED" });
+    };
+    if (request.repositoryGeneration !== workspace.generation) return changed();
+    const { viewId, left, right } = request.payload;
+    // Contract Δ3: the service applies the check-ref-format rules to each ref and the object format to each ID.
+    const valid = (side: typeof left | typeof right) => (side.kind === "commit" ? isObjectId(side.oid, workspace.objectFormat) : side.kind === "branch" ? isRefName(side.ref) : true);
+    if (!valid(left) || !valid(right)) return reject(request.requestId, "INVALID_REQUEST");
+    let from: CompareSide | null = left.kind === "head" ? null : left;
+    if (from === null || right.kind === "working-tree") {
+      const snapshot = reader.current(request.repositoryId, request.repositoryGeneration);
+      if (snapshot === null) return changed();
+      if (from === null) {
+        if (snapshot.head.state === "unborn") return answered(request, { result: "failed", code: "UNKNOWN_TARGET", value: { side: "left", cause: "unborn-head" } });
+        from = { kind: "commit", oid: snapshot.head.oid };
+      }
+      if (right.kind === "working-tree") {
+        // Spec FR-035: Git lists an unmerged path as `M` with the zero ID, so the status snapshot gives the count. A cut index listing cannot prove none.
+        if (snapshot.indexCut === true) return answered(request, { result: "failed", code: "OUTPUT_LIMIT" });
+        const unmerged = new Set(snapshot.indexEntries.filter((e) => e.stage !== 0).map((e) => latin1(e.path))).size;
+        if (unmerged > 0) return answered(request, { result: "failed", code: "CONFLICTED", value: { unmerged } });
+      }
+    }
+    const start = from;
+    scheduleRead(
+      request,
+      (t) => compareChanges(commitChanges, { ...t, workspace, installation }, viewId, start, right.kind === "working-tree" ? "working-tree" : right),
+      inspectionReread(workspace),
+      { result: "failed", code: "GIT_FAILED" },
+      `readCommitChanges ${viewId}`,
+    );
+  };
+
   // Feature 005 contract Δ3 `readCommitFile`. The retained listing and the file ID decide at acceptance.
   const readCommitFile: Handler<"readCommitFile"> = (request) => {
     const workspace = workspaceOf(request.repositoryId);
     const installation = installationOf(workspace);
     if (installation === null) return reject(request.requestId, gitCode());
-    const { changesId, fileId } = request.payload;
-    const found = commitChanges.entry(changesId, fileId);
+    const { changesId, fileId, view } = request.payload;
+    const found = commitChanges.fileEntry(changesId, fileId);
     if ("refused" in found || found.listing.repositoryId !== request.repositoryId) return reject(request.requestId, "refused" in found ? found.refused : "UNKNOWN_TARGET");
     scheduleRead(
       request,
-      (t) => commitChanges.readCommitFile({ ...t, workspace, installation }, changesId, fileId),
+      (t) => commitChanges.readCommitFile({ ...t, workspace, installation }, changesId, fileId, view ?? DEFAULT_VIEW),
       inspectionReread(workspace),
       { result: "failed", code: "GIT_FAILED" },
       `readCommitFile ${found.listing.viewId}`,
@@ -1555,9 +1601,9 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
         ...(movedGitlink(found.entry.category, rawRecord(found.entry, path)) ? { moved: true as const } : {}),
       };
     } else {
-      const entry = commitChanges.submoduleRecord(request.repositoryId, source.viewId, source.oid, source.parent, source.record);
-      if ("refused" in entry) return reject(request.requestId, entry.refused);
-      target = { path: entry.path, old: sideId(entry.modes[0], entry.oids[0]), new: sideId(entry.modes[1], entry.oids[1]) };
+      const ids = commitChanges.submoduleRecord(request.repositoryId, source.viewId, source.oid, source.parent, source.record);
+      if ("refused" in ids) return reject(request.requestId, ids.refused);
+      target = ids;
     }
     scheduleRead(request, (t) => submoduleReads.readSubmoduleChange({ ...t, workspace, installation }, target), inspectionReread(workspace), { result: "failed", code: "GIT_FAILED" }, "readSubmoduleChange");
   };
@@ -1815,6 +1861,7 @@ export function createSession({ writer, runner, fail, startupDeadlineMs = GIT_PR
     // Feature 026 contract Δ1, Δ2.
     searchFiles,
     readWorkingFile,
+    readCompareChanges,
   };
 
   function receiveHandshake(frame: Fields) {

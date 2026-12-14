@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Ihor Lifanov
 
+import { DEFAULT_VIEW } from "../../src/contracts/diff-view";
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,9 +50,9 @@ describeGit("numstat binary signal", (git) => {
     expect(Buffer.from(staged).toString("latin1")).toBe("-\t-\thb.dat\0");
     expect(Buffer.from(unstaged).toString("latin1")).toBe("1\t1\tcr.txt\0");
     expect(Buffer.from(untracked).toString("latin1")).toBe("-\t-\t\0/dev/null\0u.bin\0");
-    expect(parseNumstat(staged, bytes("hb.dat"), null)).toEqual({ ok: true, binary: true });
-    expect(parseNumstat(unstaged, bytes("cr.txt"), null)).toEqual({ ok: true, binary: false });
-    expect(parseNumstat(untracked, bytes("u.bin"), DEV_NULL)).toEqual({ ok: true, binary: true });
+    expect(parseNumstat(staged, bytes("hb.dat"), null)).toEqual({ ok: true, binary: true, lines: false });
+    expect(parseNumstat(unstaged, bytes("cr.txt"), null)).toEqual({ ok: true, binary: false, lines: true });
+    expect(parseNumstat(untracked, bytes("u.bin"), DEV_NULL)).toEqual({ ok: true, binary: true, lines: false });
     // A malformed record from real bytes: one `-` and one count.
     const broken = Uint8Array.from(unstaged);
     broken[0] = 0x2d;
@@ -80,10 +81,10 @@ describeGit("numstat binary signal", (git) => {
     const unsupported = (reason: string) => ({ supported: false, code: "UNSUPPORTED_COMPARISON", reason });
 
     const stagedRecord: StatusRecord = { kind: "ordinary", xy: "M.", submodule: "N...", modes: ["100644", "100644", "100644"], oids, path: path("hb.dat") };
-    expect(decideSupport(entry(stagedRecord, "head-to-index", stagedPatchArgs(head, "sha1", "hb.dat"), staged, null))).toEqual(unsupported("binary") as ReturnType<typeof decideSupport>);
+    expect(decideSupport(entry(stagedRecord, "head-to-index", stagedPatchArgs(head, "sha1", "hb.dat", DEFAULT_VIEW), staged, null))).toEqual(unsupported("binary") as ReturnType<typeof decideSupport>);
     const untrackedRecord: StatusRecord = { kind: "untracked", path: path("u.bin") };
-    expect(decideSupport(entry(untrackedRecord, "empty-to-untracked", untrackedPatchArgs("u.bin"), untracked, DEV_NULL))).toEqual(unsupported("binary") as ReturnType<typeof decideSupport>);
+    expect(decideSupport(entry(untrackedRecord, "empty-to-untracked", untrackedPatchArgs("u.bin", DEFAULT_VIEW), untracked, DEV_NULL))).toEqual(unsupported("binary") as ReturnType<typeof decideSupport>);
     const crRecord: StatusRecord = { kind: "ordinary", xy: ".M", submodule: "N...", modes: ["100644", "100644", "100644"], oids, path: path("cr.txt") };
-    expect(decideSupport(entry(crRecord, "index-to-worktree", unstagedPatchArgs("cr.txt"), unstaged, null))).toEqual({ supported: true });
+    expect(decideSupport(entry(crRecord, "index-to-worktree", unstagedPatchArgs("cr.txt", DEFAULT_VIEW), unstaged, null))).toEqual({ supported: true });
   });
 });

@@ -198,6 +198,7 @@ pub fn run() {
             ipc::find_history_row,
             ipc::search_files,
             ipc::read_working_file,
+            ipc::read_compare_changes,
         ])
         .setup(move |app| start(app, root.as_deref()))
         .on_window_event(|window, event| {

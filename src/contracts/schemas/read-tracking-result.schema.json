@@ -199,6 +199,8 @@
                     "DIFFTOOL_FILES_PER_ACTION",
                     "DIFFTOOL_TAIL_BYTES",
                     "DIFFTOOL_TAIL_LINES",
+                    "DIFF_CONTEXT_DEFAULT",
+                    "DIFF_CONTEXT_MAX",
                     "DISCARD_CHECK_PATHS",
                     "EARLIER_MESSAGES_BYTES",
                     "EARLIER_MESSAGES_COMMITS",

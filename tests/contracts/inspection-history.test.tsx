@@ -88,6 +88,7 @@ function inspectionDouble() {
     readCommitChanges: call("readCommitChanges"),
     readCommitFile: call("readCommitFile"),
     readBlame: call("readBlame"),
+    readCompareChanges: call("readCompareChanges"),
     cancel: (payload: { operationId: string }) => {
       canceled.push(payload.operationId);
       const held = calls.find((c) => c.operationId === payload.operationId);

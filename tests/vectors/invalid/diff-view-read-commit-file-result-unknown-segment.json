@@ -1,0 +1,8 @@
+{
+  "schema": "read-commit-file-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"changesId\":\"0f0f0f0f-0000-4000-8000-000000000007\",\"fileId\":1,\"patchId\":\"0f0f0f0f-0000-4000-8000-00000000000c\",\"binary\":false,\"completeness\":{\"state\":\"complete\"},\"facts\":{},\"patch\":\"ZGlmZiAtLWdpdCBhL3cudHh0IGIvdy50eHQKaW5kZXggMTExMTExMS4uMjIyMjIyMiAxMDA2NDQKLS0tIGEvdy50eHQKKysrIGIvdy50eHQKQEAgLTEgKzEgQEAKIG9uZSAKLXR3bworVFdPCn4K\",\"view\":{\"whitespace\":\"all\",\"context\":3,\"words\":true},\"words\":[{\"oldStart\":1,\"oldCount\":1,\"newStart\":1,\"newCount\":1,\"rows\":[[{\"kind\":\"moved\",\"text\":\"x\"}]]}]}",
+  "repair": {
+    "words.0.rows.0.0.kind": "same"
+  }
+}

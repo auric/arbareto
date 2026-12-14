@@ -21,8 +21,8 @@ const HEAD_OID = "1".repeat(40);
 const INDEX_OID = "2".repeat(40);
 const NO_ATTRIBUTES = { filter: "unspecified", diff: "unspecified", text: "unspecified", eol: "unspecified", crlf: "unspecified", "working-tree-encoding": "unspecified", ident: "unspecified" };
 
-const BINARY: NumstatResult = { ok: true, binary: true };
-const TEXT: NumstatResult = { ok: true, binary: false };
+const BINARY: NumstatResult = { ok: true, binary: true, lines: false };
+const TEXT: NumstatResult = { ok: true, binary: false, lines: true };
 
 // `ls-files --eol -z` (builtin/ls-files.c `write_eolinfo`): `i/%-5s w/%-5s attr/%-17s` and a tab before the path.
 const eolRecord = (index: string, working: string, attr: string, path: string) => `i/${index.padEnd(5)} w/${working.padEnd(5)} attr/${attr.padEnd(17)}\t${path}\0`;

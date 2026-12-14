@@ -40,6 +40,7 @@ import {
   ReadBlameResult,
   ReadBranchesResult,
   ReadCommitChangesResult,
+  ReadCompareChangesResult,
   ReadCommitFileResult,
   ReadGitSettingsResult,
   ReadComparisonResult,
@@ -180,6 +181,8 @@ export const EXPORTED = {
   // Feature 026 contract Δ1 and Δ2.
   "search-files-result": SearchFilesResult,
   "read-working-file-result": ReadWorkingFileResult,
+  // Feature 016 contract Δ3 and Δ7.
+  "read-compare-changes-result": ReadCompareChangesResult,
   handshake: Handshake,
   "handshake-reply": HandshakeReply,
   "trust-record": TrustRecord,

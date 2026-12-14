@@ -55,7 +55,7 @@ export function snapshot(fields: Partial<WorkspaceSnapshot> = {}): WorkspaceSnap
   };
 }
 
-export type MountOptions = { files?: FileSpec[]; patch?: string; fileFields?: (fileId: number) => Record<string, unknown>; parents?: string[]; workspace?: WorkspaceSnapshot | "hold" };
+export type MountOptions = { files?: FileSpec[]; patch?: string; fileFields?: (fileId: number, payload: Record<string, unknown>) => Record<string, unknown>; parents?: string[]; workspace?: WorkspaceSnapshot | "hold" };
 
 /** Mounts the Workbench, opens History, and selects HEAD. Without `workspace: "hold"`, the first status read gives `workspace` or an empty snapshot. */
 export async function mountHistory(options: MountOptions = {}) {
@@ -115,7 +115,7 @@ export async function mountHistory(options: MountOptions = {}) {
           };
         } else if (call.operation === "readCommitFile") {
           const fileId = payload.fileId as number;
-          result = { changesId: payload.changesId, fileId, patchId: PATCH_ID, facts: {}, binary: false, patch: b64(options.patch ?? PATCH), completeness: { state: "complete" }, ...options.fileFields?.(fileId) };
+          result = { changesId: payload.changesId, fileId, patchId: PATCH_ID, facts: {}, binary: false, patch: b64(options.patch ?? PATCH), completeness: { state: "complete" }, ...options.fileFields?.(fileId, payload) };
         }
         (call.args[2] as OnProgress | undefined)?.({ requestId: "r", operationId: fixtureId(0x7000 + calls.indexOf(call)), state: "accepted", counters: {} } as never);
         await act(async () => call.resolve(succeeded(result)));

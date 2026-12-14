@@ -1,0 +1,8 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"side\":\"left\",\"cause\":\"absent\"}",
+  "repair": {
+    "cause": "branch-missing"
+  }
+}

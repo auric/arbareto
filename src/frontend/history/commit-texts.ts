@@ -17,6 +17,20 @@ export const ITEM_RESET = (branch: string | null) => (branch === null ? "Reset c
 export const ITEM_COPY = "Copy commit ID";
 // Feature 026 plan.md D7 "Menu item". The key shows in the key column.
 export const ITEM_FIND = "Find in files…";
+// Feature 016 plan.md D9: the commit menu group and the branch menu item of a comparison.
+export const CMP = {
+  group: "Compare",
+  mark: "Mark for comparison",
+  unmark: "Clear comparison mark",
+  badge: "Marked for comparison",
+  marked: (oid: string | null) => (oid === null ? "Compare with marked commit" : `Compare with marked commit (${shortId(oid)})`),
+  noMark: "No commit is marked.",
+  self: "This commit is the marked commit.",
+  worktree: "Compare with working tree",
+  branch: (current: string | null) => (current === null ? "Compare with HEAD" : `Compare with current branch (${current})`),
+  branchCurrent: "This branch is the current branch.",
+  branchUnborn: "The current branch has no commit yet.",
+};
 export const AT_COMMIT = "HEAD is at this commit.";
 export const COMMIT_ANNOUNCE = (oid: string) => `Commit ${shortId(oid)}.`;
 

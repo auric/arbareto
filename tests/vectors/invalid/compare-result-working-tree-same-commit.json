@@ -1,0 +1,8 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"changesId\":\"0f0f0f0f-0000-4000-8000-00000000000c\",\"left\":{\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"subject\":\"left\"},\"right\":{\"workingTree\":true},\"state\":\"same-commit\",\"entries\":[],\"completeness\":{\"state\":\"complete\"}}",
+  "repair": {
+    "state": "listed"
+  }
+}

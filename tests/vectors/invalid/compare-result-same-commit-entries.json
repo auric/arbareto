@@ -1,0 +1,8 @@
+{
+  "schema": "read-compare-changes-result",
+  "expected": "INVALID_REQUEST",
+  "text": "{\"changesId\":\"0f0f0f0f-0000-4000-8000-00000000000c\",\"left\":{\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"subject\":\"left\"},\"right\":{\"oid\":\"0123456789abcdef0123456789abcdef01234567\",\"subject\":\"left\"},\"state\":\"same-commit\",\"entries\":[{\"fileId\":0,\"status\":\"modified\",\"pathBytes\":\"YS50eHQ=\",\"kind\":\"file\"},{\"fileId\":1,\"status\":\"renamed\",\"score\":97,\"pathBytes\":\"Yi50eHQ=\",\"oldPathBytes\":\"Yy50eHQ=\",\"kind\":\"file\"}],\"completeness\":{\"state\":\"complete\"}}",
+  "repair": {
+    "entries": []
+  }
+}

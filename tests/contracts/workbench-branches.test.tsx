@@ -624,12 +624,12 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("login-form"));
     const items = openMenuItems();
-    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Copy branch name", "Show only this branch's history"]);
-    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, "F2", null, "Delete", null, null, null, null]);
+    expect(items.map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…", "Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…", "Push", "Copy branch name", "Show only this branch's history"]);
+    expect(items.map((i) => i.getAttribute("aria-keyshortcuts"))).toEqual(["Control+.", "Control+M", "Control+Shift+E", "Control+B", null, null, "F2", null, "Delete", null, null, null, null]);
     for (const item of items) expect(item.hasAttribute("aria-label")).toBe(false);
     for (const key of document.querySelectorAll('[data-slot="dropdown-menu-content"] [data-slot$="shortcut"]')) expect(key.getAttribute("aria-hidden")).toBe("true");
     // Push on another branch stays focusable and states its reason.
-    const push = items[9]!;
+    const push = items[10]!;
     expect(text(document.getElementById(push.getAttribute("aria-describedby")!)!)).toBe("Push sends the current branch only.");
   });
 
@@ -641,8 +641,8 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await contextMenu(await sidebarRow("login-form"));
     expect(groups()).toEqual([
       ["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto login-form…"],
-      // Feature 017 plan D1: G30 follows Rename…, and G20 follows Delete….
-      ["Create branch here…", "Add worktree for this branch…", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…"],
+      // Feature 017 plan D1: G30 follows Rename…, and G20 follows Delete…. Feature 016 spec FR-031: the compare item follows Add worktree for this branch….
+      ["Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Rename…", "Set upstream…", "Delete…", "Delete branches merged into login-form…"],
       ["Push", "Copy branch name"],
       // Feature 019 FR-051 and plan.md D12 "Menu icons".
       ["Show only this branch's history"],
@@ -655,13 +655,13 @@ describe("branch context menu (FR-014, FR-017, FR-020, 002 FR-049)", () => {
     await press(document.activeElement!, "Escape");
     await contextMenu(await sidebarRow("origin/login-page"));
     // Feature 011 plan D1: group 2 of a remote-tracking branch ends with Delete remote branch….
-    expect(groups()).toEqual([["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…"], ["Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…"], ["Copy branch name"], ["Show only this branch's history"]]);
+    expect(groups()).toEqual([["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…"], ["Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Delete remote branch…", "Delete branches merged into origin/login-page…"], ["Copy branch name"], ["Show only this branch's history"]]);
   });
 
   test("a remote branch menu holds the FR-014 subset", async () => {
     await mountWorkbench(workbench, branchWorld());
     await contextMenu(await sidebarRow("origin/login-page"));
-    expect(openMenuItems().map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…", "Create branch here…", "Add worktree for this branch…", "Delete remote branch…", "Delete branches merged into origin/login-page…", "Copy branch name", "Show only this branch's history"]);
+    expect(openMenuItems().map(itemLabel)).toEqual(["Switch", "Merge into current branch (main)…", "Rebase current branch (main) onto origin/login-page…", "Create branch here…", "Add worktree for this branch…", "Compare with current branch (main)", "Delete remote branch…", "Delete branches merged into origin/login-page…", "Copy branch name", "Show only this branch's history"]);
   });
 
   test("the current branch keeps Show only this branch's history, and its unavailable items state their reasons", async () => {

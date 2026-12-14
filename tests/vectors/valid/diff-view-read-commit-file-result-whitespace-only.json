@@ -1,0 +1,5 @@
+{
+  "schema": "read-commit-file-result",
+  "expected": "valid",
+  "text": "{\"changesId\":\"0f0f0f0f-0000-4000-8000-000000000007\",\"fileId\":1,\"patchId\":\"0f0f0f0f-0000-4000-8000-00000000000c\",\"binary\":false,\"completeness\":{\"state\":\"complete\"},\"facts\":{\"rename\":{\"oldPath\":\"c3JjL29sZC50cw==\",\"score\":97}},\"patch\":null,\"view\":{\"whitespace\":\"ignore-all\",\"context\":3,\"words\":false},\"whitespaceOnly\":true}"
+}

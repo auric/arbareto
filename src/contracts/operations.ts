@@ -117,6 +117,8 @@ export const OPERATION_NAMES = [
   // Feature 026 contract Δ1, Δ2.
   "searchFiles",
   "readWorkingFile",
+  // Feature 016 contract Δ3.
+  "readCompareChanges",
 ] as const;
 
 export type OperationName = (typeof OPERATION_NAMES)[number];

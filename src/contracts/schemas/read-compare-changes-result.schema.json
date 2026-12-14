@@ -1,0 +1,264 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "changesId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "left": {
+          "type": "object",
+          "properties": {
+            "oid": {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            "subject": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "oid",
+            "subject"
+          ],
+          "additionalProperties": false,
+          "title": "CompareCommitSide"
+        },
+        "right": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "oid": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "subject": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "oid",
+                "subject"
+              ],
+              "additionalProperties": false,
+              "title": "CompareCommitSide"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "workingTree": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "workingTree"
+              ],
+              "additionalProperties": false,
+              "title": "CompareWorkingTreeSide"
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "listed",
+            "same-commit"
+          ]
+        },
+        "entries": {
+          "maxItems": 100000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fileId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "added",
+                  "deleted",
+                  "modified",
+                  "renamed",
+                  "type-changed"
+                ]
+              },
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "pathBytes": {
+                "type": "string",
+                "minLength": 1,
+                "format": "base64",
+                "contentEncoding": "base64",
+                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+              },
+              "oldPathBytes": {
+                "type": "string",
+                "minLength": 1,
+                "format": "base64",
+                "contentEncoding": "base64",
+                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file",
+                  "link",
+                  "submodule"
+                ]
+              }
+            },
+            "required": [
+              "fileId",
+              "status",
+              "pathBytes",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "title": "CommitChangeEntry"
+          }
+        },
+        "completeness": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "complete"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "additionalProperties": false,
+              "title": "ChangesComplete"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "limited"
+                },
+                "code": {
+                  "type": "string",
+                  "const": "OUTPUT_LIMIT"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "STATUS_LISTING_RECORDS",
+                    "STATUS_LISTING_BYTES",
+                    "COMMIT_CHANGES_RESULT_BYTES"
+                  ]
+                },
+                "shown": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "state",
+                "code",
+                "reason",
+                "shown"
+              ],
+              "additionalProperties": false,
+              "title": "ChangesLimited"
+            }
+          ],
+          "title": "ChangesCompleteness"
+        }
+      },
+      "required": [
+        "changesId",
+        "left",
+        "right",
+        "state",
+        "entries",
+        "completeness"
+      ],
+      "additionalProperties": false,
+      "title": "CompareChanges"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "remedy": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "remedy"
+      ],
+      "additionalProperties": false,
+      "title": "InspectionObjectMissing"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "unmerged": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "unmerged"
+      ],
+      "additionalProperties": false,
+      "title": "CompareConflicted"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "branch-missing",
+            "not-commit",
+            "commit-missing",
+            "unborn-head"
+          ]
+        }
+      },
+      "required": [
+        "side",
+        "cause"
+      ],
+      "additionalProperties": false,
+      "title": "CompareUnknownTarget"
+    }
+  ],
+  "title": "ReadCompareChangesResult"
+}

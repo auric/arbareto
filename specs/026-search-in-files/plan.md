@@ -196,6 +196,7 @@ The user approved every text below with the T004 mockup on 2026-12-11 (late batc
 - While the search view shows: F3 and Shift+F3 move between match rows, also from the text field, as the global F3 action does today. Ctrl+F focuses the text field. Ctrl+Shift+B and Ctrl+Shift+H keep their History meaning.
 - In the text field (editable): Enter starts a search and Escape cancels a running search. Both are ignored during an IME composition (full IME rule, task T036).
 - History commit row menu: "Find in files…" has its own group, just before "Copy commit ID" (approved 2026-12-11).
+- Accepted default (user decision 2026-12-14): the commit menu item "Find in files…" stays available during a merge, a rebase, a cherry-pick, or a revert, and on a detached HEAD. The search only reads (spec.md "Supersedes", 010 FR-012).
 - The buttons show their names only. Each key shows in the tooltip (approved 2026-12-11).
 
 ### D8 UI states and boards (mockup approved 2026-12-11)
